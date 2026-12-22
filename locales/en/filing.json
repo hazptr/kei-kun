@@ -1,0 +1,297 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/github/filing",
+  "cap_connect": "Connect GitHub account",
+  "@cap_connect": {
+    "description": "Access page: label of the capability to connect the GitHub account issues are filed as."
+  },
+  "cap_connect_help": "Connect the account issues are filed as and choose its repositories.",
+  "@cap_connect_help": {
+    "description": "Access page: help under the capability to connect the GitHub account."
+  },
+  "problem.not_found": "Not found. Correct the name, or make it public.",
+  "@problem.not_found": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: the repository doesn't exist or is private."
+  },
+  "problem.forbidden": "Access refused. Allow fine-grained tokens in the organisation's settings.",
+  "@problem.forbidden": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refused to show the repository; the organisation's token policy is the usual cause."
+  },
+  "problem.moved": "Renamed or moved. Enter the new name.",
+  "@problem.moved": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: the repository has another name now."
+  },
+  "problem.replaced": "Another repository has this name now. Save the repositories again.",
+  "@problem.replaced": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: a different repository took the stored name."
+  },
+  "problem.private": "Private. Make it public.",
+  "@problem.private": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: the repository is private."
+  },
+  "problem.archived": "Archived. Unarchive it.",
+  "@problem.archived": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: the repository is archived."
+  },
+  "problem.issues_off": "Issues off. Turn them on in its settings.",
+  "@problem.issues_off": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: issues are disabled in the repository's settings."
+  },
+  "problem.refused": "Can't open issues. Approve the token, or add this repository to it.",
+  "@problem.refused": {
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refuses the token's issues: the owner's approval is pending, or the token doesn't cover the repository."
+  },
+  "token.missing": "Paste a token.",
+  "@token.missing": {
+    "description": "Dashboard, GitHub setup: refusal at the token field: no token was entered."
+  },
+  "token.not_fine_grained": "Not a fine-grained token. Create one that starts with github_pat_.",
+  "@token.not_fine_grained": {
+    "description": "Dashboard, GitHub setup: refusal at the token field: the token is of another type; github_pat_ stays as written."
+  },
+  "token.is_bot_token": "This is GITHUB_TOKEN. Create another token.",
+  "@token.is_bot_token": {
+    "description": "Dashboard, GitHub setup: refusal at the token field: the token is the one in the bot's environment; GITHUB_TOKEN stays as written."
+  },
+  "token.rejected": "Refused by GitHub: revoked or expired. Create a new token.",
+  "@token.rejected": {
+    "description": "Dashboard, GitHub setup: refusal at the token field: GitHub doesn't accept the token."
+  },
+  "token.not_user": "Not a user account. Create the token as a user.",
+  "@token.not_user": {
+    "description": "Dashboard, GitHub setup: refusal at the token field: the token belongs to something other than a user."
+  },
+  "targets.none": "Add a repository.",
+  "@targets.none": {
+    "description": "Dashboard, GitHub setup: refusal: no repository was entered."
+  },
+  "targets.too_many": "At most {max, number} repositories.",
+  "@targets.too_many": {
+    "description": "Dashboard, GitHub setup: refusal: too many repositories.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "target.bad_name": "Not a repository. Enter owner/name.",
+  "@target.bad_name": {
+    "description": "Dashboard, GitHub setup: refusal at a repository field; owner/name stays as written."
+  },
+  "target.twice": "Listed twice.",
+  "@target.twice": {
+    "description": "Dashboard, GitHub setup: refusal at a repository field: it is in the list already."
+  },
+  "target.other_owner": "Another owner. A token covers one owner.",
+  "@target.other_owner": {
+    "description": "Dashboard, GitHub setup: refusal at a repository field: its owner differs from the first one's."
+  },
+  "account_changed": "The token belongs to @{login}. Check it again.",
+  "@account_changed": {
+    "description": "Dashboard, GitHub setup: refusal to connect: the token is of another account than the one confirmed.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "not_connected": "No GitHub account connected.",
+  "@not_connected": {
+    "description": "Dashboard, GitHub setup: refusal: the action needs a connected account."
+  },
+  "unreadable": "Stored token can't be read. Connect the account again.",
+  "@unreadable": {
+    "description": "Dashboard, GitHub setup: refusal: the stored token can't be decrypted any more."
+  },
+  "revoking": "Previous token still being revoked. Try again in a few minutes.",
+  "@revoking": {
+    "description": "Dashboard, GitHub setup: refusal: the last replaced token's revocation hasn't finished."
+  },
+  "github_limited": "GitHub asked to wait. Try again in {wait}.",
+  "@github_limited": {
+    "description": "Dashboard, GitHub setup: refusal: GitHub's rate limit.",
+    "placeholders": {
+      "wait": {
+        "type": "Duration",
+        "format": "long"
+      }
+    }
+  },
+  "github_unavailable": "GitHub isn't answering. Try again.",
+  "@github_unavailable": {
+    "description": "Dashboard, GitHub setup: refusal: no usable answer from GitHub."
+  },
+  "form.invalid": "Not a valid form",
+  "@form.invalid": {
+    "description": "Dashboard, issue forms: why a form can't be offered: the file isn't YAML or not an issue form."
+  },
+  "form.too_large": "Over 64 KiB",
+  "@form.too_large": {
+    "description": "Dashboard, issue forms: why a form can't be offered: the file is too large."
+  },
+  "form.unknown_type": "Unknown field type: {type}",
+  "@form.unknown_type": {
+    "description": "Dashboard, issue forms: why a form can't be offered: a field of a type the bot doesn't know.",
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "form.required_upload": "Requires an upload: {label}",
+  "@form.required_upload": {
+    "description": "Dashboard, issue forms: why a form can't be offered: files can't be uploaded.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "form.options_too_long": "Options too long: {label}",
+  "@form.options_too_long": {
+    "description": "Dashboard, issue forms: why a form can't be offered: a group's texts don't fit a Discord form.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "form.too_many_elements": "Over {max, number} fields",
+  "@form.too_many_elements": {
+    "description": "Dashboard, issue forms: why a form can't be offered: too many fields.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "form.too_many_pages": "Over {max, number} pages",
+  "@form.too_many_pages": {
+    "description": "Dashboard, issue forms: why a form can't be offered: too many pages in Discord.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "audit.connect": "connect GitHub account @{login}: {targets}",
+  "@audit.connect": {
+    "description": "Audit log summary: an account was connected; the repositories follow.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      },
+      "targets": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.targets": "set repositories of GitHub account @{login}: {targets}",
+  "@audit.targets": {
+    "description": "Audit log summary: other repositories were chosen.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      },
+      "targets": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.disconnect": "disconnect GitHub account @{login}",
+  "@audit.disconnect": {
+    "description": "Audit log summary: the account was disconnected, its token left valid.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.disconnect_revoke": "disconnect GitHub account @{login}, revoke token",
+  "@audit.disconnect_revoke": {
+    "description": "Audit log summary: the account was disconnected and its token revoked.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.test": "test GitHub account @{login}",
+  "@audit.test": {
+    "description": "Audit log summary: the connection was tested.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.refresh": "refresh issue forms",
+  "@audit.refresh": {
+    "description": "Audit log summary: the issue forms were read again."
+  },
+  "post.title": "GitHub account",
+  "@post.title": {
+    "description": "Mod log post: heading of a notice about the connected GitHub account."
+  },
+  "post.expiry": "Token of @{login} expires {when}. Replace it on the dashboard.",
+  "@post.expiry": {
+    "description": "Mod log post: the token ends soon; {when} is a Discord timestamp.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "post.unreadable": "Stored token of @{login} can't be read: the bot's Discord token changed. Connect the account again.",
+  "@post.unreadable": {
+    "description": "Mod log post: the stored token can't be decrypted any more.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "settings.title": "Issue filing",
+  "@settings.title": {
+    "description": "Settings form: heading of the filing settings group."
+  },
+  "settings.section.filing": "Filing",
+  "@settings.section.filing": {
+    "description": "Settings form: heading of the section about who may file issues from Discord."
+  },
+  "settings.section.forms": "Forms",
+  "@settings.section.forms": {
+    "description": "Settings form: heading of the section listing the issue forms that are offered."
+  },
+  "settings.mode.label": "Mode",
+  "@settings.mode.label": {
+    "description": "Settings form: label of who may file issues from Discord."
+  },
+  "settings.mode.help": "Who may file issues.",
+  "@settings.mode.help": {
+    "description": "Settings form: help under the filing mode."
+  },
+  "settings.mode.off": "Off",
+  "@settings.mode.off": {
+    "description": "Settings form: filing mode: nobody."
+  },
+  "settings.forms.label": "Forms",
+  "@settings.forms.label": {
+    "description": "Settings form: label of the list of issue forms that are switched on."
+  },
+  "settings.forms.help": "Issue forms offered in Discord.",
+  "@settings.forms.help": {
+    "description": "Settings form: help under the list of issue forms."
+  },
+  "settings.forms.form.label": "Form",
+  "@settings.forms.form.label": {
+    "description": "Settings form: label of one issue form of the list."
+  },
+  "settings.forms.form.help": "owner/name/file.yml",
+  "@settings.forms.form.help": {
+    "description": "Settings form: help under an issue form: how it is written; stays as it is."
+  }
+}

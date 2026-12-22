@@ -167,6 +167,7 @@ that may change its groups.
 | `levels.cards` | levels | Edit level cards | staff | – | – |
 | `levels.import` | levels | Import from Amari | – | – | dangerous |
 | `github.dismiss` | github | Dismiss hints | staff | – | everyone OK |
+| `github.connect` | github | Connect GitHub account | – | – | dangerous |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |
 | `settings.view` | settings | View settings | staff | – | – |
@@ -177,6 +178,7 @@ that may change its groups.
 | `settings.extensions` | settings | Edit Extensions settings | staff | – | – |
 | `settings.extannounce` | settings | Edit Extension announcements settings | staff | – | – |
 | `settings.github` | settings | Edit GitHub settings | staff | – | – |
+| `settings.filing` | settings | Edit Issue filing settings | staff | – | – |
 | `settings.tags` | settings | Edit Tags settings | staff | – | – |
 | `settings.levels` | settings | Edit Levels settings | staff | – | – |
 | `settings.emoji` | settings | Edit Emoji settings | staff | – | – |

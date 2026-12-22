@@ -19,8 +19,10 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
@@ -105,6 +107,9 @@ type Module struct {
 	inShadow bool
 	// wouldReply counts the reference replies Shadow logged since the start.
 	wouldReply atomic.Int64
+
+	// filing is the account issues are filed as (ADR 0026); nil in tests without it.
+	filing *filing.Service
 }
 
 var (
@@ -118,6 +123,7 @@ var (
 	_ core.Interactive  = (*Module)(nil)
 	_ core.Capable      = (*Module)(nil)
 	_ core.Scoped       = (*Module)(nil)
+	_ webapi.Provider   = (*Module)(nil)
 )
 
 // Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
@@ -130,9 +136,10 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessag
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
 // lists the extensions hints match (§8; extindex.Service), and issues is where their open
 // issues are published, for the hints and for other features. dc is Discord, for
-// the references' replies. now is the clock.
+// the references' replies. fil is the filing half (ADR 0026), nil in tests without it. now is the
+// clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	catalog Catalog, issues *extissues.Service, dc Discord, now func() time.Time, log *slog.Logger,
+	catalog Catalog, issues *extissues.Service, dc Discord, fil *filing.Service, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "github"))
 	m := &Module{
@@ -145,7 +152,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
 		catalogBudget: catalogBudget,
 		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
-		live: newLookups(),
+		live: newLookups(), filing: fil,
 	}
 	m.resolve = m.Lookup
 	return m
@@ -153,6 +160,19 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 
 // Name implements core.Module.
 func (*Module) Name() string { return "github" }
+
+// Title implements webapi.Provider.
+func (*Module) Title() core.Msg { return msgSectionTitle() }
+
+// Cap implements webapi.Provider.
+func (*Module) Cap() core.CapID { return webapi.CapUse }
+
+// API implements webapi.Provider: the filing half's routes (ADR 0026 §13).
+func (m *Module) API(r *webapi.Router) {
+	if m.filing != nil {
+		m.filing.API(r)
+	}
+}
 
 // EnterShadow implements core.Shadowable: from here references and hints are logged as would-be
 // replies and none is sent (the host registers neither /issue nor the Dismiss button). Called
@@ -168,16 +188,21 @@ func (m *Module) trialHints(s *Settings) bool {
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
-// Jobs implements core.Worker, only with a token (without one the module requests nothing and
-// answers as if the index were empty, §3): the sync job every 30 s, the reply queue's workers
+// Jobs implements core.Worker: filing's job, which has its own credential, and with a token
+// (without one the module requests nothing for the index and answers as if it were empty, §3) the
+// sync job every 30 s, the reply queue's workers
 // (references and hints; `actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
 // looks every 10 s for a reason to rebuild the map. With no repositories a sync run requests
 // nothing either.
 func (m *Module) Jobs() []core.Job {
-	if m.token == "" {
-		return nil
+	var jobs []core.Job
+	if m.filing != nil {
+		jobs = append(jobs, m.filing.Job())
 	}
-	jobs := []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync), m.queue.Job()}
+	if m.token == "" {
+		return jobs
+	}
+	jobs = append(jobs, core.Every("sync", func() time.Duration { return syncEvery }, m.sync), m.queue.Job())
 	if m.catalogSrc != nil {
 		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun))
 	}
@@ -198,13 +223,35 @@ func (m *Module) Drain(ctx context.Context) error {
 // Settings → Extensions), or a repository is in any state but ok or is failing. Never Down.
 // github.hints is silent while trial keeps the hints silent in a module On with repositories
 // (ADR 0020 §1; in Shadow the host shows the mode, and with no repositories Health reads Off).
+// Filing's fields and problems come after the index's; with an account connected the module isn't
+// Off without repositories.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	h := m.baseHealth(ctx, &s)
 	if s.Hints == HintsTrial && !m.inShadow && len(s.Repositories) > 0 {
 		h.Silent = []string{"github.hints"}
 	}
+	if m.filing != nil {
+		withFiling(&h, m.filing.Health(ctx), len(s.Repositories) == 0)
+	}
 	return h
+}
+
+// withFiling adds filing's health to the index's; idle: no repositories are indexed.
+func withFiling(h *core.Health, f filing.Health, idle bool) {
+	h.Fields = append(h.Fields, f.Fields...)
+	if idle && (f.Connected || len(f.Problems) > 0) {
+		h.Detail = "" // Off
+	}
+	if len(f.Problems) == 0 {
+		return
+	}
+	problems := f.Problems
+	if h.Detail != "" {
+		problems = append([]string{h.Detail}, problems...)
+	}
+	h.State = core.StateDegraded
+	h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
 }
 
 // baseHealth is Health without the silent switches.

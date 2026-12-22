@@ -113,6 +113,7 @@ linters:
         - github.com/hazptr/kei-kun/internal/db
         - github.com/hazptr/kei-kun/internal/cases
         - github.com/hazptr/kei-kun/internal/logpost
+        - github.com/hazptr/kei-kun/internal/secrets
       ignore-sigs:
         - .Errorf(
         - core.Err # the Err… constructors build a FieldError, nothing to wrap
@@ -235,6 +236,32 @@ linters:
             - $gostd
             - github.com/hazptr/kei-kun/internal/extissues
             - github.com/hazptr/kei-kun/internal/extmatch
+        # Filing is the github module's other half (ADR 0026): only that module and cmd/kei-kun use it.
+        filing-from-github:
+          list-mode: lax
+          files: ["**/internal/**", "!**/internal/github/**"]
+          deny:
+            - pkg: github.com/hazptr/kei-kun/internal/github/
+              desc: github's own packages; move shared code to a shared package
+        # Stored credentials (ADR 0026 §3): a shared package over the database only. A strict list,
+        # so a new import is a decision.
+        secrets-leaf:
+          list-mode: strict
+          files: ["**/internal/secrets/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake/v2
+            - github.com/jackc/pgx/v5
+            - github.com/hazptr/kei-kun/internal/db
+            - github.com/hazptr/kei-kun/internal/secrets
+        # The issue form parser is pure (ADR 0026 §4): no network, no Discord.
+        issueform-leaf:
+          list-mode: strict
+          files: ["**/internal/github/issueform/**"]
+          allow:
+            - $gostd
+            - go.yaml.in/yaml/v3
+            - github.com/hazptr/kei-kun/internal/github/issueform
         # The access service is consumed through interfaces (ADR 0018): only cmd/kei-kun builds
         # it; features declare capabilities and scopes in core terms. Tests use accesstest.
         access-consumers:

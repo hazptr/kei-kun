@@ -384,6 +384,9 @@ func ErrNotLanguage(key, input string) FieldError {
 // ErrNotGitHubRepo reports that the value isn't a GitHub repository as owner/name.
 func ErrNotGitHubRepo(key string) FieldError { return FieldError{key, MsgNotGithubRepo(KeyRef(key))} }
 
+// ErrNotIssueForm reports that the value isn't a GitHub issue form as owner/name/file.yml.
+func ErrNotIssueForm(key string) FieldError { return FieldError{key, MsgNotIssueForm(KeyRef(key))} }
+
 // ErrEmptyEntry reports that a list written as text has an empty entry.
 func ErrEmptyEntry(key string) FieldError { return FieldError{key, MsgEmptyEntry(KeyRef(key))} }
 

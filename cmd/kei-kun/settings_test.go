@@ -259,6 +259,7 @@ func TestDatabaseWins(t *testing.T) {
 		"extensions":  {"group": "extensions", "version": "1", "seeded": "false", "valid": "true"},
 		"extannounce": {"group": "extannounce", "version": "1", "seeded": "false", "valid": "true"},
 		"github":      {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
+		"filing":      {"group": "filing", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"emoji":       {"group": "emoji", "version": "1", "seeded": "false", "valid": "true"},
@@ -270,7 +271,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 11 {
+	if versions != 12 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }
@@ -533,6 +534,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
 	set.tags = group[tags.Settings]{problems: []core.FieldError{core.ErrText("tags.prefix", "x")}}
 	set.modes["autoresp"], set.modes["sticky"] = core.ModeOff, core.ModeOff // no group that could be invalid
+	set.modes["github"] = core.ModeOff                                      // reads its connected account
 	rows, names := health(t, set, nil)
 	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)

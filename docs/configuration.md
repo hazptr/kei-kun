@@ -426,6 +426,17 @@ Process configuration (never a setting, never logged):
 | `GITHUB_TOKEN` | none | A GitHub personal access token ([setup.md](setup.md#github-token)). Without one the module requests nothing, and with repositories configured it is degraded (`No token`). |
 | `GITHUB_TOKEN_FILE` | none | A file holding the token instead (a Docker secret), read once at start and trimmed. A missing, empty or unreadable file, one that isn't a regular file, or one over 4 KiB is an error. A token (from either variable) with a character outside printable ASCII (space, BOM, NUL, an inner line break) is an error. Setting both variables is an error: the bot exits with status 1. |
 
+## Issue filing
+
+The `filing` group ([filing.md](filing.md), [ADR 0026](adr/0026-filing-issues-from-discord.md)) has no
+seed variables. Its page is GitHub → Setup on the dashboard, where the account and its repositories
+are connected too; those aren't settings, and no setting names another repository to file to.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `filing` `mode` | `off` | `off` | Who may file issues. Nothing is filed yet. |
+| `filing` `forms` | none | at most 50 records | The issue forms that are on, one record each: `form` (`owner/name/file.yml`, unique). One of a repository that isn't connected is never offered and degrades health. |
+
 ## Modules
 
 The `modules` group ([ADR 0020](adr/0020-module-modes.md), [architecture.md](architecture.md#module-modes))

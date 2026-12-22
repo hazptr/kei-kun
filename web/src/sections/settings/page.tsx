@@ -10,6 +10,7 @@ import { useFormBase } from "@/app/form-base";
 import { formatStarted } from "@/app/format";
 import { modeLabel } from "@/app/health";
 import type { SectionNavProps } from "@/app/sections";
+import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConflictNotice } from "@/components/form";
@@ -66,9 +67,27 @@ import { ModulesPage } from "./modules-page";
 import { useGroups, useInstallGroup, usePickers, useRereadGroup } from "./queries";
 import { ScopeRow } from "./scope-row";
 
+/** The groups a section's own page edits, when the viewer has the section: its path. */
+const ownPages: Readonly<Record<string, { readonly section: string; readonly path: string }>> = {
+  filing: { section: "github", path: "/m/github/setup" },
+};
+
+/** A group's page: its section's own, else the generated form. */
+function useGroupPath(): (name: string) => string {
+  const { me } = useSession();
+  return (name) => {
+    const own = Object.hasOwn(ownPages, name) ? ownPages[name] : undefined;
+    return own !== undefined &&
+      me.sections.some((s) => s.name === own.section && me.caps.includes(s.cap))
+      ? own.path
+      : `/m/settings/${name}`;
+  };
+}
+
 /** The section's entries in the navigation: one per group, from the API. */
 export function SettingsNav({ onNavigate }: SectionNavProps) {
   const groups = useGroups();
+  const pathOf = useGroupPath();
   const { pathname } = useLocation();
   if (groups.data === undefined || groups.data.groups.length === 0) {
     return null;
@@ -76,7 +95,7 @@ export function SettingsNav({ onNavigate }: SectionNavProps) {
   return (
     <SidebarMenuSub>
       {groups.data.groups.map((g) => {
-        const to = `/m/settings/${g.name}`;
+        const to = pathOf(g.name);
         return (
           <SidebarMenuSubItem key={g.name}>
             <SidebarMenuSubButton asChild isActive={pathname === to}>
@@ -111,8 +130,12 @@ export function SettingsIndex() {
 
 /** /m/settings/:group: one group's form. */
 export function GroupPage() {
-  const { group: name } = useParams();
+  const { group: name = "" } = useParams();
   const groups = useGroups();
+  const path = useGroupPath()(name);
+  if (path !== `/m/settings/${name}`) {
+    return <Navigate to={path} replace />;
+  }
   if (groups.data === undefined) {
     return groups.isPending ? (
       <FormSkeleton />

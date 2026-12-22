@@ -8,7 +8,8 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
 `hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `/ext`'s open
-issues field reads what it publishes ([extensions.md](extensions.md#ext)).
+issues field reads what it publishes ([extensions.md](extensions.md#ext)). Filing issues from Discord is the package's other half,
+with its own token: [filing.md](filing.md).
 
 ## Modes
 
@@ -16,7 +17,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs: no sync, no replies, no `/issue`; `/ext` gets no open issues.
-- **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), and
+- **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
   counted in health (`Would reply`), never queued; hints `on` behave as `trial`. `/issue` and the

@@ -29,9 +29,13 @@ func hostAccess(tb testing.TB) *accesstest.Access {
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
 	caps := Capabilities()
-	if len(caps) != 1 || caps[0].ID != "github.dismiss" || fmt.Sprint(caps[0].Default) != "{[staff] [] false}" ||
+	if len(caps) != 2 || caps[0].ID != "github.dismiss" || fmt.Sprint(caps[0].Default) != "{[staff] [] false}" ||
 		caps[0].Permission != 0 || caps[0].Required || caps[0].Dangerous || caps[0].Sensitive || caps[0].Locked {
 		t.Errorf("capabilities %+v", caps)
+	}
+	// Connecting an account is for Administrators until granted, and dangerous.
+	if c := caps[1]; c.ID != "github.connect" || fmt.Sprint(c.Default) != "{[] [] false}" || !c.Dangerous || c.EveryoneOK {
+		t.Errorf("capability %+v", c)
 	}
 	scopes := Scopes()
 	if len(scopes) != 2 || scopes[0].ID != "github.hint_exempt" || scopes[1].ID != "github.reference_limit_exempt" {

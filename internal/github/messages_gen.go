@@ -199,6 +199,14 @@ func msgScopeReferenceLimitExemptHelp() core.Msg {
 	}
 }
 
+// msgSectionTitle: "GitHub"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "github.section_title",
+		Pattern: "GitHub",
+	}
+}
+
 // msgSep: " · "
 func msgSep() core.Msg {
 	return core.Msg{

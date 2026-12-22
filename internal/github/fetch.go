@@ -7,7 +7,6 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,14 +18,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/httpbody"
 )
 
 const (
-	// apiHost is the only host the client talks to (ADR 0011 §4).
-	apiHost = "api.github.com"
-	// apiVersion pins the REST API's version header.
-	apiVersion = "2022-11-28"
 	// maxBody caps a decompressed body (§4).
 	maxBody = 16 << 20
 	// syncTimeout covers a sync request: the wait for the request in flight, the headers and the
@@ -38,15 +34,10 @@ const (
 	// the limit resets (§4).
 	syncReserve = 500
 	liveReserve = 100
-	// maxWait caps a wait GitHub asks for, by retry-after or a reset.
-	maxWait = time.Hour
 	// maxValidator drops longer ETags: they are stored and sent back.
 	maxValidator = 1 << 10
 	// coreResource is the rate-limit resource of every endpoint the client calls.
 	coreResource = "core"
-	// minLimitWait floors the wait for a limit with no requests remaining: a reset already past
-	// (clock skew, a stale header) must not turn into a request per sync run.
-	minLimitWait = time.Minute
 	// maxNext refuses longer rel="next" links: they are stored as the backfill cursor.
 	maxNext = 2 << 10
 	// liveBurst is how many live lookups in a row may go ahead of a waiting sync request.
@@ -250,7 +241,7 @@ type Client struct {
 // NewClient returns a Client sending token as kei-kun/version; now reads resets and
 // retry-after.
 func NewClient(token, version string, now func() time.Time) *Client {
-	return newClient(newHTTPClient(nil), &url.URL{Scheme: "https", Host: apiHost}, token, version, now)
+	return newClient(ghhttp.NewClient(nil), &url.URL{Scheme: "https", Host: ghhttp.Host}, token, version, now)
 }
 
 // newClient is NewClient with its HTTP client and base URL: tests pass an httptest server's.
@@ -258,28 +249,6 @@ func newClient(client httpDoer, base *url.URL, token, version string, now func()
 	return &Client{
 		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now,
 		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: liveTimeout,
-	}
-}
-
-// newHTTPClient returns the transport for a fixed host: no address filter (there is nothing
-// staff-chosen to check), no proxy, no cookies, no redirects followed (the client decides on a
-// 301 itself) and its own gzip handling, so the cap counts decompressed bytes. tlsConf is nil
-// for the system roots.
-func newHTTPClient(tlsConf *tls.Config) *http.Client {
-	if tlsConf == nil {
-		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:               nil,
-			TLSClientConfig:     tlsConf,
-			ForceAttemptHTTP2:   true,
-			DisableCompression:  true,
-			TLSHandshakeTimeout: 10 * time.Second,
-			MaxIdleConns:        2,
-			IdleConnTimeout:     90 * time.Second,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
@@ -517,10 +486,7 @@ func (c *Client) roundTrip(ctx context.Context, u *url.URL, etag string) (*http.
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", apiVersion)
-	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("Accept-Encoding", "gzip")
+	ghhttp.SetHeaders(req.Header, c.userAgent)
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
@@ -840,21 +806,11 @@ func (c *Client) record(h http.Header) {
 	c.rates[resource] = Rate{Limit: limit, Remaining: remaining, Reset: time.Unix(reset, 0)}
 }
 
-// limited reads a 403 or 429: GitHub's rate limit when it carries retry-after, or no requests
-// remaining with a reset (at least minLimitWait away); until is when to try again, capped at
-// maxWait, and every request waits for it. false is any other 403 or 429: a plain failure (§4).
+// limited reads a 403 or 429 (ghhttp.Limited): a rate limit, which every request then waits for; until
+// is when to try again. false is any other 403 or 429: a plain failure (§4).
 func (c *Client) limited(h http.Header) (time.Time, bool) {
-	now := c.now()
-	var until time.Time
-	if wait := retryAfter(h.Get("Retry-After"), now); wait > 0 {
-		until = now.Add(min(wait, maxWait))
-	} else if h.Get("X-RateLimit-Remaining") == "0" {
-		reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
-		if err != nil {
-			return time.Time{}, false
-		}
-		until = clamp(time.Unix(reset, 0), now.Add(minLimitWait), now.Add(maxWait))
-	} else {
+	until, ok := ghhttp.Limited(h, c.now())
+	if !ok {
 		return time.Time{}, false
 	}
 	c.mu.Lock()
@@ -884,7 +840,7 @@ func (c *Client) allowed(kind Kind) error {
 		reserve = liveReserve
 	}
 	if r, ok := c.rates[coreResource]; ok && r.Remaining < reserve && now.Before(r.Reset) {
-		return &RateLimitError{Until: clamp(r.Reset, now, now.Add(maxWait))}
+		return &RateLimitError{Until: clamp(r.Reset, now, now.Add(ghhttp.MaxWait))}
 	}
 	return nil
 }
@@ -898,27 +854,6 @@ func clamp(t, lo, hi time.Time) time.Time {
 		return hi
 	}
 	return t
-}
-
-// retryAfter reads a Retry-After value, seconds or an HTTP date, as a wait from now; a missing,
-// invalid or past value is zero, seconds too large to parse mean maxWait.
-func retryAfter(v string, now time.Time) time.Duration {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0
-	}
-	if strings.Trim(v, "0123456789") == "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n > int64(maxWait/time.Second) {
-			return maxWait
-		}
-		return time.Duration(n) * time.Second
-	}
-	t, err := http.ParseTime(v)
-	if err != nil {
-		return 0
-	}
-	return max(t.Sub(now), 0)
 }
 
 // gate lets one request through at a time (GitHub's guidance against concurrent requests per

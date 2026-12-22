@@ -47,6 +47,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -59,6 +60,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/restlimit"
+	"github.com/hazptr/kei-kun/internal/secrets"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/status"
@@ -246,20 +248,18 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 // repoModules builds the extension index and the modules that follow repositories: the index
 // (extindex, a shared service registered as a module), extannounce, extlookup and github, in that
 // order, each feature module in its mode (fb), and returns github's chain step (references and
-// hints), nil when it isn't built. The index is always built, its group valid or not, whatever
-// its consumers' modes (ADR 0017 §3, ADR 0020 §2): github reads it as its catalog, extannounce and
+// hints), nil when it isn't built, and its dashboard section. The index is always built, its group
+// valid or not, whatever its consumers' modes (ADR 0017 §3, ADR 0020 §2): github reads it as its catalog, extannounce and
 // extlookup through their own interfaces. github publishes the open issues by extension to issues,
 // where extlookup reads them: empty while github isn't built. github asks acc for dismissals and
 // its scopes.
-func repoModules(fb *featureBuild, cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool,
-	client *bot.Client, issues *extissues.Service, pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit,
-	log *slog.Logger,
-) (mods []core.Module, step core.Trigger) {
-	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+func repoModules(fb *featureBuild, d featureDeps, issues *extissues.Service) (mods []core.Module, step []core.Trigger, pages []webapi.Provider) {
+	set, pool, guild, client, log := d.set, d.pool, d.guild, d.client, d.log
+	f := extindex.NewFetcher(extindex.NewHTTPClient(d.cfg.ExtreposAllowPrivate), version, time.Now)
 	idx := extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
 	mods = append(mods, idx)
 	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
-		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, pick, time.Now, log)
+		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, time.Now, log)
 	})
 	lookup, _ := fb.feature(extlookup.Name, nil, func(discordOut) core.Module {
 		return extlookup.New(idx, pool, issues, time.Now)
@@ -267,15 +267,30 @@ func repoModules(fb *featureBuild, cfg Config, guild snowflake.ID, set botSettin
 	mods = append(mods, ann, lookup)
 	var gh *github.Module
 	ghMod, ghBuilt := fb.feature("github", set.github.problems, func(out discordOut) core.Module {
-		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Access: acc, REST: out.rest, Caches: client.Caches, Global: global}
-		gh = github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, idx, issues, dc, time.Now, log)
+		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
+		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global}
+		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out), time.Now, log)
 		return gh
 	})
 	if ghBuilt {
-		step = gh
+		step, pages = []core.Trigger{gh}, []webapi.Provider{gh}
 	}
-	return append(mods, ghMod), step
+	return append(mods, ghMod), step, pages
+}
+
+// filingService is the github module's filing half (ADR 0026), its token sealed under a key derived
+// from the bot's own; an empty one fails the build.
+func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Service {
+	store, err := secrets.New(d.guild, d.cfg.Token)
+	if err != nil {
+		fb.err = errors.Join(fb.err, err)
+	}
+	return filing.New(filing.Deps{
+		Pool: d.pool, GuildID: d.guild, Settings: d.set.filing.src, Problems: d.set.filing.problems,
+		Shared: orEmpty(d.set.shared.src), Secrets: store, Client: filing.NewClient(version, time.Now),
+		Avatars: filing.NewAvatarClient(), IndexToken: d.cfg.GitHubToken, Posts: out.posts, Locales: d.pick, People: d.ppl,
+		Now: time.Now, Log: d.log.With(slog.String("module", "github")),
+	})
 }
 
 // tagsModule builds the tags module in its mode with its chain step and dashboard section, or
@@ -533,16 +548,14 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
 	stMod, stPages := stickyModule(fb, d)
 	mods = append(mods, stMod)
-	repoMods, refs := repoModules(fb, d.cfg, d.guild, d.set, d.pool, d.client, extissues.New(), d.pick, d.acc, d.global, d.log)
-	mods = append(mods, repoMods...)
-	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
-		chain = append(chain, refs)
-	}
+	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
+	repoMods, refs, ghPages := repoModules(fb, d, extissues.New())
+	mods, chain = append(mods, repoMods...), append(chain, refs...)
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
 	emMod, emPages := emojiModule(fb, d)
-	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, lvPages, emPages)
+	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
 	return mods, chain, pages
 }
 

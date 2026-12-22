@@ -403,6 +403,15 @@ func MsgNotInt(field Ref) Msg {
 	}
 }
 
+// MsgNotIssueForm: "{field} must be an issue form as owner/name/file.yml"
+func MsgNotIssueForm(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_issue_form",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be an issue form as owner/name/file.yml",
+	}
+}
+
 // MsgNotLanguage: "{field} contains {input}, not a language code"
 func MsgNotLanguage(field Ref, input Quoted) Msg {
 	return Msg{

@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { filingGroup } from "./fixtures";
+import {
+  byRow,
+  given,
+  isRepository,
+  newTokenUrl,
+  ownerOf,
+  repository,
+  switchedOn,
+  withForm,
+} from "./model";
+
+describe("github model", () => {
+  it("takes a pasted link as owner/name", () => {
+    expect(repository(" https://github.com/example/app/ ")).toBe("example/app");
+    expect(repository("https://github.com/example/app.git")).toBe("example/app");
+    expect(repository("example/.github")).toBe("example/.github");
+    expect(repository("app")).toBe("app");
+  });
+
+  it("names the owner of the first repository", () => {
+    expect(ownerOf(["", "app", "example/app", "other/app"])).toBe("example");
+    expect(ownerOf(["app"])).toBe("");
+    expect(isRepository("example/app/x")).toBe(false);
+    expect(isRepository("exa mple/app")).toBe(false);
+  });
+
+  it("fills in GitHub's token form", () => {
+    const u = new URL(newTokenUrl("example"));
+    expect(u.pathname).toBe("/settings/personal-access-tokens/new");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      name: "Discord issues",
+      target_name: "example",
+      issues: "write",
+      expires_in: "366",
+    });
+    expect(new URL(newTokenUrl("")).searchParams.has("target_name")).toBe(false);
+  });
+
+  it("puts a refusal at the row it is about, past the blank ones", () => {
+    const { names, at } = given(["", "example/app", " ", "example/docs"]);
+    expect(names).toEqual(["example/app", "example/docs"]);
+    expect(byRow({ "targets.1": ["a"], token: ["b"], targets: ["c"] }, at)).toEqual({
+      "targets.3": ["a"],
+      token: ["b"],
+      targets: ["c"],
+    });
+  });
+
+  it("switches a form on and off among the stored ones", () => {
+    expect(switchedOn(filingGroup(["a/b/c.yml"]))).toEqual(["a/b/c.yml"]);
+    expect(switchedOn(undefined)).toEqual([]);
+    expect(withForm(["a", "b"], "c", true)).toEqual({
+      forms: [{ form: "a" }, { form: "b" }, { form: "c" }],
+    });
+    expect(withForm(["a", "b"], "a", false)).toEqual({ forms: [{ form: "b" }] });
+  });
+});

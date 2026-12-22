@@ -3,7 +3,6 @@ package github
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,6 +13,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -51,10 +51,6 @@ const (
 	labelSep  = "|"
 	ignoreSep = ","
 )
-
-// repoPattern is a repository as owner/name in lower case: GitHub's login characters, not
-// starting with a hyphen, and its repository name characters.
-var repoPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}$`)
 
 // MatchMode is whether a repository's open issues feed hints and /ext.
 type MatchMode string
@@ -216,8 +212,7 @@ func checkRepo(key, s string) error {
 	if s != strings.ToLower(s) {
 		return core.ErrNotLowercase(key)
 	}
-	_, name, _ := strings.Cut(s, "/")
-	if !repoPattern.MatchString(s) || strings.Trim(name, ".-") == "" || strings.HasSuffix(name, ".git") {
+	if !ghhttp.ValidRepo(s) {
 		return core.ErrNotGitHubRepo(key)
 	}
 	return nil

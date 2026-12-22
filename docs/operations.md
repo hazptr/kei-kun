@@ -186,6 +186,18 @@ file; the next night's dump overwrites `keikun.tmp`:
 
 Keep a copy of `backups/` off the machine.
 
+### The GitHub account
+
+The token connected for issue filing ([filing.md](filing.md#token)) is in the database, encrypted under a
+key derived from `DISCORD_TOKEN`:
+
+- **A new `DISCORD_TOKEN`** makes it unreadable: health says `Reconnect the GitHub account`, the mod log
+  gets a post, and an administrator connects the account again on GitHub → Setup.
+- **A dump** holds the encrypted token; reading it needs `.env` too. Keep the two apart: whoever has both
+  can write issues as the account.
+- **A dump from before a Disconnect** brings the token back when it is restored. It is dead if it was
+  revoked, which is why *Revoke token* is ticked by default; else delete it on GitHub.
+
 ## Attachment copies
 
 With `MODLOG_ATTACHMENT_DIR` set ([configuration.md](configuration.md#attachment-copies)), copies of

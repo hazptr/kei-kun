@@ -64,7 +64,7 @@ func newSyncHarness(t *testing.T) *syncHarness {
 }
 
 func (h *syncHarness) newModule() *Module {
-	m := New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), Discord{}, h.clk.now, slog.New(slog.DiscardHandler))
+	m := New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), Discord{}, nil, h.clk.now, slog.New(slog.DiscardHandler))
 	m.perPage, m.minPerPage = 2, 1
 	return m
 }
@@ -788,13 +788,13 @@ func TestHealthLines(t *testing.T) {
 func TestJobs(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "", nil, extissues.New(), Discord{}, time.Now, log).Jobs(); len(jobs) != 0 {
+	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "", nil, extissues.New(), Discord{}, nil, time.Now, log).Jobs(); len(jobs) != 0 {
 		t.Errorf("jobs without a token = %v", jobs)
 	}
-	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{}, time.Now, log).Jobs(); len(jobs) != 2 || jobs[0].Name != "sync" || jobs[1].Name != "actions" {
+	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, time.Now, log).Jobs(); len(jobs) != 2 || jobs[0].Name != "sync" || jobs[1].Name != "actions" {
 		t.Errorf("jobs with a token = %v", jobs)
 	}
-	jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", &fakeCatalog{}, extissues.New(), Discord{}, time.Now, log).Jobs()
+	jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", &fakeCatalog{}, extissues.New(), Discord{}, nil, time.Now, log).Jobs()
 	if len(jobs) != 3 || jobs[0].Name != "sync" || jobs[1].Name != "actions" || jobs[2].Name != "catalog" {
 		t.Errorf("jobs with a token and a catalog = %v", jobs)
 	}

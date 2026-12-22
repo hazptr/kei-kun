@@ -1,6 +1,9 @@
 package github
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/github/filing"
+)
 
 // The module's capability and scopes (ADR 0018 §11).
 const (
@@ -18,12 +21,12 @@ type accessChecker interface {
 	In(m core.Member, s core.ScopeID) bool
 }
 
-// Capabilities are the module's capabilities.
+// Capabilities are the module's capabilities, filing's last.
 func Capabilities() []core.Capability {
-	return []core.Capability{{
+	return append([]core.Capability{{
 		ID: CapDismiss, Label: msgCapDismiss(), Help: msgCapDismissHelp(),
 		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, EveryoneOK: true,
-	}}
+	}}, filing.Capabilities()...)
 }
 
 // Scopes are the module's scopes, Staff by default, edited by settings.github.

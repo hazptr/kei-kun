@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 )
 
 // clock is a settable test clock.
@@ -67,7 +69,7 @@ func newFake(tb testing.TB, h fakeHandler) *fake {
 	tb.Cleanup(f.srv.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(f.srv.Certificate())
-	hc := newHTTPClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
+	hc := ghhttp.NewClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
 	tb.Cleanup(hc.CloseIdleConnections)
 	base, err := url.Parse(f.srv.URL)
 	if err != nil {
@@ -764,27 +766,6 @@ func TestGateCancelledWaiter(t *testing.T) {
 	}
 }
 
-func TestRetryAfter(t *testing.T) {
-	t.Parallel()
-	now := newClock().now()
-	tests := []struct {
-		in   string
-		want time.Duration
-	}{
-		{"", 0},
-		{"30", 30 * time.Second},
-		{"99999999999999999999", maxWait},
-		{now.Add(time.Minute).Format(http.TimeFormat), time.Minute},
-		{now.Add(-time.Minute).Format(http.TimeFormat), 0},
-		{"soon", 0},
-	}
-	for _, tt := range tests {
-		if got := retryAfter(tt.in, now); got != tt.want {
-			t.Errorf("retryAfter(%q) = %v, want %v", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestSecondCheckAfterGate(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
@@ -927,9 +908,9 @@ func (lateDoer) Do(r *http.Request) (*http.Response, error) {
 
 func TestTimeoutBeforeNilError(t *testing.T) {
 	t.Parallel()
-	c := newClient(lateDoer{}, &url.URL{Scheme: "https", Host: apiHost}, "tok", "test", newClock().now)
+	c := newClient(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now)
 	c.syncTimeout = 50 * time.Millisecond
-	if _, err := c.Issues(t.Context(), "https://"+apiHost+"/repos/o/n/issues", "", 0); !errors.Is(err, ErrTimeout) {
+	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", "", 0); !errors.Is(err, ErrTimeout) {
 		t.Errorf("err = %v, want ErrTimeout: a body finished after the limit doesn't count", err)
 	}
 }
@@ -957,7 +938,7 @@ func TestOtherResource(t *testing.T) {
 func TestShorterWaitKeepsLonger(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	c := newClient(nil, &url.URL{Scheme: "https", Host: apiHost}, "tok", "test", clk.now)
+	c := newClient(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now)
 	now := clk.now()
 	if until, ok := c.limited(http.Header{"Retry-After": {"600"}}); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("first wait = %v, %v", until, ok)
@@ -1066,7 +1047,7 @@ func TestTokenNotInErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newClient(newHTTPClient(nil), base, token, "test", newClock().now)
+	c := newClient(ghhttp.NewClient(nil), base, token, "test", newClock().now)
 	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "", 0)
 	if !errors.Is(err, ErrConnect) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 		t.Errorf("connection refused: err = %v", err)

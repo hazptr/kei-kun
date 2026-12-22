@@ -120,3 +120,17 @@ sql:
       go:
         <<: *go
         out: internal/modes/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/secrets/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/secrets/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/github/filing/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/github/filing/internal/queries

@@ -406,7 +406,7 @@ func TestDismissWriteHangs(t *testing.T) {
 		r := &discordtest.Rest{}
 		c := discordtest.Client(r)
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
-			time.Now, slog.New(slog.DiscardHandler))
+			nil, time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		id := dismissID(member, hintThread)
 		start := time.Now()

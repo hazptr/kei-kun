@@ -1,0 +1,275 @@
+package filing
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/settings"
+)
+
+// asks are the requests for forms among reqs, without the token.
+func asks(reqs []string) []string {
+	var out []string
+	for _, r := range reqs {
+		f := strings.Fields(r)
+		if strings.Contains(f[1], "ISSUE_TEMPLATE") || strings.Contains(f[1], "/blobs/") {
+			out = append(out, f[1])
+		}
+	}
+	return out
+}
+
+func TestForms(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app", "example/docs")
+	e.gh.requests()
+	e.step()
+	app, docs := "/repositories/11/contents/.github/ISSUE_TEMPLATE", "/repositories/12/contents/.github/ISSUE_TEMPLATE"
+	owner := "/repos/example/.github/contents/.github/ISSUE_TEMPLATE"
+	if got := asks(e.gh.requests()); !slices.Equal(got, []string{app, "/repositories/11/git/blobs/" + sha(simpleForm), docs, owner}) {
+		t.Errorf("first read asked %q", got)
+	}
+	f, _ := call[Forms](e, "GET "+PathForms, nil)
+	want := Form{
+		Form: "example/app/bug.yml", Target: "Example/App", File: "bug.yml", Name: "Bug",
+		URL: "https://github.com/Example/App/blob/HEAD/.github/ISSUE_TEMPLATE/bug.yml",
+	}
+	if len(f.Items) != 1 || f.Items[0] != want || f.ReadAt == nil {
+		t.Errorf("forms %+v", f)
+	}
+
+	// Nothing changed: one conditional request for a target with a directory.
+	e.clk.add(formsEvery)
+	e.step()
+	if got := asks(e.gh.requests()); !slices.Equal(got, []string{app, docs, owner}) {
+		t.Errorf("unchanged, asked %q", got)
+	}
+
+	// The owner's defaults serve a repository without its own, and only changed files are read.
+	e.gh.edit(func() {
+		e.gh.repos = append(e.gh.repos, &ghRepo{id: 13, name: "example/.github", files: map[string]string{"ask.yaml": simpleForm}})
+		e.gh.repos[0].files = map[string]string{
+			"bug.yml": simpleForm, "big.yml": strings.Repeat("#", maxFile+1), "bad.yml": "name: [", "nul.yml": "name: a\x00b",
+			"odd.yml": "name: Odd\nbody:\n  - type: slider\n    attributes: {label: x}\n",
+		}
+	})
+	e.clk.add(formsEvery)
+	e.step()
+	reqs := asks(e.gh.requests())
+	if len(reqs) != 7 || slices.Contains(reqs, "/repositories/11/git/blobs/"+sha(simpleForm)) ||
+		!slices.Contains(reqs, "/repos/example/.github/git/blobs/"+sha(simpleForm)) {
+		t.Errorf("changed, asked %q", reqs)
+	}
+	f, _ = call[Forms](e, "GET "+PathForms, nil)
+	got := map[string]string{}
+	for _, i := range f.Items {
+		got[i.Form] = i.Problem
+	}
+	if fmt.Sprint(got) != fmt.Sprint(map[string]string{
+		"example/app/bug.yml": "", "example/app/big.yml": "Over 64 KiB", "example/app/bad.yml": "Not a valid form",
+		"example/app/nul.yml": "Not a valid form", "example/app/odd.yml": "Unknown field type: slider", "example/docs/ask.yaml": "",
+	}) {
+		t.Errorf("problems %q", got)
+	}
+	if u := f.Items[len(f.Items)-1].URL; u != "https://github.com/example/.github/blob/HEAD/.github/ISSUE_TEMPLATE/ask.yaml" {
+		t.Errorf("url %s", u)
+	}
+	e.set.Forms = []FormRef{{"example/app/bug.yml"}, {"example/app/odd.yml"}, {"example/app/gone.yml"}}
+	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{
+		"example/app/odd.yml: unknown element type slider", "example/app/gone.yml: form not found",
+	}) {
+		t.Errorf("health problems %q", h.Problems)
+	}
+
+	// A failed read keeps the last copy and stops no other target.
+	e.gh.edit(func() {
+		e.gh.repos[0].files["bug.yml"] = simpleForm + "# changed\n"
+		e.gh.status["/repositories/11/git/blobs/"+sha(simpleForm+"# changed\n")] = http.StatusBadGateway
+	})
+	e.clk.add(formsEvery)
+	e.step()
+	if got := asks(e.gh.requests()); !slices.Contains(got, docs) {
+		t.Errorf("the next target wasn't read: %q", got)
+	}
+	if f, _ = call[Forms](e, "GET "+PathForms, nil); len(f.Items) != 6 {
+		t.Errorf("forms after a failed read: %+v", f)
+	}
+	e.gh.edit(func() { clear(e.gh.status); e.gh.repos[0].files = map[string]string{"bug.yml": simpleForm} })
+	f, summary := call[Forms](e, "POST "+PathRefresh, map[string]any{})
+	if len(f.Items) != 2 || summary != "refresh issue forms" {
+		t.Errorf("refreshed: %+v %q", f, summary)
+	}
+}
+
+func TestFormLimit(t *testing.T) {
+	t.Parallel()
+	files := make([]file, 0, 63)
+	for i := range 60 {
+		files = append(files, file{Name: fmt.Sprintf("f%02d.yml", 59-i), Type: "file"})
+	}
+	files = append(files, file{Name: "a.yml", Type: "dir"}, file{Name: "CONFIG.yml", Type: "file"}, file{Name: ".yml", Type: "file"})
+	if got := formFiles(files); len(got) != maxFiles || got[0].Name != "f00.yml" {
+		t.Errorf("%d files from %s", len(got), got[0].Name)
+	}
+}
+
+// TestCanary: the token is in no answer, audit row, log line, health text, error or table but its
+// own encrypted one.
+func TestCanary(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	bad := "github" + "_pat_" + strings.Repeat("Z9", 20)
+	_, _ = e.serve("POST "+PathCheck, tokenBody(bad, 0, "example/app"))
+	_, _ = e.serve("POST "+PathCheck, map[string]any{"token": map[string]any{"x": bad}, "targets": []string{"example/app"}})
+	_, _ = e.serve("POST "+PathAccount, tokenBody(tokenA+"-", botAccount, "example/app"))
+	_, _ = e.serve("POST "+PathCheck, tokenBody(tokenA, 0, "example/app"))
+	e.connect(tokenA, "example/app", "example/docs")
+	e.step()
+	e.connect(tokenB, "example/app")
+	e.step()
+	_, _ = e.serve("GET "+PathAccount, nil)
+	_, _ = e.serve("GET "+PathForms, nil)
+	_, _ = e.serve("POST "+PathTest, map[string]any{})
+	health := fmt.Sprintf("%+v", e.s.Health(t.Context()))
+	e.gh.srv.CloseClientConnections()
+	e.gh.srv.Close()
+	_, _ = e.serve("POST "+PathTest, map[string]any{})
+	_, _ = e.serve("POST "+PathCheck, tokenBody(tokenC, 0, "example/app"))
+	_, _ = e.serve("POST "+PathDisconnect, Disconnect{Revoke: true})
+	e.step()
+	health += fmt.Sprintf("%+v %+v %#v", e.s.Health(t.Context()), e.posts.texts(), e.s.indexToken)
+
+	var tables strings.Builder
+	for _, table := range []string{"secrets", "github_filing_account", "github_filing_targets", "github_forms", "github_filing_revocation"} {
+		rows, err := e.pool.Query(t.Context(), "SELECT t::text FROM "+table+" t")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			tables.WriteString(s + "\n")
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(tables.String(), `\\x`) {
+		t.Error("no sealed row to look at")
+	}
+	for where, text := range map[string]string{
+		"answers and audit": e.seen.String(), "logs": e.logs.String(), "health and posts": health, "tables": tables.String(),
+	} {
+		for _, tok := range []string{tokenA, tokenB, tokenC, bad} {
+			secret := strings.TrimPrefix(tok, "github"+"_pat_")
+			if strings.Contains(text, secret) || strings.Contains(text, fmt.Sprintf("%x", tok)) {
+				t.Errorf("a token is in %s", where)
+			}
+		}
+	}
+}
+
+// TestRevealCallers: only the GitHub client reads a secret's text (ADR 0026 §3).
+func TestRevealCallers(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..", "..")
+	fset := token.NewFileSet()
+	var got []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "node_modules" || d.Name() == ".git" || filepath.Base(path) == "secrets" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "Reveal" {
+				rel, _ := filepath.Rel(root, path)
+				got = append(got, filepath.ToSlash(rel))
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/github/filing/client.go"}; !slices.Equal(slices.Compact(got), want) {
+		t.Errorf("Reveal is called in %q, want %q", got, want)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	t.Parallel()
+	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
+		t.Error(err)
+	}
+	for form, ok := range map[string]bool{
+		"example/app/bug.yml": true, "example/.github/Bug report.yaml": true,
+		"Example/app/bug.yml": false, "example/bug.yml": false, "bug.yml": false, "example/app/bug.md": false,
+		"example/app/config.yml": false, "example/app/a/bug.yml": false, "": false,
+	} {
+		if err := (Settings{Forms: []FormRef{{form}}}).Validate(); (err == nil) != ok {
+			t.Errorf("%q: %v", form, err)
+		}
+	}
+	if err := (Settings{Forms: []FormRef{{"example/app/bug.yml"}, {"example/app/bug.yml"}}}).Validate(); err == nil {
+		t.Error("the same form twice passes")
+	}
+}
+
+func TestParseExpiry(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"2026-12-31 10:00:00 UTC": "2026-12-31T10:00:00Z", "2026-12-31 10:00:00 +0200": "2026-12-31T08:00:00Z",
+		"2026-12-31T10:00:00Z": "2026-12-31T10:00:00Z", "": "0001-01-01T00:00:00Z", "soon": "0001-01-01T00:00:00Z",
+	} {
+		if got := parseExpiry(in).Format("2006-01-02T15:04:05Z07:00"); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestPseudo: every text the setup's answers show comes from the catalog.
+func TestPseudo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app", "example/docs")
+	e.gh.edit(func() { e.gh.repos[1].archived = true; e.gh.repos[0].files["x.yml"] = "name: [" })
+	call[Checked](e, "POST "+PathTest, map[string]any{})
+	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
+	a, summary := call[Account](e, "POST "+PathTargets, map[string]any{"targets": []string{"example/app"}, "accountId": botAccount})
+	i18ntest.NoEnglish(t, strings.NewReplacer("project-bot", "", "Example/App", "").Replace(summary))
+	if len(a.Targets) != 1 {
+		t.Errorf("%+v", a)
+	}
+	e.step()
+	f, _ := call[Forms](e, "GET "+PathForms, nil)
+	i18ntest.NoEnglish(t, f.Items[1].Problem)
+	c, _ := call[Checked](e, "POST "+PathCheck, map[string]any{"targets": []string{"example/docs"}})
+	i18ntest.NoEnglish(t, c.Targets[0].Problem)
+	_, _, texts := e.refused("POST "+PathCheck, map[string]any{"token": "x", "targets": []string{"example/app"}})
+	i18ntest.NoEnglish(t, texts["token"])
+}

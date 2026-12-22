@@ -1,0 +1,522 @@
+package filing
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/secrets"
+	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+const (
+	testGuild  snowflake.ID = 100
+	adminID    snowflake.ID = 7
+	modLog     snowflake.ID = 55
+	botAccount int64        = 9001
+	appRepo    int64        = 11
+	docsRepo   int64        = 12
+)
+
+// The tokens, joined so the source holds nothing token-shaped.
+const (
+	pat    = "github" + "_pat_"
+	tokenA = pat + "A1A1A1A1A1A1A1A1A1A1A1A1"
+	tokenB = pat + "B2B2B2B2B2B2B2B2B2B2B2B2"
+	tokenC = pat + "C3C3C3C3C3C3C3C3C3C3C3C3"
+)
+
+const simpleForm = `name: Bug
+description: A bug
+body:
+  - type: input
+    attributes: {label: What}
+`
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// ghAccount is a token's account at the fake GitHub.
+type ghAccount struct {
+	id      int64
+	login   string
+	kind    string // "" User
+	expires string
+	refuses bool // can't open issues: 403
+}
+
+// ghRepo is a repository at the fake GitHub. files are its issue templates.
+type ghRepo struct {
+	id                           int64
+	name                         string
+	private, archived, issuesOff bool
+	role                         string // the highest of permissions; "" triage
+	files                        map[string]string
+}
+
+// ghFake is GitHub as filing uses it. Every request is recorded as "METHOD /path token".
+type ghFake struct {
+	mu      sync.Mutex
+	tokens  map[string]*ghAccount
+	revoked []string // asked to revoke
+	keep    bool     // revoking takes no effect
+	repos   []*ghRepo
+	moved   map[string]string
+	status  map[string]int // path → answered instead
+	issues  int            // the status of a POST of an issue; 0: 422
+	reqs    []string
+	bodies  []string
+	// hold, when set, is run for each request outside the lock.
+	hold func(r *http.Request)
+	srv  *httptest.Server
+}
+
+func newFake(tb testing.TB) *ghFake {
+	tb.Helper()
+	g := &ghFake{
+		tokens: map[string]*ghAccount{
+			tokenA: {id: botAccount, login: "project-bot", expires: "2027-12-01 10:00:00 UTC"},
+			tokenB: {id: botAccount, login: "project-bot", expires: "2028-01-01 10:00:00 UTC"},
+			tokenC: {id: 9002, login: "someone-else"},
+		},
+		repos: []*ghRepo{
+			{id: appRepo, name: "Example/App", files: map[string]string{"bug.yml": simpleForm, "config.yml": "x: 1", "old.md": "hi"}},
+			{id: docsRepo, name: "example/docs"},
+		},
+		moved: map[string]string{}, status: map[string]int{},
+	}
+	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
+	tb.Cleanup(g.srv.Close)
+	return g
+}
+
+func (g *ghFake) edit(fn func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	fn()
+}
+
+// requests are the requests so far, and forgets them.
+func (g *ghFake) requests() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := g.reqs
+	g.reqs = nil
+	return out
+}
+
+func sha(s string) string {
+	h := sha1.Sum([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	g.mu.Lock()
+	hold := g.hold
+	g.reqs = append(g.reqs, r.Method+" "+r.URL.Path+" "+tok)
+	g.bodies = append(g.bodies, string(body))
+	g.mu.Unlock()
+	if hold != nil {
+		hold(r)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if s, ok := g.status[r.URL.Path]; ok {
+		w.WriteHeader(s)
+		return
+	}
+	if r.URL.Path == "/credentials/revoke" {
+		var in struct {
+			Credentials []string `json:"credentials"`
+		}
+		_ = json.Unmarshal(body, &in)
+		g.revoked = append(g.revoked, in.Credentials...)
+		if !g.keep {
+			for _, c := range in.Credentials {
+				delete(g.tokens, c)
+			}
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	acc := g.tokens[tok]
+	if acc == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"message":"Bad credentials: `+tok+`"}`)
+		return
+	}
+	if acc.expires != "" {
+		w.Header().Set(expiryHeader, acc.expires)
+	}
+	if r.URL.Path == "/user" {
+		kind := acc.kind
+		if kind == "" {
+			kind = "User"
+		}
+		answer(w, map[string]any{"id": acc.id, "login": acc.login, "type": kind, "avatar_url": "https://" + avatarHost + "/u/1?v=4"})
+		return
+	}
+	g.serveRepo(w, r, acc)
+}
+
+func answer(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// serveRepo answers under /repos/{owner}/{name} and /repositories/{id}.
+func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccount) {
+	seg := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	var repo *ghRepo
+	var rest string
+	switch {
+	case seg[0] == "repos" && len(seg) >= 3:
+		name := strings.ToLower(seg[1] + "/" + seg[2])
+		if to, ok := g.moved[name]; ok {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusMovedPermanently)
+			return
+		}
+		i := slices.IndexFunc(g.repos, func(r *ghRepo) bool { return strings.EqualFold(r.name, name) })
+		if i >= 0 {
+			repo = g.repos[i]
+		}
+		rest = strings.Join(seg[3:], "/")
+	case seg[0] == "repositories" && len(seg) >= 2:
+		i := slices.IndexFunc(g.repos, func(r *ghRepo) bool { return strconv.FormatInt(r.id, 10) == seg[1] })
+		if i >= 0 {
+			repo = g.repos[i]
+		}
+		rest = strings.Join(seg[2:], "/")
+	}
+	if repo == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	switch {
+	case rest == "":
+		answer(w, map[string]any{
+			"id": repo.id, "full_name": repo.name, "private": repo.private, "archived": repo.archived,
+			"has_issues": !repo.issuesOff, "permissions": permissions(repo.role),
+		})
+	case rest == "issues":
+		status := http.StatusUnprocessableEntity
+		if acc.refuses {
+			status = http.StatusForbidden
+		}
+		if g.issues != 0 {
+			status = g.issues
+		}
+		w.WriteHeader(status)
+	case rest == "contents/.github/ISSUE_TEMPLATE":
+		g.serveListing(w, r, repo)
+	case strings.HasPrefix(rest, "git/blobs/"):
+		for _, src := range repo.files {
+			if sha(src) == strings.TrimPrefix(rest, "git/blobs/") {
+				answer(w, map[string]any{"encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(src))})
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func permissions(role string) map[string]bool {
+	if role == "" {
+		role = "triage"
+	}
+	out := map[string]bool{}
+	order := []string{"pull", "triage", "push", "maintain", "admin"}
+	for i, p := range order {
+		out[p] = i <= slices.Index(order, role)
+	}
+	return out
+}
+
+func (g *ghFake) serveListing(w http.ResponseWriter, r *http.Request, repo *ghRepo) {
+	if repo.files == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	names := make([]string, 0, len(repo.files))
+	for n := range repo.files {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	all := ""
+	out := []map[string]any{}
+	for _, n := range names {
+		all += n + sha(repo.files[n])
+		out = append(out, map[string]any{"name": n, "type": "file", "sha": sha(repo.files[n]), "size": len(repo.files[n])})
+	}
+	tag := `"` + sha(all) + `"`
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("ETag", tag)
+	answer(w, out)
+}
+
+// noAvatars is the avatar host, unreachable.
+type noAvatars struct{}
+
+func (noAvatars) Do(*http.Request) (*http.Response, error) { return nil, errors.New("no network") }
+
+// png answers every avatar with a small picture.
+type png struct{ got *http.Request }
+
+func (p *png) Do(r *http.Request) (*http.Response, error) {
+	p.got = r
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("\x89PNG\r\n\x1a\nxx"))}, nil
+}
+
+type posts struct {
+	mu  sync.Mutex
+	got []logpost.Post
+}
+
+func (p *posts) Enqueue(_ context.Context, _ snowflake.ID, post logpost.Post) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.got = append(p.got, post)
+}
+
+// texts are the posts' descriptions, and forgets them.
+func (p *posts) texts() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.got))
+	for i := range p.got {
+		out = append(out, p.got[i].Embeds[0].Description)
+	}
+	p.got = nil
+	return out
+}
+
+type noPeople struct{}
+
+func (noPeople) Resolve(context.Context, []snowflake.ID, map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
+	return map[snowflake.ID]people.Person{}
+}
+
+// lockedBuffer is a log safe for concurrent writers.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+type env struct {
+	t     *testing.T
+	s     *Service
+	pool  *pgxpool.Pool
+	gh    *ghFake
+	clk   *clock
+	logs  *lockedBuffer
+	posts *posts
+	set   Settings
+	due   schedule
+	// seen is every answer and audit summary of serve, for the canary.
+	seen *lockedBuffer
+}
+
+// newEnv is a service over a fresh database and a fake GitHub, at 2026-12-22.
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{
+		t: t, pool: testdb.Pool(t), gh: newFake(t), clk: &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)},
+		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{},
+	}
+	e.s = e.service("discord secret")
+	return e
+}
+
+func (e *env) service(discordToken string) *Service {
+	e.t.Helper()
+	store, err := secrets.New(testGuild, discordToken)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	base, err := url.Parse(e.gh.srv.URL)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	shared := core.Shared{}
+	shared.Logs.Mod = modLog
+	return New(Deps{
+		Pool: e.pool, GuildID: testGuild, Settings: settingsOf{e}, Shared: core.Fixed(shared), Secrets: store,
+		Client:  newClient(noRedirects(), base, "test", e.clk.now),
+		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: noPeople{}, Now: e.clk.now,
+		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+}
+
+func noRedirects() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+type settingsOf struct{ e *env }
+
+func (s settingsOf) Current() Settings { return s.e.set }
+
+type provider struct{ s *Service }
+
+func (provider) Name() string              { return "github" }
+func (provider) Title() core.Msg           { return core.Literal("GitHub") }
+func (provider) Cap() core.CapID           { return webapi.CapUse }
+func (p provider) API(r *webapi.Router)    { p.s.API(r) }
+func (e *env) path(p string) (m, u string) { m, u, _ = strings.Cut(p, " "); return m, u }
+
+// serve answers "METHOD /path" as the dashboard does past its gate.
+func (e *env) serve(route string, body any) (*httptest.ResponseRecorder, string) {
+	e.t.Helper()
+	sec, err := webapi.Collect(provider{e.s})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	method, path := e.path(route)
+	i := slices.IndexFunc(sec.Endpoints, func(ep webapi.Endpoint) bool { return ep.Path == path && ep.Method == method })
+	if i < 0 {
+		e.t.Fatalf("no route %s", route)
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(e.t.Context(), method, path, bytes.NewReader(b))
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: adminID, Name: "admin"}))
+	rec := httptest.NewRecorder()
+	if err := sec.Endpoints[i].Serve(rec, r.WithContext(ctx)); err != nil {
+		e.t.Fatalf("%s: %v", route, err)
+	}
+	_, _ = e.seen.Write([]byte(rec.Body.String() + "\n" + summary() + "\n"))
+	return rec, summary()
+}
+
+func call[T any](e *env, route string, body any) (T, string) {
+	e.t.Helper()
+	rec, summary := e.serve(route, body)
+	var v T
+	if rec.Code != http.StatusOK {
+		e.t.Fatalf("%s: %d %s", route, rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		e.t.Fatal(err)
+	}
+	return v, summary
+}
+
+// refused is route's refusal: its status, code, and message by field ("" the message itself).
+func (e *env) refused(route string, body any) (status int, code string, texts map[string]string) {
+	e.t.Helper()
+	rec, summary := e.serve(route, body)
+	var v webapi.Envelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || v.Error.Code == "" {
+		e.t.Fatalf("%s: not refused: %d %s", route, rec.Code, rec.Body)
+	}
+	if summary != "" {
+		e.t.Errorf("%s: refused, yet summary %q", route, summary)
+	}
+	texts = map[string]string{"": v.Error.Message}
+	for _, f := range v.Error.Fields {
+		texts[f.Field] = f.Message
+	}
+	return rec.Code, v.Error.Code, texts
+}
+
+// body is a request with a token as text: secrets.Value would send its mask.
+func tokenBody(token string, id int64, targets ...string) map[string]any {
+	b := map[string]any{"token": token, "targets": targets}
+	if id != 0 {
+		b["accountId"] = id
+	}
+	return b
+}
+
+func (e *env) connect(token string, targets ...string) Account {
+	e.t.Helper()
+	a, _ := call[Account](e, "POST "+PathAccount, tokenBody(token, botAccount, targets...))
+	return a
+}
+
+// step runs the job once.
+func (e *env) step() time.Time {
+	e.t.Helper()
+	next, err := e.s.step(e.t.Context(), &e.due)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return next
+}
+
+// stored is the secret of name, as text; "" none.
+func (e *env) stored(name string) string {
+	e.t.Helper()
+	v, err := e.s.Secrets.Get(e.t.Context(), e.pool, name)
+	if errors.Is(err, secrets.ErrNotFound) {
+		return ""
+	}
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, tok := range []string{tokenA, tokenB, tokenC} {
+		if v.Equal(secrets.NewValue(tok)) {
+			return tok
+		}
+	}
+	return "unknown"
+}

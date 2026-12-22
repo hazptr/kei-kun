@@ -1,0 +1,119 @@
+import { screen } from "@testing-library/react";
+import { afterEach, describe, it, vi } from "vitest";
+import { formatStarted } from "@/app/format";
+import { fullTime } from "@/app/list";
+import { relativeTime } from "@/app/strings";
+import { renderApp } from "@/test/app";
+import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import {
+  account,
+  base,
+  checked,
+  checkedAt,
+  connectedAt,
+  expiresAt,
+  filingGroup,
+  form,
+  forms,
+  githubApi,
+  settingsGroups,
+  target,
+  token,
+} from "./fixtures";
+import { section } from "./routes";
+
+vi.mock("@/app/strings", async (importOriginal) =>
+  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
+);
+
+const now = Date.parse("2026-12-22T12:00:00Z");
+
+// Data shown as it comes: the server's section titles and problems, names, GitHub's own, times.
+const values = [
+  "Helper", // the bot
+  "GitHub",
+  "Settings",
+  "Rowan",
+  "R",
+  "@project-bot",
+  "project-bot",
+  "@old-bot",
+  "old-bot",
+  "9001",
+  "owner/name",
+  "github_pat_…",
+  "example/app/bug.yml",
+  "example/app/gone.yml",
+  "example/app",
+  "example/docs",
+  "gone.yml",
+  "Bug report",
+  "Archived. Unarchive it.",
+  "Unknown field type: slider",
+  ...[connectedAt, checkedAt, expiresAt].flatMap((at) => [
+    relativeTime(at, now),
+    fullTime(at),
+    formatStarted(at),
+  ]),
+];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("GitHub setup in en-XA", () => {
+  it("leaves no English in the steps and the dialog", async () => {
+    const { api } = githubApi({}, () =>
+      checked({ expiresAt: null, previous: { id: 9001, login: "old-bot", avatar: "" } }),
+    );
+    const { user } = renderApp(api, { path: "/m/github/setup", sections: [section] });
+    await user.type(
+      await screen.findByRole("textbox", { name: pseudo("Repository {n}", { n: 1 }) }),
+      "example/app",
+    );
+    expectNoEnglish(renderedTexts(), values);
+    await user.click(screen.getByLabelText(pseudo("Token")));
+    await user.paste(token);
+    await user.click(screen.getByRole("button", { name: pseudo("Check") }));
+    await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it.each(["running", "revoked", "not_revoked"] as const)(
+    "leaves no English on a connected account (%s)",
+    async (state) => {
+      vi.useFakeTimers({ toFake: ["Date"], now });
+      const { api } = githubApi({
+        [`${base}/account`]: account({
+          state: "unreadable",
+          revocation: { login: "old-bot", state },
+          targets: [
+            target({ role: "admin", writes: true }),
+            target({
+              id: 12,
+              name: "example/docs",
+              role: "none",
+              labels: false,
+              problem: "Archived. Unarchive it.",
+            }),
+          ],
+        }),
+        [`${base}/forms`]: forms(form({ problem: "Unknown field type: slider" })),
+        [settingsGroups]: { groups: [filingGroup(["example/app/gone.yml"])] },
+      });
+      const { user } = renderApp(api, { path: "/m/github/setup", sections: [section] });
+      await screen.findByText(pseudo("Missing"));
+      expectNoEnglish(renderedTexts(), values);
+      await user.click(screen.getByRole("button", { name: pseudo("Disconnect") }));
+      await screen.findByRole("alertdialog");
+      expectNoEnglish(renderedTexts(), values);
+    },
+  );
+
+  it("leaves no English for a viewer who can't connect", async () => {
+    const { api } = githubApi({}, undefined, ["settings.view"]);
+    renderApp(api, { path: "/m/github/setup", sections: [section] });
+    await screen.findByText(pseudo("No forms"));
+    expectNoEnglish(renderedTexts(), values);
+  });
+});

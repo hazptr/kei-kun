@@ -1,0 +1,297 @@
+// Package filing files GitHub issues from Discord as the project's own GitHub account (ADR 0026):
+// so far connecting the account and its repositories, keeping them checked, and reading their
+// issue forms. It is part of the github module, which gives it its jobs, health and dashboard
+// routes. Nothing is filed yet.
+package filing
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/secrets"
+)
+
+// The secrets' names: the token in use, and one being revoked.
+const (
+	secretToken = "github.filing"     //nolint:gosec // a name, not a credential
+	secretOld   = "github.filing_old" //nolint:gosec // a name, not a credential
+)
+
+const (
+	// checkEvery is how often the account and its targets are read, formsEvery how often the forms.
+	checkEvery = time.Hour
+	formsEvery = 10 * time.Minute
+	// retryEvery is when a read GitHub didn't answer is tried again.
+	retryEvery = 5 * time.Minute
+	// callTimeout bounds one step of the job.
+	callTimeout = 5 * time.Minute
+)
+
+// CapConnect connects the account and chooses its repositories (ADR 0026 §12): Administrators,
+// until granted.
+const CapConnect core.CapID = "github.connect"
+
+// Capabilities are filing's capabilities, declared by the github module.
+func Capabilities() []core.Capability {
+	return []core.Capability{{ID: CapConnect, Label: msgCapConnect(), Help: msgCapConnectHelp(), Dangerous: true}}
+}
+
+// poster queues the mod-log notices (logpost.Poster).
+type poster interface {
+	Enqueue(ctx context.Context, channelID snowflake.ID, post logpost.Post)
+}
+
+// locales picks each output's printer (i18n.Locales).
+type locales interface {
+	ForServer() *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
+}
+
+// peopleResolver names people for the dashboard (people.Resolver).
+type peopleResolver interface {
+	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
+}
+
+// Deps are what the service is built over.
+type Deps struct {
+	Pool    *pgxpool.Pool
+	GuildID snowflake.ID
+	// Settings is the filing group; nil while the stored one is invalid (Problems), which leaves
+	// only the forms' switches out of use.
+	Settings core.Source[Settings]
+	Problems []core.FieldError
+	Shared   core.Source[core.Shared]
+	Secrets  *secrets.Store
+	Client   *Client
+	Avatars  httpDoer // NewAvatarClient's
+	// IndexToken is GITHUB_TOKEN, refused as the account's token; "" none.
+	IndexToken string
+	Posts      poster
+	Locales    locales
+	People     peopleResolver
+	Now        func() time.Time
+	Log        *slog.Logger
+}
+
+// Service is filing's half of the github module.
+type Service struct {
+	Deps
+	indexToken secrets.Value
+
+	// changing holds one token while a request changes the connection; reading one while the
+	// forms are read.
+	changing chan struct{}
+	reading  chan struct{}
+	wake     chan struct{}
+	// readForms asks the job for the forms now, whenever they were read last.
+	readForms atomic.Bool
+
+	mu    sync.Mutex
+	forms []parsed // the stored forms, read; by target and file
+	// failing is why GitHub hasn't been read for failures checks in a row.
+	failing  error
+	failures int
+}
+
+// New returns the service.
+func New(d Deps) *Service {
+	s := &Service{
+		Deps: d, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+	}
+	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
+	return s
+}
+
+// Job is filing's background job: the account and target checks, the forms, the expiry notices and
+// a token's revocation. It needs no GITHUB_TOKEN and runs in Shadow too.
+func (s *Service) Job() core.Job { return core.Job{Name: "filing", Run: s.run} }
+
+// kick wakes the job.
+func (s *Service) kick() {
+	select {
+	case s.wake <- struct{}{}:
+	default: // awake already
+	}
+}
+
+// hold takes turn, one of the service's one-token channels, and returns what gives it back.
+func hold(ctx context.Context, turn chan struct{}) (release func(), err error) {
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err() //nolint:wrapcheck // the caller's own
+	}
+}
+
+// schedule is when the job's work is due; the job's only.
+type schedule struct {
+	connection  time.Time // the connectedAt it is for
+	check       time.Time
+	forms       time.Time
+	revoke      time.Time
+	revoking    time.Time // the start of the revocation revoke is for
+	revokeWait  time.Duration
+	revokeTaken bool // GitHub took the revocation of the token in secretOld
+}
+
+func (s *Service) run(ctx context.Context) error {
+	if err := s.parseForms(ctx); err != nil {
+		return err
+	}
+	var due schedule
+	for {
+		next, err := s.step(ctx, &due)
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // the end of the run is no failure
+		}
+		if err != nil {
+			return err // the database's: the host starts the job again
+		}
+		t := time.NewTimer(max(next.Sub(s.Now()), time.Second))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-s.wake:
+			t.Stop()
+		case <-t.C:
+		}
+	}
+}
+
+// step does what is due and returns when to come back. An error is the database's.
+func (s *Service) step(ctx context.Context, due *schedule) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	next := s.Now().Add(checkEvery)
+	running, err := s.revokeStep(ctx, due)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if running {
+		next = earlier(next, due.revoke)
+	}
+	a, ok, err := readAccount(ctx, s.Pool, s.GuildID)
+	if err != nil || !ok {
+		return next, err
+	}
+	if err := s.checkStep(ctx, &a, due); err != nil {
+		return time.Time{}, err
+	}
+	if a.state != StateOK {
+		return earlier(next, due.check), nil
+	}
+	if err := s.noticeExpiry(ctx, &a); err != nil {
+		return time.Time{}, err
+	}
+	if err := s.formsStep(ctx, &a, due); err != nil {
+		return time.Time{}, err
+	}
+	return earlier(next, earlier(due.forms, due.check)), nil
+}
+
+// checkStep reads the account and its targets when that is due.
+func (s *Service) checkStep(ctx context.Context, a *account, due *schedule) error {
+	if !a.connectedAt.Equal(due.connection) {
+		due.connection, due.check, due.forms = a.connectedAt, a.checkedAt.Add(checkEvery), time.Time{}
+		// After a start with another Discord token the stored one no longer opens.
+		if _, err := s.token(ctx, a); err != nil && !isUnreadable(err) {
+			return err
+		}
+	}
+	if s.Now().Before(due.check) {
+		return nil
+	}
+	next, err := s.recheck(ctx, a)
+	due.check = next
+	return err
+}
+
+// formsStep reads the forms when that is due. A refused token has the account checked at once.
+func (s *Service) formsStep(ctx context.Context, a *account, due *schedule) error {
+	if s.readForms.Swap(false) {
+		due.forms = time.Time{}
+	}
+	if s.Now().Before(due.forms) {
+		return nil
+	}
+	err := s.syncForms(ctx, a)
+	due.forms = s.Now().Add(formsEvery)
+	switch {
+	case err == nil:
+	case errors.Is(err, errRejected):
+		due.check = s.Now()
+	case isGitHub(err):
+		s.Log.WarnContext(ctx, "read issue forms", slog.Any("err", err))
+		if le, ok := errors.AsType[*limitError](err); ok {
+			due.forms = le.until
+		}
+	case isUnreadable(err): // the check says so
+		due.check = s.Now()
+	default:
+		return err
+	}
+	return nil
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// isGitHub reports whether err is GitHub's answer or its absence, rather than the database's.
+func isGitHub(err error) bool {
+	_, limited := errors.AsType[*limitError](err)
+	return limited || isUnexpected(err) || errors.Is(err, errConnect) || errors.Is(err, errTimeout) ||
+		errors.Is(err, errResponse) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// isUnreadable reports whether err is a stored token that no longer opens.
+func isUnreadable(err error) bool {
+	return errors.Is(err, secrets.ErrOtherKey) || errors.Is(err, secrets.ErrDamaged) || errors.Is(err, secrets.ErrNotFound)
+}
+
+// token is the stored token of connection a. One that no longer opens puts the account in state
+// unreadable, once with a mod-log post.
+func (s *Service) token(ctx context.Context, a *account) (secrets.Value, error) {
+	v, err := s.Secrets.Get(ctx, s.Pool, secretToken)
+	if err == nil || !isUnreadable(err) {
+		return v, err
+	}
+	changed, serr := setAccountState(ctx, s.Pool, s.GuildID, a.connectedAt, StateUnreadable, s.stamp())
+	if serr != nil {
+		return secrets.Value{}, serr
+	}
+	a.state = StateUnreadable
+	if changed {
+		s.Log.ErrorContext(ctx, "stored github token unreadable", slog.String("login", a.login), slog.Any("err", err))
+		s.post(ctx, msgPostUnreadable(discordfmt.Escape(a.login)))
+	}
+	return secrets.Value{}, err
+}
+
+// stamp is now as the database keeps it.
+func (s *Service) stamp() time.Time { return s.Now().UTC().Truncate(time.Microsecond) }
+
+// inTx runs fn in a transaction on the service's pool.
+func (s *Service) inTx(ctx context.Context, fn func(q db.DBTX) error) error {
+	return db.InTx(ctx, s.Pool, func(tx pgx.Tx) error { return fn(tx) })
+}

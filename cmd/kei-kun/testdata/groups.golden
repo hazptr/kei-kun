@@ -1723,6 +1723,92 @@
       ]
     },
     {
+      "name": "filing",
+      "module": "github",
+      "title": "Issue filing",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Filing",
+          "fields": [
+            {
+              "key": "mode",
+              "kind": "enum",
+              "label": "Mode",
+              "help": "Who may file issues.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        },
+        {
+          "title": "Forms",
+          "fields": [
+            {
+              "key": "forms",
+              "kind": "records",
+              "label": "Forms",
+              "help": "Issue forms offered in Discord.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [
+                {
+                  "key": "form",
+                  "kind": "string",
+                  "label": "Form",
+                  "help": "owner/name/file.yml",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 240,
+                  "channelTypes": [],
+                  "naturalKey": true
+                }
+              ],
+              "maxItems": 50
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
       "name": "tags",
       "module": "tags",
       "title": "Tags",

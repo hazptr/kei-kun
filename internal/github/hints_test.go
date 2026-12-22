@@ -112,7 +112,7 @@ func (h *hintsHarness) build() {
 	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
 	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
-	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, nil, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
 
@@ -867,7 +867,7 @@ func TestHintsHungDatabase(t *testing.T) {
 		}
 		c.Caches.AddChannel(th)
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
-			time.Now, slog.New(slog.DiscardHandler))
+			nil, time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
 		snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")

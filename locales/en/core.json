@@ -270,6 +270,11 @@
     "description": "Field error: the value isn't a GitHub repository written as owner/name (the owner's login, a slash, the repository's name); owner/name is value syntax and stays as written.",
     "placeholders": { "field": { "type": "Ref" } }
   },
+  "not_issue_form": "{field} must be an issue form as owner/name/file.yml",
+  "@not_issue_form": {
+    "description": "Field error: the value isn't a GitHub issue form written as the repository in lower case, a slash and the form's file name; owner/name/file.yml is value syntax and stays as written.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
   "not_lowercase": "{field} must be lower case",
   "@not_lowercase": {
     "description": "Field error: the text holds an upper-case letter; the setting is stored in lower case.",

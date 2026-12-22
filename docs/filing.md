@@ -1,0 +1,136 @@
+# Issue filing
+
+Package `internal/github/filing`, part of the `github` module
+([ADR 0026](adr/0026-filing-issues-from-discord.md)). It will file GitHub issues from Discord as an
+account of the project's own. So far it connects that account and its repositories, keeps them
+checked and reads their issue forms. **Nothing is filed yet**: the mode has one value, Off.
+
+## Setup
+
+On the dashboard, **GitHub → Setup** (`/m/github/setup`, also reached from Settings → Issue filing).
+It needs `github.connect`, which only the owner and Administrators hold until it is granted
+([access.md](access.md#catalog)). The card *Account* lists the steps with their links:
+
+1. On GitHub, as an owner of the organisation, invite the bot's own GitHub account as a *Member* and
+   give it the role *Triage* on each repository.
+2. Enter the repositories as `owner/name` (or paste their address): 1 to 10, public, all of one
+   owner. They don't have to be in `github.repositories`.
+3. Signed in as the bot's account, open **Create token** (it can be copied to another browser). The
+   form comes filled in: owner, *Issues: Read and write*, a year. Pick *Only select repositories* and
+   the same repositories.
+4. As the owner, approve the token under *Pending requests*, if the organisation asks for that.
+5. Paste the token and **Check**. The dialog shows whose token it is, its expiry and the account's
+   role in each repository. **Connect** stores it.
+
+The token is a second one: `GITHUB_TOKEN` ([setup.md](setup.md#github-token)) goes on reading the
+index, has its own limits, and neither stands in for the other. Filing doesn't need it.
+
+### Refusals
+
+Every refusal stands at its field and says what to change.
+
+| At | Refused |
+|---|---|
+| Token | none; not a fine-grained one (`github_pat_…`); the value of `GITHUB_TOKEN`; revoked or expired; not a user's |
+| Repository | not `owner/name`; listed twice; of another owner than the first; more than 10 |
+| Repository, as GitHub shows it | not found; access refused; renamed; private; archived; issues off; the token can't open issues |
+| Connect | the token is of another account than the one confirmed: `409` `account_changed` |
+
+Whether the token can open issues is asked with an issue that has no title, which GitHub refuses:
+`422` means it may, `403` or `404` that it may not; any other answer shows as `Opening issues: not
+checked` and refuses nothing. **Check**, **Connect** and **Test** ask; nothing on a schedule does. No check creates an issue.
+
+GitHub tells no one a token's permissions or repositories, so a token with more than asked isn't
+noticed (`Permissions: Not readable`). If it were stolen, the account's role is the limit: *Triage*
+can't push. A repository the account can push to shows `Write access`; one where its role is too low
+for labels, assignees and types shows `Labels: not set by GitHub`.
+
+### Afterwards
+
+| Button | Does |
+|---|---|
+| Test | the check on the stored token and repositories, and reads the forms again |
+| Change repositories | other repositories for the stored token, through the same check and dialog |
+| Replace token | connects again. The same token revokes nothing; another one replaces the old, which is revoked |
+| Disconnect | deletes the token here and, with *Revoke token* ticked (the default), on GitHub |
+
+**Revoking** asks GitHub to revoke the token once no request runs with it, then asks who it belongs to
+until GitHub refuses it: `Revoked`. After 10 minutes without that: `Not revoked`, with a link to the
+account's tokens, to delete it by hand. Until then the old token stays encrypted in the database, so
+a restart carries on. Another token can't be replaced or disconnected with revoking meanwhile (`409`
+`revoking`).
+
+## Checks
+
+The job `filing` reads the account and its repositories every hour, and every 5 minutes while GitHub
+doesn't answer.
+
+- **State** of the account: `ok`; `rejected`, GitHub refuses the token (revoked or expired);
+  `unreadable`, the bot's `DISCORD_TOKEN` changed ([Token](#token)); `none`.
+- A **repository** is unavailable while it is private, archived, gone, renamed, without issues or
+  refused, or while its name leads to a repository with another ID than the one connected.
+- **Expiry**: 21, 7 and 1 days before the token ends the mod log (`log_mod`) gets a post, each once,
+  and health is Degraded. With no mod log set the
+  post waits. An `unreadable` token is posted once too.
+
+**Health** is in the `github` row: the account and its expiry, `Filing targets` (available of all), a
+previous token that wasn't revoked. Degraded by a rejected, unreadable or expiring token, an
+unavailable repository, a form that is switched on but can't be offered, and three checks in a row
+that GitHub didn't answer. `No token` there is about `GITHUB_TOKEN` and the index alone.
+
+The job runs in Shadow as in On; with the module Off nothing runs and the page is gone.
+
+## Token
+
+Kept in the table `secrets` (`internal/secrets`): AES-256-GCM with a new nonce per write, under a key
+derived from `DISCORD_TOKEN` (HKDF-SHA256) and bound to the server and the secret's name, so a row
+copied to another name or server doesn't open. No response, log line, audit row or error holds any part
+of it: the code passes a `secrets.Value`, which prints and marshals as `[redacted]`, and only the GitHub
+client reads its text (`TestRevealCallers`, `TestCanary`). `internal/redact` also removes text shaped
+like a GitHub token from the log.
+
+**A new `DISCORD_TOKEN` makes it unreadable**: connect the account again. Backups:
+[operations.md](operations.md#the-github-account).
+
+## Forms
+
+The card *Forms* lists the repositories' issue forms, each with its switch (`settings.filing`; the
+`filing` group's `forms`, [configuration.md](configuration.md#issue-filing)). They are read every 10
+minutes and on **Refresh**, with the connected account:
+
+- from `.github/ISSUE_TEMPLATE` on the default branch, or from the owner's `.github` repository when
+  the repository has none, as GitHub does;
+- `.yml` and `.yaml` but `config.yml`; Markdown templates aren't forms. At most 50 files of 64 KiB per
+  repository;
+- only what changed: the folder by its `ETag`, a file by its hash. A failed read keeps the last copy.
+
+A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
+until it is switched off.
+
+A form can't be offered, with the reason shown, when it is not valid YAML or not an issue form, has a
+field of a type the bot doesn't know, requires an upload, has a group of options with over 4000
+characters in all, or takes more than 40 fields or 10 pages in Discord (package
+`internal/github/issueform`).
+
+## API
+
+Under `/api/m/github`, section `github`, viewed with `dashboard.use`. Types:
+`internal/github/filing/api.go`.
+
+| Route | Needs | |
+|---|---|---|
+| `GET /account` | `settings.view` | the account, its repositories, the last revocation |
+| `POST /account/check` | `github.connect` | what GitHub says of a token and repositories; stores nothing |
+| `POST /account` | `github.connect` | connects: the token, the repositories and the account ID confirmed; checks again |
+| `POST /account/targets` | `github.connect` | other repositories for the stored token |
+| `POST /account/test` | `github.connect` | the check on what is stored |
+| `POST /account/disconnect` | `github.connect` | `revoke`: on GitHub too |
+| `GET /forms` | `settings.view` | the forms and why one can't be offered |
+| `POST /forms/refresh` | `settings.filing` | reads them now |
+
+A refused token or repository is `422` `validation` with `fields` `token` and `targets.<n>`; GitHub not
+answering or limiting is `503` `github_unavailable`; no account `409` `not_connected`. Audit summaries name
+the login and the repositories.
+
+The account's picture is fetched by the bot, without a credential, and kept with the account: the page
+loads nothing from GitHub.

@@ -114,3 +114,14 @@ packages:
     include_files: [api.go]
     output_path: web/src/api/gen/antispam.ts
     type_mappings: *types
+  - path: github.com/hazptr/kei-kun/internal/github/filing
+    include_files: [api.go]
+    output_path: web/src/api/gen/filing.ts
+    # Typed constant groups (State, Role, Opens, RevocationState) become a TypeScript union.
+    enum_style: union
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+      secrets.Value: string
+    frontmatter: |
+      import type * as people from "./people";

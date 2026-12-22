@@ -1,0 +1,163 @@
+import type { Account, Checked, CheckedTarget, Form, Forms, Target } from "@/api/gen/filing";
+import type { Group } from "@/api/gen/settingsapi";
+import type { Api } from "@/app/api";
+import { fakeApi, me } from "@/test/app";
+import { field, group, item } from "@/test/settings";
+import { capConnect, capForms } from "./model";
+
+// The GitHub setup tests' data and fake API.
+
+export const base = "/api/m/github";
+export const settingsGroups = "/api/m/settings/groups";
+export const rowan = "1100000000000000001";
+export const token = "github_pat_example";
+export const connectedAt = "2026-12-20T10:00:00Z";
+export const checkedAt = "2026-12-22T11:20:00Z";
+export const expiresAt = "2027-12-20T10:00:00Z";
+
+export const bot = { id: 9001, login: "project-bot", avatar: "data:image/png;base64,AAAA" };
+
+export function target(over: Partial<Target> = {}): Target {
+  return {
+    id: 11,
+    name: "example/app",
+    role: "triage",
+    problem: "",
+    writes: false,
+    labels: true,
+    ...over,
+  };
+}
+
+export const none: Account = {
+  state: "none",
+  identity: null,
+  expiresAt: null,
+  connectedAt: null,
+  connectedBy: null,
+  checkedAt: null,
+  targets: [],
+  revocation: null,
+  people: {},
+};
+
+export function account(over: Partial<Account> = {}): Account {
+  return {
+    ...none,
+    state: "ok",
+    identity: bot,
+    expiresAt,
+    connectedAt,
+    connectedBy: rowan,
+    checkedAt,
+    targets: [target()],
+    people: { [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false } },
+    ...over,
+  };
+}
+
+export function checked(over: Partial<Checked> = {}, ...targets: CheckedTarget[]): Checked {
+  return {
+    identity: bot,
+    expiresAt,
+    previous: null,
+    targets: targets.length === 0 ? [{ ...target(), opens: "yes" }] : targets,
+    ok: targets.every((x) => x.problem === ""),
+    ...over,
+  };
+}
+
+export function form(over: Partial<Form> = {}): Form {
+  const file = over.file ?? "bug.yml";
+  return {
+    form: `example/app/${file}`,
+    target: "example/app",
+    file,
+    name: "Bug report",
+    url: `https://github.com/example/app/blob/HEAD/.github/ISSUE_TEMPLATE/${file}`,
+    problem: "",
+    ...over,
+  };
+}
+
+export function forms(...items: Form[]): Forms {
+  return { items, readAt: checkedAt };
+}
+
+export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {}): Group {
+  return group({
+    name: "filing",
+    module: "github",
+    title: "Issue filing",
+    version: 4,
+    sections: [
+      {
+        title: "Forms",
+        scopes: [],
+        fields: [
+          field({
+            key: "forms",
+            kind: "records",
+            label: "Forms",
+            value: on.map((f) => ({ form: f })),
+            default: [],
+            items: [item({ key: "form", kind: "string", label: "Form", naturalKey: true })],
+          }),
+        ],
+      },
+    ],
+    ...over,
+  });
+}
+
+export interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+export const allCaps = ["settings.view", capForms, capConnect];
+
+/** A fake API: GETs answered from `gets` by path (nothing connected, no forms, the filing group
+ * unless it says otherwise), any other call by `answer`; both recorded. */
+export function githubApi(
+  gets: Record<string, unknown> = {},
+  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
+  caps: readonly string[] = allCaps,
+): { api: Api; calls: string[]; sent: Sent[] } {
+  const calls: string[] = [];
+  const sent: Sent[] = [];
+  const settle = <T>(v: unknown, what: string) => {
+    if (v instanceof Error) {
+      return Promise.reject(v);
+    }
+    return v === undefined
+      ? Promise.reject(new Error(`unexpected ${what}`))
+      : Promise.resolve(v as T);
+  };
+  const viewer = me({
+    sections: [
+      { name: "github", title: "GitHub", cap: "dashboard.use" },
+      { name: "settings", title: "Settings", cap: "settings.view" },
+    ],
+  });
+  const answers: Record<string, unknown> = {
+    [`${base}/account`]: none,
+    [`${base}/forms`]: { items: [], readAt: null },
+    [settingsGroups]: { groups: [filingGroup()] },
+    ...gets,
+  };
+  const api = fakeApi({
+    me: () => Promise.resolve({ ...viewer, caps: [...viewer.caps, ...caps] }),
+    get: <T>(path: string) => {
+      calls.push(path);
+      return settle<T>(answers[path], path);
+    },
+    send: <T>(method: string, path: string, body?: unknown) => {
+      const s = { method, path, body };
+      sent.push(s);
+      return settle<T>(answer(s), `${method} ${path}`);
+    },
+  });
+  return { api, calls, sent };
+}

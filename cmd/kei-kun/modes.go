@@ -299,7 +299,7 @@ type modesView struct {
 	group    *settings.Group // the modules group; nil (tests): stored is running
 	running  map[string]core.Mode
 	since    map[string]time.Time
-	groups   map[string]string // a feature module's settings group, by module
+	groups   map[string]string // a feature module's settings group, by module: the first it registered
 	shared   core.Source[core.Shared]
 	text     fieldText
 }
@@ -314,7 +314,7 @@ func newModesView(b *featureBuild, set botSettings, text fieldText) modesView {
 		v.since[f.Name] = b.since(f.Name)
 	}
 	for _, g := range set.groups {
-		if g.Name() != settings.ModulesGroup {
+		if _, ok := v.groups[g.Module()]; !ok && g.Name() != settings.ModulesGroup {
 			v.groups[g.Module()] = g.Name()
 		}
 	}

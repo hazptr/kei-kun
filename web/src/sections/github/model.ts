@@ -1,0 +1,150 @@
+import {
+  type Account,
+  type Checked,
+  type Form,
+  PathAccount,
+  PathCheck,
+  PathDisconnect,
+  PathForms,
+  PathRefresh,
+  PathTargets,
+  PathTest,
+  RevocationStateRunning,
+  StateNone,
+} from "@/api/gen/filing";
+import type { Group } from "@/api/gen/settingsapi";
+import type { FieldErrors } from "@/components/field-errors";
+
+// The GitHub section's requests, its links to GitHub and what the setup page derives. The server
+// is authoritative on every limit.
+
+/** The capability connecting and testing needs, and the one the forms' switches need. */
+export const capConnect = "github.connect";
+export const capForms = "settings.filing";
+
+const base = "/api/m/github";
+export const accountPath = `${base}${PathAccount}`;
+export const checkPath = `${base}${PathCheck}`;
+export const targetsPath = `${base}${PathTargets}`;
+export const testPath = `${base}${PathTest}`;
+export const disconnectPath = `${base}${PathDisconnect}`;
+export const formsPath = `${base}${PathForms}`;
+export const refreshPath = `${base}${PathRefresh}`;
+
+export const accountKey = ["github", "account"] as const;
+export const formsKey = ["github", "forms"] as const;
+
+/** The settings group the forms' switches are in, and its setting. */
+export const filingGroup = "filing";
+const formsField = "forms";
+
+const pollMs = 5000;
+
+/** How often to read the account again: while a token is being revoked. */
+export function pollAccount(a: Account | undefined): number | false {
+  return a?.revocation?.state === RevocationStateRunning && pollMs;
+}
+
+/** How often to read the forms again: while the bot hasn't read a new repository's yet. */
+export function pollForms(a: Account | undefined, readAt: string | null | undefined) {
+  const available = a !== undefined && a.state !== StateNone && a.targets.some((x) => !x.problem);
+  return available && readAt === null && pollMs;
+}
+
+/** What was typed as a repository: a pasted link is its owner/name. */
+export function repository(typed: string): string {
+  return typed
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/(\.git)?\/*$/i, "");
+}
+
+const repoPattern = /^([a-z\d](?:[a-z\d-]*[a-z\d])?)\/[\w.-]+$/i;
+
+/** Whether `name` reads as owner/name. */
+export function isRepository(name: string): boolean {
+  return repoPattern.test(name);
+}
+
+/** The owner of the first of `names` that reads as owner/name; "" none yet. */
+export function ownerOf(names: readonly string[]): string {
+  return names.map((n) => repoPattern.exec(n)?.[1]).find((o) => o !== undefined) ?? "";
+}
+
+const github = "https://github.com";
+
+/** The account's page of its tokens. */
+export const tokensUrl = `${github}/settings/personal-access-tokens`;
+
+/** GitHub's form for a fine-grained token, filled in as far as its address can. */
+export function newTokenUrl(owner: string): string {
+  const q = new URLSearchParams({
+    name: "Discord issues",
+    ...(owner !== "" && { target_name: owner }),
+    issues: "write",
+    expires_in: "366",
+  });
+  return `${tokensUrl}/new?${q}`;
+}
+
+/** The organisation's page of members, and of tokens waiting for approval. */
+export function peopleUrl(owner: string): string {
+  return `${github}/orgs/${owner}/people`;
+}
+export function requestsUrl(owner: string): string {
+  return `${github}/organizations/${owner}/settings/personal-access-token-requests`;
+}
+
+/** A repository's page, and its page of who has access. */
+export function repoUrl(name: string): string {
+  return `${github}/${name}`;
+}
+export function accessUrl(name: string): string {
+  return `${github}/${name}/settings/access`;
+}
+
+/** The repositories to send: the rows that aren't blank, and which row each is. */
+export function given(rows: readonly string[]): { names: string[]; at: number[] } {
+  const at = rows.flatMap((r, i) => (r.trim() === "" ? [] : [i]));
+  return { names: at.map((i) => repository(rows[i] ?? "")), at };
+}
+
+/** Refusals by the row they are about: the server numbers what it was sent (`at`). */
+export function byRow(errors: FieldErrors, at: readonly number[]): FieldErrors {
+  return Object.fromEntries(
+    Object.entries(errors).map(([k, v]) => {
+      const n = /^targets\.(\d+)$/.exec(k)?.[1];
+      return [n === undefined ? k : `targets.${at[Number(n)] ?? n}`, v];
+    }),
+  );
+}
+
+/** A check's problems as refusals of the rows they are about. */
+export function problemsOf(c: Checked, at: readonly number[]): FieldErrors {
+  return Object.fromEntries(
+    c.targets.flatMap((x, i) => (x.problem === "" ? [] : [[`targets.${at[i]}`, [x.problem]]])),
+  );
+}
+
+/** The forms switched on in the filing group, as stored. */
+export function switchedOn(group: Group | undefined): readonly string[] {
+  const value = group?.sections.flatMap((s) => s.fields).find((f) => f.key === formsField)?.value;
+  return Array.isArray(value)
+    ? value.flatMap((v: unknown) =>
+        typeof v === "object" && v !== null && "form" in v && typeof v.form === "string"
+          ? [v.form]
+          : [],
+      )
+    : [];
+}
+
+/** The PATCH's values that switch `form` on or off among `on`. */
+export function withForm(on: readonly string[], form: string, enable: boolean) {
+  const rest = on.filter((f) => f !== form);
+  return { [formsField]: (enable ? [...rest, form] : rest).map((f) => ({ form: f })) };
+}
+
+/** The forms switched on that no repository has. */
+export function missingForms(items: readonly Form[], on: readonly string[]): readonly string[] {
+  return on.filter((f) => !items.some((i) => i.form === f));
+}

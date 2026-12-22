@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 )
 
 // ghItem is an issue or pull request of the fake GitHub.
@@ -60,7 +62,7 @@ func newGHFake(tb testing.TB) (*ghFake, *Client, *clock) {
 	tb.Cleanup(g.srv.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(g.srv.Certificate())
-	hc := newHTTPClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
+	hc := ghhttp.NewClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
 	tb.Cleanup(hc.CloseIdleConnections)
 	base, err := url.Parse(g.srv.URL)
 	if err != nil {

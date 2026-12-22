@@ -1,6 +1,10 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/github",
+  "section_title": "GitHub",
+  "@section_title": {
+    "description": "Dashboard: navigation heading of the GitHub section."
+  },
   "state": "{state, select, open {Open} draft {Draft} merged {Merged} not_planned {Closed as not planned} other {Closed}}",
   "@state": {
     "description": "An issue's or pull request's state, as GitHub shows it: open, a draft pull request, a merged pull request, an issue closed as not planned; other is closed (an issue closed as completed or a duplicate, a pull request closed without merging).",

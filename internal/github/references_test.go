@@ -94,7 +94,7 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	}
 	h.client.Caches.AddChannel(th)
 	dc := Discord{Access: testAccess(t), REST: h.rest, Caches: h.client.Caches}
-	h.m = New(sh.set, sh.pool, testGuild, sh.c, "tok", nil, extissues.New(), dc, sh.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(sh.set, sh.pool, testGuild, sh.c, "tok", nil, extissues.New(), dc, nil, sh.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	return h
 }
 
@@ -568,7 +568,7 @@ func TestReferencesOff(t *testing.T) {
 			t.Errorf("%s: queued %+v", name, got)
 		}
 	}
-	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{Caches: h.client.Caches}, h.clk.now, slog.New(slog.DiscardHandler))
+	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{Caches: h.client.Caches}, nil, h.clk.now, slog.New(slog.DiscardHandler))
 	msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
 	if v, err := noToken.OnMessage(h.ctx, &core.Message{Event: discordtest.GuildMessage(h.client, msg)}); v != core.Pass || err != nil {
 		t.Errorf("no token: %v, %v", v, err)
@@ -783,7 +783,7 @@ func TestReferencesHungDatabase(t *testing.T) {
 		s.References, s.ReferenceChannels = true, []snowflake.ID{refsA}
 		c := discordtest.Client(&discordtest.Rest{})
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
-			time.Now, slog.New(slog.DiscardHandler))
+			nil, time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
 		start := time.Now()

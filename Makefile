@@ -35,7 +35,7 @@ generate:
 ## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml; then i18n-check
 generate-check:
 	$(SQLC) diff
-	@missing=0; for f in internal/*/api.go; do \
+	@missing=0; for f in internal/*/api.go internal/github/*/api.go; do \
 		pkg=$$(dirname "$$f"); \
 		grep -qx "  - path: github.com/hazptr/kei-kun/$$pkg" tygo.yaml || \
 			{ echo "generate-check: $$f has wire types but $$pkg is not in tygo.yaml" >&2; missing=1; }; \

@@ -64,6 +64,12 @@ func rules() []rule {
 			re:      regexp.MustCompile(`^(/(?:interactions|webhooks)/\d+/)[A-Za-z0-9._-]+`),
 			repl:    "${1}" + Mask,
 		},
+		// GitHub's tokens: fine-grained, classic, and the OAuth and app ones.
+		{
+			anchors: []string{"github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"}, quick: wordStart,
+			re:   regexp.MustCompile(`^(?:github_pat|gh[pousr])_[A-Za-z0-9_.-]{16,}`),
+			repl: Mask,
+		},
 		// Anything shaped like a bot token: id.timestamp.hmac in base64url.
 		{
 			anchors: []string{"."}, quick: tokenDot, start: tokenStart,

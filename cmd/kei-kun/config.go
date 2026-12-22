@@ -33,7 +33,7 @@ type Config struct {
 	HealthFile string
 	// Dashboard is off unless DASHBOARD_BASE_URL is set.
 	Dashboard dashboard.Config
-	// Secrets are the values the log never shows (secrets); set even when LoadConfig fails.
+	// Secrets are the values the log never shows (secretValues); set even when LoadConfig fails.
 	Secrets []string
 	// ExtreposAllowPrivate lets extension repositories be fetched from private network
 	// addresses (EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
@@ -218,7 +218,7 @@ func LoadConfig(get func(string) string) (Config, error) {
 	}
 	c.Dashboard = dash
 	c.GitHubToken = r.githubToken()
-	c.Secrets = secrets(get)
+	c.Secrets = secretValues(get)
 	if c.GitHubToken != "" {
 		c.Secrets = append(c.Secrets, c.GitHubToken)
 	}
@@ -297,9 +297,9 @@ func pathless(err error) error {
 	return err
 }
 
-// secrets are the values no log may show, read through get as they are: the token, the
+// secretValues are the values no log may show, read through get as they are: the token, the
 // dashboard's client secret and the database password.
-func secrets(get func(string) string) []string {
+func secretValues(get func(string) string) []string {
 	return []string{get("DISCORD_TOKEN"), get("DASHBOARD_CLIENT_SECRET"), dbPassword(strings.TrimSpace(get("DATABASE_URL")))}
 }
 
@@ -327,7 +327,7 @@ type CLIConfig struct {
 // LoadCLIConfig reads the CLI's configuration through get.
 func LoadCLIConfig(get func(string) string) (CLIConfig, error) {
 	r := &envReader{get: get}
-	c := CLIConfig{DatabaseURL: r.required("DATABASE_URL"), Secrets: secrets(get)}
+	c := CLIConfig{DatabaseURL: r.required("DATABASE_URL"), Secrets: secretValues(get)}
 	return c, errors.Join(r.errs...)
 }
 
