@@ -120,8 +120,13 @@ func TestFindSpellings(t *testing.T) {
 		{Pkg: "ign3", Names: []string{"Secret Toon"}},
 		{Pkg: "digits", Names: []string{"Reader2.0"}},
 		{Pkg: "number", Names: []string{"Night 24"}},
+		{Pkg: "words", Names: []string{"Lone Manga"}},
+		{Pkg: "word", Names: []string{"LoneMangas"}},
+		{Pkg: "mute", Names: []string{"Mute Scan"}},
+		{Pkg: "loud", Names: []string{"Mute Scans"}},
+		{Pkg: "pair", Names: []string{"Pair Toon", "Pair Toons"}},
 	}
-	m := New(exts, []string{"hidden scan", "Secret Toons"})
+	m := New(exts, []string{"hidden scan", "Secret Toons", "Mute Scan", "Pair Toons"})
 	for _, tt := range []struct {
 		text string
 		want []string
@@ -151,6 +156,12 @@ func TestFindSpellings(t *testing.T) {
 		{"reader2.0", []string{"digits"}},
 		{"Reader 2.0", []string{"digits"}},
 		{"night24", []string{"number"}},
+		{"lone manga", []string{"words"}},
+		{"lone mangas", []string{"word"}}, // spelled so by one extension: the other isn't meant
+		{"mute scan, mutescan", nil},
+		{"mute scans", []string{"loud"}}, // ignoring one name leaves another extension's
+		{"mutescans", []string{"loud"}},
+		{"pair toon, pair toons", nil}, // one extension's two names
 	} {
 		if got := m.Find(tt.text); !slices.Equal(got, tt.want) {
 			t.Errorf("Find(%q) = %q, want %q", tt.text, got, tt.want)

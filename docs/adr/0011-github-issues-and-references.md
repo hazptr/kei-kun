@@ -1052,8 +1052,9 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   - §8's matcher forgives two spellings, in messages, issue titles and form values alike:
     - A name whose last word ends in `scan`, `toon`, `manga`, `manhwa`, `manhua` or `comic`, with or
       without a final `s`, matches the other way too: `Example Scan` finds `Example Scans`. Only when
-      no extension has the exact form typed. An ignored name is ignored in both forms, and the limit of
-      3 extensions a form holds for the added one.
+      no extension has the exact form typed, in one word or more. An ignored name is ignored in both
+      forms, except one that is another extension's own name, and the limit of 3 extensions a form
+      holds for the added one.
     - A version glued to a name is split off the text first: `Examplescans1.4.24`. A version is numbers
       joined by dots, right after a letter.
     - No other typo is corrected (ADR 0028, Options).

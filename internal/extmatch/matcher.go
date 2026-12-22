@@ -44,7 +44,8 @@ type span struct {
 // extension called "Example".
 //
 // A form whose last word has another spelling (otherSpelling) is found by that one too, unless
-// another form or blocker is spelled that way; ignoring a name ignores both spellings.
+// another form or blocker is spelled that way, in one word or more; ignoring a name ignores both
+// spellings, except one that is another extension's own name.
 func New(exts []Extension, ignore []string) *Matcher {
 	owners, blockers := owners(exts, ignore)
 	root := &node{}
@@ -77,11 +78,17 @@ func owners(exts []Extension, ignore []string) (owners map[string][]string, bloc
 		}
 	}
 	owners = map[string][]string{}
+	named := joinedNames(exts)
+	// A joined form in either spelling, unless the ignored one is only other extensions' name.
+	isIgnored := func(joined, pkg string) bool {
+		o, ok := otherSpelling(joined)
+		return ignored[joined] || ok && ignored[o] && (len(named[o]) == 0 || slices.Contains(named[o], pkg))
+	}
 	for _, e := range exts {
 		for _, name := range e.Names {
 			fs := forms(name)
 			target := func(f string) { owners[f] = appendNew(owners[f], e.Pkg) }
-			if len(fs) > 0 && isIgnored(ignored, fs[len(fs)-1]) {
+			if len(fs) > 0 && isIgnored(fs[len(fs)-1], e.Pkg) {
 				target = func(f string) { blockers[f] = true }
 			}
 			for _, f := range fs {
@@ -92,10 +99,18 @@ func owners(exts []Extension, ignore []string) (owners map[string][]string, bloc
 	return owners, blockers
 }
 
-// isIgnored reports whether ignored holds a joined form in either spelling.
-func isIgnored(ignored map[string]bool, joined string) bool {
-	o, ok := otherSpelling(joined)
-	return ignored[joined] || ok && ignored[o]
+// joinedNames maps the joined form of each of exts' names, ignored or not, to its packages.
+func joinedNames(exts []Extension) map[string][]string {
+	named := map[string][]string{}
+	for _, e := range exts {
+		for _, name := range e.Names {
+			if fs := forms(name); len(fs) > 0 {
+				j := fs[len(fs)-1]
+				named[j] = appendNew(named[j], e.Pkg)
+			}
+		}
+	}
+	return named
 }
 
 func appendNew(pkgs []string, pkg string) []string {
@@ -155,18 +170,26 @@ func (m *Matcher) Find(text string) []string {
 	return out
 }
 
-// formEnding is the form that ends with w after n's words: as spelled, else with w's other
-// spelling; nil for none.
-func (n *node) formEnding(w string) *node {
+// formEnding is the form that ends with ws's last word, n being the node of those before it: as
+// spelled, then as one word, else with the last word's other spelling; nil for none. "night
+// mangas" is NightMangas, not Night Manga, when there are both.
+func (m *Matcher) formEnding(n *node, ws []string) *node {
+	w := ws[len(ws)-1]
 	if f := n.next[w]; f != nil && f.end {
 		return f
 	}
-	if o, ok := otherSpelling(w); ok {
-		if f := n.next[o]; f != nil && f.end {
-			return f
-		}
+	o, ok := otherSpelling(w)
+	if !ok {
+		return nil
 	}
-	return nil
+	f := n.next[o]
+	if f == nil || !f.end {
+		return nil
+	}
+	if joined := m.root.next[strings.Join(ws, "")]; joined != nil && joined.end {
+		return joined
+	}
+	return f
 }
 
 // otherSpelling is a name's last word with its final s removed or added, for the words members
@@ -194,7 +217,7 @@ func (m *Matcher) find(ws []string) []span {
 	for i := range ws {
 		n := m.root
 		for j := i; j < len(ws) && n != nil; j++ {
-			if f := n.formEnding(ws[j]); f != nil {
+			if f := m.formEnding(n, ws[i:j+1]); f != nil {
 				all = append(all, span{start: i, end: j + 1, n: f})
 			}
 			n = n.next[ws[j]]

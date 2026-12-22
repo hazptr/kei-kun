@@ -342,8 +342,9 @@ ambiguous names; ADR 0011 §8).
 **Spelling**: in messages, issue titles and form values alike, a name whose last word ends in `scan`,
 `toon`, `manga`, `manhwa`, `manhua` or `comic`, with or without a final `s`, is found by the other
 spelling too (`Example Scan` finds `Example Scans`), unless some extension's name is spelled that way.
-An ignored name is ignored in both. A version glued to a name (`Examplescans1.4.24`: numbers joined by
-dots, right after a letter) is split off first. No other typo is corrected.
+An ignored name is ignored in both, except a spelling that is another extension's own name. A
+version glued to a name (`Examplescans1.4.24`: numbers joined by dots, right after a letter) is
+split off first. No other typo is corrected.
 
 **Bounds** (`extmatch.MaxCatalog`, `MaxCatalogWords`, `MaxCatalogBytes`): at most 20 000
 extensions, and names whose forms come to at most 100 000 words (a multi-word name's joined form
