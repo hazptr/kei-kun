@@ -5,12 +5,11 @@ import {
   Clock,
   ExternalLink,
   Eye,
-  RotateCw,
   Server,
   ShieldAlert,
   Tag,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import type { HostStats, ModuleStatus, Status } from "@/api/gen/dashboard";
 import { CopyLinkButton } from "@/components/copy-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,9 +20,10 @@ import { cn } from "@/lib/utils";
 import { ModeratorsNotice } from "./access";
 import { CapUse, useAccess } from "./access-model";
 import { useApi } from "./api";
+import { useNow } from "./clock";
 import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
 import { Dot, ModeBadge, StateBadge, silentLabels, toneText } from "./health";
-import { statusKey, statusRefetchMs } from "./query";
+import { statusKey } from "./query";
 import { useSession } from "./session";
 import { ErrorState } from "./states";
 import { list, type MessageId, t } from "./strings";
@@ -34,25 +34,13 @@ export function OverviewPage() {
   const status = useQuery({
     queryKey: statusKey,
     queryFn: ({ signal }) => api.status(signal),
-    refetchInterval: statusRefetchMs,
   });
   const { me } = useSession();
   // The access document, for the empty Moderators notice; a failure shows nothing here.
   const access = useAccess(me.caps.includes(CapUse));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={status.isFetching}
-          onClick={() => void status.refetch()}
-        >
-          <RotateCw aria-hidden className={cn(status.isFetching && "animate-spin")} />
-          {t("overview.refresh")}
-        </Button>
-      </div>
+      <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
       {access.data !== undefined && <ModeratorsNotice access={access.data} link />}
       {status.data !== undefined ? (
         <StatusView status={status.data} />
@@ -67,7 +55,7 @@ export function OverviewPage() {
 }
 
 function StatusView({ status }: { readonly status: Status }) {
-  const now = useNow(60_000);
+  const now = useNow();
   // An Off module runs nothing: it counts in no total and raises no banner.
   const running = status.modules.filter((m) => m.mode !== "off");
   const shadow = running.filter((m) => m.mode === "shadow");
@@ -324,14 +312,4 @@ function StatusSkeleton() {
       <Skeleton className="h-64 rounded-xl" />
     </div>
   );
-}
-
-/** The current time, updated every `ms`. */
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(id);
-  }, [ms]);
-  return now;
 }

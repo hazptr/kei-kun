@@ -16,6 +16,7 @@ import {
   StateOK,
 } from "@/api/gen/filing";
 import type { Group } from "@/api/gen/settingsapi";
+import { pollMs } from "@/app/query";
 import type { FieldErrors } from "@/components/field-errors";
 
 // The GitHub section's requests, its links to GitHub and what the setup page derives. The server
@@ -42,19 +43,25 @@ export const formsKey = ["github", "forms"] as const;
 export const filingGroup = "filing";
 const formsField = "forms";
 
-const pollMs = 5000;
+/** Poll interval while GitHub's answer is on its way. */
+const waitingPollMs = 5000;
 
-/** How often to read the account again: while a token is being revoked. */
-export function pollAccount(a: Account | undefined): number | false {
-  const state = a?.revocation?.state;
-  return (state === RevocationStateRunning || state === RevocationStateLate) && pollMs;
+/** How often to read the account again: sooner while a token is being revoked. */
+export function pollAccount(a: Account): number {
+  const state = a.revocation?.state;
+  return state === RevocationStateRunning || state === RevocationStateLate ? waitingPollMs : pollMs;
 }
 
-/** How often to read the forms again: while the bot hasn't read a new repository's yet. Once a read
- * failed there is nothing to wait for but the next one, minutes later. */
-export function pollForms(a: Account, f: Forms | undefined): number | false {
+/** Whether the bot is about to read a new repository's forms. Once a read failed there is nothing
+ * to wait for but the next one, minutes later. */
+export function readingForms(a: Account, f: Forms): boolean {
   const available = a.state === StateOK && a.targets.some((x) => !x.problem);
-  return available && f?.readAt === null && f.failed.length === 0 && pollMs;
+  return available && f.readAt === null && f.failed.length === 0;
+}
+
+/** How often to read the forms again: sooner while the bot is about to have them. */
+export function pollForms(a: Account, f: Forms): number {
+  return readingForms(a, f) ? waitingPollMs : pollMs;
 }
 
 /** What was typed as a repository: a pasted link is its owner/name. */

@@ -122,7 +122,9 @@ describe("level cards page", () => {
     const { user, sent } = render(() => answers.shift(), { start: cards({ version: 3 }) });
     await user.click(await screen.findByRole("radio", { name: "Waves" }));
     await user.click(saveButton());
-    expect(await screen.findByText("Level cards changed since you opened them.")).toBeTruthy();
+    const notice = within(await screen.findByRole("alert"));
+    expect(notice.getByText("Changed elsewhere")).toBeDefined();
+    expect(notice.getByText("Rings")).toBeDefined();
     expect(saveButton().disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(screen.getByLabelText<HTMLInputElement>("Accent colour").value).toBe("#112233");

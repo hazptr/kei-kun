@@ -72,6 +72,7 @@ export function useNames(given: readonly string[], known: People, lookUp: boolea
       },
       enabled: lookUp && lookups.has(id),
       staleTime: Number.POSITIVE_INFINITY,
+      refetchInterval: false,
     })),
     combine: foundData,
   });
@@ -329,6 +330,7 @@ export function MemberSearch({
     queryFn: ({ signal }) => api.get<Members>(`${PathMembers}?q=${encodeURIComponent(q)}`, signal),
     enabled: q !== "" && !full,
     staleTime: 30_000,
+    refetchInterval: false,
   });
   const items = q === "" || full ? [] : (found.data?.items ?? []);
   const current = Math.min(active, items.length - 1);

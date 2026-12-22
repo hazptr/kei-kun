@@ -117,7 +117,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 
 | Path | What |
 |---|---|
-| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner, for display), `caps` (the capabilities they hold, sorted; [access.md](access.md)), the session's CSRF token, and the sections they may view in navigation order (each with its title, rendered in the request's `Accept-Language`, and `cap`, its view capability). Any live session. |
+| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner, for display), `caps` (the capabilities they hold, sorted; [access.md](access.md)), the session's CSRF token, and the sections they may view in navigation order (each with its title, rendered in the request's `Accept-Language`, and `cap`, its view capability), and `app`, a hash of the built `index.html` (`""` while the app isn't built; [Live pages](#live-pages)). Any live session. |
 | `/api/status` | What `/status` shows (below); `dashboard.health`. |
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)); `dashboard.audit`. |
 | `/api/binding` | The binding log, a list; `dashboard.setup`, the owner and Administrators by default. |
@@ -325,7 +325,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
-- **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in Shadow
+- **Overview** (`/api/status`): a banner per module in Shadow
   ("antispam · Shadow"), per running module with silent switches ("tags · Prefix: silent") and
   per module that is Down (with its detail); an Off module raises none and counts in no total; a
   banner naming the
@@ -394,12 +394,38 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
   changed) fetches `/api/me` once and is sent again.
 
+### Live pages
+
+Every page refreshes itself ([ADR 0029](adr/0029-live-dashboard.md)): what is shown is asked for again
+and changes in place, without moving the focus, closing a dialog or a menu, or touching
+[unsaved edits](#changed-elsewhere).
+
+| Every | What |
+|---|---|
+| 10 s | everything not named below |
+| 60 s | channels, roles, the emoji, the Access page's member check |
+| 30 s | `/api/me`, the settings groups |
+| 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
+| 3 s | the rewards while role syncs are due, stickies being posted |
+| 2 s | a restart under way |
+| 5 minutes | the bot's name and avatar (every 5 s until known) |
+| never | searches, previews, the members a resync would queue, people's names, and the lists that load page by page: cases, messages, audit, a member's header and history, access history, tags, auto responses |
+
+A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
+refresh keeps what the page has and says nothing, except on the overview, which shows the error under
+it. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
+
+When the server's app is replaced by another build, the open pages say **New version** with **Reload**
+and stop refreshing. They never reload by themselves.
+
 ## Sessions and access
 
 Signing in creates a session: a random token in an HttpOnly cookie (`__Host-kei_session` with an
 `https` base URL, `kei_session` on `http`), stored only as its SHA-256. A session ends after 24 hours
-without a request or 7 days after sign-in, whichever comes first, and at sign-out; each sign-in
-gets a new token. Expired sessions are deleted hourly.
+without use or 7 days after sign-in, whichever comes first, and at sign-out; each sign-in
+gets a new token. Use is a change, or a request with `X-Active: 1`, which the app sends on the first
+one after a click, a key, a touch, the mouse wheel or a page load; its own refreshing isn't, so a tab
+left alone is signed out. Expired sessions are deleted hourly.
 
 Access is by capability ([access.md](access.md)): signing in and every request need `dashboard.use`
 (Staff by default); a member still pending membership screening is refused. The access check reads
@@ -631,7 +657,7 @@ it (`409` `conflict`) when someone else saved since.
 As soon as the page knows of a newer version, from a refetch or a refused save, the form says
 "Changed elsewhere", by whom and when where that is known, and Save is off until **Discard and
 reload**, which shows the newer version ("Reload failed" with **Retry** when it can't be fetched). A
-settings group's **Reload** keeps the changes instead ([Settings pages](#settings-pages)). Something
+settings group's **Reload** and the Level cards' keep the changes instead ([Settings pages](#settings-pages)). Something
 deleted meanwhile says "Deleted".
 
 On the Access page and the Modules page each grant, scope, group and mode counts on its own: only a

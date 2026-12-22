@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pollMs } from "@/app/query";
 import { post } from "./fixtures";
 import {
   channelName,
@@ -54,8 +55,8 @@ describe("sticky model", () => {
     expect(channelName(post({ channel: "" }))).toBe("Deleted channel");
   });
 
-  it("asks again only while the bot is at work", () => {
-    expect(pollFor([post(), post({ state: "failed" })])).toBe(false);
-    expect(pollFor([post(), post({ state: "pending" })])).toBeGreaterThan(0);
+  it("asks again sooner while the bot is at work", () => {
+    expect(pollFor([post(), post({ state: "failed" })])).toBe(pollMs);
+    expect(pollFor([post(), post({ state: "pending" })])).toBe(3000);
   });
 });

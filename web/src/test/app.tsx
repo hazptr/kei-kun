@@ -19,6 +19,7 @@ export function me(over: Partial<Me> = {}, user: Partial<Me["user"]> = {}): Me {
     caps: user.admin === true ? [...staffCaps, "dashboard.setup"] : staffCaps,
     csrfToken: "tok",
     sections: [],
+    app: "build-1",
     ...over,
   };
 }

@@ -15,6 +15,7 @@ import {
 } from "@/app/form-base";
 import { isId, When } from "@/app/list";
 import { PersonName } from "@/app/people";
+import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
@@ -132,7 +133,7 @@ function StickyView({ channel }: { readonly channel: string }) {
     queryKey: stickyKey(channel),
     queryFn: ({ signal }) => api.get<Sticky>(stickyPath(channel), signal),
     // Its state follows the bot.
-    refetchInterval: (q) => pollFor(q.state.data === undefined ? [] : [q.state.data.post]),
+    refetchInterval: pollEvery((s: Sticky) => pollFor([s.post])),
   });
   const gone = isNotFound(query.error);
   if (query.data !== undefined) {

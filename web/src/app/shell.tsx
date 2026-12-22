@@ -5,6 +5,7 @@ import {
   Monitor,
   Moon,
   Puzzle,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sun,
@@ -13,6 +14,7 @@ import {
 import { type ReactNode, useContext, useEffect, useId, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { MeUser } from "@/api/gen/dashboard";
+import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,10 +60,31 @@ export function Shell() {
           <HeaderSearch />
         </header>
         <div className="flex-1 p-4 md:p-8">
+          <NewVersion />
           <Outlet />
         </div>
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+/** The app changed on the server since this tab loaded it. It reloads only when asked to: a form may
+ * hold edits. */
+function NewVersion() {
+  const { outdated } = useSession();
+  if (!outdated) {
+    return null;
+  }
+  return (
+    <Alert role="status" className="mx-auto mb-6 max-w-6xl">
+      <RefreshCw aria-hidden />
+      <AlertTitle>{t("shell.newVersion")}</AlertTitle>
+      <AlertAction className="top-1/2 -translate-y-1/2">
+        <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+          {t("state.reload")}
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }
 

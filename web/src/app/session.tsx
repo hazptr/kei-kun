@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "@/api/gen/dashboard";
 import { ApiError, useApi } from "./api";
-import { meKey } from "./query";
+import { meKey, pollEvery, sessionPollMs, stopPolling } from "./query";
 import { Shell } from "./shell";
 import { outcomeFromSearch, SignInScreen, withoutSignin } from "./signin";
 import { ErrorState, Loading, Screen } from "./states";
@@ -11,6 +11,8 @@ import { type SignInOutcome, t } from "./strings";
 
 interface Session {
   readonly me: Me;
+  /** The server has another build of the app than this tab. */
+  readonly outdated: boolean;
   readonly signOut: () => void;
   readonly signingOut: boolean;
   readonly signOutError: unknown;
@@ -30,6 +32,28 @@ export function useSession(): Session {
 /** The session ended; `outcome` says why when there is more to say than "signed out". */
 interface Ended {
   readonly outcome?: SignInOutcome;
+}
+
+/**
+ * Whether the server's app (`served`, "" while not known) is another one than the first this tab was
+ * told of. From then on the tab stays outdated and nothing in it polls.
+ */
+function useOutdated(served: string): boolean {
+  const queryClient = useQueryClient();
+  const [own, setOwn] = useState("");
+  const [outdated, setOutdated] = useState(false);
+  if (own === "" && served !== "") {
+    setOwn(served);
+  }
+  if (!outdated && own !== "" && served !== "" && served !== own) {
+    setOutdated(true);
+  }
+  useEffect(() => {
+    if (outdated) {
+      stopPolling(queryClient);
+    }
+  }, [outdated, queryClient]);
+  return outdated;
 }
 
 /**
@@ -90,6 +114,7 @@ export function AuthGate() {
     queryKey: meKey,
     queryFn: ({ signal }) => api.me(signal),
     enabled: ended === null,
+    refetchInterval: pollEvery(sessionPollMs),
   });
 
   const logout = useMutation({
@@ -101,17 +126,19 @@ export function AuthGate() {
   });
 
   const data = me.data;
+  const outdated = useOutdated(data?.app ?? "");
   const session = useMemo<Session | null>(
     () =>
       data === undefined
         ? null
         : {
             me: data,
+            outdated,
             signOut: () => logout.mutate(),
             signingOut: logout.isPending,
             signOutError: logout.error,
           },
-    [data, logout.mutate, logout.isPending, logout.error],
+    [data, outdated, logout.mutate, logout.isPending, logout.error],
   );
 
   const next = withoutSignin(location.pathname, location.search, location.hash);

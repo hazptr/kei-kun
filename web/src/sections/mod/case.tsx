@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { ActionReason, type Case } from "@/api/gen/mod";
 import { useApi } from "@/app/api";
+import { useNow } from "@/app/clock";
 import { isNotFound } from "@/app/form-base";
 import { When } from "@/app/list";
 import { memberPath, nameOf, PersonName } from "@/app/people";
@@ -81,8 +82,9 @@ function BackLink() {
 }
 
 function CaseDetail({ c }: { readonly c: Case }) {
+  const now = useNow();
   const people = c.people;
-  const ended = c.expiresAt !== null && Date.parse(c.expiresAt) <= Date.now();
+  const ended = c.expiresAt !== null && Date.parse(c.expiresAt) <= now;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-3">

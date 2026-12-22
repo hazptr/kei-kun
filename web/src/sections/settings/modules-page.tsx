@@ -1,6 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import { Link } from "react-router";
 import type { FeatureModule, Modules, ServiceModule } from "@/api/gen/dashboard";
+import { useNow } from "@/app/clock";
 import { formatStarted, moduleTone } from "@/app/format";
 import { ModeBadge, modeLabel, StateBadge, silentLabels, toneText } from "@/app/health";
 import { ErrorState } from "@/app/states";
@@ -137,6 +138,7 @@ interface FeatureRowProps {
 }
 
 function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) {
+  const now = useNow();
   const off = f.running === "off";
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
@@ -175,7 +177,7 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
         )}
         {f.since !== null && (
           <p className="text-muted-foreground text-xs" title={formatStarted(f.since)}>
-            {t("modes.since", { when: relativeTime(f.since, Date.now()) })}
+            {t("modes.since", { when: relativeTime(f.since, now) })}
           </p>
         )}
       </div>

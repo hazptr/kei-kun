@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { countInput } from "./activity";
 import { ApiError, CodeBadResponse, CodeNetwork, createApi } from "./api";
 
 interface Call {
@@ -252,5 +253,64 @@ describe("createApi", () => {
     expect((await failure(api.get("/api/audit"))).retryAfter).toBe(17);
     expect((await failure(api.get("/api/audit"))).retryAfter).toBeUndefined();
     expect((await failure(api.get("/api/audit"))).retryAfter).toBeUndefined();
+  });
+
+  it("says when a person used the page since the last call that got through saying so", async () => {
+    const f = fakeFetch(
+      json({ known: false }), // brand: public, never says
+      json({ error: { code: "timeout", message: "", fields: [] } }, 503),
+      json(meBody), // the page load, told again after the failure
+      json({}),
+      json({}), // a click
+      json({}),
+      json({}), // a key
+    );
+    const window = new EventTarget();
+    const api = createApi(f.fn, countInput(window));
+    await api.brand();
+    await failure(api.status());
+    await api.me();
+    await api.get("/api/a");
+    window.dispatchEvent(new Event("scroll")); // a page that shrank under a poll
+    window.dispatchEvent(new Event("pointerdown"));
+    await api.get("/api/b");
+    await api.get("/api/c");
+    window.dispatchEvent(new Event("keydown"));
+    await api.send("POST", "/api/d", {});
+    expect(f.calls.map((c) => [c.url, headers(c)["X-Active"]])).toEqual([
+      ["/api/brand", undefined],
+      ["/api/status", "1"],
+      ["/api/me", "1"],
+      ["/api/a", undefined],
+      ["/api/b", "1"],
+      ["/api/c", undefined],
+      ["/api/d", "1"],
+    ]);
+  });
+
+  it("keeps input made while a call is under way for the next one", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const seen: (string | undefined)[] = [];
+    const window = new EventTarget();
+    const api = createApi((url, init) => {
+      seen.push(headers({ url, init })["X-Active"]);
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    }, countInput(window));
+    const first = api.get("/api/a");
+    window.dispatchEvent(new Event("wheel"));
+    answer(json({}));
+    await first;
+    void api.get("/api/b");
+    expect(seen).toEqual(["1", "1"]);
+  });
+
+  it("names no app version under the dev server", async () => {
+    const built = { ...meBody, app: "build-1" };
+    expect((await createApi(fakeFetch(json(built)).fn).me()).app).toBe("build-1");
+    vi.stubEnv("MODE", "development");
+    expect((await createApi(fakeFetch(json(built)).fn).me()).app).toBe("");
+    vi.unstubAllEnvs();
   });
 });

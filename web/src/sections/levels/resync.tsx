@@ -100,6 +100,7 @@ function ResyncConfirm({
     queryFn: ({ signal }) => api.get<ResyncPreview>(path, signal),
     staleTime: 0,
     gcTime: 0,
+    refetchInterval: false,
   });
   return (
     <AlertDialogContent>

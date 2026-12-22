@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { RotateCw, Save, Trash2, Upload } from "lucide-react";
+import { Save, Trash2, Upload } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type CardBackground,
@@ -10,12 +10,19 @@ import {
   MaxCardImage,
   type SaveCards,
 } from "@/api/gen/levels";
-import { CodeConflict } from "@/api/gen/webapi";
-import { ApiError, useApi } from "@/app/api";
-import { latest, useInstall } from "@/app/form-base";
+import { useApi } from "@/app/api";
+import {
+  type Edits,
+  isConflict,
+  latest,
+  newer,
+  useFormBase,
+  useInstall,
+  useReread,
+} from "@/app/form-base";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
-import { Problem } from "@/components/form";
+import { ConflictNotice, Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,12 +59,12 @@ export function CardsPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("levels.cards.title")}</h1>
-      {query.isPending ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
+      {query.data !== undefined ? (
         <Editor cards={query.data} />
+      ) : query.isPending ? (
+        <Loading />
+      ) : (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       )}
     </div>
   );
@@ -72,11 +79,23 @@ const backgroundLabels: Readonly<Record<string, MessageId>> = {
   custom: "levels.cards.bg.custom",
 };
 
-/** The fields edited here, over the look at version base; the others show the stored look. */
-interface Draft {
-  readonly base: number;
+function backgroundLabel(b: CardBackground): string {
+  return t(backgroundLabels[b] ?? "levels.cards.bg.plain");
+}
+
+/** The fields edited here, over the look `base`; the others show the stored look. */
+interface Draft extends Edits<Cards> {
   readonly accent?: string | undefined;
   readonly background?: CardBackground | undefined;
+}
+
+/** d without what is no edit of its base; null when nothing is left. */
+function trimmed(d: Draft): Draft | null {
+  const accent = d.accent !== d.base.accent ? d.accent : undefined;
+  const background = d.background !== d.base.background ? d.background : undefined;
+  return accent === undefined && background === undefined
+    ? null
+    : { base: d.base, accent, background };
 }
 
 /** What of d was edited after `sent` went out, now over the saved look. */
@@ -87,54 +106,63 @@ function afterSave(d: Draft | null, sent: SaveCards, saved: Cards): Draft | null
   const accent =
     d.accent !== undefined && accentOf(d.accent) !== sent.accent ? d.accent : undefined;
   const background = d.background !== sent.background ? d.background : undefined;
-  return accent === undefined && background === undefined
-    ? null
-    : { base: saved.version, accent, background };
+  return trimmed({ base: saved, accent, background });
 }
+
+/** The look's version. Uploading or removing the image makes no new one. */
+const version = (c: Cards) => c.version;
 
 function Editor({ cards }: { readonly cards: Cards }) {
   const api = useApi();
   const install = useInstall();
   const id = useId();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const accent = draft?.accent ?? cards.accent;
-  const background = draft?.background ?? cards.background;
-  const edit = (change: Partial<Draft>) =>
-    setDraft((d) => ({ base: cards.version, ...d, ...change }));
+  const store = (next: Cards) => install<Cards>(cardsKey, latest(next, version));
+  const save = useMutation({
+    mutationFn: async (body: SaveCards) => {
+      try {
+        return await api.send<Cards>("POST", cardsPath, body);
+      } catch (err) {
+        // Refused: the look as it is now came with it, for the notice.
+        if (isConflict(err)) {
+          await store(err.data as Cards);
+        }
+        throw err;
+      }
+    },
+    onSuccess: async (next, sent) => {
+      await store(next);
+      form.edit((d) => afterSave(d, sent, next));
+    },
+  });
+  const form = useFormBase<Cards, Draft>({
+    current: cards,
+    version,
+    save,
+    reread: useReread<Cards>(cardsKey),
+    // Their look under the edits made here, which the next Save puts over it.
+    onto: (d, theirs) => trimmed({ ...d, base: theirs }),
+  });
+  const { edits, conflict } = form;
+  // The stored look the edits are over. The image may have gone since, and with it as background.
+  const base = newer(version(cards), version(form.base)) ? form.base : cards;
+  const accent = edits?.accent ?? base.accent;
+  const picked =
+    edits?.background === CardCustom && !cards.hasImage ? undefined : edits?.background;
+  const background = picked ?? base.background;
+  const edit = (change: Omit<Draft, "base">) =>
+    form.edit((d, now) => trimmed({ base: now, ...d, ...change }));
   const color = accentOf(accent);
   // An invalid colour keeps the last valid one in the previews.
   const [shown, setShown] = useState(cards.accent);
   if (color !== undefined && color !== shown) {
     setShown(color);
   }
-  const store = (next: Cards) =>
-    install<Cards>(
-      cardsKey,
-      latest(next, (c) => c.version),
-    );
-  const save = useMutation({
-    mutationFn: (body: SaveCards) => api.send<Cards>("POST", cardsPath, body),
-    onSuccess: async (next, sent) => {
-      await store(next);
-      setDraft((d) => afterSave(d, sent, next));
-    },
-  });
-  const theirs =
-    save.error instanceof ApiError && save.error.code === CodeConflict
-      ? (save.error.data as Cards)
-      : undefined;
-  // Their look under the edits made here, which the next Save puts over it.
-  const reload = (now: Cards) => {
-    void store(now);
-    setDraft((d) => d && { ...d, base: now.version });
-    save.reset();
-  };
-  const dirty = color !== cards.accent || background !== cards.background;
-  const ready = color !== undefined && dirty && !save.isPending && theirs === undefined;
+  const dirty = color !== base.accent || background !== base.background;
+  const ready = color !== undefined && dirty && !save.isPending && conflict === null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      save.mutate({ baseVersion: draft?.base ?? cards.version, accent: color, background });
+      save.mutate({ baseVersion: base.version, accent: color, background });
     }
   };
   return (
@@ -183,7 +211,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
           >
             {cardBackgrounds.map((b) => (
               <ToggleGroupItem key={b} value={b} disabled={b === CardCustom && !cards.hasImage}>
-                {t(backgroundLabels[b] ?? "levels.cards.bg.plain")}
+                {backgroundLabel(b)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -196,7 +224,10 @@ function Editor({ cards }: { readonly cards: Cards }) {
           }}
           onRemoved={async (next) => {
             await store(next);
-            setDraft((d) => (d?.background === CardCustom ? { ...d, background: undefined } : d));
+            form.edit(
+              (d) =>
+                d && (d.background === CardCustom ? trimmed({ ...d, background: undefined }) : d),
+            );
           }}
         />
         <div>
@@ -205,19 +236,18 @@ function Editor({ cards }: { readonly cards: Cards }) {
             {t("levels.cards.save")}
           </Button>
         </div>
-        {save.isError && (
-          <Problem
-            error={save.error}
-            action={
-              theirs !== undefined && (
-                <Button type="button" variant="outline" size="sm" onClick={() => reload(theirs)}>
-                  <RotateCw aria-hidden />
-                  {t("state.reload")}
-                </Button>
-              )
-            }
-          />
-        )}
+        <ConflictNotice
+          conflict={conflict}
+          detail={(theirs) => (
+            <span className="flex flex-wrap gap-x-3">
+              <span className="font-mono">{theirs.accent}</span>
+              {backgroundLabel(theirs.background)}
+            </span>
+          )}
+          action={t("state.reload")}
+          onReload={form.reload}
+        />
+        {conflict === null && save.isError && <Problem error={save.error} />}
       </form>
       <Previews accent={shown} background={background} rev={cards.imageRev} />
     </div>

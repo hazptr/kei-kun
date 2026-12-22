@@ -19,7 +19,7 @@ import (
 
 // Session lifetime (ADR 0006 §4).
 const (
-	sessionIdle     = 24 * time.Hour     // unused this long, a session ends
+	sessionIdle     = 24 * time.Hour     // unused by a person this long, a session ends
 	sessionLifetime = 7 * 24 * time.Hour // the absolute end, from sign-in
 	touchEvery      = 5 * time.Minute    // seen_at is written at most this often
 	sweepEvery      = time.Hour
@@ -127,11 +127,13 @@ func (d *Dashboard) lookup(r *http.Request) (*session, *webapi.Error) {
 }
 
 // admit records a session that passed CSRF: its user is named for the audit row, and seen_at
-// moves at most once per touchEvery (a failed touch only shortens the idle time left).
-func (d *Dashboard) admit(r *http.Request, s *session) {
+// moves for a change or a request a person is behind (ActiveHeader), at most once per touchEvery
+// (a failed touch only shortens the idle time left).
+func (d *Dashboard) admit(r *http.Request, k webapi.Kind, s *session) {
 	stateOf(r).userID = s.row.userID
 	now := d.now()
-	if now.Sub(s.row.seenAt) < touchEvery {
+	active := k == webapi.KindChange || r.Header.Get(ActiveHeader) == "1"
+	if !active || now.Sub(s.row.seenAt) < touchEvery {
 		return
 	}
 	if err := d.store.touchSession(r.Context(), s.hash, now, now.Add(-touchEvery)); err != nil && r.Context().Err() == nil {

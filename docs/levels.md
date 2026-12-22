@@ -505,8 +505,9 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   draw them in the look being edited, redrawn as it changes: the viewer's own rank card with made-up
   numbers, and a page of made-up members around them. **Save** puts the look in use from the next
   card on; an uploaded image is kept at once and picked in the form, and replaces the one in use if
-  *Image* already was. Cards posted before keep their look. A look someone else saved since the page
-  read it isn't overwritten: **Reload** shows it, the edits made here kept.
+  *Image* already was. Cards posted before keep their look. A look someone else saved since the edit
+  began isn't overwritten: the page says [Changed elsewhere](dashboard.md#changed-elsewhere), and
+  **Reload** takes it with the edits made here kept over it.
 
 - **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
   file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
@@ -550,7 +551,7 @@ it with their level-up; those already past it get it at their next full sync, an
 to them all now. The page's **Role syncs** box shows the outbox and whether syncs run, and, for
 `levels.rewards`, **Resync**, which asks first, naming how many members it would queue
 (`GET /resync`); two resyncs at once merge (one row per member). A resync of 50,000 members
-answers in well under a second; while syncs are due and not off the page reloads every 3 s, so
+answers in well under a second; while syncs are due and not off the page asks again every 3 s, so
 the counts fall as `rolesync` works through them. The member page's **Levels** panel, shown to
 holders of `levels.rewards`, has **Resync roles** for that member, with the same confirmation
 (`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's

@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { Channels, Group, Index, Roles } from "@/api/gen/settingsapi";
 import { type Api, useApi } from "@/app/api";
 import { useInstall, useReread } from "@/app/form-base";
+import { pollEvery, sessionPollMs, slowPollMs } from "@/app/query";
 import {
   channelsKey,
   channelsPath,
@@ -18,6 +19,7 @@ export function groupsQuery(api: Api) {
   return queryOptions({
     queryKey: groupsKey,
     queryFn: ({ signal }) => api.get<Index>(groupsPath, signal),
+    refetchInterval: pollEvery(sessionPollMs),
   });
 }
 
@@ -45,11 +47,13 @@ export function usePickers(needChannels: boolean, needRoles: boolean) {
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
     enabled: needChannels,
+    refetchInterval: pollEvery(slowPollMs),
   });
   const roles = useQuery({
     queryKey: rolesKey,
     queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
     enabled: needRoles,
+    refetchInterval: pollEvery(slowPollMs),
   });
   const names: Names = {
     channels: channels.data?.channels ?? [],

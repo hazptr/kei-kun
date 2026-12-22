@@ -4,11 +4,12 @@ import type { ComponentProps } from "react";
 import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { newEmbed, trimEmbed } from "@/components/embed-model";
 import { Counter } from "@/components/form";
-import { ListPicker, RoleDot, rolesKind } from "@/components/picker";
+import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -118,6 +119,7 @@ export function useTagRoles(enabled = true) {
   return useQuery({
     queryKey: rolesKey,
     queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
     enabled,
   });
 }
@@ -136,7 +138,7 @@ export function RolesField({
   const labelId = `${id}-label`;
   const over = value.length > MaxAllowedRoles;
   const known = roles.data?.roles ?? [];
-  const kind = rolesKind(known, roles.status);
+  const kind = rolesKind(known, listStatus(roles));
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
@@ -161,7 +163,7 @@ export function RolesField({
         describedBy={`${id}-state`}
         {...kind}
         nameOf={(role) =>
-          roleNameOf(known, role) ?? (roles.isSuccess ? t("tags.deletedRole") : role)
+          roleNameOf(known, role) ?? (roles.data !== undefined ? t("tags.deletedRole") : role)
         }
       />
     </div>
@@ -201,7 +203,7 @@ export function RoleBadges({ ids }: { readonly ids: readonly string[] }) {
         <li key={id}>
           <Badge variant="outline" className="gap-1.5">
             <RoleDot color={list.find((r) => r.id === id)?.color} />
-            {roleNameOf(list, id) ?? (roles.isSuccess ? t("tags.deletedRole") : id)}
+            {roleNameOf(list, id) ?? (roles.data !== undefined ? t("tags.deletedRole") : id)}
           </Badge>
         </li>
       ))}

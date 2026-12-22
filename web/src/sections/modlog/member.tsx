@@ -44,6 +44,7 @@ function useProfile(userId: string) {
   const path = profilePath(userId);
   return useInfiniteQuery({
     queryKey: ["modlog", "person", userId],
+    refetchInterval: false, // as useList
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       api.get<Profile>(
@@ -278,7 +279,6 @@ export function MemberMessages({ userId }: MemberPanelProps) {
   const query = useQuery({
     queryKey: ["modlog", "messages", path],
     queryFn: ({ signal }) => api.get<Messages>(path, signal),
-    refetchOnWindowFocus: false,
   });
   const channels = useChannels();
   const data = query.data;

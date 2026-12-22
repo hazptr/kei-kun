@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import type { Channels } from "@/api/gen/pickers";
 import { KindText, MaxContent, MaxEvery, MinEvery } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { trimEmbed } from "@/components/embed-model";
 import type { FieldErrors } from "@/components/field-errors";
 import { Check, Counter, describe, Labelled } from "@/components/form";
-import { channelsKind, SinglePicker } from "@/components/picker";
+import { channelsKind, listStatus, SinglePicker } from "@/components/picker";
 import { ProblemText } from "@/components/problem-text";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,6 +34,7 @@ export function ChannelField({
   const channels = useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
   });
   return (
     <Labelled id={id} group label={t("sticky.channel")} errors={errors}>
@@ -44,7 +46,7 @@ export function ChannelField({
         onChange={onChange}
         invalid={errors !== undefined}
         describedBy={errors !== undefined ? `${id}-problem` : undefined}
-        {...channelsKind(channels.data?.channels ?? [], channelTypes, channels.status)}
+        {...channelsKind(channels.data?.channels ?? [], channelTypes, listStatus(channels))}
       />
     </Labelled>
   );

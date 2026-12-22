@@ -11,6 +11,7 @@ import {
 import { Link } from "react-router";
 import { KindEdited, type MessageEntry, type MessageFile } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
+import { useNow } from "@/app/clock";
 import { dayLabel, fullTime } from "@/app/list";
 import { memberPath, PersonAvatar } from "@/app/people";
 import { t } from "@/app/strings";
@@ -73,27 +74,13 @@ interface LogProps {
 export function MessageLog({ items, names, search }: LogProps) {
   const [store] = useState(() => new Map<string, unknown>());
   const days = useMemo(() => groupEntries(items), [items]);
-  const now = new Date();
-  const today = localDay(now.toISOString());
-  const yesterday = localDay(
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toISOString(),
-  );
-  const label = (day: string) => {
-    if (day === today) {
-      return t("messages.today");
-    }
-    return day === yesterday ? t("messages.yesterday") : dayLabel(day, now);
-  };
   return (
     <EntryStore.Provider value={store}>
       <div className="flex flex-col rounded-lg border pb-2">
         {days.map((d) => (
           // Keyed by the first entry: a day can come twice when recorded times run out of step
           // with the order (a bulk delete across midnight).
-          <section key={d.groups[0]?.entries[0]?.id} aria-label={label(d.day)}>
-            <h2 className="flex items-center gap-3 px-3 pt-3 pb-1 font-medium text-muted-foreground text-xs before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-              {label(d.day)}
-            </h2>
+          <DaySection key={d.groups[0]?.entries[0]?.id} day={d.day}>
             <ol>
               {d.groups.map((g) => (
                 <li key={g.entries[0]?.id}>
@@ -101,10 +88,30 @@ export function MessageLog({ items, names, search }: LogProps) {
                 </li>
               ))}
             </ol>
-          </section>
+          </DaySection>
         ))}
       </div>
     </EntryStore.Provider>
+  );
+}
+
+/** A day's entries under its name: Today, Yesterday or the date. */
+function DaySection({ day, children }: { readonly day: string; readonly children: ReactNode }) {
+  const now = new Date(useNow());
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const label =
+    day === localDay(now.toISOString())
+      ? t("messages.today")
+      : day === localDay(yesterday.toISOString())
+        ? t("messages.yesterday")
+        : dayLabel(day, now);
+  return (
+    <section aria-label={label}>
+      <h2 className="flex items-center gap-3 px-3 pt-3 pb-1 font-medium text-muted-foreground text-xs before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+        {label}
+      </h2>
+      {children}
+    </section>
   );
 }
 
@@ -538,7 +545,7 @@ export function FileItem({
   readonly removed: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const view = fileView(f, Date.now(), failed);
+  const view = fileView(f, useNow(), failed);
   const size = fileSize(f.size);
   if (view === "image") {
     return (

@@ -380,7 +380,7 @@ exactly five patterns:
 | `/` | The built SPA from `DASHBOARD_WEB_DIR` (opened per request through `os.Root`): files as built, `/assets/` cached for a year with `Last-Modified`, everything else `no-cache` with an `ETag` of size and modification time (no `Last-Modified`, so a rolled-back `index.html` is never a `304`); `index.html` for every other GET path that isn't a file, never for `/api`, `/auth` or a missing asset (`404`), judged on the path with empty and `.` segments removed; dotfiles `404`, `..` `400`, other methods `405`. Without `index.html` every path here is `503` "Dashboard not built." (the health row names the directory). |
 
 The dashboard's own API routes are `GET /api/me` (the viewer, their capabilities, the session's
-CSRF token, the sections they may view), `GET /api/members?q=` (the member search of [dashboard.md](dashboard.md#what-it-serves): at most
+CSRF token, the sections they may view, a hash of the built `index.html`), `GET /api/members?q=` (the member search of [dashboard.md](dashboard.md#what-it-serves): at most
 25 people, a pasted ID first, then members by prefix and substring, then people who left from
 three characters; `dashboard.use`), `GET /api/status` (`dashboard.health`; the host's health rows and the gateway, as `/status` shows them, the dashboard's listen address, web
 directory and listen error only with `dashboard.setup`, and the permissions report: `inServer`, `checked`, `missing`, `inviteUrl`, rows without their `Invite`
@@ -443,6 +443,8 @@ uses `Viewer.Can`.
   header equal to the session's token (the SHA-256 of a fixed label and the session token, from
   `/api/me`), else `403` `csrf`, logged. It runs straight after the session lookup, so a forged
   request moves no `seen_at`, triggers no access check and writes no audit row.
+- **Idle expiry**: `seen_at` moves only for a change or a request with `X-Active: 1`, sent after real
+  input, at most once per 5 minutes. The app's polling alone lets a session end after 24 hours.
 - **Audit**: every `Post`, `Patch`, `Delete`, unsafe `Raw` and sign-out writes a `dashboard_audit`
   row after the handler (user, method, route pattern, section, final status including refusals once
   the session passed CSRF, `499` when the client went away unanswered, the handler's

@@ -14,6 +14,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -41,6 +43,7 @@ type harness struct {
 	access *fakeAccess
 	doc    *accesstest.Doc // the access document in force
 	host   string
+	webDir string // the built app
 }
 
 func newHarness(t *testing.T, baseURL string, providers ...webapi.Provider) *harness {
@@ -54,11 +57,12 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	if baseURL == "" {
 		baseURL = "http://" + testHost
 	}
-	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: baseURL, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
+	webDir := fixture(t)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: baseURL, Listen: "127.0.0.1:0", WebDir: webDir, ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, doc: staffDoc()}
+	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, doc: staffDoc(), webDir: webDir}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
 	deps := testDeps(t, slog.New(logHandler{l: h.logs}), h.pool, h.access)
 	deps.Now, deps.Caps = h.clock.Now, testCaps(t, h.doc)
@@ -144,9 +148,21 @@ func expect(t *testing.T, name string, rec *httptest.ResponseRecorder, status in
 	}
 }
 
+// me asks /api/me as a page's poll does.
 func (h *harness) me(ck *http.Cookie) (dashboard.Me, int) {
 	h.t.Helper()
-	rec := h.do(req{method: "GET", path: dashboard.PathMe, ck: ck})
+	return h.meWith(ck, nil)
+}
+
+// meActive asks /api/me with a person behind the request.
+func (h *harness) meActive(ck *http.Cookie) (dashboard.Me, int) {
+	h.t.Helper()
+	return h.meWith(ck, map[string]string{dashboard.ActiveHeader: "1"})
+}
+
+func (h *harness) meWith(ck *http.Cookie, header map[string]string) (dashboard.Me, int) {
+	h.t.Helper()
+	rec := h.do(req{method: "GET", path: dashboard.PathMe, ck: ck, header: header})
 	var me dashboard.Me
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
@@ -277,8 +293,8 @@ func TestSession(t *testing.T) {
 	}
 }
 
-// TestSessionExpiry: 24 h without a request ends a session; requests keep it alive, writing
-// seen_at at most once per 5 minutes; 7 days after sign-in it ends regardless.
+// TestSessionExpiry: 24 h without a person behind a request ends a session; those requests keep it
+// alive, writing seen_at at most once per 5 minutes; 7 days after sign-in it ends regardless.
 func TestSessionExpiry(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "")
@@ -287,14 +303,14 @@ func TestSessionExpiry(t *testing.T) {
 	signedIn := h.clock.Now()
 
 	h.clock.advance(4 * time.Minute)
-	if _, status := h.me(active); status != http.StatusOK {
+	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active at 4 min: %d", status)
 	}
 	if got := h.seenAt(active); !got.Equal(signedIn) {
 		t.Errorf("seen_at written within 5 minutes: %v", got)
 	}
 	h.clock.advance(2 * time.Minute)
-	if _, status := h.me(active); status != http.StatusOK {
+	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active at 6 min: %d", status)
 	}
 	if got := h.seenAt(active); !got.Equal(h.clock.Now()) {
@@ -307,24 +323,90 @@ func TestSessionExpiry(t *testing.T) {
 	if set := rec.Header().Get("Set-Cookie"); !strings.Contains(set, "kei_session=;") || !strings.Contains(set, "Max-Age=0") {
 		t.Errorf("idle: cookie not cleared: %q", set)
 	}
-	if _, status := h.me(active); status != http.StatusOK {
+	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active at 24 h: %d", status)
 	}
 	// A request every 23 h, up to the 7 days.
 	end := signedIn.Add(7 * 24 * time.Hour)
 	for h.clock.Now().Add(23 * time.Hour).Before(end) {
 		h.clock.advance(23 * time.Hour)
-		if _, status := h.me(active); status != http.StatusOK {
+		if _, status := h.meActive(active); status != http.StatusOK {
 			t.Fatalf("active at %v: %d", h.clock.Now().Sub(signedIn), status)
 		}
 	}
 	h.clock.advance(end.Sub(h.clock.Now()) - time.Second)
-	if _, status := h.me(active); status != http.StatusOK {
+	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active a second before 7 days: %d", status)
 	}
 	h.clock.advance(time.Second)
-	if _, status := h.me(active); status != http.StatusUnauthorized {
+	if _, status := h.meActive(active); status != http.StatusUnauthorized {
 		t.Errorf("active at 7 days: %d", status)
+	}
+}
+
+// TestIdleUnderPolling: a tab nobody uses polls on, moves no seen_at and is signed out after 24 h.
+// A change keeps the session without the header, a query or another header value doesn't.
+func TestIdleUnderPolling(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "", limited())
+	ck := h.signIn(3, false)
+	signedIn := h.clock.Now()
+	for range 23 {
+		h.clock.advance(time.Hour)
+		if _, status := h.me(ck); status != http.StatusOK {
+			t.Fatalf("poll at %v: %d", h.clock.Now().Sub(signedIn), status)
+		}
+	}
+	expect(t, "query", h.do(req{method: "POST", path: "/api/m/lim/query", ck: ck}), http.StatusOK, "")
+	expect(t, "X-Active: 0", h.do(req{
+		method: "GET", path: "/api/m/lim/read", ck: ck, header: map[string]string{dashboard.ActiveHeader: "0"},
+	}), http.StatusOK, "")
+	if got := h.seenAt(ck); !got.Equal(signedIn) {
+		t.Errorf("seen_at moved to %v by polling", got)
+	}
+	expect(t, "change", h.do(req{method: "POST", path: "/api/m/lim/change", ck: ck}), http.StatusOK, "")
+	changed := h.clock.Now()
+	if got := h.seenAt(ck); !got.Equal(changed) {
+		t.Errorf("seen_at %v after a change, want %v", got, changed)
+	}
+	h.clock.advance(24*time.Hour - time.Second)
+	if _, status := h.me(ck); status != http.StatusOK {
+		t.Fatalf("a second before 24 h: %d", status)
+	}
+	h.clock.advance(time.Second)
+	if _, status := h.me(ck); status != http.StatusUnauthorized {
+		t.Errorf("24 h after the last use: %d", status)
+	}
+}
+
+// TestAppVersion: /api/me names the built app, the same until index.html changes, "" without one.
+func TestAppVersion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	ck := h.signIn(4, false)
+	version := func() string {
+		me, status := h.me(ck)
+		if status != http.StatusOK {
+			t.Fatalf("/api/me: %d", status)
+		}
+		return me.App
+	}
+	first := version()
+	if first == "" || version() != first {
+		t.Fatalf("app %q, then %q", first, version())
+	}
+	index := filepath.Join(h.webDir, "index.html")
+	if err := os.WriteFile(index, []byte(`<script type="module" src="/assets/app-77aa01.js"></script>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got == "" || got == first {
+		t.Errorf("app %q after a new build, was %q", got, first)
+	}
+	if err := os.Remove(index); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != "" {
+		t.Errorf("app %q without a build", got)
 	}
 }
 

@@ -13,6 +13,7 @@ import {
   StateOK,
 } from "@/api/gen/filing";
 import { useApi } from "@/app/api";
+import { useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
@@ -50,12 +51,14 @@ const variants: Record<State, "default" | "destructive" | "secondary"> = {
 /** The account issues are filed as: connecting it, its repositories, testing, disconnecting. */
 export function AccountCard({ account }: { readonly account: Account }) {
   const queryClient = useQueryClient();
+  const install = useInstall();
   const canConnect = useSession().me.caps.includes(capConnect);
   const [mode, setMode] = useState<ConnectMode>();
   const none = account.state === StateNone;
+  const form = mode ?? (none && canConnect ? "connect" : undefined);
   const names = account.targets.map((x) => x.name);
   const changed = async (a: Account) => {
-    queryClient.setQueryData(accountKey, a);
+    await install<Account>(accountKey, () => a);
     setMode(undefined);
     await queryClient.invalidateQueries({ queryKey: formsKey });
   };
@@ -69,22 +72,20 @@ export function AccountCard({ account }: { readonly account: Account }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <Revocation account={account} canDismiss={canConnect} />
-        {none ? (
-          canConnect ? (
-            <ConnectForm mode="connect" targets={[]} onDone={changed} />
-          ) : (
-            <p className="text-muted-foreground text-sm">{t("github.connectNeeds")}</p>
-          )
-        ) : mode === undefined ? (
-          <Connected account={account} canConnect={canConnect} onMode={setMode} onDone={changed} />
-        ) : (
+        {form !== undefined ? (
           <ConnectForm
-            key={mode}
-            mode={mode}
-            targets={names}
+            key={form}
+            mode={form}
+            targets={form === "connect" ? [] : names}
+            // What was typed stays, whatever becomes of the account meanwhile.
+            onEdit={() => setMode(form)}
             onDone={changed}
-            onCancel={() => setMode(undefined)}
+            {...(!(none && form === "connect") && { onCancel: () => setMode(undefined) })}
           />
+        ) : none ? (
+          <p className="text-muted-foreground text-sm">{t("github.connectNeeds")}</p>
+        ) : (
+          <Connected account={account} canConnect={canConnect} onMode={setMode} onDone={changed} />
         )}
       </CardContent>
     </Card>
@@ -101,10 +102,10 @@ function Revocation({
   readonly canDismiss: boolean;
 }) {
   const api = useApi();
-  const queryClient = useQueryClient();
+  const install = useInstall();
   const dismiss = useMutation({
     mutationFn: () => api.send<Account>("POST", dismissPath, {}),
-    onSuccess: (a) => queryClient.setQueryData(accountKey, a),
+    onSuccess: (a) => install<Account>(accountKey, () => a),
   });
   const r = account.revocation;
   if (r === null) {

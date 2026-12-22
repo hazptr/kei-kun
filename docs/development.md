@@ -186,6 +186,8 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   `/api/me` once and sends again), takes TanStack's `signal`, and throws `ApiError` (status,
   `code`, `message`, `fields`, `requestId`); a `401` anywhere shows the sign-in screen. Tests render
   the app with `renderApp(fakeApi({...}))` from `src/test/app.tsx`.
+- **Live pages:** every query polls ([ADR 0029](adr/0029-live-dashboard.md) §1); see
+  [Polling](#polling).
 - **Untranslated text:** until ADR 0007's `i18n-web`, `src/test/pseudo.ts` is the `en-XA` check
   for the app, a port of `internal/i18n`'s: `vi.mock("@/app/strings", …)` with its `pseudoStrings`
   makes `t()` render `en-XA`, and `expectNoEnglish(renderedTexts(), values)` reports what
@@ -203,6 +205,29 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   if they differ) and `packageManager`. Dependabot doesn't move either: bump them by hand.
 
 The rules for web code are in [code-standard.md](code-standard.md#web).
+
+### Polling
+
+`createQueryClient` (`src/app/query.ts`) gives every query a `refetchInterval` of `pollMs` (10 s) while
+it is shown in a visible tab, so a new page is live without doing anything. An exception sits on its query:
+
+```tsx
+refetchInterval: pollEvery(slowPollMs), // seldom changes: channels, roles
+refetchInterval: pollEvery((r: Rewards) => (draining(r) ? outboxPollMs : pollMs)), // from its data
+refetchInterval: false, // a search, a preview, a list with Load more
+```
+
+- Always through `pollEvery`, never a bare number: it leaves a query without data to its page's Retry,
+  and ends with **New version**.
+- A query with `useInfiniteQuery` says `false`: an interval asks for every loaded page.
+- An unchanged answer keeps the same data object, so nothing renders again. Key rows by their ID, and
+  give a picture an address that changes only with it (`rev`), or each poll loads it anew.
+- A picker's `status` is `listStatus(query)`: a failed poll keeps the list it has.
+- Text relative to now takes the time from `useNow()` (`src/app/clock.ts`), which renders it again
+  every 30 s.
+
+`src/app/live.test.tsx` counts each page's requests over a minute on fake timers and compares five
+tabs of it with the server's limit; a new page gets a line there.
 
 ### Edit forms
 

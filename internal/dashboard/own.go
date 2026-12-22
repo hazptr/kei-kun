@@ -118,12 +118,13 @@ func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, out)
 }
 
-// me answers GET /api/me: the viewer, their capabilities, and the sections they may view.
+// me answers GET /api/me: the viewer, their capabilities, the sections they may view, and the
+// version of the app the web directory holds.
 func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 	v := webapi.ViewerOf(r)
 	out := Me{
 		User: MeUser{ID: v.UserID, Name: v.Name, Admin: v.Admin}, Caps: make([]string, len(v.Caps)),
-		Sections: make([]Section, 0, len(d.sections)),
+		Sections: make([]Section, 0, len(d.sections)), App: d.appVersion(),
 	}
 	for i, c := range v.Caps {
 		out.Caps[i] = string(c)

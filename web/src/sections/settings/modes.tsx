@@ -10,6 +10,7 @@ import {
 } from "@/api/gen/dashboard";
 import type { Field, Group, Index, Patch } from "@/api/gen/settingsapi";
 import { useApi } from "@/app/api";
+import { useNow } from "@/app/clock";
 import { type Conflict, type Edits, isConflict, useFormBase } from "@/app/form-base";
 import { modeLabel } from "@/app/health";
 import { statusKey } from "@/app/query";
@@ -339,6 +340,11 @@ export function RestartBanner({ modules, changed }: RestartBannerProps) {
   );
 }
 
+/** How and when a newer revision was written: a conflict's detail. */
+export function Written({ group }: { readonly group: Group }) {
+  return <>{writtenLine(group, useNow())}</>;
+}
+
 interface SaveBarProps {
   readonly count: number;
   readonly saving: boolean;
@@ -383,7 +389,7 @@ export function ModeSaveBar({
     >
       <ConflictNotice
         conflict={conflict}
-        detail={(g) => g !== undefined && writtenLine(g)}
+        detail={(g) => g !== undefined && <Written group={g} />}
         onReload={onReload}
       />
       <div className="flex min-w-40 flex-1 flex-col text-sm" role="status">

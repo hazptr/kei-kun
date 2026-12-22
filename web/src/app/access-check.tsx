@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleText } from "./access-grants";
 import { groupName, useAccessCheck, useAccessHistory } from "./access-model";
+import { useNow } from "./clock";
 import { MemberSearch, memberPath, nameOf, PersonName } from "./people";
 import { ErrorState, Loading } from "./states";
 import { list, relativeTime, t } from "./strings";
@@ -146,7 +147,7 @@ const viaLabels = {
 /** The access group's revisions, newest first. */
 export function HistoryPanel() {
   const history = useAccessHistory();
-  const now = Date.now();
+  const now = useNow();
   const items = history.data?.pages.flatMap((p) => p.items) ?? [];
   const people = Object.assign({}, ...(history.data?.pages.map((p) => p.people) ?? []));
   return (

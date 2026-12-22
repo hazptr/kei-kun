@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Account } from "@/api/gen/filing";
 import { useApi } from "@/app/api";
+import { pollEvery } from "@/app/query";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { AccountCard } from "./account";
@@ -13,7 +14,7 @@ export function SetupPage() {
   const query = useQuery({
     queryKey: accountKey,
     queryFn: ({ signal }) => api.get<Account>(accountPath, signal),
-    refetchInterval: (q) => pollAccount(q.state.data),
+    refetchInterval: pollEvery(pollAccount),
   });
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">

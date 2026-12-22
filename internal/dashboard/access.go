@@ -178,7 +178,7 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 	if refused := d.takeUser(r, s.row.userID, k); refused != nil {
 		return webapi.Viewer{}, refused
 	}
-	d.admit(r, s)
+	d.admit(r, k, s)
 	if recheckDue(k, s.row.checkedAt, d.now()) {
 		st, refused := d.recheck(r, k, s.row.userID)
 		if refused != nil {

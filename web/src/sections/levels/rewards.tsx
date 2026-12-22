@@ -17,6 +17,7 @@ import {
 import { CodeNotFound, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
+import { pollEvery, pollMs } from "@/app/query";
 import { visibleSections } from "@/app/sections";
 import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
@@ -61,8 +62,7 @@ export function RewardsPage() {
   const query = useQuery({
     queryKey: rewardsKey,
     queryFn: ({ signal }) => api.get<Rewards>(rewardsPath, signal),
-    refetchInterval: (q) =>
-      q.state.data !== undefined && draining(q.state.data) ? outboxPollMs : false,
+    refetchInterval: pollEvery((r: Rewards) => (draining(r) ? outboxPollMs : pollMs)),
   });
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">

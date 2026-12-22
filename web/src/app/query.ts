@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, type QueryMeta } from "@tanstack/react-query";
 import { ApiError } from "./api";
 
 export const meKey = ["me"] as const;
@@ -19,8 +19,56 @@ export const setupPollMs = 5_000;
 /** Poll interval of /api/setup while signed out, bound with the bot in the server (a later removal). */
 export const setupIdlePollMs = 30_000;
 
-/** Refetch interval of the overview's status. */
-export const statusRefetchMs = 30_000;
+/** How often a query is asked again unless it says otherwise (ADR 0029 §1): what is shown is live. */
+export const pollMs = 10_000;
+
+/** Poll interval of the session (/api/me) and the settings groups. */
+export const sessionPollMs = 30_000;
+
+/** Poll interval of what seldom changes: channels, roles, the emoji, the member check. */
+export const slowPollMs = 60_000;
+
+/** Whether the client's queries poll: one per client, on every query's meta. */
+interface Polling {
+  stopped: boolean;
+}
+
+/** What pollEvery reads of a query. */
+interface Polled<T> {
+  readonly state: { readonly data: T | undefined };
+  readonly meta: QueryMeta | undefined;
+}
+
+/**
+ * A query's refetchInterval: every `ms`, or as often as its data asks for. A query without data
+ * isn't asked again by itself: its page shows the failure with Retry, or that there is nothing.
+ */
+export function pollEvery(ms: number): (q: Polled<unknown>) => number | false;
+export function pollEvery<T>(ms: (data: T) => number): (q: Polled<T>) => number | false;
+export function pollEvery<T>(ms: number | ((data: T) => number)) {
+  return (q: Polled<T>): number | false => {
+    const { data } = q.state;
+    const polling = q.meta?.polling as Polling | undefined;
+    if (data === undefined || polling?.stopped === true) {
+      return false;
+    }
+    return typeof ms === "number" ? ms : ms(data);
+  };
+}
+
+/** Ends the polling of every pollEvery query, shown now or later. */
+export function stopPolling(client: QueryClient): void {
+  const polling = client.getDefaultOptions().queries?.meta?.polling as Polling | undefined;
+  if (polling === undefined) {
+    return;
+  }
+  polling.stopped = true;
+  for (const query of client.getQueryCache().getAll()) {
+    for (const observer of query.observers) {
+      observer.setOptions(observer.options); // works out its interval again
+    }
+  }
+}
 
 /** Retries after the first failure. */
 export const maxRetries = 2;
@@ -37,14 +85,20 @@ export function shouldRetry(failures: number, err: unknown): boolean {
   return err.status === 0 || err.status >= 500;
 }
 
-/** The app's query client; tests pass retry false. */
+/**
+ * The app's query client; tests pass retry false. Its queries poll every pollMs while they are
+ * shown in a visible tab; a tab that becomes visible refetches what is older than that.
+ */
 export function createQueryClient(opts: { retry?: boolean } = {}): QueryClient {
   const retry = opts.retry ?? true;
+  const polling: Polling = { stopped: false };
   return new QueryClient({
     defaultOptions: {
       queries: {
         retry: (failures, err) => retry && shouldRetry(failures, err),
-        staleTime: 10_000,
+        staleTime: pollMs,
+        refetchInterval: pollEvery(pollMs),
+        meta: { polling },
       },
       mutations: { retry: false },
     },

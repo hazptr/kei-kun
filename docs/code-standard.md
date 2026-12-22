@@ -275,6 +275,8 @@ and CI run it.
 - A form that edits a stored record uses the shared base
   ([development.md](development.md#edit-forms)), and its route takes one; a page shows an error only
   when it has no data (review).
+- A page is live ([development.md](development.md#polling)): its queries poll by default, an exception
+  goes through `pollEvery` (review).
 - Nothing loads from a CDN at run time: scripts, styles and fonts are bundled; the only outside origin
   is Discord's CDN for avatars and emoji (`img-src`).
 - Components get what they need (the API client among it) from props or React context, so tests pass

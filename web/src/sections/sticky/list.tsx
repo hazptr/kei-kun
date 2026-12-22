@@ -6,6 +6,7 @@ import type { Row, SetEnabled, Stickies, Sticky } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
+import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
@@ -36,7 +37,7 @@ export function StickiesPage() {
   const query = useQuery({
     queryKey: listKey,
     queryFn: ({ signal }) => api.get<Stickies>(stickiesPath, signal),
-    refetchInterval: (q) => pollFor(q.state.data?.items.map((r) => r.post) ?? []),
+    refetchInterval: pollEvery((s: Stickies) => pollFor(s.items.map((r) => r.post))),
   });
   const toggle = useToggle();
   return (

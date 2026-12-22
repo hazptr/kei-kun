@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { Account } from "@/api/gen/filing";
 import type { FieldError } from "@/api/gen/webapi";
 import { ApiError } from "@/app/api";
 import { sections } from "@/app/sections";
@@ -18,6 +19,7 @@ import {
   target,
   token,
 } from "./fixtures";
+import { accountKey } from "./model";
 
 function render(api: ReturnType<typeof githubApi>["api"], path = "/m/github/setup") {
   return renderApp(api, { path, sections });
@@ -87,6 +89,27 @@ describe("connecting an account", () => {
         .map((m) => m.state),
     ]);
     expect(cached).not.toContain(token);
+  });
+
+  it("keeps what was typed when someone else connects one meanwhile", async () => {
+    const { api } = githubApi({}, () => null);
+    const { user, queryClient } = render(api);
+    const typed = await field("Repository 1");
+    const show = (a: Account) => act(() => queryClient.setQueryData(accountKey, a));
+    show(account());
+    await screen.findByRole("button", { name: "Replace token" });
+    show(none);
+    await user.type(await field("Repository 1"), "example/app");
+    await user.type(screen.getByLabelText("Token"), token);
+    const input = screen.getByLabelText<HTMLInputElement>("Token");
+    show(account());
+    await screen.findByText("Connected", { selector: "h2 ~ *" });
+    expect(typed.isConnected).toBe(false);
+    expect(screen.getByLabelText("Token")).toBe(input);
+    expect(input.value).toBe(token);
+    expect(document.activeElement).toBe(input);
+    await user.click(await button("Cancel"));
+    await screen.findByRole("button", { name: "Replace token" });
   });
 
   it("shows each refusal where it is to be changed", async () => {

@@ -181,9 +181,9 @@ export function viaLabel(via: string): string {
 
 /** How and when the group's revision was written: "cli · 2 minutes ago"; "" for a group never
  * saved. */
-export function writtenLine(group: Group): string {
+export function writtenLine(group: Group, now: number): string {
   const via = viaLabel(group.via);
-  const when = group.updatedAt !== null ? relativeTime(group.updatedAt, Date.now()) : "";
+  const when = group.updatedAt !== null ? relativeTime(group.updatedAt, now) : "";
   return via !== "" && when !== "" ? t("settings.viaWhen", { via, when }) : via !== "" ? via : when;
 }
 

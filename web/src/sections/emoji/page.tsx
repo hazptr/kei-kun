@@ -17,6 +17,7 @@ import {
   Source7TV,
 } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { ErrorState, errorText, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -60,6 +61,7 @@ export function EmojiPage() {
   const query = useQuery({
     queryKey: listKey,
     queryFn: ({ signal }) => api.get<List>(emojiPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
   });
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -213,6 +215,7 @@ function SearchPanel() {
       api.get<SearchResults>(searchPath(query.q, query.page, period), signal),
     // The shown set's 10 minutes: a page kept longer would outlive its previews.
     staleTime: 10 * 60 * 1000,
+    refetchInterval: false,
     retry: false,
   });
   const submit = (e: FormEvent) => {

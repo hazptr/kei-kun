@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import {
+  ActiveHeader,
   type Brand,
   CSRFHeader,
   type Me,
@@ -20,6 +21,7 @@ import {
   type ErrorBody,
   type FieldError,
 } from "@/api/gen/webapi";
+import { countInput } from "./activity";
 
 /** The client's own codes, for failures that never reached the server's envelope. */
 export const CodeNetwork = "network";
@@ -97,9 +99,16 @@ function clientError(code: string, status = 0): ApiError {
  * on every unsafe call, and turns failures into ApiError. An unsafe call refused with `csrf` (the
  * session's token changed under it) fetches /api/me once and is sent again; any 401 drops the
  * token.
+ *
+ * A signed-in call says when the person used the page (`inputs` counts that) since the last one that
+ * got through saying so: polling alone lets the session end idle.
  */
-export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)): Api {
+export function createApi(
+  fetchFn: FetchFn = (input, init) => fetch(input, init),
+  inputs: () => number = countInput(),
+): Api {
   let csrfToken = "";
+  let reported = 0;
 
   async function call<T>(method: string, path: string, body: unknown, signal?: AbortSignal) {
     const headers: Record<string, string> = { Accept: "application/json" };
@@ -109,6 +118,11 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
         headers["Content-Type"] = "application/json";
       }
       headers[CSRFHeader] = csrfToken;
+    }
+    // The public routes have no session to keep.
+    const input = path === PathBrand || path === PathSetup ? 0 : inputs();
+    if (input > reported) {
+      headers[ActiveHeader] = "1";
     }
     const init: RequestInit = { method, headers, credentials: "same-origin" };
     if (form) {
@@ -130,6 +144,7 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
     }
     const data = await readJson(res);
     if (res.ok) {
+      reported = Math.max(reported, input);
       return data as T;
     }
     const err = new ApiError(
@@ -146,7 +161,8 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
   async function me(signal?: AbortSignal): Promise<Me> {
     const m = await call<Me>("GET", PathMe, undefined, signal);
     csrfToken = m.csrfToken;
-    return m;
+    // Vite's dev server serves the app itself: the bot's build is another one.
+    return import.meta.env.MODE === "development" ? { ...m, app: "" } : m;
   }
 
   async function send<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal) {

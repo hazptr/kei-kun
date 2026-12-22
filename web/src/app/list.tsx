@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ApiError, useApi } from "./api";
+import { useNow } from "./clock";
 import { ErrorState, Loading } from "./states";
 import { relativeTime, t } from "./strings";
 
@@ -38,6 +39,7 @@ export function useList<T, P extends Page<T> = Page<T>>(
     queryKey: key,
     enabled,
     refetchOnWindowFocus: refetchOnFocus,
+    refetchInterval: false, // it would ask for every loaded page (ADR 0029 §4)
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => {
       const sep = path.includes("?") ? "&" : "?";
@@ -335,6 +337,7 @@ export function fullTime(iso: string): string {
 export function When({ at }: { readonly at: string }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const now = useNow();
   const full = fullTime(at);
   const button = (
     <button
@@ -350,7 +353,7 @@ export function When({ at }: { readonly at: string }) {
             }
       }
     >
-      <time dateTime={at}>{relativeTime(at, Date.now())}</time>
+      <time dateTime={at}>{relativeTime(at, now)}</time>
     </button>
   );
   if (!mounted) {

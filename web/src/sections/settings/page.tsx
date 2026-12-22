@@ -6,6 +6,7 @@ import type { FeatureModule, Modules } from "@/api/gen/dashboard";
 import type { Field, Group, Patch } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
+import { useNow } from "@/app/clock";
 import { useFormBase } from "@/app/form-base";
 import { formatStarted } from "@/app/format";
 import { modeLabel } from "@/app/health";
@@ -62,6 +63,7 @@ import {
   useCanRestart,
   useModeDraft,
   useModules,
+  Written,
 } from "./modes";
 import { ModulesPage } from "./modules-page";
 import { useGroups, useInstallGroup, usePickers, useRereadGroup } from "./queries";
@@ -451,7 +453,7 @@ function GroupForm({ current }: { readonly current: Group }) {
             ? t("settings.conflictUnknown")
             : t("settings.conflict", { revision: conflict.theirs.version })
         }
-        detail={writtenLine}
+        detail={(g) => <Written group={g} />}
         action={t("settings.reload")}
         onReload={reload}
       />
@@ -688,7 +690,7 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
 }
 
 function RevisionLine({ group, showKeys }: { readonly group: Group; readonly showKeys: boolean }) {
-  const line = writtenLine(group);
+  const line = writtenLine(group, useNow());
   return (
     <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
       <Badge variant="secondary">{t("settings.revision", { revision: group.version })}</Badge>

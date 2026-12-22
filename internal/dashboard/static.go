@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -119,6 +121,23 @@ func (d *Dashboard) openWeb() (*os.Root, bool) {
 		return nil, false
 	}
 	return root, true
+}
+
+// appVersion names the built app: a hash of index.html, which names every asset by its content
+// hash. It is read per request, as the page is, so a build replaced after start counts; "" without
+// one.
+func (d *Dashboard) appVersion() string {
+	root, ok := d.openWeb()
+	if !ok {
+		return ""
+	}
+	defer func() { _ = root.Close() }() // read-only
+	b, err := root.ReadFile(indexFile)
+	if err != nil {
+		return "" // replaced this moment: the next request reads it
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // staticName turns a URL path into a normalised name in the web directory ("" for the index):

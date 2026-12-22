@@ -1,6 +1,7 @@
 import {
   channelsKind,
   ListPicker,
+  listStatus,
   type PickerKind,
   rolesKind,
   SinglePicker,
@@ -10,12 +11,12 @@ import type { Pickers } from "./queries";
 /** Channel pickers' options and names (without the "#": the icon marks them), filtered by
  * `types`. */
 export function channelKind(pickers: Pickers, types: readonly number[]): PickerKind {
-  return channelsKind(pickers.names.channels, types, pickers.channels.status);
+  return channelsKind(pickers.names.channels, types, listStatus(pickers.channels));
 }
 
 /** Role pickers' options and names (without the "@" messages use). */
 export function roleKind(pickers: Pickers): PickerKind {
-  return rolesKind(pickers.names.roles, pickers.roles.status);
+  return rolesKind(pickers.names.roles, listStatus(pickers.roles));
 }
 
 interface KindPickerProps<V> {

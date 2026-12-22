@@ -8,6 +8,7 @@ import {
   ownerOf,
   pollAccount,
   pollForms,
+  readingForms,
   repository,
   switchedOn,
   withForm,
@@ -50,21 +51,21 @@ describe("github model", () => {
     });
   });
 
-  it("reads again only while an answer is on its way", () => {
+  it("reads again sooner while an answer is on its way", () => {
     const unread = { ...forms(), readAt: null };
     expect(pollForms(account(), unread)).toBe(5000);
-    expect(pollForms(account(), forms())).toBe(false);
-    expect(pollForms(none, unread)).toBe(false);
-    expect(pollForms(account({ state: "rejected" }), unread)).toBe(false);
-    expect(pollForms(account({ targets: [target({ problem: "Private." })] }), unread)).toBe(false);
+    expect(pollForms(account(), forms())).toBe(10_000);
+    expect(readingForms(none, unread)).toBe(false);
+    expect(readingForms(account({ state: "rejected" }), unread)).toBe(false);
+    expect(readingForms(account({ targets: [target({ problem: "Private." })] }), unread)).toBe(
+      false,
+    );
     const failed = [{ target: "example/app", problem: "Access refused" }];
-    expect(pollForms(account(), { ...unread, failed })).toBe(false);
+    expect(pollForms(account(), { ...unread, failed })).toBe(10_000);
     const revoking = (state: "running" | "late" | "not_revoked") =>
       pollAccount(account({ revocation: { login: "old-bot", state } }));
     expect([revoking("running"), revoking("late"), revoking("not_revoked")]).toEqual([
-      5000,
-      5000,
-      false,
+      5000, 5000, 10_000,
     ]);
   });
 

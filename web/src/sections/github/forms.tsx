@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { type Account, type Forms, StateNone } from "@/api/gen/filing";
-import type { Group, Index, Patch } from "@/api/gen/settingsapi";
+import type { Group, Patch } from "@/api/gen/settingsapi";
 import { useApi } from "@/app/api";
+import { useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
+import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
@@ -13,8 +15,8 @@ import { ProblemText } from "@/components/problem-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { groupPath, groupsKey, withGroup } from "@/sections/settings/model";
-import { useGroups } from "@/sections/settings/queries";
+import { groupPath, groupsKey } from "@/sections/settings/model";
+import { useGroups, useInstallGroup } from "@/sections/settings/queries";
 import {
   capForms,
   filingGroup,
@@ -22,6 +24,7 @@ import {
   formsPath,
   missingForms,
   pollForms,
+  readingForms,
   refreshPath,
   switchedOn,
   withForm,
@@ -42,16 +45,18 @@ interface Item {
 export function FormsCard({ account }: { readonly account: Account }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
+  const installGroup = useInstallGroup();
   const canEdit = useSession().me.caps.includes(capForms);
   const groups = useGroups();
   const query = useQuery({
     queryKey: formsKey,
     queryFn: ({ signal }) => api.get<Forms>(formsPath, signal),
-    refetchInterval: (q) => pollForms(account, q.state.data),
+    refetchInterval: pollEvery((f: Forms) => pollForms(account, f)),
   });
   const refresh = useMutation({
     mutationFn: () => api.send<Forms>("POST", refreshPath, {}),
-    onSuccess: (f) => queryClient.setQueryData(formsKey, f),
+    onSuccess: (f) => install<Forms>(formsKey, () => f),
   });
   const group = groups.data?.groups.find((g) => g.name === filingGroup);
   const on = switchedOn(group);
@@ -64,7 +69,7 @@ export function FormsCard({ account }: { readonly account: Account }) {
       };
       return api.send<Group>("PATCH", groupPath(filingGroup), body);
     },
-    onSuccess: (g) => queryClient.setQueryData<Index>(groupsKey, (old) => withGroup(old, g)),
+    onSuccess: installGroup,
     // A conflict shows what is stored now; flipping the switch again saves on top of it.
     onError: () => queryClient.invalidateQueries({ queryKey: groupsKey }),
   });
@@ -101,7 +106,7 @@ export function FormsCard({ account }: { readonly account: Account }) {
       problem: connected && forms.readAt === null ? "" : t("github.missing"),
     })),
   ];
-  const reading = pollForms(account, forms) !== false;
+  const reading = readingForms(account, forms);
   return (
     <FormsFrame
       action={

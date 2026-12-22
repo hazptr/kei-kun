@@ -88,6 +88,15 @@ export function filterGroups(groups: readonly OptionGroup[], query: string): Opt
     .filter((g) => g.options.length > 0);
 }
 
+/** The state of the query behind a picker's list: one that has its list keeps it when a later read
+ * fails. */
+export function listStatus(q: {
+  readonly data: unknown;
+  readonly status: PickerKind["status"];
+}): PickerKind["status"] {
+  return q.data === undefined ? q.status : "success";
+}
+
 /** What a picker of one kind shows: its options and how a value is named and marked. */
 export interface PickerKind {
   readonly groups: readonly OptionGroup[];

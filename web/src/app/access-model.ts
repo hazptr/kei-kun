@@ -20,6 +20,7 @@ import {
   useInstall,
   useReread,
 } from "./form-base";
+import { pollEvery, slowPollMs } from "./query";
 
 // The Access page's data (ADR 0018 §8): GET and PATCH /api/access, the member check and the
 // access group's history. The server decides every change; this only builds the requests.
@@ -176,6 +177,7 @@ export function useAccessCheck(user: string) {
     queryFn: ({ signal }) =>
       api.get<Check>(PathCheck.replace("{user}", encodeURIComponent(user)), signal),
     enabled: user !== "",
+    refetchInterval: pollEvery(slowPollMs),
   });
 }
 
@@ -194,6 +196,7 @@ export function useAccessHistory() {
       }
       return api.get<History>(`${PathHistory}?${q.toString()}`, signal);
     },
+    refetchInterval: false, // as useList
     initialPageParam: "",
     getNextPageParam: (last) => (last.next === "" ? undefined : last.next),
   });

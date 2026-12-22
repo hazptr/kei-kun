@@ -11,11 +11,18 @@ import {
 } from "@/api/gen/autoresp";
 import type { Channels } from "@/api/gen/pickers";
 import { useApi } from "@/app/api";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import type { FieldErrors } from "@/components/field-errors";
 import { Check, Counter, describe, Labelled } from "@/components/form";
-import { channelsKind, ListPicker, type PickerKind, rolesKind } from "@/components/picker";
+import {
+  channelsKind,
+  ListPicker,
+  listStatus,
+  type PickerKind,
+  rolesKind,
+} from "@/components/picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -195,6 +202,7 @@ function ChannelsField({
   const channels = useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
   });
   return (
     <ListField
@@ -202,7 +210,7 @@ function ChannelsField({
       label={label}
       empty={empty}
       max={MaxChannels}
-      kind={channelsKind(channels.data?.channels ?? [], [], channels.status)}
+      kind={channelsKind(channels.data?.channels ?? [], [], listStatus(channels))}
     />
   );
 }
@@ -211,14 +219,16 @@ function ChannelsField({
  * lacks, the ID until they are read. */
 export function useRoles() {
   const api = useApi();
-  const { data, status } = useQuery({
+  const query = useQuery({
     queryKey: rolesKey,
     queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
   });
+  const { data } = query;
   const roles = data?.roles ?? [];
   const nameOf = (id: string) =>
     roles.find((r) => r.id === id)?.name ?? (data === undefined ? id : t("autoresp.deletedRole"));
-  return { roles, status, nameOf };
+  return { roles, status: listStatus(query), nameOf };
 }
 
 /** The roles a rule is not for. One deleted in Discord stays listed until it is removed. */

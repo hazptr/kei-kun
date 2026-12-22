@@ -44,13 +44,18 @@ const (
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
 const CSRFHeader = "X-CSRF-Token"
 
+// ActiveHeader is "1" on a request made since the person last used the page. Only such a request,
+// or a change, keeps the session from ending idle; the pages' own polling doesn't.
+const ActiveHeader = "X-Active"
+
 // Me is GET /api/me: the signed-in viewer, the capabilities they hold (sorted), the session's
-// CSRF token and the sections they may view.
+// CSRF token, the sections they may view and the built app's version.
 type Me struct {
 	User      MeUser    `json:"user"`
 	Caps      []string  `json:"caps"`
 	CSRFToken string    `json:"csrfToken"`
 	Sections  []Section `json:"sections"`
+	App       string    `json:"app"` // a hash of the built index.html; "" while none is built
 }
 
 // MeUser is the signed-in member.

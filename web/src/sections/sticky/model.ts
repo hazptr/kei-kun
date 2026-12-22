@@ -16,6 +16,7 @@ import {
   StateRemoving,
   StateRetrying,
 } from "@/api/gen/sticky";
+import { pollMs } from "@/app/query";
 import { t } from "@/app/strings";
 import { embedOk, trimEmbed } from "@/components/embed-model";
 
@@ -115,9 +116,9 @@ export function channelName(p: Post): string {
 }
 
 const moving: readonly State[] = [StatePending, StateRemoving, StateRetrying];
-const pollMs = 3000;
+const movingPollMs = 3000;
 
-/** How often to ask again while the bot is at work on one of `posts`; false when it isn't. */
-export function pollFor(posts: readonly Post[]): number | false {
-  return posts.some((p) => moving.includes(p.state)) && pollMs;
+/** How often to ask again: more often while the bot is at work on one of `posts`. */
+export function pollFor(posts: readonly Post[]): number {
+  return posts.some((p) => moving.includes(p.state)) ? movingPollMs : pollMs;
 }

@@ -34,6 +34,7 @@ const messages = {
   "shell.navigation": "Navigation",
   "shell.toggleSidebar": "Toggle sidebar",
   "shell.close": "Close",
+  "shell.newVersion": "New version",
   "shell.groupServer": "Server",
   "shell.overview": "Overview",
   "shell.admin": "Admin",
@@ -59,7 +60,6 @@ const messages = {
   "error.badResponse": "Unexpected response: {status}",
 
   "overview.title": "Overview",
-  "overview.refresh": "Refresh",
   "overview.gateway": "Gateway",
   "overview.heartbeat": "Heartbeat: {ms} ms",
   "overview.uptime": "Uptime",

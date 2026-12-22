@@ -16,6 +16,7 @@ import {
 import { useApi } from "@/app/api";
 import { DayInput, dayLabel, Field, FilterBar, ListState, useList } from "@/app/list";
 import { MemberPicker, type People, useNames, usePeopleCache } from "@/app/people";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { errorText, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -47,14 +48,13 @@ export function MessagesIndex() {
   return <Navigate to={{ pathname: "messages", search }} replace />;
 }
 
-/** The logged channels, for the filter and the entries' channel names. */
 /** The logged channels, for the channel filter and to name channels in the log. */
 export function useChannels() {
   const api = useApi();
   return useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
-    staleTime: 5 * 60_000,
+    refetchInterval: pollEvery(slowPollMs),
   });
 }
 

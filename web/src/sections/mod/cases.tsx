@@ -3,6 +3,7 @@ import { type FormEvent, memo, type ReactNode, useId, useMemo, useRef, useState 
 import { Link, useSearchParams } from "react-router";
 import { type CaseRow, type Cases, CodeQueryShort, MaxFilterIDs } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
+import { useNow } from "@/app/clock";
 import {
   type Chip,
   DayInput,
@@ -389,13 +390,14 @@ export function ActionBadge({ action }: { readonly action: string }) {
 
 /** When an expiring case ends: "Ends in 3 days", or "Expired". */
 function Expiry({ at }: { readonly at: string | null }) {
+  const now = useNow();
   if (at === null) {
     return null;
   }
-  const ended = Date.parse(at) <= Date.now();
+  const ended = Date.parse(at) <= now;
   return (
     <span className="whitespace-nowrap text-muted-foreground text-xs">
-      {ended ? t("mod.expired") : t("mod.endsAt", { when: relativeTime(at, Date.now()) })}
+      {ended ? t("mod.expired") : t("mod.endsAt", { when: relativeTime(at, now) })}
     </span>
   );
 }

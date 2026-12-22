@@ -57,11 +57,14 @@ interface TargetRow {
 export function ConnectForm({
   mode,
   targets,
+  onEdit,
   onDone,
   onCancel,
 }: {
   readonly mode: ConnectMode;
   readonly targets: readonly string[];
+  /** Something was typed. */
+  readonly onEdit: () => void;
   readonly onDone: (a: Account) => Promise<void>;
   readonly onCancel?: () => void;
 }) {
@@ -108,6 +111,7 @@ export function ConnectForm({
   });
 
   const edited = (...fields: string[]) => {
+    onEdit();
     check.reset();
     setErrors((e) => withoutFields(e, fields));
   };

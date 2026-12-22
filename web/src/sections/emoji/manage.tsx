@@ -23,10 +23,11 @@ import type {
 import { MaxName } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
 import { useInstall, useRecordForm, useReread } from "@/app/form-base";
+import { pollEvery, slowPollMs } from "@/app/query";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConflictNotice, Problem } from "@/components/form";
-import { ListPicker, rolesKind } from "@/components/picker";
+import { ListPicker, listStatus, rolesKind } from "@/components/picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -477,6 +478,7 @@ function useEmojiRoles() {
   return useQuery({
     queryKey: rolesKey,
     queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
   });
 }
 
@@ -510,7 +512,7 @@ function RolesSheet({ emoji, gone, onClose }: EditProps & { readonly onClose: ()
     .filter((r) => !offered.some((o) => o.id === r))
     .map((r) => fixed.find((f) => f.id === r) ?? { id: r, name: r, color: 0, position: 0 });
   const all = [...offered, ...held];
-  const kind = rolesKind(all, roles.status);
+  const kind = rolesKind(all, listStatus(roles));
   const fits = rolesFit(value, form.base.roles);
   const labelId = `${id}-label`;
   return (

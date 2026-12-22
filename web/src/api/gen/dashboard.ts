@@ -65,14 +65,20 @@ export const CapSetup = "dashboard.setup"; // the binding log, the setup section
  */
 export const CSRFHeader = "X-CSRF-Token";
 /**
+ * ActiveHeader is "1" on a request made since the person last used the page. Only such a request,
+ * or a change, keeps the session from ending idle; the pages' own polling doesn't.
+ */
+export const ActiveHeader = "X-Active";
+/**
  * Me is GET /api/me: the signed-in viewer, the capabilities they hold (sorted), the session's
- * CSRF token and the sections they may view.
+ * CSRF token, the sections they may view and the built app's version.
  */
 export interface Me {
   user: MeUser;
   caps: string[];
   csrfToken: string;
   sections: Section[];
+  app: string; // a hash of the built index.html; "" while none is built
 }
 /**
  * MeUser is the signed-in member.
