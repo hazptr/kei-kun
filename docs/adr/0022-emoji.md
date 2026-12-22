@@ -795,3 +795,11 @@ description; `docs/emoji.md` (a Managing section, the routes, the log lines, `Ou
 1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
    it can't add through the bot either. Letting Staff add without the permission would be the first
    exception to Q3.
+
+## Amendments
+
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): **`PATCH /emoji/{id}` carries its base** (§7): `baseName` with
+  `name`, `baseRoles` with `roles`. An emoji that no longer has them is `409` `conflict`, judged under
+  the lock on a list read for it, not on the slot cache. On the dashboard this replaces *Changed
+  meanwhile*'s last-writer-wins, up to the moment between that read and the write. `/emoji-manage`
+  sends no base.

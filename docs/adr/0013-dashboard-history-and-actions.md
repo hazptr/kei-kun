@@ -1925,3 +1925,6 @@ sections (§13) are amendments with their modules.
     means running timeouts, so its 29-day window stands.
   - **Source `audit`** gets its writer: native bans, unbans, kicks and timeouts open cases (ADR 0025
     §9), shown with the time of their audit entry. New source `expiry`: a temporary ban's end.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): **lists are live** (§3, §14) from slice `live-lists`. A
+  newest-first list refetches its first page only; new rows go in when nobody is reading, else a
+  "3 new" button offers them. *Load more* and keyset pages are unchanged.

@@ -55,4 +55,5 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0026](0026-filing-issues-from-discord.md) | Filing GitHub issues from Discord | Accepted (2026-12-22) |
 | [0027](0027-fixed-replies.md) | Fixed replies | Accepted (2026-12-22) |
 | [0028](0028-text-in-images.md) | Text in images | Accepted (2026-12-22) |
+| [0029](0029-live-dashboard.md) | Live dashboard | Accepted (2026-12-22) |
 | [0030](0030-follows.md) | Follows | Proposed |

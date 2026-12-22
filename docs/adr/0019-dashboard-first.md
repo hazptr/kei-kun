@@ -132,3 +132,5 @@ screenshots; `setup.md` requiring `restart: unless-stopped`.
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **§2's "Secrets stay in env files" excepts
   credentials connected from the dashboard**, stored encrypted by `internal/secrets`. The variables it
   lists stay in the environment.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): **live is part of the dashboard half** (§1). A page polls by
+  default, an edit form uses the shared form base, and an edit route refuses a stale base.
