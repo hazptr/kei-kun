@@ -492,6 +492,8 @@ func TestPatchConflict(t *testing.T) {
 	if b.Error.Data == nil || b.Error.Data.Revision != 2 {
 		t.Errorf("conflict data = %+v", b.Error.Data)
 	}
+	rec, _ = e.call(t, admin(), http.MethodPatch, accessapi.PathAccess, "", `{"staffRoles":["24"]}`) // no base
+	wantStatus(t, rec, http.StatusConflict, webapi.CodeConflict)
 	if v := e.group.Snapshot().Version; v != 2 {
 		t.Errorf("revision %d, want 2", v)
 	}

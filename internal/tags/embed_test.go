@@ -185,7 +185,7 @@ func TestSectionEmbed(t *testing.T) {
 	// Without content, a create needs an embed that shows something.
 	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "empty", Embed: &Embed{}}, staffID),
 		http.StatusConflict, CodeRefused)
-	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "now text"}, staffID), http.StatusOK)
+	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{BaseUpdatedAt: created.UpdatedAt, Content: "now text"}, staffID), http.StatusOK)
 	if edited.Content != "now text" || edited.Embed != nil {
 		t.Errorf("edited %+v", edited)
 	}

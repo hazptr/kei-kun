@@ -58,6 +58,39 @@ type Change struct {
 	Name string
 	// Roles are a roles change's roles; empty: everyone.
 	Roles []snowflake.ID
+	// Base is what a rename or roles change started from, an emoji without it being Stale; nil: the
+	// change is made whatever the emoji has (a command's).
+	Base *Base
+}
+
+// Base is the part of an emoji a change replaces, as its editor saw it: the name for a rename, the
+// roles for a roles change.
+type Base struct {
+	Name  string
+	Roles []snowflake.ID
+}
+
+// done reports whether e already is as the change would make it.
+func (c Change) done(e discord.Emoji) bool {
+	switch c.Kind {
+	case ChangeRename:
+		return e.Name == c.Name
+	case ChangeRoles:
+		return sameRoles(e.Roles, c.Roles)
+	case ChangeDelete:
+	}
+	return false
+}
+
+// stale reports whether e no longer has the change's base.
+func (c Change) stale(e discord.Emoji) bool {
+	if c.Base == nil {
+		return false
+	}
+	if c.Kind == ChangeRename {
+		return e.Name != c.Base.Name
+	}
+	return !sameRoles(e.Roles, c.Base.Roles)
 }
 
 // Managed is the outcome of a change: the emoji as it is now (a delete: as it was), and whether
@@ -136,8 +169,8 @@ func (m *Module) lockWaitFor(ctx context.Context) time.Duration {
 }
 
 // Run makes the change: the lock (Out of time. without waiting when its cut wait is gone), the
-// pause, the bot's Manage Expressions, the list (the slot cache when under a minute old), the
-// checks against the listed emoji, one PATCH or DELETE and, when its answer is ambiguous, the
+// pause, the bot's Manage Expressions, the list (the slot cache when under a minute old and the
+// change has no base), the checks against the listed emoji, one PATCH or DELETE and, when its answer is ambiguous, the
 // detached re-list.
 func (p *PreparedChange) Run(ctx context.Context) (Managed, Refusal) {
 	m := p.m
@@ -181,8 +214,9 @@ func (m *Module) acquire(ctx context.Context) Refusal {
 }
 
 // target checks the change under the lock: the pause, the bot's Manage Expressions (before any
-// call), the emoji found in the list and not managed, then a rename's name (in use by another,
-// or the same: unchanged) or a roles change's rule and set (the same: unchanged).
+// call), the emoji found in the list and not managed, then a rename's name or a roles change's set:
+// the same is unchanged, one that no longer has the change's base is Stale, and a name in use by
+// another or roles against the rule are refused.
 func (p *PreparedChange) target(ctx context.Context) (discord.Emoji, bool, Refusal) {
 	m := p.m
 	if until := m.pausedUntil(); !until.IsZero() {
@@ -191,7 +225,11 @@ func (p *PreparedChange) target(ctx context.Context) (discord.Emoji, bool, Refus
 	if !m.botMay(true) {
 		return discord.Emoji{}, false, refused(msgMissingManage())
 	}
-	list, ref := m.freshList(ctx)
+	read := m.freshList
+	if p.c.Base != nil {
+		read = m.list // the cache may miss what the base is checked for
+	}
+	list, ref := read(ctx)
 	if ref.Kind != 0 {
 		return discord.Emoji{}, false, ref
 	}
@@ -203,21 +241,21 @@ func (p *PreparedChange) target(ctx context.Context) (discord.Emoji, bool, Refus
 	if before.Managed {
 		return discord.Emoji{}, false, refused(msgManaged())
 	}
+	if p.c.done(before) {
+		return before, true, Refusal{}
+	}
+	if p.c.stale(before) {
+		return discord.Emoji{}, false, Refusal{Kind: Stale}
+	}
 	switch p.c.Kind {
 	case ChangeRename:
-		if before.Name == p.c.Name {
-			return before, true, Refusal{}
-		}
 		for j := range list {
 			if list[j].ID != before.ID && strings.EqualFold(list[j].Name, p.c.Name) {
 				return discord.Emoji{}, false, refused(msgNameInUse(mention(list[j])))
 			}
 		}
 	case ChangeRoles:
-		if ref := m.rolesRule(before.Roles, p.c.Roles); ref.Kind != 0 {
-			return discord.Emoji{}, false, ref
-		}
-		return before, sameRoles(before.Roles, p.c.Roles), Refusal{}
+		return before, false, m.rolesRule(before.Roles, p.c.Roles)
 	case ChangeDelete:
 	}
 	return before, false, Refusal{}

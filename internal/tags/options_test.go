@@ -672,7 +672,7 @@ func TestSectionOptions(t *testing.T) {
 	if got := decode[Tag](t, e.serve(http.MethodGet, PathTag, idVar(created.ID), "", nil, modID), http.StatusOK); got.Name != "cf" {
 		t.Errorf("tag for a role holder %+v", got)
 	}
-	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "y", AllowedRoles: []snowflake.ID{staffRole}}, modID), http.StatusOK)
+	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{BaseUpdatedAt: created.UpdatedAt, Content: "y", AllowedRoles: []snowflake.ID{staffRole}}, modID), http.StatusOK)
 	if !slices.Equal(edited.AllowedRoles, []snowflake.ID{staffRole}) || edited.DeleteCall {
 		t.Errorf("edited %+v", edited)
 	}
@@ -680,7 +680,7 @@ func TestSectionOptions(t *testing.T) {
 		t.Errorf("index %+v", hit)
 	}
 	body := errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "",
-		EditTag{Content: "y", AllowedRoles: []snowflake.ID{discordtest.GuildID}}, modID), http.StatusConflict, CodeRefused)
+		EditTag{BaseUpdatedAt: edited.UpdatedAt, Content: "y", AllowedRoles: []snowflake.ID{discordtest.GuildID}}, modID), http.StatusConflict, CodeRefused)
 	if body.Message != english(msgRolesEveryone()) {
 		t.Errorf("refusal %q", body.Message)
 	}

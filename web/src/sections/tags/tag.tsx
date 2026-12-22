@@ -4,15 +4,15 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { Embed } from "@/api/gen/reply";
 import { type AddAlias, type Deleted, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
-import { CodeNotFound } from "@/api/gen/webapi";
-import { ApiError, useApi } from "@/app/api";
+import { useApi } from "@/app/api";
+import { isNotFound, latest, useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { EmbedPreview } from "@/components/embed";
 import { trimEmbed } from "@/components/embed-model";
-import { Problem } from "@/components/form";
+import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,28 +62,34 @@ function TagView({ id }: { readonly id: number }) {
     queryKey: tagKey(id),
     queryFn: ({ signal }) => api.get<Tag>(tagPath(id), signal),
   });
+  const gone = isNotFound(query.error);
+  if (query.data !== undefined) {
+    return <TagDetail key={id} tag={query.data} gone={gone} />;
+  }
   if (query.isPending) {
     return <Loading />;
   }
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
-      return <NotFound />;
-    }
-    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  return <TagDetail tag={query.data} />;
+  return gone ? (
+    <NotFound />
+  ) : (
+    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  );
 }
+
+const updatedAt = (tag: Tag) => tag.updatedAt;
 
 /** The mutations' shared answer: the tag as it is now goes in the cache, the lists go stale. */
 function useTagChange() {
   const queryClient = useQueryClient();
+  const install = useInstall();
   return async (tag: Tag) => {
-    queryClient.setQueryData(tagKey(tag.id), tag);
+    await install(tagKey(tag.id), latest(tag, updatedAt));
     await queryClient.invalidateQueries({ queryKey: listKey });
   };
 }
 
-function TagDetail({ tag }: { readonly tag: Tag }) {
+/** The tag. A deleted one stays while its editor is open. */
+function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -97,6 +103,9 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
       await navigate(listPath, { replace: true });
     },
   });
+  if (gone && !editing) {
+    return <NotFound />;
+  }
   const people = tag.people;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -129,7 +138,7 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
         </Row>
         <Row label={t(editing ? "tags.edit" : "tags.body")}>
           {editing ? (
-            <EditTagForm tag={tag} onDone={() => setEditing(false)} />
+            <EditTagForm tag={tag} gone={gone} onDone={() => setEditing(false)} />
           ) : (
             <div className="flex flex-col gap-3">
               {tag.content !== "" && (
@@ -198,41 +207,89 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
   );
 }
 
+/** What the editor changes. */
+interface TagFields {
+  readonly content: string;
+  readonly embed: Embed | null;
+  readonly roles: readonly string[];
+  readonly deleteCall: boolean;
+}
+
+function fieldsOf(tag: Tag): TagFields {
+  return {
+    content: tag.content,
+    embed: tag.embed,
+    roles: tag.allowedRoles,
+    deleteCall: tag.deleteCall,
+  };
+}
+
 /** The body and options' editor, prefilled; Save sends them, Cancel drops them. */
-function EditTagForm({ tag, onDone }: { readonly tag: Tag; readonly onDone: () => void }) {
+function EditTagForm({
+  tag,
+  gone,
+  onDone,
+}: {
+  readonly tag: Tag;
+  readonly gone: boolean;
+  readonly onDone: () => void;
+}) {
   const api = useApi();
   const changed = useTagChange();
   const id = useId();
-  const [content, setContent] = useState(tag.content);
-  const [embed, setEmbed] = useState<Embed | null>(tag.embed);
-  const [roles, setRoles] = useState<readonly string[]>(tag.allowedRoles);
-  const [deleteCall, setDeleteCall] = useState(tag.deleteCall);
-  const save = useMutation({
-    mutationFn: (body: EditTag) => api.send<Tag>("PATCH", tagPath(tag.id), body),
-    onSuccess: async (next) => {
+  const form = useRecordForm<Tag, TagFields>({
+    current: tag,
+    version: updatedAt,
+    gone,
+    reread: useReread<Tag>(tagKey(tag.id)),
+    fields: fieldsOf,
+    save: ({ content, embed, roles, deleteCall }, base) => {
+      const sent = embed === null ? null : trimEmbed(embed);
+      const body: EditTag = {
+        content,
+        allowedRoles: [...roles],
+        deleteCall,
+        baseUpdatedAt: base.updatedAt,
+      };
+      if (sent !== null) {
+        body.embed = sent;
+      }
+      return api.send<Tag>("PATCH", tagPath(tag.id), body);
+    },
+    onSaved: async (next) => {
       await changed(next);
       onDone();
     },
   });
-  const ready = bodyOk(content, embed) && rolesOk(roles) && !save.isPending;
+  const { content, embed, roles, deleteCall } = form.value;
+  const ready = bodyOk(content, embed) && rolesOk(roles) && form.ready;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      const sent = embed === null ? null : trimEmbed(embed);
-      const body: EditTag = { content, allowedRoles: [...roles], deleteCall };
-      if (sent !== null) {
-        body.embed = sent;
-      }
-      save.mutate(body);
+      form.submit();
     }
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
-      <EmbedPart id={`${id}-embed`} value={embed} onChange={setEmbed} />
-      <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
-      <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
-      {save.isError && <Problem error={save.error} />}
+      <BodyField
+        id={`${id}-body`}
+        label={t("tags.body")}
+        value={content}
+        onChange={(v) => form.change({ content: v })}
+      />
+      <EmbedPart id={`${id}-embed`} value={embed} onChange={(v) => form.change({ embed: v })} />
+      <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
+      <DeleteCallField
+        id={`${id}-delete`}
+        value={deleteCall}
+        onChange={(v) => form.change({ deleteCall: v })}
+      />
+      <ConflictNotice
+        conflict={form.conflict}
+        detail={(now) => <ChangedBy by={now.updatedBy} people={now.people} at={now.updatedAt} />}
+        onReload={form.reload}
+      />
+      {form.problem !== null && <Problem error={form.problem} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onDone}>
           {t("tags.cancel")}

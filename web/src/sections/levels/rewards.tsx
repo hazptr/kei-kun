@@ -16,6 +16,7 @@ import {
 } from "@/api/gen/levels";
 import { CodeNotFound, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
+import { useInstall } from "@/app/form-base";
 import { visibleSections } from "@/app/sections";
 import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
@@ -66,12 +67,12 @@ export function RewardsPage() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("levels.rewards")}</h1>
-      {query.isPending ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
+      {query.data !== undefined ? (
         <RewardsView rewards={query.data} />
+      ) : query.isPending ? (
+        <Loading />
+      ) : (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       )}
     </div>
   );
@@ -80,8 +81,9 @@ export function RewardsPage() {
 /** The mutations' answers: the rewards as they are now go in the cache. */
 function useRewardsChange() {
   const queryClient = useQueryClient();
+  const install = useInstall();
   return {
-    changed: (next: Rewards) => queryClient.setQueryData(rewardsKey, next),
+    changed: (next: Rewards) => install<Rewards>(rewardsKey, () => next),
     /** A refusal the list's state may explain (validation, not found): load it again. */
     refused: async (err: unknown) => {
       if (err instanceof ApiError && (err.code === CodeValidation || err.code === CodeNotFound)) {
@@ -287,8 +289,8 @@ function AddForm({ rewards }: { readonly rewards: Rewards }) {
   const [role, setRole] = useState("");
   const add = useMutation({
     mutationFn: (body: AddReward) => api.send<Rewards>("POST", rewardsPath, body),
-    onSuccess: (next) => {
-      changed(next);
+    onSuccess: async (next) => {
+      await changed(next);
       setLevel("");
       setRole("");
     },

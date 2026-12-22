@@ -272,6 +272,9 @@ and CI run it.
   `document.write` or setting a script's `textContent` (review: Biome doesn't catch them).
 - Every request goes through the API client, which adds the CSRF header and turns the error envelope
   into typed errors (review); no `fetch` elsewhere. GET never changes state (review).
+- A form that edits a stored record uses the shared base
+  ([development.md](development.md#edit-forms)), and its route takes one; a page shows an error only
+  when it has no data (review).
 - Nothing loads from a CDN at run time: scripts, styles and fonts are bundled; the only outside origin
   is Discord's CDN for avatars and emoji (`img-src`).
 - Components get what they need (the API client among it) from props or React context, so tests pass

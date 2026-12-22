@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Field, Group, Patch } from "@/api/gen/settingsapi";
 import type { ErrorBody, FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import {
   channels,
   field,
@@ -86,15 +86,6 @@ function withField(g: Group, key: string, over: Partial<Field>): Group {
       fields: s.fields.map((f) => (f.key === key ? { ...f, ...over } : f)),
     })),
   };
-}
-
-/** A promise and the function that settles it. */
-function deferred<T>() {
-  let resolve: (v: T) => void = () => undefined;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
 }
 
 /** The ID in `el`'s aria-describedby that names a problem. */
@@ -1046,24 +1037,70 @@ describe("saving", () => {
     expect(saveButton()).toHaveProperty("disabled", false);
   });
 
-  it("keeps showing and saving against the version the changes were made on when the list refetches", async () => {
+  it("keeps the changes and their revision when a refetch brings someone else's save", async () => {
     let current = kindsGroup();
     const api = settingsApi(
       () => [current],
-      () => Promise.resolve(current),
+      () => Promise.resolve(kindsGroup({ version: 10 })),
     );
     const { user, queryClient } = render(api);
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     current = withField(kindsGroup({ version: 9 }), "dup_channels", { value: 4, isDefault: false });
-    await act(() => queryClient.refetchQueries());
+    await refetched(queryClient);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Conflict: revision 9 saved elsewhere")).toBeDefined();
     expect(screen.getByText("Revision 6")).toBeDefined();
     expect(screen.getByRole("textbox", { name: "Channels" })).toHaveProperty("value", "3");
     expect(screen.getByRole("switch", { name: "Shadow mode" }).getAttribute("aria-checked")).toBe(
       "false",
     );
+    expect(saveButton()).toHaveProperty("disabled", true);
+    await user.click(within(alert).getByRole("button", { name: "Reload" }));
+    expect(screen.getByRole("textbox", { name: "Channels" })).toHaveProperty("value", "4");
     await user.click(saveButton());
-    await waitFor(() => expect(api.sent[0]?.baseVersion).toBe(6));
+    await waitFor(() => expect(api.sent[0]?.baseVersion).toBe(9));
+  });
+
+  it("keeps the changes when a refetch fails, and calls the same revision no conflict", async () => {
+    let fail = true;
+    const api = settingsApi(() => {
+      if (fail) {
+        fail = false;
+        return [kindsGroup()];
+      }
+      throw new Error("offline");
+    });
+    const { user, queryClient } = render(api);
+    await heading("Anti-spam");
+    await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
+    await refetched(queryClient);
+    expect(screen.getByRole("switch", { name: "Shadow mode" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    fail = true;
+    await refetched(queryClient);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(saveButton()).toHaveProperty("disabled", false);
+  });
+
+  it("shows what was saved, not a list read before the save and answered after it", async () => {
+    let answer: () => Promise<unknown> = () => Promise.resolve({ groups: [kindsGroup()] });
+    const api = settingsApi([kindsGroup()], () => Promise.resolve(kindsGroup({ version: 7 })));
+    const get = api.get;
+    api.get = <T,>(path: string, signal?: AbortSignal) =>
+      path === groupsPath ? (answer() as Promise<T>) : get<T>(path, signal);
+    const { user, queryClient } = render(api);
+    await heading("Anti-spam");
+    await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
+    const late = deferred<unknown>();
+    answer = () => late.promise;
+    void queryClient.refetchQueries({ queryKey: ["settings"] });
+    await user.click(saveButton());
+    await screen.findByText("Revision 7");
+    late.resolve({ groups: [kindsGroup()] });
+    await settled();
+    expect(screen.getByText("Revision 7")).toBeDefined();
   });
 
   it("shows another refusal with the server's message", async () => {

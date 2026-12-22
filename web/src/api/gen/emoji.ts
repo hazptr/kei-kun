@@ -320,11 +320,14 @@ export interface RefusedData {
 }
 /**
  * EditEmoji is PATCH /emoji/{id}'s body: exactly one of a new name or the roles allowed to use
- * the emoji ([] for everyone); both or neither is refused.
+ * the emoji ([] for everyone); both or neither is refused. Each comes with its base, the name or the
+ * roles the edit started from: an emoji that has others now is 409 conflict.
  */
 export interface EditEmoji {
   name?: string;
+  baseName?: string;
   roles?: string[];
+  baseRoles?: string[];
 }
 /**
  * Edited is an edit's answer: the emoji as it is now, also when nothing changed.

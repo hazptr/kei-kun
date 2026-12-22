@@ -128,7 +128,8 @@ Errors:
 - `403` `missing_capability`: a change or a test without `autoresp.manage`, an import without
   `autoresp.import`.
 - `404` `not_found`: no such rule.
-- `409` `conflict`: the rule changed since `baseUpdatedAt`. The page offers **Reload**.
+- `409` `conflict`: the rule changed since `baseUpdatedAt`. The page keeps the changes and offers
+  [**Discard and reload**](dashboard.md#changed-elsewhere).
 - `409` `refused`: an import file that can't be read, with the reason, or over 32 MiB.
 - `413` `too_large`: a request past the import's body limit.
 - `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.

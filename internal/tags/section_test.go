@@ -187,9 +187,19 @@ func TestSectionChanges(t *testing.T) {
 		errorOf(t, e.serve(http.MethodGet, PathTag, map[string]string{"id": bad}, "", nil, staffID), http.StatusNotFound, webapi.CodeNotFound)
 	}
 
-	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "New"}, modID), http.StatusOK)
+	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{BaseUpdatedAt: created.UpdatedAt, Content: "New"}, modID), http.StatusOK)
 	if edited.Content != "New" || edited.UpdatedBy == nil || *edited.UpdatedBy != modID || edited.People[modID].Name == "" {
 		t.Errorf("edited %+v", edited)
+	}
+	// Another editor's save, still on the first version, is refused, as is one without a base.
+	for _, stale := range []EditTag{{BaseUpdatedAt: created.UpdatedAt, Content: "Other"}, {Content: "Other"}} {
+		body := errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", stale, staffID), http.StatusConflict, webapi.CodeConflict)
+		if body.Message != english(msgEditStale()) {
+			t.Errorf("stale edit %q", body.Message)
+		}
+	}
+	if got := decode[Tag](t, e.serve(http.MethodGet, PathTag, idVar(created.ID), "", nil, staffID), http.StatusOK); got.Content != "New" {
+		t.Errorf("after a stale edit %+v", got)
 	}
 	withAlias := decode[Tag](t, e.serve(http.MethodPost, PathAliases, idVar(created.ID), "", AddAlias{Alias: "cloudflare"}, staffID), http.StatusOK)
 	if !slices.Equal(withAlias.Aliases, []string{"cloudflare"}) {

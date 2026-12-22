@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { Channels, Index, Roles } from "@/api/gen/settingsapi";
+import type { Channels, Group, Index, Roles } from "@/api/gen/settingsapi";
 import { type Api, useApi } from "@/app/api";
+import { useInstall, useReread } from "@/app/form-base";
 import {
   channelsKey,
   channelsPath,
@@ -9,6 +10,7 @@ import {
   type Names,
   rolesKey,
   rolesPath,
+  withGroup,
 } from "./model";
 
 /** The groups query (GET /api/m/settings/groups), for useQuery and fetchQuery alike. */
@@ -22,6 +24,18 @@ export function groupsQuery(api: Api) {
 /** Every settings group. */
 export function useGroups() {
   return useQuery(groupsQuery(useApi()));
+}
+
+/** Puts a group, a save's or a refusal's answer, in the index, unless that holds a later revision
+ * of it. */
+export function useInstallGroup(): (group: Group) => Promise<void> {
+  const install = useInstall();
+  return (group) => install<Index>(groupsKey, (old) => withGroup(old, group));
+}
+
+/** Reads the groups again and answers the one named; undefined when that failed. */
+export function useRereadGroup(name: string): () => Promise<Group | undefined> {
+  return useReread<Index, Group>(groupsKey, (i) => i.groups.find((g) => g.name === name));
 }
 
 /** The pickers' channels and roles, loaded only when a form has such a field. */

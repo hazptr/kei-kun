@@ -104,6 +104,8 @@ const (
 	SourceOff
 	// NotFound is an emoji to change the server doesn't have (404 not_found).
 	NotFound
+	// Stale is a change whose base the emoji no longer has (409 conflict).
+	Stale
 )
 
 // Refusal is why an add didn't happen: zero when it did.

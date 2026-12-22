@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
+import { latest, useInstall } from "@/app/form-base";
 import { ListState, useList } from "@/app/list";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { useSession } from "@/app/session";
@@ -97,12 +98,17 @@ export function RulesPage() {
 function useToggle() {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   return useMutation({
     mutationFn: (r: RuleRow) => {
       const body: SetEnabled = { enabled: !r.enabled, baseUpdatedAt: r.updatedAt };
       return api.send<Rule>("PATCH", enabledPath(r.id), body);
     },
-    onSuccess: (rule) => queryClient.setQueryData(ruleKey(rule.id), rule),
+    onSuccess: (rule) =>
+      install(
+        ruleKey(rule.id),
+        latest(rule, (r) => r.updatedAt),
+      ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
   });
 }

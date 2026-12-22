@@ -1,17 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, RotateCw, TriangleAlert } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { CircleAlert } from "lucide-react";
 import { type ComponentType, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Navigate, NavLink, useBlocker, useLocation, useParams } from "react-router";
 import type { FeatureModule, Modules } from "@/api/gen/dashboard";
-import type { Field, Group, Index, Patch } from "@/api/gen/settingsapi";
+import type { Field, Group, Patch } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
+import { useFormBase } from "@/app/form-base";
 import { formatStarted } from "@/app/format";
 import { modeLabel } from "@/app/health";
 import type { SectionNavProps } from "@/app/sections";
 import { ErrorState, errorText, Loading } from "@/app/states";
-import { relativeTime, t } from "@/app/strings";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { t } from "@/app/strings";
+import { ConflictNotice } from "@/components/form";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,18 +40,16 @@ import {
   formValue,
   groupFromData,
   groupPath,
-  groupsKey,
   mapProblems,
   type Problems,
   type RowsChange,
   rebase,
   remapItems,
   sameValue,
-  viaLabel,
   wireValue,
-  withGroup,
   withoutKey,
   withoutPaths,
+  writtenLine,
 } from "./model";
 import {
   ModeControl,
@@ -58,13 +58,12 @@ import {
   modulesGroup,
   modulesGroupOf,
   RestartBanner,
-  shownMode,
   useCanRestart,
   useModeDraft,
   useModules,
 } from "./modes";
 import { ModulesPage } from "./modules-page";
-import { groupsQuery, useGroups, usePickers } from "./queries";
+import { useGroups, useInstallGroup, usePickers, useRereadGroup } from "./queries";
 import { ScopeRow } from "./scope-row";
 
 /** The section's entries in the navigation: one per group, from the API. */
@@ -200,13 +199,6 @@ interface Saved {
   readonly noChange: boolean;
 }
 
-/** A refused save: the group now stored, when the server sent it, and whether a Reload that
- * had to fetch it failed. */
-interface Conflict {
-  readonly group: Group | undefined;
-  readonly reloadFailed: boolean;
-}
-
 const empty = (base: Group): Draft => ({ base, values: {}, reset: [], elsewhere: {} });
 
 function isCode(err: unknown, status: number, code: string): err is ApiError {
@@ -214,32 +206,83 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
 }
 
 /**
- * A group's form. Changes are kept against the revision they were made on; Save sends them with
- * that revision, and changes made while a save is in flight (taking one back included) stay for
- * the next one. A conflict offers Reload, which moves the changes onto the stored revision and
- * marks the keys the other
- * writer changed too; nothing is sent again on its own. Problems from a refused save show at
+ * A group's form. Changes are kept against the revision they were made on (useFormBase); Save sends
+ * them with that revision, and changes made while a save is in flight (taking one back included)
+ * stay for the next one. A newer revision, found by a refetch or a refused save, offers Reload, which
+ * moves the changes onto it and marks the keys the other writer changed too; nothing is sent again
+ * on its own. Problems from a refused save show at
  * their fields (following records items as they move), the rest in a summary, and focus moves to
  * the first.
  */
 function GroupForm({ current }: { readonly current: Group }) {
   const api = useApi();
-  const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const install = useInstallGroup();
+  const reread = useRereadGroup(current.name);
   const [problems, setProblems] = useState<Problems | null>(null);
   const [fromSave, setFromSave] = useState(false);
-  const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [showKeys, setShowKeys] = useShowKeys();
   const [focusError, setFocusError] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const showKeysId = useId();
+
+  const save = useMutation({
+    mutationFn: (sent: Draft) => {
+      const byKey = fieldsOf(sent.base);
+      const values: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(sent.values)) {
+        const f = byKey.get(k);
+        if (f !== undefined) {
+          values[k] = wireValue(f, v);
+        }
+      }
+      const body: Patch = { baseVersion: sent.base.version, values, reset: [...sent.reset] };
+      return api.send<Group>("PATCH", groupPath(sent.base.name), body);
+    },
+    onSuccess: async (g, sent) => {
+      await install(g);
+      // Changes made while the save was in flight move onto the saved revision.
+      form.edit((d) => afterSave(d, sent, g));
+      setProblems(null);
+      setFromSave(false);
+      setSaved({ version: g.version, noChange: g.version === sent.base.version });
+    },
+    onError: async (err, sent) => {
+      if (isCode(err, 409, CodeConflict)) {
+        const theirs = groupFromData(err.data);
+        if (theirs !== undefined) {
+          await install(theirs);
+        }
+      } else if (isCode(err, 422, CodeValidation) && draftRef.current !== null) {
+        const fieldErrors =
+          err.fields.length > 0
+            ? err.fields
+            : [
+                {
+                  field: "",
+                  code: err.code,
+                  message: err.message !== "" ? err.message : t("error.generic"),
+                },
+              ];
+        setProblems(mapProblems(sent.base, fieldErrors));
+        setFromSave(true);
+        setFocusError((n) => n + 1);
+      }
+    },
+  });
+  const form = useFormBase<Group, Draft>({
+    current,
+    version: (g) => g.version,
+    save,
+    reread,
+    onto: (d, theirs) => rebase(d, theirs, true),
+  });
+  const { edits: draft, base: group, conflict } = form;
   // The draft as last rendered, for a save's answer arriving after the changes were taken back.
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
-  const group = draft?.base ?? current;
   const fields = group.sections.flatMap((s) => s.fields);
   const kinds = new Set(fields.flatMap((f) => [f.kind, ...f.items.map((i) => i.kind)]));
   const pickers = usePickers(
@@ -259,55 +302,6 @@ function GroupForm({ current }: { readonly current: Group }) {
       setFromSave(false);
     }
   }, [draft]);
-
-  /** Puts `g` in the cache unless it holds a later revision; returns the group cached now. */
-  const install = async (g: Group): Promise<Group> => {
-    await queryClient.cancelQueries({ queryKey: groupsKey });
-    const index = queryClient.setQueryData<Index>(groupsKey, (old) => withGroup(old, g));
-    return index?.groups.find((x) => x.name === g.name) ?? g;
-  };
-
-  const save = useMutation({
-    mutationFn: (sent: Draft) => {
-      const byKey = fieldsOf(sent.base);
-      const values: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(sent.values)) {
-        const f = byKey.get(k);
-        if (f !== undefined) {
-          values[k] = wireValue(f, v);
-        }
-      }
-      const body: Patch = { baseVersion: sent.base.version, values, reset: [...sent.reset] };
-      return api.send<Group>("PATCH", groupPath(sent.base.name), body);
-    },
-    onSuccess: async (g, sent) => {
-      await install(g);
-      // Changes made while the save was in flight move onto the saved revision.
-      setDraft((d) => afterSave(d, sent, g));
-      setProblems(null);
-      setFromSave(false);
-      setSaved({ version: g.version, noChange: g.version === sent.base.version });
-    },
-    onError: (err, sent) => {
-      if (isCode(err, 409, CodeConflict)) {
-        setConflict({ group: groupFromData(err.data), reloadFailed: false });
-      } else if (isCode(err, 422, CodeValidation) && draftRef.current !== null) {
-        const fieldErrors =
-          err.fields.length > 0
-            ? err.fields
-            : [
-                {
-                  field: "",
-                  code: err.code,
-                  message: err.message !== "" ? err.message : t("error.generic"),
-                },
-              ];
-        setProblems(mapProblems(sent.base, fieldErrors));
-        setFromSave(true);
-        setFocusError((n) => n + 1);
-      }
-    },
-  });
 
   useEffect(() => {
     if (focusError === 0) {
@@ -337,8 +331,8 @@ function GroupForm({ current }: { readonly current: Group }) {
   };
 
   const edit = (f: Field, v: FormValue, change?: RowsChange) => {
-    setDraft((d) => {
-      const base = d ?? empty(current);
+    form.edit((d, now) => {
+      const base = d ?? empty(now);
       const values = { ...base.values };
       if (sameValue(f, v, formValue(f, f.value))) {
         delete values[f.key];
@@ -358,8 +352,8 @@ function GroupForm({ current }: { readonly current: Group }) {
   };
 
   const reset = (f: Field) => {
-    setDraft((d) => {
-      const base = d ?? empty(current);
+    form.edit((d, now) => {
+      const base = d ?? empty(now);
       const values = { ...base.values };
       delete values[f.key];
       return { ...base, values, reset: [...base.reset.filter((k) => k !== f.key), f.key] };
@@ -368,42 +362,20 @@ function GroupForm({ current }: { readonly current: Group }) {
   };
 
   const takeTheirs = (f: Field) => {
-    setDraft((d) => (d === null ? null : dropKey(d, f.key)));
+    form.edit((d) => (d === null ? null : dropKey(d, f.key)));
     touch((p) => withoutKey(p, f.key));
   };
 
   const discard = () => {
-    setDraft(null);
+    form.discard();
     setProblems(null);
     setFromSave(false);
-    setConflict(null);
-    save.reset();
   };
 
   const reload = async () => {
-    let theirs = conflict?.group;
-    if (theirs !== undefined) {
-      theirs = await install(theirs);
-    } else {
-      try {
-        await queryClient.cancelQueries({ queryKey: groupsKey });
-        const index = await queryClient.fetchQuery({ ...groupsQuery(api), staleTime: 0 });
-        theirs = index.groups.find((g) => g.name === group.name);
-      } catch {
-        setConflict({ group: undefined, reloadFailed: true });
-        return;
-      }
-    }
-    if (theirs === undefined) {
-      setConflict({ group: undefined, reloadFailed: true });
-      return;
-    }
-    const next = theirs;
-    setDraft((d) => (d === null ? null : rebase(d, next, true)));
+    await form.reload();
     setProblems(null);
     setFromSave(false);
-    setConflict(null);
-    save.reset();
   };
 
   const submit = () => {
@@ -449,29 +421,17 @@ function GroupForm({ current }: { readonly current: Group }) {
 
       <GroupMode group={group} />
 
-      {conflict !== null && (
-        <Alert role="alert" className="border-amber-500/40 bg-amber-500/10">
-          <TriangleAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
-          <AlertTitle>
-            {conflict.group === undefined
-              ? t("settings.conflictUnknown")
-              : t("settings.conflict", { revision: conflict.group.version })}
-          </AlertTitle>
-          {(conflict.reloadFailed || conflict.group !== undefined) && (
-            <AlertDescription>
-              {conflict.reloadFailed
-                ? t("settings.reloadFailed")
-                : conflict.group !== undefined && writtenLine(conflict.group)}
-            </AlertDescription>
-          )}
-          <AlertAction>
-            <Button type="button" variant="outline" size="sm" onClick={() => void reload()}>
-              <RotateCw aria-hidden />
-              {conflict.reloadFailed ? t("state.retry") : t("settings.reload")}
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
+      <ConflictNotice
+        conflict={conflict}
+        title={
+          conflict?.theirs === undefined
+            ? t("settings.conflictUnknown")
+            : t("settings.conflict", { revision: conflict.theirs.version })
+        }
+        detail={writtenLine}
+        action={t("settings.reload")}
+        onReload={reload}
+      />
 
       {shown.count > 0 && (
         <Alert
@@ -671,7 +631,7 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
               module={feature.name}
               label={feature.label}
               modes={feature.modes}
-              value={shownMode(draft.draft, feature)}
+              value={draft.shown(feature)}
               readOnly={readOnly || draft.save.isPending}
               onChange={(m) => draft.set(feature, m)}
               offNote={feature.offNote}
@@ -687,12 +647,14 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
             <ModeSaveBar
               count={draft.count}
               saving={draft.save.isPending}
-              error={draft.save.error}
+              error={draft.error}
               saved={draft.save.isSuccess}
+              conflict={draft.conflict}
               restartError={draft.restart.error}
               discardable={draft.discardable}
               canRestart={canRestart}
               onDiscard={draft.discard}
+              onReload={draft.reload}
               onSave={draft.submit}
             />
           )}
@@ -700,14 +662,6 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
       </Card>
     </>
   );
-}
-
-/** How and when the group's revision was written: "cli · 2 minutes ago"; "" for a group never
- * saved. */
-function writtenLine(group: Group): string {
-  const via = viaLabel(group.via);
-  const when = group.updatedAt !== null ? relativeTime(group.updatedAt, Date.now()) : "";
-  return via !== "" && when !== "" ? t("settings.viaWhen", { via, when }) : via !== "" ? via : when;
 }
 
 function RevisionLine({ group, showKeys }: { readonly group: Group; readonly showKeys: boolean }) {

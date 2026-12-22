@@ -1,14 +1,19 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, RotateCw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Person } from "@/api/gen/people";
+import type { Conflict } from "@/app/form-base";
+import { When } from "@/app/list";
+import { PersonName } from "@/app/people";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
-import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { describedBy, ProblemText } from "./problem-text";
 
-// What the sections' forms share: a failed change's line, a field's length, a field with its
-// label and refusal, and a checkbox.
+// What the sections' forms share: a failed change's line, the notice that what they edit changed
+// elsewhere, a field's length, a field with its label and refusal, and a checkbox.
 
 /** A change that failed: the server's message as it comes (a refusal), near its form, and what
  * can be done about it. */
@@ -25,6 +30,66 @@ export function Problem({
       <AlertTitle className="whitespace-pre-wrap break-words">{errorText(error)}</AlertTitle>
       {action !== undefined && <AlertAction>{action}</AlertAction>}
     </Alert>
+  );
+}
+
+/**
+ * What a form edits changed elsewhere, or was deleted (a form base's conflict): `detail` says who
+ * or what changed it and when, and the button takes the newer one.
+ */
+export function ConflictNotice<T>({
+  conflict,
+  title = t("form.changedElsewhere"),
+  detail,
+  action = t("form.discardReload"),
+  onReload,
+}: {
+  readonly conflict: Conflict<T> | null;
+  readonly title?: string;
+  readonly detail?: (theirs: T) => ReactNode;
+  /** The button's label: what becomes of the edits. */
+  readonly action?: string;
+  readonly onReload: () => Promise<void>;
+}) {
+  if (conflict === null) {
+    return null;
+  }
+  const { theirs, gone, failed } = conflict;
+  return (
+    <Alert role="alert" className="border-amber-500/40 bg-amber-500/10">
+      <TriangleAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
+      <AlertTitle>{gone ? t("form.deleted") : title}</AlertTitle>
+      {failed && <AlertDescription>{t("form.reloadFailed")}</AlertDescription>}
+      {theirs !== undefined && detail !== undefined && (
+        <AlertDescription>{detail(theirs)}</AlertDescription>
+      )}
+      {!gone && (
+        <div className="col-start-2 mt-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={() => void onReload()}>
+            <RotateCw aria-hidden />
+            {failed ? t("state.retry") : action}
+          </Button>
+        </div>
+      )}
+    </Alert>
+  );
+}
+
+/** Who last changed a record, when known, and when: a ConflictNotice's detail. */
+export function ChangedBy({
+  by,
+  people,
+  at,
+}: {
+  readonly by: string | null;
+  readonly people: Readonly<Record<string, Person | undefined>>;
+  readonly at: string;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3">
+      {by !== null && <PersonName id={by} person={people[by]} />}
+      <When at={at} />
+    </span>
   );
 }
 

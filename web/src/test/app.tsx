@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import type { Brand, Me, Status } from "@/api/gen/dashboard";
@@ -56,6 +57,30 @@ export const host = {
   discarded: 0,
   jobRestarts: 0,
 };
+
+/** A promise and the function that settles it: an answer still on its way. */
+export function deferred<T>() {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** Lets answers settle and their renders finish: queries tell their pages on a timer. */
+export function settled(): Promise<void> {
+  return act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+/** Reads the shown queries again (those under `queryKey`), as a page does on focus, and renders
+ * the answers. */
+export async function refetched(queryClient: QueryClient, queryKey: QueryKey = []): Promise<void> {
+  await act(() => queryClient.refetchQueries({ queryKey, type: "active" }));
+  await settled();
+}
 
 export function apiError(status: number, code: string, message = code): ApiError {
   const body: ErrorBody = { code, message, fields: [] };

@@ -250,6 +250,9 @@ func TestSectionChanges(t *testing.T) {
 	errorOf(e, request{
 		method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{BaseUpdatedAt: made.UpdatedAt},
 	}, http.StatusConflict, webapi.CodeConflict)
+	errorOf(e, request{ // no base
+		method: http.MethodPatch, pattern: PathRule, id: made.ID, body: EditRule{Rule: in},
+	}, http.StatusConflict, webapi.CodeConflict)
 
 	off, summary := get[Rule](e, request{
 		method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{BaseUpdatedAt: edited.UpdatedAt},

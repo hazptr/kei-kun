@@ -10,11 +10,13 @@ import {
 } from "@/api/gen/dashboard";
 import type { Field, Group, Index, Patch } from "@/api/gen/settingsapi";
 import { useApi } from "@/app/api";
+import { type Conflict, type Edits, isConflict, useFormBase } from "@/app/form-base";
 import { modeLabel } from "@/app/health";
 import { statusKey } from "@/app/query";
 import { useSession } from "@/app/session";
 import { errorText } from "@/app/states";
 import { list, t } from "@/app/strings";
+import { ConflictNotice } from "@/components/form";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -26,8 +28,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { groupPath, groupsKey, withGroup } from "./model";
-import { useGroups } from "./queries";
+import { groupFromData, groupPath, groupsKey, writtenLine } from "./model";
+import { useGroups, useInstallGroup, useRereadGroup } from "./queries";
 
 /** The settings group holding each feature module's mode (ADR 0020 §3). */
 export const modulesGroup = "modules";
@@ -60,6 +62,21 @@ export function modeField(group: Group | undefined, module: string): Field | und
 export function useCanRestart(modules: Modules | undefined): boolean {
   const { me } = useSession();
   return modules?.restart.available === true && me.caps.includes(CapSetup);
+}
+
+/** A feature module's stored mode: the group's, which a save's base is, so the control never shows
+ * another version than the one saved against; /api/modules' while the group isn't there. */
+export function storedMode(group: Group | undefined, f: FeatureModule): string {
+  return groupMode(group, f.name) ?? f.stored;
+}
+
+/** The mode a module has in the group: Off when its value doesn't read. */
+function groupMode(group: Group | undefined, module: string): string | undefined {
+  if (group?.problems.some((p) => p.field === module) === true) {
+    return modeOff;
+  }
+  const value = modeField(group, module)?.value;
+  return typeof value === "string" ? value : undefined;
 }
 
 /** The labels of the feature modules whose stored mode a restart applies. */
@@ -156,20 +173,26 @@ export function problemFixes(group: Group | undefined): ModesPatch {
 /** The mode a feature module whose stored value doesn't read is in. */
 const modeOff = "off";
 
-/** Saves feature modules' modes (PATCH of the modules group, audited as any settings change). */
-export function useSaveModes() {
+/** Saves feature modules' modes against `base` (PATCH of the modules group, audited as any settings
+ * change). A conflict's group replaces the one shown. */
+function useSaveModes() {
   const api = useApi();
   const queryClient = useQueryClient();
-  const groups = useGroups();
+  const install = useInstallGroup();
   return useMutation({
-    mutationFn: async ({ values, reset }: ModesPatch) => {
-      const group = modulesGroupOf(groups.data);
-      if (group === undefined) {
-        throw new Error("modules group not loaded");
+    mutationFn: async ({ base, values, reset }: ModesPatch & { readonly base: Group }) => {
+      const body: Patch = { baseVersion: base.version, values: { ...values }, reset: [...reset] };
+      let saved: Group;
+      try {
+        saved = await api.send<Group>("PATCH", groupPath(modulesGroup), body);
+      } catch (err) {
+        const theirs = isConflict(err) ? groupFromData(err.data) : undefined;
+        if (theirs !== undefined) {
+          await install(theirs);
+        }
+        throw err;
       }
-      const body: Patch = { baseVersion: group.version, values: { ...values }, reset: [...reset] };
-      const saved = await api.send<Group>("PATCH", groupPath(modulesGroup), body);
-      queryClient.setQueryData<Index>(groupsKey, (old) => withGroup(old, saved));
+      await install(saved);
       await queryClient.invalidateQueries({ queryKey: modulesKey });
       await queryClient.invalidateQueries({ queryKey: groupsKey });
     },
@@ -321,6 +344,8 @@ interface SaveBarProps {
   readonly saving: boolean;
   readonly error: unknown;
   readonly saved: boolean;
+  /** A picked mode was changed elsewhere: Save is off until Reload. */
+  readonly conflict: Conflict<Group | undefined> | null;
   /** The restart after a save, refused; null when none failed. */
   readonly restartError: unknown;
   /** Some of count are picks Discard drops (the rest correct stored problems). */
@@ -328,6 +353,7 @@ interface SaveBarProps {
   /** Offer Save and restart (settings.protected and dashboard.setup, a restart policy). */
   readonly canRestart: boolean;
   readonly onDiscard: () => void;
+  readonly onReload: () => Promise<void>;
   readonly onSave: (restart: boolean) => void;
 }
 
@@ -338,10 +364,12 @@ export function ModeSaveBar({
   saving,
   error,
   saved,
+  conflict,
   restartError,
   discardable,
   canRestart,
   onDiscard,
+  onReload,
   onSave,
 }: SaveBarProps) {
   const [confirm, setConfirm] = useState(false);
@@ -353,6 +381,11 @@ export function ModeSaveBar({
       aria-label={t("modes.mode")}
       className="flex flex-wrap items-center gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4"
     >
+      <ConflictNotice
+        conflict={conflict}
+        detail={(g) => g !== undefined && writtenLine(g)}
+        onReload={onReload}
+      />
       <div className="flex min-w-40 flex-1 flex-col text-sm" role="status">
         <span className="font-medium">
           {count > 0 ? t("modes.unsaved", { count }) : saved ? t("modes.saved") : ""}
@@ -375,7 +408,12 @@ export function ModeSaveBar({
               {t("modes.discard")}
             </Button>
           )}
-          <Button type="button" size="sm" disabled={saving} onClick={() => onSave(false)}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={saving || conflict !== null}
+            onClick={() => onSave(false)}
+          >
             {saving ? t("modes.saving") : t("modes.save")}
           </Button>
           {canRestart && (
@@ -383,7 +421,7 @@ export function ModeSaveBar({
               type="button"
               variant="outline"
               size="sm"
-              disabled={saving}
+              disabled={saving || conflict !== null}
               onClick={() => setConfirm(true)}
             >
               {t("modes.saveRestart")}
@@ -402,39 +440,54 @@ export function ModeSaveBar({
   );
 }
 
+/** Modes picked, by module, on the modules group they were picked on. */
+interface Picks extends Edits<Group | undefined> {
+  readonly modes: Readonly<Record<string, string>>;
+}
+
 /**
  * Pending mode changes over the modules group, saved together: draft holds the modes picked that
- * differ from the stored ones. With fixProblems (the Modules page, which lists the problems) the
+ * differ from the stored ones. A change of other modules elsewhere moves their base along. With fixProblems (the Modules page, which lists the problems) the
  * group's problem keys are pending too and every save corrects them (problemFixes). Save and
  * restart saves, then restarts: a refused restart leaves the save standing.
  */
 export function useModeDraft({ fixProblems = false }: { fixProblems?: boolean } = {}) {
-  const [draft, setDraft] = useState<Record<string, string>>({});
   const groups = useGroups();
   const save = useSaveModes();
   const restart = useRestart();
-  const fixes = fixProblems ? problemFixes(modulesGroupOf(groups.data)) : { values: {}, reset: [] };
+  const form = useFormBase<Group | undefined, Picks>({
+    current: modulesGroupOf(groups.data),
+    version: (g) => g?.version ?? 0,
+    same: (e, now) => Object.keys(e.modes).every((m) => groupMode(e.base, m) === groupMode(now, m)),
+    save,
+    reread: useRereadGroup(modulesGroup),
+  });
+  const { base, conflict } = form;
+  const draft = form.edits?.modes ?? {};
+  const fixes = fixProblems ? problemFixes(base) : { values: {}, reset: [] };
   const values = { ...fixes.values, ...draft };
-  const set = (f: { readonly name: string; readonly stored: string }, mode: string) => {
-    save.reset();
+  const set = (f: FeatureModule, mode: string) => {
+    if (conflict === null) {
+      save.reset();
+    }
     restart.reset();
-    setDraft((d) => {
-      const next = { ...d };
-      if (mode === f.stored) {
-        delete next[f.name];
-      } else {
-        next[f.name] = mode;
-      }
-      return next;
+    form.edit((e, now) => {
+      const from = e?.base ?? now;
+      const { [f.name]: _, ...modes } = e?.modes ?? {};
+      const next = mode === storedMode(from, f) ? modes : { ...modes, [f.name]: mode };
+      return Object.keys(next).length === 0 ? null : { base: from, modes: next };
     });
   };
   const submit = (andRestart: boolean) => {
+    if (base === undefined || conflict !== null) {
+      return;
+    }
     restart.reset();
     save.mutate(
-      { values, reset: fixes.reset },
+      { base, values, reset: fixes.reset },
       {
         onSuccess: () => {
-          setDraft({});
+          form.edit(() => null);
           if (andRestart) {
             restart.mutate();
           }
@@ -443,12 +496,15 @@ export function useModeDraft({ fixProblems = false }: { fixProblems?: boolean } 
     );
   };
   const discard = () => {
-    setDraft({});
-    save.reset();
+    form.discard();
     restart.reset();
   };
   return {
-    draft,
+    /** A feature module's mode as the control shows it: the pick, else the stored one. */
+    shown: (f: FeatureModule) => draft[f.name] ?? storedMode(base, f),
+    conflict,
+    error: conflict === null ? save.error : null,
+    reload: form.reload,
     set,
     submit,
     discard,
@@ -457,9 +513,4 @@ export function useModeDraft({ fixProblems = false }: { fixProblems?: boolean } 
     count: Object.keys(values).length + fixes.reset.length,
     discardable: Object.keys(draft).length > 0,
   };
-}
-
-/** A feature module's mode as the control shows it: the draft's pick, else the stored one. */
-export function shownMode(draft: Readonly<Record<string, string>>, f: FeatureModule): string {
-  return draft[f.name] ?? f.stored;
 }

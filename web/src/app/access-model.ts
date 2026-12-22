@@ -10,8 +10,16 @@ import {
   PathHistory,
   type Role,
 } from "@/api/gen/accessapi";
-import { CodeConflict } from "@/api/gen/webapi";
 import { ApiError, useApi } from "./api";
+import {
+  type Conflict,
+  type FieldEdits,
+  isConflict,
+  latest,
+  useFormBase,
+  useInstall,
+  useReread,
+} from "./form-base";
 
 // The Access page's data (ADR 0018 §8): GET and PATCH /api/access, the member check and the
 // access group's history. The server decides every change; this only builds the requests.
@@ -40,40 +48,108 @@ export function useAccess(enabled = true) {
   });
 }
 
-/** A change to the document: Patch without its base revision, which the save fills in. */
+/** A change to the document: Patch without its base revision. */
 export type AccessChange = Omit<Patch, "baseRevision">;
 
+/** A change and the document it was made on. */
+export interface AccessSave {
+  readonly base: Access;
+  readonly change: AccessChange;
+}
+
+const revision = (a: Access) => a.revision;
+
 /**
- * PATCH /api/access against the revision on screen. The answer (the page) replaces it; a 409
- * conflict's page replaces it too, and the error still goes to the caller.
+ * PATCH /api/access against the document the change was made on. The answer (the page) replaces the
+ * one shown; a 409 conflict's page replaces it too, and the error still goes to the caller.
  */
 export function useSaveAccess() {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   return useMutation({
-    mutationFn: async (change: AccessChange) => {
-      const base = queryClient.getQueryData<Access>(accessKey);
-      if (base === undefined) {
-        throw new Error("access not loaded");
-      }
+    mutationFn: async ({ base, change }: AccessSave) => {
       try {
         return await api.send<Access>("PATCH", PathAccess, {
           baseRevision: base.revision,
           ...change,
         });
       } catch (err) {
-        if (err instanceof ApiError && err.code === CodeConflict && isAccess(err.data)) {
-          queryClient.setQueryData(accessKey, err.data);
+        if (isConflict(err) && isAccess(err.data)) {
+          await install(accessKey, latest(err.data, revision));
+          void queryClient.invalidateQueries({ queryKey: accessHistoryKey });
         }
         throw err;
       }
     },
     onSuccess: async (saved) => {
-      queryClient.setQueryData(accessKey, saved);
+      await install(accessKey, latest(saved, revision));
       await queryClient.invalidateQueries({ queryKey: accessHistoryKey });
       await queryClient.invalidateQueries({ queryKey: ["access", "check"] });
     },
   });
+}
+
+/** One record of the document as its row edits it. */
+export interface AccessRecord<V> {
+  /** The record as the row shows it: the edit, else the stored one. */
+  readonly value: V;
+  readonly dirty: boolean;
+  readonly change: (value: V) => void;
+  /** The document a save of the row goes against. */
+  readonly base: Access;
+  readonly conflict: Conflict<Access> | null;
+  readonly saving: boolean;
+  readonly error: unknown;
+  /** Saves a change of the row, unless the record changed elsewhere; the edit is dropped once it is
+   * in. */
+  readonly save: (change: AccessChange) => void;
+  readonly reload: () => Promise<void>;
+  readonly discard: () => void;
+}
+
+/**
+ * A row's record of the document (`of`; `stored` is the last one known) and its edit. Someone
+ * else's save of another record moves the row's base along; one of this record is a conflict.
+ */
+export function useAccessRecord<V>(
+  access: Access,
+  of: (a: Access) => V | undefined,
+  stored: V,
+  same: (a: V, b: V) => boolean,
+): AccessRecord<V> {
+  const save = useSaveAccess();
+  const form = useFormBase<Access, FieldEdits<Access, V>>({
+    current: access,
+    version: revision,
+    same: (e, a) => {
+      const v = of(a);
+      return v !== undefined && same(of(e.base) ?? stored, v);
+    },
+    gone: of(access) === undefined,
+    save,
+    reread: useReread<Access>(accessKey),
+  });
+  return {
+    value: form.edits?.value ?? stored,
+    dirty: form.edits !== null,
+    change: (value) =>
+      form.edit((e, a) => {
+        const base = e?.base ?? a;
+        return same(value, of(base) ?? stored) ? null : { base, value };
+      }),
+    base: form.base,
+    conflict: form.conflict,
+    saving: save.isPending,
+    error: form.conflict === null ? save.error : null,
+    save: (change) => {
+      if (form.conflict === null) {
+        save.mutate({ base: form.base, change }, { onSuccess: () => form.edit(() => null) });
+      }
+    },
+    reload: form.reload,
+    discard: form.discard,
+  };
 }
 
 function isAccess(v: unknown): v is Access {

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { EditRule } from "@/api/gen/autoresp";
-import { apiError, renderApp } from "@/test/app";
+import { apiError, deferred, refetched, renderApp, settled } from "@/test/app";
 import {
   base,
   deletedRole,
@@ -227,7 +227,7 @@ describe("rule form", () => {
     expect(pattern.getAttribute("aria-invalid")).toBe("false");
   });
 
-  it("offers Reload on a conflict, which starts over from the rule as it is", async () => {
+  it("says a refused save's rule changed elsewhere, and reloads it", async () => {
     const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
     const { api } = rulesApi(gets, () =>
       apiError(409, "conflict", "Rule changed since you opened it."),
@@ -237,10 +237,11 @@ describe("rule form", () => {
     await user.type(name, " mine");
     await user.click(screen.getByRole("button", { name: "Save" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Rule changed since you opened it.");
+    expect(alert.textContent).toContain("Changed elsewhere");
     expect((name as HTMLInputElement).value).toBe("install mine");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
     gets[`${list}/5`] = rule({ name: "theirs", updatedAt: "2026-12-12T00:00:00Z" });
-    await user.click(within(alert).getByRole("button", { name: "Reload" }));
+    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
     await screen.findByRole("heading", { level: 1, name: "theirs" });
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe(
       "theirs",
@@ -248,17 +249,63 @@ describe("rule form", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says a rule is not found when Reload finds it deleted", async () => {
+  it("keeps the changes to a rule deleted elsewhere on screen", async () => {
     const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
-    const { api } = rulesApi(gets, () =>
-      apiError(409, "conflict", "Rule changed since you opened it."),
-    );
-    const { user } = render(api, "/m/autoresp/5");
-    await user.click(await screen.findByRole("button", { name: "Save" }));
+    const { api } = rulesApi(gets);
+    const { user, queryClient } = render(api, "/m/autoresp/5");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
     gets[`${list}/5`] = apiError(404, "not_found");
-    await user.click(await screen.findByRole("button", { name: "Reload" }));
-    await screen.findByRole("heading", { name: "Not found" });
-    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    await refetched(queryClient);
+    expect((await screen.findByRole("alert")).textContent).toContain("Deleted");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  });
+
+  it("keeps the changes and their base when a refetch brings someone else's save", async () => {
+    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
+    const { api, sent } = rulesApi(gets, () => rule());
+    const { user, queryClient } = render(api, "/m/autoresp/5");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
+    gets[`${list}/5`] = rule({ name: "theirs", updatedAt: "2026-12-12T00:00:00Z" });
+    await refetched(queryClient);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(sent).toEqual([]);
+    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "theirs");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the changes when a refetch fails", async () => {
+    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
+    const { api, sent } = rulesApi(gets, () => rule());
+    const { user, queryClient } = render(api, "/m/autoresp/5");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
+    gets[`${list}/5`] = new Error("offline");
+    await refetched(queryClient);
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ baseUpdatedAt: updated });
+  });
+
+  it("isn't put back by a rule read before the save and answered after it", async () => {
+    const gets: Record<string, unknown> = { [`${list}/5`]: rule(), [list]: rules([row()]) };
+    const { api } = rulesApi(gets, () => rule({ name: "mine", updatedAt: "2026-12-12T00:00:00Z" }));
+    const { user, queryClient } = render(api, "/m/autoresp/5");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
+    const late = deferred<unknown>();
+    gets[`${list}/5`] = late.promise;
+    void queryClient.refetchQueries();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(JSON.stringify(queryClient.getQueriesData({}))).toContain('"name":"mine"'),
+    );
+    late.resolve(rule());
+    await settled();
+    expect(JSON.stringify(queryClient.getQueriesData({}))).toContain('"name":"mine"');
   });
 
   it("deletes after a confirmation", async () => {

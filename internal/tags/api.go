@@ -140,10 +140,13 @@ type CreateTag struct {
 // EditTag is PATCH /tags/{id}: the body, the embed and the options, all replaced (a field left
 // out is empty: no embed, no roles, calls kept).
 type EditTag struct {
-	Content      string         `json:"content"`
-	Embed        *reply.Embed   `json:"embed"`
-	AllowedRoles []snowflake.ID `json:"allowedRoles"`
-	DeleteCall   bool           `json:"deleteCall"`
+	// BaseUpdatedAt is the UpdatedAt of the Tag the edit started from; a tag changed since is 409
+	// conflict.
+	BaseUpdatedAt time.Time      `json:"baseUpdatedAt"`
+	Content       string         `json:"content"`
+	Embed         *reply.Embed   `json:"embed"`
+	AllowedRoles  []snowflake.ID `json:"allowedRoles"`
+	DeleteCall    bool           `json:"deleteCall"`
 }
 
 // AddAlias is POST /tags/{id}/aliases.

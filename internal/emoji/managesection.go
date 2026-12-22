@@ -29,9 +29,23 @@ func badRequest() error {
 	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
 }
 
-// patchEmoji answers PATCH /emoji/{id}: exactly one of a name or the roles; 200 with the emoji
-// as it is now, also when nothing changed; 404 not_found, 409 refused, 503 paused, busy or
-// discord_unavailable.
+// change is the edit as a change of emoji id; false unless it has exactly a name or roles, with its
+// base.
+func (e EditEmoji) change(id snowflake.ID) (Change, bool) {
+	rename := e.Name != nil && e.BaseName != nil
+	roles := e.Roles != nil && e.BaseRoles != nil
+	switch {
+	case rename && e.Roles == nil && e.BaseRoles == nil:
+		return Change{ID: id, Kind: ChangeRename, Name: *e.Name, Base: &Base{Name: *e.BaseName}}, true
+	case roles && e.Name == nil && e.BaseName == nil:
+		return Change{ID: id, Kind: ChangeRoles, Roles: *e.Roles, Base: &Base{Roles: *e.BaseRoles}}, true
+	}
+	return Change{}, false
+}
+
+// patchEmoji answers PATCH /emoji/{id}: exactly one of a name or the roles, with its base; 200 with
+// the emoji as it is now, also when nothing changed; 404 not_found, 409 refused, or conflict when
+// the base is stale, 503 paused, busy or discord_unavailable.
 func (m *Module) patchEmoji(w http.ResponseWriter, r *http.Request) {
 	id, err := snowflake.Parse(r.PathValue("id"))
 	if err != nil {
@@ -43,13 +57,8 @@ func (m *Module) patchEmoji(w http.ResponseWriter, r *http.Request) {
 		m.writeError(w, r, err)
 		return
 	}
-	c := Change{ID: id}
-	switch {
-	case req.Name != nil && req.Roles == nil:
-		c.Kind, c.Name = ChangeRename, *req.Name
-	case req.Roles != nil && req.Name == nil:
-		c.Kind, c.Roles = ChangeRoles, *req.Roles
-	default:
+	c, ok := req.change(id)
+	if !ok {
 		m.writeError(w, r, badRequest())
 		return
 	}
@@ -141,12 +150,14 @@ func (m *Module) getRoles(*http.Request) (Roles, error) {
 	return out, nil
 }
 
-// manageError is a change's refusal as the management routes answer it: 404 not_found, 503
-// paused (with the pause's end), busy or discord_unavailable, else 409 refused.
+// manageError is a change's refusal as the management routes answer it: 404 not_found, 409
+// conflict, 503 paused (with the pause's end), busy or discord_unavailable, else 409 refused.
 func manageError(r Refusal) error {
 	switch r.Kind {
 	case NotFound:
 		return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: r.Msg}
+	case Stale:
+		return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict}
 	case Paused:
 		return &webapi.Error{
 			Status: http.StatusServiceUnavailable, Code: CodePaused, Msg: msgRateLimited(),

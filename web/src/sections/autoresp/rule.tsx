@@ -1,18 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Deleted, EditRule, Rule, RuleInput } from "@/api/gen/autoresp";
 import type { Person } from "@/api/gen/people";
-import { CodeConflict, CodeNotFound } from "@/api/gen/webapi";
-import { ApiError, useApi } from "@/app/api";
+import { useApi } from "@/app/api";
+import {
+  isNotFound,
+  latest,
+  type RecordForm,
+  useInstall,
+  useRecordForm,
+  useReread,
+} from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { type FieldErrors, fieldErrors, withoutFields } from "@/components/field-errors";
-import { Problem } from "@/components/form";
+import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,19 +64,43 @@ function Page({ title, children }: { readonly title: string; readonly children?:
   );
 }
 
+const blank = () => emptyRule;
+const updatedAt = (rule: Rule) => rule.updatedAt;
+
+/** The rule as sent. */
+function sentRule(rule: RuleInput): RuleInput {
+  return { ...rule, name: rule.name.trim(), cooldown: rule.cooldown.trim() };
+}
+
+/** A saved rule goes in the cache and the list opens. */
+function useSaved() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const install = useInstall();
+  return async (rule: Rule) => {
+    await install(ruleKey(rule.id), latest(rule, updatedAt));
+    await queryClient.invalidateQueries({ queryKey: listKey });
+    await navigate(listPath);
+  };
+}
+
 /** /m/autoresp/new. */
 export function NewRulePage() {
   const api = useApi();
-  if (!useCanManage()) {
+  const onSaved = useSaved();
+  const canManage = useCanManage();
+  const form = useRecordForm<Rule | null, RuleInput, Rule>({
+    current: null,
+    fields: blank,
+    save: (rule) => api.send<Rule>("POST", rulesPath(), sentRule(rule)),
+    onSaved,
+  });
+  if (!canManage) {
     return <Navigate to={listPath} replace />;
   }
   return (
     <Page title={t("autoresp.new")}>
-      <RuleForm
-        initial={emptyRule}
-        submitLabel={t("autoresp.create")}
-        save={(rule) => api.send<Rule>("POST", rulesPath(), rule)}
-      />
+      <RuleForm form={form} submitLabel={t("autoresp.create")} />
     </Page>
   );
 }
@@ -83,37 +113,55 @@ export function RulePage() {
 
 function RuleView({ id }: { readonly id: number }) {
   const api = useApi();
-  const canManage = useCanManage();
   const query = useQuery({
     queryKey: ruleKey(id),
     queryFn: ({ signal }) => api.get<Rule>(rulePath(id), signal),
-    // A rule someone else changes meanwhile must not replace what is being typed: saving says so.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   });
+  const gone = isNotFound(query.error);
+  if (query.data !== undefined) {
+    return <RuleEditor key={id} rule={query.data} gone={gone} />;
+  }
   if (query.isPending) {
     return <Loading />;
   }
-  // Also when the rule shown before is still at hand: Reload found it deleted.
-  if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
+  return gone ? (
+    <Page title={t("state.notFound")} />
+  ) : (
+    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  );
+}
+
+/** A stored rule's form, history and Delete. A deleted rule stays while it has unsaved edits. */
+function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolean }) {
+  const api = useApi();
+  const canManage = useCanManage();
+  const form = useRecordForm<Rule, RuleInput>({
+    current: rule,
+    version: updatedAt,
+    gone,
+    reread: useReread<Rule>(ruleKey(rule.id)),
+    fields: inputOf,
+    save: (next, base) => {
+      const body: EditRule = { rule: sentRule(next), baseUpdatedAt: base.updatedAt };
+      return api.send<Rule>("PATCH", rulePath(rule.id), body);
+    },
+    onSaved: useSaved(),
+  });
+  if (gone && !form.edited) {
     return <Page title={t("state.notFound")} />;
-  }
-  const rule = query.data;
-  if (rule === undefined) {
-    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   }
   return (
     <Page title={rule.name}>
       <RuleForm
-        // Another version starts the form over.
-        key={rule.updatedAt}
-        initial={inputOf(rule)}
+        form={form}
         submitLabel={t("autoresp.save")}
-        save={(next) => {
-          const body: EditRule = { rule: next, baseUpdatedAt: rule.updatedAt };
-          return api.send<Rule>("PATCH", rulePath(id), body);
-        }}
-        onReload={() => void query.refetch()}
+        notice={
+          <ConflictNotice
+            conflict={form.conflict}
+            detail={(r) => <ChangedBy by={r.updatedBy} people={r.people} at={r.updatedAt} />}
+            onReload={form.reload}
+          />
+        }
       />
       <History rule={rule} />
       {canManage && <DeleteRule rule={rule} />}
@@ -121,51 +169,27 @@ function RuleView({ id }: { readonly id: number }) {
   );
 }
 
-/** The fields prefilled with `initial`, their buttons and the Test box. A saved rule goes in the
- * cache and the list opens; a refusal shows at its fields, one naming none above the buttons,
- * a conflict with Reload (`onReload`). */
-function RuleForm({
-  initial,
+/** The fields, their buttons and the Test box. A refusal shows at its fields, one naming none
+ * above the buttons, as does `notice`. */
+function RuleForm<T>({
+  form,
   submitLabel,
-  save,
-  onReload,
+  notice,
 }: {
-  readonly initial: RuleInput;
+  readonly form: RecordForm<T, RuleInput>;
   readonly submitLabel: string;
-  readonly save: (rule: RuleInput) => Promise<Rule>;
-  readonly onReload?: () => void;
+  readonly notice?: ReactNode;
 }) {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const canManage = useCanManage();
   const id = useId();
-  const [value, setValue] = useState(initial);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const saving = useMutation({
-    mutationFn: save,
-    onSuccess: async (rule) => {
-      queryClient.setQueryData(ruleKey(rule.id), rule);
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      await navigate(listPath);
-    },
-    onError: (err) => setErrors(fieldErrors(err)),
-  });
-  const ready = ruleOk(value) && !saving.isPending;
-  const change = (c: Partial<RuleInput>) => {
-    setValue((v) => ({ ...v, ...c }));
-    // The match type decides whether a pattern is one.
-    setErrors((e) =>
-      withoutFields(e, [...Object.keys(c), ...("matchType" in c ? ["pattern"] : [])]),
-    );
-  };
+  const { value, errors } = form;
+  const ready = ruleOk(value) && form.ready;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      saving.mutate({ ...value, name: value.name.trim(), cooldown: value.cooldown.trim() });
+      form.submit();
     }
   };
-  const conflict = saving.error instanceof ApiError && saving.error.code === CodeConflict;
-  const general = saving.isError && Object.keys(fieldErrors(saving.error)).length === 0;
   return (
     <>
       <form onSubmit={submit} className="rounded-lg border p-4 md:p-6">
@@ -173,20 +197,15 @@ function RuleForm({
           disabled={!canManage}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
         >
-          <RuleFields id={id} value={value} errors={errors} onChange={change} />
-          {general && (
-            <Problem
-              error={saving.error}
-              action={
-                conflict && onReload !== undefined ? (
-                  <Button type="button" variant="outline" size="sm" onClick={onReload}>
-                    <RotateCw aria-hidden />
-                    {t("autoresp.reload")}
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
+          <RuleFields
+            id={id}
+            value={value}
+            errors={errors}
+            // The match type decides whether a pattern is one.
+            onChange={(c) => form.change(c, "matchType" in c ? ["pattern"] : [])}
+          />
+          {notice}
+          {form.problem !== null && <Problem error={form.problem} />}
           {canManage && (
             <div className="flex justify-end gap-2">
               <Button asChild variant="outline" size="sm">
@@ -200,7 +219,7 @@ function RuleForm({
         </fieldset>
       </form>
       {canManage && (
-        <TestBox rule={value} onRefused={(errs) => setErrors((e) => ({ ...e, ...errs }))} />
+        <TestBox rule={value} onRefused={(errs) => form.setErrors((e) => ({ ...e, ...errs }))} />
       )}
     </>
   );

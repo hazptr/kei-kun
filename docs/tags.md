@@ -170,7 +170,7 @@ Discord (the session's roles; every tag for `tags.manage` holders); every change
 | `GET /api/m/tags` | The list by primary name: `{"items": [row…], "next", "people"}`. A row is `id`, `name`, `aliases`, `preview` (the body's first 200 characters on one line, `…` after a cut; an embed-only tag's title and description), `ownerId`, `uses`, `updatedAt`, `review`, `embed` (whether it has one), `allowedRoles` (role IDs; `[]`: everyone) and `deleteCall`. Takes `q` (matching a name, an alias, the body or an embed text; `%` and `_` literal), `before` and `limit`. Only the tags the viewer may use. |
 | `POST /api/m/tags` | Creates a tag (`{"name", "content", "embed", "allowedRoles", "deleteCall"}`; the embed and options optional, the content empty only with an embed) and answers it in full. |
 | `GET /api/m/tags/{id}` | The tag in full: the row's fields plus `content`, `embed` (the embed object, `null` without one), `reviewNotes`, `createdAt`, `updatedBy` (`null` until edited) and `people`. `404` `not_found` without one, or for a tag the viewer may not use. |
-| `PATCH /api/m/tags/{id}` | Sets the body, embed and options (`{"content", "embed", "allowedRoles", "deleteCall"}`, all replaced; no `embed` removes it). |
+| `PATCH /api/m/tags/{id}` | Sets the body, embed and options (`{"baseUpdatedAt", "content", "embed", "allowedRoles", "deleteCall"}`, all replaced; no `embed` removes it). `baseUpdatedAt` is the `updatedAt` the editor started from. |
 | `DELETE /api/m/tags/{id}` | Deletes the tag and its aliases: `{"id", "name"}`. |
 | `POST /api/m/tags/{id}/aliases` | Adds an alias (`{"alias"}`). |
 | `DELETE /api/m/tags/{id}/aliases/{name}` | Removes an alias. |
@@ -182,6 +182,8 @@ Errors on a change:
 
 - `403` `missing_capability`: the viewer doesn't hold `tags.manage` (`tags.import` for the
   import).
+- `409` `conflict`: the tag changed since `baseUpdatedAt`, or an edit came without one. The page keeps
+  the edit and offers [**Discard and reload**](dashboard.md#changed-elsewhere).
 - `409` `refused`: the change was refused, with the reason as the message (a name taken or
   invalid, a limit reached, `@everyone` among the allowed roles, the tag gone).
 

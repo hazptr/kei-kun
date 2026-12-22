@@ -189,6 +189,11 @@ export interface CreateTag {
  * out is empty: no embed, no roles, calls kept).
  */
 export interface EditTag {
+  /**
+   * BaseUpdatedAt is the UpdatedAt of the Tag the edit started from; a tag changed since is 409
+   * conflict.
+   */
+  baseUpdatedAt: string;
   content: string;
   embed?: reply.Embed;
   allowedRoles: string[];

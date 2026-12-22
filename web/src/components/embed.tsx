@@ -74,6 +74,14 @@ function ColorField({
   readonly onChange: (v: number) => void;
 }) {
   const [typed, setTyped] = useState(colorHex(value));
+  const [shown, setShown] = useState(value);
+  // A color that didn't come from here (a form without edits follows its record) replaces the text.
+  if (value !== shown) {
+    setShown(value);
+    if (parseColor(typed) !== (value ?? 0)) {
+      setTyped(colorHex(value));
+    }
+  }
   const bad = parseColor(typed) === undefined;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">

@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleAlert, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { Resynced, ResyncPreview, ResyncRequest, Rewards } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
+import { useInstall } from "@/app/form-base";
 import type { MemberPanelProps } from "@/app/sections";
 import { errorText } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
@@ -35,7 +36,7 @@ export function ResyncButton({
   readonly member?: string;
 }) {
   const api = useApi();
-  const queryClient = useQueryClient();
+  const install = useInstall();
   const [confirming, setConfirming] = useState(false);
   const resync = useMutation({
     mutationFn: () =>
@@ -45,7 +46,7 @@ export function ResyncButton({
         (member === undefined ? {} : { member }) as ResyncRequest,
       ),
     onSuccess: (done) =>
-      queryClient.setQueryData<Rewards>(rewardsKey, (old) =>
+      install<Rewards>(rewardsKey, (old) =>
         old === undefined ? old : { ...old, outbox: done.outbox },
       ),
   });

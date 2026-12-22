@@ -64,12 +64,12 @@ export function EmojiPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("emoji.title")}</h1>
-      {query.isPending ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
+      {query.data !== undefined ? (
         <ListView list={query.data} />
+      ) : query.isPending ? (
+        <Loading />
+      ) : (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       )}
     </div>
   );

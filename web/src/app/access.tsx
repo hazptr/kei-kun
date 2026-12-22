@@ -9,7 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { CheckPanel, HistoryPanel } from "./access-check";
-import { CapabilityRow, Chips, roleChips, roleKind, ScopeRow } from "./access-grants";
+import {
+  CapabilityRow,
+  Chips,
+  RowActions,
+  RowConflict,
+  roleChips,
+  roleKind,
+  ScopeRow,
+} from "./access-grants";
 import {
   type AccessChange,
   concerns,
@@ -20,6 +28,7 @@ import {
   pickableRoles,
   sameSet,
   useAccess,
+  useAccessRecord,
   useSaveAccess,
 } from "./access-model";
 import { ErrorState, errorText, Loading } from "./states";
@@ -113,7 +122,7 @@ function Notices({ access }: { readonly access: Access }) {
                     size="sm"
                     variant="outline"
                     disabled={save.isPending}
-                    onClick={() => save.mutate({ resetKeys: [k] })}
+                    onClick={() => save.mutate({ base: access, change: { resetKeys: [k] } })}
                   >
                     {t("access.resetKey", { key: k })}
                   </Button>
@@ -160,6 +169,9 @@ export function ModeratorsNotice({
 
 function GroupsCard({ access }: { readonly access: Access }) {
   const custom = access.groups.filter((g) => !g.builtin).length;
+  // The groups edited here: one deleted elsewhere meanwhile keeps its row, and the edit.
+  const [touched, setTouched] = useState<readonly Group[]>([]);
+  const lost = touched.filter((g) => !access.groups.some((x) => x.id === g.id));
   return (
     <Card>
       <CardHeader>
@@ -171,13 +183,28 @@ function GroupsCard({ access }: { readonly access: Access }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {access.groups.map((g) => (
-          <GroupRow key={g.id} access={access} group={g} />
+        {[...access.groups, ...lost].map((g) => (
+          <GroupRow
+            key={g.id}
+            access={access}
+            group={g}
+            onEdit={() => setTouched((ts) => [...ts.filter((x) => x.id !== g.id), g])}
+          />
         ))}
         {access.manage && custom < access.limits.customGroups && <NewGroup access={access} />}
       </CardContent>
     </Card>
   );
+}
+
+/** What a group's row edits. */
+interface GroupFields {
+  readonly name: string;
+  readonly roles: readonly string[];
+}
+
+function sameGroup(a: GroupFields, b: GroupFields): boolean {
+  return a.name === b.name && sameSet(a.roles, b.roles);
 }
 
 /** The change saving a group's name and roles. */
@@ -198,23 +225,34 @@ function groupField(group: Group): string {
   return group.id === GroupModerators ? "moderatorRoles" : `groups.${group.id}`;
 }
 
-function GroupRow({ access, group }: { readonly access: Access; readonly group: Group }) {
-  const save = useSaveAccess();
-  const [roles, setRoles] = useState<readonly string[] | null>(null);
-  const [name, setName] = useState<string | null>(null);
+function GroupRow({
+  access,
+  group,
+  onEdit,
+}: {
+  readonly access: Access;
+  readonly group: Group;
+  readonly onEdit: () => void;
+}) {
+  const record = useAccessRecord<GroupFields>(
+    access,
+    (a) => a.groups.find((g) => g.id === group.id),
+    group,
+    sameGroup,
+  );
+  const { dirty, saving, error } = record;
+  const { name, roles } = record.value;
   const labelId = useId();
   const nameId = useId();
-  const shownRoles = roles ?? group.roles;
-  const shownName = name ?? group.name;
-  const dirty =
-    (roles !== null && !sameSet(roles, group.roles)) || (name !== null && name !== group.name);
   const field = groupField(group);
-  const done = () => {
-    setRoles(null);
-    setName(null);
+  const errors = error !== null && concerns(error, field) ? fieldMessages(error, field) : [];
+  if (record.conflict?.gone === true && !dirty) {
+    return null;
+  }
+  const change = (v: Partial<GroupFields>) => {
+    onEdit();
+    record.change({ name, roles, ...v });
   };
-  const errors =
-    save.error !== null && concerns(save.error, field) ? fieldMessages(save.error, field) : [];
   return (
     <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
       <div className="flex min-w-0 flex-col gap-1">
@@ -238,9 +276,9 @@ function GroupRow({ access, group }: { readonly access: Access; readonly group: 
             {t("access.group.name")}
             <Input
               id={nameId}
-              value={shownName}
+              value={name}
               maxLength={access.limits.groupName}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => change({ name: e.target.value })}
             />
           </label>
         )}
@@ -252,53 +290,31 @@ function GroupRow({ access, group }: { readonly access: Access; readonly group: 
             label={t("access.group.roles", { group: group.name })}
             invalid={errors.length > 0}
             describedBy={undefined}
-            value={shownRoles}
-            onChange={(r) => setRoles([...r])}
+            value={roles}
+            onChange={(r) => change({ roles: [...r] })}
           />
         ) : (
-          <Chips items={roleChips(access, shownRoles)} empty={t("access.noRoles")} />
+          <Chips items={roleChips(access, roles)} empty={t("access.noRoles")} />
         )}
+        <RowConflict record={record} />
         <span className="flex flex-wrap items-center gap-2">
-          {dirty && (
-            <>
-              <Button
-                size="sm"
-                disabled={save.isPending}
-                onClick={() =>
-                  save.mutate(groupChange(group, shownName, shownRoles), { onSuccess: done })
-                }
-              >
-                {save.isPending ? t("access.saving") : t("access.save")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={save.isPending}
-                onClick={() => {
-                  done();
-                  save.reset();
-                }}
-              >
-                {t("access.cancel")}
-              </Button>
-            </>
-          )}
+          <RowActions record={record} onSave={() => record.save(groupChange(group, name, roles))} />
           {access.manage && !group.builtin && !dirty && (
             <Button
               size="sm"
               variant="outline"
-              disabled={save.isPending || group.usedBy.length > 0}
+              disabled={saving || group.usedBy.length > 0}
               title={group.usedBy.length > 0 ? t("access.group.deleteUsed") : undefined}
               aria-label={t("access.group.delete", { group: group.name })}
-              onClick={() => save.mutate({ removeGroups: [group.id] })}
+              onClick={() => record.save({ removeGroups: [group.id] })}
             >
               <Trash2 aria-hidden />
             </Button>
           )}
         </span>
-        {save.error !== null && concerns(save.error, field) && (
+        {error !== null && concerns(error, field) && (
           <p role="alert" className="whitespace-pre-wrap text-destructive text-xs">
-            {errors.length > 0 ? errors.join("\n") : errorText(save.error)}
+            {errors.length > 0 ? errors.join("\n") : errorText(error)}
           </p>
         )}
       </div>
@@ -324,7 +340,7 @@ function NewGroup({ access }: { readonly access: Access }) {
         e.preventDefault();
         if (valid) {
           save.mutate(
-            { groups: [{ id, name: name.trim(), roles: [] }] },
+            { base: access, change: { groups: [{ id, name: name.trim(), roles: [] }] } },
             {
               onSuccess: () => {
                 setId("");
@@ -404,9 +420,11 @@ function SkippedCard({ access }: { readonly access: Access }) {
                   disabled={save.isPending}
                   aria-label={t("access.removeRecord", { kind, id: s.id })}
                   onClick={() =>
-                    save.mutate(
-                      s.kind === "grant" ? { resetGrants: [s.id] } : { resetScopes: [s.id] },
-                    )
+                    save.mutate({
+                      base: access,
+                      change:
+                        s.kind === "grant" ? { resetGrants: [s.id] } : { resetScopes: [s.id] },
+                    })
                   }
                 >
                   {t("access.remove")}

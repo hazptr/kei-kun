@@ -1,6 +1,7 @@
 import { Lock, ShieldAlert, TriangleAlert, Users } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import type { Access, Capability, Grant, Role, Scope } from "@/api/gen/accessapi";
+import { ConflictNotice } from "@/components/form";
 import {
   ListPicker,
   type OptionGroup,
@@ -21,16 +22,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
-  type AccessChange,
+  type AccessRecord,
   concerns,
   fieldMessages,
   groupName,
   pickableRoles,
   sameGrant,
   sameSet,
-  useSaveAccess,
+  useAccessHistory,
+  useAccessRecord,
   widens,
 } from "./access-model";
+import { When } from "./list";
+import { PersonName } from "./people";
 import { errorText } from "./states";
 import { t } from "./strings";
 
@@ -184,27 +188,47 @@ function SaveError({ error, field }: { readonly error: unknown; readonly field: 
   );
 }
 
-/** Save and Cancel, shown while a row differs from the page. */
-function RowActions({
-  dirty,
-  saving,
+/** A row's record changed elsewhere: the document's revision now, who saved it and when. */
+export function RowConflict<V>({ record }: { readonly record: AccessRecord<V> }) {
+  return (
+    <ConflictNotice
+      conflict={record.conflict}
+      detail={(a) => <Written access={a} />}
+      onReload={record.reload}
+    />
+  );
+}
+
+function Written({ access }: { readonly access: Access }) {
+  const history = useAccessHistory();
+  const by = access.updatedBy;
+  const people = history.data?.pages.map((p) => p.people) ?? [];
+  return (
+    <span className="flex flex-wrap items-center gap-x-3">
+      {t("access.revision", { revision: access.revision })}
+      {by !== "" && <PersonName id={by} person={people.find((p) => p[by] !== undefined)?.[by]} />}
+      {access.updatedAt !== null && <When at={access.updatedAt} />}
+    </span>
+  );
+}
+
+/** Save, off during a conflict, and Cancel, shown while a row has an edit. */
+export function RowActions<V>({
+  record: { dirty, saving, conflict, discard },
   onSave,
-  onCancel,
 }: {
-  readonly dirty: boolean;
-  readonly saving: boolean;
+  readonly record: AccessRecord<V>;
   readonly onSave: () => void;
-  readonly onCancel: () => void;
 }) {
   if (!dirty) {
     return null;
   }
   return (
     <span className="flex gap-2">
-      <Button size="sm" disabled={saving} onClick={onSave}>
+      <Button size="sm" disabled={saving || conflict !== null} onClick={onSave}>
         {saving ? t("access.saving") : t("access.save")}
       </Button>
-      <Button size="sm" variant="outline" disabled={saving} onClick={onCancel}>
+      <Button size="sm" variant="outline" disabled={saving} onClick={discard}>
         {t("access.cancel")}
       </Button>
     </span>
@@ -219,24 +243,24 @@ export function CapabilityRow({
   readonly access: Access;
   readonly cap: Capability;
 }) {
-  const save = useSaveAccess();
-  const [draft, setDraft] = useState<Grant | null>(null);
+  const record = useAccessRecord<Grant>(
+    access,
+    (a) => a.declarers.flatMap((d) => d.caps).find((c) => c.id === cap.id)?.grant,
+    cap.grant,
+    sameGrant,
+  );
   const [confirm, setConfirm] = useState(false);
   const labelId = useId();
   const editable = access.manage && !cap.locked;
-  const shown = draft ?? cap.grant;
-  const dirty = draft !== null && !sameGrant(draft, cap.grant);
+  const { value: grant, dirty, saving } = record;
   const field = `grants.${cap.id}`;
-  const send = (change: AccessChange) => save.mutate(change, { onSuccess: () => setDraft(null) });
+  const send = () => record.save({ grants: [{ capability: cap.id, ...grant }] });
   const commit = () => {
-    if (draft === null) {
-      return;
-    }
-    if (cap.dangerous && widens(cap.grant, draft)) {
+    if (cap.dangerous && widens(cap.grant, grant)) {
       setConfirm(true);
       return;
     }
-    send({ grants: [{ capability: cap.id, ...draft }] });
+    send();
   };
   return (
     <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
@@ -257,34 +281,27 @@ export function CapabilityRow({
             access={access}
             cap={cap}
             labelId={labelId}
-            grant={shown}
+            grant={grant}
             editable={editable}
-            onChange={setDraft}
+            onChange={record.change}
           />
         )}
+        <RowConflict record={record} />
         <span className="flex flex-wrap items-center gap-2">
-          <RowActions
-            dirty={dirty}
-            saving={save.isPending}
-            onSave={commit}
-            onCancel={() => {
-              setDraft(null);
-              save.reset();
-            }}
-          />
+          <RowActions record={record} onSave={commit} />
           {editable && cap.changed && !dirty && (
             <Button
               size="sm"
               variant="outline"
-              disabled={save.isPending}
+              disabled={saving}
               aria-label={t("access.resetLabel", { label: cap.label })}
-              onClick={() => send({ resetGrants: [cap.id] })}
+              onClick={() => record.save({ resetGrants: [cap.id] })}
             >
               {t("access.reset")}
             </Button>
           )}
         </span>
-        <SaveError error={save.error} field={field} />
+        <SaveError error={record.error} field={field} />
       </div>
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
@@ -294,13 +311,7 @@ export function CapabilityRow({
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("access.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (draft !== null) {
-                  send({ grants: [{ capability: cap.id, ...draft }] });
-                }
-              }}
-            >
+            <AlertDialogAction disabled={record.conflict !== null} onClick={send}>
               {t("access.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -373,13 +384,15 @@ function GrantEditor({ access, cap, labelId, grant, editable, onChange }: GrantE
 
 /** One scope: its groups, editable by its editor. */
 export function ScopeRow({ access, scope }: { readonly access: Access; readonly scope: Scope }) {
-  const save = useSaveAccess();
-  const [draft, setDraft] = useState<readonly string[] | null>(null);
+  const record = useAccessRecord<readonly string[]>(
+    access,
+    (a) => a.declarers.flatMap((d) => d.scopes).find((s) => s.id === scope.id)?.groups,
+    scope.groups,
+    sameSet,
+  );
   const labelId = useId();
   const base = useId();
-  const shown = draft ?? scope.groups;
-  const dirty = draft !== null && !sameSet(draft, scope.groups);
-  const send = (change: AccessChange) => save.mutate(change, { onSuccess: () => setDraft(null) });
+  const { value: shown, dirty, saving } = record;
   return (
     <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
       <div className="flex min-w-0 flex-col gap-1">
@@ -417,34 +430,30 @@ export function ScopeRow({ access, scope }: { readonly access: Access; readonly 
             invalid={false}
             describedBy={undefined}
             value={shown}
-            onChange={(g) => setDraft([...g])}
+            onChange={(g) => record.change([...g])}
           />
         ) : (
           <Chips items={groupChips(access, shown)} empty={t("settings.scopeNone")} />
         )}
+        <RowConflict record={record} />
         <span className="flex flex-wrap items-center gap-2">
           <RowActions
-            dirty={dirty}
-            saving={save.isPending}
-            onSave={() => send({ scopes: [{ scope: scope.id, groups: [...shown] }] })}
-            onCancel={() => {
-              setDraft(null);
-              save.reset();
-            }}
+            record={record}
+            onSave={() => record.save({ scopes: [{ scope: scope.id, groups: [...shown] }] })}
           />
           {scope.editable && scope.changed && !dirty && (
             <Button
               size="sm"
               variant="outline"
-              disabled={save.isPending}
+              disabled={saving}
               aria-label={t("access.resetLabel", { label: scope.label })}
-              onClick={() => send({ resetScopes: [scope.id] })}
+              onClick={() => record.save({ resetScopes: [scope.id] })}
             >
               {t("access.reset")}
             </Button>
           )}
         </span>
-        <SaveError error={save.error} field={`scopes.${scope.id}`} />
+        <SaveError error={record.error} field={`scopes.${scope.id}`} />
       </div>
     </div>
   );

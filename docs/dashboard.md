@@ -598,7 +598,7 @@ descriptions: the app has no validation rules of its own.
   change in the `access` group ([access](access.md#scopes-on-settings-pages)).
 - **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
   Save sends one `PATCH` with the revision the changes were made on as `baseVersion` (a refetch
-  meanwhile doesn't move it), changed values in `values` and Reset fields in `reset`. A change
+  meanwhile doesn't move it; a newer revision it brings shows the conflict below at once), changed values in `values` and Reset fields in `reset`. A change
   typed back to the value in use is dropped, and with every change taken back the stored
   document's problems show again. The form stays editable while a save is in flight (Discard
   waits for it); changes made meanwhile stay unsaved on top of the saved revision, and a sent
@@ -618,6 +618,22 @@ descriptions: the app has no validation rules of its own.
   **Leave** or **Stay**; closing or reloading the tab gets the browser's own prompt.
 - Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
   problem carry `aria-invalid`.
+
+## Changed elsewhere
+
+Every form that edits something keeps what was typed until it is saved or dropped: no refetch, failed
+or not, changes or removes it. A save names the version the edit started from, and the server refuses
+it (`409` `conflict`) when someone else saved since.
+
+As soon as the page knows of a newer version, from a refetch or a refused save, the form says
+"Changed elsewhere", by whom and when where that is known, and Save is off until **Discard and
+reload**, which shows the newer version ("Reload failed" with **Retry** when it can't be fetched). A
+settings group's **Reload** keeps the changes instead ([Settings pages](#settings-pages)). Something
+deleted meanwhile says "Deleted".
+
+On the Access page and the Modules page each grant, scope, group and mode counts on its own: only a
+change to the one being edited stops its save. How a form is built on this:
+[development.md](development.md#edit-forms).
 
 ## Modules page
 
@@ -640,6 +656,9 @@ descriptions: the app has no validation rules of its own.
   viewer who also holds `dashboard.setup`, under a restart policy that starts the bot again; it
   saves, then restarts: a saved change reads "Saved" whatever the restart does, and a refused
   restart shows "Restart refused: …" under it.
+- **Changed elsewhere**: the controls show the modes of the revision a save goes against. Another
+  module's mode saved by someone else shows and moves it along; one of a picked module keeps the pick,
+  with [the notice](#changed-elsewhere).
 - **Problems**: the `modules` group's values that don't read (that module is Off) and its keys no
   module has (ignored). They block every save of the group, so the bar counts them as pending
   changes: the next save sends each bad value's shown mode (Off) and resets each unknown key.

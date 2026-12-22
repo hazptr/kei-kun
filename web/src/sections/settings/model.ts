@@ -1,7 +1,7 @@
 import type { Channel, Field, Group, Index, Item, Role } from "@/api/gen/settingsapi";
 import { PathChannels, PathGroup, PathGroups, PathRoles } from "@/api/gen/settingsapi";
 import type { FieldError } from "@/api/gen/webapi";
-import { list, type MessageId, t } from "@/app/strings";
+import { list, type MessageId, relativeTime, t } from "@/app/strings";
 
 /** The section's API base: its endpoints mount under /api/m/settings/. */
 const base = "/api/m/settings";
@@ -177,6 +177,14 @@ const viaLabels: Readonly<Record<string, MessageId>> = {
 export function viaLabel(via: string): string {
   const msg = Object.hasOwn(viaLabels, via) ? viaLabels[via] : undefined;
   return msg === undefined ? via : t(msg);
+}
+
+/** How and when the group's revision was written: "cli · 2 minutes ago"; "" for a group never
+ * saved. */
+export function writtenLine(group: Group): string {
+  const via = viaLabel(group.via);
+  const when = group.updatedAt !== null ? relativeTime(group.updatedAt, Date.now()) : "";
+  return via !== "" && when !== "" ? t("settings.viaWhen", { via, when }) : via !== "" ? via : when;
 }
 
 /**

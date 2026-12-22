@@ -16,7 +16,6 @@ import {
   modeField,
   modulesGroupOf,
   RestartBanner,
-  shownMode,
   useCanRestart,
   useModeDraft,
   useModules,
@@ -87,7 +86,7 @@ function ModulesView({ modules }: { readonly modules: Modules }) {
                 <FeatureRow
                   key={f.name}
                   feature={f}
-                  value={shownMode(draft.draft, f)}
+                  value={draft.shown(f)}
                   readOnly={modeField(group, f.name)?.readOnly !== false || draft.save.isPending}
                   onChange={(m) => draft.set(f, m)}
                 />
@@ -98,12 +97,14 @@ function ModulesView({ modules }: { readonly modules: Modules }) {
             <ModeSaveBar
               count={draft.count}
               saving={draft.save.isPending}
-              error={draft.save.error}
+              error={draft.error}
               saved={draft.save.isSuccess}
+              conflict={draft.conflict}
               restartError={draft.restart.error}
               discardable={draft.discardable}
               canRestart={canRestart}
               onDiscard={draft.discard}
+              onReload={draft.reload}
               onSave={draft.submit}
             />
           )}

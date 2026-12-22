@@ -142,7 +142,8 @@ func TestEditAndDelete(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `UPDATE tags SET review = true WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, Body{Content: "new {user}  \n"}, Options{}, time.Time{})
+	opened, _ := e.tag(id)
+	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, Body{Content: "new {user}  \n"}, Options{}, opened.UpdatedAt)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -157,14 +158,14 @@ func TestEditAndDelete(t *testing.T) {
 	if hit, _ := e.m.index.get().lookup("cloudflare"); hit.content != "new {user}" {
 		t.Errorf("index body %q", hit.content)
 	}
-	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: ""}, Options{}, time.Time{})
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: ""}, Options{}, got.UpdatedAt)
 	wantRefusal(t, "PrepareEdit blank", refusal, err, msgContentEmpty())
 
 	del, refusal, err := e.m.PrepareDelete(ctx, e.actor(staffID), id)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
-	edit, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "late"}, Options{}, time.Time{})
+	edit, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "late"}, Options{}, got.UpdatedAt)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -185,7 +186,7 @@ func TestEditAndDelete(t *testing.T) {
 	wantRefusal(t, "edit after delete", refusal, err, msgGone())
 	_, refusal, err = e.m.PrepareDelete(ctx, e.actor(staffID), id)
 	wantRefusal(t, "PrepareDelete gone", refusal, err, msgGone())
-	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{}, time.Time{})
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{}, got.UpdatedAt)
 	wantRefusal(t, "PrepareEdit gone", refusal, err, msgGone())
 	// The freed names can be used again.
 	e.create("CloudFlare", "again")
@@ -353,6 +354,8 @@ func TestEditRefusesAStaleSave(t *testing.T) {
 	wantRefusal(t, "Run after another save", refusal, err, msgEditStale())
 	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "third"}, Options{}, opened.UpdatedAt)
 	wantRefusal(t, "PrepareEdit stale", refusal, err, msgEditStale())
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "third"}, Options{}, time.Time{})
+	wantRefusal(t, "PrepareEdit without a base", refusal, err, msgEditStale())
 	if got, _ := e.tag(id); got.Content != "other" {
 		t.Errorf("stored %q", got.Content)
 	}

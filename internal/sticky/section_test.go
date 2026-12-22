@@ -190,6 +190,8 @@ func TestSectionLifecycle(t *testing.T) {
 		t.Errorf("edited %+v, %q", got, summary)
 	}
 	e.wantError("stale edit", at, http.StatusConflict)
+	at.body = EditSticky{Sticky: textInput("plain")}
+	e.wantError("edit without a base", at, http.StatusConflict)
 	at.body = EditSticky{Sticky: textInput(" "), BaseUpdatedAt: got.UpdatedAt}
 	e.wantError("refused edit", at, http.StatusUnprocessableEntity, fieldContent)
 

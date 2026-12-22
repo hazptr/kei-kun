@@ -69,8 +69,8 @@ channel may be a hidden one: the section answers "Discord unavailable".
 | `GET /api/m/sticky/channels` | The channels the viewer may see, threads aside, by position. |
 
 Errors: `403` `missing_capability` for a change without `sticky.manage`; `404` `not_found` without a
-sticky the viewer may see; `409` `conflict` when it changed since `baseUpdatedAt` (the page offers
-**Reload**); `422` `validation` with each refused field in `fields` (the sticky limit has none);
+sticky the viewer may see; `409` `conflict` when it changed since `baseUpdatedAt` (the page keeps
+the changes and offers [**Discard and reload**](dashboard.md#changed-elsewhere)); `422` `validation` with each refused field in `fields` (the sticky limit has none);
 `503` `discord_unavailable` while the server isn't cached and the channel, or one of the list's, is
 missing.
 

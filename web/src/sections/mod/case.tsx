@@ -3,8 +3,8 @@ import { ChevronLeft, ExternalLink, ListFilter } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import type { Case } from "@/api/gen/mod";
-import { CodeNotFound } from "@/api/gen/webapi";
-import { ApiError, useApi } from "@/app/api";
+import { useApi } from "@/app/api";
+import { isNotFound } from "@/app/form-base";
 import { When } from "@/app/list";
 import { memberPath, nameOf, PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
@@ -37,16 +37,17 @@ function CaseView({ n }: { readonly n: number }) {
     queryKey: ["mod", "case", n],
     queryFn: ({ signal }) => api.get<Case>(caseQuery(n), signal),
   });
+  if (query.data !== undefined) {
+    return <CaseDetail c={query.data} />;
+  }
   if (query.isPending) {
     return <Loading />;
   }
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
-      return <NotFound />;
-    }
-    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  return <CaseDetail c={query.data} />;
+  return isNotFound(query.error) ? (
+    <NotFound />
+  ) : (
+    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  );
 }
 
 /** The back link: to the list the case was opened from, filters kept. */

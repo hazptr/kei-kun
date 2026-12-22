@@ -54,7 +54,7 @@ type Prepared struct {
 	alias string    // opAlias, opUnalias
 	body  Body      // opCreate, opEdit
 	opts  Options   // opCreate, opEdit
-	since time.Time // opEdit: the tag's last change the editor saw; zero: no check
+	since time.Time // opEdit: the tag's last change the editor saw
 }
 
 // Outcome is what Run did: the tag's ID and primary name, and the alias for an alias change.
@@ -101,9 +101,9 @@ func (m *Module) PrepareCreate(ctx context.Context, a Actor, name string, b Body
 	return Prepared{m: m, actor: a, op: opCreate, name: name, body: b, opts: o}, core.Msg{}, nil
 }
 
-// PrepareEdit checks a new body (text and embed) and options for tag id. since, unless zero, is
-// when the tag the editor started from was last changed: a tag changed after it is refused as
-// stale, here and in Run.
+// PrepareEdit checks a new body (text and embed) and options for tag id. since is when the
+// tag the editor started from was last changed: a tag changed after it is refused as stale, here and
+// in Run.
 func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, b Body, o Options, since time.Time,
 ) (Prepared, core.Msg, error) {
 	b, r := cleanBody(b)
@@ -216,9 +216,9 @@ func (m *Module) existing(ctx context.Context, id int64) (stored, core.Msg, erro
 }
 
 // stale reports whether a body last changed at updated is newer than the since an editor
-// started from (zero: never stale). Postgres keeps microseconds, so they compare at that.
+// started from. Postgres keeps microseconds, so they compare at that.
 func stale(updated, since time.Time) bool {
-	return !since.IsZero() && updated.UnixMicro() != since.UnixMicro()
+	return updated.UnixMicro() != since.UnixMicro()
 }
 
 // The races Run refuses: a change since Prepare that its checks would have refused.
@@ -297,16 +297,14 @@ func (p *Prepared) write(ctx context.Context, q db.DBTX, out *Outcome) error {
 		out.ID = id
 		return err
 	case opEdit:
-		if !p.since.IsZero() {
-			t, found, err := getTag(ctx, q, m.guild, p.id)
-			switch {
-			case err != nil:
-				return err
-			case !found:
-				return errGone
-			case stale(t.UpdatedAt, p.since):
-				return errStale
-			}
+		t, found, err := getTag(ctx, q, m.guild, p.id)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return errGone
+		case stale(t.UpdatedAt, p.since):
+			return errStale
 		}
 		return gone(updateTag(ctx, q, m.guild, p.id, p.body, p.opts, p.actor.ID, false, nil))
 	case opDelete:

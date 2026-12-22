@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import type { Embed } from "@/api/gen/reply";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
+import { latest, useInstall } from "@/app/form-base";
 import { t } from "@/app/strings";
 import { trimEmbed } from "@/components/embed-model";
 import { Problem } from "@/components/form";
@@ -19,6 +20,7 @@ import { bodyOk, createPath, listKey, listPath, nameOk, rolesOk, tagKey, tagPage
 export function NewTagPage() {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   const navigate = useNavigate();
   const id = useId();
   const [name, setName] = useState("");
@@ -29,7 +31,10 @@ export function NewTagPage() {
   const create = useMutation({
     mutationFn: (body: CreateTag) => api.send<Tag>("POST", createPath, body),
     onSuccess: async (tag) => {
-      queryClient.setQueryData(tagKey(tag.id), tag);
+      await install(
+        tagKey(tag.id),
+        latest(tag, (x) => x.updatedAt),
+      );
       await queryClient.invalidateQueries({ queryKey: listKey });
       await navigate(tagPage(tag.id), { replace: true });
     },

@@ -1,18 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RotateCw, Trash2 } from "lucide-react";
+import { ExternalLink, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Person } from "@/api/gen/people";
-import type { CreateSticky, Deleted, EditSticky, Input, Sticky } from "@/api/gen/sticky";
-import { CodeConflict, CodeNotFound } from "@/api/gen/webapi";
-import { ApiError, useApi } from "@/app/api";
+import type { CreateSticky, Deleted, EditSticky, Sticky } from "@/api/gen/sticky";
+import { useApi } from "@/app/api";
+import {
+  isNotFound,
+  latest,
+  type RecordForm,
+  useInstall,
+  useRecordForm,
+  useReread,
+} from "@/app/form-base";
 import { isId, When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { type FieldErrors, fieldErrors, withoutFields } from "@/components/field-errors";
-import { Problem } from "@/components/form";
+import { withoutFields } from "@/components/field-errors";
+import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,36 +68,53 @@ function Page({ title, children }: { readonly title: string; readonly children?:
   );
 }
 
+const blank = () => emptyDraft;
+const fieldsOf = (s: Sticky) => draftOf(s.input);
+const updatedAt = (s: Sticky) => s.updatedAt;
+
+/** A saved sticky goes in the cache and the list opens. */
+function useSaved() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const install = useInstall();
+  return async (s: Sticky) => {
+    await install(stickyKey(s.post.channelId), latest(s, updatedAt));
+    await queryClient.invalidateQueries({ queryKey: listKey });
+    await navigate(listPath);
+  };
+}
+
 /** /m/sticky/new. */
 export function NewStickyPage() {
   const api = useApi();
   const id = useId();
   const [channel, setChannel] = useState<string | null>(null);
-  if (!useCanManage()) {
+  const onSaved = useSaved();
+  const canManage = useCanManage();
+  const form = useRecordForm<Sticky | null, Draft, Sticky>({
+    current: null,
+    fields: blank,
+    save: (draft) => {
+      const body: CreateSticky = { channelId: channel ?? "", sticky: inputOf(draft) };
+      return api.send<Sticky>("POST", stickiesPath, body);
+    },
+    onSaved,
+  });
+  if (!canManage) {
     return <Navigate to={listPath} replace />;
   }
   return (
     <Page title={t("sticky.new")}>
-      <StickyForm
-        initial={emptyDraft}
-        submitLabel={t("sticky.create")}
-        ready={channel !== null}
-        save={(sticky) => {
-          const body: CreateSticky = { channelId: channel ?? "", sticky };
-          return api.send<Sticky>("POST", stickiesPath, body);
-        }}
-      >
-        {(errors, changed) => (
-          <ChannelField
-            id={`${id}-channel`}
-            value={channel}
-            errors={errors.channelId}
-            onChange={(v) => {
-              setChannel(v);
-              changed("channelId");
-            }}
-          />
-        )}
+      <StickyForm form={form} submitLabel={t("sticky.create")} ready={channel !== null}>
+        <ChannelField
+          id={`${id}-channel`}
+          value={channel}
+          errors={form.errors.channelId}
+          onChange={(v) => {
+            setChannel(v);
+            form.setErrors((e) => withoutFields(e, ["channelId"]));
+          }}
+        />
       </StickyForm>
     </Page>
   );
@@ -104,43 +128,58 @@ export function StickyPage() {
 
 function StickyView({ channel }: { readonly channel: string }) {
   const api = useApi();
-  const canManage = useCanManage();
   const query = useQuery({
     queryKey: stickyKey(channel),
     queryFn: ({ signal }) => api.get<Sticky>(stickyPath(channel), signal),
-    // Its state follows the bot; the form keeps the version it opened (below).
+    // Its state follows the bot.
     refetchInterval: (q) => pollFor(q.state.data === undefined ? [] : [q.state.data.post]),
   });
-  // The version being edited: one someone else saves meanwhile must not replace what is being
-  // typed. Saving says so, and Reload takes it.
-  const [editing, setEditing] = useState<Sticky>();
+  const gone = isNotFound(query.error);
+  if (query.data !== undefined) {
+    return <StickyEditor key={channel} sticky={query.data} gone={gone} />;
+  }
   if (query.isPending) {
     return <Loading />;
   }
-  // Also when the sticky shown before is still at hand: Reload found it deleted.
-  if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
+  return gone ? (
+    <Page title={t("state.notFound")} />
+  ) : (
+    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  );
+}
+
+/** A stored sticky's form, state and Delete. A deleted sticky stays while it has unsaved edits. */
+function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone: boolean }) {
+  const api = useApi();
+  const canManage = useCanManage();
+  const channel = sticky.post.channelId;
+  const form = useRecordForm<Sticky, Draft>({
+    current: sticky,
+    version: updatedAt,
+    gone,
+    reread: useReread<Sticky>(stickyKey(channel)),
+    fields: fieldsOf,
+    save: (draft, base) => {
+      const body: EditSticky = { sticky: inputOf(draft), baseUpdatedAt: base.updatedAt };
+      return api.send<Sticky>("PATCH", stickyPath(channel), body);
+    },
+    onSaved: useSaved(),
+  });
+  if (gone && !form.edited) {
     return <Page title={t("state.notFound")} />;
-  }
-  const sticky = query.data;
-  if (sticky === undefined) {
-    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  const base = editing ?? sticky;
-  if (editing === undefined) {
-    setEditing(sticky);
   }
   return (
     <Page title={channelName(sticky.post)}>
       <StickyForm
-        // Another version starts the form over.
-        key={base.updatedAt}
-        initial={draftOf(base.input)}
+        form={form}
         submitLabel={t("sticky.save")}
-        save={(next) => {
-          const body: EditSticky = { sticky: next, baseUpdatedAt: base.updatedAt };
-          return api.send<Sticky>("PATCH", stickyPath(channel), body);
-        }}
-        onReload={() => void query.refetch().then((r) => setEditing(r.data))}
+        notice={
+          <ConflictNotice
+            conflict={form.conflict}
+            detail={(s) => <ChangedBy by={s.updatedBy} people={s.people} at={s.updatedAt} />}
+            onReload={form.reload}
+          />
+        }
       />
       <Posted sticky={sticky} />
       {canManage && <DeleteSticky sticky={sticky} />}
@@ -148,77 +187,40 @@ function StickyView({ channel }: { readonly channel: string }) {
   );
 }
 
-/** The fields prefilled with `initial`, those of `children` before them, and the buttons. A saved
- * sticky goes in the cache and the list opens; a refusal shows at its fields, one naming none
- * above the buttons, a conflict with Reload (`onReload`). */
-function StickyForm({
-  initial,
+/** The fields, `children` before them, and the buttons. A refusal shows at its fields, one naming
+ * none above the buttons, as does `notice`. */
+function StickyForm<T>({
+  form,
   submitLabel,
   ready = true,
-  save,
-  onReload,
+  notice,
   children,
 }: {
-  readonly initial: Draft;
+  readonly form: RecordForm<T, Draft>;
   readonly submitLabel: string;
   readonly ready?: boolean;
-  readonly save: (sticky: Input) => Promise<Sticky>;
-  readonly onReload?: () => void;
-  readonly children?: (errors: FieldErrors, changed: (field: string) => void) => ReactNode;
+  readonly notice?: ReactNode;
+  readonly children?: ReactNode;
 }) {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const canManage = useCanManage();
   const id = useId();
-  const [value, setValue] = useState(initial);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const saving = useMutation({
-    mutationFn: save,
-    onSuccess: async (s) => {
-      queryClient.setQueryData(stickyKey(s.post.channelId), s);
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      await navigate(listPath);
-    },
-    onError: (err) => setErrors(fieldErrors(err)),
-  });
-  const ok = ready && draftOk(value) && !saving.isPending;
+  const ok = ready && draftOk(form.value) && form.ready;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ok) {
-      saving.mutate(inputOf(value));
+      form.submit();
     }
   };
-  const conflict = saving.error instanceof ApiError && saving.error.code === CodeConflict;
-  const general = saving.isError && Object.keys(fieldErrors(saving.error)).length === 0;
   return (
     <form onSubmit={submit} className="rounded-lg border p-4 md:p-6">
       <fieldset
         disabled={!canManage}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
       >
-        {children?.(errors, (field) => setErrors((e) => withoutFields(e, [field])))}
-        <StickyFields
-          id={id}
-          value={value}
-          errors={errors}
-          onChange={(c) => {
-            setValue((v) => ({ ...v, ...c }));
-            setErrors((e) => withoutFields(e, Object.keys(c)));
-          }}
-        />
-        {general && (
-          <Problem
-            error={saving.error}
-            action={
-              conflict && onReload !== undefined ? (
-                <Button type="button" variant="outline" size="sm" onClick={onReload}>
-                  <RotateCw aria-hidden />
-                  {t("sticky.reload")}
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
+        {children}
+        <StickyFields id={id} value={form.value} errors={form.errors} onChange={form.change} />
+        {notice}
+        {form.problem !== null && <Problem error={form.problem} />}
         {canManage && (
           <div className="flex justify-end gap-2">
             <Button asChild variant="outline" size="sm">

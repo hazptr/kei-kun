@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Link } from "react-router";
 import type { Row, SetEnabled, Stickies, Sticky } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
+import { latest, useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
@@ -89,12 +90,17 @@ export function StickiesPage() {
 function useToggle() {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   return useMutation({
     mutationFn: (r: Row) => {
       const body: SetEnabled = { enabled: !r.enabled, baseUpdatedAt: r.updatedAt };
       return api.send<Sticky>("PATCH", enabledPath(r.post.channelId), body);
     },
-    onSuccess: (s) => queryClient.setQueryData(stickyKey(s.post.channelId), s),
+    onSuccess: (s) =>
+      install(
+        stickyKey(s.post.channelId),
+        latest(s, (x) => x.updatedAt),
+      ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
   });
 }

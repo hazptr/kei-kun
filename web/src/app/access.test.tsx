@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { Access, Patch } from "@/api/gen/accessapi";
+import type { Access, Grant, Patch } from "@/api/gen/accessapi";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import { accessDoc, accessGet } from "./access-fixtures";
 
 function renderAccess(doc: Access, over: Parameters<typeof fakeApi>[0] = {}, path = "/access") {
@@ -151,6 +151,149 @@ describe("access page", () => {
       { baseRevision: 3, resetGrants: ["gone.cap"] },
       { baseRevision: 3, resetGrants: ["mod.read"] },
     ]);
+  });
+
+  /** The document after another admin's save (revision 4): a capability's grant, or other fields. */
+  const later = (over: Partial<Access>, capability = "", grant: Partial<Grant> = {}): Access => {
+    const doc = accessDoc({ revision: 4, ...over });
+    return {
+      ...doc,
+      declarers: doc.declarers.map((d) => ({
+        ...d,
+        caps: d.caps.map((c) =>
+          c.id === capability ? { ...c, grant: { ...c.grant, ...grant } } : c,
+        ),
+      })),
+    };
+  };
+  const addHelpers = async (user: ReturnType<typeof renderAccess>["user"], label: string) => {
+    await screen.findByText(label, { selector: "span" });
+    await user.click(within(row(label)).getByRole("button", { name: "Add group" }));
+    await user.click(await screen.findByRole("option", { name: "Helpers" }));
+  };
+
+  it("refuses to save a grant another admin changed, and keeps the edit", async () => {
+    let doc = accessDoc();
+    const send = vi.fn(() => Promise.reject(new Error("unexpected send")));
+    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc), send });
+    await addHelpers(user, "Status");
+    doc = later({}, "status.view", { roles: ["22"] });
+    await refetched(queryClient, ["access"]);
+    const alert = await within(row("Status")).findByRole("alert");
+    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
+    expect(within(alert).getByText("Revision 4")).toBeDefined();
+    expect(within(row("Status")).getByText("Helpers")).toBeDefined();
+    expect(within(row("Status")).queryByText("Mods")).toBeNull();
+    expect(within(row("Status")).getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(within(row("Ban")).queryByRole("alert")).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
+    expect(within(row("Status")).getByText("Mods")).toBeDefined();
+    expect(within(row("Status")).queryByText("Helpers")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("saves against the new revision when another record changed", async () => {
+    let doc = accessDoc();
+    const send = vi.fn((_m: string, _p: string, body?: unknown) => {
+      void body;
+      return Promise.resolve(accessDoc({ revision: 5 }) as never);
+    });
+    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc), send });
+    await addHelpers(user, "Status");
+    doc = later({}, "mod.read", { roles: ["22"] });
+    await refetched(queryClient, ["access"]);
+    expect(within(row("Read")).getByText("Mods")).toBeDefined();
+    expect(within(row("Status")).queryByRole("alert")).toBeNull();
+    await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]?.[2]).toMatchObject({ baseRevision: 4 });
+  });
+
+  it("shows a refused save's newer document as a conflict of the record it changed", async () => {
+    const theirs = later({}, "status.view", { roles: ["22"] });
+    const conflict = new ApiError(409, {
+      code: "conflict",
+      message: "Conflict",
+      fields: [],
+      data: theirs,
+    });
+    let doc = accessDoc();
+    const { user } = renderAccess(doc, {
+      get: accessGet(() => doc),
+      send: () => {
+        doc = theirs;
+        return Promise.reject(conflict);
+      },
+    });
+    await addHelpers(user, "Status");
+    await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
+    await within(row("Status")).findByText("Changed elsewhere");
+    expect(within(row("Status")).getByText("Helpers")).toBeDefined();
+  });
+
+  it("keeps the edits of a scope and of a group another admin changed or deleted", async () => {
+    let doc = accessDoc();
+    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc) });
+    await addHelpers(user, "Exempt");
+    const name = screen.getAllByRole<HTMLInputElement>("textbox", {
+      name: "Name",
+    })[0] as HTMLInputElement;
+    await user.type(name, "!");
+    const d = accessDoc({ revision: 4 });
+    doc = {
+      ...d,
+      groups: d.groups.map((g) => (g.id === "helpers" ? { ...g, roles: ["22"] } : g)),
+      declarers: d.declarers.map((x) => ({
+        ...x,
+        scopes: x.scopes.map((s) => ({ ...s, groups: ["moderators"] })),
+      })),
+    };
+    await refetched(queryClient, ["access"]);
+    expect(screen.getAllByText("Changed elsewhere")).toHaveLength(2);
+    expect(within(row("Exempt")).getByText("Helpers")).toBeDefined();
+    expect(within(row("Exempt")).queryByText("Moderators")).toBeNull();
+    expect(name.value).toBe("Helpers!");
+    doc = accessDoc({ revision: 5, groups: d.groups.filter((g) => g.id !== "helpers") });
+    await refetched(queryClient, ["access"]);
+    expect(await screen.findByText("Deleted")).toBeDefined();
+    expect(name.value).toBe("Helpers!");
+  });
+
+  it("keeps the page when a refetch fails", async () => {
+    let fail = false;
+    const get = accessGet(() => accessDoc());
+    const { user, queryClient } = renderAccess(accessDoc(), {
+      get: (path) => (fail ? Promise.reject(new Error("offline")) : get(path)),
+    });
+    await addHelpers(user, "Status");
+    fail = true;
+    await refetched(queryClient, ["access"]);
+    expect(within(row("Status")).getByText("Helpers")).toBeDefined();
+  });
+
+  it("shows what was saved, not a document read before the save and answered after it", async () => {
+    const late = deferred<unknown>();
+    let slow = false;
+    const get = accessGet(() => accessDoc());
+    const { user, queryClient } = renderAccess(accessDoc(), {
+      get: <T,>(path: string) =>
+        slow && path === "/api/access" ? (late.promise as Promise<T>) : get<T>(path),
+      send: () =>
+        Promise.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }) as never),
+    });
+    await addHelpers(user, "Status");
+    slow = true;
+    void queryClient.refetchQueries({ queryKey: ["access"], exact: true });
+    await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(row("Status")).queryByRole("button", { name: /^Sav/ })).toBeNull(),
+    );
+    late.resolve(accessDoc());
+    await settled();
+    expect(within(row("Status")).getByText("Helpers")).toBeDefined();
   });
 
   it("checks the member ?check= names", async () => {

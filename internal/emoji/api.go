@@ -221,10 +221,13 @@ type RefusedData struct {
 }
 
 // EditEmoji is PATCH /emoji/{id}'s body: exactly one of a new name or the roles allowed to use
-// the emoji ([] for everyone); both or neither is refused.
+// the emoji ([] for everyone); both or neither is refused. Each comes with its base, the name or the
+// roles the edit started from: an emoji that has others now is 409 conflict.
 type EditEmoji struct {
-	Name  *string         `json:"name,omitzero" tstype:"string,optional"`
-	Roles *[]snowflake.ID `json:"roles,omitzero" tstype:"string[],optional"`
+	Name      *string         `json:"name,omitzero" tstype:"string,optional"`
+	BaseName  *string         `json:"baseName,omitzero" tstype:"string,optional"`
+	Roles     *[]snowflake.ID `json:"roles,omitzero" tstype:"string[],optional"`
+	BaseRoles *[]snowflake.ID `json:"baseRoles,omitzero" tstype:"string[],optional"`
 }
 
 // Edited is an edit's answer: the emoji as it is now, also when nothing changed.

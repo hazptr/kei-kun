@@ -93,8 +93,9 @@ module's capabilities and scopes appear there without a page of their own.
 
 Each row saves on its own. Groups, grants, *Remove* and any change to a record not applied need
 `access.manage` (the owner and Administrators); a scope needs its editor, judged on what the member
-holds now; the server checks every change against the revision on
-screen (a revision saved since reloads the page) and refuses one that would leave a record the bot
+holds now; the server checks every change against the revision it
+was made on (a row someone else changed meanwhile keeps the edit and offers
+[**Discard and reload**](dashboard.md#changed-elsewhere); other rows don't hold a save up) and refuses one that would leave a record the bot
 can't apply, naming it. A saved change applies at once, without a restart, and is posted to the mod
 log (`shared.log_mod`) with who made it; the audit log and the history keep it too.
 

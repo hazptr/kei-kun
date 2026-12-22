@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Section } from "@/api/gen/dashboard";
 import type { ResyncPreview, Rewards } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { fakeApi, me, refetched, renderApp } from "@/test/app";
 import { levelsSection, reward, rewards, role, roleIds, settingsSection } from "./fixtures";
 import { outboxPollMs, resyncPath } from "./model";
 import { section } from "./routes";
@@ -21,7 +21,7 @@ const base = "/api/m/levels/rewards";
  * other call `answer`; both recorded. `caps` are the viewer's besides staff's.
  */
 function levelsApi(
-  gets: Rewards[],
+  gets: (Rewards | Error)[],
   {
     answer = () => new Error("unexpected send"),
     caps = ["levels.rewards"],
@@ -47,9 +47,10 @@ function levelsApi(
       if (path === resyncPath) {
         return preview instanceof Error ? Promise.reject(preview) : Promise.resolve(preview as T);
       }
-      return path === base
-        ? Promise.resolve(v as T)
-        : Promise.reject(new Error(`unexpected ${path}`));
+      if (path !== base) {
+        return Promise.reject(new Error(`unexpected ${path}`));
+      }
+      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
     },
     send: <T,>(method: string, path: string, body?: unknown) => {
       const s = { method, path, body };
@@ -177,6 +178,14 @@ describe("rewards page", () => {
     expect(rows()[2]?.textContent).toContain("Free");
     expect((screen.getByRole("spinbutton", { name: "Level" }) as HTMLInputElement).value).toBe("");
     expect((screen.getByRole("combobox", { name: "Role" }) as HTMLSelectElement).value).toBe("");
+  });
+
+  it("keeps the page and a reward half entered when a refetch fails", async () => {
+    const { api } = levelsApi([rewards(), new Error("offline")]);
+    const { user, queryClient } = render(api);
+    await user.type(await screen.findByRole("spinbutton", { name: "Level" }), "20");
+    await refetched(queryClient, ["levels"]);
+    expect(screen.getByRole("spinbutton", { name: "Level" })).toHaveProperty("value", "20");
   });
 
   it("keeps Add off for a level outside 1 to 838", async () => {

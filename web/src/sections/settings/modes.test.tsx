@@ -4,10 +4,25 @@ import { CodeRestartRefused, type Modules, PathModules, PathRestart } from "@/ap
 import type { Group, Patch } from "@/api/gen/settingsapi";
 import type { FieldError } from "@/api/gen/webapi";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import { group, modulesFixture, modulesGroupFixture } from "@/test/settings";
 import { groupPath, groupsPath } from "./model";
 import { section } from "./routes";
+
+/** `g` with the modes `values` stored. */
+function withModes(g: Group, values: Readonly<Record<string, unknown>>, version: number): Group {
+  return {
+    ...g,
+    version,
+    problems: [],
+    sections: g.sections.map((s) => ({
+      ...s,
+      fields: s.fields.map((f) =>
+        Object.hasOwn(values, f.key) ? { ...f, value: values[f.key] as string } : f,
+      ),
+    })),
+  };
+}
 
 interface Opts {
   readonly readOnly?: boolean;
@@ -37,6 +52,13 @@ function modesApi({
   const gets: string[] = [];
   let mods = modules ?? modulesFixture(available);
   const groups: Group[] = [modulesGroupFixture(readOnly, { problems }), group({ restart: true })];
+  /** What GET /api/settings/groups answers instead of the groups. */
+  const control: { groups?: () => Promise<unknown> } = {};
+  /** Another admin saves modes. */
+  const elsewhere = (values: Record<string, string>) => {
+    const g = groups[0] as Group;
+    groups[0] = withModes(g, values, g.version + 1);
+  };
   const api = fakeApi({
     me: () =>
       Promise.resolve(
@@ -47,7 +69,7 @@ function modesApi({
       ),
     get: <T,>(path: string) => {
       if (path === groupsPath) {
-        return Promise.resolve({ groups } as T);
+        return (control.groups?.() ?? Promise.resolve({ groups: [...groups] })) as Promise<T>;
       }
       if (path === PathModules) {
         gets.push(path);
@@ -83,11 +105,11 @@ function modesApi({
           Object.hasOwn(p.values, f.name) ? { ...f, stored: String(p.values[f.name]) } : f,
         ),
       };
-      groups[0] = { ...modulesGroupFixture(readOnly), version: 4 };
+      groups[0] = withModes(groups[0] as Group, p.values, 4);
       return Promise.resolve(groups[0] as T);
     },
   });
-  return Object.assign(api, { sent, gets });
+  return Object.assign(api, { sent, gets, control, elsewhere });
 }
 
 function featureRows() {
@@ -167,6 +189,80 @@ describe("Modules page", () => {
         body: { baseVersion: 3, values: { tags: "on" }, reset: [] },
       },
     ]);
+  });
+
+  const mode = (label: string) =>
+    within(screen.getByRole("radiogroup", { name: `Mode: ${label}` }))
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+
+  it("refuses to save over a mode another admin changed", async () => {
+    const api = modesApi();
+    const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });
+    const control = await screen.findByRole("radiogroup", { name: "Mode: Anti-spam" });
+    await user.click(within(control).getByRole("radio", { name: "Shadow" }));
+    api.elsewhere({ antispam: "off" });
+    await refetched(queryClient, ["settings"]);
+    const alert = await screen.findByText("Changed elsewhere");
+    expect(mode("Anti-spam")).toBe("Shadow");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Save and restart" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(alert).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Discard and reload" }));
+    expect(mode("Anti-spam")).toBe("Off");
+    expect(screen.queryByText("Changed elsewhere")).toBeNull();
+    expect(api.sent).toEqual([]);
+  });
+
+  it("saves against the new revision when another module's mode changed", async () => {
+    const api = modesApi();
+    const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });
+    const control = await screen.findByRole("radiogroup", { name: "Mode: Anti-spam" });
+    await user.click(within(control).getByRole("radio", { name: "Shadow" }));
+    api.elsewhere({ tags: "on" });
+    await refetched(queryClient, ["settings"]);
+    await waitFor(() => expect(mode("Tags")).toBe("On"));
+    expect(screen.queryByText("Changed elsewhere")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.sent).toHaveLength(1));
+    expect(api.sent[0]?.body).toEqual({
+      baseVersion: 4,
+      values: { antispam: "shadow" },
+      reset: [],
+    });
+  });
+
+  it("keeps a picked mode when a refetch fails", async () => {
+    const api = modesApi();
+    const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });
+    const control = await screen.findByRole("radiogroup", { name: "Mode: Tags" });
+    await user.click(within(control).getByRole("radio", { name: "On" }));
+    api.control.groups = () => Promise.reject(new Error("offline"));
+    await refetched(queryClient, ["settings"]);
+    expect(mode("Tags")).toBe("On");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
+  });
+
+  it("shows the saved mode, not one read before the save and answered after it", async () => {
+    const api = modesApi();
+    const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });
+    const control = await screen.findByRole("radiogroup", { name: "Mode: Tags" });
+    await user.click(within(control).getByRole("radio", { name: "On" }));
+    const late = deferred<unknown>();
+    const old = { groups: [modulesGroupFixture(), group({ restart: true })] };
+    api.control.groups = () => {
+      delete api.control.groups;
+      return late.promise;
+    };
+    void queryClient.refetchQueries({ queryKey: ["settings"] });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved");
+    late.resolve(old);
+    await settled();
+    expect(mode("Tags")).toBe("On");
   });
 
   it("saves and restarts after a confirmation", async () => {

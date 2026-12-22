@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -217,7 +216,8 @@ func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
 	return m.tagView(r.Context(), out.ID, nil)
 }
 
-// editTag answers PATCH /tags/{id}: the tag with its new body, embed and options.
+// editTag answers PATCH /tags/{id}: the tag with its new body, embed and options; 409 conflict when
+// it changed since the edit's base.
 func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -228,7 +228,7 @@ func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 		return Tag{}, err
 	}
 	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, Body{Content: req.Content, Embed: req.Embed},
-		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall}, time.Time{})
+		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall}, req.BaseUpdatedAt)
 	out, err := m.run(r, prep, refusal, err, "edit tag")
 	if err != nil {
 		return Tag{}, err
@@ -295,7 +295,8 @@ func (m *Module) removeAlias(r *http.Request) (Tag, error) {
 }
 
 // run carries out a prepared change for the dashboard, then reloads the index (a page has no
-// 3 s deadline, so before answering): a refusal is 409 refused, its message the refusal.
+// 3 s deadline, so before answering): a refusal is 409 refused, a stale edit 409 conflict, its
+// message the refusal.
 func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error, what string) (Outcome, error) {
 	if err == nil && !refused(refusal) {
 		var out Outcome
@@ -308,7 +309,11 @@ func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%s: %w", what, err)
 	}
-	return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: refusal}
+	code := CodeRefused
+	if refusal.ID == msgEditStale().ID {
+		code = webapi.CodeConflict
+	}
+	return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: code, Msg: refusal}
 }
 
 // errNoViewer is a change request without a viewer, which the dashboard's gate never lets

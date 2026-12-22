@@ -181,6 +181,62 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
 
 The rules for web code are in [code-standard.md](code-standard.md#web).
 
+### Edit forms
+
+Someone else may save what a form is editing, and a query may be read again at any time. Every form
+that edits a stored record therefore keeps the record it started from, its base
+([ADR 0029](adr/0029-live-dashboard.md) §3), with `src/app/form-base.ts`. What it looks like to the
+viewer: [dashboard.md](dashboard.md#changed-elsewhere).
+
+**The route takes the base and refuses a stale one.** The body carries the record's version as the
+editor read it (`baseVersion`, `baseRevision`, `baseUpdatedAt`), compared in the write's transaction:
+another or a missing one is `409` `webapi.CodeConflict`. A record without a version carries the values
+the edit replaces (`baseName`). A conflict may answer the current record as `data`.
+
+**A form of one record's fields** uses `useRecordForm`:
+
+```tsx
+const install = useInstall();
+const form = useRecordForm<Rule, RuleInput>({
+  current: rule, // what the query has now
+  version: (r) => r.updatedAt,
+  gone: isNotFound(query.error),
+  reread: useReread<Rule>(ruleKey(rule.id)),
+  fields: ruleInput, // Rule → RuleInput, declared outside the component
+  save: (input, base) =>
+    api.send<Rule>("PATCH", path, { rule: input, baseUpdatedAt: base.updatedAt } satisfies EditRule),
+  onSaved: (saved) => install<Rule>(ruleKey(saved.id), latest(saved, (r) => r.updatedAt)),
+});
+```
+
+- `form.value` and `form.change({ name })` for the inputs, `form.errors` for refused fields,
+  `form.problem` for any other failure, `form.submit()`, and Save disabled unless `form.ready`.
+- `<ConflictNotice conflict={form.conflict} onReload={form.reload} />` (`src/components/form.tsx`)
+  beside Save; `detail` names who changed it (`ChangedBy`).
+- `form.base` for anything else of the record the form shows, never the query's data: two versions on
+  one page are how an edit gets lost.
+- Without a `version`, `same(base, now)` says whether the record still has what the form edits.
+- A new record passes `current: null`, and `fields` answers the blank form.
+
+**A form with its own kind of edits** (a settings group's draft, a document of many records) uses
+`useFormBase`, which `useRecordForm` is built on: `edit(update)` changes the edits, `base` is the
+record a save goes against, `same` lets the base follow changes to the document's other records, and
+`onto` moves the edits to the newer record on Reload instead of dropping them.
+
+**Every change writes its answer with `useInstall()`**, forms or not (a switch, an upload): it cancels
+the query's running fetch first, so a `GET` sent before the change can't put the old data back.
+`latest()` keeps a newer version already in the cache.
+
+**The page shows the data it has**: test `query.data !== undefined` first, then `isPending`, and only
+then the error. An error that comes first unmounts the form with everything typed in it. Don't give a
+form a `key` made of the version, and don't copy the record into `useState`: both drop edits or save
+them over someone else's.
+
+Create, add and import forms have no base. A preview beside a form reads `form.value`.
+
+Tests of a form: someone else's save brought by a refetch (`refetched()` in `src/test/app.tsx`), a
+refused save, a failed refetch, and a `GET` answered after the save (`deferred()`).
+
 ## Architecture check
 
 Every feature or fix starts with an architecture check against [architecture.md](architecture.md):

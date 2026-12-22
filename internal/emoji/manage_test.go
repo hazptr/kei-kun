@@ -480,22 +480,25 @@ func TestManageRoutes(t *testing.T) {
 		r.SetPathValue("id", id.String())
 		return e.serveAudited(http.MethodPatch, PathEmojiID, r)
 	}
-	for _, body := range []string{`{}`, `{"name":"a1","roles":[]}`, `{"name":"a1","x":1}`, `{"roles":null}`} {
+	for _, body := range []string{
+		`{}`, `{"name":"a1","baseName":"blob","roles":[],"baseRoles":[]}`, `{"name":"a1","baseName":"blob","x":1}`,
+		`{"roles":null,"baseRoles":[]}`, `{"name":"a1"}`, `{"roles":[]}`, `{"name":"a1","baseRoles":[]}`,
+	} {
 		if code, _, _ := patch(emojiA, body); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", body, code)
 		}
 	}
-	if code, body, summary := patch(emojiA, `{"name":"renamed"}`); code != http.StatusOK || !strings.Contains(body, `"name":"renamed"`) ||
+	if code, body, summary := patch(emojiA, `{"name":"renamed","baseName":"blob"}`); code != http.StatusOK || !strings.Contains(body, `"name":"renamed"`) ||
 		summary != "emoji renamed: rename (blob)" {
 		t.Errorf("rename %d %s %q", code, body, summary)
 	}
-	if code, body, summary := patch(emojiA, `{"name":"renamed"}`); code != http.StatusOK || !strings.Contains(body, `"roles":[]`) || summary != "" {
+	if code, body, summary := patch(emojiA, `{"name":"renamed","baseName":"blob"}`); code != http.StatusOK || !strings.Contains(body, `"roles":[]`) || summary != "" {
 		t.Errorf("unchanged %d %s %q", code, body, summary)
 	}
-	if code, _, _ := patch(emojiA, `{"name":"party"}`); code != http.StatusConflict {
+	if code, _, _ := patch(emojiA, `{"name":"party","baseName":"renamed"}`); code != http.StatusConflict {
 		t.Errorf("taken %d", code)
 	}
-	if code, _, _ := patch(emojiA+77, `{"name":"nobody"}`); code != http.StatusNotFound {
+	if code, _, _ := patch(emojiA+77, `{"name":"nobody","baseName":"blob"}`); code != http.StatusNotFound {
 		t.Errorf("unknown %d", code)
 	}
 	del := func(body string) (int, string, string) {
@@ -523,14 +526,52 @@ func TestManageRoutes(t *testing.T) {
 	if code, body, _ := del(fmt.Sprintf(`{"ids":["%d"]}`, emojiA)); code != http.StatusServiceUnavailable || !strings.Contains(body, `"busy"`) {
 		t.Errorf("busy %d %s", code, body)
 	}
-	if code, body, _ := patch(emojiA, `{"roles":[]}`); code != http.StatusServiceUnavailable || !strings.Contains(body, `"busy"`) {
+	if code, body, _ := patch(emojiA, `{"roles":[],"baseRoles":[]}`); code != http.StatusServiceUnavailable || !strings.Contains(body, `"busy"`) {
 		t.Errorf("busy edit %d %s", code, body)
 	}
 	s.End()
 	e.m.backoffFrom(t.Context(), tooMany("60", ""))
-	if code, body, _ := patch(emojiB, `{"name":"later"}`); code != http.StatusServiceUnavailable || !strings.Contains(body, `"paused"`) ||
+	if code, body, _ := patch(emojiB, `{"name":"later","baseName":"Party"}`); code != http.StatusServiceUnavailable || !strings.Contains(body, `"paused"`) ||
 		!strings.Contains(body, `"pausedUntil"`) {
 		t.Errorf("paused %d %s", code, body)
+	}
+}
+
+// TestManageStaleBase: an emoji someone else changed refuses an edit made on what it was, whatever
+// the slot cache still says; the value it already has is no conflict.
+func TestManageStaleBase(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.server()
+	patch := func(body string) (int, string) {
+		r := e.request(http.MethodPatch, "/emoji/"+emojiA.String(), body)
+		r.SetPathValue("id", emojiA.String())
+		code, out, _ := e.serveAudited(http.MethodPatch, PathEmojiID, r)
+		return code, out
+	}
+	if code, body := patch(`{"name":"mine","baseName":"blob"}`); code != http.StatusOK {
+		t.Fatalf("rename %d %s", code, body)
+	}
+	// Someone changes it on Discord, unseen by the bot's cache.
+	e.rest.SetEmojis(discordtest.GuildID, []discord.Emoji{
+		{ID: emojiA, Name: "theirs", Available: true, Roles: []snowflake.ID{rolePlain}},
+	})
+	writes := e.count("UpdateEmoji")
+	for _, body := range []string{`{"name":"again","baseName":"mine"}`, fmt.Sprintf(`{"roles":["%d"],"baseRoles":[]}`, roleBooster)} {
+		if code, out := patch(body); code != http.StatusConflict || !strings.Contains(out, `"code":"conflict"`) {
+			t.Errorf("%s: %d %s", body, code, out)
+		}
+	}
+	for _, body := range []string{`{"name":"theirs","baseName":"mine"}`, fmt.Sprintf(`{"roles":["%d"],"baseRoles":[]}`, rolePlain)} {
+		if code, out := patch(body); code != http.StatusOK || !strings.Contains(out, `"name":"theirs"`) {
+			t.Errorf("already so %s: %d %s", body, code, out)
+		}
+	}
+	if n := e.count("UpdateEmoji"); n != writes {
+		t.Errorf("%d writes after the conflicts", n-writes)
+	}
+	if code, out := patch(`{"name":"again","baseName":"theirs"}`); code != http.StatusOK {
+		t.Errorf("from the new base %d %s", code, out)
 	}
 }
 

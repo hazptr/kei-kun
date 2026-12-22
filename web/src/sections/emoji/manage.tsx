@@ -16,13 +16,16 @@ import type {
   EditEmoji,
   Edited,
   Emoji,
+  List,
   Role,
   Roles,
 } from "@/api/gen/emoji";
 import { MaxName } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
+import { useRecordForm, useReread } from "@/app/form-base";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
+import { ConflictNotice, Problem } from "@/components/form";
 import { ListPicker, rolesKind } from "@/components/picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -83,7 +86,7 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
   const reload = () => queryClient.invalidateQueries({ queryKey: listKey });
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const [renaming, setRenaming] = useState<string | undefined>();
+  const [renaming, setRenaming] = useState<Emoji | undefined>();
   const [dialog, setDialog] = useState<Dialog | undefined>();
   const remove = useMutation({
     mutationFn: (ids: readonly string[]) =>
@@ -102,6 +105,9 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
   });
   const names = new Map(emoji.map((e) => [e.id, e.name]));
   const manageable = emoji.some((e) => !e.managed);
+  // An emoji deleted while it is renamed keeps its tile until Cancel.
+  const lost = renaming !== undefined && !names.has(renaming.id);
+  const shown = lost ? [...emoji, renaming] : emoji;
   const toggle = (id: string, on: boolean) =>
     setSelected((s) => (on ? [...s, id] : s.filter((v) => v !== id)));
   return (
@@ -126,7 +132,7 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
       {remove.isError && <Problem error={remove.error} />}
       {remove.isSuccess && <Results results={remove.data} names={names} />}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
-        {emoji.map((e) =>
+        {shown.map((e) =>
           selecting ? (
             <SelectTile
               key={e.id}
@@ -135,13 +141,13 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
               full={selected.length >= maxDelete}
               onChange={(on) => toggle(e.id, on)}
             />
-          ) : renaming === e.id ? (
-            <RenameTile key={e.id} emoji={e} onDone={() => setRenaming(undefined)} />
+          ) : renaming?.id === e.id ? (
+            <RenameTile key={e.id} emoji={e} gone={lost} onDone={() => setRenaming(undefined)} />
           ) : (
             <MenuTile
               key={e.id}
               emoji={e}
-              onRename={() => setRenaming(e.id)}
+              onRename={() => setRenaming(e)}
               onRoles={() => setDialog({ kind: "roles", emoji: e })}
               onDelete={() => setDialog({ kind: "delete", emoji: e })}
             />
@@ -198,7 +204,12 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
         }}
       />
       {dialog?.kind === "roles" && (
-        <RolesSheet emoji={dialog.emoji} onClose={() => setDialog(undefined)} />
+        <RolesSheet
+          key={dialog.emoji.id}
+          emoji={emoji.find((e) => e.id === dialog.emoji.id) ?? dialog.emoji}
+          gone={!names.has(dialog.emoji.id)}
+          onClose={() => setDialog(undefined)}
+        />
       )}
     </div>
   );
@@ -347,18 +358,47 @@ function SelectTile({
   );
 }
 
-/** Rename in place: the name to edit; Enter saves, Escape cancels. */
-function RenameTile({ emoji, onDone }: { readonly emoji: Emoji; readonly onDone: () => void }) {
+/** Sends a change of an emoji: done or refused, the list is read again. */
+function useEditEmoji(id: string) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const [name, setName] = useState(emoji.name);
+  return async (body: EditEmoji): Promise<Emoji> => {
+    try {
+      return (await api.send<Edited>("PATCH", editPath(id), body)).emoji;
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: listKey });
+    }
+  };
+}
+
+/** Reads the list again for the emoji `id` as it is now. */
+function useRereadEmoji(id: string) {
+  return useReread<List, Emoji>(listKey, (l) => l.emoji.find((e) => e.id === id));
+}
+
+interface EditProps {
+  readonly emoji: Emoji;
+  /** Deleted meanwhile. */
+  readonly gone: boolean;
+}
+
+const nameOf = (e: Emoji) => ({ name: e.name });
+const sameName = (a: Emoji, b: Emoji) => a.name === b.name;
+
+/** Rename in place: the name to edit; Enter saves, Escape cancels. */
+function RenameTile({ emoji, gone, onDone }: EditProps & { readonly onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const save = useMutation({
-    mutationFn: (n: string) =>
-      api.send<Edited>("PATCH", editPath(emoji.id), { name: n } satisfies EditEmoji),
-    onSuccess: onDone,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
+  const send = useEditEmoji(emoji.id);
+  const form = useRecordForm<Emoji, { readonly name: string }>({
+    current: emoji,
+    same: sameName,
+    gone,
+    reread: useRereadEmoji(emoji.id),
+    fields: nameOf,
+    save: ({ name }, base) => send({ name, baseName: base.name }),
+    onSaved: onDone,
   });
+  const { name } = form.value;
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
@@ -370,13 +410,18 @@ function RenameTile({ emoji, onDone }: { readonly emoji: Emoji; readonly onDone:
       onDone();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (ok && !save.isPending) {
-        save.mutate(name);
+      if (ok) {
+        form.submit();
       }
     }
   };
   return (
-    <li className="col-span-2 flex min-w-0 flex-col gap-1.5 rounded-lg border border-primary p-2">
+    <li
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5 rounded-lg border border-primary p-2",
+        form.conflict === null ? "col-span-2" : "col-span-3",
+      )}
+    >
       <div className="flex items-center gap-2">
         <img
           src={emojiImage(emoji.id, emoji.animated)}
@@ -394,8 +439,8 @@ function RenameTile({ emoji, onDone }: { readonly emoji: Emoji; readonly onDone:
           autoComplete="off"
           spellCheck={false}
           value={name}
-          disabled={save.isPending}
-          onChange={(e) => setName(e.target.value)}
+          disabled={form.saving}
+          onChange={(e) => form.change({ name: e.target.value })}
           onKeyDown={key}
         />
       </div>
@@ -403,17 +448,19 @@ function RenameTile({ emoji, onDone }: { readonly emoji: Emoji; readonly onDone:
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
           {t("emoji.cancel")}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={!ok || save.isPending}
-          onClick={() => save.mutate(name)}
-        >
+        <Button type="button" size="sm" disabled={!ok || !form.ready} onClick={form.submit}>
           <Check aria-hidden />
           {t("emoji.save")}
         </Button>
       </div>
-      {save.isError && <p className="text-destructive text-xs">{errorText(save.error)}</p>}
+      <ConflictNotice
+        conflict={form.conflict}
+        detail={(now) => <span className="break-all font-mono">{now.name}</span>}
+        onReload={form.reload}
+      />
+      {form.problem !== null && (
+        <p className="text-destructive text-xs">{errorText(form.problem)}</p>
+      )}
     </li>
   );
 }
@@ -427,31 +474,38 @@ function useEmojiRoles() {
   });
 }
 
+const rolesOf = (e: Emoji) => ({ roles: e.roles });
+/** Whether two versions of an emoji have the same roles, order aside. */
+const sameRoles = (a: Emoji, b: Emoji) =>
+  a.roles.length === b.roles.length && a.roles.every((r) => b.roles.includes(r));
+
 /**
  * Roles: the role picker over the roles an emoji may add, the roles it holds kept and shown
  * checked even when they can't be added (a role the bot can't see by its ID); none is everyone.
  */
-function RolesSheet({ emoji, onClose }: { readonly emoji: Emoji; readonly onClose: () => void }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
+function RolesSheet({ emoji, gone, onClose }: EditProps & { readonly onClose: () => void }) {
   const id = useId();
   const roles = useEmojiRoles();
-  const [value, setValue] = useState<readonly string[]>(emoji.roles);
-  const save = useMutation({
-    mutationFn: (v: readonly string[]) =>
-      api.send<Edited>("PATCH", editPath(emoji.id), { roles: [...v] } satisfies EditEmoji),
-    onSuccess: onClose,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
+  const send = useEditEmoji(emoji.id);
+  const form = useRecordForm<Emoji, { readonly roles: readonly string[] }>({
+    current: emoji,
+    same: sameRoles,
+    gone,
+    reread: useRereadEmoji(emoji.id),
+    fields: rolesOf,
+    save: (v, base) => send({ roles: [...v.roles], baseRoles: base.roles }),
+    onSaved: onClose,
   });
+  const value = form.value.roles;
   const offered: readonly Role[] = roles.data?.roles ?? [];
   const fixed: readonly Role[] = roles.data?.fixed ?? [];
   // Held roles outside what may be added stay offered, so they show checked and can come back.
-  const held = emoji.roles
+  const held = form.base.roles
     .filter((r) => !offered.some((o) => o.id === r))
     .map((r) => fixed.find((f) => f.id === r) ?? { id: r, name: r, color: 0, position: 0 });
   const all = [...offered, ...held];
   const kind = rolesKind(all, roles.status);
-  const fits = rolesFit(value, emoji.roles);
+  const fits = rolesFit(value, form.base.roles);
   const labelId = `${id}-label`;
   return (
     <Sheet
@@ -483,12 +537,13 @@ function RolesSheet({ emoji, onClose }: { readonly emoji: Emoji; readonly onClos
             labelId={labelId}
             label={t("emoji.roles")}
             value={value}
-            onChange={setValue}
+            onChange={(v) => form.change({ roles: v })}
             invalid={!fits}
             describedBy={value.length === 0 ? `${id}-state` : undefined}
             {...kind}
           />
-          {save.isError && <Problem error={save.error} />}
+          <ConflictNotice conflict={form.conflict} onReload={form.reload} />
+          {form.problem !== null && <Problem error={form.problem} />}
         </div>
         <SheetFooter className="flex-row justify-end">
           <Button type="button" variant="ghost" onClick={onClose}>
@@ -496,8 +551,8 @@ function RolesSheet({ emoji, onClose }: { readonly emoji: Emoji; readonly onClos
           </Button>
           <Button
             type="button"
-            disabled={!fits || save.isPending || roles.isPending}
-            onClick={() => save.mutate(value)}
+            disabled={!fits || !form.ready || roles.isPending}
+            onClick={form.submit}
           >
             {t("emoji.save")}
           </Button>
@@ -569,15 +624,6 @@ function Results({
           ))}
         </ul>
       </AlertDescription>
-    </Alert>
-  );
-}
-
-function Problem({ error }: { readonly error: unknown }) {
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden />
-      <AlertTitle className="whitespace-pre-wrap break-words">{errorText(error)}</AlertTitle>
     </Alert>
   );
 }

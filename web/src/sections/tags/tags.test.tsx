@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
 import type { ImportReport, Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { apiError, deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import { section } from "./routes";
 
 const ana = "1188000000000000472";
@@ -283,10 +283,85 @@ describe("tag page", () => {
       {
         method: "PATCH",
         path,
-        body: { content: "Ask in #help.", allowedRoles: [], deleteCall: false },
+        body: {
+          baseUpdatedAt: tag().updatedAt,
+          content: "Ask in #help.",
+          allowedRoles: [],
+          deleteCall: false,
+        },
       },
     ]);
     expect(screen.queryByRole("textbox", { name: "Body" })).toBeNull();
+  });
+
+  const theirs = () =>
+    tag({ content: "Theirs.", updatedAt: "2026-12-12T00:00:00Z", updatedBy: ana });
+
+  it("keeps the edit and its base when a refetch brings someone else's save", async () => {
+    const gets: Record<string, unknown> = { [path]: tag() };
+    const { api, sent } = tagsApi(gets);
+    const { user, queryClient } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    gets[path] = theirs();
+    await refetched(queryClient);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
+    expect(within(alert).getByText("ana")).toBeDefined();
+    const box = screen.getByRole("textbox", { name: "Body" });
+    expect(box).toHaveProperty("value", `${tag().content}!`);
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(sent).toEqual([]);
+    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty("value", "Theirs.");
+  });
+
+  it("says a refused save's tag changed elsewhere, the edit kept", async () => {
+    const gets: Record<string, unknown> = { [path]: tag() };
+    const { api } = tagsApi(gets, () => {
+      gets[path] = theirs();
+      return apiError(409, "conflict", "Tag changed since you opened it.");
+    });
+    const { user } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Changed elsewhere");
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty(
+      "value",
+      `${tag().content}!`,
+    );
+  });
+
+  it("keeps the edit when a refetch fails", async () => {
+    const gets: Record<string, unknown> = { [path]: tag() };
+    const { api } = tagsApi(gets);
+    const { user, queryClient } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    gets[path] = new Error("offline");
+    await refetched(queryClient);
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty(
+      "value",
+      `${tag().content}!`,
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
+  });
+
+  it("shows the saved tag, not one read before the save and answered after it", async () => {
+    const gets: Record<string, unknown> = { [path]: tag() };
+    const { api } = tagsApi(gets, theirs);
+    const { user, queryClient } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    const late = deferred<unknown>();
+    gets[path] = late.promise;
+    void queryClient.refetchQueries();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("Theirs."));
+    late.resolve(tag());
+    await settled();
+    expect(document.querySelector("pre")?.textContent).toBe("Theirs.");
   });
 
   it("shows a refusal of the edit, and Cancel drops the edit", async () => {
@@ -449,7 +524,12 @@ describe("tag options", () => {
     expect(sent[0]).toEqual({
       method: "PATCH",
       path,
-      body: { content: restricted.content, allowedRoles: [helper, mods], deleteCall: false },
+      body: {
+        baseUpdatedAt: restricted.updatedAt,
+        content: restricted.content,
+        allowedRoles: [helper, mods],
+        deleteCall: false,
+      },
     });
     await waitFor(() =>
       expect(screen.getByRole("list", { name: "Allowed roles" }).textContent).toBe(
@@ -562,6 +642,7 @@ describe("tag embeds", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({
+      baseUpdatedAt: shown.updatedAt,
       content: shown.content,
       allowedRoles: [],
       deleteCall: false,
