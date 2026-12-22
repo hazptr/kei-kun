@@ -513,4 +513,6 @@ Read by the test suite, never by the bot. `make test-db` sets them.
 |---|---|
 | `KEIKUN_TEST_DATABASE_URL` | Postgres server for integration tests. Each test gets its own schema there (`internal/testdb`). Unset: database tests skip. |
 | `KEIKUN_TEST_DB_REQUIRED` | Non-empty: database tests fail instead of skipping when `KEIKUN_TEST_DATABASE_URL` is unset. CI sets it. |
+| `KEIKUN_TEST_CMARK_REQUIRED` | Non-empty: tests that render with `cmark-gfm` fail instead of skipping without it. CI sets it. |
+| `KEIKUN_TEST_MIXTURES` | How many texts `TestMixtures` of `internal/github/issueform` writes (default 3000). |
 | `KEIKUN_TEST_PG_IMAGE` | Image `scripts/test-db.sh` runs (default: the version `compose.yaml` pins). |

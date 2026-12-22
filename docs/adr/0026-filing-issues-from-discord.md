@@ -288,27 +288,36 @@ own ID, so nobody opens another member's.
   dropped is stored on the filing and shown in health (`Labels not set: @login needs Triage`).
 
 **Neutralising** (`issueform`, pure) runs on everything members typed, title included. *Break* means a
-zero-width space inside it. In this order:
+zero-width space inside it; members can't type one, since invisible and control characters are dropped.
+In this order:
 
-1. **Headings and marks, in code too**, because automation searches the raw text: `# ` followed by one
-   of the form's labels, anywhere in a line and ignoring case, and `<!-- filing:`. So no answer can pose
-   as another section.
-2. **Parse the whole body**, not each answer, since an open fence or HTML tag in one answer decides what
-   is code in the next: `github.com/yuin/goldmark` (new), with GitHub's extensions. Code is left alone:
-   logs stay intact, and nothing links there. Math (`` $`…`$ ``, a `math` fence) isn't code; mentions
-   work in it.
-3. **Outside code and URLs**, break every character reference (after `&`, and after a following `#`),
-   `@` before a name, `#` before a digit, `GH-1`, and runs of 7 to 40 hexadecimal digits. This also
-   defuses `Fixes #1`.
-4. **URLs** are what the parser links, only `http` and `https`, with a real host and no user
-   information; anything else, such as `https://@name`, is text. They stay byte for byte, since
-   automation compares them, except those that lead to an issue, pull request, discussion, commit,
-   comparison or file on `github.com`. For that test the destination is resolved (character references,
-   backslashes, percent-encoding, case, `www.`, `http`), in links, definitions, autolinks and HTML
-   attributes alike. It is then written plainly with one letter of the path percent-encoded
-   (`/iss%75es/1`): GitHub opens it but doesn't take it for a reference, and the host stays
-   `github.com`, which automation may be ignoring.
-5. **Parse again.** If what is code changed, everything is broken, code included.
+1. **What scripts search the raw text for, in code too**: `# ` followed by one of the form's labels,
+   anywhere in a line and ignoring case; `<!-- filing:`; a line that is a bot's command (`/close`, not a
+   path) or a workflow's (`::set-output`, `##[`). So no answer can pose as another section.
+2. **Parse each answer and make it end in its section**: `github.com/yuin/goldmark` (new), for the three
+   structures that may stay, fenced code, headings and links. It differs from GitHub's parser on the
+   rest, so nothing depends on that. An open fence is closed. No HTML stays: every tag and comment shows as
+   typed. Definitions of links and footnotes are broken: they reach into other sections. So is a heading
+   whose text is one of the form's labels under any markup. This repeats until nothing is left to do.
+3. **Outside fenced code and URLs**, break every character reference (after `&`, and after a following
+   `#`), `@` before a name unless a letter or digit stands before it, `#` before a digit, `GH-1`,
+   `/issues/1` and the like, and runs of 7 to 40 hexadecimal digits that don't follow a `/`. This also
+   defuses `Fixes #1`. **Only a fenced block is code**: it is left alone, so logs stay intact. Code in
+   backticks or by indentation gets the gaps too, since where it starts and ends is what parsers differ
+   on most. Formulas aren't code: mentions work in a `math` block and in `` $`…`$ ``, which is broken.
+4. **URLs** stay only with `http` or `https`, a real host and no user information; anything else, such as
+   `https://@name` or a link to `/o/r/issues/1`, is text. So is one after an open `[`, where GitHub may
+   not link it; an issue's is written anew there too, with gaps. They stay byte for byte, since automation compares them, except those that lead to an
+   issue, pull request, discussion or commit on `github.com`; files, comparisons and lists make no
+   reference. For that test the destination is resolved (character references, backslashes,
+   percent-encoding, case, `www.`, `http`). It is then written plainly with one letter of the path
+   percent-encoded (`/iss%75es/1`): GitHub opens it but doesn't take it for a reference, and the host
+   stays `github.com`, which automation may be ignoring.
+5. **Parse again**, each answer as written and then the whole body. If anything is left to break in an
+   answer, or a label is no heading, everything is broken, code included.
+
+The tests render what is written with `cmark-gfm`, the parser GitHub uses: a second reading by goldmark
+can't show where the two differ.
 
 ### 7. Duplicates
 

@@ -127,6 +127,59 @@ aliases repeat it to more than 5000 nodes or 256 KiB of text isn't read further:
 A dropdown is always chosen from: up to four selects of 25 options on one page, each labelled with its
 first and last option. An option over 100 characters is numbered, with its full text above.
 
+## Text
+
+What GitHub gets of a member's answers (`internal/github/issueform`, `Form.Write`; nothing calls it
+yet). The body is the one GitHub's own form would write: per element `### <label>` and the answer,
+`_No response_` for none, a code block for an element with `render`, `- [x]` or `- [ ]` per box. Above
+the first heading stand a comment that marks the filing and `_Filed from Discord (F-1042)._`, with the
+username when it is shown. Elements that aren't asked keep the form's default.
+
+The answers are strangers' text under the project's name, so what could act on GitHub is broken with a
+zero-width space, which leaves the text looking as typed. What the form itself says stays as it is.
+
+| Typed | Written |
+|---|---|
+| `@name`, `#1`, `GH-1`, `/issues/1`, a commit's hash, `&commat;`, also in formulas and in code that isn't fenced | broken |
+| an email, `name@1.2.3` | as typed |
+| a fenced code block | as typed, but for the two rows on scripts below |
+| `` $`…`$ `` | code between dollar signs; `$…$`, `$$` and `math` blocks stay formulas |
+| an address of a web page, alone or as a link's | as typed; after an open `[` it is text |
+| an address on `github.com` of an issue, pull request, discussion or commit | anew, with a letter percent-encoded (`/iss%75es/1`): it opens, but leaves no backlink |
+| a link to anything but a web page, an address with a user in it | text |
+| `[name]: …`, `[^1]: …` | text: a definition takes its line off the page and may turn another section's words into a link |
+| a code block not ended | ended after the answer |
+| an HTML tag or comment | text, shown as typed |
+| a heading that reads as one of the form's, also with markup in it | text |
+| `# ` and one of the form's labels, a filing's mark: for scripts that search the source | broken, in code too |
+| a line that is a bot's `/command` or a workflow's `::command::`, `##[command]` | broken, in code too; a path isn't one |
+| control and invisible characters | dropped |
+
+Each answer is read as Markdown by itself and settled so that it ends in its own section. The whole body
+is then read once more: if a label is no heading there or an answer still has something to break, every
+answer is written flat, with its code and links broken too. A title gets the same without Markdown.
+
+An answer or title of blank letters only (U+3164 and the like) is none.
+
+Refused: a title over 256 characters or a body over 65,536, counted as written.
+
+**Tests.** `TestCorpus` (the hostile inputs of `corpus_test.go`), `TestMixtures` and `FuzzWrite` render
+what is written with `cmark-gfm`, GitHub's own parser ([development.md](development.md#setup)). A longer
+run than the 3,000 mixtures of every test run:
+
+```sh
+KEIKUN_TEST_MIXTURES=400000 go test -count=1 -timeout 30m -run TestMixtures ./internal/github/issueform
+```
+
+What GitHub does after parsing is recorded: its rendering of the corpus is kept in `testdata/github.json`;
+cases without a recording are skipped. After a change of the corpus or of what is written, record again.
+That takes no token, but GitHub renders 60 texts an hour, so run it until nothing is left (`HTTPS_PROXY`
+applies):
+
+```sh
+GOLDEN_GITHUB=1 go test -count=1 -run TestRecordGitHub ./internal/github/issueform
+```
+
 ## API
 
 Under `/api/m/github`, section `github`, viewed with `dashboard.use`. Types:

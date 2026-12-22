@@ -5,8 +5,10 @@
 - Go: the version in `go.mod` (`toolchain` line). With `GOTOOLCHAIN=auto` (Go's default) any Go 1.21+
   downloads it.
 - Docker, for `make test-db` and `make docker`.
-- Nothing else to install: `make lint`, `make fmt` and `make generate` build the pinned golangci-lint
+- Nothing to install for the tools: `make lint`, `make fmt` and `make generate` build the pinned golangci-lint
   and sqlc with `go run` (cached after the first run; sqlc runs without cgo, so no C compiler).
+- `cmark-gfm` (Debian and Ubuntu: `apt install cmark-gfm`), the parser GitHub uses, for the tests of what
+  issue filing writes ([filing.md](filing.md#text)). Without it they skip; CI installs it.
 - `make hooks` once per clone to enable the pre-commit and pre-push hooks.
 - Only for the dashboard's front end (`web/`): Node at the version in `web/.node-version` and pnpm
   at the version `web/package.json`'s `packageManager` names

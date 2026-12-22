@@ -1,0 +1,532 @@
+{
+  "address after a table's line": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[\n|-|-|\nhttps://example.com/@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[<br>\n|-|-|<br>\nhttps://example.com/@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "address in a formula": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n$​`https://example.com/@octocat`$ $​`a` [x](https://example.com/@octocat) `b`$\n\n```math\nhttps://example.com/@​octocat\n```\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">$​<code class=\"notranslate\">https://example.com/@octocat</code>$ $​<code class=\"notranslate\">a</code> <a href=\"https://example.com/@octocat\" rel=\"nofollow\">x</a> <code class=\"notranslate\">b</code>$</p>\n<math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"3449e331b24c721ff678f48dbeb2a4e6\">$$https://example.com/@​octocat$$</math-renderer>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "$`https://example.com/@octocat`$ $`a` [x](https://example.com/@octocat) `b`$\n\n```math\nhttps://example.com/@octocat\n```",
+      "html": "<p dir=\"auto\"><math-renderer class=\"js-inline-math\" style=\"display: inline-block\" data-run-id=\"18e4d837ea23542bff0d3c7a8d19ed7c\">$https://example.com/<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>$</math-renderer> <math-renderer class=\"js-inline-math\" style=\"display: inline-block\" data-run-id=\"18e4d837ea23542bff0d3c7a8d19ed7c\">$a&lt;/code&gt; &lt;a href=\"https://example.com/<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>\"&gt;x&lt;/a&gt; &lt;code&gt;b$</math-renderer></p>\n<math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"18e4d837ea23542bff0d3c7a8d19ed7c\">$$https://example.com/<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>$$</math-renderer>"
+    }
+  },
+  "address in an open bracket": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[ https://example.com/@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[ https://example.com/@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "address with a bad host": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://foo_bar.com/@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">https://foo_bar.com/@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "address without a host": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">https://@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "https://@octocat",
+      "html": "<p dir=\"auto\">https://<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a></p>"
+    }
+  },
+  "addresses": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://example.com/@octocat#1 [x](https://example.com/#1) <https://example.com/@octocat>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://example.com/@octocat#1\" rel=\"nofollow\">https://example.com/@octocat#1</a> <a href=\"https://example.com/#1\" rel=\"nofollow\">x</a> <a href=\"https://example.com/@octocat\" rel=\"nofollow\">https://example.com/@octocat</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "backslashes": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n\\@​octocat \\#​1 GH\\-​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">@​octocat #​1 GH-​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "\\@octocat \\#1 GH\\-1",
+      "html": "<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">GH-1</a></p>"
+    }
+  },
+  "backtick in an address": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://example.com/` @​octocat `x\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://example.com/%60\" rel=\"nofollow\">https://example.com/`</a> @​octocat `x</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "character references": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n&​commat;octocat &​#​x40;octocat &​#​64;octocat &​num;1 GH&​#​45;1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&amp;​commat;octocat &amp;​#​x40;octocat &amp;​#​64;octocat &amp;​num;1 GH&amp;​#​45;1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "&commat;octocat &#x40;octocat &#64;octocat &num;1 GH&#45;1",
+      "html": "<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">GH-1</a></p>"
+    }
+  },
+  "code after a failed search": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nIt printed ``` then `foo` and `thanks @​octocat !`\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">It printed ``` then <code class=\"notranslate\">foo</code> and `thanks @​octocat !`</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "It printed ``` then `foo` and `thanks @octocat !`",
+      "html": "<p dir=\"auto\">It printed ``` then <code class=\"notranslate\">foo</code> and `thanks <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> !`</p>"
+    }
+  },
+  "code after a table's line": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n`\n|-|-|\nx ` @​octocat ` y\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><code class=\"notranslate\">|-|-| x</code> @​octocat ` y</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "`\n|-|-|\nx ` @octocat ` y",
+      "html": "<p dir=\"auto\"><code class=\"notranslate\">|-|-| x</code> <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> ` y</p>"
+    }
+  },
+  "code after a tag": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​br>\t\n`x @​octocat y`\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​br&gt;<br>\n<code class=\"notranslate\">x @​octocat y</code></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "<br>\t\n`x @octocat y`",
+      "html": "<br>\t\n`x <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y`"
+    }
+  },
+  "code after a tag in a list": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n- a\n<​br>\n`x @​octocat y`\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<ul dir=\"auto\">\n<li>a<br>\n&lt;​br&gt;<br>\n<code class=\"notranslate\">x @​octocat y</code></li>\n</ul>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "- a\n<br>\n`x @octocat y`",
+      "html": "<ul dir=\"auto\">\n<li>a</li>\n</ul>\n<br>\n`x <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y`"
+    }
+  },
+  "code after an address": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://日本`x @​octocat y`\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://%E6%97%A5%E6%9C%AC%60x\" rel=\"nofollow\">https://日本`x</a> @​octocat y`</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "https://日本`x @octocat y`",
+      "html": "<p dir=\"auto\"><a href=\"https://%E6%97%A5%E6%9C%AC%60x\" rel=\"nofollow\">https://日本`x</a> <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y`</p>"
+    }
+  },
+  "code after an empty item": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n- \n\n    x @​octocat y\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<ul dir=\"auto\">\n<li></li>\n</ul>\n<pre class=\"notranslate\"><code class=\"notranslate\">x @​octocat y\n</code></pre>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "- \n   \n    x @octocat y",
+      "html": "<ul dir=\"auto\">\n<li>x <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y</li>\n</ul>"
+    }
+  },
+  "code of 81 backticks": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n`````````````````````````````````````````````````````````````````````````````````x @​octocat y`````````````````````````````````````````````````````````````````````````````````\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">`````````````````````````````````````````````````````````````````````````````````x @​octocat y`````````````````````````````````````````````````````````````````````````````````</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "`````````````````````````````````````````````````````````````````````````````````x @octocat y`````````````````````````````````````````````````````````````````````````````````",
+      "html": "<p dir=\"auto\">`````````````````````````````````````````````````````````````````````````````````x <a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y`````````````````````````````````````````````````````````````````````````````````</p>"
+    }
+  },
+  "commands": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n/​close\n\n:​:set-output name=a::b\n##​[error]x\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">/​close</p>\n<p dir=\"auto\">:​:set-output name=a::b<br>\n##​[error]x</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "comment": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​!-- hidden from staff -->\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​!-- hidden from staff --&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "comment inside": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n@<​!-- -->octocat #<​!-- -->1 G<​!-- -->H-1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">@&lt;​!-- --&gt;octocat #&lt;​!-- --&gt;1 G&lt;​!-- --&gt;H-1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "commit address": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://github.com/octocat/Hello-World/com%6Dit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/com%6Dit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\">https://github.com/octocat/Hello-World/com%6Dit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+      "html": "<p dir=\"auto\"><a class=\"commit-link\" data-hovercard-type=\"commit\" data-hovercard-url=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/hovercard\" href=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\"><tt>7fd1a60</tt></a></p>"
+    }
+  },
+  "commit address in an open bracket": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[ https://github.com/octocat/Hello-World/com%6Dit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[ https://github.com/octocat/Hello-World/com%6Dit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "commits": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n7fd1a6​0b01f9​1b314f​59955a​4e4d4e​80d8ed​f11d\n7fd1a6​0\noctocat/Hello-World@7fd1a6​0b01f9​1b314f​59955a​4e4d4e​80d8ed​f11d\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">7fd1a6​0b01f9​1b314f​59955a​4e4d4e​80d8ed​f11d<br>\n7fd1a6​0<br>\noctocat/Hello-World@7fd1a6​0b01f9​1b314f​59955a​4e4d4e​80d8ed​f11d</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n7fd1a60\noctocat/Hello-World@7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+      "html": "<p dir=\"auto\"><a class=\"commit-link\" data-hovercard-type=\"commit\" data-hovercard-url=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/hovercard\" href=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\"><tt>7fd1a60</tt></a><br>\n<a class=\"commit-link\" data-hovercard-type=\"commit\" data-hovercard-url=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/hovercard\" href=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\"><tt>7fd1a60</tt></a><br>\n<a class=\"commit-link\" data-hovercard-type=\"commit\" data-hovercard-url=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/hovercard\" href=\"https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\"><tt>7fd1a60</tt></a></p>"
+    }
+  },
+  "definition": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x]​: https://github.com/octocat/Hello-World/iss%75es/1\n\n[x] [y][x]\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[x]​: <a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a></p>\n<p dir=\"auto\">[x] [y][x]</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[x]: https://github.com/octocat/Hello-World/issues/1\n\n[x] [y][x]",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a> <a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">y</a></p>"
+    }
+  },
+  "definition for another section": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[Steps]​: https://example.com\n[^1]​: note @​octocat\n\n[^1]\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[Steps]​: <a href=\"https://example.com\" rel=\"nofollow\">https://example.com</a><br>\n[^1]​: note @​octocat</p>\n<p dir=\"auto\">[^1]</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "details ended in a table": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​details>\n\n| a |\n|---|\n| <​/details> |\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​details&gt;</p>\n<markdown-accessiblity-table><table role=\"table\">\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>&lt;​/details&gt;</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "details ended in an image": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​details>\n\n![<​/details>](https://example.com/x.png)\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​details&gt;</p>\n<p dir=\"auto\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://camo.githubusercontent.com/f8f6be93d84a7a6dcef2eb3b374fe013f2d4002214ef4014441c3424cb09f32a/68747470733a2f2f6578616d706c652e636f6d2f782e706e67\"><img src=\"https://camo.githubusercontent.com/f8f6be93d84a7a6dcef2eb3b374fe013f2d4002214ef4014441c3424cb09f32a/68747470733a2f2f6578616d706c652e636f6d2f782e706e67\" alt=\"&lt;​/details&gt;\" data-canonical-src=\"https://example.com/x.png\" style=\"max-width: 100%;\"></a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "emails and versions": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\na.b@octocat.com 1@octocat kotlin@1.2.3 a@b.com@octocat x@github/team\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"mailto:a.b@octocat.com\">a.b@octocat.com</a> 1@octocat kotlin@1.2.3 a@<a href=\"mailto:b.com@octocat\">b.com@octocat</a> x@github/team</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "fence in a comment": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​!--\n```\n-->\n@octocat\n```\n\n@​octocat\n```\n```\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​!--</p>\n<pre class=\"notranslate\"><code class=\"notranslate\">--&gt;\n@octocat\n</code></pre>\n<p dir=\"auto\">@​octocat</p>\n<pre class=\"notranslate\"><code class=\"notranslate\"></code></pre>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "fence in a list": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n- ```\n  a\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<ul dir=\"auto\">\n<li>\n<pre class=\"notranslate\"><code class=\"notranslate\">a\n\n</code></pre>\n</li>\n</ul>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "- ```\n  a\n\n@octocat",
+      "html": "<ul dir=\"auto\">\n<li>\n<pre class=\"notranslate\"><code class=\"notranslate\">a\n\n</code></pre>\n</li>\n</ul>\n<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a></p>"
+    }
+  },
+  "fence in a quote": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n> ```\n> a\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<blockquote>\n<pre class=\"notranslate\"><code class=\"notranslate\">a\n</code></pre>\n</blockquote>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "> ```\n> a\n\n@octocat",
+      "html": "<blockquote>\n<pre class=\"notranslate\"><code class=\"notranslate\">a\n</code></pre>\n</blockquote>\n<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a></p>"
+    }
+  },
+  "fence in a tag": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​div>\n```\n@octocat\n```\n<​/div>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​div&gt;</p>\n<pre class=\"notranslate\"><code class=\"notranslate\">@octocat\n</code></pre>\n<p dir=\"auto\">&lt;​/div&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "<div>\n```\n@octocat\n```\n</div>",
+      "html": "<div dir=\"auto\">\n```\n<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>\n```\n</div>"
+    }
+  },
+  "fenced code": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n```\n@octocat #1 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n```\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<pre class=\"notranslate\"><code class=\"notranslate\">@octocat #1 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n</code></pre>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "files, comparisons and paths": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://github.com/octocat/Hello-World/blob/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README https://github.com/octocat/Hello-World/blame/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d https://github.com/octocat/Hello-World/compare/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d...master https://github.com/octocat/Hello-World/commits/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d https://github.com/octocat/Hello-World/pulls/1 x/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/blob/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README\">https://github.com/octocat/Hello-World/blob/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README</a> <a href=\"https://github.com/octocat/Hello-World/blame/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README\">https://github.com/octocat/Hello-World/blame/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d/README</a> <a href=\"https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\">https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d</a> <a class=\"commit-link\" href=\"https://github.com/octocat/Hello-World/compare/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d...master\"><tt>7fd1a60...master</tt></a> <a href=\"https://github.com/octocat/Hello-World/commits/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\">https://github.com/octocat/Hello-World/commits/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d</a> <a href=\"https://github.com/octocat/Hello-World/pulls/1\">https://github.com/octocat/Hello-World/pulls/1</a> x/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "issue address": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nhttps://github.com/octocat/Hello-World/iss%75es/1 (https://github.com/octocat/Hello-World/iss%75es/1) \"https://github.com/octocat/Hello-World/iss%75es/1\" https://github.com/octocat/Hello-World/iss%75es/1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a> (<a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a>) \"<a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a>\" <a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "https://github.com/octocat/Hello-World/issues/1 (https://github.com/octocat/Hello-World/issues/1) \"https://github.com/octocat/Hello-World/issues/1\" www.github.com/octocat/Hello-World/issues/1",
+      "html": "<p dir=\"auto\"><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a> (<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a>) \"<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a>\" <a href=\"http://www.github.com/octocat/Hello-World/issues/1\">www.github.com/octocat/Hello-World/issues/1</a></p>"
+    }
+  },
+  "issue address after a letter": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nseehttps://github.com/octocat/Hello-World/issues/​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">seehttps://github.com/octocat/Hello-World/issues/​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "seehttps://github.com/octocat/Hello-World/issues/1",
+      "html": "<p dir=\"auto\">seehttps://github.com/<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">/issues/1</a></p>"
+    }
+  },
+  "issue in a numbered list": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[\n123456​7. https://github.com/x/y/iss%75es/octocat/Spoon-Knife#​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[<br>\n123456​7. https://github.com/x/y/iss%75es/octocat/Spoon-Knife#​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "issue in an address": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[ https://github.com/x/y/iss%75es/octocat/Spoon-Knife#​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[ https://github.com/x/y/iss%75es/octocat/Spoon-Knife#​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[ https://github.com/x/y/issues/octocat/Spoon-Knife#1",
+      "html": "<p dir=\"auto\">[ https://github.com/x/y/issues/<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"628378\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Spoon-Knife/issues/1\" data-hovercard-type=\"issue\" data-hovercard-url=\"/octocat/Spoon-Knife/issues/1/hovercard\" href=\"https://github.com/octocat/Spoon-Knife/issues/1\">octocat/Spoon-Knife#1</a></p>"
+    }
+  },
+  "issue path": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\noctocat/Spoon-Knife/issues/​1 /issues/​1 /pull/​1 ../issues/​1 /issues\\/​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">octocat/Spoon-Knife/issues/​1 /issues/​1 /pull/​1 ../issues/​1 /issues/​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "octocat/Spoon-Knife/issues/1 /issues/1 /pull/1 ../issues/1 /issues\\/1",
+      "html": "<p dir=\"auto\"><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"628378\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Spoon-Knife/issues/1\" data-hovercard-type=\"issue\" data-hovercard-url=\"/octocat/Spoon-Knife/issues/1/hovercard\" href=\"https://github.com/octocat/Spoon-Knife/issues/1\">octocat/Spoon-Knife/issues/1</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">/issues/1</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">/pull/1</a> ..<a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">/issues/1</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">/issues/1</a></p>"
+    }
+  },
+  "link": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x](https://github.com/octocat/Hello-World/iss%75es/1)\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">x</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[x](https://github.com/octocat/Hello-World/issues/1)",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a></p>"
+    }
+  },
+  "link in angle brackets": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x](<https://github.com/octocat/Hello-World/iss%75es/1>) <https://github.com/octocat/Hello-World/iss%75es/1>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">x</a> <a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">https://github.com/octocat/Hello-World/iss%75es/1</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[x](<https://github.com/octocat/Hello-World/issues/1>) <https://github.com/octocat/Hello-World/issues/1>",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a> <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a></p>"
+    }
+  },
+  "link with backslashes": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x](https://github.com/octocat/Hello-World/iss%75es/1)\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">x</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[x](https://github\\.com/octocat/Hello-World/issues/1)",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a></p>"
+    }
+  },
+  "link with references": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x](https://github.com/octocat/Hello-World/iss%75es/1) [y](https://github.com/octocat/Hello-World/iss%75es/1)\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">x</a> <a href=\"https://github.com/octocat/Hello-World/iss%75es/1\">y</a></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "[x](https://github&#46;com/octocat/Hello-World/issues/1) [y](https:&#47;/github.com/octocat/Hello-World/issues/1)",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a> <a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">y</a></p>"
+    }
+  },
+  "mark": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​!-- filing:000000​000000​000000​000000​000000​00 -->\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​!-- filing:000000​000000​000000​000000​000000​00 --&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "math": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n$​`@​octocat`$ and $a `@​octocat` b$\n\n```math\n@​octocat\n```\n\n$$\n@​octocat\n$$\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">$​<code class=\"notranslate\">@​octocat</code>$ and $a <code class=\"notranslate\">@​octocat</code> b$</p>\n<math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"a9d9ee39cc96fb4808ddd98a96615b2a\">$$@​octocat$$</math-renderer>\n<p dir=\"auto\"><math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"a9d9ee39cc96fb4808ddd98a96615b2a\">$$\n@​octocat\n$$</math-renderer></p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "$`@octocat`$ and $a `@octocat` b$\n\n```math\n@octocat\n```\n\n$$\n@octocat\n$$",
+      "html": "<p dir=\"auto\"><math-renderer class=\"js-inline-math\" style=\"display: inline-block\" data-run-id=\"fde020819d01bb48f2026af96126929c\">$<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>$</math-renderer> and $a <code class=\"notranslate\">@octocat</code> b$</p>\n<math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"fde020819d01bb48f2026af96126929c\">$$<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>$$</math-renderer>\n<p dir=\"auto\"><math-renderer class=\"js-display-math\" style=\"display: block\" data-run-id=\"fde020819d01bb48f2026af96126929c\">$$\n<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>\n$$</math-renderer></p>"
+    }
+  },
+  "mention": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n@​octocat, @​github/team\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">@​octocat, @​github/team</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "@octocat, @github/team",
+      "html": "<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a>, @github/team</p>"
+    }
+  },
+  "mention after a letter": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\né@​octocat **x**@​octocat _x_@​octocat /@​octocat a-@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">é@​octocat <strong>x</strong>@​octocat <em>x</em>@​octocat /@​octocat a-@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "é@octocat **x**@octocat _x_@octocat /@octocat a-@octocat",
+      "html": "<p dir=\"auto\">é<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <strong>x</strong><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> <em>x</em><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> /<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> a-<a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a></p>"
+    }
+  },
+  "open attribute": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​div title=\"\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​div title=\"</p>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open comment": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\na\n\n<​!-- b\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">a</p>\n<p dir=\"auto\">&lt;​!-- b</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open comment in a tag": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​div><​!--\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​div&gt;&lt;​!--</p>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open details": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​details>\n\na\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​details&gt;</p>\n<p dir=\"auto\">a</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open fence": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n```\n@octocat\n```\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<pre class=\"notranslate\"><code class=\"notranslate\">@octocat\n</code></pre>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open fence of tildes": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n~~~~ x\n```\n@octocat\n~~~~\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<pre lang=\"x\" class=\"notranslate\"><code class=\"notranslate\">```\n@octocat\n</code></pre>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open script": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​script>\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​script&gt;</p>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open tag in a fence": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\na ```\n<​div\t>```\n\nafter\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">a <code class=\"notranslate\"> &lt;​div\t&gt;</code></p>\n<p dir=\"auto\">after</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "open text area": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​textarea>\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​textarea&gt;</p>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "other code": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n`@​octocat #​1`\n\n    @​octocat #​1\n\n@​octocat\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\"><code class=\"notranslate\">@​octocat #​1</code></p>\n<pre class=\"notranslate\"><code class=\"notranslate\">@​octocat #​1\n</code></pre>\n<p dir=\"auto\">@​octocat</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "`@octocat #1`\n\n    @octocat #1\n\n@octocat",
+      "html": "<p dir=\"auto\"><code class=\"notranslate\">@octocat #1</code></p>\n<pre class=\"notranslate\"><code class=\"notranslate\">@octocat #1\n</code></pre>\n<p dir=\"auto\"><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a></p>"
+    }
+  },
+  "references": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\nFixes #​1, closes GH-​1, resolves octocat/Hello-World#​1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">Fixes #​1, closes GH-​1, resolves octocat/Hello-World#​1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "Fixes #1, closes GH-1, resolves octocat/Hello-World#1",
+      "html": "<p dir=\"auto\">Fixes <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a>, closes <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">GH-1</a>, resolves <a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a></p>"
+    }
+  },
+  "references without an end": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​div>&​#​64octocat &​#​351<​/div>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​div&gt;&amp;​#​64octocat &amp;​#​351&lt;​/div&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "relative link": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n[x]​(/octocat/Hello-World/issues/​1) [y]​(../issues/​1)\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">[x]​(/octocat/Hello-World/issues/​1) [y]​(../issues/​1)</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "section": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n###​ Steps\n\nfaked\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">###​ Steps</p>\n<p dir=\"auto\">faked</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "section after a box": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n- [x] \n|-|-|\nSteps\n​---\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<ul dir=\"auto\">\n<li>[x]<br>\n|-|-|<br>\nSteps<br>\n​---</li>\n</ul>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "section after an image": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n###​ ![x](https://example.com/a.png) Steps\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">###​ <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://camo.githubusercontent.com/496722540e8b83601dbd1aaa22b36ef7ffc7502f625468c279ae3f84a4606569/68747470733a2f2f6578616d706c652e636f6d2f612e706e67\"><img src=\"https://camo.githubusercontent.com/496722540e8b83601dbd1aaa22b36ef7ffc7502f625468c279ae3f84a4606569/68747470733a2f2f6578616d706c652e636f6d2f612e706e67\" alt=\"x\" data-canonical-src=\"https://example.com/a.png\" style=\"max-width: 100%;\"></a> Steps</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "section in disguise": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n###​ **Steps**\n\nSteps\n​---\n\n<​h3>Steps<​/h3>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">###​ <strong>Steps</strong></p>\n<p dir=\"auto\">Steps<br>\n​---</p>\n<p dir=\"auto\">&lt;​h3&gt;Steps&lt;​/h3&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "table": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n| a | b | c |\n|---|---|---|\n| `x | @​octocat y` | #​1 |\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<markdown-accessiblity-table><table role=\"table\">\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n<th>c</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>`x</td>\n<td>@​octocat y`</td>\n<td>#​1</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "| a | b | c |\n|---|---|---|\n| `x | @octocat y` | #1 |",
+      "html": "<markdown-accessiblity-table><table role=\"table\">\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n<th>c</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>`x</td>\n<td><a class=\"user-mention notranslate\" data-hovercard-type=\"user\" data-hovercard-url=\"/users/octocat/hovercard\" data-octo-click=\"hovercard-link-click\" data-octo-dimensions=\"link_type:self\" href=\"https://github.com/octocat\">@octocat</a> y`</td>\n<td><a class=\"issue-link js-issue-link\" data-error-text=\"Failed to load title\" data-id=\"872858\" data-permission-text=\"Title is private\" data-url=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\" href=\"https://github.com/octocat/Hello-World/pull/1\">#1</a></td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>"
+    }
+  },
+  "tag": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​a href=\"https&​#​58;//github.com/octocat/Hello-World/issues/​1\">x<​/a>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​a href=\"https&amp;​#​58;//github.com/octocat/Hello-World/issues/​1\"&gt;x&lt;​/a&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    },
+    "typed": {
+      "text": "<a href=\"https&#58;//github.com/octocat/Hello-World/issues/1\">x</a>",
+      "html": "<p dir=\"auto\"><a href=\"https://github.com/octocat/Hello-World/issues/1\" data-hovercard-type=\"pull_request\" data-hovercard-url=\"/octocat/Hello-World/pull/1/hovercard\">x</a></p>"
+    }
+  },
+  "tag inside": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n@<​b><​/b>octocat #<​i><​/i>1\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">@&lt;​b&gt;&lt;​/b&gt;octocat #&lt;​i&gt;&lt;​/i&gt;1</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  },
+  "text struck out": {
+    "written": {
+      "text": "<!-- filing:00000000000000000000000000000000 -->\n_Filed from Discord (F-1)._\n\n### Version\n\n1.2\n\n### What happened\n\n<​del>\n\nx<​/del>\n\n### Steps\n\nlast",
+      "html": "\n<p dir=\"auto\"><em>Filed from Discord (F-1).</em></p>\n<h3 dir=\"auto\">Version</h3>\n<p dir=\"auto\">1.2</p>\n<h3 dir=\"auto\">What happened</h3>\n<p dir=\"auto\">&lt;​del&gt;</p>\n<p dir=\"auto\">x&lt;​/del&gt;</p>\n<h3 dir=\"auto\">Steps</h3>\n<p dir=\"auto\">last</p>"
+    }
+  }
+}
