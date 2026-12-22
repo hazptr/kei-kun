@@ -124,6 +124,9 @@ func (m *Module) lookAt(ctx context.Context, row unban) error {
 		return err
 	}
 	st, err := m.settle(ctx, row, state)
+	if errors.Is(err, errBanUnsure) { // woken early
+		return delayUnban(ctx, m.db, row, row.Certain)
+	}
 	if err != nil || st.state != banOurs {
 		return err
 	}

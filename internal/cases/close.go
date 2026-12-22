@@ -57,7 +57,7 @@ func (s *Service) Close(ctx context.Context, q db.DBTX, caseID int64, end End) (
 	return found(row, err, fmt.Sprintf("close case id %d", caseID))
 }
 
-// BanSince returns the first ban or softban of the user the bot recorded after since, by the
+// BanSince returns the first ban of the user the bot recorded after since, by the
 // database's clock; false if there is none. Bans read from the audit log don't count: Discord
 // writes no entry for a ban on a banned user, so such a case is about an earlier ban, recorded late.
 func (s *Service) BanSince(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, since time.Time) (Case, bool, error) {

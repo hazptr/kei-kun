@@ -62,9 +62,9 @@ WHERE id = sqlc.arg(id) AND action = 'tempban' AND active
 RETURNING *;
 
 -- name: FirstBanSince :one
--- The first ban of a user the bot itself recorded after a time.
+-- The first ban of a user the bot itself recorded after a time. Not a softban: it leaves no ban.
 SELECT * FROM cases
-WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND action IN ('ban', 'softban')
+WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND action = 'ban'
   AND source <> 'audit' AND created_at > sqlc.arg(since)
 ORDER BY number
 LIMIT 1;

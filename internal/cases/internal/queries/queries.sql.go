@@ -240,7 +240,7 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 
 const firstBanSince = `-- name: FirstBanSince :one
 SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
-WHERE guild_id = $1 AND target_id = $2 AND action IN ('ban', 'softban')
+WHERE guild_id = $1 AND target_id = $2 AND action = 'ban'
   AND source <> 'audit' AND created_at > $3
 ORDER BY number
 LIMIT 1
@@ -252,7 +252,7 @@ type FirstBanSinceParams struct {
 	Since    time.Time
 }
 
-// The first ban of a user the bot itself recorded after a time.
+// The first ban of a user the bot itself recorded after a time. Not a softban: it leaves no ban.
 func (q *Queries) FirstBanSince(ctx context.Context, db DBTX, arg FirstBanSinceParams) (Case, error) {
 	row := db.QueryRow(ctx, firstBanSince, arg.GuildID, arg.TargetID, arg.Since)
 	var i Case

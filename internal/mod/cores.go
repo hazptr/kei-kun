@@ -82,7 +82,7 @@ type Outcome struct {
 // connection, a server error): it may have happened.
 func (o Outcome) Unanswered() bool {
 	switch {
-	case o.Done, errors.Is(o.Err, errBanGone):
+	case o.Done:
 		return false
 	case errors.Is(o.Err, errBanUnread): // whatever the read's error says, the ban was placed
 		return true

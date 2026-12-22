@@ -153,6 +153,7 @@ When something stops a `/tempban` halfway:
 
 - Discord doesn't answer: `No answer from Discord. Checking.` The bot looks at the ban within a minute and opens
   the case if it is there.
+  Until then every ban command for this user answers `Checking an earlier ban. Try again in a minute.`
 - The case can't be opened: `Case not opened: temporary ban done.` The same look opens it. The ban ends
   on time either way.
 - Someone else's ban came first: `Already banned.`, with `DM sent.` if it was. That ban stays.

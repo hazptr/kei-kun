@@ -81,7 +81,7 @@ func TestCloseWithoutCase(t *testing.T) {
 	}
 }
 
-// TestBanSince: the first ban or softban of the user in the guild after the time, from any source
+// TestBanSince: the first ban of the user in the guild after the time, from any source
 // but the audit log.
 func TestBanSince(t *testing.T) {
 	t.Parallel()
@@ -107,7 +107,9 @@ func TestBanSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(0)
-	first := ban("softban", cases.SourceAntispam, discordtest.GuildID, 77)
+	ban("softban", cases.SourceAntispam, discordtest.GuildID, 77) // leaves no ban
+	want(0)
+	first := ban("ban", cases.SourceAntispam, discordtest.GuildID, 77)
 	ban("ban", cases.SourceDashboard, discordtest.GuildID, 77)
 	want(first.Number)
 }

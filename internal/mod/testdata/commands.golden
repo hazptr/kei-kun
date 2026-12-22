@@ -863,4 +863,4 @@ CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
 GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
-answer {"content":"Temporary ban failed: not banned. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"No answer from Discord. Checking. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}

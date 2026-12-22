@@ -42,6 +42,7 @@ func TestLook(t *testing.T) {
 		audit   bool // a case read from the audit log since, which doesn't count
 		started bool
 		noCase  bool
+		unsure  bool   // the ban may still be on its way
 		early   string // state after a look before the end
 		due     string // after one at the end
 		lines   []string
@@ -72,6 +73,7 @@ func TestLook(t *testing.T) {
 		},
 		{name: "none", early: "free cancelled tempban:lifted/0", due: "free cancelled tempban:lifted/0"},
 		{name: "none, never ours", noCase: true, early: "free cancelled", due: "free cancelled"},
+		{name: "none yet", noCase: true, unsure: true, early: "free pending", due: "free cancelled"},
 		{name: "none, started", started: true, due: "free done tempban:over/2 unban(expiry)"},
 		{name: "unreadable", ban: ours, unread: true, early: "banned pending tempban:open", due: "banned pending tempban:open"},
 		{name: "unreadable, started", unread: true, started: true, due: "free pending tempban:open"},
@@ -126,8 +128,14 @@ func TestLook(t *testing.T) {
 				if tt.unread {
 					e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusServiceUnavailable, 0))
 				}
-				if due {
+				next := testNow().Add(time.Hour)
+				switch {
+				case due:
 					e.clock.add(time.Hour)
+				case tt.unsure:
+					next = testNow().Add(firstLook)
+				case tt.noCase:
+					e.clock.add(firstLook)
 				}
 				e.looks(t)
 				e.wantState(t, want)
@@ -135,8 +143,8 @@ func TestLook(t *testing.T) {
 					t.Errorf("mod log %q, want %q", got, tt.lines)
 				}
 				for _, r := range e.rows(t) {
-					if r.state == "pending" && !tt.unread && !r.wakeAt.Equal(testNow().Add(time.Hour)) {
-						t.Errorf("next look %v, want the end", r.wakeAt)
+					if r.state == "pending" && !tt.unread && !r.wakeAt.Equal(next) {
+						t.Errorf("next look %v, want %v", r.wakeAt, next)
 					}
 				}
 			})
@@ -332,6 +340,9 @@ func TestSoftbanAfterStop(t *testing.T) {
 			want, final := "Case 1: softban, DM sent.", "softban"
 			if n >= placed {
 				want, final = "Already banned.", "tempban:over/2 unban(expiry)"
+			} else if len(e.rows(t)) > 0 {
+				e.must(t, e.mod.PrepareSoftban, Options{}, "Checking an earlier ban. Try again in a minute.")
+				e.clock.add(firstLook)
 			}
 			e.must(t, e.mod.PrepareSoftban, Options{}, want)
 			e.clock.add(time.Hour)
@@ -341,6 +352,71 @@ func TestSoftbanAfterStop(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLateBan: Discord carries a temporary ban out after it gave no answer and whatever a moderator
+// or an audit entry had the bot do meanwhile: it still ends on time.
+func TestLateBan(t *testing.T) {
+	t.Parallel()
+	const checking = "Checking an earlier ban. Try again in a minute."
+	for name, meanwhile := range map[string]func(t *testing.T, e banEnv){
+		"nothing": func(*testing.T, banEnv) {},
+		"tempban": func(t *testing.T, e banEnv) {
+			t.Helper()
+			e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, checking)
+		},
+		"ban":     func(t *testing.T, e banEnv) { t.Helper(); e.must(t, e.mod.PrepareBan, Options{}, checking) },
+		"softban": func(t *testing.T, e banEnv) { t.Helper(); e.must(t, e.mod.PrepareSoftban, Options{}, checking) },
+		"unban":   func(t *testing.T, e banEnv) { t.Helper(); e.must(t, e.mod.PrepareUnban, Options{}, checking) },
+		"audit entry": func(t *testing.T, e banEnv) {
+			t.Helper()
+			e.host.OnEvent(e.banEntry(discord.AuditLogEventMemberBanRemove, staffID))
+			e.looks(t)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newBanEnv(t)
+			e.p.set(func(point string) error {
+				if point == before+"AddBan" {
+					return errors.New("connection reset")
+				}
+				return nil
+			})
+			e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, "No answer from Discord. Checking. DM already sent.")
+			e.p.set(nil)
+			e.clock.add(firstLook / 2)
+			meanwhile(t, e)
+			e.rest.SetBan(memberID, "Tempban 1 · By someone: spam")
+			e.clock.add(firstLook / 2)
+			e.looks(t)
+			e.wantState(t, "banned pending tempban:open")
+			e.clock.add(time.Hour)
+			e.looks(t)
+			e.wantState(t, "free done tempban:over/2 unban(expiry)")
+		})
+	}
+}
+
+// TestSoftbanOnTop: a finished softban of the honeypot's while the ban is on its way leaves no ban, so
+// ours still ends.
+func TestSoftbanOnTop(t *testing.T) {
+	t.Parallel()
+	e := newBanEnv(t)
+	e.p.set(func(point string) error {
+		if point != before+"AddBan" {
+			return nil
+		}
+		e.p.set(nil)
+		_, err := e.svc.Create(t.Context(), e.pool, cases.New{
+			GuildID: discordtest.GuildID, Action: "softban", TargetID: memberID, ModeratorID: discordtest.SelfID, Source: cases.SourceAntispam,
+		})
+		return err
+	})
+	e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, "Case 2: temporary ban, DM sent.")
+	e.clock.add(time.Hour)
+	e.looks(t)
+	e.wantState(t, "free done softban(antispam) tempban:over/3 unban(expiry)")
 }
 
 // TestAntispamOnTop: anti-spam banning the member and opening its case at each point of a temporary

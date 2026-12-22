@@ -109,6 +109,10 @@
     "description": "Reply to a moderation command, and dashboard error: the action was sent to Discord and no clear answer came back, so it may or may not have happened (a softban's ban may be left standing), and whether the member was already sent the DM. action is the case's action as stored (warn, ban, …).",
     "placeholders": { "action": { "type": "String" }, "sent": { "type": "String" } }
   },
+  "still_checking": "Checking an earlier ban. Try again in a minute.",
+  "@still_checking": {
+    "description": "Refusal of /tempban, /ban, /softban and /unban, and dashboard error: the bot tried to ban this user less than a minute ago and it isn't clear yet whether they are banned."
+  },
   "checking": "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}",
   "@checking": {
     "description": "Reply to /tempban, and dashboard error: the ban was sent to Discord and no clear answer came back; the bot finds out by itself within minutes and records the ban if it is there. sent is yes when the member was already sent the direct message.",

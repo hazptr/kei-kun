@@ -303,9 +303,6 @@ func (m *Module) softban(ctx context.Context, target snowflake.ID, span time.Dur
 
 // causeOf reads why Discord refused an action, for the answer.
 func causeOf(err error) failCause {
-	if errors.Is(err, errBanGone) {
-		return causeNotBanned
-	}
 	var re *rest.Error
 	if !errors.As(err, &re) {
 		return causeOther

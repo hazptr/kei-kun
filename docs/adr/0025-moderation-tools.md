@@ -95,9 +95,13 @@ row, and settles the row by §3's table. If the ban can't be read, nothing is do
      `case_id` and moves its look to `run_at`. `Case 45: temporary ban, DM sent.` If it fails, the
      look opens the case: `Case not opened: temporary ban done.`
    - *another*: the row is `cancelled`. `Already banned.`, with `DM sent.` if it was.
-   - *none*: the row is `cancelled`. `Temporary ban failed: not banned.`
+   - *none*: Discord may not show it yet, so as without an answer (4).
 4. A definite refusal of the ban cancels the row: `Temporary ban failed: missing permissions.` No
    answer to the ban or to the read: `No answer from Discord. Checking.`, and the look settles it.
+5. **Until that first look, no ban proves nothing**: Discord may carry the ban out late, and with the
+   row gone it would never end. A row without a case is never cancelled for a missing ban before then:
+   every ban command answers `Checking an earlier ban. Try again in a minute.`, and a look woken early
+   waits. A ban that lands later still is permanent.
 
 **Moving the end**: one transaction closes the old case, opens a new `tempban` case and points the row
 at it with the new `run_at`, attempts and `started_at` cleared. No Discord call, no DM. `Case 46:
@@ -126,7 +130,7 @@ next `wake_at`, a signal or one minute; while a global rate limit lasts it waits
 query, so what fell due during downtime ends at once.
 
 **A look**, under the ban lock (if held, again in 5 s), reads the row, the ban, and whether the user
-has a **newer ban case**: action `ban` or `softban`, source other than `audit`, opened after the row
+has a **newer ban case**: action `ban` (a finished softban leaves no ban), source other than `audit`, opened after the row
 was inserted (both by the database's clock). That is a ban by the bot itself on top, anti-spam's included, read from the shared
 `cases` service.
 
@@ -135,7 +139,7 @@ was inserted (both by the database's clock). That is a ban by the bot itself on 
 | Ours | no | open the case if the row has none; look again at `run_at` | the same; set `started_at`, unban, finish |
 | Ours | yes | now permanent | now permanent |
 | Another | | now permanent | now permanent |
-| None, `started_at` empty | | lifted outside: `cancelled`, close the case (`lifted`) | the same |
+| None, `started_at` empty | | lifted outside: `cancelled`, close the case (`lifted`); without a case, only from the first look on | the same |
 | None, `started_at` set | | can't happen: a new end clears it | finish: the bot lifted it and stopped before recording it |
 | Can't be read | | retry | retry |
 
@@ -152,6 +156,7 @@ was inserted (both by the database's clock). That is a ban by the bot itself on 
 
 **The limit.** A ban placed outside the bot on a user the bot has temporarily banned can't be seen by
 any means. It is lifted at the end with ours. To make such a ban permanent, use `/ban`.
+A honeypot softban of a banned user lifts whatever ban they have, a temporary one too, as before.
 
 **Looking early.** An audit entry *ban added* or *ban removed*, from the event or §9's reading, sets
 `wake_at = now` on the user's pending row and signals the loop. After a look, `wake_at` is written
@@ -502,7 +507,7 @@ permissions it holds. Connect is checked per channel, not declared.
 | Stopped | What happens |
 |---|---|
 | `/tempban`, before the row | Nothing. |
-| after the row, before the ban | The look finds no ban: `cancelled`, no case. The DM may have gone out. |
+| after the row, before the ban | The first look finds no ban: `cancelled`, no case. The DM may have gone out. |
 | after the ban, before its case | The look finds the marker and opens the case. |
 | at the end, before the unban | `started_at` is set, the ban still ours: lifted at the next look. |
 | after the unban, before its record | No ban and `started_at` set: finished. |

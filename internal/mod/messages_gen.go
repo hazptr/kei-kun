@@ -735,6 +735,14 @@ func msgSoftbanStuck(number, lift, dm string) core.Msg {
 	}
 }
 
+// msgStillChecking: "Checking an earlier ban. Try again in a minute."
+func msgStillChecking() core.Msg {
+	return core.Msg{
+		ID:      "mod.still_checking",
+		Pattern: "Checking an earlier ban. Try again in a minute.",
+	}
+}
+
 // msgTempbanEnded: "Temporary ban ended: case {number}"
 func msgTempbanEnded(number string) core.Msg {
 	return core.Msg{

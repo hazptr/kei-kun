@@ -30,6 +30,8 @@ type unbanPayload struct {
 	Moderator snowflake.ID `json:"moderator"`
 	Source    string       `json:"source"`
 	DM        cases.DM     `json:"dm"`
+	// Certain is from when on no ban means none: before, Discord may still be placing it.
+	Certain time.Time `json:"certain"`
 }
 
 // unban is a pending row: the end of a temporary ban.
@@ -77,8 +79,10 @@ func foundUnban(r queries.ScheduledAction, err error, what string) (unban, bool,
 	return u, err == nil, err
 }
 
-// insertUnban writes the row of a ban about to be placed on target, first looked at at look.
+// insertUnban writes the row of a ban about to be placed on target, first looked at at look: until then no ban
+// may be one on its way.
 func insertUnban(ctx context.Context, q db.DBTX, guild, target snowflake.ID, p unbanPayload, runAt, look time.Time) (unban, error) {
+	p.Certain = look
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return unban{}, fmt.Errorf("encode scheduled unban of %d: %w", target, err)

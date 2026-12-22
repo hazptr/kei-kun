@@ -578,7 +578,7 @@ func TestSecondBan(t *testing.T) {
 	}{
 		{"before ours", before + "AddBan", func(e banEnv) { e.rest.SetBan(memberID, "by hand") }, "Already banned. DM sent.", "banned cancelled"},
 		{"instead of ours", after + "AddBan", func(e banEnv) { e.rest.SetBan(memberID, "by hand") }, "Already banned. DM sent.", "banned cancelled"},
-		{"lifted at once", after + "AddBan", func(e banEnv) { e.rest.Unban(memberID) }, "Temporary ban failed: not banned. DM already sent.", "free cancelled"},
+		{"lifted at once", after + "AddBan", func(e banEnv) { e.rest.Unban(memberID) }, "No answer from Discord. Checking. DM already sent.", "free cancelled"},
 		{
 			"while the case is opened", before + "Create", func(e banEnv) { e.rest.SetBan(memberID, "by hand") },
 			"Case 1: temporary ban, DM sent.", "banned cancelled tempban:permanent/0",
@@ -631,8 +631,10 @@ func TestWaitsForBanLock(t *testing.T) {
 
 	short, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := e.run(short, t, e.mod.PrepareBan, Options{}); !errors.Is(err, errDiscordUnavailable) {
-		t.Errorf("out of time: %v, want errDiscordUnavailable", err)
+	for name, prepare := range map[string]prepareFunc{"ban": e.mod.PrepareBan, "unban": e.mod.PrepareUnban} {
+		if _, err := e.run(short, t, prepare, Options{}); !errors.Is(err, errDiscordUnavailable) {
+			t.Errorf("%s out of time: %v, want errDiscordUnavailable", name, err)
+		}
 	}
 	// The row's first look comes due meanwhile: put off.
 	e.clock.add(firstLook)

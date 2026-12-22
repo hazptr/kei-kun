@@ -50,11 +50,12 @@ type standing struct {
 	row   unban // the pending row, its case open; set exactly when state is banOurs
 }
 
-// errBanUnread is a ban read back after it was placed, without an answer: it may stand.
-// errBanGone is one that wasn't there.
+// errBanUnread is a ban read back after it was placed, without an answer or not there yet: it may
+// stand.
 var (
 	errBanUnread = errors.New("ban not read back")
-	errBanGone   = errors.New("ban not there")
+	// errBanUnsure is no ban where one may still be on its way (unbanPayload.Certain).
+	errBanUnsure = errors.New("ban may still be placed")
 )
 
 // readBan reads user's ban; marker is their pending row's, "" without one. Any failure is
@@ -93,7 +94,11 @@ func (m *Module) withBan(ctx context.Context, user snowflake.ID, fn func(standin
 	}
 	st := standing{state: state}
 	if pending {
-		if st, err = m.settle(ctx, row, state); err != nil {
+		st, err = m.settle(ctx, row, state)
+		if errors.Is(err, errBanUnsure) {
+			return Outcome{}, msgStillChecking(), nil
+		}
+		if err != nil {
 			return Outcome{}, core.Msg{}, err
 		}
 	}
@@ -106,7 +111,8 @@ func (m *Module) withBan(ctx context.Context, user snowflake.ID, fn func(standin
 //   - Ours: its case is opened if it has none. Unless the bot itself banned the user since,
 //     anti-spam say: then the ban is permanent.
 //   - Another ban: ours is gone and this one permanent.
-//   - No ban: the bot lifted it, if it had started to; else someone did.
+//   - No ban: the bot lifted it, if it had started to; else someone did. One never seen may still
+//     come: errBanUnsure until the row is certain, or the ban would stay without a row to end it.
 func (m *Module) settle(ctx context.Context, row unban, state banState) (standing, error) {
 	switch state {
 	case banOurs:
@@ -133,6 +139,9 @@ func (m *Module) settle(ctx context.Context, row unban, state banState) (standin
 	default:
 		if row.started {
 			return standing{state: banNone}, m.finishUnban(ctx, row)
+		}
+		if row.caseID == 0 && m.now().Before(row.Certain) {
+			return standing{}, errBanUnsure
 		}
 		return standing{state: banNone}, m.cancelUnban(ctx, row, cases.EndLifted)
 	}
@@ -347,11 +356,9 @@ func (m *Module) tempban(ctx context.Context, a memberAct, d, span time.Duration
 			return Outcome{}, msgAlreadyBannedDm(), nil
 		}
 		return Outcome{}, msgAlreadyBanned(), nil
-	case banNone:
-		m.dropTempban(recording, row)
-		out.Err = fmt.Errorf("ban %d: %w", a.target.ID, errBanGone)
-		m.log.WarnContext(ctx, "temporary ban gone at once", slog.Uint64("user", uint64(a.target.ID)))
-		return out, core.Msg{}, nil
+	case banNone: // lifted at once, or not to be read yet
+		out.Err = errBanUnread
+		return m.leaveTempban(recording, row, out), core.Msg{}, nil
 	case banOurs:
 	}
 	out.Done = true
