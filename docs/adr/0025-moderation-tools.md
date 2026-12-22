@@ -1,243 +1,170 @@
-# 0025. Moderation tools: temporary bans, purge, slowmode, locks, dashboard actions
+# 0025. Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions
 
-- Status: Proposed
+- Status: Accepted (2026-12-22)
 - Date: 2026-12-22
 - Deciders: the maintainer
 
 ## Context
 
 The bot warns, notes, times out, kicks, bans, softbans and unbans, by command only. To replace a
-general moderation bot it lacks temporary bans, purge, slowmode, channel locks, and the same actions
-from the dashboard.
+general moderation bot it lacks temporary bans, purge, slowmode, channel locks, a case for what
+staff do outside the bot, and the same actions from the dashboard.
 
 ### What the code does today
 
-- `mod.runMember` holds the checks (target, reason, options, bot permission), then defers, then
-  `act` calls Discord and opens the case. **The case comes after the Discord call**: a refused action
-  has no case, and an action whose case fails stands without one. A deferral that fails (an expired
-  interaction) returns before anything is done.
-- `scheduled_actions` (migration 00003) has no code. `architecture.md` prescribes for it: the unban
-  scheduled in the case's transaction, rows claimed with `FOR UPDATE SKIP LOCKED` and the row lock
-  held across the Discord call, and a permanent ban committing its cancel before calling Discord.
-- `cases.active` is written by nothing: every case is `true`. The case search's `Active` filter reads
-  timeouts' `expires_at` instead.
-- `/ban` looks the ban up and refuses a banned user (`Already banned.`).
-- Every bulk delete gives one post with a transcript in the message log. A post with a file is never
-  combined with others (`logpost`), so a purge of 500 messages would be five posts.
-- The dashboard has read-only case pages and the member page. ADR 0013 already designs its actions
-  (§9 Active, §11 the two-step core, slices 8, 9, 10, 24a–24c) and none of them is built. Its §1
-  exclusion was lifted on 2026-12-13 ([ADR 0019](0019-dashboard-first.md)).
-- A dashboard request has 15 s.
+- `mod.runMember` holds the checks, then defers, then `act` calls Discord and opens the case. **The
+  case comes after the Discord call**: an action whose case fails stands without one.
+- `scheduled_actions` (migration 00003) has no code; `architecture.md` prescribes how to claim it.
+- `cases.active` is written by nothing: every case is `true`. The case search's `Active` filter
+  means running timeouts, by `expires_at`.
+- `/ban` refuses a banned user (`Already banned.`); `/softban` doesn't look.
+- A native ban, unban, kick or timeout, or another bot's, opens no case. `modlog` posts it to the
+  mod log and records bans, unbans and kicks in `member_events`. The source `audit` and the unique
+  `cases.audit_entry_id` exist and nothing writes them.
+- The dashboard only reads. ADR 0013 designs its actions (§9, §11, slices 8–10, 24a–24c); none is
+  built. A dashboard request has 15 s.
+- disgo's `MemberPermissionsInChannel` ignores the parent's overwrites for a thread.
 
-### Actions taken outside the bot
+### What Discord does
 
-A native ban, unban, kick or timeout, or another bot's, **opens no case**. Only `mod` and `antispam`
-call `cases.Service.Create`; the `audit` source exists as a constant and a `CHECK` value that nothing
-writes. What happens, all in `modlog.onAudit` and only while `modlog` is On:
+Tested on a server with the bot's token:
 
-| Native action | Mod log post (with `shared.log_mod` set) | `member_events` row | Case |
-|---|---|---|---|
-| Ban, unban, kick | yes | yes | no |
-| Timeout, timeout removed | yes | no | no |
-
-This ADR doesn't change that (Open questions). It only has to cope with native actions that cross
-its own.
+- `GET /bans/{user}` returns the ban's reason as it was sent.
+- **A ban on a user already banned** answers 204, keeps the first reason and writes no audit log
+  entry. Nothing on Discord shows it.
 
 ## Options
 
-**A. Knowing whose ban is about to be lifted**
-
-1. *Cancel on events*: a manual unban or a new ban, seen in the audit log, cancels the pending unban.
-   Wrong after an outage: unbanned and banned again while the bot was down, the member's new ban
-   would be lifted.
-2. *Ask Discord when it matters*: the ban's audit reason starts with a marker naming the scheduled
-   row, and the runner reads the ban (`GET /bans/{user}`) before lifting it. Another ban has another
-   reason. One extra call per unban; events only make the bot look sooner.
-
-**B. The order of ban, case and schedule**
-
-1. *Ban, then case and schedule in one transaction* (`architecture.md`): a crash or a database error
-   between the two leaves a temporary ban nobody ends.
-2. *Schedule first, then ban, then case*: a crash leaves a row whose ban can be checked.
-
-**C. Running the schedule**
-
-1. *`FOR UPDATE SKIP LOCKED`, the row lock held across the Discord call*: a pool connection and an
-   open transaction for as long as a rate limit lasts, to protect against a second process the
-   deployment never has.
-2. *One runner goroutine and an in-memory lock per member*, shared with the commands and the
-   dashboard; every write conditional on the row still being pending.
-
-**D. Recording channel actions**
-
-1. *Cases with a channel as the target*: numbers, reasons and `/case` for free, but every reader of
-   `target_id` (posts, history, people, filters, voiding) treats it as a user.
-2. *A table of their own*, listed on the dashboard and posted to the mod log.
-
-**E. Locking a channel**
-
-1. *Deny on `@everyone` only*: does nothing for a role the channel allows to write, and silences
-   moderators who aren't Administrators.
-2. *Replace the channel's whole overwrite list*: one call, but it overwrites edits made to other
-   roles since it was read.
-3. *Change only the bits a lock needs, one overwrite at a time, remembering each bit*: several calls,
-   each repeatable; an edit in between survives.
-
-**F. A server-wide lockdown**
-
-1. *Take Send Messages from `@everyone`'s server role*: one call; roles and channels that allow
-   writing ignore it.
-2. *Lock every channel members can write in, through E3*, durably, one record per channel.
-3. *None*.
-
-**G. Purge from an interaction or a queue**
-
-1. *In the interaction's goroutine*: a shutdown or a rate limit cuts it, and the dashboard has 15 s.
-2. *On an `actionq` keyed by channel*, as [ADR 0014](0014-action-queue.md) §1 asks of a purge.
+| Question | Options | Chosen |
+|---|---|---|
+| **A.** Whose ban is about to be lifted | 1. cancel the unban on ban and unban events: wrong after an outage. 2. Ask Discord then: the ban's reason starts with a marker naming the scheduled row. A ban on top is invisible (above), so the bot's own later `ban` cases are read too. | 2 |
+| **B.** Order of ban, case, schedule | 1. ban first: a crash leaves a temporary ban nobody ends. 2. schedule, ban, case: a crash leaves a row whose ban can be checked. | 2 |
+| **C.** Running the schedule | 1. `FOR UPDATE SKIP LOCKED` across the Discord call: a transaction open as long as a rate limit, against a second process the deployment never has. 2. one goroutine, an in-memory lock per member, conditional writes. | 2 |
+| **D.** Recording channel actions | 1. cases with a channel as target: every reader takes `target_id` for a user. 2. a table of their own. | 2 |
+| **E.** Locking a channel | 1. deny on `@everyone`: roles the channel allows ignore it, and moderators are silenced. 2. replace the overwrite list: loses edits made to other roles. 3. change only the permissions a lock needs, one overwrite at a time, remembering each. | 3 |
+| **F.** Lockdown | 1. take Send Messages from `@everyone`'s server role: roles and channels that allow it ignore it. 2. lock every channel through E3. | 2 |
+| **G.** Purge | 1. in the interaction: a shutdown or a rate limit cuts it. 2. on an `actionq` keyed by channel ([ADR 0014](0014-action-queue.md) §1). | 2 |
+| **H.** Native cases | 1. from the audit entry event only: loses what happens while the bot is down. 2. the event, and the audit log read for what it missed. | 2 |
 
 ## Decision
 
-A2, B2, C2, D2, E3, F2, G2. Everything below belongs to the `mod` module, except the scheduler's
-store and loop (`internal/scheduler`, a shared package) and the message log's grouping (`modlog`).
-Anti-spam isn't touched: its bans carry no marker, so no scheduled unban ever lifts one.
+The options above. All of it belongs to the `mod` module.
 
 ### 1. Shared rules
 
-- **One core per action.** Every action is a `Prepare…`/`Run` pair (ADR 0013 §11). Collecting a
-  purge is a `Prepare` that reads Discord, so it runs after the deferral. The slash
-  command, the message command, the confirmation button and the dashboard route call the same pair.
-- **Act only after a successful deferral.** A command that can't defer (the interaction expired, or
-  Discord doesn't answer) does nothing. An answer that can't be delivered afterwards is logged; the
-  case or the channel record says what was done.
-- **Failures are classified** by `discorderr`: a *definite* one (`Definite()`) did nothing; any other
-  may have taken effect and is never reported as "nothing done".
+- **One core per action.** Every action is a `Prepare…`/`Run` pair (ADR 0013 §11), called by the
+  command, the button and the dashboard route.
+- **Act only after a successful deferral.** An answer that can't be delivered afterwards is logged;
+  the case or the channel record says what was done.
+- **Failures are classified** by `discorderr`. A *definite* one (refused or rate limited) did
+  nothing. Any other may have taken effect and is never reported as "nothing done".
+- **State changes are compare-and-set.** Every `UPDATE` of a scheduled row, lock or channel record
+  names the state it leaves (and the end, where that matters). No row back means someone else was
+  first: the writer rolls back and reads again.
 - **The ban lock.** `mod` keeps one mutex per user with a ban action in progress (`/ban`, `/softban`,
-  `/tempban`, `/unban`, their routes, the runner), dropped when unused. It is held across the Discord
-  calls and the bookkeeping; waiting for it ends with the caller's context. Whoever comes second
-  reads the state the first one left. Kicks, timeouts and warnings don't take it: two of those at
-  once give two cases, as today.
+  `/tempban`, `/unban`, their routes, the unban loop), dropped when unused, held across the Discord
+  calls and the bookkeeping. Waiting for it ends with the caller's context.
+- **Posts follow the commit.** A crash between them loses the post, never the record, as today.
 - **One clock**: the module's `now` writes and compares every scheduled time.
 
 ### 2. `/tempban`
 
 `/tempban <user> <duration> [reason] [delete_messages] [dm]`, under `mod.ban`, with `/ban`'s target
-rules. Duration: 1m to 365d. The dashboard has the same options.
+rules. Duration: 1m to 365d.
 
 **The marker.** The ban's audit reason is `Tempban <row id> · By <moderator>: <reason>`, cut to 512
-characters. `Tempban <row id>` is the marker, stored with the row as sent. A ban is **ours** when its
-reason is the marker or starts with the marker and a space.
+characters. A ban is **ours** when its reason is `Tempban <row id>` or starts with that and a space.
 
-`Run`, under the ban lock:
+**Every ban command starts the same way**: under the ban lock it reads the ban and the user's pending
+row, and settles the row by §3's table. If the ban can't be read, nothing is done. Then:
 
-1. Read the ban and the member's pending `unban` row.
-2. **Not banned**: end a leftover row (`cancelled`), insert the new row (`case_id` null, `run_at` =
-   now + duration, the payload of §3, a first look in one minute), send the DM with an *Ends* field,
-   then ban. Then:
-   - *banned*: one transaction opens the `tempban` case (`expires_at` = `run_at`), sets the row's
-     `case_id` and moves its look to `run_at`. Post, answer `Case 45: temporary ban, DM sent.` If the
-     transaction fails, the look in a minute opens the case (§3); answer `Case not opened: temporary
-     ban done.`
-   - *definite refusal*: the row is `cancelled`; `Temporary ban failed: missing permissions.`
-   - *anything else*: `No answer from Discord. Checking.` The look in a minute opens the case or
-     cancels the row. A stop at any point after the insert ends the same way.
-3. **Banned, with our pending row's marker**: the end changes. One transaction closes the old case,
-   opens a new `tempban` case and points the row at it with the new `run_at`, its attempts and
-   `started_at` cleared; the marker stays. No Discord call, no DM. `Case 46: temporary ban, end
-   changed.`
-4. **Banned otherwise**: `Already banned.`
+| Command | Not banned | Banned, ours | Banned otherwise |
+|---|---|---|---|
+| `/tempban` | bans, below | moves the end | `Already banned.` |
+| `/ban` | bans, as today | makes it permanent | `Already banned.` |
+| `/softban` | as today | `Already banned.` | `Already banned.` |
+| `/unban` | `Not banned.` | lifts it | lifts it |
 
-If inserting the row fails, nothing is sent or banned.
+**Banning** for a time:
 
-**The other ban commands**, under the same lock:
+1. Insert the row: `run_at` = now + duration, no case, first look in one minute. If that fails,
+   nothing is sent or banned.
+2. Send the DM with an *Ends* field, then ban.
+3. Read the ban again, since another ban may have come first:
+   - *ours*: one transaction opens the `tempban` case (`expires_at` = `run_at`), sets the row's
+     `case_id` and moves its look to `run_at`. `Case 45: temporary ban, DM sent.` If it fails, the
+     look opens the case: `Case not opened: temporary ban done.`
+   - *another*: the row is `cancelled`. `Already banned.`, with `DM sent.` if it was.
+   - *none*: the row is `cancelled`. `Temporary ban failed: not banned.`
+4. A definite refusal of the ban cancels the row: `Temporary ban failed: missing permissions.` No
+   answer to the ban or to the read: `No answer from Discord. Checking.`, and the look settles it.
 
-- `/ban` on a user whose ban is ours makes it permanent: one transaction cancels the row, closes the
-  `tempban` case and opens a `ban` case; no Discord call. `Case 47: ban, was temporary.`
-  `delete_messages` has no effect then. Any other banned user is still `Already banned.` A new ban
-  cancels a leftover row in its case's transaction.
-- `/unban` calls Discord first, then cancels the row, closes the `tempban` case and opens the `unban`
-  case in one transaction. If that fails, or Discord says the user isn't banned, the row is due for a
-  look at once.
+**Moving the end**: one transaction closes the old case, opens a new `tempban` case and points the row
+at it with the new `run_at`, attempts and `started_at` cleared. No Discord call, no DM. `Case 46:
+temporary ban, end changed.`
 
-**Closing a case**: `cases.Service.Close(ctx, q, id)` sets `active = false`; the caller refreshes the
-post, which then shows *Active: No*. Only `tempban` cases are ever closed; other actions keep
-`active` as it is, and the search's `Active` filter stays timeouts only.
+**Making it permanent**: one transaction cancels the row, closes the `tempban` case and opens a `ban`
+case. No Discord call; `delete_messages` has no effect. `Case 47: ban, was temporary.`
 
-### 3. The scheduler
+**`/unban`** lifts first, then one transaction cancels the row, closes the `tempban` case and opens
+the `unban` case. If that fails or Discord doesn't answer, the row is due at once.
 
-`internal/scheduler` holds the queries on `scheduled_actions` and the loop. A feature gives it one
-function per action and lists its job; it knows no feature.
+**Closing a case.** `cases.Service.Close(ctx, q, id, end)` sets `active = false` and stores how the
+ban ended in `extra`: `over`, `lifted`, `changed` or `permanent`, with the later case's number if
+there is one. The post, refreshed, shows it instead of the expiry: `Ended: Permanent, case 47`. Only
+`tempban` cases are closed.
 
-```go
-// Item is a pending row as the runner hands it out.
-type Item struct {
-	ID       int64
-	TargetID snowflake.ID
-	CaseID   *int64
-	RunAt    time.Time
-	Attempts int
-	Payload  json.RawMessage
-}
+### 3. Ending temporary bans
 
-// Look is called for a pending row whose wake_at has come:
-// at or after RunAt to end it, before that to check it.
-// It returns when to look again, or the zero time once it
-// has finished the row (Finish, in its own transaction).
-// An error is a failed look.
-type Look func(ctx context.Context, it Item) (again time.Time, err error)
-```
+Migration (owner `mod`) on `scheduled_actions`: `wake_at TIMESTAMPTZ NOT NULL` with the due index on
+it, `started_at TIMESTAMPTZ` (the bot is lifting the ban), `unban` the only `action`. The payload
+holds the marker, reason, moderator and source, so a look can open the case.
 
-Migration (owner `scheduler`): `wake_at TIMESTAMPTZ NOT NULL` (backfilled from `run_at`), the due
-index moved to `(wake_at) WHERE state = 'pending'`, `started_at TIMESTAMPTZ` (when the action was
-first tried on Discord; kept apart from `attempts`, which counts failed reads too), and `slowmode`
-added to the `action` `CHECK`.
+**The loop** is one goroutine in `mod`. It takes the pending row with the oldest `wake_at` at or
+before now, due ones (`run_at` passed) first, and looks at it, with 30 s. Then it sleeps until the
+next `wake_at`, a signal or one minute; while a global rate limit lasts it waits. Start is the same
+query, so what fell due during downtime ends at once.
 
-- **The loop** is one goroutine. It takes the pending row of the bound server with the oldest
-  `wake_at` at or before now, due rows (`run_at` passed) first, and calls its `Look` with 30 s. It
-  then sleeps until the next `wake_at`, a wake signal, or one minute. While a global rate limit lasts
-  (`restlimit`), it waits.
-- **Start is the same query**: rows due during downtime run at once, oldest first.
-- **No lost wake-ups**: after a look the row's `wake_at` is written only if it still has the value
-  the look started from.
-- **Finishing** is `UPDATE … WHERE id = $1 AND state = 'pending'`; no row back means someone else
-  finished it, and the transaction rolls back.
-- **A failed look** adds an attempt and comes back after 1, 2, 4 … 60 minutes, without end: a member
-  must not stay banned because a permission was missing for a day. `failed` stays unused.
+**A look**, under the ban lock (if held, again in 5 s), reads the row, the ban, and whether the user
+has a **newer ban case**: action `ban` or `softban`, source other than `audit`, opened after the row
+was inserted (both by the database's clock). That is a ban by the bot itself on top, anti-spam's included, read from the shared
+`cases` service.
 
-**The unban's `Look`**, under the ban lock (taken without waiting; if held, look again in 5 s). It
-reads the row again, then the ban:
+| Ban on Discord | Newer case | Before `run_at` | From `run_at` |
+|---|---|---|---|
+| Ours | no | open the case if the row has none; look again at `run_at` | the same; set `started_at`, unban, finish |
+| Ours | yes | now permanent | now permanent |
+| Another | | now permanent | now permanent |
+| None, `started_at` empty | | lifted outside: `cancelled`, close the case (`lifted`) | the same |
+| None, `started_at` set | | can't happen: a new end clears it | finish: the bot lifted it and stopped before recording it |
+| Can't be read | | retry | retry |
 
-| Ban on Discord | Before `run_at` | At or after `run_at` |
-|---|---|---|
-| Ours | open the case if the row has none; wake at `run_at` | the same case rule; set `started_at` (committed), unban, then finish |
-| Another | `cancelled`, close the case | the same, with a mod-log post (Risks) |
-| None, `started_at` empty | `cancelled`, close the case: lifted by hand | the same |
-| None, `started_at` set | can't happen: a new end clears it | finish: the bot lifted it and stopped before recording it |
-| Can't be read | retry | retry |
+- *Now permanent*: one transaction cancels the row and closes the case (`permanent`); then the post
+  `Temporary ban now permanent.` No unban.
+- *Finish*: one transaction marks the row `done`, closes the case (`over`) and opens an `unban` case
+  (moderator: the bot; reason `Temporary ban ended: case 45`; source `expiry`, new in the `CHECK`).
+  No DM: they share no server with the bot.
+- *A definite refusal of the unban* clears `started_at`, so a later unban by hand isn't taken for the
+  bot's.
+- *A failed look* comes back after 1, 2, 4 … 60 minutes, without end.
+- `audit` cases don't count as newer: Discord writes no entry for a ban on top, so one opened after
+  the row is about an earlier ban, recorded late.
 
-*Finish*: one transaction marks the row `done`, closes the `tempban` case and opens an `unban` case
-(moderator: the bot; reason `Temporary ban ended: case 45`; source `expiry`, a new value of the
-`CHECK`). No DM: the member shares no server with the bot.
+**The limit.** A ban placed outside the bot on a user the bot has temporarily banned can't be seen by
+any means. It is lifted at the end with ours. To make such a ban permanent, use `/ban`.
 
-**Looking early.** `mod` becomes a `Listener`; its handlers set `wake_at = now` on pending unbans and
-signal the loop, nothing more:
+**Looking early.** An audit entry *ban added* or *ban removed*, from the event or §9's reading, sets
+`wake_at = now` on the user's pending row and signals the loop. After a look, `wake_at` is written
+only if it still has the value the look started from. A missed entry only delays what the dashboard
+shows; what is lifted is decided by the look at `run_at`.
 
-- an audit entry *ban added* or *ban removed* by anyone but the bot, for that user;
-- `GuildReady`, for every pending unban: entries were missed while the session was gone.
+**Failures** show in health: Degraded with `Unban failing: <n>` once a row has failed three times, and
+one mod-log post at the third.
 
-A missed event only delays what the dashboard shows. What is lifted is decided by the look at
-`run_at`.
+**Module Off**: due unbans, locks and lockdowns wait and end at the next start with the module On.
+`mod`'s `offNote`: `Temporary bans and locks don't end while off.`
 
-**Seeing failures.** `mod` becomes a `Reporter`: Degraded with `Unban failing: <n>` once a row has
-three failed attempts, and one mod-log post at the third (`Unban failing: <member>. Missing
-permissions.`).
-
-**Payload** of an unban: marker, reason, moderator ID, source. It lets a look open the case the
-command couldn't.
-
-**Module Off.** Nothing runs, so due unbans wait. `mod`'s `offNote` says `Temporary bans, locks and
-slowmodes don't end while off.` Turned On again, what is overdue ends at once; there is no `Resume`.
-
-### 4. Channel records and the channel queue
+### 4. Channel records, permissions and the queue
 
 **Table `mod_channel_actions`** (owner `mod`): one row per purge, slowmode, lock, unlock and
 lockdown, kept.
@@ -252,6 +179,7 @@ CREATE TABLE mod_channel_actions (
     source       TEXT        NOT NULL CHECK (source IN ('bot', 'dashboard', 'expiry')),
     reason       TEXT,
     state        TEXT        NOT NULL CHECK (state IN ('running', 'done', 'partial', 'failed', 'interrupted')),
+    ends_at      TIMESTAMPTZ, -- a timed lockdown's end
     details      JSONB       NOT NULL DEFAULT '{}'::jsonb,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at  TIMESTAMPTZ,
@@ -259,24 +187,31 @@ CREATE TABLE mod_channel_actions (
 );
 CREATE INDEX mod_channel_actions_guild_idx   ON mod_channel_actions (guild_id, id DESC);
 CREATE INDEX mod_channel_actions_channel_idx ON mod_channel_actions (guild_id, channel_id, id DESC);
+CREATE UNIQUE INDEX mod_channel_actions_lockdown_idx ON mod_channel_actions (guild_id)
+    WHERE action = 'lockdown' AND state = 'running';
 ```
 
-Each finished row is one mod-log post (channel, moderator, reason, result, `via dashboard`). A timed
-end posts too. They have no case number and no reason edit.
+A row is inserted `running` before anything changes on Discord and finished once, from `running`.
+Each finished row is one mod-log post (channel, moderator, reason, result). At start, purges and
+slowmodes still `running` become `interrupted`: `running` means the bot stopped before it knew the
+result. Locks and lockdowns resume (§7).
 
-**The queue**: one `actionq.Queue` in `mod`, keyed by channel, 4 workers, 600 items, 4 MiB, 2 minutes
-an item. Purges, slowmodes, locks and unlocks run on it, so two on one channel never overlap. `mod`
-becomes a `Drainer`. A command's item edits the deferred answer itself. A route waits up to 10 s for
-its item, then answers `{running: true}` and the page polls the row. A full queue refuses the action
-(`Busy. Nothing done.`) and its row is `failed`. At start, `purge` rows still `running` become
-`interrupted`; the others resume (§6).
+**The queue**: one `actionq.Queue` in `mod`, keyed by channel: 4 workers, 64 items, 1 MiB, 2 minutes
+an item. Purges and lock work run on it, so two on one channel never overlap. `mod` becomes a
+`Drainer`. The command or route waits up to 10 s for the result, then answers `Queued.` (`{running:
+true}` on the dashboard, which polls the row).
 
-**Who may act where.** Besides the capability (whose permission is server-wide), the actor needs
-View Channel and the action's permission **in that channel**, computed from the cache
-(`MemberPermissionsInChannel` with the actor's roles): Manage Messages for a purge, Manage Channels
-for slowmode and lock, Manage Threads for either in a thread. Refusal: `Missing here: Manage
-Messages.` The bot's own permission there is checked the same way (`Bot lacks Manage Messages
-here.`). The owner and Administrators pass.
+**Who may act where.** Besides the capability, the actor needs View Channel and the action's
+permission **in that channel**, from the cache: Manage Messages for a purge, Manage Channels for
+slowmode and lock, Manage Threads for either in a thread.
+
+- For a thread they are computed **on its parent**. A private thread also needs Manage Threads,
+  unless the command was used inside it: membership isn't cached.
+- The bot's own permission is checked the same way, with Connect in voice and stage channels, where
+  denying it denies the rest too.
+- Refusals: `Missing here: Manage Messages.`, `Bot lacks Manage Messages here.` The owner and
+  Administrators pass.
+- A lockdown acts server-wide: `mod.lockdown` alone decides.
 
 ### 5. Purge
 
@@ -291,344 +226,386 @@ post, under the new `mod.purge`.
 | `contains` | Text, 1 to 100 characters, ignoring case. |
 | `before`, `after` | A message link or ID of this channel, itself kept. |
 
-Filters combine. Text, links and attachments are looked for in forwarded messages too.
+Filters combine and also look in forwarded messages. **Purge to here**, a message command, takes the
+message and everything after it, no filters; more than 500 is refused (`Over 500 messages.`).
 
-**Purge to here**, a message command: the message and everything after it, no filters. More than 500
-is refused (`Over 500 messages.`), since stopping short would leave the named message.
+**Collecting** (`Prepare`, after the deferral) reads pages of 100 newest first, at most 1,000
+messages, and stops at the count, at `after`, or at 14 days less 15 minutes. It never picks pinned
+messages, a forum post's opening message, or system messages Discord refuses to delete
+(`MessageType.Deleteable`). The IDs are fixed here, so later messages are never touched. The answer
+says `Older than 14 days: kept.` or `Scanned: 1,000.` when one of those ended the search.
 
-**Collecting** (`Prepare`) reads pages of 100 newest first, at most 1,000 messages, and stops at the
-count, at `after`, or at 14 days less 15 minutes. It never picks pinned messages, a forum post's
-opening message, or the system messages Discord refuses to delete (disgo's
-`MessageType.Deleteable`). Messages sent later are never touched, because the IDs are fixed
-here.
-
-**Older than 14 days**: never deleted. One at a time they would take minutes and give a log post
-each. The answer says `Older than 14 days: kept.`, and `Scanned: 1,000.` when that limit ended the
-search.
-
-**Confirming.** More than 50 messages, and every *Purge to here*, are shown first: `Delete 340
-messages, 14:02 to 15:10?` with *Delete* and *Cancel*. The IDs wait in memory (50 previews, 10
-minutes, usable by the member who made them, once). A restart or a late press gets `Expired.` and
-deletes nothing. The press checks the capability and the channel permissions again.
+**Confirming.** More than 50 messages, every *Purge to here* and every purge from the dashboard are
+shown first: `Delete 340 messages, 14:02 to 15:10?` The IDs wait in memory (50 previews, 10 minutes,
+once, for the member who made them). The press checks the capability and the channel again. After a
+restart or too late: `Expired.`
 
 **Deleting** (`Run`) is one queue item: chunks of 100, the last two evened out so none is a single
-message; a lone message uses the single delete. It stops at the first failure. The row records asked,
-deleted, scanned, filters, and the first and last message ID. `Purge: 340 deleted.` or `Purge: 200 of
-340 deleted. Missing permissions.` (`partial`). A chunk without an answer counts as not confirmed:
-`200 of 340 confirmed.`
+message; a lone message uses the single delete. It stops at the first failure. `Purge: 340 deleted.`,
+`Purge: 200 of 340 deleted. Missing permissions.` (`partial`), or, for a chunk without an answer,
+`200 of 340 confirmed.` The row records asked, deleted, scanned, filters, and first and last message
+ID. A full queue refuses it: `Busy. Nothing done.`, row `failed`.
 
-**Refused in the log channels** (`shared.log_*`): `Log channel.` The records the bot keeps of staff
-aren't purged through it.
+**Refused in the log channels** (`shared.log_*`): `Log channel.`
 
-**In the message log.** `modlog` keeps writing one row per deleted message. Its posts are grouped:
-bulk deletes in one channel, each within 5 s of the last, become **one** post with one transcript,
-posted 5 s after the last one or 30 s after the first. This is `modlog`'s own rule for every bulk
-delete (a native ban's, anti-spam's, another bot's); it knows nothing of purges. An open group holds
-at most 1 MiB of transcript text and counts the rest; at most 16 groups are open, a 17th posts at
-once. At shutdown open groups post when the `settle` job ends, and later deletes post at once, as
-parked bans do. The mod log has the purge's own post: who, where, how many, which filters.
+The message log posts each bulk delete as today: a purge of 500 is five transcripts. The mod log has
+the purge's own post.
 
-### 6. Slowmode, lock and unlock
+### 6. Slowmode
 
-| Command | Effect |
-|---|---|
-| `/slowmode <delay> [for] [channel]` | Sets the delay: 0 to 6h, whole seconds. With `for`, the old delay returns afterwards. |
-| `/lock [for] [reason] [channel]` | Members can't write or open threads. With `for`, unlocks itself. |
-| `/unlock [channel]` | Undoes the bot's lock. |
+`/slowmode <delay> [channel]`, under the new `mod.channels`: 0 to 6h, whole seconds; on a forum it
+limits new posts. One call, made in the interaction or request like a ban, not on the queue.
+`Slowmode: 30s.` An archived thread is refused (`Archived.`).
 
-`for` is 1m to 28d. Under the new `mod.channels`. Channels: text, announcement, forum, media, voice
-and stage chat, and threads; no categories.
+### 7. Locks
 
-**A hold** is a change the bot will undo: every lock, and a slowmode with `for`.
+`/lock [for] [reason] [channel]` and `/unlock [channel]`, under `mod.channels`; `for` is 1m to 28d.
+Channels: text, announcement, forum, media, voice and stage chat, and threads; no categories.
 
 ```sql
-CREATE TABLE mod_channel_holds (
+CREATE TABLE mod_channel_locks (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     guild_id     BIGINT      NOT NULL,
     channel_id   BIGINT      NOT NULL,
-    kind         TEXT        NOT NULL CHECK (kind IN ('lock', 'slowmode')),
     state        TEXT        NOT NULL CHECK (state IN ('applying', 'active', 'lifting', 'ended')),
     plan         JSONB,      -- NULL until read from Discord
-    action_id    BIGINT      NOT NULL REFERENCES mod_channel_actions (id),
+    action_id    BIGINT      NOT NULL REFERENCES mod_channel_actions (id), -- what asked for the current work
     lockdown_id  BIGINT      REFERENCES mod_channel_actions (id),
-    ends_at      TIMESTAMPTZ,
+    ends_at      TIMESTAMPTZ, -- NULL in a lockdown, which has its own
     attempts     INTEGER     NOT NULL DEFAULT 0,
     last_error   TEXT,
     next_try_at  TIMESTAMPTZ NOT NULL,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX mod_channel_holds_one_idx ON mod_channel_holds (guild_id, channel_id, kind) WHERE state <> 'ended';
+CREATE UNIQUE INDEX mod_channel_locks_one_idx ON mod_channel_locks (guild_id, channel_id) WHERE state <> 'ended';
 ```
 
-**Applying**: the row (`applying`) and, with an end, its `unlock` or `slowmode` row in
-`scheduled_actions` are committed together. The queue item reads the channel from Discord, computes
-the plan, stores it, **then** changes Discord, then marks the hold `active`. **Lifting**: the row
-goes to `lifting`, and the item reads the channel again and undoes the plan. Both can be repeated at
-any point. The scheduler's `Look` for `unlock` and `slowmode` only moves the hold to `lifting` and
-finishes its own row in one transaction; an undo by hand moves it and cancels that row the same way.
-A sweep at start and every minute puts `applying` and `lifting` holds whose `next_try_at` has passed
-back on the queue, so a restart, a dropped item or a failure is picked up. Failed lifts back off as
-§3's do, without end, and show in health (`Unlock failing: <n>`). A definite refusal while applying
-turns the hold to `lifting`, which takes back what was changed: `Lock failed: missing permissions.`
-
-**What a lock changes.** Four permissions: Send Messages, Send Messages in Threads, Create Public
-Threads, Create Private Threads. In this order:
+**The four permissions**: Send Messages, Send Messages in Threads, Create Public Threads, Create
+Private Threads. Locking changes, in this order:
 
 1. **Exempt roles**, those of the new scope `mod.lock_exempt` (*Write in locked channels*, Staff by
-   default): allowed exactly those of the four that a member with only that role had in the channel
-   before the lock. A role that couldn't write there still can't.
+   default): allowed exactly those of the four that a member with only that role had before.
 2. **The bot**, by a member overwrite, the same way.
 3. **`@everyone`**: denied all four.
-4. **Every other role** the channel allows any of the four: set to neutral, so the deny reaches it.
+4. **Every other role** the channel allows any of the four: set to neutral.
 
-Overwrites for single members stay. If nobody outside the exempt roles could write, nothing is
-changed: `Already locked.` A single lock says so in the channel, where it can hold messages:
-`Locked.` or `Locked until <time>.`, and `Unlocked.` at the end.
+Unlocking goes 4, 3, 1, then the bot's own overwrite last, so staff and the bot can write throughout.
+Overwrites for single members stay. If nobody outside the exempt roles could write, nothing changes:
+`Already locked.`
 
-**Restoring exactly.** The plan holds, per overwrite, whether it existed and, per permission it
-changed, its state before (allow, deny or neutral) and the state set. Lifting reads the overwrite and
-for each such permission:
+**The plan** holds, per overwrite, whether it existed and, per permission, its state before (allow,
+deny or neutral) and the state set. It is stored before the first change. Then, per permission:
 
-- still as the bot set it: back to its state before;
-- anything else: someone changed it since, and it stays.
+- *applying* sets those still at their state before;
+- *lifting* puts back those still as the bot set them;
+- one at neither was changed by someone and stays. The answer counts it: `Locked. 1 changed since:
+  kept.` (`partial`), `Unlocked. 1 changed since: kept.`
 
-A permission already back at its state before is done (a repeated lift) and isn't counted as changed.
-Applying repeats the same way: it sets only permissions still at their state before.
+So both can be repeated from any point. The channel is read again right before each `PUT` and every
+other permission is sent back as just read; an edit of the same overwrite between that read and the
+`PUT`, some 100 ms, is lost. An overwrite the bot created is deleted if it ends up empty. A deleted
+role or overwrite is skipped.
 
-Every other permission in the overwrite is sent back as it is now. An overwrite the bot created that
-ends up empty is deleted; one that existed stays, even empty. A deleted role or overwrite is skipped.
-The answer counts what was left: `Unlocked. 1 changed since: kept.`
+**Threads**: the plan is the thread's own `locked` flag. An archived thread can't be locked; one
+archived meanwhile is opened again by the unlock.
 
-**Threads and forum posts**: a lock sets the thread's own `locked` flag, and lifting clears it if it
-is still set. A thread archived meanwhile is opened again by the unlock, since Discord edits no
-archived thread; an archived one can't be locked (`Archived.`). A lock on the parent channel or forum
-covers its threads. Slowmode works on both; on a forum it limits new posts.
+**States.** Every line is one transaction; work on Discord is done only by the queue's item.
+
+| From → to | When | Condition | Crash before | Crash after |
+|---|---|---|---|---|
+| — → `applying` | `/lock`, lockdown | no lock on the channel | nothing happened | the feeder locks it |
+| `applying`, plan stored | the item has read the channel | still `applying`, no plan | read again | the same plan is applied |
+| `applying` → `active` | all changes made | still `applying` | applied again, nothing left to do | locked; `Locked.` in the channel may be missing |
+| `applying` → `ended` | nothing to change, or channel gone | still `applying` | read again | done |
+| `applying` → `lifting` | Discord **refused** a change | still `applying` | refused again | what was changed is put back |
+| `applying`, `active` → `lifting` | `/unlock`, lockdown end | in either | still locked | the feeder unlocks it |
+| `active` → `lifting` | the end has come | still `active`, `ends_at <= now` | the next sweep | the feeder unlocks it |
+| `lifting` → `applying` | `/lock`, lockdown | still `lifting` | goes on unlocking | locked again with its original plan |
+| `lifting` → `ended` | all put back, or channel gone | still `lifting` | lifted again, nothing left to do | done; `Unlocked.` may be missing |
+
+- Every change of state clears `attempts` and makes the lock due now. One that a command asks for also
+  moves `action_id` to its row; a `lock` or `unlock` row it replaces, if still `running`, becomes
+  `interrupted`. Reaching `active` or `ended` finishes a `lock` or `unlock` row, a refusal ends it as
+  `failed` (`Lock failed: missing permissions.`). A `lockdown` row is only finished by §8.
+- **Only a refusal rolls back.** A rate limit, a server error or no answer stays `applying` and is
+  tried again after 1, 2, 4 … 60 minutes. A failed lift backs off the same way, without end. Health
+  shows `Lock failing: <n>`, `Unlock failing: <n>`.
+- An item still at work when the state turns finishes its changes; its own transition then fails and
+  the next item, after it on the same channel, does the opposite.
+
+**The feeder** is the only code that queues lock work: at a command's signal, when an item finishes,
+at start and every minute. It takes `applying` and `lifting` locks whose `next_try_at` has passed,
+single locks before a lockdown's, skips those already queued or running, and keeps at most 16 in the
+queue. Before that it turns locks whose end has come to `lifting` in one `UPDATE`, with an `unlock`
+row (source `expiry`) each. So a timed lock ends up to a minute late. A lock is never `Busy`: it is
+`Queued.` and will happen.
 
 **Repeats.**
 
-- `/lock` on a channel the bot holds changes its end (`for`, or none) and nothing else.
-- `/slowmode` over a timed one keeps the oldest delay to return to, if the current delay is still the
-  bot's; else the current one. Without `for` it ends the hold and stays.
-- A timed slowmode whose delay was changed by hand is not restored: it ends, `Changed since: kept.`
-- `/unlock` without a hold: `No lock.` The bot can't know what a lock it didn't make replaced.
-- A deleted channel ends its holds.
+| | `applying`, `active` | `lifting` | none |
+|---|---|---|---|
+| `/lock` | changes the end (`for`, or none), if still so: `Lock end changed.` | locks again | locks |
+| `/lock`, in a lockdown | `Lockdown running.` | locks again, alone | locks |
+| `/unlock` | unlocks, and takes it out of a lockdown | tries again now: `Unlocking.` | `No lock.` |
 
-### 7. Lockdown
+A single lock says so in the channel: `Locked.` or `Locked until <time>.`, and `Unlocked.`
+
+### 8. Lockdown
 
 `/lockdown start [for] [reason]` and `/lockdown end`, under the new `mod.lockdown`.
 
 - **Which channels**: every text, announcement, forum, media, voice and stage channel where
-  `@everyone` or any role outside `mod.lock_exempt` can both see and write. Staff channels and
-  read-only channels are left out by that rule. No setting. At most 500.
-- **Start** shows `Lock 84 channels?` with a button. The press writes the `lockdown` row and one hold
-  per channel in one transaction; the queue applies them, 4 at a time, and the answer shows the count
-  (`Locked: 61 of 84.`), at most every 5 s. A channel already held keeps its own lock.
-- **It is safe because each channel is a lock of §6**: known before it is changed, resumed after a
-  restart, undone on its own. A channel that fails doesn't stop the others and is listed.
-- **End** moves the lockdown's holds to `lifting`, those still `applying` included. A timed one ends
-  the same way. `/unlock` takes one channel out early.
-- **One at a time**: the `lockdown` row stays `running` until its last hold has ended, and a unique
-  index allows one such row per server. `Lockdown running.` With `for`, each hold has its own
-  scheduled unlock.
-- Channels created during it aren't locked. It doesn't pause invites: Discord's own Security Actions
-  do, and doing it from the bot needs Manage Server (Open questions).
+  `@everyone` or any role outside `mod.lock_exempt` can both see and write. At most 500.
+- **Start** shows `Lock 84 channels?` The press writes, in one transaction, the `lockdown` row
+  (`running` while it lasts) and an `applying` lock per channel. Of channels already locked:
+  - one being unlocked is locked again, by the lockdown;
+  - one that would end before the lockdown becomes the lockdown's, so it doesn't open midway;
+  - any other keeps its own lock.
+
+  A crash before the commit: nothing happened. After it: the feeder continues.
+- **The count**: once none of its locks is `applying`, one conditional `UPDATE` stores the numbers
+  in the row, and whoever made it posts `Lockdown: 82 locked, 2 failed.` (failed: its locks rolled
+  back by a refusal). Each item and each sweep tries it while the lockdown lasts, so a crash before
+  it only delays it. The answer to the press is `Lockdown: 84 channels.`
+- **End**, by command or, for `for`, by the feeder's sweep: one transaction finishes the `lockdown`
+  row if still `running`, writes the `lockdown_end` row and turns its `applying` and `active` locks to
+  `lifting`. The lockdown is over then: a channel that can't be unlocked keeps failing on its own and
+  doesn't block the next lockdown, which takes it over.
+- **One at a time**, by the unique index: `Lockdown running.`
+- Answers and posts give numbers. The failed channels are on the dashboard's Active page, those the
+  viewer can't see as a number only.
+- Channels created during it aren't locked, and invites aren't paused.
 - Health shows `Lockdown: 84 channels` while it lasts.
 
-### 8. The dashboard
+### 9. Cases for native actions
 
-**Member actions** follow ADR 0013 §11 and slices 24a–24c with its amendment of today: one route per
-action, `POST /api/m/mod/members/{user}/{action}`, for warn, note, timeout, untimeout, kick, ban,
-softban, tempban and unban. The *Actions* menu is on the member page and on a case; an action the
-viewer may not take isn't listed. *Edit reason* is on the case. A call without a clear answer from
-Discord is `502` `discord_no_answer`, never "nothing done"; the page reads its lists again.
+A ban, unban, kick or timeout made outside the bot, by a person or another bot, opens a case.
 
-**The target on the dashboard.** A command gets its target's member from Discord with the
-interaction; a route has the cache. A user missing from it may be staff the cache hasn't loaded, so a
-miss asks Discord (`GetMember`): *Unknown Member* means not in the server, any other failure refuses
-the action (`503` `discord_unavailable`). A route never treats "not cached" as "left".
+- **What**: the audit entries `modlog` posts today, read by the same parser, moved to
+  `internal/auditlog`:
+
+  | Entry | Case |
+  |---|---|
+  | Member ban add, ban remove, kick | `ban`, `unban`, `kick` |
+  | Member update setting a timeout end later than the entry | `timeout`, with that end; a changed end is a new case, as with `/timeout` |
+  | Member update clearing the timeout | `untimeout` |
+
+  A timeout that runs out writes no entry and opens no case. Another bot's softban is a ban and an
+  unban. Prunes and AutoMod's own timeouts have entries of their own type and open none.
+- **The case**: source `audit`, the entry's ID, its actor as the moderator (another bot counts like a
+  person; an entry without an actor shows `Unknown`) and its reason. No DM. Embeds and the dashboard
+  show the time in the entry's ID; `created_at` stays the insert, which the search's number bounds
+  rely on. Anti-spam's strikes count only its own source, so these are never strikes.
+- **Never the bot's own**: entries whose actor is the bot are skipped, since the command or anti-spam
+  that acted opened the case. Until READY has given the bot's own ID, nothing is opened; the reading
+  makes up for it.
+- **Exactly once**, by the unique index on `audit_entry_id`. The numbering statement takes no number
+  for an entry already recorded, so a replayed event or a second reading opens nothing. (`ON CONFLICT
+  DO NOTHING` alone would use one up.) Of two at the same moment one hits the index and rolls back,
+  number included: the handler takes that as recorded, a reading repeats its page.
+- **From the event**: the handler inserts the case and wakes a pending unban (§3) in one transaction,
+  within the handler's 2 s. No Discord call. A crash or a database error before the commit leaves the
+  entry to the reading.
+- **From the audit log**: table `mod_audit_cursors (guild_id, action_type, last_id)`. A job reads each
+  of the four entry types forward from its cursor, 100 at a time: at start, after dropped events
+  (`EventsDropped`) and every 15 minutes, which covers a gateway gap. Each page is one transaction of
+  its cases and the cursor; a crash repeats at most a page. The event never moves the cursor. A
+  reading starts one minute before the cursor, for entries that showed up late.
+  - **Bounds**: 1,000 entries a minute, the rest in the next; never further back than 7 days. If the
+    cursor was older, one post: `Native actions before <date>: not recorded.`
+  - No cursor yet, or the module back from Off or Down (`Resume`): it starts at now. History isn't
+    imported, and `modlog` has posted what happened meanwhile. A cursor set to now is written one
+    minute ahead, so the overlap adds nothing older.
+- **One post per action.** `modlog` and `mod` don't know each other. `main` hands `modlog` the
+  consumer interface `core.NativeCases` (`Active() bool`): true while `mod` runs On with the setting
+  on. Then `modlog` posts no ban, unban, kick or timeout, and `mod` posts the case. Otherwise `modlog`
+  posts as today. `member_events` is `modlog`'s either way.
+- **A raid by another bot**, hundreds of bans: every one gets its case. Per actor and action, the
+  first 5 posts in a minute are the cases' own; the rest become one post at the end of that minute:
+  `Ban: 240 cases, 101 to 340.` A case without a post of its own is one `cases` already allows. The
+  groups are counters: at most 64, further actors share one. A normal stop posts them; a crash loses the
+  open counts, not the cases.
+- **With temporary bans**: a native unban opens its `unban` case and ends the temporary ban as
+  `lifted`; a native ban after it opens its `ban` case and makes it `permanent` (§3's table).
+- **The setting**: `mod.native_cases`, *Native cases*, on by default, in a new settings group `mod`
+  with its page. While off, the cursors follow the clock once a minute, so turning it on starts from
+  then. The entry that arrives as it is switched may be posted twice or not at all.
+- **The limit**: a ban on a user already banned writes no entry, so it opens no case.
+- Without View Audit Log neither events nor readings come: health is Degraded with `Native cases:
+  missing View Audit Log`.
+
+### 10. The dashboard
+
+**Member actions** (ADR 0013 §11): `POST /api/m/mod/members/{user}/{action}` for warn, note, timeout,
+untimeout, kick, ban, softban, tempban and unban. The *Actions* menu is on the member page and on a
+case; an action the viewer may not take isn't listed. *Edit reason* is on the case. A call without a
+clear answer is `502` `discord_no_answer`, and the page reads its lists again.
+
+**The target** is always read from Discord (`GetMember`), never the cache, which a gateway gap can
+leave stale. *Unknown Member* means not in the server; any other failure refuses (`503`
+`discord_unavailable`). Unban needs no member.
 
 **The actor** is the session's member, refreshed within 30 s before every change (ADR 0018 §8); the
-capability, the hierarchy, `mod.protected` and "not for yourself" are checked on it, and it is the
-case's moderator with source `dashboard`.
+capability, the hierarchy, `mod.protected` and "not for yourself" are checked on it. The refresh also
+stores the member's timeout end: **while timed out, every change on the dashboard is refused** (`403`
+`timed_out`), as Discord refuses their commands.
 
-**Active** (`/m/mod/active`), three lists: *Timeouts* (ADR 0013 §9), *Bans* and *Channels*.
+**Active** (`/m/mod/active`), under `mod.cases.view`:
 
-| Route | Needs | What |
+| Route | What | Button |
 |---|---|---|
-| `GET /active/timeouts` | `mod.cases.view` | from the member cache, native ones included |
-| `GET /active/bans` | `mod.cases.view` | pending unbans by `(run_at, id)`, a keyset page: member, case, end, `failing` with the last error |
-| `GET /active/channels` | `mod.cases.view` | holds not ended, at most 500: kind, end, state, lockdown, `changed` (the cache no longer shows what the bot set) |
+| `GET /active/timeouts` | from the member cache, native ones included (ADR 0013 §9) | *Lift* |
+| `GET /active/bans` | pending unbans by `(run_at, id)`, keyset: member, case, end, last error | *Unban* |
+| `GET /active/channels` | locks not ended, at most 500: end, state, lockdown, last error | *Unlock* |
 
-Their undo buttons are *Lift*, *Unban* and *Undo*: the member routes and the channel routes, each
-shown and checked under its own capability. The member page gets an *Active* panel.
+The buttons call the member and channel routes under their own capabilities. The member page gets an
+*Active* panel.
 
-**Channels** (`/m/mod/channels`): the channels the viewer can see, each with its delay and lock, and
-the actions *Slowmode*, *Lock*, *Unlock*, *Purge*; *Lockdown* on top; below, *History*
-(`mod_channel_actions`, keyset, filters channel, moderator, action). A purge links to the Messages
-page for its channel and time.
+**Channels** (`/m/mod/channels`): the channels the viewer can see, with delay and lock, and *Slowmode*,
+*Lock*, *Unlock*, *Purge*; *Lockdown* on top; *History* below (`mod_channel_actions`, keyset, filters
+channel, moderator, action). A purge links to the Messages page for its channel and time.
 
 | Route | Needs |
 |---|---|
 | `GET /channels`, `GET /channel-actions` | `mod.cases.view` |
-| `POST /channels/{id}/purge/preview` `{count?, member?, only?, contains?, before?, after?}` → `{token, count, from, to, kept}` | `mod.purge` |
-| `POST /channels/{id}/purge` `{token}` | `mod.purge` |
-| `POST /channels/{id}/slowmode` `{delay, for?}`, `…/lock` `{for?, reason?}`, `…/unlock`, `…/undo` `{hold}` | `mod.channels` |
+| `POST /channels/{id}/purge/preview` `{count?, member?, only?, contains?, before?, after?}` → `{token, count, from, to, kept}`; `…/purge` `{token}` | `mod.purge` |
+| `POST /channels/{id}/slowmode` `{delay}`, `…/lock` `{for?, reason?}`, `…/unlock` | `mod.channels` |
 | `POST /lockdown/preview`, `POST /lockdown` `{for?, reason?, count}`, `POST /lockdown/end` | `mod.lockdown` |
 
-From the dashboard a purge always shows its preview. A lockdown whose channel count changed since the
-preview is `409`. Rows of a channel the viewer can't see are left out of every list. Audit summaries:
-`purge #<id>: 340`, `lock #<id>`, `lockdown: 84`.
+A lockdown whose channel count changed since the preview is `409`. Rows of a channel the viewer can't
+see are left out of every list.
 
-### 9. Capabilities and permissions
+### 11. Capabilities and permissions
 
 | Capability | Covers | Default | Discord permission | Flags |
 |---|---|---|---|---|
-| `mod.ban` | also `/tempban`, *Unban* on Active | as today | as today | as today |
+| `mod.ban` | also `/tempban` and Active's *Unban* | as today | as today | as today |
 | `mod.purge` | `/purge`, *Purge to here*, its buttons, Purge | Moderators + hand | Manage Messages, required | dangerous |
-| `mod.channels` | `/slowmode`, `/lock`, `/unlock`, Channels' actions | Moderators + hand | Manage Channels, required | |
+| `mod.channels` | `/slowmode`, `/lock`, `/unlock` | Moderators + hand | Manage Channels, required | |
 | `mod.lockdown` | `/lockdown`, its button, Lockdown | Moderators + hand | Manage Channels, required | dangerous |
 
-`cmdsync` hides each command from members without its permission, as it does for `/ban`. The scope
-`mod.lock_exempt` is edited with `access.manage`. A lock needs the roles behind a scope, not a
-member's: `access.Service` gains `Roles(scope) []snowflake.ID`.
+Moderators and whoever has Manage Channels may start a lockdown, so a raid doesn't wait for an admin.
+The scope `mod.lock_exempt` is edited with `access.manage`; `access.Service` gains `Roles(scope)
+[]snowflake.ID`, since a lock needs roles, not a member.
 
-The bot's required set (ADR 0009) gains Manage Channels, Manage Threads, Create Public Threads and
-Create Private Threads, and `mod` declares what others already ask for: View Channels, Read Message
-History, Manage Messages, Manage Roles, Send Messages, Send Messages in Threads. Discord lets a bot
-set in an overwrite only permissions it holds, hence the two thread permissions. Each slice adds the
-ones it uses. A server already running edits the bot's role; the permissions row names what is
-missing.
+`mod` declares View Audit Log, View Channels, Read Message History, Manage Messages, Manage Channels,
+Manage Roles, Manage Threads, Send Messages, Send Messages in Threads, Create Public Threads and
+Create Private Threads, each with the slice that uses it. Discord lets a bot set in an overwrite only
+permissions it holds. Connect is checked per channel, not declared.
 
-### 10. Hard cases
+### 12. Crashes and hard cases
+
+§7's table covers locks; the other state changes:
+
+| Stopped | What happens |
+|---|---|
+| `/tempban`, before the row | Nothing. |
+| after the row, before the ban | The look finds no ban: `cancelled`, no case. The DM may have gone out. |
+| after the ban, before its case | The look finds the marker and opens the case. |
+| at the end, before the unban | `started_at` is set, the ban still ours: lifted at the next look. |
+| after the unban, before its record | No ban and `started_at` set: finished. |
+| moving the end, making it permanent | One transaction: all or nothing. |
+| `/ban`, after the ban, before its case | The ban stands without a case, as today. |
+| `/softban`, between ban and unban | The user stays banned without a case, as today. |
+| `/unban`, after the unban, before its record | The look closes a temporary ban as `lifted`; no `unban` case. |
+| purge, before the first chunk or between two | `interrupted`; the row doesn't say how many. A normal stop ends at a chunk and does. |
+| slowmode, before or after the call | `interrupted`; the channel shows the delay. |
+| native action, before its case | Read from the audit log at start. |
 
 | Case | What happens |
 |---|---|
-| Bot down when a tempban ends | Lifted at the next start, late. |
-| Stopped between the row and the ban | The look finds no ban: `cancelled`, no case. |
-| Stopped between the ban and its case | The look finds the marker and opens the case. |
-| Stopped between the unban and its record | The next look finds no ban and `started_at` set: recorded as ended. |
-| Unbanned by hand, bot running or not | Row `cancelled`, case closed, no second unban. |
-| Unbanned and banned again by hand, or by anti-spam, while the bot was down | The reason isn't the marker: the new ban stays. |
-| `/ban` during a tempban | Permanent; nothing lifts it. |
-| Second `/tempban` | The end moves; two cases, the first closed. |
-| `/tempban` and `/unban` at the same moment | The ban lock orders them; the second sees the first's result. |
-| Two moderators ban at once | The second gets `Already banned.` |
-| Discord down for hours | Looks fail and back off to once an hour; health is Degraded; the first good one lifts. |
-| Database down | `/tempban` does nothing without its row. `/ban` stands without a case, as today; a leftover row can't lift it. |
-| Bot loses Ban Members | Retried hourly, Degraded, one post; *Unban* on Active fails with the reason. |
-| Hundreds of tempbans end together | One runner, one after another at the rate Discord allows; commands take their turn on the same route. |
-| Interaction expired before the deferral | Nothing done. |
-| Interaction expired after it | Done and recorded; the answer is lost and logged. |
-| Target is staff | `Protected member.` on both surfaces; a dashboard cache miss asks Discord. |
-| Target has left | `/tempban` works by ID, DM off. Someone who left has no roles to compare, so `mod.protected` and the hierarchy don't apply, as for `/ban` today. |
-| Target rejoins during a tempban | Impossible while banned; after a hand unban the row is already or soon `cancelled`. |
-| Two purges of one channel | The second runs after the first; messages already gone don't count as failures. |
-| Restart during a purge | Drain finishes or stops at a chunk; the row says how many. After a crash: `interrupted`. |
-| Messages arrive during a purge | Kept. |
-| Raid during a purge or lockdown | Anti-spam has its own queue and workers; both share Discord's global limit, and 4 workers leave room. |
-| Overwrite edited during a lock | Untouched permissions and changed ones are kept; the rest is restored. |
-| Bot stopped halfway through a lockdown | `applying` holds continue at start. |
-| Lockdown ended while still applying | Every hold lifts; those not yet changed have nothing to undo. |
+| Anti-spam bans on top of a tempban | Its `ban` case makes it permanent. If that case couldn't be opened, or isn't yet as the end comes, the ban is lifted. |
+| Discord or the database down for hours | Looks and lifts back off to once an hour; health is Degraded. The same after losing Ban Members. `/tempban` does nothing without its row. |
+| Hundreds of tempbans end together | One after another at the rate Discord allows. |
+| Target has left | `/tempban` works by ID, DM off, no roles to compare, as `/ban` today. |
+| Two purges of one channel | One after the other; messages already gone don't count as failures. |
+| Raid during a purge or lockdown | Anti-spam has its own queue; 4 workers leave room under Discord's global limit. |
 | Another bot locks the same channel | Each restores what it saw. Run one of them. |
 
-### 11. Memory
-
-| Structure | Bound | Worst case (estimate) |
-|---|---|---|
-| `mod`: the channel queue | 600 items, 4 MiB | ≤ 4.5 MiB; ~0 normally |
-| `mod`: purge previews | 50 × 500 IDs, 10 minutes | < 1 MiB |
-| `mod`: ban locks | one per ban action in progress | < 100 KiB |
-| `modlog`: open bulk-delete groups | 16 × 1 MiB of text | ≤ 16 MiB; ~0 normally |
-
-About 22 MiB together, inside the 110 MiB or more left under `GOMEMLIMIT`.
+**Memory**: the queue ≤ 1 MiB, previews < 1 MiB, ban locks and native counters < 100 KiB each. About
+2 MiB with every bound full.
 
 ## Consequences
 
-- The bot covers temporary bans, purges, slowmode, locks and lockdown, and staff can do and undo all
-  of it from the dashboard.
-- A temporary ban ends late rather than never, and no ban but the bot's own temporary one is lifted.
-- `cases.active` gets a meaning for temporary bans. `cases` gains `Close` and the source `expiry`.
-- `mod` grows a listener, a job, a queue, a drainer and a health row; it was commands only.
-- The ban list on Discord shows `Tempban <id>` in front of a temporary ban's reason. Editing a case's
-  reason doesn't change it, as today.
-- Message log posts for bulk deletes come up to 5 s later (30 s in a long series), and fewer.
-- `architecture.md`'s *Scheduled actions* rules (claims, the row lock across the call, the case's
-  transaction, cancel before ban) are replaced by §2 and §3 when slice 3 lands.
+- The bot covers temporary bans, purges, slowmode, locks and lockdown, and holds the history of what
+  is done outside it. Staff can do and undo all of it from the dashboard.
+- A temporary ban ends late rather than never. The one ban lifted by mistake is one on top of it
+  that the bot has no case of.
+- `cases` gains `Close`, the source `expiry` and its first `audit` cases; `cases.active` gets a
+  meaning for temporary bans.
+- `mod` grows a settings group, a listener, jobs, a queue, a drainer and a health row.
+- The ban list on Discord shows `Tempban <id>` in front of a temporary ban's reason.
+- `architecture.md`'s *Scheduled actions* rules are replaced by §2 and §3 when `mod-tempban` lands,
+  and its *Cases and the audit log* by §9 with `mod-native-cases`.
 
 ### Slices
 
-ADR 0013's slices 8, 9, 10 and 24a–24c are regrouped into 1 and 2 here. Its voiding slices (21, 22)
-stay as they are and can start after slice 1; 23 is already done by ADR 0018. Every slice ends with
-its docs (`cases.md`, `commands.md`, `dashboard.md`, `access.md`, `setup.md` for permissions,
-`architecture.md`), refusal tests per route and command, Vitest in `en-XA`, and screenshots at phone
-and desktop width.
+ADR 0013's slices 8–10 and 24a–24c become 1 and 2; its voiding slices (21, 22) can start after 1.
+Every slice ends with its docs, refusal tests per route and command, Vitest in `en-XA`, screenshots at
+phone and desktop width, and its own permissions and capabilities (§11).
 
-1. **`mod-core`**: `Actor`, `Prepared`, `Refusal`, `Outcome`; every existing command split into them;
-   `mod`'s texts moved to the catalog, with `Refusal` a `core.Msg`, since routes render them in the
-   viewer's language. Dashboard: *Edit reason*, *Warn*, *Note*, the *Actions* menu. *Tests*: the
-   existing command tests unchanged; the route and the command giving the same case and post; the
-   target lookup (cached, not cached, not a member, Discord failing). *Permissions*: none new.
+1. **`mod-core`**: `Actor`, `Prepared`, `Refusal`, `Outcome`; every command split into them; `mod`'s
+   texts in the catalog. Dashboard: *Edit reason*, *Warn*, *Note*, the *Actions* menu, `GetMember` for
+   targets, the refusal while timed out (migration of `dashboard_sessions`). *Tests*: the command tests
+   unchanged; route and command giving the same case and post; the target lookup's outcomes; a
+   timed-out actor.
 2. **`mod-members-web`** (after 1): routes and dialogs for timeout, untimeout, kick, ban, softban and
-   unban; the Active page with *Timeouts*; the member page's Active panel. *Tests*: per action, the
-   same Discord call, case and post on both surfaces; each refusal on both; a grant removed refusing
-   the next action, a role removed within 30 s; definite and unanswered failures; 50,000 cached
-   members with 300 timed out. *Permissions*: none new.
-3. **`mod-tempban`** (after 2): `internal/scheduler`, its migration, `cases.Close`, the source
-   `expiry`, the ban lock, `/tempban`, the changed `/ban` and `/unban`, the listener, health, the
-   `offNote`; the *Bans* list and the Tempban dialog. *Tests*: every cell of §3's table; every ban
-   row of §10, with a stop injected between each two steps; the backoff on a fake clock; the lost
-   wake-up; the lock under `-race -count=200`; the handlers' seam test. *Permissions*: none new.
-4. **`mod-purge`** (after 1; beside 2 and 3): `mod_channel_actions`, the channel queue and drainer,
-   `/purge`, *Purge to here*, the previews; `modlog`'s grouping; the Channels page with *Purge* and
-   *History*. *Tests*: each filter and their combinations, pins, system messages, the 14-day edge,
-   chunk sizes for 1, 2, 100, 101 and 500, a failure in the middle, preview expiry, reuse and another
-   member's token; the grouping (one post for five deletes, two channels apart, the caps, shutdown);
-   drain. *Permissions*: `mod.purge`; Manage Messages, Read Message History, View Channels.
-5. **`mod-locks`** (after 3 and 4): `mod_channel_holds`, `/slowmode`, `/lock`, `/unlock`,
-   `mod.lock_exempt`, `access.Service.Roles`; the *Channels* list on Active and the actions on the
-   Channels page. *Tests*: plan and restore as pure functions, with a property test (apply then lift
-   returns the overwrites, for random overwrites and random edits in between to other permissions); a
-   stop between any two calls; threads, archived threads, forums; repeats; a role or channel deleted
-   meanwhile. *Permissions*: `mod.channels`; Manage Channels, Manage Roles, Manage Threads, Create
-   Public Threads, Create Private Threads, Send Messages, Send Messages in Threads.
-6. **`mod-lockdown`** (after 5): `/lockdown`, its preview and progress, the Lockdown control.
-   *Tests*: the channel choice (staff-only, read-only and role-gated channels); 500 channels; a
-   restart halfway; an end while applying; one failing channel. *Permissions*: `mod.lockdown`.
+   unban; the Active page with *Timeouts*; the member page's panel. *Tests*: the same call, case and
+   post on both surfaces; a grant removed, a role removed within 30 s; definite and unanswered
+   failures; 50,000 cached members with 300 timed out.
+3. **`mod-tempban`** (after 1): the migration, the loop, `cases.Close`, `expiry`, the ban lock in
+   every ban command, `/tempban` and its dialog, the audit listener for wake-ups (View Audit Log),
+   health, `offNote`. *Tests*: every cell of §2's and §3's tables; every ban row of §12, a second
+   ban landing between the check and ours, `/softban` waiting behind `/tempban`, with a stop
+   injected between each two steps; anti-spam's case arriving at each point; backoff on a fake
+   clock; the lost wake-up; the lock under `-race -count=200`; the seam test.
+4. **`mod-purge`** (after 1): `mod_channel_actions`, the queue and drainer, channel permissions with
+   threads, `/purge`, *Purge to here*, previews, `/slowmode`; the Channels page with *Purge*,
+   *Slowmode* and *History*. *Tests*: each filter and combinations, pins, system messages, the 14-day
+   edge, chunks for 1, 2, 100, 101 and 500, a failure in the middle, preview expiry, reuse and another
+   member's token; a moderator denied View Channel or Manage Messages in the parent refused in its
+   thread, and in a private thread without Manage Threads; drain; `running` rows at start.
+5. **`mod-native-cases`** (after 3): `internal/auditlog`, the settings group, the handler, cursors and
+   reading, `core.NativeCases` in `modlog`, the grouped posts. *Tests*: each entry kind; the bot's own
+   and another bot's; the same entry by event, replay and reading, in every order and at once, one
+   case and one number; a stop between pages; 7 days, 1,000 entries, the overlap; 500 bans in a
+   minute; exactly one of `mod` and `modlog` posting for each mode and setting; a tempban lifted and
+   replaced natively.
+6. **`mod-locks`** (after 4, and after its live checks): `mod_channel_locks`, the feeder, `/lock`,
+   `/unlock`, `mod.lock_exempt`, `Roles`; Active's *Channels* list. *Tests*: plan, apply and lift as
+   pure functions, with a property test (random overwrites, random edits in between); every line of
+   §7's table with a stop before and after it and each command arriving during the item's work; a rate
+   limit against a refusal; threads, archived threads, forums; a role or channel deleted meanwhile;
+   the feeder's bound and order.
+7. **`mod-lockdown`** (after 6 passed live): `/lockdown`, preview, count, the Lockdown control.
+   *Tests*: the channel choice; 500 channels; a restart halfway; an end while applying; channels
+   already locked, timed and lifting; a failing channel not blocking the next lockdown.
 
-Order: 1; then 2 → 3 beside 4; then 5; then 6.
+2, 3 and 4 run side by side. The *Bans* list on Active goes with whichever of 2 and 3 lands second.
 
-### To check on the test server
+### To check on a test server
 
-The design relies on these and the code can't show them. Each belongs to the *Done* of the slice
-named; a wrong one comes back to this ADR.
+**Before `mod-locks` starts**; if one of the first two fails, E3 does and this ADR is reopened:
 
-- `GetBan` returns the audit reason as it was sent, at least its start (slice 3).
-- A bulk delete ignores IDs already deleted (slice 4).
-- Setting an overwrite that carries permissions the bot lacks, unchanged, isn't refused; and an
-  overwrite for a role above the bot's is accepted (slice 5).
-- Members without Manage Threads can't write in a thread that is locked and not archived (slice 5).
-- How long 500 deletes, and a lockdown of about 80 channels, take (slices 4 and 6).
+- An overwrite carrying permissions the bot lacks, unchanged, is accepted.
+- An overwrite for a role above the bot's is accepted.
+- Connect denied to the bot in a voice or stage channel makes the change fail, and allowed doesn't.
+- Members without Manage Threads can't write in a thread that is locked and not archived.
+
+**With its slice**:
+
+- `mod-tempban`: a ban, an end by the loop, an unban by hand, and an end after a restart.
+- `mod-purge`: a bulk delete ignores IDs already gone; the time 500 deletes take.
+- `mod-native-cases`: the entries of a ban, kick, unban, and a timeout set, changed and removed, by a
+  person and by another bot; the audit log read with `after` comes oldest first; AutoMod's timeout
+  and a prune have their own types.
+- `mod-locks`: lock and unlock restore a channel's overwrites exactly.
+- `mod-lockdown`: the time about 80 channels take.
 
 ### Risks
 
-- **The marker is text on Discord's side.** If Discord changed how it stores reasons, every look
-  would read "another ban", and temporary bans would silently become permanent. So a look at
-  `run_at` that cancels a row because of the reason posts `Temporary ban kept: banned again.` to the
-  mod log.
-- **A lock is several calls.** Between them a channel is half locked, for about a second. The order
-  in §6 keeps staff able to write throughout.
-- **A role allowed in the channel after the lock** can write there. The `changed` mark compares only
-  what the bot set, so it doesn't show it.
-
-### Open questions
-
-For the maintainer; the ADR works with the default given.
-
-1. **Cases for native actions.** Default: none, as today. Recommended: yes, as a slice of its own
-   after 3, since a bot that replaces another one is expected to hold the whole history: `mod` opens
-   an `audit` case for a ban, unban, kick or timeout by anyone but the bot. The schema is ready.
-   Undecided with it: whether other bots' actions count, and which of the two mod-log posts stays.
-2. **Lockdown and invites.** Default: the bot doesn't pause invites. Doing so needs Manage Server on
-   the bot, its widest permission yet.
-3. **Who may start a lockdown.** Default: Moderators and whoever has Manage Channels, so a raid
-   doesn't wait for an admin. The stricter choice is Admins only.
+- **The marker is text on Discord's side.** If Discord changed how it stores reasons, temporary bans
+  would become permanent. Each one posts `Temporary ban now permanent.`, so it wouldn't be silent.
+- **A lock is several calls.** Between them a channel is half locked, for about a second.
+- **A role allowed in the channel after the lock** can write there, also when a lock is taken up again
+  with its original plan.
