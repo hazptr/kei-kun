@@ -237,7 +237,7 @@ glued to the name (`Examplescans1.4.24`).
 
 - **Images** (`Screen`): each read line is split at `•` and `·`. A part names an extension when the
   **whole part** is one of its names, compared as `extmatch` does (case, accents, spaces and
-  punctuation aside), a bracket at its end left out: `Ongoing • Example Scans (EN)`. Names under 4
+  punctuation aside), a bracket or a version at its end left out: `Ongoing • Example Scans (EN)`. Names under 4
   letters or digits don't count.
 - **Typed messages** (`Find`): on the text hints read, with code, quotes, spoilers, links and mentions
   removed. When a text rule answers, the image isn't read, also not for the name. Hint limits, *Dismiss*

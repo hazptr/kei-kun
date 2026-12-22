@@ -136,6 +136,7 @@ function answers(): Record<string, unknown> {
     "/api/m/autoresp/rules/3": autoresp.rule({ id: 3 }),
     "/api/m/autoresp/channels": autoresp.channels,
     "/api/m/autoresp/roles": autoresp.roles,
+    "/api/m/autoresp/image-reader": { state: "running" },
     "/api/m/sticky/stickies": sticky.stickies(sticky.row()),
     [`/api/m/sticky/stickies/${sticky.rules}`]: sticky.sticky(),
     "/api/m/sticky/channels": sticky.channels,
@@ -265,6 +266,7 @@ describe("a minute of each page", () => {
       "/m/autoresp/3",
       {
         "/api/m/autoresp/rules/3": 6,
+        "/api/m/autoresp/image-reader": 6,
         "/api/m/autoresp/channels": 1,
         "/api/m/autoresp/roles": 1,
       },

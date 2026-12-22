@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -23,6 +24,8 @@ const (
 	// maxListings is how many index rows are read for one package: every repository's and room for
 	// packages whose name is another's ID.
 	maxListings = 50
+	// lineTimeout is how long an answer waits for its line, well inside the time a send has.
+	lineTimeout = 3 * time.Second
 )
 
 // issueSource is the open issues by extension and the matcher over their names (extissues.Service);
@@ -46,7 +49,7 @@ func only(pkgs []string) string {
 }
 
 // extensionLine is the line about pkg; "" for no package, one the server hides or that was removed,
-// and a failed read, which is logged. It reads the database.
+// and a failed or slow read, which is logged. It reads the database.
 func (m *Module) extensionLine(ctx context.Context, pkg string) string {
 	if pkg == "" {
 		return ""
@@ -57,9 +60,11 @@ func (m *Module) extensionLine(ctx context.Context, pkg string) string {
 		return ""
 	}
 	var found []extindex.Found
-	if err := m.reader(ctx, func(q db.DBTX) error {
+	rctx, cancel := context.WithTimeout(ctx, lineTimeout)
+	defer cancel()
+	if err := m.reader(rctx, func(q db.DBTX) error {
 		var err error
-		found, err = m.index.Exact(ctx, q, extindex.ExactQuery{Text: pkg, Filter: m.index.Filter(), Limit: maxListings})
+		found, err = m.index.Exact(rctx, q, extindex.ExactQuery{Text: pkg, Filter: m.index.Filter(), Limit: maxListings})
 		return err //nolint:wrapcheck // logged below
 	}); err != nil {
 		m.log.WarnContext(ctx, "read extension for auto response", slog.String("extension", pkg), slog.Any("err", err))

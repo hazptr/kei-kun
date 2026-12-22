@@ -280,7 +280,7 @@ func TestImageLateRules(t *testing.T) {
 func TestImageCaptures(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	in := image("any", `(?s)error (?P<what>.*)`, "It says {what}")
+	in := image("any", `(?s)error (?P<what>.*)`, "It says\n{what}")
 	in.MatchType = MatchRegex
 	e.add(in)
 	e.start()
@@ -289,10 +289,14 @@ func TestImageCaptures(t *testing.T) {
 		{"error discord.gg/abc **now**", "discord.\u200bgg/abc \\*\\*now\\*\\*"},
 		{"error https://example.org/x @everyone", "https:\u200b//example.org/x @\u200beveryone"},
 		{"error " + strings.Repeat("x", 200), strings.Repeat("x", 99) + "…"},
+		{"error # big", `\# big`},
+		{"error -# small", `\-# small`},
+		{"error - list", `\- list`},
+		{"error 1. list", `1\. list`},
 	} {
 		e.images.says(tt.line, "second line")
 		e.post(chanA, "")
-		if got, want := e.last().Content, "It says "+tt.want+"\n-# From the image"; got != want {
+		if got, want := e.last().Content, "It says\n"+tt.want+"\n-# From the image"; got != want {
 			t.Errorf("%q: %q, want %q", tt.line, got, want)
 		}
 	}
@@ -485,6 +489,12 @@ func TestExtensionLineRoom(t *testing.T) {
 	}
 	if !strings.Contains(e.logs.String(), "read extension for auto response") {
 		t.Error("the failed read isn't logged")
+	}
+	e.m.index = hungIndex{}
+	e.wantStep(core.Claim, chanA, "Example Scans HTTP error 403")
+	calls := e.rest.Created()
+	if c := calls[len(calls)-1]; c.Message.Content != strings.Repeat("x", MaxResponse) || c.CtxDone {
+		t.Errorf("index hung: ended context %v, %q", c.CtxDone, c.Message.Content[max(0, len(c.Message.Content)-300):])
 	}
 }
 
@@ -721,4 +731,12 @@ func (brokenIndex) Filter() extindex.Filter { return extindex.Filter{} }
 
 func (brokenIndex) Exact(context.Context, db.DBTX, extindex.ExactQuery) ([]extindex.Found, error) {
 	return nil, errors.New("database down")
+}
+
+// hungIndex is an index whose reads end only with their context.
+type hungIndex struct{ brokenIndex }
+
+func (hungIndex) Exact(ctx context.Context, _ db.DBTX, _ extindex.ExactQuery) ([]extindex.Found, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
 }

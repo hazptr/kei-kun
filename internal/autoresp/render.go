@@ -100,8 +100,9 @@ func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 	}
 	v, ok := c.lookup(key)
 	r.member = r.member || ok
-	if c.image { // it passed no AutoMod and no anti-spam: no link, no invite, no markdown
-		v = discordfmt.Inline(v)
+	if c.image { // it passed no AutoMod and no anti-spam: no link, no invite, no markdown,
+		// at the start of a line either
+		v = discordfmt.Escape(discordfmt.Defuse(v))
 	}
 	return v, ok
 }

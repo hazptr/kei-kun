@@ -101,7 +101,7 @@ The names come from the [extension index](extensions.md) and its open issues fro
 ([github.md](github.md#catalog)), which must be On or in Shadow, with a token; otherwise there is no line.
 
 - **Typed text** names an extension as it does for a support hint. In an **image** a whole line, or a
-  whole part of one between `•` or `·`, must be the name, a bracket after it aside
+  whole part of one between `•` or `·`, must be the name, a bracket or a version after it aside
   (`Ongoing • Example Scans (EN)`), with at least 4 letters or digits.
 - Exactly one extension, or no line. None either for one the server's display filters hide or that was
   removed. The version is left out when repositories list different ones.
