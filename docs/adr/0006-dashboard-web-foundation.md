@@ -1181,57 +1181,57 @@ the audit wrapper on state-changing routes.
   only for a change, or a request with `X-Active: 1`**, which the app sends after real input: a tab
   nobody touches for 24 hours is signed out. `/api/me` carries the built app's version. Both come with
   slice `live`.
-- 2026-12-22, `overview-design`, **Proposed**: **the overview answers "does anything need me?"**, over
-  the typed health of [ADR 0003](0003-module-architecture.md), same date.
+- 2026-12-22, `overview-design`, **Accepted** after its gate review: **the overview answers "does
+  anything need me?"**, over the typed health of [ADR 0003](0003-module-architecture.md), same date. Two
+  slices: `health-typed` (the wire and `/status`, with the present page mapped to it), then
+  `overview-page` (the page and its details below, web only).
   - **Page**, top to bottom:
     1. *Title line*: gateway and latency, uptime, version. No stat cards, no Refresh button: the page
        updates itself.
-    2. *Verdict*: a card reading `All OK`, or `N problems` with a row per module that isn't OK, Off
-       ones left out: its label, state badge, each problem (`<subject>: <text>`, `Retry` as a
-       relative time) and its action. Down first, then invite fixes, then the rest, each in the
-       report's order. Actions: *Grant permissions* (*Add to server* with `fix.join`) and *Copy
-       link* (`fix.invite`), *`<title>` settings* to `/m/settings/<group>` focusing `key` (for viewers with `settings.view`), else
-       *Details*, which opens and scrolls to the module. A gateway that isn't `Ready` and the empty
-       Moderators notice are rows here too. It replaces every banner of the page.
+    2. *Verdict*: a card reading `All OK`, or `N problems` (problems, not modules) with a row per
+       module that isn't OK, Off ones left out: its label, state badge, each problem (`<subject>:
+       <text>`, `Retry` as a relative time) and its action. Down first, then invite fixes, then the
+       rest, each in the report's order. Actions: *Grant permissions* (*Add to server* with
+       `fix.join`) and *Copy link* (`fix.invite`), *`<title>` settings* to the fix's page focusing
+       `key` (for viewers with `settings.view`), else *Details*, which opens and scrolls to the module.
+       A gateway that isn't `Ready` and the empty Moderators notice are rows here too. While the last
+       fetch failed, the verdict is the error with the time of the last answer, never `All OK`; the
+       rows below stay, dimmed. It replaces every banner of the page.
     3. *Features*: a row per feature module in the `modules` group's order, whatever its state, so
-       rows don't jump on a live update. Icon, label, *Off* or *Shadow* badge, state badge only when
-       not OK (screen readers get the state always), silent labels, then the headline figures and
-       the faults above zero: the module's, and its queues' *Dropped* and *Failed* summed. The row
-       links to the module's page: its section (`/m/<module>`) when the viewer has it, else its
-       settings group (`/access` for `access`), else `/m/settings/modules`. A separate button on the
-       right opens the details; a row with nothing more to show has none.
+       rows don't jump on a live update. The section's icon (else the shell's `Puzzle`), label, *Off*
+       or *Shadow* badge, state badge only when not OK (screen readers get the state always), silent
+       labels, then the headline figures and its queues' *Dropped* and *Failed* summed, above zero.
+       The row links to the module's page: its section (`/m/<module>`) when the viewer has it, else
+       its settings group's page, else `/m/settings/modules`. A separate button on the right opens the
+       details; a row with nothing more to show has none.
     4. *Services*: the other rows, smaller, without icons, headed `11 / 11 OK`. Beside Features from
        1024 px; below it and closed at first under 768 px.
+  - **A settings group's page** is `/m/settings/<group>`, and `/access` for `access`: one rule for a
+    row's link and a fix's.
   - **Details**: problems, then the groups, *Queue(s)* and *Events* as label and value lines, two
     columns when wide. A headline is repeated there only when the details say more (a link, a ratio's
     bar). An empty queue is `<label>: Idle`; one with items shows `612 / 1,000` with a
     bar, its oldest item and size. A queue's counters and the host's show only above zero, except
     *Handled*. Which details are open survives a live update.
-  - **Values** render in the web: numbers and sizes in the viewer's locale, `at` as a relative time
-    with the full time on hover and ticking without a fetch, `ratio` as `4,998 / 5,000` with a bar in
-    the details, `link` in a new tab (as plain text on a row, which is a link already), channels,
-    roles, members and servers by name.
-  - **Wire** (`GET /api/status`; `GET /api/modules`' `detail` becomes `problems` likewise):
+  - **Wire** (`GET /api/status`; `GET /api/modules`' `detail` becomes `problems` likewise, and its
+    services gain `label`):
 
     ```go
     type ModuleStatus struct {
     	Module, Label, Mode, Group, State string
     	Problems []HealthProblem // {state, subject *HealthValue, text, retry *time.Time, fix *HealthFix}
     	Silent   []SilentSwitch
-    	Groups   []HealthGroup   // {title *HealthValue, state, figures: [{label, value, show}]}
-    	Queues   []HealthQueue
+    	Groups   []HealthGroup // {title *HealthValue, state, figures: [{label, value, headline}]}
+    	Queues   []HealthQueue // {label, waiting, max, bytes, oldestAt, dropped, droppedProtected, failed, expired}
     	Host     HostStats
     }
 
-    // HealthValue: Kind says which members are set.
+    // HealthValue is text rendered for the request; At, URL and N/Of are what the page adds to it.
     type HealthValue struct {
-    	Kind  string        // count, estimate, ratio, size, at, text, link, channel, role, user, server, list
-    	N, Of int64         // count, estimate, size: n; ratio: n of of
-    	At    *time.Time    // at; null: never
-    	Text  string        // text and link: rendered; an ID kind: its name, "" when not cached
-    	URL   string        // link
-    	ID    snowflake.ID  // the ID kinds
-    	Items []HealthValue // list
+    	Text  string     // numbers, names and lists as text; "" with At
+    	At    *time.Time // a time the page shows relative and ticking
+    	URL   string     // a link's address
+    	N, Of *int64     // a ratio's, for its bar
     }
 
     type HealthFix struct {
@@ -1241,20 +1241,21 @@ the audit wrapper on state-changing routes.
     }
     ```
 
-    `show` is `detail`, `headline` or `fault`. Labels and texts are rendered for the request; names
-    come from the bot's caches, never a REST call. Lists are `[]`, not `null`. What a `Cap` hides is
-    left out. `fields` and `detail` go at once: the web ships in the same image. `permissions` and
-    `commands` go too, their contents now being problems of those rows.
+    Everything is rendered for the request's locale; names come from the bot's caches, never a REST
+    call, and an ID the cache lacks reads `Unknown channel 123`. Lists are `[]`, not `null`. Every
+    reader of the page gets every problem and figure: nothing in a report is for some of them only.
+    `fields` and `detail` go at once: the web ships in the same image. `permissions` and `commands` go
+    too, their contents now being problems of those rows.
   - **`/status`** renders the same report: *Up since* and *Gateway ping*; a field per module with
-    problems, worst first (`Retry` and `at` as `<t:…:R>`, IDs as mentions, a server by name,
-    `Fix.Invite` as a masked link); *Features*, a line each: `**Tags** · Tags: 47`, with headline
-    figures and faults; *Services*, OK ones by name on one line; *Off*, by name. No plain details:
-    those are the dashboard's. Figures and problem texts with a `Cap` are left out. Bounds: a field is
-    cut at whole lines to 1,024 characters, ending `and N more`; at most 15 problem fields; 6,000
-    characters in all, taken from the problem fields last to first, so the lists always fit.
+    problems, worst first (`Retry` and `At` as `<t:…:R>`, IDs as mentions, `Fix.Invite` as a masked
+    link); *Features*, a line each: `**Tags** · Tags: 47`, with its mode, silent switches and headline
+    figures; *Services*, OK ones by name on one line; *Off*, by name. No plain details: those are the
+    dashboard's. Every rendered `Msg` is escaped once. Bounds: a field is cut at whole lines to 1,024
+    characters, ending `and N more`; at most 15 problem fields and 6,000 characters in all, what
+    doesn't fit counted in a last line, `and N more modules`; the lists always fit.
   - **Left to ADR 0017's slice 2**: the module health banner on settings pages, with these problems.
-  - Built in ADR 0003's slice `health-typed`. *Done*: Vitest for the verdict (order, each action,
-    without `settings.view`), a row's link in each case, figures at zero, two named queues, details
-    kept open over a refetch, `en-XA`; API goldens of every value kind and of `Cap`; `/status` goldens
-    all well, with problems, and with 25 modules failing at the longest texts; screenshots at 390 and
-    1280 px, dark and light; `dashboard.md`, `operations.md`.
+  - `health-typed` is *done* with: API goldens of every value; `/status` goldens all well, with
+    problems, and with 25 modules failing at the longest texts; `dashboard.md`, `operations.md`.
+    `overview-page` with: Vitest for the verdict (order, each action, without `settings.view`, after a
+    failed fetch), a row's link in each case, figures at zero, two named queues, details kept open
+    over a refetch, `en-XA`; screenshots at 390 and 1280 px, dark and light.

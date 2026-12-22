@@ -3185,8 +3185,9 @@ a pause holds undoes what the pause keeps; the late timeout and the double case 
   it at most 16 at a time, so a dropped one is fed again; a purge it refuses is recorded as failed.
 - **§7** gains about 2 MiB with every bound full (ADR 0025 §12).
 
-### Typed queue health (2026-12-22, Proposed)
+### Typed queue health (2026-12-22, Accepted)
 
 §4's `Queue.Health` becomes `Queue.Report(ctx, *core.Health, label core.Msg)`: a typed
-`core.QueueHealth` instead of string fields, Degraded under the same conditions ([ADR 0003](0003-module-architecture.md),
-same date). `Health` stays until its last caller has moved.
+`core.QueueHealth` instead of string fields, and a problem under the same conditions in the same
+priority ([ADR 0003](0003-module-architecture.md), same date). A pause is the problem's `Retry`; which
+routes are paused, and a drop's exact reason, are in the log.

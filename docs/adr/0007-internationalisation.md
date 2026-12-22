@@ -1306,6 +1306,6 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
   - **Long durations are free-standing `common` messages**, so a locale with case can't decline
     them per sentence; when 7c or 7d need that, a message may carry its own `select` over the
     unit instead.
-- 2026-12-22, `overview-design`, **Proposed**: the `Health` and `Field` shapes above (`Detail Msg`,
+- 2026-12-22, `overview-design`, Accepted: the `Health` and `Field` shapes above (`Detail Msg`,
   `Field{Key, Name, Value Msg}`, `core.ProblemList`) are replaced by [ADR 0003](0003-module-architecture.md)'s typed
   health of the same date, whose labels and texts are `core.Msg` and whose values the edge formats.

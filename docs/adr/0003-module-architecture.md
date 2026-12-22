@@ -949,34 +949,30 @@ Not decided here; each needs its own ADR when it is wanted:
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **`internal/secrets` joins the shared
   packages** (§4): it owns the table `secrets` and stores credentials an administrator connects at run
   time, encrypted. It imports `core` and `db`, never a feature.
-- 2026-12-22, `overview-design`, **Proposed**: **health is typed problems, figures and queues, not
-  strings** (§1). `State` and `Silent` stay. The page and `/status` that read it:
+- 2026-12-22, `overview-design`, **Accepted** after its gate review: **health is typed problems, figures
+  and queues, not strings** (§1). The page and `/status` that read it:
   [ADR 0006](0006-dashboard-web-foundation.md), same date.
 
   ```go
   type Health struct {
-  	State    State       // the host raises it to the worst of Problems
-  	Problems []Problem   // nil when OK
+  	Problems []Problem // nil when OK
   	Silent   []string
-  	Groups   []Group     // the module's figures
+  	Groups   []Group // the module's figures
   	Queues   []QueueHealth
-  	Detail   string      // old form, until every module has moved
-  	Fields   []Field     // old form, until every module has moved
   }
 
   type Problem struct {
   	State   State     // StateDegraded or StateDown
   	Subject Value     // what it is about: a setting, repository, channel, role; nil: the module
-  	Text    Msg       // "HTTP 404", "missing permissions"
+  	Text    Msg       // "HTTP 404", "Missing permissions"
   	Retry   time.Time // the next try or the end of a pause; zero: none
   	Fix     *Fix      // where to fix it; nil: nowhere
-  	Cap     CapID     // who sees Text; others see the state alone. "": everyone
   }
 
   type Fix struct {
   	Invite     string // the invite link, or:
-  	Group, Key string // a settings group and, optionally, its key
   	Join       bool   // with Invite: the bot isn't in the server, so the link adds it
+  	Group, Key string // a settings group and, optionally, its key
   }
 
   type Group struct {
@@ -986,10 +982,9 @@ Not decided here; each needs its own ADR when it is wanted:
   }
 
   type Figure struct {
-  	Label Msg
-  	Value Value
-  	Show  Show  // ShowDetail (zero value), ShowHeadline, ShowFault
-  	Cap   CapID // who sees it; "": everyone who sees the report
+  	Label    Msg
+  	Value    Value
+  	Headline bool // on the module's row too
   }
 
   type QueueHealth struct {
@@ -998,87 +993,95 @@ Not decided here; each needs its own ADR when it is wanted:
   	Bytes                                      Size
   	OldestAt                                   time.Time // when the oldest waiting item was queued
   	Dropped, DroppedProtected, Failed, Expired int64     // since start
-  	PausedUntil                                time.Time // the global rate limit
-  	Paused                                     []PausedRoute
-  }
-
-  type PausedRoute struct {
-  	Route string
-  	Until time.Time // zero: probing
   }
   ```
 
-  - **`Value` is a sealed interface** (an unexported method) of these types, all in `core`:
-    `Count` and `Estimate` (int64), `Ratio{N, Of int64}`, `Size`, `At` (a `time.Time`; zero is
-    never), `Msg` (a word or a name; `Literal` for text from outside), `Link{Text Msg; URL string}`,
-    `ChannelID`, `RoleID`, `UserID`, `ServerID` (snowflakes) and `List []Value` (not nested). A new
-    type comes with its rendering on both surfaces.
+  - **`Health` has no `State`.** The host sets `ModuleHealth.State` to the worst of `Problems`, OK with
+    none, so a state always has its reason. A `Group`'s own state is a badge: it shows a repository
+    failing before that counts as a problem.
+  - **`Value` is a sealed interface** (an unexported method) of these types, all in `core`: `Count`
+    (int64), `Ratio{N, Of int64}`, `At` (a `time.Time`; zero is never), `Msg` (a word or a name;
+    `Literal` for text from outside), `Link{Text Msg; URL string}`, `ChannelID`, `RoleID`, `UserID`
+    and `List []Value` (not nested). A new type comes with its rendering on both surfaces.
+  - **Text is raw.** Modules escape nothing; `/status` escapes every rendered `Msg` once. Mentions,
+    times and links are values, never message arguments.
   - **Times are points, never ages.** "Synced 2 min ago" is `At`, a queue's age is `OldestAt`; the
-    reader's side counts. An unchanged module then gives an equal report, so a live page can compare
-    reports and send nothing.
-  - **`Show`**: *Headline* is on the module's row, at most three, the most telling first. *Fault* is a
-    counter of losses (`Not recorded`): on the row and in the details, both only when not zero.
-    *Detail* is in the details alone. A figure without a meaning at zero (cache misses) is left out
-    by the module at zero, as today.
-  - **Helpers.** `h.Add(Problem)` appends. `(*actionq.Queue).Report(ctx, h *core.Health, label
-    core.Msg)` appends the queue's `QueueHealth` and, under today's conditions and priority, its
-    problem, with the label as subject ("Actions: 612 waiting"); a module's queue block is that one
-    line. `logpost` fills a `QueueHealth` itself.
-    `Queue.Health` stays until its last caller has moved.
-  - **Queue counters since start aren't problems.** Only what makes the queue Degraded today is.
-  - **`ModuleHealth` gains `Label Msg` and `Group string`**, from a new
-    `host.Config.Modules map[string]core.ModuleInfo`, which `main` builds: a feature's label is the
-    `modules` group's, `Group` its settings group (`""`: none); `extensions` and `access` take
-    their group's title; the other services get `host.service.<name>` messages. `Register` fails for
-    a module without an entry; `chain` and `router` are the host's own. A row is a feature's when its
-    `Mode` isn't `""`.
-  - **The host's own parts are typed**: a drop in the last minute is a Problem, a call running for
-    10 s or more a group *Running* (`<call>`: `At` its start). `HostStats` is unchanged.
-  - **No flag day.** `Host.Health` turns the old form into the new one: `Fields` become a last,
-    untitled group of `Literal` labels and values, `Show` *Detail*; a state above OK without a
-    Problem becomes one with `Detail` as its text. Readers use the new form only. A branch in flight
-    compiles and shows unchanged; it moves by returning `Problems`, `Groups` and `Report`. The branch
-    that moves the last module deletes `Detail`, `Fields`, `core.Field`, `Queue.Health` and the
-    conversion.
+    reader's side counts, so a time ticks and follows the reader's locale.
+  - **Headlines** are on the module's row, at most three, the most telling first. A counter of losses
+    (`Not recorded`) is a headline the module leaves out at zero; so is any figure without a meaning
+    at zero.
+  - **Helpers, and an author's cost.** `h.Headline(label, value)` and `h.Figure(label, value)` append to
+    the untitled group, `h.Add(Problem)` appends a problem, `h.AddAll(problems)` a list of them: 10,
+    then one *and N more*; `h.AddGroups(groups)` does the same for groups. One figure costs a catalog
+    entry with its description, `make generate` and one line:
+
+    ```go
+    h.Headline(msgHealthTotal(), core.Count(n))
+    ```
+
+  - **`(*actionq.Queue).Report(ctx, h *core.Health, label core.Msg)`** appends the queue's
+    `QueueHealth` and, under the conditions and in the priority of the old `Queue.Health`, its problem,
+    with the label as subject ("Actions: 612 waiting"), `Retry` for a pause: a module's queue block is
+    that one line. `logpost` fills a `QueueHealth` itself. Counters since start aren't problems.
+  - **A report that can't be read is one problem**, `core.NoStatus()` (`Status not available`); the
+    error is logged, never shown: a database's can name the host, user and database. The host gives
+    a panicked report the same text, Down.
+  - **`ModuleHealth` gains `State`, `Label Msg` and `Group string`**, from `host.Config.Modules
+    map[string]core.ModuleInfo` (`{Label Msg, Group string, Mode Mode}`), which replaces
+    `Config.Modes` and which `main` builds: a feature's label is the `modules` group's, `Group` its
+    settings group (`""`: none); `extensions` and `access` take their group's title; the other services
+    get `host.service_<name>` messages (`host.Services()`). `Register` fails for a module without an
+    entry; with no map at all, as in tests, a module is On and labelled by its name. A row is a
+    feature's when its `Mode` isn't `""`.
+  - **The host's own parts are typed**: a drop in the last minute is a Problem beside the module's,
+    a call running for 10 s or more a group *Running* (the call: `At` its start). `HostStats` is
+    unchanged.
+  - **No old form.** `Detail`, `Fields`, `core.Field`, `Queue.Health`, `extindex.BoundFields`,
+    `github`'s `maxDetail`, the dashboard's `redact` and `permissions.FieldInvite` are deleted in this
+    slice; every module moves in it. A branch in flight moves its own report when it rebases.
   - **This replaces** ADR 0007's `Detail Msg` and `Field{Key, Name, Value Msg}` (labels and texts are
     `Msg` from the start; code picks nothing by key) and ADR 0017 §7's `Health.Fix *SettingsRef`
     (`Problem.Fix`, so each problem has its own). ADR 0014 §4's `Health` becomes `Report`. The
     overview no longer reads `cmdsync.Module.State()`: that known exception (`extindex-split`) goes.
 
-  **Every module.** H: headline; F: fault; the rest is detail. "Shadow" figures only while silent.
+  **Every module.** H: headline; H>0: headline, left out at zero; the rest is detail. "Shadow" figures
+  only while silent.
 
   | Module | Figures | Queues | Problems (fix) |
   |---|---|---|---|
-  | `mod` | none: no `Reporter` until ADR 0025's build, which starts with the new form | – | – |
-  | `modlog` | H *Cached messages* `Estimate` (`Not counted yet` as `Msg`) | – | Down: message cache unreadable |
-  | `antispam` | H *Honeypot notice* (`Link` when posted, else its state); *Old notice*; *Tracked posts*; F *Detector evictions*, *Claims forgotten* | Actions | detector full, claims forgotten early; notice failed, channel not found, log channel (`antispam`/`honeypot_channel`) |
-  | `tags` | H *Total*; *Prefix* when off; *Paused channels*, *Access cache misses*; F *Calls not deleted* | Replies | not loaded |
-  | `autoresp` | H *Active rules* `Ratio` (active of all); *Paused channels*, *Access cache misses*; F *Messages not deleted* | Replies | not loaded; outdated; one per invalid rule (the rule), 10 at most |
-  | `levels` | H *Last save*; *Unsaved members*, *Parent unknown*, *Scope cache misses*; F *Not recorded*, *Role changes refused*, *Announcements dropped*. Group *Since start*: *Roles changed*, *Announced*. Group *Shadow*: *Would sync roles*, *Last* (`List` of members), *Would announce* | Role changes; Announcements | XP not saved; buffer full; reconcile skipped; per reward role (`levels`/`rewards`); announcement channel missing (`levels`/`announce_channel`); channel without permissions |
-  | `github` | H *Items* (all repositories), *Last sync* (the oldest), *Rate limit* `Ratio`; *Limit resets*, *Catalog cut at*, *Scope cache misses*; F *Lookups given up*. A group per repository, with its state: *Items*, *Last sync*, *Backfill page*, *Error*, *Next try*. Group *Hints*: *Sent*, *Dismissed*. Group *Shadow*: *Would reply*, *Would hint* (`List`, 10 at most). No repositories: H *Repositories* `None` | Replies | no token; token rejected; per repository (`github`/`repositories`); hints without extensions (`extensions`/`repositories`); channel without permissions |
-  | `extannounce` | H *Would announce* in Shadow, *Posts* `Off` while disabled; *Unsent posts*. A group per waiting channel: *Unsent*, *Error*, *Next try*. *Unused routes* (`List`) | – | per waiting channel; per repository without a channel (`extannounce`/`routes`); posts dropped; changes expired |
+  | `mod` | none: no `Reporter` until ADR 0025's build | – | – |
+  | `modlog` | H *Cached messages* (`~12` or `Not counted yet`, a `Msg`) | – | Down: message cache unreadable |
+  | `antispam` | H *Honeypot notice* (`Link` when posted, else its state); *Old notice*; *Tracked posts*; H>0 *Detector evictions*, *Claims forgotten* | Actions | detector full, claims forgotten early; notice failed, channel not found, log channel (`antispam`/`honeypot_channel`) |
+  | `tags` | H *Tags*; *Prefix* when off; *Paused channels*, *Access cache misses*; H>0 *Calls not deleted* | Replies | not loaded |
+  | `autoresp` | H *Active rules* `Ratio` (active of all); *Paused channels*, *Access cache misses*; H>0 *Messages not deleted* | Replies | not loaded; outdated; one per invalid rule (the rule) |
+  | `sticky` | H *Active stickies* `Ratio`; *Posts* | Posts | not loaded; outdated; per failing channel |
+  | `levels` | H *Last save*; *Unsaved members*, *Parent unknown*, *Scope cache misses*; H>0 *Not recorded*, *Role changes refused*, *Announcements dropped*. Group *Since start*: *Roles changed*, *Announced*. Group *Shadow*: *Would sync roles*, *Last* (`List` of members), *Would announce* | Role changes; Announcements | XP not saved; buffer full; reconcile skipped; per reward role (`levels`/`rewards`); announcement channel missing (`levels`/`announce_channel`); channel without permissions |
+  | `github` | H *Items* (all repositories), *Last sync* (the oldest), *Rate limit* `Ratio`; *Limit resets*, *Catalog cut at*, *Scope cache misses*; H>0 *Lookups given up*. A group per repository, with its state: *Items*, *Last sync*, *Backfill page* or *Backfill* `Capped`, *Error*, *Failures* (in a row), *Next try*, *Resync error*, *Resync failures*, *Next resync*; one never checked: *Last sync* `Never`. Group *Hints*: *Sent*, *Dismissed*. Group *Shadow*: *Would reply*, *Would hint* (`List`, 5 at most). No repositories: H *Repositories* `None` | Replies | no token; token rejected; per repository, a resync failing for 24 h included (`github`/`repositories`); hints without extensions (`extensions`/`repositories`); channel without permissions |
+  | `github`, filing | *Filing targets* `Ratio`, *Filing account*, *Account expires*; its problems after the index's | – | settings invalid; account rejected, unreadable, expiring or its check failing; previous token not revoked; per target unavailable or whose forms can't be read; per form not offered (all: the GitHub page, `filing`) |
+  | `extannounce` | H *Would announce* in Shadow, *Posts* `Off` while disabled; *Unsent posts*. A group per waiting channel: *Unsent*, *Error*, *Attempts*, *Next try*. *Unused routes* (`List`) | – | per waiting channel; per repository without a channel (`extannounce`/`routes`); posts dropped; changes expired |
   | `extlookup` | none: no `Reporter` | – | – |
-  | `emoji` | H *Static*, *Animated* `Ratio` (once listed); *Listed*; *Writes paused until* | – | 7TV unreachable, with `Retry`; 7TV search paused |
-  | `sticky` (in flight) | H *Active stickies* `Ratio`; *Posts* | Posts | not loaded; outdated; per failing channel |
-  | `binding` | H *Name* `ServerID`; *Servers left* | – | as today's details, one each |
+  | `emoji` | H *Static*, *Animated* `Ratio` (once listed); *Listed*; *Writes paused until* | – | 7TV unreachable, 7TV search paused, each with `Retry` |
+  | `binding` | H *Servers left*; no server ID: the dashboard is that server's | – | as before, one each |
   | `logpost` | H *Sent* | Posts | dropping; last message failed |
-  | `access` | none | – | Down: invalid document (`access`); per skipped record (`access`), 10 at most, *Stale records* as one |
-  | `extensions` | H *Repositories*, *Extensions*; F *Bad entries*. A group per failing repository: *Error*, *Next try* | – | per failing repository (`extensions`/`repositories`) |
+  | `access` | none | – | Down: invalid document (`access`); per skipped record (`access`), *Stale records* as one |
+  | `imagetext` | H *Reader* (its state), H *Images read*; *Median time*, *Skipped: full*, *Skipped: late*, *Failed*, *Several images*, *Reader version* | Images | slow |
+  | `extensions` | H *Repositories*, *Extensions*; H>0 *Bad entries*. A group per failing repository: *Error*, *Failures*, *Next try*, *Bad entries* | – | per failing repository (`extensions`/`repositories`); Down, one per invalid setting |
   | `permissions` | none | – | *Missing*: the names (`Invite`); not in the server (`Invite`, `Join`); not cached |
   | `cmdsync` | none | – | commands not registered (`Invite` when Discord refuses for want of access, `Join` when not in the server), with the cause |
-  | `dashboard` | H *Sessions*; *Address*, *Web directory* (`Cap` `dashboard.setup`) | – | as today's, one each; the listen error and web directory with `Cap` |
+  | `dashboard` | H *Sessions* | – | `Not serving`, `Web files missing`, audit write failed, Discord check failed, address header unusable, trusted proxies not set. The address, directory and cause go to the log |
   | `status`, `healthcheck` | none: no `Reporter` | – | – |
-  | `chain`, `router` | none; F *Not found* | – | the host's drop problem |
-  | stand-in (`settings`) | none | – | Down, one per `FieldError`: subject the setting's label, fix its group and key |
+  | `chain`, `router` | none; H>0 *Not found* | – | the host's drop problem |
+  | stand-in (`settings`) | none | – | Down, one per `FieldError`: no subject, the text is the field error rendered with its label; fix its group and key |
 
-  Lists of problems or groups are bounded by count (10, then one *and N more*), never by characters:
-  `extindex.BoundFields` and `github`'s `maxDetail` go with their modules' move. `healthcheck` joins a
-  Down row's problems in English. `redact` and `permissions.FieldInvite` go: `Cap` and `Fix.Invite`
-  replace them.
+  Lists of problems, groups and values are bounded by count, never by characters. `healthcheck` writes a
+  Down row as `<module>: <Text in English>`, the subject before it only when it is a `Msg`.
 
-  **Slice `health-typed`**, after `sticky`, `levels`, `extannounce` and `antispam` have merged: `core`,
-  `actionq`, `host`, all modules above, and ADR 0006's part; whatever of the four hasn't merged keeps
-  the old form and moves itself. *Done*: `core` tests for `Add` and the conversion (fields, detail,
-  empty detail); a golden of every module's report in OK and in each problem; two reports of an idle
-  module a minute apart are equal; `Queue.Report` has a problem exactly when `Queue.Health` is Degraded,
-  over `actionq`'s tests; a registered module without `ModuleInfo` fails; `make i18n-check`.
+  **Slice `health-typed`**, one of two (`overview-page`, the redesigned page, is ADR 0006's): `core`,
+  `actionq`, `host`, all modules above, `/status`, the health file and the wire; the present
+  overview and Modules page are mapped to the new shape. After `filing-connect`, `honeypot-card`,
+  `level-cards` and `mod-core`. *Done*: `core` tests for the helpers and bounds; a golden of every
+  module's report, OK and in each problem (`healthtest.Golden`: `testdata/health.golden` in the module's
+  package, rendered in English, and in `en-XA` with `NoEnglish`); `actionq`'s health tests ported to
+  `Report`; a registered module without `ModuleInfo` fails; and over the full host in `cmd/kei-kun`:
+  every module has its golden or is on a short "no report" list, every `actionq` queue of a module
+  is in it, and every `Fix` names a settings group and key that exist; `make i18n-check`.

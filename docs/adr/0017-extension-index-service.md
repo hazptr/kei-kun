@@ -710,7 +710,8 @@ service imports no feature (depguard, as for `extindex`). GitHub's tables, sync,
 `/issue search` stay in `github`: no other feature needs them. With that slice, `/ext`'s known exception
 in §1 is gone; rows 3 and 4 stay.
 
-## Amendment (2026-12-22, Proposed): fix links per problem
+## Amendment (2026-12-22): fix links per problem
 
-§7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem, built with the overview
-([ADR 0003](0003-module-architecture.md), same date). Slice 2 keeps the settings pages' health banner, over the same problems.
+- Status: Accepted (2026-12-22), with the typed health of [ADR 0003](0003-module-architecture.md).
+
+§7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem. Slice 2 keeps the settings pages' health banner, over the same problems.
