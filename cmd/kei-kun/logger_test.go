@@ -17,8 +17,9 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// fakeGateway answers one connection with Hello, reads the Identify into identified and
-// answers READY.
+// fakeGateway answers one connection with Hello, reads the Identify into identified, answers
+// READY and acknowledges the heartbeats: without that, or with an interval a busy host misses,
+// disgo takes the connection for dead and reconnects against the test's own Open.
 func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 	t.Helper()
 	up := websocket.Upgrader{}
@@ -36,7 +37,7 @@ func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 			}
 			return true
 		}
-		if !send(`{"op":10,"d":{"heartbeat_interval":10}}`) {
+		if !send(`{"op":10,"d":{"heartbeat_interval":1000}}`) {
 			return
 		}
 		_, data, err := conn.ReadMessage()
@@ -50,7 +51,7 @@ func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 			return
 		}
 		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
+			if _, _, err := conn.ReadMessage(); err != nil || !send(`{"op":11}`) {
 				return
 			}
 		}
