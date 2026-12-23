@@ -71,7 +71,7 @@ func (c call) child() (call, bool) {
 	rest := c.args
 	for {
 		word, rest = cutWord(rest)
-		if !isMention(word) {
+		if !mentionWord.MatchString(word) {
 			break
 		}
 		mentions += word + " "

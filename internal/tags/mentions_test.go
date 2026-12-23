@@ -8,8 +8,11 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // botID is a bot in the server.
@@ -51,6 +54,15 @@ func TestStepMentions(t *testing.T) {
 	e.create("echo", "Said: {args}")
 	e.create("default", "Said: {args:nothing}")
 	e.create("url", "https://example.org/?q={args_url}")
+	e.create("span", "Search `{args}`")
+	e.create("span2", "Search ``{args}``")
+	e.create("block", "Ask:\n```\n{args}\n```")
+	e.create("tick", "``a ` {args}``")
+	e.create("tickblock", "Ask:\n```\n``a {args}\n```")
+	e.create("wrapped", "<https://example.org/?q={args}>")
+	e.create("escaped", `Raw: \{args}`)
+	e.create("both", "`{args}` is {args}")
+	e.create("edge", strings.Repeat("a", 1950)+"{args}")
 	e.create("long", strings.Repeat("a", maxMessage))
 	e.create("rule", "Rules: {args}")
 	e.create("rule-10", "Ten")
@@ -80,10 +92,21 @@ func TestStepMentions(t *testing.T) {
 		{"{args} in the nickname form", "!echo " + nick, "Said: " + nick, []snowflake.ID{staffID}},
 		{"{args} shows whom it doesn't ping", "!echo " + at(botID) + " @everyone " + staff, "Said: " + at(botID) + " @everyone " + staff, []snowflake.ID{staffID}},
 		{"{args:…}", "!default " + staff, "Said: " + staff, []snowflake.ID{staffID}},
+		{"{args} in a code span", "!span " + staff, staff + " Search `" + staff + "`", []snowflake.ID{staffID}},
+		{"{args} in a double code span", "!span2 " + staff, staff + " Search ``" + staff + "``", []snowflake.ID{staffID}},
+		{"{args} in a code block", "!block " + staff, staff + " Ask:\n```\n" + staff + "\n```", []snowflake.ID{staffID}},
+		{"{args} after a backtick in a code span", "!tick " + staff, staff + " ``a ` " + staff + "``", []snowflake.ID{staffID}},
+		{"{args} after two backticks in a code block", "!tickblock " + staff, staff + " Ask:\n```\n``a " + staff + "\n```", []snowflake.ID{staffID}},
+		{"{args} in a wrapped link", "!wrapped " + staff, staff + " <https://example.org/?q=" + staff + ">", []snowflake.ID{staffID}},
+		{"{args} escaped", "!escaped " + staff, staff + " Raw: \\" + staff, []snowflake.ID{staffID}},
+		{"{args} in code and outside", "!both " + staff, "`" + staff + "` is " + staff, []snowflake.ID{staffID}},
+		{"typed in code", "!echo `" + staff + "` " + mgr, "Said: `" + staff + "` " + mgr, []snowflake.ID{managerID}},
+		{"typed escaped", "!cf \\" + staff, "Cloudflare", nil},
 		{"{args_url}", "!url " + staff, staff + " https://example.org/?q=%3C%40" + staffID.String() + "%3E", []snowflake.ID{staffID}},
 		{"a child after it", "!rule " + staff + " 10", staff + " Ten", []snowflake.ID{staffID}},
 		{"a child before it", "!rule 10 " + staff, staff + " Ten", []snowflake.ID{staffID}},
 		{"a child after two, with {args}", "!rule " + staff + "  " + nick + " 11 now", "Eleven: " + staff + " " + nick + " now", []snowflake.ID{staffID}},
+		{"a child after two joined", "!rule " + staff + mgr + " 10", staff + " " + mgr + " Ten", []snowflake.ID{staffID, managerID}},
 		{"no child", "!rule " + staff + " 12", "Rules: " + staff + " 12", []snowflake.ID{staffID}},
 		{"only a mention", "!rule " + staff, "Rules: " + staff, []snowflake.ID{staffID}},
 	} {
@@ -99,6 +122,16 @@ func TestStepMentions(t *testing.T) {
 	if n := discordfmt.Units(long); n != maxMessage || !strings.HasPrefix(long, staff+" aaa") || !strings.HasSuffix(long, "a…") {
 		t.Errorf("a full text with a mention is %d units: %.40q", n, long)
 	}
+	// The third mention doesn't fit where {args} is, and put first pushes the second out: both go first.
+	edge := e.call("!edge "+staff+mgr+mod, msgOpts{}).Content
+	if n := discordfmt.Units(edge); n > maxMessage || !strings.HasPrefix(edge, "<@") {
+		t.Errorf("mentions at the limit: %d units, %.80q", n, edge)
+	}
+	for _, m := range []string{staff, mgr, mod} {
+		if !strings.Contains(edge, m) {
+			t.Errorf("mentions at the limit lack %s: %.80q", m, edge)
+		}
+	}
 }
 
 // TestStepMentionsEmbed: a tag with an embed only gets the mention as its text, also where the embed
@@ -106,15 +139,7 @@ func TestStepMentions(t *testing.T) {
 func TestStepMentionsEmbed(t *testing.T) {
 	t.Parallel()
 	e := mentionEnv(t)
-	ctx := t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "card", Body{Embed: &Embed{Description: "For {args}"}}, Options{})
-	if err != nil || refused(refusal) {
-		t.Fatal(err, refusal.English())
-	}
-	if _, refusal, err := p.Run(ctx); err != nil || refused(refusal) {
-		t.Fatal(err, refusal.English())
-	}
-	e.load()
+	e.createCard("card", "For {args}", Options{})
 	mc := e.call("!card "+at(staffID), msgOpts{})
 	if mc.Content != at(staffID) || len(mc.Embeds) != 1 || mc.Embeds[0].Description != "For "+at(staffID) {
 		t.Errorf("content %q, embeds %+v", mc.Content, mc.Embeds)
@@ -200,4 +225,116 @@ func TestStepMentionsReply(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStepSentBy: a message whose call is deleted names its caller when it pings members they mentioned and
+// the tag doesn't name them; in every other case it is as before.
+func TestStepSentBy(t *testing.T) {
+	t.Parallel()
+	const ref = snowflake.ID(1215000000000000900)
+	e := mentionEnv(t)
+	del := Options{DeleteCall: true}
+	e.createWith("cf", "Cloudflare", del)
+	e.createWith("echo", "Said: {args}", del)
+	e.createWith("user", "{user} says", del)
+	e.createWith("mention", "{mention} says", del)
+	e.createWith("long", strings.Repeat("a", maxMessage), del)
+	e.create("keep", "Kept")
+	for name, text := range map[string]string{"card": "Card", "named": "By {user}"} {
+		e.createCard(name, text, del)
+	}
+	staff, mgr := at(staffID), at(managerID)
+	reply := msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: &discord.User{ID: managerID, Username: "asker"}}
+	const line = "\n-# Sent by someone"
+	for _, tt := range []struct {
+		name, content, want string
+		o                   msgOpts
+	}{
+		{"a mention", "!cf " + staff, staff + " Cloudflare" + line, msgOpts{}},
+		{"in {args}", "!echo " + staff, "Said: " + staff + line, msgOpts{}},
+		{"an embed only", "!card " + staff, staff + line, msgOpts{}},
+		{"a reply and a mention", "!cf " + staff, staff + " Cloudflare" + line, reply},
+		{"the name escaped", "!cf " + staff, staff + " Cloudflare\n-# Sent by \\*x\\* " + escapedMention(managerID), msgOpts{nick: "*x*\n" + mgr}},
+		{"an invisible name", "!cf " + staff, staff + " Cloudflare" + line, msgOpts{nick: "\u200b"}},
+		{"{user}", "!user " + staff, staff + " someone says", msgOpts{}},
+		{"{mention}", "!mention " + staff, staff + " " + at(memberID) + " says", msgOpts{}},
+		{"{user} in the embed", "!named " + staff, staff, msgOpts{}},
+		{"no mention", "!cf", "Cloudflare", msgOpts{}},
+		{"nobody pinged", "!cf " + at(botID), "Cloudflare", msgOpts{}},
+		{"a reply alone", "!cf", "Cloudflare", reply},
+		{"a call that stays", "!keep " + staff, staff + " Kept", msgOpts{}},
+	} {
+		mc := e.call(tt.content, tt.o)
+		if mc.Content != tt.want {
+			t.Errorf("%s: %q answers %q, want %q", tt.name, tt.content, mc.Content, tt.want)
+		}
+		if len(mc.AllowedMentions.Users) > 1 && tt.name != "{mention}" {
+			t.Errorf("%s: pings %v", tt.name, mc.AllowedMentions.Users)
+		}
+	}
+	long := e.call("!long "+staff, msgOpts{}).Content
+	if n := discordfmt.Units(long); n != maxMessage || !strings.HasPrefix(long, staff+" aaa") || !strings.HasSuffix(long, "a…"+line) {
+		t.Errorf("a full text is %d units, ends %q", n, long[len(long)-40:])
+	}
+	// Sent without its reference, the message keeps the line last.
+	e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+		return c.Message.MessageReference != nil
+	})
+	if got, want := e.call("!cf "+staff, reply).Content, mgr+" "+staff+" Cloudflare"+line; got != want {
+		t.Errorf("without the reference %q, want %q", got, want)
+	}
+	e.set.change(func(s *Settings) { s.ReplyPing = false })
+	if got := e.call("!cf "+staff, msgOpts{}).Content; got != "Cloudflare" {
+		t.Errorf("reply_ping off: %q", got)
+	}
+}
+
+// TestStepMentionsShadow: Shadow records the text On posts, with whom it pings and who called.
+func TestStepMentionsShadow(t *testing.T) {
+	t.Parallel()
+	e := mentionEnv(t)
+	e.create("cf", "Cloudflare")
+	e.create("rule", "Rules")
+	e.create("rule-10", "Ten")
+	e.createWith("gone", "Gone", Options{DeleteCall: true})
+	staff := at(staffID)
+	for _, tt := range []struct {
+		content, name, want string
+		deletes             bool
+	}{
+		{"!cf " + staff, "cf", staff + " Cloudflare", false},
+		{"!rule " + staff + " 10", "rule-10", staff + " Ten", false},
+		{"!gone " + staff, "gone", staff + " Gone\n-# Sent by someone", true},
+	} {
+		e.set.change(func(s *Settings) { s.Shadow = true })
+		if v := e.step(chanA, tt.content); v != core.Pass {
+			t.Errorf("%s: verdict %v", tt.content, v)
+		}
+		e.would.Want(t, shadowlog.Entry{
+			Kind: shadowlog.KindTag, Channel: chanA, Message: shadowlogtest.AnyMessage, Content: tt.content, Users: []snowflake.ID{memberID},
+			Detail: shadowlog.Detail{Name: tt.name, Text: tt.want, Deletes: tt.deletes},
+		})
+		e.set.change(func(s *Settings) { s.Shadow = false })
+		if got := e.call(tt.content, msgOpts{}).Content; got != tt.want {
+			t.Errorf("%s: On posts %q, want %q", tt.content, got, tt.want)
+		}
+		e.would.Want(t)
+	}
+}
+
+// escapedMention is id's mention as an escaped name shows it.
+func escapedMention(id snowflake.ID) string { return discordfmt.Inline(at(id)) }
+
+// createCard makes a tag of only an embed, whose description is text.
+func (e *env) createCard(name, text string, o Options) {
+	e.t.Helper()
+	ctx := e.t.Context()
+	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, Body{Embed: &Embed{Description: text}}, o)
+	if err != nil || refused(refusal) {
+		e.t.Fatal(err, refusal.English())
+	}
+	if _, refusal, err := p.Run(ctx); err != nil || refused(refusal) {
+		e.t.Fatal(err, refusal.English())
+	}
+	e.load()
 }

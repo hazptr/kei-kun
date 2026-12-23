@@ -92,6 +92,31 @@ func TestParseText(t *testing.T) {
 }
 
 // TestParseTextDecodes checks that every value ParseText produces decodes to what it says.
+func TestParseTextDecodes(t *testing.T) {
+	t.Parallel()
+	s := sampleSpec()
+	in := map[string]string{
+		"on": "true", "count": "4", "wait": "2m", "name": "n", "note": "", "mode": "b",
+		"room": "11", "rooms": "1,2", "role": "", "roles": "3", "limit": "5", "shadow": "false",
+	}
+	doc := map[string]json.RawMessage{}
+	for _, f := range s.Fields {
+		raw, err := ParseText(f.Info(), in[f.Info().Key])
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc[f.Info().Key] = raw
+	}
+	got, _, _, problems := load(s, doc)
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	if !got.On || got.Count != 4 || got.Wait.String() != "2m0s" || got.Mode != "b" || got.Room != 11 ||
+		len(got.Rooms) != 2 || got.Role != 0 || len(got.Roles) != 1 || got.Inner.Limit != 5 || got.Shadow {
+		t.Errorf("decoded %+v", got)
+	}
+}
+
 // TestWords: a string of words (Opts.Words) comes out clean from a document and from text alike, and
 // its uncleaned form is the same value.
 func TestWords(t *testing.T) {
@@ -127,31 +152,6 @@ func TestWords(t *testing.T) {
 		if !SameValue(f.Info(), raw, text) {
 			t.Errorf("%s: %s and %s aren't the same value", tt.name, raw, text)
 		}
-	}
-}
-
-func TestParseTextDecodes(t *testing.T) {
-	t.Parallel()
-	s := sampleSpec()
-	in := map[string]string{
-		"on": "true", "count": "4", "wait": "2m", "name": "n", "note": "", "mode": "b",
-		"room": "11", "rooms": "1,2", "role": "", "roles": "3", "limit": "5", "shadow": "false",
-	}
-	doc := map[string]json.RawMessage{}
-	for _, f := range s.Fields {
-		raw, err := ParseText(f.Info(), in[f.Info().Key])
-		if err != nil {
-			t.Fatal(err)
-		}
-		doc[f.Info().Key] = raw
-	}
-	got, _, _, problems := load(s, doc)
-	if len(problems) != 0 {
-		t.Fatal(problems)
-	}
-	if !got.On || got.Count != 4 || got.Wait.String() != "2m0s" || got.Mode != "b" || got.Room != 11 ||
-		len(got.Rooms) != 2 || got.Role != 0 || len(got.Roles) != 1 || got.Inner.Limit != 5 || got.Shadow {
-		t.Errorf("decoded %+v", got)
 	}
 }
 

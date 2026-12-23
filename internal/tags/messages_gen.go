@@ -593,6 +593,15 @@ func msgSectionTitle() core.Msg {
 	}
 }
 
+// msgSentBy: "Sent by {name}"
+func msgSentBy(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.sent_by",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Sent by {name}",
+	}
+}
+
 // msgSubAlias: "Add an alias to a tag"
 func msgSubAlias() core.Msg {
 	return core.Msg{

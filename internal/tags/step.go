@@ -110,7 +110,8 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	reference, replied := replyTo(dm, s.ReplyPing)
 	if s.ReplyPing {
-		r = r.pinging(m.mentioned(args, dm.Author.ID, replied))
+		pings := m.mentioned(args, dm.Author.ID, replied)
+		r = r.pinging(pings, m.senderLine(t, dm, who.name, pings))
 	}
 	if !m.mayAnswer(e.ChannelID, now, s.Cooldown, silent) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
@@ -204,7 +205,7 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 		mc.MessageReference = &discord.MessageReference{MessageID: &ref}
 		mc.AllowedMentions.RepliedUser = j.replied != 0
 	}
-	err := m.send(ctx, j.channel, mc, j.replied)
+	err := m.send(ctx, j, mc)
 	switch {
 	case err == nil:
 	case discorderr.MissingPermissions(err):
@@ -227,19 +228,19 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	return nil
 }
 
-// send posts mc in ch, once more without the reference when Discord says the message it
-// replies to is unknown: then replied (0: none), whom the reply pinged, is mentioned at the
+// send posts mc, j's message, once more without the reference when Discord says the message it
+// replies to is unknown: then j.replied (0: none), whom the reply pinged, is mentioned at the
 // start instead. Each call is observed under the send route.
-func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate, replied snowflake.ID) error {
-	_, err := m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
+func (m *Module) send(ctx context.Context, j *replyJob, mc discord.MessageCreate) error {
+	_, err := m.rest.CreateMessage(j.channel, mc, rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeSend, err)
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
-		if replied != 0 {
-			mc.Content = mentionFirst(mc.Content, []snowflake.ID{replied})
-			mc.AllowedMentions = &discord.AllowedMentions{Users: append(slices.Clone(mc.AllowedMentions.Users), replied)}
+		if j.replied != 0 {
+			mc.Content = j.msg.mentioning(append([]snowflake.ID{j.replied}, j.msg.pings...))
+			mc.AllowedMentions = &discord.AllowedMentions{Users: append(slices.Clone(mc.AllowedMentions.Users), j.replied)}
 		}
-		_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
+		_, err = m.rest.CreateMessage(j.channel, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)
 	}
 	return err //nolint:wrapcheck // the callers name the send

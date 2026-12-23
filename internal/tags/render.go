@@ -6,7 +6,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 )
@@ -26,7 +25,9 @@ type caller struct {
 // rendered is a tag's message: its text and embed, whether it mentions the caller, and whether
 // its links must not embed.
 type rendered struct {
-	text     string
+	text     string         // the message's, with what pinging adds
+	own      string         // the tag's own
+	sender   string         // the line naming the caller; "": none (Module.senderLine)
 	template string         // the text with {user} left in, not cut (tagtext.Answer)
 	embed    *discord.Embed // nil: none
 	mention  bool
@@ -71,8 +72,10 @@ func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
 	}
 	// The embed's {args} take the arguments as typed: an embed's text never previews a link.
 	f.args = typed
+	text = cutTo(text, maxMessage)
 	return rendered{
-		text:     discordfmt.Cut(text, maxMessage, func(s string) string { return s }),
+		text:     text,
+		own:      text,
 		template: template,
 		embed:    reply.Render(t.embed, f.text, f.linkText),
 		mention:  strings.Contains(t.content, phMention),

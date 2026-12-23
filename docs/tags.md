@@ -21,8 +21,11 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
   no tag, and only one word is joined. Members mentioned before the word are passed over and stay in `{args}` (`!rule @member 10`). Uses, *Delete prefix call* and Shadow's log are those of the tag that answered.
 - **Mentioning a member** (`!cf @member`), with `reply_ping` on: the tag's message starts with their mention and pings
   them; an embed-only tag gets the mention as its text. The first 3 members mentioned after the name, each once: never the
-  caller, a bot, a webhook, someone not in the server, a role or everyone. Where the text shows the mention already
-  (`{args}`, `{args:text}`), that one pings and none is added. In a reply, the member replied to is pinged as well, nobody twice.
+  caller, a bot, a webhook, someone not in the server (or not loaded yet after a start), a role or everyone. Where the text shows the mention already
+  (`{args}`, `{args:text}`), that one pings and none is added; one in code or in a `<…>` link pings nobody, so it doesn't count,
+  neither in the text nor in the call. In a reply, the member replied to is pinged as well, nobody twice.
+  Where the call is deleted (*Delete prefix call*) and neither the tag's text nor its embed uses `{user}` or `{mention}`, a small last line
+  names who pinged: `Sent by <name>`. A text at the limit is cut to make room for the mentions and this line.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
   messages there, and anyone while the channel is cooling down, get it ephemerally under

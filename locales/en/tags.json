@@ -140,6 +140,15 @@
       }
     }
   },
+  "sent_by": "Sent by {name}",
+  "@sent_by": {
+    "description": "Small line under a tag that pings members, where the message that called it was deleted: who called it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "posted_privately": "{text}\n\n-# Posted privately.",
   "@posted_privately": {
     "description": "A tag shown only to the member, with a small line under it: they can't post in the channel, or it had a tag a moment ago.",
