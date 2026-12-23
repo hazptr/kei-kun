@@ -543,9 +543,9 @@ the audit wrapper on state-changing routes.
 
 ### 12. Front-end toolchain and code standard
 
-- **Node** pinned to an exact LTS release older than the 7-day hold in `web/.node-version` (26.14.0,
-  released 2026-11-30; 26.15.0 came out on 12-07), used by CI (`actions/setup-node`'s
-  `node-version-file`) and by the Dockerfile's `node:26.14.0-trixie-slim` stage; a CI step fails if the
+- **Node** pinned to an exact LTS release older than the 7-day hold in `web/.node-version` (26.15.0,
+  released 2026-12-07), used by CI (`actions/setup-node`'s
+  `node-version-file`) and by the Dockerfile's `node:26.15.0-trixie-slim` stage; a CI step fails if the
   two differ.
 - **pnpm** pinned in `web/package.json`'s `packageManager` field as `pnpm@12.27.0` (released 12-04,
   older than the hold), the one place its version is written:
@@ -598,7 +598,7 @@ the audit wrapper on state-changing routes.
 - **CI**: a `web` job: `setup-node` from `web/.node-version`, pnpm as above, cached store, install,
   `web-lint`, `web-test`, `web-build`, the Node-version match. The docker job builds the image with the
   Node stage. Go jobs are unchanged apart from the tygo check.
-- **Dockerfile**: a first stage `web` (`node:26.14.0-trixie-slim`): copies `web/package.json`, the
+- **Dockerfile**: a first stage `web` (`node:26.15.0-trixie-slim`): copies `web/package.json`, the
   lockfile and the workspace file (a cached layer), installs pnpm and the dependencies, copies the rest
   of `web/`, builds into `/out`. The Go stage copies only what the binary is built from (`go.mod`,
   `go.sum`, `cmd/`, `internal/`), so editing `web/` doesn't invalidate its layers and editing Go

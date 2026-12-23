@@ -23,6 +23,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # They lose the joined forms of some Arabic letters (card's TestArabicJoined).
+      - dependency-name: github.com/go-text/typesetting
+        versions: [0.3.4, 0.3.5]
     groups:
       gomod:
         patterns: ["*"]

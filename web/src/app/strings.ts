@@ -1237,13 +1237,7 @@ export function relativeTime(iso: string, now: number): string {
 
 /** The sign-in outcomes: the callback's `?signin=` values (ADR 0006 §6) and a revoked session. */
 export type SignInOutcome =
-  | "denied"
-  | "cancelled"
-  | "expired"
-  | "busy"
-  | "unavailable"
-  | "blocked"
-  | "revoked";
+  "denied" | "cancelled" | "expired" | "busy" | "unavailable" | "blocked" | "revoked";
 
 /** Each outcome's title and, for refusals, the requirement. */
 export const signInOutcomes: Readonly<

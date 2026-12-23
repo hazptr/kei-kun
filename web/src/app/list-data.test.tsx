@@ -407,9 +407,8 @@ describe("Load more", () => {
     expect(news()?.textContent).toBe("3 new");
     fireEvent.click(news() as HTMLElement);
     await pass(100);
-    for (let n = 21; n <= 123; n++) {
-      expect(screen.getAllByText(`row ${n}`)).toHaveLength(1);
-    }
+    const rows = screen.getAllByText(/^row \d+$/).map((e) => Number(e.textContent?.slice(4)));
+    expect(rows).toEqual(Array.from({ length: 103 }, (_, i) => 123 - i));
     expect(calls.filter((c) => c.includes("before"))).toHaveLength(1);
   });
 
