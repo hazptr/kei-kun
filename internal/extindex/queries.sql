@@ -33,16 +33,17 @@ WHERE guild_id = sqlc.arg(guild_id) AND url = sqlc.arg(url) AND body_hash IS NOT
 
 -- name: ListPackages :many
 -- Listed packages and tombstones, for the diff.
-SELECT pkg, name, code, version, langs, content, apk, icon, lib, sources, (removed_at IS NOT NULL)::boolean AS removed
+SELECT pkg, name, code, version, langs, content, apk, icon, lib, sources, top_code, (removed_at IS NOT NULL)::boolean AS removed
 FROM extindex_packages
 WHERE guild_id = $1 AND url = $2;
 
 -- name: StorePackages :exec
 -- Packages stored as listed, given as a JSON array of objects. version_at is the poll time of a
 -- changed code or a re-add and stays otherwise; a new row takes the given one (NULL on the seed).
-INSERT INTO extindex_packages (guild_id, url, pkg, name, code, version, langs, content, apk, icon, lib, sources,
+-- top_code only rises.
+INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
                               source_ids, updated_at, version_at, name_key, keys, search)
-SELECT sqlc.arg(guild_id), sqlc.arg(url), p.pkg, p.name, p.code, p.version, p.langs, p.content, p.apk, p.icon,
+SELECT sqlc.arg(guild_id), sqlc.arg(url), p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
        p.lib, p.sources, p.source_ids, sqlc.arg(at)::timestamptz, sqlc.narg(version_at)::timestamptz,
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset(sqlc.arg(packages)::jsonb)
@@ -51,6 +52,7 @@ FROM jsonb_to_recordset(sqlc.arg(packages)::jsonb)
 ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     name = EXCLUDED.name,
     code = EXCLUDED.code,
+    top_code = greatest(e.top_code, EXCLUDED.code),
     version = EXCLUDED.version,
     langs = EXCLUDED.langs,
     content = EXCLUDED.content,
@@ -64,9 +66,9 @@ ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     search = EXCLUDED.search,
     updated_at = EXCLUDED.updated_at,
     version_at = CASE
-        WHEN extindex_packages.code <> EXCLUDED.code OR extindex_packages.removed_at IS NOT NULL
+        WHEN e.code <> EXCLUDED.code OR e.removed_at IS NOT NULL
         THEN EXCLUDED.updated_at
-        ELSE extindex_packages.version_at
+        ELSE e.version_at
     END,
     removed_at = NULL;
 
@@ -193,13 +195,12 @@ SELECT greatest(
     coalesce((SELECT s.purged_through FROM extindex_state s WHERE s.guild_id = sqlc.arg(guild_id)::bigint), 0)
 )::bigint;
 
--- name: ListedCodes :many
--- The version codes of the packages (urls[i], pkgs[i]) that are listed.
-SELECT p.url, p.pkg, p.code
-FROM extindex_packages p
-JOIN unnest(sqlc.arg(urls)::text[]) WITH ORDINALITY AS u (url, n) ON u.url = p.url
-JOIN unnest(sqlc.arg(pkgs)::text[]) WITH ORDINALITY AS k (pkg, n) ON k.n = u.n AND k.pkg = p.pkg
-WHERE p.guild_id = sqlc.arg(guild_id) AND p.removed_at IS NULL;
+-- name: Listed :many
+-- Where the packages pkgs are listed, with their version codes.
+SELECT url, pkg, code
+FROM extindex_packages
+WHERE guild_id = $1 AND pkg = ANY(sqlc.arg(pkgs)::text[]) AND removed_at IS NULL
+ORDER BY pkg, url;
 
 -- name: PurgedThrough :one
 -- The highest change ID the retention purge deleted; 0 before any.

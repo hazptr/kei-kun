@@ -374,28 +374,24 @@ func (s *Service) HeadAt(ctx context.Context, q db.DBTX, t time.Time) (int64, er
 	return id, nil
 }
 
-// PackageKey names a package of a repository, by its normalised URL.
-type PackageKey struct {
-	URL, Pkg string
+// Listing is a repository listing a package.
+type Listing struct {
+	URL  string // normalised
+	Code int64
 }
 
-// ListedCodes are the version codes of those of keys the stored indexes list; one that isn't listed
-// is missing.
-func (s *Service) ListedCodes(ctx context.Context, q db.DBTX, keys []PackageKey) (map[PackageKey]int64, error) {
-	out := make(map[PackageKey]int64, len(keys))
-	if len(keys) == 0 {
+// Listed is which repositories list each of pkgs, by package; one nobody lists is missing.
+func (s *Service) Listed(ctx context.Context, q db.DBTX, pkgs []string) (map[string][]Listing, error) {
+	out := make(map[string][]Listing, len(pkgs))
+	if len(pkgs) == 0 {
 		return out, nil
 	}
-	urls, pkgs := make([]string, len(keys)), make([]string, len(keys))
-	for i, k := range keys {
-		urls[i], pkgs[i] = k.URL, k.Pkg
-	}
-	rows, err := queries.New().ListedCodes(ctx, q, queries.ListedCodesParams{GuildID: db.ID64(s.guild), Urls: urls, Pkgs: pkgs})
+	rows, err := queries.New().Listed(ctx, q, queries.ListedParams{GuildID: db.ID64(s.guild), Pkgs: pkgs})
 	if err != nil {
 		return nil, fmt.Errorf("read listed packages: %w", err)
 	}
 	for _, r := range rows {
-		out[PackageKey{URL: r.Url, Pkg: r.Pkg}] = r.Code
+		out[r.Pkg] = append(out[r.Pkg], Listing{URL: r.Url, Code: r.Code})
 	}
 	return out, nil
 }

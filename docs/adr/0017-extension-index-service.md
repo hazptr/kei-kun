@@ -724,5 +724,8 @@ bounded by count, and `/status` has its own goldens.
 `ChangeSet` gains `Since`: when the stored packages were last known to be current before the set
 (`extindex_feeds.current_at`, copied to `extindex_changes.since`; zero for a set logged before the column). An
 unchanged valid index, the seed and an applied index move it. A failure, an invalid body and a held downgrade
-don't. Three calls are new: `HeadAt(t)` (the log's head as it was at a time), `ListedCodes` (the version codes of
-given packages, those not listed left out) and `Interval`.
+don't. Three calls are new: `HeadAt(t)` (the log's head as it was at a time), `Listed` (which
+repositories list given packages, and at which version code) and `Interval`.
+
+A `Change` gains `Seen`: its package was listed with that code or a higher one before
+(`extindex_packages.top_code`), so it brings no new version.

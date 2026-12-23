@@ -97,7 +97,9 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 Each applied index with changes writes one `extindex_changes` row, in the transaction that stores
 the packages and the feed, so a rolled-back poll leaves no row. Its `diff` holds every change with
 the fields a post shows; changes past 2 MiB of JSON (twice the attachment a post can carry) are not
-stored, only counted by kind (`omitted`). `listed` is how many packages the new index lists, which
+stored, only counted by kind (`omitted`). A change is `seen` when the package was already listed with
+that version code or a higher one (`extindex_packages.top_code`), as after a rollback or a removal that was
+undone. `listed` is how many packages the new index lists, which
 tells a consumer when a publish updated the whole repository. The poll is the only writer
 (`TestChangeLogSingleWriter` pins that `insertChange` is reached only from `Poll`), so IDs commit in
 order and a consumer's cursor by ID skips nothing.
@@ -122,7 +124,7 @@ What features read, each taking a `db.DBTX` where a caller may want its own tran
 | `Filter()` | the display filter (`content`, `languages`); safe extensions only while the group is invalid |
 | `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID; each with `Since`, when the index was last known to be current before it |
 | `HeadAt(t)` | the change log's head as it was at `t`: a cursor from then |
-| `ListedCodes(packages)` | the version codes of the packages given that are listed |
+| `Listed(packages)` | which repositories list each of the packages given, with its version code there |
 | `Interval()` | how often a repository is polled; 0 while the group is invalid |
 | `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
 | `Extensions()` | the [catalog](#catalog) |

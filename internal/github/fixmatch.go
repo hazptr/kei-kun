@@ -29,24 +29,35 @@ type setView struct {
 	set *extindex.ChangeSet
 	// maxSpan is the longest span a set starting before the closing may have.
 	maxSpan time.Duration
+	publish bool                  // it brought something new: not only downgrades and versions seen before
 	rebuild bool                  // more than maxSet updates
 	out     map[string]fixPackage // what it published, by package
 	gone    map[string]fixPackage // what it removed
 	matcher *extmatch.Matcher
 }
 
-// newSetView reads set against catalog, the extensions listed now. The matcher also knows every name
+// noNews reports whether c brings no new version: a downgrade, or one that was listed before, as when an
+// index is restored after a rollback.
+func noNews(c *extindex.Change) bool {
+	return c.Kind != extindex.Removed && (c.Downgrade || c.Seen)
+}
+
+// newSetView reads set against catalog, the extensions listed now, and listed, where the packages it
+// changed are listed now. A package more than one repository lists counts for nothing: which of them the
+// issue is about isn't known. The matcher also knows every name
 // the set's packages had, a renamed package's old names as the new one's, but ignore.
-func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, ignore []string, interval time.Duration) *setView {
+func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, listed map[string][]extindex.Listing, ignore []string, interval time.Duration) *setView {
 	counts := maps.Clone(set.Omitted)
 	if counts == nil {
 		counts = map[extindex.ChangeKind]int{}
 	}
 	for i := range set.Changes {
-		counts[set.Changes[i].Kind]++
+		if !noNews(&set.Changes[i]) {
+			counts[set.Changes[i].Kind]++
+		}
 	}
 	v := &setView{
-		set: set, maxSpan: max(spanPolls*interval, minSpan), rebuild: counts[extindex.Updated] > maxSet,
+		set: set, publish: len(counts) > 0, maxSpan: max(spanPolls*interval, minSpan), rebuild: counts[extindex.Updated] > maxSet,
 		out: map[string]fixPackage{}, gone: map[string]fixPackage{},
 	}
 	exts := slices.Clone(catalog)
@@ -59,12 +70,11 @@ func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, ignore []
 		pkg := c.Pkg()
 		shown := c.Shown()
 		p := fixPackage{URL: set.URL, Pkg: pkg, Name: extindex.ShownName(shown), Version: shown.Version, Code: shown.Code, Kind: c.Kind}
-		_, listed := at[pkg]
 		switch {
-		case c.Downgrade:
+		case noNews(c) || len(listed[pkg]) > 1:
 		case c.Kind == extindex.Removed:
 			// One another repository lists, or listed again since, can still be installed.
-			if counts[c.Kind] <= maxSet && !listed {
+			if counts[c.Kind] <= maxSet && len(listed[pkg]) == 0 {
 				v.gone[pkg] = p
 			}
 		case c.Kind != extindex.Readded || counts[c.Kind] <= maxSet:
@@ -96,6 +106,14 @@ func named(m *extmatch.Matcher, title, form string) []string {
 	return nil
 }
 
+// waitsFrom is when f, waiting, began to: its closing, or since it was withdrawn.
+func (f *fix) waitsFrom() time.Time {
+	if f.decided.After(f.closed) {
+		return f.decided
+	}
+	return f.closed
+}
+
 // check moves f, waiting, past the set: published when the set ties it. The decision's time is the
 // caller's.
 func (v *setView) check(f *fix) {
@@ -105,13 +123,21 @@ func (v *setView) check(f *fix) {
 		return // it may hold anything since long before the closing
 	}
 	passed := slices.Contains(f.passed, v.set.URL)
-	if later && !passed {
+	if later && !passed && v.publish {
 		f.passed = append(f.passed, v.set.URL)
 	}
-	if v.rebuild && passed {
+	var about []string
+	switch {
+	case f.reason == reasonWithdrawn: // its packages are known: any newer version of them has the change
+		for i := range f.packages {
+			about = append(about, f.packages[i].Pkg)
+		}
+	case v.rebuild && passed:
 		return // a rebuild fits every closing still waiting
+	default:
+		about = named(v.matcher, f.title, f.form)
 	}
-	reason, pkgs := v.tie(named(v.matcher, f.title, f.form))
+	reason, pkgs := v.tie(about)
 	if len(pkgs) == 0 {
 		return
 	}
@@ -138,14 +164,15 @@ func (v *setView) tie(pkgs []string) (fixReason, []fixPackage) {
 	return "", nil
 }
 
-// stillThere are the packages of f that are still as it says: listed at its version or a later one, or for a
-// removal still not listed.
-func stillThere(f *fix, codes map[extindex.PackageKey]int64) []fixPackage {
+// stillThere are the packages of f that are still as it says by listed, where each is listed now: by its
+// repository alone at its version or a later one, or for a removal by none.
+func stillThere(f *fix, listed map[string][]extindex.Listing) []fixPackage {
 	var out []fixPackage
 	for i := range f.packages {
 		p := &f.packages[i]
-		code, listed := codes[p.key()]
-		if f.reason == reasonRemoved && !listed || f.reason == reasonOut && listed && code >= p.Code {
+		in := listed[p.Pkg]
+		if f.reason == reasonRemoved && len(in) == 0 ||
+			f.reason == reasonOut && len(in) == 1 && in[0].URL == p.URL && in[0].Code >= p.Code {
 			out = append(out, *p)
 		}
 	}

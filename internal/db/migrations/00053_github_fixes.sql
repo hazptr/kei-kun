@@ -3,16 +3,12 @@
 -- +goose Up
 
 -- Where someone waits for an issue (ADR 0027 §2): one row per issue and channel, a thread being its
--- own channel. Never the message's text.
+-- own channel. The messages that named it are in github_asks; a row without any is told nothing.
 CREATE TABLE github_mentions (
     guild_id     BIGINT      NOT NULL,
     repo         TEXT        NOT NULL,
     number       INT         NOT NULL,
     channel_id   BIGINT      NOT NULL,
-    message_id   BIGINT      NOT NULL,      -- the newest message naming the issue: what is replied to
-    hint_id      BIGINT,                    -- the hint that made the row; NULL: someone named the issue
-    asker_id     BIGINT,                    -- NULL: nobody to ping
-    asked_at     TIMESTAMPTZ,               -- the asker's mention
     created_at   TIMESTAMPTZ NOT NULL,      -- when the channel began to wait: what was out by then isn't announced
     mentioned_at TIMESTAMPTZ NOT NULL,      -- the last mention
     nonce        TEXT,                      -- the message being sent that has this row; NULL: none
@@ -24,7 +20,22 @@ CREATE TABLE github_mentions (
     FOREIGN KEY (guild_id, repo) REFERENCES github_repos ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX github_mentions_age ON github_mentions (guild_id, mentioned_at);
-CREATE INDEX github_mentions_hint ON github_mentions (guild_id, hint_id) WHERE hint_id IS NOT NULL;
+
+-- The newest messages naming a mention's issue: its newest left is replied to, and the newest with an
+-- asker says whom to ping. Never the text.
+CREATE TABLE github_asks (
+    guild_id   BIGINT      NOT NULL,
+    repo       TEXT        NOT NULL,
+    number     INT         NOT NULL,
+    channel_id BIGINT      NOT NULL,
+    message_id BIGINT      NOT NULL,
+    hint       BOOLEAN     NOT NULL DEFAULT false,  -- the bot's own hint
+    asker_id   BIGINT,                              -- NULL: nobody to ping
+    asked_at   TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (guild_id, repo, number, channel_id, message_id),
+    FOREIGN KEY (guild_id, repo, number, channel_id) REFERENCES github_mentions ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX github_asks_hint ON github_asks (guild_id, message_id) WHERE hint;
 
 -- One row per closing a channel waits for (ADR 0027 §1).
 CREATE TABLE github_fixes (
@@ -48,4 +59,5 @@ CREATE INDEX github_fixes_closed ON github_fixes (guild_id, closed_at, id);
 
 -- +goose Down
 DROP TABLE github_fixes;
+DROP TABLE github_asks;
 DROP TABLE github_mentions;

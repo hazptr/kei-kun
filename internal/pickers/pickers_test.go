@@ -65,3 +65,47 @@ func TestChannelsFor(t *testing.T) {
 		}
 	}
 }
+
+// TestSeesThreads: a thread goes by its parent, a private one also by Manage Threads there, one whose
+// parent isn't cached by nothing.
+func TestSeesThreads(t *testing.T) {
+	t.Parallel()
+	const reader, keeper, manager = snowflake.ID(30), snowflake.ID(31), snowflake.ID(32)
+	g := discordtest.GuildID
+	c := discordtest.Caches()
+	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: g}})
+	c.AddRole(discord.Role{ID: g, GuildID: g})
+	c.AddRole(discord.Role{ID: reader, GuildID: g, Permissions: discord.PermissionViewChannel})
+	c.AddRole(discord.Role{ID: keeper, GuildID: g, Permissions: discord.PermissionViewChannel | discord.PermissionManageThreads})
+	c.AddRole(discord.Role{ID: manager, GuildID: g, Permissions: discord.PermissionManageThreads})
+	var text discord.GuildTextChannel
+	if err := text.UnmarshalJSON(fmt.Appendf(nil, `{"id":"1","type":0,"guild_id":"%d","name":"c"}`, g)); err != nil {
+		t.Fatal(err)
+	}
+	c.AddChannel(text)
+	thread := func(typ discord.ChannelType, parent int) discord.GuildThread {
+		var th discord.GuildThread
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"2","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`, typ, g, parent), &th); err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	public, private := thread(discord.ChannelTypeGuildPublicThread, 1), thread(discord.ChannelTypeGuildPrivateThread, 1)
+	lost := thread(discord.ChannelTypeGuildPublicThread, 5)
+	for _, tt := range []struct {
+		name                  string
+		mem                   core.Member
+		public, private, lost bool
+	}{
+		{"nobody", core.Member{}, false, false, false},
+		{"reader", core.Member{RoleIDs: []snowflake.ID{reader}}, true, false, false},
+		{"thread manager", core.Member{RoleIDs: []snowflake.ID{keeper}}, true, true, false},
+		{"manager without the channel", core.Member{RoleIDs: []snowflake.ID{manager}}, false, false, false},
+		{"administrator", core.Member{Permissions: discord.PermissionAdministrator}, true, true, true},
+	} {
+		sees := Sees(c, g, webapi.Viewer{UserID: 9, Member: tt.mem})
+		if a, b, l := sees(public), sees(private), sees(lost); a != tt.public || b != tt.private || l != tt.lost {
+			t.Errorf("%s sees %v, %v, %v", tt.name, a, b, l)
+		}
+	}
+}

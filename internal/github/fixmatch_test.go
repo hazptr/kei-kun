@@ -67,12 +67,22 @@ func TestFixTies(t *testing.T) {
 	down := scans
 	down.Downgrade = true
 
+	seen := scans
+	seen.Seen = true
+	seenAgain := readded(scansPkg, "Example Scans", 4)
+	seenAgain.Seen = true
+	restored := fillers(30, fillUpdated)
+	for i := range restored {
+		restored[i].Seen = true
+	}
+
 	tests := []struct {
 		name     string
 		title    string // "": "Example Scans: no pages"
 		form     string
 		ignore   string
 		interval time.Duration // 0: 5 minutes
+		shared   bool          // another repository lists Example Scans too
 		sets     []extindex.ChangeSet
 		want     string // reason and packages; "" waiting
 	}{
@@ -97,6 +107,11 @@ func TestFixTies(t *testing.T) {
 		{name: "a downgrade", sets: []extindex.ChangeSet{set(1, 6, down)}},
 		{name: "added", sets: []extindex.ChangeSet{set(1, 6, extindex.Change{Kind: extindex.Added, New: pkg("new.one", "Example Scans", 1)})}, title: "Add Example Scans", want: "out new.one@1.6.1"},
 		{name: "readded", sets: []extindex.ChangeSet{set(1, 6, readded(scansPkg, "Example Scans", 4))}, want: "out example.scans@1.6.4"},
+		{name: "readded as it was", sets: []extindex.ChangeSet{set(1, 6, seenAgain)}},
+		{name: "restored after a rollback", sets: []extindex.ChangeSet{set(1, 6, seen)}},
+		{name: "the next version after a restored index", sets: []extindex.ChangeSet{set(1, 6, append(restored, seen)...), set(6, 11, rebuild...)}, want: "out example.scans@1.6.9"},
+		{name: "one update among the restored", sets: []extindex.ChangeSet{set(1, 6, other), set(6, 11, append(restored, scans)...)}, want: "out example.scans@1.6.9"},
+		{name: "two repositories list it", shared: true, sets: []extindex.ChangeSet{set(1, 6, scans)}},
 		{name: "26 re-adds", sets: []extindex.ChangeSet{set(1, 6, append(fillers(25, fillReadded), readded(scansPkg, "Example Scans", 4))...)}},
 		{name: "removed", title: "Old Comics is down", sets: []extindex.ChangeSet{set(1, 6, removed("old.comics", "Old Comics"))}, want: "removed old.comics@1.6.1"},
 		{name: "removed but listed", sets: []extindex.ChangeSet{set(1, 6, removed(scansPkg, "Example Scans"))}},
@@ -122,6 +137,13 @@ func TestFixTies(t *testing.T) {
 				f.title = "Example Scans: no pages"
 			}
 			var ignore []string
+			listed := map[string][]extindex.Listing{}
+			for i := range catalog {
+				listed[catalog[i].Pkg] = []extindex.Listing{{URL: extRepo}}
+			}
+			if tt.shared {
+				listed[scansPkg] = append(listed[scansPkg], extindex.Listing{URL: extRepo2})
+			}
 			if tt.ignore != "" {
 				ignore = []string{tt.ignore}
 			}
@@ -135,7 +157,7 @@ func TestFixTies(t *testing.T) {
 				}
 				s := tt.sets[i]
 				s.ID = int64(i + 1)
-				newSetView(&s, catalog, ignore, interval).check(&f)
+				newSetView(&s, catalog, listed, ignore, interval).check(&f)
 				if f.after != s.ID {
 					t.Errorf("after set %d the row is at %d", s.ID, f.after)
 				}
@@ -161,29 +183,29 @@ func TestFixTies(t *testing.T) {
 func TestStillThere(t *testing.T) {
 	t.Parallel()
 	a, b := fixPackage{URL: extRepo, Pkg: "a", Code: 5}, fixPackage{URL: extRepo, Pkg: "b", Code: 5}
-	codes := func(kv ...any) map[extindex.PackageKey]int64 {
-		out := map[extindex.PackageKey]int64{}
-		for i := 0; i < len(kv); i += 2 {
-			out[extindex.PackageKey{URL: extRepo, Pkg: kv[i].(string)}] = int64(kv[i+1].(int)) //nolint:errcheck // the table's own values
-		}
-		return out
+	at := func(url string, code int64) extindex.Listing { return extindex.Listing{URL: url, Code: code} }
+	listed := func(a, b []extindex.Listing) map[string][]extindex.Listing {
+		return map[string][]extindex.Listing{"a": a, "b": b}
 	}
+	type l = []extindex.Listing
 	for _, tt := range []struct {
 		name   string
 		reason fixReason
-		codes  map[extindex.PackageKey]int64
+		listed map[string][]extindex.Listing
 		want   string
 	}{
-		{"both listed", reasonOut, codes("a", 5, "b", 6), "a b"},
-		{"one gone", reasonOut, codes("a", 5), "a"},
-		{"one rolled back", reasonOut, codes("a", 4, "b", 5), "b"},
-		{"both gone", reasonOut, codes(), ""},
-		{"removed", reasonRemoved, codes(), "a b"},
-		{"one listed again", reasonRemoved, codes("a", 5), "b"},
+		{"both listed", reasonOut, listed(l{at(extRepo, 5)}, l{at(extRepo, 6)}), "a b"},
+		{"one gone", reasonOut, listed(l{at(extRepo, 5)}, nil), "a"},
+		{"one rolled back", reasonOut, listed(l{at(extRepo, 4)}, l{at(extRepo, 5)}), "b"},
+		{"both gone", reasonOut, listed(nil, nil), ""},
+		{"removed", reasonRemoved, listed(nil, nil), "a b"},
+		{"one listed by another repository too", reasonOut, listed(l{at(extRepo, 5), at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
+		{"one listed by another repository instead", reasonOut, listed(l{at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
+		{"one listed again", reasonRemoved, listed(l{at(extRepo, 5)}, nil), "b"},
 	} {
 		f := fix{reason: tt.reason, packages: []fixPackage{a, b}}
 		var got []string
-		for _, p := range stillThere(&f, tt.codes) {
+		for _, p := range stillThere(&f, tt.listed) {
 			got = append(got, p.Pkg)
 		}
 		if s := strings.Join(got, " "); s != tt.want {

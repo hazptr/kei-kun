@@ -6,16 +6,20 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/disgoorg/disgo/discord"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 const (
 	// capSettingsView views the Fixes page, as the settings pages.
 	capSettingsView core.CapID = "settings.view"
-	// discordMessageURL links a message: server, channel, message.
+	// discordMessageURL links a message: server, channel, message; discordChannelURL a channel.
 	discordMessageURL = "https://discord.com/channels/%d/%d/%d"
+	discordChannelURL = "https://discord.com/channels/%d/%d"
 	// maxFixChannels is the channels a fix lists on the page.
 	maxFixChannels = 20
 )
@@ -65,12 +69,14 @@ func (m *Module) listFixes(r *http.Request) (webapi.Page[Fix], error) {
 	}
 	page := webapi.Page[Fix]{Items: []Fix{}}
 	ctx := r.Context()
-	err = db.Read(ctx, m.pool, func(q db.DBTX) error { return m.readFixes(ctx, q, status, before, limit, &page) })
+	sees := pickers.Sees(m.discord.Caches, m.guild, webapi.ViewerOf(r))
+	err = db.Read(ctx, m.pool, func(q db.DBTX) error { return m.readFixes(ctx, q, sees, status, before, limit, &page) })
 	return page, err
 }
 
-// readFixes reads into page at most limit closings with status (nil: any) after before.
-func (m *Module) readFixes(ctx context.Context, q db.DBTX, status *string, before *fixCursor, limit int, page *webapi.Page[Fix]) error {
+// readFixes reads into page at most limit closings with status (nil: any) after before, naming the
+// channels the viewer sees; another shows as its ID.
+func (m *Module) readFixes(ctx context.Context, q db.DBTX, sees func(discord.GuildChannel) bool, status *string, before *fixCursor, limit int, page *webapi.Page[Fix]) error {
 	rows, err := fixPage(ctx, q, m.guild, status, before, limit+1)
 	if err != nil {
 		return err
@@ -94,8 +100,11 @@ func (m *Module) readFixes(ctx context.Context, q db.DBTX, status *string, befor
 		f := &page.Items[at[c.ID]]
 		f.Total = int(c.Total)
 		ch := db.FromDB(c.ChannelID)
-		wire := FixChannel{ID: ch, Jump: fmt.Sprintf(discordMessageURL, m.guild, ch, db.FromDB(c.MessageID)), Result: FixResult(c.Result)}
-		if cached, ok := m.discord.Caches.Channel(ch); ok {
+		wire := FixChannel{ID: ch, Jump: fmt.Sprintf(discordChannelURL, m.guild, ch), Result: FixResult(c.Result)}
+		if c.MessageID != 0 {
+			wire.Jump = fmt.Sprintf(discordMessageURL, m.guild, ch, db.FromDB(c.MessageID))
+		}
+		if cached, ok := m.discord.Caches.Channel(ch); ok && sees(cached) {
 			wire.Name = cached.Name()
 		}
 		f.Channels = append(f.Channels, wire)

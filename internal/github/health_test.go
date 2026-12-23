@@ -65,7 +65,7 @@ func fixedHealth(t *testing.T) (on, trial, bad core.Health) {
 	trial = h.m.Health(h.ctx)
 	h.edit(func(s *Settings) { s.Fixed, s.Repositories[0].Match = FixedOn, MatchOff })
 	h.cat.configure(true, false)
-	h.m.queryFails = queryFailsShown
+	h.m.queryFails[appRepo] = queryFailsShown
 	return on, trial, h.m.Health(h.ctx)
 }
 

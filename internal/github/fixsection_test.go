@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -20,6 +22,11 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // getFixes answers GET /fixes?query; the status of a refusal.
 func (h *fixHarness) getFixes(query string) (webapi.Page[Fix], int) {
+	h.t.Helper()
+	return h.getFixesAs(webapi.Viewer{Member: core.Member{UserID: owner, GuildOwnerID: owner}}, query)
+}
+
+func (h *fixHarness) getFixesAs(v webapi.Viewer, query string) (webapi.Page[Fix], int) {
 	h.t.Helper()
 	s, err := webapi.Collect(h.m)
 	if err != nil {
@@ -31,7 +38,7 @@ func (h *fixHarness) getFixes(query string) (webapi.Page[Fix], int) {
 	}
 	rec := httptest.NewRecorder()
 	var page webapi.Page[Fix]
-	if err := s.Endpoints[i].Serve(rec, httptest.NewRequestWithContext(h.ctx, http.MethodGet, "/x?"+query, http.NoBody)); err != nil {
+	if err := s.Endpoints[i].Serve(rec, httptest.NewRequestWithContext(webapi.WithViewer(h.ctx, v), http.MethodGet, "/x?"+query, http.NoBody)); err != nil {
 		var ae *webapi.Error
 		if !errors.As(err, &ae) {
 			h.t.Fatal(err)
@@ -118,8 +125,8 @@ func TestFixesPageMany(t *testing.T) {
 	h := newFixHarness(t)
 	h.say(hintChan, fixA, "#1")
 	h.closeIssue(1, "completed", "pr")
-	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, message_id, created_at, mentioned_at)
-		SELECT $1, $2, 1, n, n, $3, $3 FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, h.clk.now(), maxFixChannels+4); err != nil {
+	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
+		SELECT $1, $2, 1, n, $3, $3 FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, h.clk.now(), maxFixChannels+4); err != nil {
 		t.Fatal(err)
 	}
 	h.fixes(0)
@@ -182,6 +189,7 @@ func TestFixedReplyFits(t *testing.T) {
 	ms := make([]dueMention, maxFixLines)
 	long := strings.Repeat("*", 500)
 	for i := range ms {
+		h.client.Caches.AddMember(discord.Member{GuildID: testGuild, User: discord.User{ID: fixA + snowflake.ID(i)}})
 		ms[i] = dueMention{
 			fix:      fix{refKey: refKey{appRepo, i + 1}, reason: reasonOut, title: long, packages: []fixPackage{{Name: long, Version: long}, {Name: long, Version: long}, {Name: long, Version: long}}},
 			repoName: strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), asker: fixA + snowflake.ID(i), askedAt: h.clk.now().Add(-time.Hour),
@@ -196,5 +204,28 @@ func TestFixedReplyFits(t *testing.T) {
 	}
 	if mc, _, _ := h.m.fixedMessage(&s, ms[:1]); len([]rune(mc.Content)) > maxContent {
 		t.Errorf("one issue has %d characters", len([]rune(mc.Content)))
+	}
+}
+
+// TestFixesPageHidden: a channel or thread the viewer can't see is its ID alone.
+func TestFixesPageHidden(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintThread, fixA, "#1")
+	h.closeIssue(1, "completed", "pr")
+	h.fixes(0)
+	name := func(v webapi.Viewer) string {
+		page, _ := h.getFixesAs(v, "")
+		c := page.Items[0].Channels[0]
+		if c.ID != hintThread {
+			t.Fatalf("channel %+v", c)
+		}
+		return c.Name
+	}
+	if got := name(webapi.Viewer{Member: core.Member{UserID: owner, GuildOwnerID: owner}}); got != "Question" {
+		t.Errorf("the owner reads %q", got)
+	}
+	if got := name(webapi.Viewer{UserID: fixB, Member: core.Member{UserID: fixB}}); got != "" {
+		t.Errorf("a viewer without access reads %q", got)
 	}
 }

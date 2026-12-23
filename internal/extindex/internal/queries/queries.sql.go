@@ -500,7 +500,7 @@ func (q *Queries) ListFeeds(ctx context.Context, db DBTX, guildID int64) ([]List
 }
 
 const listPackages = `-- name: ListPackages :many
-SELECT pkg, name, code, version, langs, content, apk, icon, lib, sources, (removed_at IS NOT NULL)::boolean AS removed
+SELECT pkg, name, code, version, langs, content, apk, icon, lib, sources, top_code, (removed_at IS NOT NULL)::boolean AS removed
 FROM extindex_packages
 WHERE guild_id = $1 AND url = $2
 `
@@ -521,6 +521,7 @@ type ListPackagesRow struct {
 	Icon    *string
 	Lib     *string
 	Sources []byte
+	TopCode int64
 	Removed bool
 }
 
@@ -545,6 +546,7 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 			&i.Icon,
 			&i.Lib,
 			&i.Sources,
+			&i.TopCode,
 			&i.Removed,
 		); err != nil {
 			return nil, err
@@ -557,36 +559,34 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 	return items, nil
 }
 
-const listedCodes = `-- name: ListedCodes :many
-SELECT p.url, p.pkg, p.code
-FROM extindex_packages p
-JOIN unnest($1::text[]) WITH ORDINALITY AS u (url, n) ON u.url = p.url
-JOIN unnest($2::text[]) WITH ORDINALITY AS k (pkg, n) ON k.n = u.n AND k.pkg = p.pkg
-WHERE p.guild_id = $3 AND p.removed_at IS NULL
+const listed = `-- name: Listed :many
+SELECT url, pkg, code
+FROM extindex_packages
+WHERE guild_id = $1 AND pkg = ANY($2::text[]) AND removed_at IS NULL
+ORDER BY pkg, url
 `
 
-type ListedCodesParams struct {
-	Urls    []string
-	Pkgs    []string
+type ListedParams struct {
 	GuildID int64
+	Pkgs    []string
 }
 
-type ListedCodesRow struct {
+type ListedRow struct {
 	Url  string
 	Pkg  string
 	Code int64
 }
 
-// The version codes of the packages (urls[i], pkgs[i]) that are listed.
-func (q *Queries) ListedCodes(ctx context.Context, db DBTX, arg ListedCodesParams) ([]ListedCodesRow, error) {
-	rows, err := db.Query(ctx, listedCodes, arg.Urls, arg.Pkgs, arg.GuildID)
+// Where the packages pkgs are listed, with their version codes.
+func (q *Queries) Listed(ctx context.Context, db DBTX, arg ListedParams) ([]ListedRow, error) {
+	rows, err := db.Query(ctx, listed, arg.GuildID, arg.Pkgs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListedCodesRow
+	var items []ListedRow
 	for rows.Next() {
-		var i ListedCodesRow
+		var i ListedRow
 		if err := rows.Scan(&i.Url, &i.Pkg, &i.Code); err != nil {
 			return nil, err
 		}
@@ -783,9 +783,9 @@ func (q *Queries) SearchPackages(ctx context.Context, db DBTX, arg SearchPackage
 }
 
 const storePackages = `-- name: StorePackages :exec
-INSERT INTO extindex_packages (guild_id, url, pkg, name, code, version, langs, content, apk, icon, lib, sources,
+INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
                               source_ids, updated_at, version_at, name_key, keys, search)
-SELECT $1, $2, p.pkg, p.name, p.code, p.version, p.langs, p.content, p.apk, p.icon,
+SELECT $1, $2, p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
        p.lib, p.sources, p.source_ids, $3::timestamptz, $4::timestamptz,
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset($5::jsonb)
@@ -794,6 +794,7 @@ FROM jsonb_to_recordset($5::jsonb)
 ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     name = EXCLUDED.name,
     code = EXCLUDED.code,
+    top_code = greatest(e.top_code, EXCLUDED.code),
     version = EXCLUDED.version,
     langs = EXCLUDED.langs,
     content = EXCLUDED.content,
@@ -807,9 +808,9 @@ ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     search = EXCLUDED.search,
     updated_at = EXCLUDED.updated_at,
     version_at = CASE
-        WHEN extindex_packages.code <> EXCLUDED.code OR extindex_packages.removed_at IS NOT NULL
+        WHEN e.code <> EXCLUDED.code OR e.removed_at IS NOT NULL
         THEN EXCLUDED.updated_at
-        ELSE extindex_packages.version_at
+        ELSE e.version_at
     END,
     removed_at = NULL
 `
@@ -824,6 +825,7 @@ type StorePackagesParams struct {
 
 // Packages stored as listed, given as a JSON array of objects. version_at is the poll time of a
 // changed code or a re-add and stays otherwise; a new row takes the given one (NULL on the seed).
+// top_code only rises.
 func (q *Queries) StorePackages(ctx context.Context, db DBTX, arg StorePackagesParams) error {
 	_, err := db.Exec(ctx, storePackages,
 		arg.GuildID,

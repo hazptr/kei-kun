@@ -32,10 +32,10 @@ type fakeCatalog struct {
 	// noRepos and invalid set Configured: no repository, or invalid settings; else one.
 	noRepos, invalid bool
 
-	// log is the change log and listed the codes ListedCodes finds, for fixed replies; every is
+	// log is the change log and listed what Listed finds, for fixed replies; every is
 	// Interval, and logErr fails the log's reads.
 	log    []extindex.ChangeSet
-	listed map[extindex.PackageKey]int64
+	listed map[string][]extindex.Listing
 	every  time.Duration
 	logErr error
 }
@@ -64,13 +64,13 @@ func (f *fakeCatalog) HeadAt(_ context.Context, _ db.DBTX, t time.Time) (int64, 
 	return head, f.logErr
 }
 
-func (f *fakeCatalog) ListedCodes(_ context.Context, _ db.DBTX, keys []extindex.PackageKey) (map[extindex.PackageKey]int64, error) {
+func (f *fakeCatalog) Listed(_ context.Context, _ db.DBTX, pkgs []string) (map[string][]extindex.Listing, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := map[extindex.PackageKey]int64{}
-	for _, k := range keys {
-		if code, ok := f.listed[k]; ok {
-			out[k] = code
+	out := map[string][]extindex.Listing{}
+	for _, p := range pkgs {
+		if l := f.listed[p]; len(l) > 0 {
+			out[p] = slices.Clone(l)
 		}
 	}
 	return out, f.logErr

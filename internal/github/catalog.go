@@ -25,11 +25,11 @@ import (
 type Catalog interface {
 	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 	Configured() (n int, valid bool)
-	// Changes, HeadAt, ListedCodes and Interval are extindex.Service's: the change log fixed replies
+	// Changes, HeadAt, Listed and Interval are extindex.Service's: the change log fixed replies
 	// follow (ADR 0027 §1).
 	Changes(ctx context.Context, q db.DBTX, after int64, limit int) ([]extindex.ChangeSet, int64, error)
 	HeadAt(ctx context.Context, q db.DBTX, t time.Time) (int64, error)
-	ListedCodes(ctx context.Context, q db.DBTX, keys []extindex.PackageKey) (map[extindex.PackageKey]int64, error)
+	Listed(ctx context.Context, q db.DBTX, pkgs []string) (map[string][]extindex.Listing, error)
 	Interval() time.Duration
 }
 

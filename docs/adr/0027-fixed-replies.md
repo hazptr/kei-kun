@@ -117,6 +117,8 @@ would fit it by accident.
   is over an hour old.
 - A fix that is in a skipped set stays silent, unless a later publish updates the extension again.
 - A repository that finishes an older build after a new merge can publish a version without the fix.
+- A change that is reverted while its issue stays closed isn't noticed: the next version of that extension is
+  announced.
 - Extensions with similar names can be confused. Former names of an extension's sources, and changes past
   the log's 2 MiB per set, aren't seen.
 
@@ -342,11 +344,30 @@ manual button for staff. Direct messages to members who follow an extension or i
     pinged in one, and both are told.
   - **A row that waits is matched before it is given up** (§1), if it closed at most 4 days ago: a publish
     during downtime isn't lost. Older ones are old news.
-  - **A package back at a lower version** counts as no longer there (§3): `extindex.ListedCodes` instead of
-    `Listed`.
+  - **A package back at a lower version** counts as no longer there (§3): `extindex.Listed` gives its version code.
   - **A removal counts only when no repository lists the package** (§1): it can still be installed.
   - **A message an earlier step answered** still counts as a mention (§2): the member asked.
   - **Links** also count by the repository's name on GitHub when it was renamed (§2).
   - **Migrations** `00052_extindex_since.sql` and `00053_github_fixes.sql`. `github_fixes` has an `id`, for the
     page's order.
   - **The page** lists the first 20 channels of an issue and counts the rest (§6).
+- 2026-12-23, after its review:
+  - **Who asked is read again before the send** (§3). The newest messages naming an issue are kept per channel
+    (`github_asks`, 3 with an asker and 3 without, replacing `message_id`, `hint_id`, `asker_id` and `asked_at` in
+    §5). The job reads them from Discord: one deleted, or edited so that it no longer names the issue, is
+    forgotten, and the one before it counts. With none left the result is `gone`. This also covers what happened while
+    the bot was down, which following delete and edit events wouldn't, and calls nothing on the event path. An
+    unedited message's text isn't read again, since a changed default repository or alias would change its meaning.
+  - **Who left isn't pinged** (§3): anyone the member cache doesn't hold. After a start the job waits until it holds
+    95 % of the members, at most 10 minutes.
+  - **A package more than one extension repository lists** says nothing (§1): which of them the issue is about
+    isn't known.
+  - **A version already seen is no publish** (§1): an index restored after a rollback, or a package listed again
+    as it was (`extindex_packages.top_code`, `Change.Seen`). A set with nothing new isn't a publish after the closing
+    either, so it doesn't use up the first one.
+  - **`withdrawn` isn't final** (§3): the row waits 3 more days for a newer version of the same packages, even in
+    a set with over 25 updates. The withdrawn version coming back is not announced.
+  - **Channels whose last try failed go last** (§3), so a few that keep failing don't hold up the others.
+  - **Failed queries count per repository** (§6), while it has closings to ask about.
+  - **The page names only what the viewer may see** (§6), by the settings pages' rule for channels and threads, now in
+    `pickers.Sees`.

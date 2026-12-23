@@ -60,8 +60,6 @@ type fixPackage struct {
 	Kind    extindex.ChangeKind `json:"kind"`
 }
 
-func (p *fixPackage) key() extindex.PackageKey { return extindex.PackageKey{URL: p.URL, Pkg: p.Pkg} }
-
 // fix is a closing some channel waits for.
 type fix struct {
 	refKey
@@ -83,11 +81,22 @@ type dueMention struct {
 	fix
 	repoName string // as shown and linked
 	channel  snowflake.ID
-	message  snowflake.ID
-	asker    snowflake.ID // 0 none
-	askedAt  time.Time
-	pinged   bool   // the asker was pinged about this closing in another channel
-	nonce    string // the message it is being sent in; "" none
+	pinged   []snowflake.ID // whom messages in other channels pinged about this closing
+	nonce    string         // the message it is being sent in; "" none
+	// message is the newest one naming the issue that still does, asker whom the newest of them with
+	// one says to ping (0 none), at askedAt: read before a send (stillAsked).
+	message snowflake.ID
+	asker   snowflake.ID
+	askedAt time.Time
+}
+
+// ask is a message naming an issue in a channel that waits for it.
+type ask struct {
+	ref     refKey
+	message snowflake.ID
+	hint    bool         // the bot's own hint
+	asker   snowflake.ID // whom it says to ping; 0 nobody
+	at      time.Time
 }
 
 func decodePackages(raw []byte) ([]fixPackage, error) {
@@ -98,8 +107,7 @@ func decodePackages(raw []byte) ([]fixPackage, error) {
 	return out, nil
 }
 
-// storeMention stores j's mention of ref; false when the item isn't one to wait for, or a newer
-// message is stored.
+// storeMention stores j's mention of ref; false when the item isn't one to wait for.
 func storeMention(ctx context.Context, q queries.DBTX, guild snowflake.ID, j *mentionJob, ref refKey) (bool, error) {
 	var asker *int64
 	if j.asker != 0 {
@@ -113,7 +121,53 @@ func storeMention(ctx context.Context, q queries.DBTX, guild snowflake.ID, j *me
 	if err != nil {
 		return false, fmt.Errorf("store mention of %s#%d: %w", ref.repo, ref.number, err)
 	}
-	return n > 0, nil
+	if n == 0 {
+		return false, nil
+	}
+	if err := queries.New().TrimAsks(ctx, q, queries.TrimAsksParams{
+		GuildID: db.ID64(guild), Repo: ref.repo, Number: clamp32(ref.number), ChannelID: db.ID64(j.channel), Keep: maxAsks,
+	}); err != nil {
+		return false, fmt.Errorf("trim mentions of %s#%d: %w", ref.repo, ref.number, err)
+	}
+	return true, nil
+}
+
+// listAsks are the messages naming refs in ch, the newest first.
+func listAsks(ctx context.Context, q queries.DBTX, guild, ch snowflake.ID, refs []refKey) ([]ask, error) {
+	repos, numbers := refArrays(refs)
+	rows, err := queries.New().ListAsks(ctx, q, queries.ListAsksParams{
+		GuildID: db.ID64(guild), ChannelID: db.ID64(ch), Repos: repos, Numbers: numbers,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list who asked in %d: %w", ch, err)
+	}
+	out := make([]ask, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		out[i] = ask{ref: refKey{r.Repo, int(r.Number)}, message: db.FromDB(r.MessageID), hint: r.Hint, at: r.AskedAt}
+		if r.AskerID != nil {
+			out[i].asker = db.FromDB(*r.AskerID)
+		}
+	}
+	return out, nil
+}
+
+// deleteAsks forgets asks of ch.
+func deleteAsks(ctx context.Context, q queries.DBTX, guild, ch snowflake.ID, asks []ask) error {
+	if len(asks) == 0 {
+		return nil
+	}
+	refs, messages := make([]refKey, len(asks)), make([]int64, len(asks))
+	for i := range asks {
+		refs[i], messages[i] = asks[i].ref, db.ID64(asks[i].message)
+	}
+	repos, numbers := refArrays(refs)
+	if err := queries.New().DeleteAsks(ctx, q, queries.DeleteAsksParams{
+		GuildID: db.ID64(guild), ChannelID: db.ID64(ch), Repos: repos, Numbers: numbers, Messages: messages,
+	}); err != nil {
+		return fmt.Errorf("forget deleted messages in %d: %w", ch, err)
+	}
+	return nil
 }
 
 // refArrays are refs as queries take them.
@@ -137,7 +191,7 @@ func storeHintMentions(ctx context.Context, q queries.DBTX, guild, thread, hint 
 	return nil
 }
 
-// deleteHintMentions deletes the mentions hint made and nobody has renewed.
+// deleteHintMentions deletes the mentions hint made, but where someone named the issue too.
 func deleteHintMentions(ctx context.Context, q queries.DBTX, guild, hint snowflake.ID) error {
 	if err := queries.New().DeleteHintMentions(ctx, q, queries.DeleteHintMentionsParams{GuildID: db.ID64(guild), HintID: db.ID64(hint)}); err != nil {
 		return fmt.Errorf("delete hint mentions: %w", err)
@@ -284,11 +338,10 @@ func dueMentions(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos 
 				packages: pkgs, after: r.AfterChange, passed: r.Passed, published: orZero(r.PublishedAt), decided: orZero(r.DecidedAt),
 				title: r.Title, labels: r.Labels,
 			},
-			repoName: displayName(r.Repo, r.FullName), channel: db.FromDB(r.ChannelID), message: db.FromDB(r.MessageID),
-			askedAt: orZero(r.AskedAt), pinged: r.Pinged,
+			repoName: displayName(r.Repo, r.FullName), channel: db.FromDB(r.ChannelID),
 		}
-		if r.AskerID != nil {
-			out[i].asker = db.FromDB(*r.AskerID)
+		for _, id := range r.Pinged {
+			out[i].pinged = append(out[i].pinged, db.FromDB(id))
 		}
 		if r.Nonce != nil {
 			out[i].nonce = *r.Nonce

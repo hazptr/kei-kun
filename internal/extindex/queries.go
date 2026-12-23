@@ -179,7 +179,7 @@ func listPackages(ctx context.Context, q queries.DBTX, guild snowflake.ID, url s
 		for _, s := range src {
 			p.Sources = append(p.Sources, Source(s))
 		}
-		out[i] = Stored{Package: p, Removed: r.Removed}
+		out[i] = Stored{Package: p, Removed: r.Removed, Top: r.TopCode}
 	}
 	return out, nil
 }
@@ -319,6 +319,7 @@ type storedChange struct {
 	Old       *storedPackage `json:"old,omitempty"`
 	New       *storedPackage `json:"new,omitempty"`
 	Downgrade bool           `json:"downgrade,omitempty"`
+	Seen      bool           `json:"seen,omitempty"`
 }
 
 type storedPackage struct {
@@ -353,7 +354,7 @@ func encodeDiff(changes []Change, listed int) ([]byte, error) {
 	size := 0
 	for i := range changes {
 		c := &changes[i]
-		sc := storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade}
+		sc := storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade, Seen: c.Seen}
 		raw, err := json.Marshal(sc)
 		if err != nil {
 			return nil, fmt.Errorf("encode diff: %w", err)
@@ -384,7 +385,7 @@ func decodeDiff(raw []byte) (postDiff, error) {
 	out := postDiff{Changes: make([]Change, len(d.Changes)), Omitted: d.Omitted, Listed: d.Listed}
 	for i := range d.Changes {
 		c := &d.Changes[i]
-		out.Changes[i] = Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade}
+		out.Changes[i] = Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade, Seen: c.Seen}
 	}
 	return out, nil
 }

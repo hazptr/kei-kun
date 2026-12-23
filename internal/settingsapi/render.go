@@ -10,6 +10,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -141,36 +142,8 @@ func (a *API) names(sees channelView) settings.Names {
 // pickers, values and messages share.
 type channelView func(c discord.GuildChannel) bool
 
-// channelView is v's: every channel for the owner or an Administrator; for another viewer a
-// channel they have View Channel on, from the session member's roles (as of its last access
-// check), the cached roles' permissions and the channel's overwrites. A thread has no overwrites
-// of its own, so it goes by its parent: a public thread is
-// seen with its parent, a private one only by those who may also manage threads there (thread
-// membership isn't cached).
-func (a *API) channelView(v webapi.Viewer) channelView {
-	if v.Member.OwnerOrAdmin() {
-		return func(discord.GuildChannel) bool { return true }
-	}
-	m := discord.Member{User: discord.User{ID: v.UserID}, GuildID: a.guildID, RoleIDs: v.Member.RoleIDs}
-	return func(c discord.GuildChannel) bool {
-		if !isThread(c.Type()) {
-			return a.cache.MemberPermissionsInChannel(c, m).Has(discord.PermissionViewChannel)
-		}
-		p := c.ParentID()
-		if p == nil {
-			return false
-		}
-		parent, ok := a.cache.Channel(*p)
-		if !ok || parent.GuildID() != a.guildID || isThread(parent.Type()) {
-			return false
-		}
-		perms := a.cache.MemberPermissionsInChannel(parent, m)
-		if c.Type() == discord.ChannelTypeGuildPrivateThread {
-			return perms.Has(discord.PermissionViewChannel, discord.PermissionManageThreads)
-		}
-		return perms.Has(discord.PermissionViewChannel)
-	}
-}
+// channelView is v's (pickers.Sees).
+func (a *API) channelView(v webapi.Viewer) channelView { return pickers.Sees(a.cache, a.guildID, v) }
 
 // wireChoices are an enum's choices on the wire, labels rendered by p ([] for none).
 func wireChoices(p settings.Printer, cs []settings.Choice) []Choice {

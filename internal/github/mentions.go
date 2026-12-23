@@ -22,6 +22,10 @@ import (
 // makes the number longer.
 var issueLinkPattern = regexp.MustCompile(`(?i:https?://(?:www\.)?github\.com)/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/issues/([0-9]+)\b`)
 
+// maxAsks messages with someone to ping, and as many without, are kept per issue and channel: when the
+// newest is deleted, the one before it still asks.
+const maxAsks = 3
+
 // mentionJob is a message whose issues are to be stored: refs named by message in channel, for asker
 // (0 nobody) at at.
 type mentionJob struct {

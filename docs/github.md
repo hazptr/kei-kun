@@ -704,12 +704,13 @@ under them.
 configured repository outside code, quotes and spoilers, whether or not another step answered the message.
 At most 3 a message and 10 a member in 10 minutes. A hint posted in a thread counts as well and pings nobody;
 *Dismiss* takes that back. The chain step only queues the mention on the reply queue. The queue drops what
-waits over a minute, so a long global rate limit loses mentions. The channel, message and asker are stored in
-`github_mentions`, never the text, for 30 days after the last mention or as long as the issue's row; at most
-10,000 rows.
+waits over a minute, so a long global rate limit loses mentions. The channel is stored in `github_mentions` and
+the messages with whom they ask for in `github_asks`, never the text, for 30 days after the last mention or as long as the issue's row; at most
+10,000 rows. The 3 newest messages with an asker and the 3 newest without are kept, so when one is deleted the
+one before it still counts.
 
-**Whom it pings**, with `fixed_ping`, within 14 days of asking, once per closing, at most 5 a message, and never a
-bot or a member of `github.fixed_no_ping` (Staff by default):
+**Whom it pings**, with `fixed_ping`, within 14 days of asking, once per closing, at most 5 a message, and never
+who left the server, a bot or a member of `github.fixed_no_ping` (Staff by default):
 
 1. in a forum post, its owner;
 2. whom a member of that scope answered with the issue;
@@ -728,17 +729,21 @@ A waiting row reads the [change log](extensions.md#change-log) from its closing 
 publishes an extension the issue names: the one its form answer names, else the one to three in its title, former
 names and `hint_ignore` applied. The set must start after the closing, or be logged an hour or more after it, or span
 at most three polls (15 minutes if longer). A set with over 25 updates ties only as the first publish after the
-closing. Downgrades, and over 25 removals or re-adds in one set, don't count. After 3 days a row is given up.
+closing. Downgrades, a version already seen (a restored index, a package listed again as it was), a package that more than
+one repository lists, and over 25 removals or re-adds in one set don't count. After 3 days a row is given up.
 
 **The reply** (`fixreply.go`): one message per channel with all that is due, up to 10 issues, one per channel in 10
-minutes and 5 a run, longest waiting first. With one issue it replies to the message that asked. Before each
-send the issue must still be closed as completed at that time, and the extension still listed at that version.
+minutes and 5 a run, longest waiting first, channels whose last try failed after the others. With one issue it replies to the message that asked. Before each
+send the issue must still be closed as completed at that time, and the extension still listed at that version, by one
+repository; otherwise the row is `withdrawn` and waits 3 more days for a newer version. The messages that asked are read
+again too (`fixasks.go`): one deleted, or edited so that it no longer names the issue, doesn't count. After a start
+nothing is sent until 95 % of the members are cached, or for 10 minutes.
 
 | At sending | Result |
 |---|---|
 | sent, also in an archived thread | `sent` |
 | locked thread | `locked` |
-| channel, thread or the message gone, or not in `fixed_channels` any more | `gone` |
+| channel or thread gone, every message that asked gone, or not in `fixed_channels` any more | `gone` |
 | missing permissions; the channel pauses for an hour | `no_permission` |
 | another refusal | `failed` |
 | rate limit, server error, timeout | tried again each run, `expired` after 24 hours |
@@ -748,10 +753,10 @@ The message's nonce is stored before the send, so one sent but not recorded isn'
 stays down longer than Discord remembers nonces (a few minutes). Turning `fixed` off deletes what is stored.
 
 **Dashboard**: *GitHub → Fixes*, `GET /api/m/github/fixes` (`settings.view`): the closings, newest first, with their
-state, extensions and channels; filters `status`, `before`, `limit`.
+state, extensions and channels (one the viewer can't see as its ID); filters `status`, `before`, `limit`.
 
 **Health**, unless `off`: *Fixes waiting* and *Sent* (*Would announce* in trial or Shadow). Degraded without extension
-repositories, without a repository with `match` on, from the third failed query in a row, and for a channel
+repositories, without a repository with `match` on, from a repository's third failed query in a row while it has closings to ask about, and for a channel
 without permissions.
 
 ## Search

@@ -2,6 +2,8 @@ package extindex
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -105,26 +107,56 @@ func TestHeadAt(t *testing.T) {
 	}
 }
 
-// TestListedCodes: the code each listed package has; a tombstone, an unknown package and one of
-// another repository are missing.
-func TestListedCodes(t *testing.T) {
+// TestListed: which repositories list a package, and at which code; a tombstone and an unknown package
+// are missing.
+func TestListed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), tpkg{id: "beta", name: "Beta", code: 2}))
 	h.poll(0)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}))
 	h.due()
-	alpha := PackageKey{URL: testURL, Pkg: "org.example.alpha"}
-	got, err := h.m.ListedCodes(h.ctx, h.m.pool, []PackageKey{
-		{URL: testURL, Pkg: "org.example.beta"},
-		alpha,
-		{URL: testURL, Pkg: "org.example.none"},
-		{URL: "https://other.example.org/index.json", Pkg: "org.example.alpha"},
-	})
-	if err != nil || len(got) != 1 || got[alpha] != 6 {
-		t.Errorf("ListedCodes = %v, %v; want alpha at 6 alone", got, err)
+	const other = "https://other.example.org/index.json"
+	h.exec(`INSERT INTO extindex_feeds (guild_id, url) VALUES ($1, $2)`, testGuild, other)
+	h.exec(`INSERT INTO extindex_packages OVERRIDING SYSTEM VALUE SELECT (jsonb_populate_record(p, jsonb_build_object('id', 9999, 'url', $1::text, 'code', 3))).*
+		FROM extindex_packages p WHERE pkg = 'org.example.alpha'`, other)
+	pkgs := []string{"org.example.alpha", "org.example.beta", "org.example.none"}
+	got, err := h.m.Listed(h.ctx, h.m.pool, pkgs)
+	if err != nil || len(got) != 1 || !slices.Equal(got["org.example.alpha"], []Listing{{testURL, 6}, {other, 3}}) &&
+		!slices.Equal(got["org.example.alpha"], []Listing{{other, 3}, {testURL, 6}}) {
+		t.Errorf("Listed = %v, %v; want alpha at 6 and 3", got, err)
 	}
-	if got, err = h.m.ListedCodes(h.ctx, h.m.pool, nil); err != nil || len(got) != 0 {
-		t.Errorf("ListedCodes of none = %v, %v", got, err)
+	if got, err = h.m.Listed(h.ctx, h.m.pool, nil); err != nil || len(got) != 0 {
+		t.Errorf("Listed of none = %v, %v", got, err)
+	}
+}
+
+// TestChangeSeen: a version listed before, after a rollback or a removal, is told from a new one.
+func TestChangeSeen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	alpha := func(code int64) []byte {
+		return v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: code}, tpkg{id: "beta", name: "Beta", code: 1})
+	}
+	none := v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1})
+	h.serve(testURL, alpha(9))
+	h.poll(0)
+	for _, body := range [][]byte{alpha(8), alpha(9), alpha(10), none, alpha(10), none, alpha(11)} {
+		h.serve(testURL, body)
+		h.due()
+		h.due() // a downgrade is held for one poll
+	}
+	cs, _, err := h.m.Changes(h.ctx, h.m.pool, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(cs))
+	for i := range cs {
+		c := &cs[i].Changes[0]
+		got = append(got, fmt.Sprintf("%s %d %v", c.Kind, c.New.Code, c.Seen))
+	}
+	want := []string{"updated 8 true", "updated 9 true", "updated 10 false", "removed 0 false", "readded 10 true", "removed 0 false", "readded 11 false"}
+	if !slices.Equal(got, want) {
+		t.Errorf("changes = %q, want %q", got, want)
 	}
 }

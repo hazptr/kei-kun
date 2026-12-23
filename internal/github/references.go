@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/pickers"
 )
 
 // The reply queue's sizes and budgets (docs/github.md#references). A channel gets at most one
@@ -72,14 +73,16 @@ type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 	GetChannel(channelID snowflake.ID, opts ...rest.RequestOpt) (discord.Channel, error)
+	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
 // guildCache answers the staff rule (core.MemberFromCache), who a member is, and what a channel is
 // and a thread's parent (the client's caches).
 type guildCache interface {
 	core.MemberCache
+	pickers.ChannelCache
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
-	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	MembersLen(guildID snowflake.ID) int
 	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
 }
 

@@ -67,30 +67,35 @@ func (q *Queries) AddHintDismissal(ctx context.Context, db DBTX, arg AddHintDism
 }
 
 const addHintMentions = `-- name: AddHintMentions :exec
-INSERT INTO github_mentions (guild_id, repo, number, channel_id, message_id, hint_id, created_at, mentioned_at)
-SELECT i.guild_id, i.repo, i.number, $1::bigint, $2::bigint, $2::bigint,
-       $3::timestamptz, $3::timestamptz
-FROM unnest($4::text[]) WITH ORDINALITY AS a (repo, n)
-JOIN unnest($5::int[]) WITH ORDINALITY AS b (number, n) ON b.n = a.n
-JOIN github_items i ON i.guild_id = $6 AND i.repo = a.repo AND i.number = b.number AND NOT i.is_pr
-ON CONFLICT DO NOTHING
+WITH mention AS (
+    INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
+    SELECT i.guild_id, i.repo, i.number, $3::bigint, $2::timestamptz, $2::timestamptz
+    FROM unnest($4::text[]) WITH ORDINALITY AS a (repo, n)
+    JOIN unnest($5::int[]) WITH ORDINALITY AS b (number, n) ON b.n = a.n
+    JOIN github_items i ON i.guild_id = $6 AND i.repo = a.repo AND i.number = b.number AND NOT i.is_pr
+    ON CONFLICT DO NOTHING
+    RETURNING guild_id, repo, number, channel_id
+)
+INSERT INTO github_asks (guild_id, repo, number, channel_id, message_id, hint, asked_at)
+SELECT n.guild_id, n.repo, n.number, n.channel_id, $1::bigint, true, $2::timestamptz
+FROM mention n
 `
 
 type AddHintMentionsParams struct {
-	ChannelID int64
 	HintID    int64
 	At        time.Time
+	ChannelID int64
 	Repos     []string
 	Numbers   []int32
 	GuildID   int64
 }
 
-// The issues (repos[i], numbers[i]) of a hint sent in a thread, where the thread has no row yet.
+// The issues (repos[i], numbers[i]) of a hint sent in a thread, where the thread doesn't wait yet.
 func (q *Queries) AddHintMentions(ctx context.Context, db DBTX, arg AddHintMentionsParams) error {
 	_, err := db.Exec(ctx, addHintMentions,
-		arg.ChannelID,
 		arg.HintID,
 		arg.At,
+		arg.ChannelID,
 		arg.Repos,
 		arg.Numbers,
 		arg.GuildID,
@@ -132,28 +137,32 @@ func (q *Queries) AddHintThreads(ctx context.Context, db DBTX, arg AddHintThread
 
 const addMention = `-- name: AddMention :execrows
 
-INSERT INTO github_mentions AS m (guild_id, repo, number, channel_id, message_id, asker_id, asked_at, created_at, mentioned_at)
-SELECT i.guild_id, i.repo, i.number, $1::bigint, $2::bigint, $3::bigint,
-       CASE WHEN $3::bigint IS NOT NULL THEN $4::timestamptz END,
-       $4::timestamptz, $4::timestamptz
-FROM github_items i
-JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
-WHERE i.guild_id = $5 AND i.repo = $6 AND i.number = $7 AND NOT i.is_pr
-  AND (i.state = 'open' OR i.closed_at > $8::timestamptz) AND r.state IN ('ok', 'renamed')
-ON CONFLICT (guild_id, repo, number, channel_id) DO UPDATE SET
-    message_id = EXCLUDED.message_id,
-    hint_id = NULL,
-    asker_id = coalesce(EXCLUDED.asker_id, m.asker_id),
-    asked_at = coalesce(EXCLUDED.asked_at, m.asked_at),
-    mentioned_at = EXCLUDED.mentioned_at
-WHERE m.hint_id IS NOT NULL OR EXCLUDED.message_id > m.message_id
+WITH mention AS (
+    INSERT INTO github_mentions AS m (guild_id, repo, number, channel_id, created_at, mentioned_at)
+    SELECT i.guild_id, i.repo, i.number, $4::bigint, $3::timestamptz, $3::timestamptz
+    FROM github_items i
+    JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
+    WHERE i.guild_id = $5 AND i.repo = $6 AND i.number = $7 AND NOT i.is_pr
+      AND (i.state = 'open' OR i.closed_at > $8::timestamptz) AND r.state IN ('ok', 'renamed')
+    ON CONFLICT (guild_id, repo, number, channel_id) DO UPDATE SET
+        created_at = CASE WHEN EXISTS (
+            SELECT 1 FROM github_asks a
+            WHERE a.guild_id = m.guild_id AND a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id)
+            THEN m.created_at ELSE EXCLUDED.created_at END,
+        mentioned_at = greatest(m.mentioned_at, EXCLUDED.mentioned_at)
+    RETURNING m.guild_id, m.repo, m.number, m.channel_id
+)
+INSERT INTO github_asks (guild_id, repo, number, channel_id, message_id, asker_id, asked_at)
+SELECT n.guild_id, n.repo, n.number, n.channel_id, $1::bigint, $2::bigint, $3::timestamptz
+FROM mention n
+ON CONFLICT DO NOTHING
 `
 
 type AddMentionParams struct {
-	ChannelID int64
 	MessageID int64
 	AskerID   *int64
 	At        time.Time
+	ChannelID int64
 	GuildID   int64
 	Repo      string
 	Number    int32
@@ -163,14 +172,13 @@ type AddMentionParams struct {
 // Fixed replies (ADR 0027). A mention is due once its issue's fix is published, unless the channel
 // began to wait only after that or was told about this closing already.
 // A message naming an issue: stored when the item is an issue, open or closed after cutoff, of a
-// repository whose rows are in use. A newer message wins, and always over a hint; its asker only when
-// it has one.
+// repository whose rows are in use. A channel whose messages were all deleted begins to wait anew.
 func (q *Queries) AddMention(ctx context.Context, db DBTX, arg AddMentionParams) (int64, error) {
 	result, err := db.Exec(ctx, addMention,
-		arg.ChannelID,
 		arg.MessageID,
 		arg.AskerID,
 		arg.At,
+		arg.ChannelID,
 		arg.GuildID,
 		arg.Repo,
 		arg.Number,
@@ -285,7 +293,7 @@ func (q *Queries) CountSearchItems(ctx context.Context, db DBTX, arg CountSearch
 }
 
 const countWaitingFixes = `-- name: CountWaitingFixes :one
-SELECT count(*) FROM github_fixes WHERE guild_id = $1 AND state = 'waiting'
+SELECT count(*) FROM github_fixes WHERE guild_id = $1 AND state = 'waiting' AND reason = ''
 `
 
 func (q *Queries) CountWaitingFixes(ctx context.Context, db DBTX, guildID int64) (int64, error) {
@@ -293,6 +301,34 @@ func (q *Queries) CountWaitingFixes(ctx context.Context, db DBTX, guildID int64)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteAsks = `-- name: DeleteAsks :exec
+DELETE FROM github_asks a
+USING unnest($3::text[]) WITH ORDINALITY AS r (repo, n)
+JOIN unnest($4::int[]) WITH ORDINALITY AS b (number, n) ON b.n = r.n
+JOIN unnest($5::bigint[]) WITH ORDINALITY AS c (message, n) ON c.n = r.n
+WHERE a.guild_id = $1 AND a.channel_id = $2 AND a.repo = r.repo AND a.number = b.number AND a.message_id = c.message
+`
+
+type DeleteAsksParams struct {
+	GuildID   int64
+	ChannelID int64
+	Repos     []string
+	Numbers   []int32
+	Messages  []int64
+}
+
+// The messages messages[i] of a channel no longer name the issues (repos[i], numbers[i]).
+func (q *Queries) DeleteAsks(ctx context.Context, db DBTX, arg DeleteAsksParams) error {
+	_, err := db.Exec(ctx, deleteAsks,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.Repos,
+		arg.Numbers,
+		arg.Messages,
+	)
+	return err
 }
 
 const deleteFix = `-- name: DeleteFix :exec
@@ -332,7 +368,16 @@ func (q *Queries) DeleteFixes(ctx context.Context, db DBTX, arg DeleteFixesParam
 }
 
 const deleteHintMentions = `-- name: DeleteHintMentions :exec
-DELETE FROM github_mentions WHERE guild_id = $1 AND hint_id = $2::bigint
+WITH hints AS (
+    DELETE FROM github_asks a WHERE a.guild_id = $1 AND a.message_id = $2::bigint AND a.hint
+    RETURNING a.guild_id, a.repo, a.number, a.channel_id
+)
+DELETE FROM github_mentions m USING hints h
+WHERE m.guild_id = h.guild_id AND m.repo = h.repo AND m.number = h.number AND m.channel_id = h.channel_id
+  AND NOT EXISTS (
+    SELECT 1 FROM github_asks a
+    WHERE a.guild_id = m.guild_id AND a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id
+      AND a.message_id <> $2::bigint)
 `
 
 type DeleteHintMentionsParams struct {
@@ -340,6 +385,7 @@ type DeleteHintMentionsParams struct {
 	HintID  int64
 }
 
+// What a hint made its thread wait for, but where someone named the issue too.
 func (q *Queries) DeleteHintMentions(ctx context.Context, db DBTX, arg DeleteHintMentionsParams) error {
 	_, err := db.Exec(ctx, deleteHintMentions, arg.GuildID, arg.HintID)
 	return err
@@ -468,11 +514,11 @@ func (q *Queries) DropStaleFixes(ctx context.Context, db DBTX, guildID int64) (i
 }
 
 const dueMentions = `-- name: DueMentions :many
-SELECT m.repo, m.number, m.channel_id, m.message_id, m.asker_id, m.asked_at, m.nonce, f.closed_at, f.reason, f.packages,
+SELECT m.repo, m.number, m.channel_id, m.nonce, f.closed_at, f.reason, f.packages,
        f.passed, f.after_change, f.published_at, f.decided_at, r.full_name, i.title, i.labels,
-       EXISTS (SELECT 1 FROM github_mentions o
-               WHERE o.guild_id = m.guild_id AND o.repo = m.repo AND o.number = m.number
-                 AND o.told_closing = f.closed_at AND o.pinged_id = m.asker_id) AS pinged
+       ARRAY(SELECT o.pinged_id FROM github_mentions o
+             WHERE o.guild_id = m.guild_id AND o.repo = m.repo AND o.number = m.number
+               AND o.told_closing = f.closed_at AND o.pinged_id IS NOT NULL)::bigint[] AS pinged
 FROM github_mentions m
 JOIN github_fixes f ON f.guild_id = m.guild_id AND f.repo = m.repo AND f.number = m.number
 JOIN github_items i ON i.guild_id = m.guild_id AND i.repo = m.repo AND i.number = m.number
@@ -494,9 +540,6 @@ type DueMentionsRow struct {
 	Repo        string
 	Number      int32
 	ChannelID   int64
-	MessageID   int64
-	AskerID     *int64
-	AskedAt     *time.Time
 	Nonce       *string
 	ClosedAt    time.Time
 	Reason      string
@@ -508,11 +551,11 @@ type DueMentionsRow struct {
 	FullName    string
 	Title       string
 	Labels      []string
-	Pinged      bool
+	Pinged      []int64
 }
 
-// Every due mention of repos, the longest waiting first. pinged: a message about this closing pinged
-// the asker already, in another channel.
+// Every due mention of repos, the longest waiting first. pinged are whom messages about this closing
+// pinged already, in other channels.
 func (q *Queries) DueMentions(ctx context.Context, db DBTX, arg DueMentionsParams) ([]DueMentionsRow, error) {
 	rows, err := db.Query(ctx, dueMentions, arg.GuildID, arg.Repos, arg.Cutoff)
 	if err != nil {
@@ -526,9 +569,6 @@ func (q *Queries) DueMentions(ctx context.Context, db DBTX, arg DueMentionsParam
 			&i.Repo,
 			&i.Number,
 			&i.ChannelID,
-			&i.MessageID,
-			&i.AskerID,
-			&i.AskedAt,
 			&i.Nonce,
 			&i.ClosedAt,
 			&i.Reason,
@@ -579,7 +619,10 @@ func (q *Queries) ExpireMentions(ctx context.Context, db DBTX, arg ExpireMention
 const fixMentions = `-- name: FixMentions :many
 SELECT x.id, x.channel_id, x.message_id, x.result, x.told_at, x.total
 FROM (
-    SELECT f.id, m.channel_id, m.message_id, (CASE WHEN m.told_closing = f.closed_at THEN m.result ELSE '' END)::text AS result,
+    SELECT f.id, m.channel_id,
+           coalesce((SELECT max(a.message_id) FROM github_asks a
+                     WHERE a.guild_id = m.guild_id AND a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id), 0)::bigint AS message_id,
+           (CASE WHEN m.told_closing = f.closed_at THEN m.result ELSE '' END)::text AS result,
            m.told_at,
            count(*) OVER (PARTITION BY f.id) AS total,
            row_number() OVER (PARTITION BY f.id ORDER BY m.created_at, m.channel_id) AS n
@@ -607,7 +650,8 @@ type FixMentionsRow struct {
 }
 
 // The channels waiting for, or told about, each of the fixes ids, first come first, at most max_channels;
-// total is how many there are. One that began to wait once the fix was out isn't among them.
+// total is how many there are, message_id the newest message naming the issue (0: deleted). One that
+// began to wait once the fix was out isn't among them.
 func (q *Queries) FixMentions(ctx context.Context, db DBTX, arg FixMentionsParams) ([]FixMentionsRow, error) {
 	rows, err := db.Query(ctx, fixMentions, arg.GuildID, arg.Ids, arg.MaxChannels)
 	if err != nil {
@@ -765,8 +809,8 @@ func (q *Queries) GetItem(ctx context.Context, db DBTX, arg GetItemParams) (GetI
 
 const giveUpFixes = `-- name: GiveUpFixes :execrows
 UPDATE github_fixes
-SET state = 'closed', reason = 'no_version', decided_at = $2::timestamptz
-WHERE guild_id = $1 AND state = 'waiting' AND closed_at <= $3::timestamptz
+SET state = 'closed', reason = CASE WHEN reason = '' THEN 'no_version' ELSE reason END, decided_at = $2::timestamptz
+WHERE guild_id = $1 AND state = 'waiting' AND coalesce(decided_at, closed_at) <= $3::timestamptz
 `
 
 type GiveUpFixesParams struct {
@@ -775,7 +819,7 @@ type GiveUpFixesParams struct {
 	Cutoff  time.Time
 }
 
-// Rows no publish was tied to in time.
+// Rows no publish was tied to in time, since the closing or since they were withdrawn (which stays said).
 func (q *Queries) GiveUpFixes(ctx context.Context, db DBTX, arg GiveUpFixesParams) (int64, error) {
 	result, err := db.Exec(ctx, giveUpFixes, arg.GuildID, arg.Now, arg.Cutoff)
 	if err != nil {
@@ -810,6 +854,64 @@ func (q *Queries) HintThread(ctx context.Context, db DBTX, arg HintThreadParams)
 	var i HintThreadRow
 	err := row.Scan(&i.Dismissed, &i.Pkgs, &i.Hints)
 	return i, err
+}
+
+const listAsks = `-- name: ListAsks :many
+SELECT a.repo, a.number, a.message_id, a.hint, a.asker_id, a.asked_at
+FROM github_asks a
+JOIN unnest($3::text[]) WITH ORDINALITY AS r (repo, n) ON r.repo = a.repo
+JOIN unnest($4::int[]) WITH ORDINALITY AS b (number, n) ON b.n = r.n AND b.number = a.number
+WHERE a.guild_id = $1 AND a.channel_id = $2
+ORDER BY a.message_id DESC, a.repo, a.number
+`
+
+type ListAsksParams struct {
+	GuildID   int64
+	ChannelID int64
+	Repos     []string
+	Numbers   []int32
+}
+
+type ListAsksRow struct {
+	Repo      string
+	Number    int32
+	MessageID int64
+	Hint      bool
+	AskerID   *int64
+	AskedAt   time.Time
+}
+
+// The messages of a channel's mentions (repos[i], numbers[i]), the newest first.
+func (q *Queries) ListAsks(ctx context.Context, db DBTX, arg ListAsksParams) ([]ListAsksRow, error) {
+	rows, err := db.Query(ctx, listAsks,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.Repos,
+		arg.Numbers,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAsksRow
+	for rows.Next() {
+		var i ListAsksRow
+		if err := rows.Scan(
+			&i.Repo,
+			&i.Number,
+			&i.MessageID,
+			&i.Hint,
+			&i.AskerID,
+			&i.AskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRepos = `-- name: ListRepos :many
@@ -1554,6 +1656,37 @@ func (q *Queries) TellMentions(ctx context.Context, db DBTX, arg TellMentionsPar
 		arg.Numbers,
 		arg.Closings,
 		arg.Pinged,
+	)
+	return err
+}
+
+const trimAsks = `-- name: TrimAsks :exec
+DELETE FROM github_asks a
+USING (
+    SELECT o.message_id, row_number() OVER (PARTITION BY o.asker_id IS NULL ORDER BY o.message_id DESC) AS n
+    FROM github_asks o
+    WHERE o.guild_id = $1 AND o.repo = $2 AND o.number = $3 AND o.channel_id = $4
+) x
+WHERE a.guild_id = $1 AND a.repo = $2 AND a.number = $3 AND a.channel_id = $4 AND a.message_id = x.message_id
+  AND x.n > $5::int
+`
+
+type TrimAsksParams struct {
+	GuildID   int64
+	Repo      string
+	Number    int32
+	ChannelID int64
+	Keep      int32
+}
+
+// Keeps the newest messages of a mention: as many with an asker as without one.
+func (q *Queries) TrimAsks(ctx context.Context, db DBTX, arg TrimAsksParams) error {
+	_, err := db.Exec(ctx, trimAsks,
+		arg.GuildID,
+		arg.Repo,
+		arg.Number,
+		arg.ChannelID,
+		arg.Keep,
 	)
 	return err
 }

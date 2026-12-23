@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ const (
 	setPage = 5
 	// closingSlack is how far GitHub's closed event may be from the stored closing.
 	closingSlack = time.Minute
-	// queryFailsShown is the failures in a row from which health shows the query failing.
+	// queryFailsShown is a repository's failures in a row from which health shows the query failing.
 	queryFailsShown = 3
 )
 
@@ -153,6 +154,9 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 			return err
 		}
 	}
+	m.mu.Lock()
+	maps.DeleteFunc(m.queryFails, func(repo string, _ int) bool { return len(ask[repo]) == 0 })
+	m.mu.Unlock()
 	if len(ask) == 0 {
 		return nil
 	}
@@ -187,7 +191,7 @@ func (m *Module) askClosings(ctx, budget context.Context, row *repoRow, closed [
 		return nil
 	}
 	m.mu.Lock()
-	m.queryFails = 0
+	delete(m.queryFails, row.Repo)
 	m.mu.Unlock()
 	for i := range closed {
 		c := &closed[i]
@@ -218,8 +222,8 @@ func (m *Module) closingsFailed(ctx, budget context.Context, repo string, err er
 		return
 	}
 	m.mu.Lock()
-	m.queryFails++
-	n := m.queryFails
+	m.queryFails[repo]++
+	n := m.queryFails[repo]
 	m.mu.Unlock()
 	if n == 1 || n == queryFailsShown {
 		m.log.WarnContext(ctx, "closing query failing", slog.String("repo", repo), slog.Int("failures", n),
@@ -252,7 +256,7 @@ func (m *Module) matchFixes(ctx context.Context, s *Settings, repos []matchRepo)
 	}
 	waiting := slices.DeleteFunc(live, func(f fix) bool {
 		// One this old waited while the module was off: it is old news.
-		return f.state != fixWaiting || !watched(repos, f.refKey, f.labels) || now.Sub(f.closed) >= fixWindow+tellWindow
+		return f.state != fixWaiting || !watched(repos, f.refKey, f.labels) || now.Sub(f.waitsFrom()) >= fixWindow+tellWindow
 	})
 	if len(waiting) == 0 {
 		return nil
@@ -284,7 +288,10 @@ func (m *Module) matchFixes(ctx context.Context, s *Settings, repos []matchRepo)
 
 // matchSets checks waiting against sets in order and stores what changed.
 func (m *Module) matchSets(ctx context.Context, sets []extindex.ChangeSet, catalog []extmatch.Extension, ignore []string, waiting []fix) error {
-	changed := m.checkSets(ctx, sets, catalog, ignore, waiting)
+	changed, err := m.checkSets(ctx, sets, catalog, ignore, waiting)
+	if err != nil {
+		return err
+	}
 	return db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
 		for j := range waiting {
 			if !changed[j] {
@@ -298,8 +305,21 @@ func (m *Module) matchSets(ctx context.Context, sets []extindex.ChangeSet, catal
 	})
 }
 
+// viewSet is set as closings are checked against it, with where its packages are listed now.
+func (m *Module) viewSet(ctx context.Context, set *extindex.ChangeSet, catalog []extmatch.Extension, ignore []string) (*setView, error) {
+	pkgs := make([]string, len(set.Changes))
+	for i := range pkgs {
+		pkgs[i] = set.Changes[i].Pkg()
+	}
+	listed, err := m.catalogSrc.Listed(ctx, m.pool, pkgs)
+	if err != nil {
+		return nil, fmt.Errorf("fixes: %w", err)
+	}
+	return newSetView(set, catalog, listed, ignore, m.catalogSrc.Interval()), nil
+}
+
 // checkSets moves waiting past sets in order and reports which of them that changed.
-func (m *Module) checkSets(ctx context.Context, sets []extindex.ChangeSet, catalog []extmatch.Extension, ignore []string, waiting []fix) []bool {
+func (m *Module) checkSets(ctx context.Context, sets []extindex.ChangeSet, catalog []extmatch.Extension, ignore []string, waiting []fix) ([]bool, error) {
 	changed := make([]bool, len(waiting))
 	for i := range sets {
 		var v *setView // one at a time, only for a row it is new to
@@ -309,7 +329,10 @@ func (m *Module) checkSets(ctx context.Context, sets []extindex.ChangeSet, catal
 				continue
 			}
 			if v == nil {
-				v = newSetView(&sets[i], catalog, ignore, m.catalogSrc.Interval())
+				var err error
+				if v, err = m.viewSet(ctx, &sets[i], catalog, ignore); err != nil {
+					return nil, err
+				}
 			}
 			v.check(f)
 			changed[j] = true
@@ -320,7 +343,7 @@ func (m *Module) checkSets(ctx context.Context, sets []extindex.ChangeSet, catal
 			}
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // fixesHealth adds the fixed replies' part to h, unless they are off: the closings that wait, the
@@ -352,9 +375,9 @@ func (m *Module) fixesHealth(ctx context.Context, s *Settings, h *core.Health) {
 		})
 	}
 	m.mu.Lock()
-	fails := m.queryFails
+	failing := slices.ContainsFunc(slices.Collect(maps.Values(m.queryFails)), func(n int) bool { return n >= queryFailsShown })
 	m.mu.Unlock()
-	if fails >= queryFailsShown {
+	if failing {
 		h.Add(core.Problem{State: core.StateDegraded, Subject: msgHealthFixed(), Text: msgHealthFixedQuery()})
 	}
 }

@@ -108,11 +108,15 @@ type Module struct {
 
 	// Fixed replies (ADR 0027). mentionLimits is what a member's mentions may be; fixNames the
 	// repositories' names on GitHub, lower case, to their keys, as the job last read them (nil before);
-	// queryFails counts the closing query's failures in a row, under mu; fixedSent and wouldFix the
-	// replies sent, and in trial or Shadow only logged, since the start.
+	// queryFails counts the closing query's failures in a row by repository, while it has closings to ask
+	// about, under mu; fixedSent and wouldFix the replies sent, and in trial or Shadow only logged, since the
+	// start. The job's alone: fixFailed is when a channel's last try came to nothing, while one is due
+	// there, and tellFrom when it first had someone to tell.
 	mentionLimits *refLimits
 	fixNames      atomic.Pointer[map[string]string]
-	queryFails    int
+	queryFails    map[string]int
+	fixFailed     map[snowflake.ID]time.Time
+	tellFrom      time.Time
 	fixedSent     atomic.Int64
 	wouldFix      atomic.Int64
 
@@ -160,7 +164,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
 		catalogBudget: catalogBudget,
 		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
-		live: newLookups(), filing: fil,
+		live: newLookups(), queryFails: map[string]int{}, fixFailed: map[snowflake.ID]time.Time{}, filing: fil,
 	}
 	m.resolve = m.Lookup
 	return m

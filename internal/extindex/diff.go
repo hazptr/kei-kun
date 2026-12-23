@@ -17,6 +17,7 @@ const (
 type Stored struct {
 	Package
 	Removed bool
+	Top     int64 // the highest code it was ever listed with
 }
 
 // ChangeKind is what happened to a package in a publish.
@@ -52,6 +53,7 @@ type Change struct {
 	Old       Package // the stored package; zero for Added
 	New       Package // the index's package; zero for Removed
 	Downgrade bool    // Updated or Renamed to a lower code
+	Seen      bool    // New was listed with this code or a higher one before: no new version
 }
 
 // Diff is what a parsed index changes against the stored packages.
@@ -90,9 +92,9 @@ func Compare(stored []Stored, idx Index) Diff {
 		case s == nil:
 			added = append(added, Change{Kind: Added, New: p})
 		case s.Removed:
-			added = append(added, Change{Kind: Readded, Old: s.Package, New: p})
+			added = append(added, Change{Kind: Readded, Old: s.Package, New: p, Seen: p.Code <= s.Top})
 		case s.Code != p.Code:
-			d.Changes = append(d.Changes, Change{Kind: Updated, Old: s.Package, New: p, Downgrade: p.Code < s.Code})
+			d.Changes = append(d.Changes, Change{Kind: Updated, Old: s.Package, New: p, Downgrade: p.Code < s.Code, Seen: p.Code <= s.Top})
 			d.Wait = d.Wait || p.Code < s.Code
 		case samePackage(&s.Package, &p):
 			continue
@@ -143,7 +145,7 @@ func pairRenames(added []Change, removed []Package) []Change {
 		if !pairedA[p.a] && !pairedR[p.r] {
 			pairedA[p.a], pairedR[p.r] = true, true
 			old, nw := removed[p.r], newPkgs[p.a]
-			out = append(out, Change{Kind: Renamed, Old: old, New: nw, Downgrade: nw.Code < old.Code})
+			out = append(out, Change{Kind: Renamed, Old: old, New: nw, Downgrade: nw.Code < old.Code, Seen: added[p.a].Seen})
 		}
 	}
 	for i := range added {

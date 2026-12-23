@@ -16,19 +16,37 @@ import (
 
 // ChannelCache is what the channel picker reads from the gateway caches (the client's Caches).
 type ChannelCache interface {
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
-// Sees reports for each channel of the server guild (no thread) whether v may see it: every one
-// for the owner and Administrators, else those they have View Channel on, by the session's roles.
+// Sees reports for each channel of the server guild whether v may see it: every one for the owner and
+// Administrators, else those they have View Channel on, by the session's roles. A thread has no
+// overwrites of its own, so it goes by its cached parent: a public one is seen with it, a private one
+// only by those who may also manage threads there (thread membership isn't cached).
 func Sees(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
 	if v.Member.OwnerOrAdmin() {
 		return func(discord.GuildChannel) bool { return true }
 	}
 	mem := discord.Member{User: discord.User{ID: v.UserID}, GuildID: guild, RoleIDs: v.Member.RoleIDs}
 	return func(ch discord.GuildChannel) bool {
-		return c.MemberPermissionsInChannel(ch, mem).Has(discord.PermissionViewChannel)
+		if !core.IsThread(ch.Type()) {
+			return c.MemberPermissionsInChannel(ch, mem).Has(discord.PermissionViewChannel)
+		}
+		p := ch.ParentID()
+		if p == nil {
+			return false
+		}
+		parent, ok := c.Channel(*p)
+		if !ok || parent.GuildID() != guild || core.IsThread(parent.Type()) {
+			return false
+		}
+		need := discord.PermissionViewChannel
+		if ch.Type() == discord.ChannelTypeGuildPrivateThread {
+			need |= discord.PermissionManageThreads
+		}
+		return c.MemberPermissionsInChannel(parent, mem).Has(need)
 	}
 }
 

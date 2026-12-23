@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,14 +36,25 @@ const (
 	// sendTimeout bounds one channel's read and send, recordTimeout the note of what came of it.
 	sendTimeout   = 30 * time.Second
 	recordTimeout = 5 * time.Second
+	// membersPercent of the server's members cached is enough to take one who isn't for gone; memberWait is
+	// how long that is waited for.
+	membersPercent = 95
+	memberWait     = 10 * time.Minute
 	// maxVersion is the runes of a version in a message.
 	maxVersion = 30
 )
 
-// tell sends what is due, a message per channel, the longest waiting first. Each message is chosen from
+// tell sends what is due, a message per channel, the longest waiting first, channels whose last try
+// came to nothing after the others. Each message is chosen from
 // what is due at that moment, so an issue reopened meanwhile isn't in it. A channel Discord doesn't answer
 // for is tried again on the next run.
 func (m *Module) tell(ctx context.Context, repos []matchRepo) error {
+	if m.tellFrom.IsZero() {
+		m.tellFrom = m.now()
+	}
+	if !m.membersCached() && m.now().Sub(m.tellFrom) < memberWait {
+		return nil
+	}
 	skip, err := recentlyTold(ctx, m.pool, m.guild, m.now().Add(-tellEvery))
 	if err != nil {
 		return err
@@ -59,44 +71,67 @@ func (m *Module) tell(ctx context.Context, repos []matchRepo) error {
 		if err != nil {
 			return err
 		}
+		maps.DeleteFunc(m.fixFailed, func(ch snowflake.ID, _ time.Time) bool {
+			return !slices.ContainsFunc(due, func(d dueMention) bool { return d.channel == ch })
+		})
 		due = slices.DeleteFunc(due, func(d dueMention) bool {
 			return skip[d.channel] || m.limits.isPaused(d.channel, m.now()) || !watched(repos, d.refKey, d.labels)
 		})
 		if len(due) == 0 {
 			return nil
 		}
-		ch := due[0].channel
+		ch := slices.MinFunc(due, func(a, b dueMention) int { return m.fixFailed[a.channel].Compare(m.fixFailed[b.channel]) }).channel
 		skip[ch] = true
 		waiting := slices.DeleteFunc(due, func(d dueMention) bool { return d.channel != ch })
-		if err := m.tellChannel(ctx, &s, ch, waiting); err != nil {
+		done, err := m.tellChannel(ctx, &s, ch, waiting)
+		if err != nil {
 			return err
+		}
+		if done {
+			delete(m.fixFailed, ch)
+		} else {
+			m.fixFailed[ch] = m.now()
 		}
 	}
 	return nil
 }
 
-// tellChannel tells ch about waiting, or as many of them as fit one message. Only a database error is
-// returned.
-func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, waiting []dueMention) error {
+// membersCached reports whether the cache holds the server's members, but for a few: they arrive in
+// parts after a start.
+func (m *Module) membersCached() bool {
+	if m.discord.Caches == nil {
+		return true
+	}
+	g, ok := m.discord.Caches.Guild(m.guild)
+	return ok && m.discord.Caches.MembersLen(m.guild)*100 >= g.MemberCount*membersPercent
+}
+
+// tellChannel tells ch about waiting, or as many of them as fit one message; false when it has to be
+// tried again. Only a database error is returned.
+func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, waiting []dueMention) (bool, error) {
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	result, err := m.place(sctx, s, ch)
 	if err != nil {
 		m.log.WarnContext(ctx, "fixed reply waits: channel not read", slog.Uint64("channel", uint64(ch)), slog.Any("err", err))
-		return nil
+		return false, nil
 	}
 	if result != "" {
-		return m.recordTold(ctx, ch, waiting, result, nil)
+		return true, m.recordTold(ctx, ch, waiting, result, nil)
 	}
 	batch, nonce := nextMessage(waiting)
 	if batch, err = m.stillOut(ctx, batch); err != nil || len(batch) == 0 {
-		return err
+		return true, err
+	}
+	batch, done, err := m.stillAsked(sctx, ctx, s, ch, batch)
+	if err != nil || len(batch) == 0 {
+		return done, err
 	}
 	mc, batch, pinged := m.fixedMessage(s, batch)
 	if m.trialFixed(s) {
 		m.wouldFix.Add(1)
 		m.log.InfoContext(ctx, "would reply fixed", slog.Uint64("channel", uint64(ch)), slog.String("issues", refNames(refsOf(batch))))
-		return m.recordTold(ctx, ch, batch, toldTrial, nil)
+		return true, m.recordTold(ctx, ch, batch, toldTrial, nil)
 	}
 	if nonce == "" {
 		nonce = messageNonce(ch, batch)
@@ -104,19 +139,19 @@ func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, 
 	mc.Nonce, mc.EnforceNonce = nonce, true
 	err = markSending(ctx, m.pool, m.guild, ch, nonce, batch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(sctx))
 	result = m.sendResult(ctx, ch, err)
 	if result == "" {
-		return nil // it may have been sent: the same nonce finds out on the next run
+		return false, nil // it may have been sent: the same nonce finds out on the next run
 	}
 	if result == toldSent {
 		m.fixedSent.Add(1)
 	} else {
 		pinged = nil
 	}
-	return m.recordTold(ctx, ch, batch, result, pinged)
+	return true, m.recordTold(ctx, ch, batch, result, pinged)
 }
 
 // recordTold stores what came of telling ch about ms, though ctx has ended: a message sent and not
@@ -181,8 +216,10 @@ func (m *Module) sendResult(ctx context.Context, ch snowflake.ID, err error) tel
 	}
 	f := discorderr.Classify(err)
 	switch {
-	case discorderr.UnknownReference(err), f.Code == rest.JSONErrorCodeUnknownChannel:
+	case f.Code == rest.JSONErrorCodeUnknownChannel:
 		return toldGone
+	case discorderr.UnknownReference(err):
+		return "" // deleted since it was read: the next run replies to the one before it, if any
 	case f.Code == rest.JSONErrorCodeThreadLocked, f.Code == rest.JSONErrorCodeOperationOnArchivedThread:
 		return toldLocked
 	case discorderr.MissingPermissions(err):
@@ -230,29 +267,30 @@ func messageNonce(ch snowflake.ID, ms []dueMention) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:18])
 }
 
-// stillOut are ms with the packages that are still as their fix says; a fix with none left is withdrawn.
+// stillOut are ms with the packages that are still as their fix says; a fix with none left is withdrawn,
+// and waits for a newer version.
 func (m *Module) stillOut(ctx context.Context, ms []dueMention) ([]dueMention, error) {
-	var keys []extindex.PackageKey
+	var pkgs []string
 	for i := range ms {
 		for j := range ms[i].packages {
-			keys = append(keys, ms[i].packages[j].key())
+			pkgs = append(pkgs, ms[i].packages[j].Pkg)
 		}
 	}
-	codes, err := m.catalogSrc.ListedCodes(ctx, m.pool, keys)
+	listed, err := m.catalogSrc.Listed(ctx, m.pool, pkgs)
 	if err != nil {
 		return nil, fmt.Errorf("fixes: %w", err)
 	}
 	out := make([]dueMention, 0, len(ms))
 	for i := range ms {
 		d := ms[i]
-		left := stillThere(&d.fix, codes)
+		left := stillThere(&d.fix, listed)
 		if len(left) > 0 {
 			d.packages = left
 			out = append(out, d)
 			continue
 		}
 		f := d.fix
-		f.state, f.reason, f.decided = fixClosed, reasonWithdrawn, m.now()
+		f.state, f.reason, f.decided = fixWaiting, reasonWithdrawn, m.now()
 		if err := updateFix(ctx, m.pool, m.guild, &f); err != nil {
 			return nil, err
 		}
@@ -278,7 +316,7 @@ func (m *Module) fixedMessage(s *Settings, ms []dueMention) (discord.MessageCrea
 }
 
 // pings are the members the message about ms pings, at most maxPings: who asked lately, wasn't pinged for
-// this closing elsewhere, and is still neither a bot nor in github.fixed_no_ping.
+// this closing elsewhere, is still in the server, and is still neither a bot nor in github.fixed_no_ping.
 func (m *Module) pings(s *Settings, ms []dueMention) []snowflake.ID {
 	if !s.FixedPing {
 		return nil
@@ -287,7 +325,7 @@ func (m *Module) pings(s *Settings, ms []dueMention) []snowflake.ID {
 	since := m.now().Add(-pingWindow)
 	for i := range ms {
 		d := &ms[i]
-		if d.asker == 0 || d.pinged || d.askedAt.Before(since) || slices.Contains(out, d.asker) || !m.mayPing(m.guild, d.asker, nil) {
+		if d.asker == 0 || slices.Contains(d.pinged, d.asker) || d.askedAt.Before(since) || slices.Contains(out, d.asker) || !m.inServer(d.asker) || !m.mayPing(m.guild, d.asker, nil) {
 			continue
 		}
 		if out = append(out, d.asker); len(out) == maxPings {
@@ -295,6 +333,15 @@ func (m *Module) pings(s *Settings, ms []dueMention) []snowflake.ID {
 		}
 	}
 	return out
+}
+
+// inServer reports whether the cache, which holds every member, holds user.
+func (m *Module) inServer(user snowflake.ID) bool {
+	if m.discord.Caches == nil {
+		return false
+	}
+	_, ok := m.discord.Caches.Member(m.guild, user)
+	return ok
 }
 
 // FixedLine is an issue a fixed reply is about: Extensions are its extensions that are out, or with

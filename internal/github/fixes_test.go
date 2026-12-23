@@ -93,8 +93,18 @@ func (h *fixHarness) edit(fn func(s *Settings)) {
 func (h *fixHarness) say(ch, author snowflake.ID, content string, roles ...snowflake.ID) snowflake.ID {
 	h.t.Helper()
 	h.msg++
-	h.post(hintMsg(h.msg, ch, author, content, roles...))
+	h.send(hintMsg(h.msg, ch, author, content, roles...))
 	return h.msg
+}
+
+// send posts m by a member of the server, and Discord holds it.
+func (h *fixHarness) send(m discord.Message) {
+	h.t.Helper()
+	if _, ok := h.client.Caches.Member(testGuild, m.Author.ID); !ok {
+		h.client.Caches.AddMember(discord.Member{GuildID: testGuild, User: m.Author})
+	}
+	h.rest.SetMessage(m)
+	h.post(m)
 }
 
 // closeIssue closes issue n now as reason by closer, and polls GitHub.
@@ -121,14 +131,14 @@ func (h *fixHarness) publish(changes ...extindex.Change) {
 	now := h.clk.now()
 	c.log = append(c.log, extindex.ChangeSet{ID: int64(len(c.log) + 1), URL: extRepo, Since: now.Add(-time.Minute), At: now, Changes: changes})
 	if c.listed == nil {
-		c.listed = map[extindex.PackageKey]int64{}
+		c.listed = map[string][]extindex.Listing{}
 	}
 	for i := range changes {
-		k := extindex.PackageKey{URL: extRepo, Pkg: changes[i].Pkg()}
+		k := changes[i].Pkg()
 		if changes[i].Kind == extindex.Removed {
 			delete(c.listed, k)
 		} else {
-			c.listed[k] = changes[i].New.Code
+			c.listed[k] = []extindex.Listing{{URL: extRepo, Code: changes[i].New.Code}}
 		}
 	}
 }
@@ -186,8 +196,10 @@ func (h *fixHarness) state(n int) string {
 // mentions are the stored mentions as "channel#number message asker result", in order.
 func (h *fixHarness) mentions() []string {
 	h.t.Helper()
-	rows, err := h.pool.Query(h.ctx, `SELECT format('%s#%s %s %s %s', channel_id, number, message_id, coalesce(asker_id, 0), coalesce(result, '-'))
-		FROM github_mentions ORDER BY channel_id, number`)
+	rows, err := h.pool.Query(h.ctx, `SELECT format('%s#%s %s %s %s', m.channel_id, m.number, coalesce(a.message, 0), coalesce(a.asker, 0), coalesce(m.result, '-'))
+		FROM github_mentions m, LATERAL (SELECT max(message_id) AS message, (array_agg(asker_id ORDER BY message_id DESC) FILTER (WHERE asker_id IS NOT NULL))[1] AS asker
+			FROM github_asks a WHERE a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id) a
+		ORDER BY m.channel_id, m.number`)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -364,12 +376,12 @@ func TestFixQueryWaits(t *testing.T) {
 	h.m.closingsFailed(h.ctx, h.ctx, appRepo, &RateLimitError{})
 	h.m.closingsFailed(h.ctx, h.ctx, appRepo, ErrQueued)
 	h.m.closingsFailed(h.ctx, ended, appRepo, context.Canceled)
-	if h.m.queryFails != 0 {
-		t.Errorf("%d failures counted", h.m.queryFails)
+	if len(h.m.queryFails) != 0 {
+		t.Errorf("%v failures counted", h.m.queryFails)
 	}
 	h.m.closingsFailed(h.ctx, h.ctx, appRepo, errors.New("bad gateway"))
-	if h.m.queryFails != 1 {
-		t.Errorf("%d failures, want 1", h.m.queryFails)
+	if h.m.queryFails[appRepo] != 1 {
+		t.Errorf("%v failures, want 1", h.m.queryFails)
 	}
 }
 
@@ -707,6 +719,15 @@ func TestFixQueryFails(t *testing.T) {
 	if failing() || h.state(1) != "waiting" {
 		t.Errorf("recovered: failing %v, row %q", failing(), h.state(1))
 	}
+	// With nothing left to ask there is nothing failing; another repository's failures are its own.
+	h.m.queryFails["example-org/other"] = queryFailsShown
+	if !failing() {
+		t.Error("another repository's failures not shown")
+	}
+	h.fixes(syncEvery)
+	if failing() {
+		t.Error("failing with nothing to ask")
+	}
 }
 
 // TestFixTokenRejected: a 401 stops the module's requests, the query included.
@@ -853,7 +874,7 @@ func (h *fixHarness) reply(ch, author, to snowflake.ID, content string, roles ..
 	m := hintMsg(h.msg, ch, author, content, roles...)
 	m.Type = discord.MessageTypeReply
 	m.ReferencedMessage = &discord.Message{ID: 1, ChannelID: ch, Author: discord.User{ID: to}}
-	h.post(m)
+	h.send(m)
 	return h.msg
 }
 
@@ -1007,7 +1028,12 @@ func TestFixPlaces(t *testing.T) {
 			h.move(post)
 			h.rest.Fail(discordtest.MethodGetChannel, restErr(500, 0, ""))
 		}, "-", 0},
-		"the message is deleted": {func(h *fixHarness) { h.failSend(restErr(400, rest.JSONErrorCodeInvalidFormBody, unknown)) }, "gone", 0},
+		"the message is deleted":                 {func(h *fixHarness) { h.remove(hintChan, h.msg) }, "gone", 0},
+		"the message is deleted before the send": {func(h *fixHarness) { h.failSend(restErr(400, rest.JSONErrorCodeInvalidFormBody, unknown)) }, "-", 0},
+		"messages not readable": {func(h *fixHarness) {
+			h.rest.Fail(discordtest.MethodGetMessage, restErr(403, rest.JSONErrorCodeMissingAccess, ""))
+		}, "no_permission", 0},
+		"messages not read":      {func(h *fixHarness) { h.rest.Fail(discordtest.MethodGetMessage, restErr(500, 0, "")) }, "-", 0},
 		"the channel is deleted": {func(h *fixHarness) { h.failSend(discordtest.ErrUnknownChannel) }, "gone", 0},
 		"locked at the send":     {func(h *fixHarness) { h.failSend(restErr(403, rest.JSONErrorCodeThreadLocked, "")) }, "locked", 0},
 		"no permission": {func(h *fixHarness) {
@@ -1046,6 +1072,257 @@ func TestFixPlaces(t *testing.T) {
 
 func (h *fixHarness) failSend(err error) { h.out.err = err }
 
+// remove deletes message id of ch.
+func (h *fixHarness) remove(ch, id snowflake.ID) {
+	h.t.Helper()
+	if err := h.rest.DeleteMessage(ch, id); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// change edits message id of ch to content.
+func (h *fixHarness) change(ch, id snowflake.ID, content string) {
+	h.t.Helper()
+	m, err := h.rest.GetMessage(ch, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	now := h.clk.now()
+	m.Content, m.EditedTimestamp = content, &now
+	h.rest.SetMessage(*m)
+}
+
+// pinged are whom the messages sent ping.
+func (h *fixHarness) pinged() (out []snowflake.ID) {
+	for _, c := range h.rest.Created() {
+		out = append(out, c.Message.AllowedMentions.Users...)
+	}
+	return out
+}
+
+// TestFixAskGone: a message deleted, or edited so that it doesn't name the issue, asks nothing any more,
+// alone or among several issues; the one before it still does.
+func TestFixAskGone(t *testing.T) {
+	t.Parallel()
+	for name, drop := range map[string]func(h *fixHarness, id snowflake.ID){
+		"deleted": func(h *fixHarness, id snowflake.ID) { h.remove(hintChan, id) },
+		"edited":  func(h *fixHarness, id snowflake.ID) { h.change(hintChan, id, "never mind") },
+	} {
+		t.Run(name+", several issues", func(t *testing.T) {
+			t.Parallel()
+			h := newFixHarness(t)
+			first := h.say(hintChan, fixA, "#1")
+			h.closeIssue(3, "completed", "pr")
+			drop(h, h.say(hintChan, fixB, "#3"))
+			h.fixed()
+			h.publish(updated(readerPkg, "Other Reader", 9))
+			h.fixes(0)
+			h.want("told", 1)
+			if got := h.told()[0]; !slices.Equal(h.pinged(), []snowflake.ID{fixA}) || strings.Contains(got, "[#3]") ||
+				!strings.HasPrefix(got, fmt.Sprintf("%d>%d: ", hintChan, first)) {
+				t.Errorf("told %q, pinged %v", got, h.pinged())
+			}
+			if got := h.mentions(); len(got) != 2 || !strings.HasSuffix(got[1], " gone") {
+				t.Errorf("mentions = %q", got)
+			}
+		})
+		t.Run(name+", one asked before", func(t *testing.T) {
+			t.Parallel()
+			h := newFixHarness(t)
+			first := h.say(hintChan, fixA, "#1")
+			drop(h, h.say(hintChan, fixB, "#1"))
+			h.fixed()
+			h.fixes(0)
+			h.want("told", 1)
+			if got := h.told()[0]; !strings.HasPrefix(got, fmt.Sprintf("%d>%d: <@%d>", hintChan, first, fixA)) {
+				t.Errorf("told %q", got)
+			}
+		})
+	}
+	t.Run("edited, still named", func(t *testing.T) {
+		t.Parallel()
+		h := newFixHarness(t)
+		h.change(hintChan, h.say(hintChan, fixA, "#1"), "still #1")
+		h.fixed()
+		h.fixes(0)
+		if got := h.pinged(); !slices.Equal(got, []snowflake.ID{fixA}) {
+			t.Errorf("pinged %v", got)
+		}
+	})
+	t.Run("the default repository changed", func(t *testing.T) {
+		t.Parallel()
+		h := newFixHarness(t)
+		h.say(hintChan, fixA, "app#1")
+		h.edit(func(s *Settings) {
+			s.Repositories = slices.Clone(s.Repositories)
+			s.Repositories[0].Alias = "other"
+		})
+		h.fixed()
+		h.fixes(0)
+		h.want("the text means what it did", 1)
+	})
+	t.Run("asked anew after the publish", func(t *testing.T) {
+		t.Parallel()
+		h := newFixHarness(t)
+		h.remove(hintChan, h.say(hintChan, fixA, "#1"))
+		h.fixed()
+		h.fixes(0)
+		h.reopen(1)
+		h.fixes(0)
+		h.closeIssue(1, "completed", "pr")
+		h.fixes(0)
+		h.clk.add(time.Minute)
+		h.publish(updated(scansPkg, "Example Scans", 10))
+		h.clk.add(time.Minute)
+		h.say(hintChan, fixB, "#1")
+		h.fixes(0)
+		h.want("named once it was out", 0)
+	})
+}
+
+// TestAsksKept: of the messages naming an issue in a channel the newest are kept, and staff's many don't
+// push out who asked.
+func TestAsksKept(t *testing.T) {
+	t.Parallel()
+	const staff snowflake.ID = 1215000000000000150
+	h := newFixHarness(t)
+	h.makeStaff(staff)
+	for range maxAsks + 2 {
+		h.clk.add(memberWindow)
+		h.say(hintChan, fixA, "#1")
+	}
+	for range maxAsks + 2 {
+		h.clk.add(memberWindow)
+		h.say(hintChan, staff, "#1", staffRole)
+	}
+	if n, asked := h.count(`SELECT count(*) FROM github_asks`), h.count(`SELECT count(asker_id) FROM github_asks`); n != 2*maxAsks || asked != maxAsks {
+		t.Errorf("%d messages, %d with an asker", n, asked)
+	}
+	h.fixed()
+	h.fixes(0)
+	if got := h.told(); len(got) != 1 || !strings.HasPrefix(got[0], fmt.Sprintf("%d>%d: <@%d>", hintChan, h.msg, fixA)) {
+		t.Errorf("told %q", got)
+	}
+}
+
+// TestFixMemberLeft: who isn't in the member cache left and isn't pinged; until the cache is filled after a
+// start, nobody is told, for a while.
+func TestFixMemberLeft(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1")
+	h.fixed()
+	h.client.Caches.RemoveMember(testGuild, fixA)
+	g, _ := h.client.Caches.Guild(testGuild)
+	g.MemberCount = 100
+	h.client.Caches.AddGuild(g)
+	h.fixes(0)
+	h.want("members not loaded", 0)
+	h.fixes(memberWait)
+	h.want("not for long", 1)
+	if got := h.pinged(); len(got) != 0 || strings.Contains(h.told()[0], "<@") {
+		t.Errorf("pinged %v", got)
+	}
+}
+
+// TestFixStuckChannels: channels whose sends keep failing don't keep the others waiting.
+func TestFixStuckChannels(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	stuck := make([]snowflake.ID, maxTells)
+	for i := range stuck {
+		stuck[i] = 9500 + snowflake.ID(i)
+	}
+	h.edit(func(s *Settings) { s.FixedChannels = append(slices.Clone(stuck), hintChan) })
+	for i, ch := range stuck {
+		h.say(ch, fixB+snowflake.ID(i), "#1")
+	}
+	h.clk.add(time.Minute)
+	h.say(hintChan, fixA, "#1")
+	h.fixed()
+	h.rest.FailWhere(discordtest.MethodGetMessage, restErr(500, 0, ""), func(c discordtest.Call) bool { return slices.Contains(stuck, c.ChannelID) })
+	h.fixes(0)
+	h.want("the longest waiting first", 0)
+	h.fixes(syncEvery)
+	h.want("then the others", 1)
+}
+
+// TestFixWithdrawnAgain: after a rollback before the send, a newer version is announced, even in a rebuild;
+// the old one coming back isn't, and after three days nothing is.
+func TestFixWithdrawnAgain(t *testing.T) {
+	t.Parallel()
+	// withdrawn closes #1, publishes its fix after d and takes it back.
+	withdrawn := func(t *testing.T, d time.Duration) *fixHarness {
+		t.Helper()
+		h := newFixHarness(t)
+		h.say(hintChan, fixA, "#1")
+		h.closeIssue(1, "completed", "pr")
+		h.fixes(0)
+		h.clk.add(d)
+		h.publish(updated(scansPkg, "Example Scans", 9))
+		h.cat.listed[scansPkg][0].Code = 8
+		h.fixes(0)
+		if got := h.state(1); got != "waiting withdrawn" {
+			t.Fatalf("row = %q", got)
+		}
+		return h
+	}
+	t.Run("a newer version", func(t *testing.T) {
+		t.Parallel()
+		h := withdrawn(t, time.Minute)
+		back := updated(scansPkg, "Example Scans", 9)
+		back.Seen = true
+		h.publish(back)
+		h.fixes(syncEvery)
+		h.want("the same version again", 0)
+		h.publish(append(fillers(maxSet, fillUpdated), updated(scansPkg, "Example Scans", 10))...)
+		h.fixes(syncEvery)
+		h.want("a newer one", 1)
+		if got := h.told()[0]; !strings.Contains(got, "1.6.10") {
+			t.Errorf("told %q", got)
+		}
+	})
+	t.Run("three days count from the withdrawal", func(t *testing.T) {
+		t.Parallel()
+		h := withdrawn(t, fixWindow-time.Hour)
+		h.fixes(fixWindow - time.Hour)
+		h.clk.add(time.Minute)
+		h.publish(updated(scansPkg, "Example Scans", 10))
+		h.fixes(0)
+		h.want("within them", 1)
+	})
+	t.Run("too late", func(t *testing.T) {
+		t.Parallel()
+		h := withdrawn(t, time.Minute)
+		h.fixes(fixWindow)
+		if got := h.state(1); got != "closed withdrawn" {
+			t.Errorf("row = %q", got)
+		}
+		h.publish(updated(scansPkg, "Example Scans", 10))
+		h.fixes(syncEvery)
+		h.want("after three days", 0)
+	})
+}
+
+// TestFixTwoRepositories: an extension two repositories list is announced by neither, also when the second
+// adds it before the send.
+func TestFixTwoRepositories(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string]bool{"before the publish": true, "before the send": false} {
+		h := newFixHarness(t)
+		h.say(hintChan, fixA, "#1")
+		h.fixed()
+		if !before {
+			h.failSend(restErr(500, 0, ""))
+			h.fixes(0)
+			h.failSend(nil)
+		}
+		h.cat.listed[scansPkg] = append(h.cat.listed[scansPkg], extindex.Listing{URL: extRepo2, Code: 9})
+		h.fixes(syncEvery)
+		h.want(name, 0)
+	}
+}
+
 // thread makes post an uncached thread of the forum, where the mention is.
 func (h *fixHarness) thread(post snowflake.ID, metadata string) {
 	h.t.Helper()
@@ -1059,6 +1336,12 @@ func (h *fixHarness) move(ch snowflake.ID) {
 	if _, err := h.pool.Exec(h.ctx, `UPDATE github_mentions SET channel_id = $1`, int64(ch)); err != nil {
 		h.t.Fatal(err)
 	}
+	m, err := h.rest.GetMessage(hintChan, h.msg)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	m.ChannelID = ch
+	h.rest.SetMessage(*m)
 }
 
 // TestFixPausedChannel: a channel paused for permissions waits, and doesn't hold up the others.
@@ -1103,11 +1386,11 @@ func TestFixWithdrawn(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		change extindex.Change
-		then   func(l map[extindex.PackageKey]int64, k extindex.PackageKey)
+		then   func(l map[string][]extindex.Listing, k string)
 	}{
-		"gone":         {updated(scansPkg, "Example Scans", 9), func(l map[extindex.PackageKey]int64, k extindex.PackageKey) { delete(l, k) }},
-		"rolled back":  {updated(scansPkg, "Example Scans", 9), func(l map[extindex.PackageKey]int64, k extindex.PackageKey) { l[k] = 8 }},
-		"listed again": {removed("old.scans", "Example Scans"), func(l map[extindex.PackageKey]int64, k extindex.PackageKey) { l[k] = 1 }},
+		"gone":         {updated(scansPkg, "Example Scans", 9), func(l map[string][]extindex.Listing, k string) { delete(l, k) }},
+		"rolled back":  {updated(scansPkg, "Example Scans", 9), func(l map[string][]extindex.Listing, k string) { l[k][0].Code = 8 }},
+		"listed again": {removed("old.scans", "Example Scans"), func(l map[string][]extindex.Listing, k string) { l[k] = []extindex.Listing{{URL: extRepo, Code: 1}} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1119,11 +1402,13 @@ func TestFixWithdrawn(t *testing.T) {
 			h.closeIssue(1, "completed", "pr")
 			h.clk.add(time.Minute)
 			h.publish(tt.change)
-			tt.then(h.cat.listed, extindex.PackageKey{URL: extRepo, Pkg: tt.change.Pkg()})
+			h.failSend(restErr(500, 0, ""))
 			h.fixes(0)
+			h.failSend(nil)
+			tt.then(h.cat.listed, tt.change.Pkg())
 			h.fixes(syncEvery)
 			h.want(name, 0)
-			if got := h.state(1); got != "closed withdrawn" {
+			if got := h.state(1); got != "waiting withdrawn" {
 				t.Errorf("row = %q", got)
 			}
 		})
@@ -1389,8 +1674,8 @@ func TestFixPurge(t *testing.T) {
 	}
 
 	now := h.clk.now()
-	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, message_id, created_at, mentioned_at)
-		SELECT $1, $2, 1, n, n, $3::timestamptz - make_interval(secs => n), $3::timestamptz - make_interval(secs => n)
+	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
+		SELECT $1, $2, 1, n, $3::timestamptz - make_interval(secs => n), $3::timestamptz - make_interval(secs => n)
 		FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, now, maxMentions+3); err != nil {
 		t.Fatal(err)
 	}
