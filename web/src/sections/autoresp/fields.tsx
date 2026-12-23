@@ -235,6 +235,16 @@ interface ListFieldProps {
   readonly onChange: (v: string[]) => void;
 }
 
+/** The channels the viewer may see. */
+export function useChannels() {
+  const api = useApi();
+  return useQuery({
+    queryKey: channelsKey,
+    queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
+  });
+}
+
 /** A channel list: the settings pages' picker over the channels the viewer may see; `empty` says
  * what none means. */
 function ChannelsField({
@@ -247,12 +257,7 @@ function ChannelsField({
   readonly empty: string;
   readonly addDisabled?: boolean | undefined;
 }) {
-  const api = useApi();
-  const channels = useQuery({
-    queryKey: channelsKey,
-    queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
-    refetchInterval: pollEvery(slowPollMs),
-  });
+  const channels = useChannels();
   return (
     <ListField
       {...field}

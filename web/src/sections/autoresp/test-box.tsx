@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ReaderStatus, useImageReader } from "./fields";
+import { ReaderStatus, useChannels, useImageReader, useRoles } from "./fields";
 import {
   answerOf,
   captureKeys,
@@ -193,6 +193,8 @@ function TextRead({ lines }: { readonly lines: readonly ReadLine[] }) {
 
 /** A test's result: whether it matches, what was captured, the response filled in and the extension's line. */
 function Result({ result }: { readonly result: Tested }) {
+  const channels = useChannels().data?.channels;
+  const { roles } = useRoles();
   if (!result.matches) {
     return (
       <Badge variant="secondary" className="w-fit">
@@ -232,7 +234,7 @@ function Result({ result }: { readonly result: Tested }) {
             {result.response}
           </pre>
         )}
-        {result.embed !== null && <EmbedPreview embed={result.embed} />}
+        {result.embed !== null && <EmbedPreview embed={result.embed} names={{ channels, roles }} />}
       </section>
       {result.extension !== "" && (
         <section aria-label={t("autoresp.extension")} className="flex flex-col gap-1.5">

@@ -10,7 +10,6 @@ import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { EmbedPreview } from "@/components/embed";
 import { trimEmbed } from "@/components/embed-model";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import {
@@ -24,7 +23,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, EmbedPart, NameField, RoleBadges, RolesField } from "./fields";
+import {
+  BodyField,
+  DeleteCallField,
+  EmbedPart,
+  NameField,
+  RoleBadges,
+  RolesField,
+  TagEmbed,
+  TagPreview,
+} from "./fields";
 import {
   aliasesPath,
   aliasPath,
@@ -146,7 +154,7 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
                   {tag.content}
                 </pre>
               )}
-              {tag.embed !== null && <EmbedPreview embed={tag.embed} />}
+              {tag.embed !== null && <TagEmbed embed={tag.embed} people={people} />}
             </div>
           )}
         </Row>
@@ -281,7 +289,13 @@ function EditTagForm({
           value={content}
           onChange={(v) => form.change({ content: v })}
         />
-        <EmbedPart id={`${id}-embed`} value={embed} onChange={(v) => form.change({ embed: v })} />
+        <EmbedPart
+          id={`${id}-embed`}
+          value={embed}
+          refused={form.problem !== null}
+          onChange={(v) => form.change({ embed: v })}
+        />
+        <TagPreview content={content} embed={embed} people={tag.people} />
         <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
         <DeleteCallField
           id={`${id}-delete`}

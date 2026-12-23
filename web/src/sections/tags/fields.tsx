@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useId } from "react";
 import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
+import type { People } from "@/app/people";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
+import { Markdown, type MentionNames, useMentionNames } from "@/components/discord-markdown";
+import { mentionedIds } from "@/components/discord-markdown-model";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
-import { newEmbed, trimEmbed } from "@/components/embed-model";
+import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
 import { Counter } from "@/components/form";
 import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
@@ -79,14 +82,17 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
   );
 }
 
-/** A tag's embed in a form: Add embed while there is none, else its editor and preview. */
+/** A tag's embed in a form: Add embed while there is none, else its editor. `refused`: the server
+ * refused the tag. */
 export function EmbedPart({
   id,
   value,
+  refused,
   onChange,
 }: {
   readonly id: string;
   readonly value: Embed | null;
+  readonly refused: boolean;
   readonly onChange: (v: Embed | null) => void;
 }) {
   if (value === null) {
@@ -103,12 +109,56 @@ export function EmbedPart({
       </Button>
     );
   }
-  const shown = trimEmbed(value);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <EmbedEditor id={id} value={value} onChange={onChange} onRemove={() => onChange(null)} />
-      {shown !== null && <EmbedPreview embed={shown} />}
-    </div>
+    <EmbedEditor
+      id={id}
+      value={value}
+      refused={refused}
+      onChange={onChange}
+      onRemove={() => onChange(null)}
+    />
+  );
+}
+
+/** What a tag's mentions name: `people` and, once a text mentions one, the roles. */
+function useTagNames(texts: readonly string[], people?: People): MentionNames {
+  const roles = useTagRoles(mentionedIds(texts).roles.length > 0).data?.roles;
+  return people === undefined ? { roles } : { people, roles };
+}
+
+/** A tag's embed as Discord shows it. */
+export function TagEmbed({ embed, people }: { readonly embed: Embed; readonly people?: People }) {
+  return <EmbedPreview embed={embed} names={useTagNames(embedTexts(embed), people)} />;
+}
+
+/** The message a tag's body and embed make; nothing while both are blank. */
+export function TagPreview({
+  content,
+  embed,
+  people,
+}: {
+  readonly content: string;
+  readonly embed: Embed | null;
+  readonly people?: People;
+}) {
+  const shown = embed === null ? null : trimEmbed(embed);
+  const names = useMentionNames([content], useTagNames([content], people));
+  const labelId = useId();
+  if (content.trim() === "" && shown === null) {
+    return null;
+  }
+  return (
+    <section aria-labelledby={labelId} className="flex min-w-0 flex-col gap-1.5">
+      <span id={labelId} className="font-medium text-sm">
+        {t("tags.preview")}
+      </span>
+      {content.trim() !== "" && (
+        <div className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">
+          <Markdown text={content} names={names} />
+        </div>
+      )}
+      {shown !== null && <TagEmbed embed={shown} {...(people !== undefined && { people })} />}
+    </section>
   );
 }
 

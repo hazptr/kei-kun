@@ -153,8 +153,8 @@ The Tags section, under `dashboard.use`, has three pages:
   was last changed. An imported tag still needing review shows "Needs review"; a tag with an embed
   "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes call".
   *Export* downloads `tags.json`; *Import* (holders of `tags.import`) opens the import.
-- **New tag** (`/m/tags/new`): name, body, the embed (*Add embed*: every part, with a preview
-  shaped like Discord's, the placeholders as written), allowed roles (the settings pages' role
+- **New tag** (`/m/tags/new`): name, body, the embed (*Add embed*:
+  [the embed editor](dashboard.md#embeds)), a preview of the message as Discord shows it, allowed roles (the settings pages' role
   picker; none reads Everyone) and Delete prefix call.
 - **Tag** (`/m/tags/<id>`): the whole tag with its embed's preview, the review notes of an
   imported tag, and its options. Holders of `tags.manage` can edit the body, embed and options,

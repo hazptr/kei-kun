@@ -617,7 +617,9 @@ describe("tag embeds", () => {
     expect(create.hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("button", { name: "Add embed" }));
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Rules");
+    await user.click(screen.getByRole("button", { name: "Color" }));
     await user.type(screen.getByRole("textbox", { name: "Color" }), "#5865f2");
+    await user.click(screen.getByRole("button", { name: "Fields" }));
     await user.click(screen.getByRole("button", { name: "Add field" }));
     await user.type(screen.getByRole("textbox", { name: "Field name" }), "Where");
     // A field with a name and no value holds Create.

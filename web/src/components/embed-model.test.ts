@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorHex, embedOk, parseColor, trimEmbed } from "./embed-model";
+import { badColor, colorHex, embedOk, missingTexts, parseColor, trimEmbed } from "./embed-model";
 
 describe("embeds", () => {
   it("trims blank parts, and is null when nothing shows", () => {
@@ -43,6 +43,22 @@ describe("embeds", () => {
     expect(embedOk({ title: "t", color: 0x1000000 })).toBe(false);
   });
 
+  it("refuses what a save would drop: an icon alone, a link or color alone, an unread color", () => {
+    const missing = (e: Parameters<typeof embedOk>[0]) => {
+      expect(embedOk(e)).toBe(missingTexts(e).size === 0);
+      return [...missingTexts(e)];
+    };
+    const icon_url = "https://example.org/i.png";
+    expect(missing({ title: "t", author: { name: " ", icon_url } })).toEqual(["author"]);
+    expect(missing({ title: "t", footer: { text: "", icon_url } })).toEqual(["footer"]);
+    expect(missing({ url: "https://example.org" })).toEqual(["title"]);
+    expect(missing({ color: 1, title: " " })).toEqual(["title"]);
+    expect(missing({ color: 1, description: "d", url: "https://example.org" })).toEqual([]);
+    expect(missing({ author: { name: "a", icon_url }, footer: { text: "f" } })).toEqual([]);
+    expect(missing({})).toEqual([]);
+    expect(embedOk({ title: "t", color: badColor })).toBe(false);
+  });
+
   it("reads and writes colors", () => {
     expect(parseColor("")).toBe(0);
     expect(parseColor("#5865F2")).toBe(0x5865f2);
@@ -51,6 +67,7 @@ describe("embeds", () => {
     expect(parseColor("red")).toBeUndefined();
     expect(colorHex(0)).toBe("");
     expect(colorHex(undefined)).toBe("");
+    expect(colorHex(badColor)).toBe("");
     expect(colorHex(0xff)).toBe("#0000ff");
   });
 });

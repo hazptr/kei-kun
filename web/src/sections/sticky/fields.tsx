@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Channels } from "@/api/gen/pickers";
+import type { Embed } from "@/api/gen/reply";
 import { KindText, MaxContent, MaxEvery, MinEvery } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
+import { mentionedIds } from "@/components/discord-markdown-model";
 import { DurationInput } from "@/components/duration-input";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
-import { trimEmbed } from "@/components/embed-model";
+import { embedTexts, trimEmbed } from "@/components/embed-model";
 import type { FieldErrors } from "@/components/field-errors";
 import { Check, Counter, describe, Labelled } from "@/components/form";
 import { channelsKind, listStatus, SinglePicker } from "@/components/picker";
@@ -17,6 +19,23 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { channelsKey, channelsPath, channelTypes, type Draft, kinds } from "./model";
 
 // A sticky's fields, each with the server's refusal under it.
+
+/** The channels the viewer may see; asked only once `enabled`. */
+function useChannels(enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: channelsKey,
+    queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
+    refetchInterval: pollEvery(slowPollMs),
+    enabled,
+  });
+}
+
+/** An embed sticky as Discord shows it, the channels it mentions named. */
+function StickyPreview({ embed }: { readonly embed: Embed }) {
+  const { data } = useChannels(mentionedIds(embedTexts(embed)).channels.length > 0);
+  return <EmbedPreview embed={embed} names={{ channels: data?.channels }} />;
+}
 
 /** A new sticky's channel: the text and announcement channels the viewer may see. */
 export function ChannelField({
@@ -30,12 +49,7 @@ export function ChannelField({
   readonly errors: readonly string[] | undefined;
   readonly onChange: (v: string | null) => void;
 }) {
-  const api = useApi();
-  const channels = useQuery({
-    queryKey: channelsKey,
-    queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
-    refetchInterval: pollEvery(slowPollMs),
-  });
+  const channels = useChannels();
   return (
     <Labelled id={id} group label={t("sticky.channel")} errors={errors}>
       <SinglePicker
@@ -117,10 +131,11 @@ export function StickyFields({
           <EmbedEditor
             id={at("embed")}
             value={value.embed}
+            refused={errors.embed !== undefined}
             onChange={(embed) => onChange({ embed })}
           />
           <ProblemText id={`${at("embed")}-problem`} messages={errors.embed} />
-          {shown !== null && <EmbedPreview embed={shown} />}
+          {shown !== null && <StickyPreview embed={shown} />}
         </div>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

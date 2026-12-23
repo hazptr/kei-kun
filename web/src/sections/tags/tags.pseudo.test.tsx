@@ -93,6 +93,7 @@ const values = [
   "read the pins",
   "Pins",
   "two pins",
+  "||",
   "Where",
   "here",
   "by staff",
@@ -142,7 +143,13 @@ describe("tags section in en-XA", () => {
     const { user } = render("/m/tags/new");
     await screen.findByRole("heading", { name: pseudo("New tag"), level: 1 });
     await user.click(screen.getByRole("button", { name: pseudo("Add embed") }));
+    for (const part of ["Color", "Author", "Fields", "Images", "Footer"]) {
+      await user.click(screen.getByRole("button", { name: pseudo(part) }));
+    }
     await user.click(screen.getByRole("button", { name: pseudo("Add field") }));
+    await user.type(screen.getByRole("textbox", { name: pseudo("Body") }), "||");
+    await user.paste("Pins|| two pins");
+    await screen.findByRole("button", { name: pseudo("Spoiler") });
     expectNoEnglish(renderedTexts(), values);
   });
 

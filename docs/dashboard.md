@@ -949,6 +949,24 @@ a tag's page, where holders of `tags.manage` edit the body, embed and options, a
 and delete it, and the import (dry run, then import) for holders of `tags.import`. Pages, API and errors:
 [tags.md](tags.md#dashboard).
 
+### Embeds
+
+Tags and sticky messages share an embed editor, and with the Test of an auto response one preview
+(`web/src/components/embed.tsx`).
+
+- **Editor**: title, title link and description always show. Color, author, fields, images and footer
+  fold: folded while empty, open when filled, and open for as long as something in them is wrong (a text
+  over its limit, a field without its name or value, a color that doesn't read, a refused save).
+  A folded part says what it holds. What a save would drop can't be saved: an author or footer icon asks
+  for its text, a title link or color alone for a title (`Required`).
+- **Preview**: Discord's Markdown in the title and the field names (marks, code, links and times) and in
+  the description and field values (also code blocks, headings, subtext, lists, quotes and mentions).
+  Author and footer show as typed, as in Discord. A spoiler opens when pressed. Times are in the viewer's zone.
+- **Mentions** show names: the viewer, the people the page names, at most five more members through the
+  member search, and the roles and channels the section lists. Others show their ID.
+- The text is parsed into a tree (`discord-markdown-model.ts`) and drawn as elements, never as HTML; a
+  link is `http` or `https` only.
+
 ## Auto responses
 
 The `autoresp` module's section, "Auto responses", under `dashboard.use`: the rules with search, and

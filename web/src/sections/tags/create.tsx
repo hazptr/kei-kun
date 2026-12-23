@@ -10,7 +10,7 @@ import { trimEmbed } from "@/components/embed-model";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, EmbedPart, NameField, RolesField } from "./fields";
+import { BodyField, DeleteCallField, EmbedPart, NameField, RolesField, TagPreview } from "./fields";
 import { bodyOk, createPath, listKey, listPath, nameOk, rolesOk, tagKey, tagPage } from "./model";
 
 // A new tag: its name, body, embed, allowed roles and whether its prefix calls are deleted; the server's
@@ -60,7 +60,8 @@ export function NewTagPage() {
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border p-4 md:p-6">
         <NameField id={`${id}-name`} label={t("tags.name")} value={name} onChange={setName} />
         <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
-        <EmbedPart id={`${id}-embed`} value={embed} onChange={setEmbed} />
+        <EmbedPart id={`${id}-embed`} value={embed} refused={create.isError} onChange={setEmbed} />
+        <TagPreview content={content} embed={embed} />
         <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
         <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
         {create.isError && <Problem error={create.error} />}

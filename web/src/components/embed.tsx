@@ -1,5 +1,6 @@
-import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { Collapsible } from "radix-ui";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Embed,
   type EmbedField,
@@ -18,10 +19,23 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { colorHex, embedTotal, parseColor } from "./embed-model";
+import { cn } from "@/lib/utils";
+import { Markdown, type MentionNames, useMentionNames } from "./discord-markdown";
+import { titleRules } from "./discord-markdown-model";
+import {
+  badColor,
+  colorHex,
+  type EmbedPartName,
+  embedTexts,
+  embedTotal,
+  filledParts,
+  missingTexts,
+  parseColor,
+  wrongParts,
+} from "./embed-model";
 
-// An embed in a form: the editor (every part, the fields added and removed) and a preview shaped
-// like Discord's, placeholders as written.
+// An embed in a form: the editor (every part, the optional ones folded while empty, the fields added
+// and removed) and a preview shaped like Discord's.
 
 interface TextProps {
   readonly id: string;
@@ -29,17 +43,19 @@ interface TextProps {
   readonly value: string | undefined;
   readonly max?: number;
   readonly multiline?: boolean;
+  readonly missing?: boolean;
   readonly onChange: (v: string) => void;
 }
 
-/** One of the embed's texts or links: its label, the input and, with a limit, its length. */
-function Text({ id, label, value, max, multiline = false, onChange }: TextProps) {
+/** One of the embed's texts or links: its label, the input and, with a limit, its length, which
+ * gives way to Required while the text is `missing`. */
+function Text({ id, label, value, max, multiline = false, missing = false, onChange }: TextProps) {
   const v = value ?? "";
   const over = max !== undefined && v.length > max;
   const control = {
     id,
     value: v,
-    "aria-invalid": over,
+    "aria-invalid": over || missing,
     "aria-describedby": max === undefined ? undefined : `${id}-count`,
   };
   return (
@@ -48,7 +64,13 @@ function Text({ id, label, value, max, multiline = false, onChange }: TextProps)
         <label htmlFor={id} className="font-medium text-sm">
           {label}
         </label>
-        {max !== undefined && <Counter id={`${id}-count`} count={v.length} max={max} />}
+        {missing ? (
+          <span id={`${id}-count`} className="text-destructive text-xs">
+            {t("embed.required")}
+          </span>
+        ) : (
+          max !== undefined && <Counter id={`${id}-count`} count={v.length} max={max} />
+        )}
       </div>
       {multiline ? (
         <Textarea
@@ -63,30 +85,38 @@ function Text({ id, label, value, max, multiline = false, onChange }: TextProps)
   );
 }
 
-/** The embed's color: a typed hex value, kept as typed until it reads. */
-function ColorField({
-  id,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly value: number | undefined;
-  readonly onChange: (v: number) => void;
-}) {
+/** The embed's color as typed; badColor in the embed while it doesn't read. */
+function useTypedColor(value: number | undefined, onChange: (v: number) => void) {
   const [typed, setTyped] = useState(colorHex(value));
   const [shown, setShown] = useState(value);
-  // A color that didn't come from here (a form without edits follows its record) replaces the text,
-  // unless it is half typed.
+  // A color that didn't come from here (a form without edits follows its record) replaces the text.
   if (value !== shown) {
     setShown(value);
-    const c = parseColor(typed);
-    if (c !== undefined && c !== (value ?? 0)) {
+    if ((parseColor(typed) ?? badColor) !== (value ?? 0)) {
       setTyped(colorHex(value));
     }
   }
-  const bad = parseColor(typed) === undefined;
+  return {
+    typed,
+    bad: parseColor(typed) === undefined,
+    type: (v: string) => {
+      setTyped(v);
+      onChange(parseColor(v) ?? badColor);
+    },
+  };
+}
+
+function ColorField({
+  id,
+  value,
+  color,
+}: {
+  readonly id: string;
+  readonly value: number | undefined;
+  readonly color: ReturnType<typeof useTypedColor>;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5 sm:w-48">
       <label htmlFor={id} className="font-medium text-sm">
         {t("embed.color")}
       </label>
@@ -99,39 +129,187 @@ function ColorField({
         <Input
           id={id}
           autoComplete="off"
-          aria-invalid={bad}
-          value={typed}
-          onChange={(e) => {
-            setTyped(e.target.value);
-            const c = parseColor(e.target.value);
-            if (c !== undefined) {
-              onChange(c);
-            }
-          }}
+          aria-invalid={color.bad}
+          value={color.typed}
+          onChange={(e) => color.type(e.target.value)}
         />
       </div>
     </div>
   );
 }
 
+/** What a folded part says it holds. */
+function held(...texts: readonly (string | undefined)[]): string {
+  return texts.filter((s) => s !== undefined && s !== "").join(" · ");
+}
+
+/** An optional part of the editor: its name, opening and folding what is under it. It starts open
+ * when filled and stays open while something in it is `wrong`; folded, it says what it holds. */
+function Part({
+  label,
+  summary,
+  filled,
+  wrong,
+  children,
+}: {
+  readonly label: string;
+  readonly summary: string;
+  readonly filled: boolean;
+  readonly wrong: boolean;
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState(filled || wrong);
+  const [had, setHad] = useState(filled);
+  // Filled from elsewhere (a form without edits follows its record), or wrong: open. Emptied, it
+  // stays as it is, so nothing folds away from under the cursor.
+  if (filled !== had) {
+    setHad(filled);
+  }
+  if (!open && (wrong || (filled && !had))) {
+    setOpen(true);
+  }
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col">
+      <Collapsible.Trigger
+        disabled={wrong}
+        className="flex min-h-9 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <ChevronRight
+          aria-hidden
+          className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
+        />
+        <span className="shrink-0 font-medium">{label}</span>
+        {!open && <span className="truncate text-muted-foreground">{summary}</span>}
+      </Collapsible.Trigger>
+      <Collapsible.Content className="flex min-w-0 flex-col gap-4 pt-2 pb-4 sm:pl-5.5">
+        {children}
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
+/** The embed's fields, each removable, and Add field. */
+function FieldsEditor({
+  id,
+  fields,
+  onChange,
+}: {
+  readonly id: string;
+  readonly fields: readonly EmbedField[];
+  readonly onChange: (v: EmbedField[]) => void;
+}) {
+  const setField = (i: number, patch: Partial<EmbedField>) =>
+    onChange(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const addId = `${id}-add-field`;
+  // Where the focus goes once a field was added or removed.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusNext.current !== null) {
+      document.getElementById(focusNext.current)?.focus();
+      focusNext.current = null;
+    }
+  });
+  return (
+    <>
+      {fields.map((f, i) => (
+        <fieldset
+          // Fields have no identity of their own; their order is theirs.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          key={i}
+          aria-label={t("embed.field", { n: i + 1 })}
+          className="flex min-w-0 flex-col gap-3 rounded-md bg-muted/40 p-3"
+        >
+          <Text
+            id={`${id}-field-${i}-name`}
+            label={t("embed.fieldName")}
+            value={f.name}
+            max={MaxEmbedFieldName}
+            missing={f.name.trim() === "" && f.value.trim() !== ""}
+            onChange={(name) => setField(i, { name })}
+          />
+          <Text
+            id={`${id}-field-${i}-value`}
+            label={t("embed.fieldValue")}
+            value={f.value}
+            max={MaxEmbedFieldValue}
+            missing={f.value.trim() === "" && f.name.trim() !== ""}
+            multiline
+            onChange={(v) => setField(i, { value: v })}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Checkbox
+                id={`${id}-field-${i}-inline`}
+                checked={f.inline === true}
+                onCheckedChange={(v) => setField(i, { inline: v === true })}
+              />
+              <label htmlFor={`${id}-field-${i}-inline`} className="text-sm">
+                {t("embed.inline")}
+              </label>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={t("embed.removeField", { n: i + 1 })}
+              onClick={() => {
+                focusNext.current = addId;
+                onChange(fields.filter((_, j) => j !== i));
+              }}
+            >
+              <Trash2 aria-hidden />
+            </Button>
+          </div>
+        </fieldset>
+      ))}
+      <Button
+        id={addId}
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={fields.length >= MaxEmbedFields}
+        onClick={() => {
+          focusNext.current = `${id}-field-${fields.length}-name`;
+          onChange([...fields, { name: "", value: "" }]);
+        }}
+      >
+        <Plus aria-hidden />
+        {t("embed.addField")}
+      </Button>
+    </>
+  );
+}
+
 /** The embed's editor: every part, the fields with Add field and their removal, and Remove embed
- * where the message can do without it (`onRemove`). */
+ * where the message can do without it (`onRemove`). `refused`: the server refused the embed, so
+ * nothing filled stays folded. */
 export function EmbedEditor({
   id,
   value,
   onChange,
   onRemove,
+  refused = false,
 }: {
   readonly id: string;
   readonly value: Embed;
   readonly onChange: (v: Embed) => void;
   readonly onRemove?: () => void;
+  readonly refused?: boolean;
 }) {
   const set = (patch: Partial<Embed>) => onChange({ ...value, ...patch });
   const fields = value.fields ?? [];
-  const setField = (i: number, patch: Partial<EmbedField>) =>
-    set({ fields: fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
   const total = embedTotal(value);
+  const color = useTypedColor(value.color, (c) => set({ color: c }));
+  const filled = filledParts(value);
+  const wrong = wrongParts(value);
+  const missing = missingTexts(value);
+  const part = (name: EmbedPartName, summary: string) => ({
+    label: t(`embed.part.${name}`),
+    summary,
+    filled: filled.has(name),
+    wrong: wrong.has(name) || (refused && filled.has(name)),
+  });
   return (
     <fieldset className="flex min-w-0 flex-col gap-4 rounded-md border p-3 md:p-4">
       <legend className="px-1 font-medium text-sm">{t("embed")}</legend>
@@ -144,37 +322,20 @@ export function EmbedEditor({
           </Button>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Text
-          id={`${id}-author`}
-          label={t("embed.author")}
-          value={value.author?.name}
-          max={MaxEmbedAuthor}
-          onChange={(name) => set({ author: { ...value.author, name } })}
-        />
-        <Text
-          id={`${id}-author-icon`}
-          label={t("embed.authorIcon")}
-          value={value.author?.icon_url}
-          onChange={(icon_url) => set({ author: { name: value.author?.name ?? "", icon_url } })}
-        />
-      </div>
       <Text
         id={`${id}-title`}
         label={t("embed.title")}
         value={value.title}
         max={MaxEmbedTitle}
+        missing={missing.has("title")}
         onChange={(title) => set({ title })}
       />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_12rem]">
-        <Text
-          id={`${id}-url`}
-          label={t("embed.url")}
-          value={value.url}
-          onChange={(url) => set({ url })}
-        />
-        <ColorField id={`${id}-color`} value={value.color} onChange={(color) => set({ color })} />
-      </div>
+      <Text
+        id={`${id}-url`}
+        label={t("embed.url")}
+        value={value.url}
+        onChange={(url) => set({ url })}
+      />
       <Text
         id={`${id}-description`}
         label={t("embed.description")}
@@ -183,93 +344,65 @@ export function EmbedEditor({
         multiline
         onChange={(description) => set({ description })}
       />
-      <div className="flex flex-col gap-3">
-        {fields.map((f, i) => (
-          <fieldset
-            // Fields have no identity of their own; their order is theirs.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            key={i}
-            aria-label={t("embed.field", { n: i + 1 })}
-            className="flex flex-col gap-3 rounded-md bg-muted/40 p-3"
-          >
+      <div className="flex flex-col gap-1">
+        <Part {...part("color", colorHex(value.color))}>
+          <ColorField id={`${id}-color`} value={value.color} color={color} />
+        </Part>
+        <Part {...part("author", held(value.author?.name, value.author?.icon_url))}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Text
-              id={`${id}-field-${i}-name`}
-              label={t("embed.fieldName")}
-              value={f.name}
-              max={MaxEmbedFieldName}
-              onChange={(name) => setField(i, { name })}
+              id={`${id}-author`}
+              label={t("embed.author")}
+              value={value.author?.name}
+              max={MaxEmbedAuthor}
+              missing={missing.has("author")}
+              onChange={(name) => set({ author: { ...value.author, name } })}
             />
             <Text
-              id={`${id}-field-${i}-value`}
-              label={t("embed.fieldValue")}
-              value={f.value}
-              max={MaxEmbedFieldValue}
-              multiline
-              onChange={(v) => setField(i, { value: v })}
+              id={`${id}-author-icon`}
+              label={t("embed.authorIcon")}
+              value={value.author?.icon_url}
+              onChange={(icon_url) => set({ author: { name: "", ...value.author, icon_url } })}
             />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Checkbox
-                  id={`${id}-field-${i}-inline`}
-                  checked={f.inline === true}
-                  onCheckedChange={(v) => setField(i, { inline: v === true })}
-                />
-                <label htmlFor={`${id}-field-${i}-inline`} className="text-sm">
-                  {t("embed.inline")}
-                </label>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={t("embed.removeField", { n: i + 1 })}
-                onClick={() => set({ fields: fields.filter((_, j) => j !== i) })}
-              >
-                <Trash2 aria-hidden />
-              </Button>
-            </div>
-          </fieldset>
-        ))}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          disabled={fields.length >= MaxEmbedFields}
-          onClick={() => set({ fields: [...fields, { name: "", value: "" }] })}
-        >
-          <Plus aria-hidden />
-          {t("embed.addField")}
-        </Button>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Text
-          id={`${id}-image`}
-          label={t("embed.image")}
-          value={value.image?.url}
-          onChange={(url) => set({ image: { url } })}
-        />
-        <Text
-          id={`${id}-thumbnail`}
-          label={t("embed.thumbnail")}
-          value={value.thumbnail?.url}
-          onChange={(url) => set({ thumbnail: { url } })}
-        />
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Text
-          id={`${id}-footer`}
-          label={t("embed.footer")}
-          value={value.footer?.text}
-          max={MaxEmbedFooter}
-          onChange={(text) => set({ footer: { ...value.footer, text } })}
-        />
-        <Text
-          id={`${id}-footer-icon`}
-          label={t("embed.footerIcon")}
-          value={value.footer?.icon_url}
-          onChange={(icon_url) => set({ footer: { text: value.footer?.text ?? "", icon_url } })}
-        />
+          </div>
+        </Part>
+        <Part {...part("fields", fields.length === 0 ? "" : fields.length.toLocaleString())}>
+          <FieldsEditor id={id} fields={fields} onChange={(f) => set({ fields: f })} />
+        </Part>
+        <Part {...part("images", held(value.image?.url, value.thumbnail?.url))}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Text
+              id={`${id}-image`}
+              label={t("embed.image")}
+              value={value.image?.url}
+              onChange={(url) => set({ image: { url } })}
+            />
+            <Text
+              id={`${id}-thumbnail`}
+              label={t("embed.thumbnail")}
+              value={value.thumbnail?.url}
+              onChange={(url) => set({ thumbnail: { url } })}
+            />
+          </div>
+        </Part>
+        <Part {...part("footer", held(value.footer?.text, value.footer?.icon_url))}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Text
+              id={`${id}-footer`}
+              label={t("embed.footer")}
+              value={value.footer?.text}
+              max={MaxEmbedFooter}
+              missing={missing.has("footer")}
+              onChange={(text) => set({ footer: { ...value.footer, text } })}
+            />
+            <Text
+              id={`${id}-footer-icon`}
+              label={t("embed.footerIcon")}
+              value={value.footer?.icon_url}
+              onChange={(icon_url) => set({ footer: { text: "", ...value.footer, icon_url } })}
+            />
+          </div>
+        </Part>
       </div>
     </fieldset>
   );
@@ -300,9 +433,20 @@ function Picture({ url, small = false }: { readonly url: string; readonly small?
   );
 }
 
-/** A preview of `embed` shaped like Discord's: the color bar, author, title, description,
- * fields (inline ones side by side), image, thumbnail and footer, the placeholders as written. */
-export function EmbedPreview({ embed }: { readonly embed: Embed }) {
+const noNames: MentionNames = {};
+const linkedTitle = { ...titleRules, links: false };
+
+/** A preview of `embed` as Discord shows it: the color bar, author, title, description, fields
+ * (inline ones side by side), image, thumbnail and footer. The author and the footer hold no
+ * Markdown. `names` are those the section knows for its mentions. */
+export function EmbedPreview({
+  embed,
+  names: known = noNames,
+}: {
+  readonly embed: Embed;
+  readonly names?: MentionNames;
+}) {
+  const names = useMentionNames(embedTexts(embed), known);
   const color = colorHex(embed.color) || "var(--border)";
   const fields = embed.fields ?? [];
   return (
@@ -324,22 +468,32 @@ export function EmbedPreview({ embed }: { readonly embed: Embed }) {
           <div
             className={`whitespace-pre-wrap break-words font-semibold ${embed.url ? "text-primary underline-offset-4 hover:underline" : ""}`}
           >
-            {embed.title}
+            <Markdown
+              text={embed.title}
+              rules={embed.url ? linkedTitle : titleRules}
+              names={names}
+            />
           </div>
         )}
         {embed.description !== undefined && embed.description !== "" && (
-          <div className="whitespace-pre-wrap break-words">{embed.description}</div>
+          <div className="whitespace-pre-wrap break-words">
+            <Markdown text={embed.description} names={names} />
+          </div>
         )}
         {fields.length > 0 && (
-          <dl className="grid grid-cols-3 gap-2">
+          <dl className="grid gap-2 sm:grid-cols-3">
             {fields.map((f, i) => (
               <div
                 // biome-ignore lint/suspicious/noArrayIndexKey: fields are ordered, not keyed
                 key={i}
-                className={f.inline === true ? "col-span-1 min-w-0" : "col-span-3 min-w-0"}
+                className={f.inline === true ? "min-w-0" : "col-span-full min-w-0"}
               >
-                <dt className="break-words font-semibold">{f.name}</dt>
-                <dd className="whitespace-pre-wrap break-words">{f.value}</dd>
+                <dt className="break-words font-semibold">
+                  <Markdown text={f.name} rules={titleRules} names={names} />
+                </dt>
+                <dd className="whitespace-pre-wrap break-words">
+                  <Markdown text={f.value} names={names} />
+                </dd>
               </div>
             ))}
           </dl>
