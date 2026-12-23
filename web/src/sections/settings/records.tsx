@@ -26,11 +26,14 @@ interface RecordsEditorProps {
   readonly frozen: boolean;
 }
 
-/** An item field's column on wide screens: strings (URLs, names) take the room left. */
+/**
+ * An item field's column when the editor is wide (51rem: four strings, an enum and the buttons fit):
+ * strings (URLs, names) take the room left.
+ */
 function column(it: Item): string {
   switch (it.kind) {
     case "string":
-      return "minmax(12rem,3fr)";
+      return "minmax(8rem,3fr)";
     case "channel":
       return "minmax(10rem,2fr)";
     default:
@@ -45,7 +48,7 @@ function positions(n: number): (number | null)[] {
 
 /**
  * A records value: one row per item in order with move up, move down and remove, and Add item
- * below, up to maxItems. On wide screens the rows line up under a header naming each item field
+ * below, up to maxItems. With room (the editor's own width, not the screen's) the rows line up under a header naming each item field
  * (with its help, "Unique" for a natural key, "Optional" and a length limit); on narrow ones each
  * row stacks its inputs under their own labels. Focus stays with the moved row, goes to the next
  * row (or Add item) after a removal and to a new row's first input.
@@ -119,12 +122,13 @@ export function RecordsEditor(p: RecordsEditorProps) {
     .filter(([path]) => path.startsWith(`${key}.`) && Number(path.split(".")[1]) > rows.length)
     .flatMap(([, msgs]) => msgs);
 
-  const cols = { "--record-cols": `1.25rem ${field.items.map(column).join(" ")} auto` };
+  // The last column is the three buttons' width, so the header, which has none, lines up.
+  const cols = { "--record-cols": `1.25rem ${field.items.map(column).join(" ")} 6.25rem` };
   return (
     <fieldset
       aria-labelledby={ids.label(key)}
       style={cols as CSSProperties}
-      className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+      className="@container m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
     >
       <ItemHeader field={field} />
       {rows.length > 0 && (
@@ -141,7 +145,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
                 key={i}
                 aria-label={t("settings.item", { n })}
                 className={cn(
-                  "grid grid-cols-[1.25rem_1fr_auto] items-start gap-2 rounded-md border p-2.5 lg:grid-cols-(--record-cols)",
+                  "grid grid-cols-[1.25rem_1fr_auto] items-start gap-2 rounded-md border p-2.5 @[51rem]:grid-cols-(--record-cols)",
                   rowInvalid && "border-destructive",
                 )}
               >
@@ -152,7 +156,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
                   {n}.
                 </span>
                 {/* Narrow: the number and buttons on one line, the inputs stacked below. */}
-                <div className="col-span-3 grid min-w-0 gap-2 sm:grid-cols-2 lg:contents">
+                <div className="col-span-3 grid min-w-0 gap-2 sm:grid-cols-2 @[51rem]:contents">
                   {field.items.map((it) => (
                     <ItemInput
                       key={it.key}
@@ -168,7 +172,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
                     />
                   ))}
                 </div>
-                <div className="col-start-3 row-start-1 flex gap-0.5 pt-px lg:order-last lg:col-start-auto lg:row-start-auto">
+                <div className="col-start-3 row-start-1 flex gap-0.5 pt-px @[51rem]:order-last @[51rem]:col-start-auto @[51rem]:row-start-auto">
                   <Button
                     id={`${base}-up`}
                     type="button"
@@ -257,11 +261,11 @@ function itemNotes(it: Item): ReactNode[] {
   return notes;
 }
 
-/** Each item field once, in the rows' columns (wide screens only; a row's inputs carry their
+/** Each item field once, in the rows' columns (a wide editor only; a row's inputs carry their
  * names, and their notes by ID). */
 function ItemHeader({ field }: { readonly field: Field }) {
   return (
-    <div className="hidden gap-x-2 gap-y-1 border border-transparent px-2.5 text-xs lg:grid lg:grid-cols-(--record-cols)">
+    <div className="hidden gap-x-2 gap-y-1 border border-transparent px-2.5 text-xs @[51rem]:grid @[51rem]:grid-cols-(--record-cols)">
       <span aria-hidden />
       {field.items.map((it) => {
         const notes = itemNotes(it);
@@ -386,8 +390,8 @@ function ItemInput(p: ItemInputProps) {
   const notes = itemNotes(item);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      {/* The label shows on narrow screens; wide ones show the header. */}
-      <span id={labelId} className="flex flex-wrap items-center gap-1.5 text-xs lg:sr-only">
+      {/* The label shows in a narrow editor; a wide one shows the header. */}
+      <span id={labelId} className="flex flex-wrap items-center gap-1.5 text-xs @[51rem]:sr-only">
         <span className="sr-only">{name}</span>
         <span aria-hidden className="text-muted-foreground">
           {item.label}
