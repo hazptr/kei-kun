@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Permissions is what the module's own calls need: posting tags (View Channels, Send Messages,
@@ -57,6 +58,11 @@ type peopleResolver interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // Deps are the module's dependencies.
 type Deps struct {
 	Settings core.Source[Settings]
@@ -72,6 +78,7 @@ type Deps struct {
 	// Global pauses the reply queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
+	Would  shadowLog // keeps what Shadow would have done
 	Now    func() time.Time
 	Pick   func(n int) int // {random:…}'s choice: a number in [0, n); nil is random
 	Log    *slog.Logger
@@ -90,11 +97,13 @@ type Module struct {
 	people   peopleResolver
 	index    *index
 	cool     *reply.Cooldowns[snowflake.ID] // by channel
+	quiet    *reply.Cooldowns[snowflake.ID] // of the answers only logged, by channel
 	shadow   reply.Throttle                 // shadow mode's "would answer tag" lines
 	deletes  reply.Throttle                 // the "tag call not deleted" warnings
 	queue    *actionq.Queue                 // the prefix replies, off the chain, keyed by channel
 	size     func(any) int64
 	renderer renderer
+	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
@@ -130,9 +139,10 @@ func New(d Deps) *Module {
 	return &Module{
 		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
 		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
-		cool: reply.NewCooldowns[snowflake.ID](maxChannels), queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
-		renderer: renderer{now: d.Now, pick: pick},
-		now:      d.Now, log: log,
+		cool: reply.NewCooldowns[snowflake.ID](maxChannels), quiet: reply.NewCooldowns[snowflake.ID](maxChannels),
+		queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
+		renderer: renderer{now: d.Now, pick: pick}, would: d.Would,
+		now: d.Now, log: log,
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The roles of the role tests: the bot's at position 10; rewards below it, one above, one managed
@@ -533,6 +534,10 @@ func TestSyncShadow(t *testing.T) {
 		}
 		if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
 			t.Errorf("row left %v, would sync logs %d; want deleted, 1", ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+		}
+		if got := h.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindRoles || !slices.Equal(got[0].Users, []snowflake.ID{member1}) ||
+			!slices.Equal(got[0].Detail.Levels, []int{10}) || len(got[0].Detail.Add) == 0 || !slices.Contains(got[0].Detail.Remove, rTop) {
+			t.Errorf("shadow log %+v", got)
 		}
 		hl := h.m.Health(t.Context())
 		if healthtest.Figure(&hl, "Would sync roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {

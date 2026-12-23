@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 const (
@@ -686,6 +687,7 @@ type harness struct {
 	roles   *fakeRoles
 	posts   *fakePosts
 	logs    *logs
+	would   shadowlogtest.Log
 	client  *bot.Client
 	rest    *discordtest.Rest
 	set     *liveSettings
@@ -779,6 +781,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.client.Caches.AddRole(discord.Role{ID: quiet, GuildID: discordtest.GuildID})
 	h.client.Caches.AddRole(discord.Role{ID: plain, GuildID: discordtest.GuildID})
 	h.m = newModule(deps{
+		would:    &h.would,
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
 		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,

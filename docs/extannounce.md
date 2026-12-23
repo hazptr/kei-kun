@@ -47,7 +47,7 @@ The module's mode (`modules` `extannounce`: Off, Shadow or On, applied at the ne
 - **Shadow**: the handoff runs as On (rows while `enabled` is on); the send step renders each due
   post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`, `partial`), counts it in
   health (*Would announce*) and deletes it unsent. A post of a repository without a channel waits,
-  as On. Nothing is posted.
+  as On. Nothing is posted. Each post is in the dashboard's [shadow log](shadowlog.md).
 - **On**: posts go out while `enabled` is on.
 
 **Resume.** A start after the module didn't run (its last run Off or Down, or none) deletes the

@@ -50,6 +50,10 @@ func supportedEvents() map[reflect.Type]eventInfo {
 		func(e *events.GuildMessageDelete) snowflake.ID { return e.GuildID })
 	add(t, "GuildMessageDeleteBulk", gateway.IntentGuildMessages, protected, 128<<10,
 		func(e *gwext.GuildMessageDeleteBulk) snowflake.ID { return e.GuildID })
+	add(t, "ThreadDelete", gateway.IntentGuilds, protected, 8<<10,
+		func(e *events.ThreadDelete) snowflake.ID { return e.GuildID })
+	add(t, "GuildChannelDelete", gateway.IntentGuilds, protected, 128<<10,
+		func(e *events.GuildChannelDelete) snowflake.ID { return e.GuildID })
 	add(t, "GuildMemberJoin", gateway.IntentGuildMembers, protected, 8<<10,
 		func(e *events.GuildMemberJoin) snowflake.ID { return e.GuildID })
 	add(t, "GuildMemberLeave", gateway.IntentGuildMembers, protected, 8<<10,

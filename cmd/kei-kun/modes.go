@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
@@ -21,7 +22,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // exitRestart is the exit status of a restart asked for on the dashboard (ADR 0020 §4): a
@@ -368,6 +371,29 @@ func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 		out = append(out, m)
 	}
 	return out, problems
+}
+
+// newShadowLog is the shadow log (ADR 0031) of guild.
+func newShadowLog(guild snowflake.ID, pool *pgxpool.Pool, client *bot.Client, ppl *people.Resolver, pick *i18n.Locales, text fieldText,
+	log *slog.Logger,
+) *shadowlog.Service {
+	return shadowlog.New(shadowlog.Deps{
+		Pool: pool, GuildID: guild, Caches: client.Caches, People: ppl, Locales: pick, Features: shadowFeatures(text),
+		Now: time.Now, Log: log,
+	})
+}
+
+// shadowFeatures are the feature modules that have a Shadow mode, for the shadow log.
+func shadowFeatures(text fieldText) []shadowlog.FeatureInfo {
+	var out []shadowlog.FeatureInfo
+	for _, f := range features() {
+		if f.Shadow {
+			out = append(out, shadowlog.FeatureInfo{
+				Name: f.Name, Label: text.label(settings.ModulesGroup + "." + f.Name), Group: text.groups[f.Name],
+			})
+		}
+	}
+	return out
 }
 
 // offNoteOf is the note name's mode control shows under Off (staticModules); zero for none.

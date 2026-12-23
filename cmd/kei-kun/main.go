@@ -64,6 +64,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/secrets"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -86,6 +87,7 @@ const (
 	gatewayCloseTimeout = 5 * time.Second
 	drainTimeout        = 10 * time.Second
 	postsCloseTimeout   = 5 * time.Second
+	shadowCloseTimeout  = time.Second // of postsCloseTimeout
 	restCloseTimeout    = 2 * time.Second
 )
 
@@ -265,7 +267,7 @@ func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []co
 	set, pool, guild, client, log, idx, issues := d.set, d.pool, d.guild, d.client, d.log, d.idx, d.issues
 	mods = append(mods, idx)
 	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
-		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, time.Now, log)
+		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, d.shadow.For(extannounce.Name), time.Now, log)
 	})
 	lookup, _ := fb.feature(extlookup.Name, nil, func(discordOut) core.Module {
 		return extlookup.New(idx, pool, issues, time.Now)
@@ -275,7 +277,8 @@ func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []co
 	ghMod, ghBuilt := fb.feature("github", set.github.problems, func(out discordOut) core.Module {
 		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
 		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global, Self: botSelf{client}}
-		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out), time.Now, log)
+		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out),
+			d.shadow.For("github"), time.Now, log)
 		return gh
 	})
 	if ghBuilt {
@@ -304,13 +307,13 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 // its stand-in alone. acc answers tags.manage for the members a restricted tag's roles don't
 // open. The tags are what auto responses answer with, none when the module isn't built.
 func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, shadow *shadowlog.Service, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider, tagtext.Source) {
 	var t *tags.Module
 	m, built := fb.feature("tags", set.tags.problems, func(out discordOut) core.Module {
 		t = tags.New(tags.Deps{
 			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
-			Locales: pick, People: ppl, Global: global, Now: time.Now, Log: log,
+			Locales: pick, People: ppl, Global: global, Would: shadow.For("tags"), Now: time.Now, Log: log,
 		})
 		return t
 	})
@@ -328,7 +331,8 @@ func autorespModule(fb *featureBuild, d featureDeps, texts tagtext.Source) (core
 	m, built := fb.feature(autoresp.Name, nil, func(out discordOut) core.Module {
 		a = autoresp.New(autoresp.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
-			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global, Now: time.Now, Log: d.log,
+			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global,
+			Would: d.shadow.For(autoresp.Name), Now: time.Now, Log: d.log,
 		})
 		return a
 	})
@@ -345,7 +349,7 @@ func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provid
 	m, built := fb.feature(sticky.Name, nil, func(out discordOut) core.Module {
 		s = sticky.New(sticky.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
-			People: d.ppl, Global: d.global, Now: time.Now, Log: d.log,
+			People: d.ppl, Global: d.global, Would: d.shadow.For(sticky.Name), Now: time.Now, Log: d.log,
 		})
 		return s
 	})
@@ -361,12 +365,12 @@ func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provid
 // invalid. acc answers levels.no_xp; global pauses its announcements and role changes; ppl names the
 // members on its cards.
 func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, shadow *shadowlog.Service, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	var lv *levels.Module
 	m, built := fb.feature("levels", slices.Concat(set.shared.problems, set.levels.problems), func(out discordOut) core.Module {
 		lv = levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, botSelf{client}, out.posts,
-			pick, global, levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
+			pick, global, shadow.For("levels"), levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
 		return lv
 	})
 	if !built {
@@ -389,12 +393,13 @@ type gatewayState interface {
 	Status() gateway.Status
 }
 
-// builtHost is what buildHost builds: the host, the poster and cmdsync the shutdown and the
-// start use, and started, which saves the feature modules' runs and posts the changed modes once
+// builtHost is what buildHost builds: the host, the poster, the shadow log and cmdsync the shutdown and
+// the start use, and started, which saves the feature modules' runs and posts the changed modes once
 // the host has started (featureBuild.afterStart).
 type builtHost struct {
 	host    *host.Host
 	posts   *logpost.Poster
+	shadow  *shadowlog.Service
 	sync    *cmdsync.Module
 	started func(ctx context.Context)
 }
@@ -424,7 +429,6 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	}
 	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, text, log)
 	images := imagetext.New(imagetext.Deps{Socket: cfg.OCRSocket, Version: version, Now: time.Now, Log: log})
-	mods := []core.Module{guard, posts, acc, images}
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
 	// One resolver names people for the dashboard and its sections; the member search finds
@@ -438,6 +442,8 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	// One picker for every reader: the server locale is shared.locale, read per output (English
 	// while shared is invalid).
 	pick := i18n.NewLocales(catalog, orEmpty(set.shared.src))
+	shadow := newShadowLog(guild, pool, client, ppl, pick, text, log)
+	mods := []core.Module{guard, posts, acc, images, shadow}
 	// ctx is Resume's (fb); the modules' own jobs and handlers start from the host's contexts.
 	// The emoji module's calls go through the no-retry client; tests' hosts have none and use
 	// the client's (a fake).
@@ -448,7 +454,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
-		images: images, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(),
+		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -473,7 +479,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		}
 		// Anti-spam's page shows hits and previews settings in every mode: it doesn't hang on the module.
 		spam := antispam.PageDeps{GuildID: guild, Read: read, Locales: pick, Cases: cs, People: ppl, Now: time.Now}
-		pages = append(pages, antispam.NewPage(spam), sapi)
+		pages = append(pages, antispam.NewPage(spam), shadow, sapi)
 		deps := dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
 			Read:       read,
@@ -481,9 +487,8 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			// The access check reads the member and the guild over REST; acc decides what they hold.
 			Access:    dashboard.NewAccess(client.Rest, guild),
 			Caps:      acc,
-			SelfCache: client.Caches,
-			SelfREST:  client.Rest,
-			Health:    h, Gateway: gw, Version: version, Started: started,
+			SelfCache: client.Caches, SelfREST: client.Rest,
+			Health: h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
 		}
@@ -502,7 +507,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err := h.Chain(chain...); err != nil {
 		return builtHost{}, fmt.Errorf("chain: %w", err)
 	}
-	return builtHost{host: h, posts: posts, sync: sync, started: func(ctx context.Context) {
+	return builtHost{host: h, posts: posts, shadow: shadow, sync: sync, started: func(ctx context.Context) {
 		fb.afterStart(ctx, pool, guild, posts, pick)
 	}}, nil
 }
@@ -523,6 +528,7 @@ type featureDeps struct {
 	global actionq.GlobalLimit
 	images *imagetext.Service
 	idx    *extindex.Service
+	shadow *shadowlog.Service
 	issues *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
@@ -550,7 +556,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
 		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
-			botSelf{d.client}, out.posts, d.global, time.Now, d.log)
+			botSelf{d.client}, out.posts, d.shadow.For("antispam"), d.global, time.Now, d.log)
 		return as
 	})
 	mods = append(mods, asMod)
@@ -558,7 +564,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 		chain = append(chain, as)
 	}
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
-	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.log)
+	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
 	// Auto responses skip what tags claimed (ADR 0023).
 	arMod, arStep, arPages := autorespModule(fb, d, texts)
@@ -569,7 +575,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
 	repoMods, refs, ghPages := repoModules(fb, d)
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
-	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	emMod, emPages := emojiModule(fb, d)
 	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
@@ -604,8 +610,8 @@ func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *s
 }
 
 // accessCatalog is every declarer's static declarations (ADR 0018 §1, §11), in the catalog's
-// order: the dashboard, the feature modules and status (staticModules), the settings API over
-// every settings group (described, the access group left out) and the access service. The host
+// order: the dashboard, the shadow log, status and the feature modules (staticModules), the settings
+// API over every settings group (described, the access group left out) and the access service. The host
 // fails a registered module whose declarations aren't here.
 func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, error) {
 	groups, err := describedGroups(settings.NewRegistry(nil, guild, catalog.English, slog.New(slog.DiscardHandler)),
@@ -668,11 +674,12 @@ func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.
 	return m, []webapi.Provider{m}, m
 }
 
-// staticModules are the static declarations of status (a core service with a capability) and the
-// feature modules, in the catalog's order: the catalog's, the modules group's keys, and what a
+// staticModules are the static declarations of the shadow log and status (core services with a
+// capability) and the feature modules, in the catalog's order: the catalog's, the modules group's keys, and what a
 // stand-in keeps while a module is Off or down.
 func staticModules() []staticModule {
 	return []staticModule{
+		{name: shadowlog.Name, st: settings.Static{Capabilities: shadowlog.Capabilities()}},
 		{name: status.Name, st: settings.Static{Capabilities: status.Capabilities()}},
 		{name: "mod", feature: true, offNote: mod.OffNote(), st: settings.Static{
 			Permissions: mod.Permissions, Capabilities: mod.Capabilities(), Scopes: mod.Scopes(),
@@ -764,7 +771,8 @@ type (
 	drainer       interface {
 		Shutdown(ctx context.Context) error
 	}
-	postsCloser interface {
+	// queueCloser writes what waits: the log posts, the shadow log.
+	queueCloser interface {
 		Close(ctx context.Context) error
 	}
 	restCloser interface{ Close(ctx context.Context) }
@@ -774,15 +782,16 @@ type (
 type closers struct {
 	gateway gatewayCloser // the client's gateway
 	host    drainer       // host.Host
-	posts   postsCloser   // logpost.Poster
+	posts   queueCloser   // logpost.Poster
+	shadow  queueCloser   // shadowlog.Service
 	rest    restCloser    // the client's REST client
 	pool    poolCloser    // the database pool
 }
 
 // shutdown stops in order: the gateway (no new events), the host, which drains its modules'
-// queues last (anti-spam's actions, github's replies), within drainTimeout, the log posts the
-// modules left (including those posted while draining), the REST client they went out on, then
-// the pool.
+// queues last (anti-spam's actions, github's replies), within drainTimeout, what
+// the shadow log still holds, the log posts the modules left (including those posted while draining),
+// the REST client they went out on, then the pool.
 // Each step has its own budget: the signal context (ctx) has already ended.
 func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	base := context.WithoutCancel(ctx)
@@ -797,6 +806,11 @@ func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	cancel()
 
 	ctx, cancel = context.WithTimeout(base, postsCloseTimeout)
+	sctx, scancel := context.WithTimeout(ctx, shadowCloseTimeout)
+	if err := c.shadow.Close(sctx); err != nil {
+		log.ErrorContext(ctx, "close shadow log", slog.Any("err", err))
+	}
+	scancel()
 	if err := c.posts.Close(ctx); err != nil {
 		log.ErrorContext(ctx, "close log posts", slog.Any("err", err))
 	}

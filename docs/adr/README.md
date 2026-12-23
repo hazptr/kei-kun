@@ -57,3 +57,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0028](0028-text-in-images.md) | Text in images | Accepted (2026-12-22) |
 | [0029](0029-live-dashboard.md) | Live dashboard | Accepted (2026-12-22) |
 | [0030](0030-follows.md) | Follows | Proposed |
+| [0031](0031-shadow-log.md) | Shadow log | Accepted (2026-12-23) |

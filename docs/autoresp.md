@@ -316,10 +316,10 @@ The module's mode (`modules` `autoresp`: Off, Shadow or On, Off by default, appl
 start; [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs and the Auto responses pages are gone. The rules are kept.
-- **Shadow**: a message a rule would answer is logged as `would answer`, with the rule, channel and
+- **Shadow**: a message On would answer (not in the rule's cooldown, nor with an empty response) is logged as `would answer`, with the rule, channel and
   member (one line a minute, the rest at debug and counted), and passes on. Images are read too, logged
   with `source=image`. `extension` names the extension of a rule with *Show extension*. The pages and changes
-  work, so rules can be written and tried first.
+  work, so rules can be written and tried first. Each answer is in the dashboard's [shadow log](shadowlog.md).
 - **On**: rules answer.
 
 ## Failure behaviour

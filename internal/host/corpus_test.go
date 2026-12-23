@@ -225,6 +225,34 @@ func guild(c *corp) obj {
 	}
 }
 
+func thread(c *corp) obj {
+	tags := make([]string, 5)
+	for i := range tags {
+		tags[i] = id(20 + i)
+	}
+	return obj{
+		"id": id(1), "type": 11, "guild_id": discordtest.GuildID.String(), "parent_id": id(2), "owner_id": id(3), "name": c.ASCII(100),
+		"last_message_id": id(4), "applied_tags": tags, "message_count": 50, "member_count": 50, "total_message_sent": 5000,
+		"thread_metadata": obj{"archived": false, "auto_archive_duration": 1440, "archive_timestamp": "2026-12-14T10:00:00.000000+00:00", "locked": false},
+	}
+}
+
+// forum is a forum channel with every tag, the longest topic and 1000 permission overwrites.
+func forum(c *corp) obj {
+	tags := make([]obj, 20)
+	for i := range tags {
+		tags[i] = obj{"id": id(20 + i), "name": c.ASCII(20), "moderated": false, "emoji_name": emoji}
+	}
+	over := make([]obj, 1000)
+	for i := range over {
+		over[i] = obj{"id": id(1000 + i), "type": 0, "allow": "1024", "deny": "2048"}
+	}
+	return obj{
+		"id": id(1), "type": 15, "guild_id": discordtest.GuildID.String(), "parent_id": id(2), "name": c.ASCII(100), "position": 1,
+		"topic": c.FullText(0), "available_tags": tags, "permission_overwrites": over,
+	}
+}
+
 // guildShape is a GUILD_CREATE or GUILD_DELETE: disgo hands the event the CacheGuild, without
 // channels, roles or members.
 func guildShape(event string, wrap func(g discord.CacheGuild) bot.Event) shape {
@@ -270,6 +298,20 @@ func worstShapes() []shape {
 			tb.Helper()
 			return discordtest.BulkDelete(nil, g, 1, decode[[]snowflake.ID](tb, b)...)
 		}},
+		{
+			"delete of a cached forum post", "ThreadDelete", func(c *corp) any { return thread(c) },
+			func(tb testing.TB, b []byte) bot.Event {
+				tb.Helper()
+				return discordtest.ThreadDelete(nil, g, 2, 1, decode[discord.GuildThread](tb, b))
+			},
+		},
+		{
+			"delete of a forum, 1000 overwrites", "GuildChannelDelete", func(c *corp) any { return forum(c) },
+			func(tb testing.TB, b []byte) bot.Event {
+				tb.Helper()
+				return discordtest.ChannelDelete(nil, g, 1, decode[discord.GuildForumChannel](tb, b))
+			},
+		},
 		{
 			"join, 250 roles", "GuildMemberJoin", func(c *corp) any { return fullMember(c, 5) },
 			func(tb testing.TB, b []byte) bot.Event {

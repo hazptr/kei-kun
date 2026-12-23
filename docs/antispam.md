@@ -436,7 +436,7 @@ between Shadow and On takes a restart, and nothing queued in one mode runs in th
 [setup.md](setup.md#going-live). Event logging ([logging.md](logging.md)) is not affected by
 anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads Off; a posted
 [honeypot notice](#honeypot-notice) stays up. The notice's would-dos in Shadow:
-[above](#honeypot-notice).
+[above](#honeypot-notice). Each skipped action is also in the dashboard's [shadow log](shadowlog.md).
 
 ## Access
 

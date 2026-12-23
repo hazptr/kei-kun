@@ -44,6 +44,21 @@ func BulkDelete(c *bot.Client, guildID, channelID snowflake.ID, ids ...snowflake
 	}
 }
 
+// ThreadDelete returns the THREAD_DELETE event for a thread of parentID; thread is the cached one, zero
+// if it wasn't cached.
+func ThreadDelete(c *bot.Client, guildID, parentID, threadID snowflake.ID, thread discord.GuildThread) *events.ThreadDelete {
+	return &events.ThreadDelete{GenericThread: &events.GenericThread{
+		GenericEvent: events.NewGenericEvent(c, 0, 0), Thread: thread, ThreadID: threadID, GuildID: guildID, ParentID: parentID,
+	}}
+}
+
+// ChannelDelete returns the CHANNEL_DELETE event for channelID; ch is the channel deleted.
+func ChannelDelete(c *bot.Client, guildID, channelID snowflake.ID, ch discord.GuildChannel) *events.GuildChannelDelete {
+	return &events.GuildChannelDelete{GenericGuildChannel: &events.GenericGuildChannel{
+		GenericEvent: events.NewGenericEvent(c, 0, 0), ChannelID: channelID, Channel: ch, GuildID: guildID,
+	}}
+}
+
 // MemberJoin returns the GUILD_MEMBER_ADD event for m in guildID.
 func MemberJoin(c *bot.Client, guildID snowflake.ID, m discord.Member) *events.GuildMemberJoin {
 	m.GuildID = guildID

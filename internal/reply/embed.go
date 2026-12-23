@@ -276,3 +276,16 @@ func WrapNewLinks(s, template string) string {
 		return "<" + m + ">"
 	})
 }
+
+// Shown is what a message of text and e (nil: none) shows, for a reader of plain text: the text, then the
+// embed's title, description and fields, a part a line.
+func Shown(text string, e *discord.Embed) string {
+	parts := []string{text}
+	if e != nil {
+		parts = append(parts, e.Title, e.Description)
+		for _, f := range e.Fields {
+			parts = append(parts, f.Name, f.Value)
+		}
+	}
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n")
+}

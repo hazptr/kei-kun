@@ -19,6 +19,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
@@ -130,6 +132,11 @@ func TestStepShadow(t *testing.T) {
 		e.wantStep(core.Pass, chanA, "help")
 	}
 	e.wantSent("Shadow", 0)
+	hi := shadowlog.Entry{
+		Kind: shadowlog.KindAutoResponse, Channel: chanA, Message: shadowlogtest.AnyMessage, Content: "help", Users: []snowflake.ID{memberID},
+		Detail: shadowlog.Detail{Name: "help", Text: "Hi"},
+	}
+	e.would.Want(t, hi, hi, hi) // every one, whatever the log line's throttle
 	line := `msg="would answer" module=autoresp rule=help channel=` + chanA.String() + " user=" + memberID.String()
 	if logs := e.logs.String(); strings.Count(logs, "level=INFO "+line) != 1 || strings.Count(logs, "level=DEBUG "+line) != 2 {
 		t.Errorf("want one Info line and two at Debug:\n%s", logs)
@@ -139,6 +146,36 @@ func TestStepShadow(t *testing.T) {
 	if !strings.Contains(e.logs.String(), "unlogged=2") {
 		t.Errorf("no count of the unlogged ones:\n%s", e.logs)
 	}
+}
+
+// TestStepShadowAsOn: Shadow records only what On would send: nothing in the rule's cooldown, in a
+// paused channel or for an empty answer.
+func TestStepShadowAsOn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	in, empty := input("help", "help", "Hi"), input("empty", `^say(?P<what>.*)`, "{what}")
+	in.Cooldown, empty.MatchType = "10s", MatchRegex
+	e.add(in)
+	e.add(empty)
+	e.m.EnterShadow()
+	e.start()
+	step := func(name string, ch snowflake.ID, content string, want int) {
+		t.Helper()
+		e.wantStep(core.Pass, ch, content)
+		if n := len(e.would.Take()); n != want {
+			t.Errorf("%s: %d entries, want %d", name, n, want)
+		}
+	}
+	step("empty", chanA, "say", 0)
+	step("not empty", chanA, "say x", 1)
+	step("first", chanA, "help", 1)
+	step("in its cooldown", chanA, "help", 0)
+	step("another channel", chanB, "help", 1)
+	e.clk.advance(10 * time.Second)
+	step("after it", chanA, "help", 1)
+	e.m.cool.Pause(chanB, e.clk.now())
+	step("paused", chanB, "say x", 0)
+	e.wantSent("Shadow", 0)
 }
 
 func TestStepAnswers(t *testing.T) {

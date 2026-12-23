@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // The placeholders every response may use, without braces; a regex's response also uses its
@@ -36,6 +37,9 @@ type rendered struct {
 	noEmbeds bool
 	member   bool // it uses text the member chose: their name or a capture
 }
+
+// shown is what r shows, for the shadow log: its text, then its embed's.
+func (r rendered) shown() string { return reply.Shown(r.text, r.embed) }
 
 // render fills response's placeholders in one pass (text a placeholder brings in is never read
 // again); any other brace text stays as written. The result is cut to Discord's 2000 units; one

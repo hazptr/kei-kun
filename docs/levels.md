@@ -56,7 +56,8 @@ The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next st
 - **Shadow**: XP is counted and saved, leaves and rejoins are tracked, and role changes and
   announcements are logged and counted, never made or sent, whatever `shadow` says. `/rank`,
   `/leaderboard` and `/xp` aren't registered. The section works; its **Resync** queues rows that the
-  shadow sync logs as `would sync roles`.
+  shadow sync logs as `would sync roles`. Each is in the dashboard's [shadow log](shadowlog.md), as in
+  a module On with `shadow` on.
 - **On**: everything runs; role changes and announcements follow `shadow`.
 
 ## Settings

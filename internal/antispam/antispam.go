@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // discordREST is what anti-spam does on Discord (the client's REST API).
@@ -78,6 +79,11 @@ type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // Module is anti-spam: the first step of the message chain.
 type Module struct {
 	guildID  snowflake.ID
@@ -92,6 +98,7 @@ type Module struct {
 	caches   guildCache
 	self     identity
 	posts    poster
+	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
 
@@ -138,17 +145,18 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionManageMess
 	discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 
 // New returns the module for the server guildID. acc answers antispam.exempt; locales renders the
-// honeypot notice's default text in the server locale. global pauses its actions while a global
+// honeypot notice's default text in the server locale. would keeps what Shadow skips.
+// global pauses its actions while a global
 // rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
 func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared], locales serverLocale,
 	acc scopeChecker, q db.DBTX, cs caseService, r discordREST, caches guildCache, self identity, posts poster,
-	global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
+	would shadowLog, global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	s := &Module{
 		guildID: guildID, settings: settings, shared: shared, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
-		cases: cs, rest: r, caches: caches, self: self, posts: posts,
+		cases: cs, rest: r, caches: caches, self: self, posts: posts, would: would,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(),
 	}
@@ -514,6 +522,13 @@ func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender) (Au
 	return a, nil
 }
 
+// recordSkipped keeps in the shadow log what Shadow didn't do about who's message m.
+func (s *Module) recordSkipped(ctx context.Context, kind shadowlog.Kind, who sender, m *discord.Message, d shadowlog.Detail) {
+	s.would.Record(ctx, shadowlog.Entry{
+		Kind: kind, Channel: m.ChannelID, Message: m.ID, Content: contentOf(*m), Users: []snowflake.ID{who.User.ID}, Detail: d,
+	})
+}
+
 func hitAttachments(atts []discord.Attachment) []hitAttachment {
 	out := make([]hitAttachment, len(atts))
 	for i := range atts {
@@ -596,6 +611,8 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		}
 		errs = append(errs, actErr, s.deleteAppMessage(ctx, who, m, act, reason, &out))
 		hit.DeleteError = out.deleteErrText(m.ID)
+	} else {
+		s.recordSkipped(ctx, shadowlog.Kind(act), who, &m, shadowlog.Detail{Deletes: cfg.HoneypotDeleteSpan > 0 || who.App != 0})
 	}
 	log.InfoContext(ctx, "honeypot hit", slog.String("content", text))
 	bctx, cancel := s.queue.Bookkeeping(ctx)
@@ -737,6 +754,12 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	if !s.shadow {
 		out = s.dupAct(ctx, cfg, guildID, who, v, reason)
 		release = out.timeoutErr != nil && !refused(out.timeoutErr)
+	} else {
+		kind, skipped := shadowlog.KindTimeout, shadowlog.Detail{Duration: duration.Format(cfg.DupTimeout), Messages: len(v.Messages)}
+		if who.Gone {
+			kind, skipped.Duration = shadowlog.KindDelete, ""
+		}
+		s.recordSkipped(ctx, kind, who, &m, skipped)
 	}
 	log.InfoContext(ctx, "duplicate spam", slog.String("key", v.Key), slog.Any("errors", out.errTexts))
 
@@ -854,6 +877,7 @@ func (s *Module) honeypotRepeat(ctx context.Context, guildID snowflake.ID, who s
 	s.log.InfoContext(ctx, "honeypot hit, already acted on", slog.Uint64("user", uint64(who.User.ID)),
 		slog.Uint64("message", uint64(m.ID)), slog.Bool("shadow", s.shadow))
 	if s.shadow {
+		s.recordSkipped(ctx, shadowlog.KindDelete, who, &m, shadowlog.Detail{Messages: 1})
 		return
 	}
 	s.queueDelete(ctx, who.User.ID, pendingDelete{
@@ -870,6 +894,7 @@ func (s *Module) lateCopy(ctx context.Context, guildID snowflake.ID, who sender,
 	s.log.InfoContext(ctx, "duplicate spam, late copy", slog.Uint64("user", uint64(who.User.ID)),
 		slog.Uint64("message", uint64(m.ID)), slog.String("key", run.key), slog.Bool("shadow", s.shadow))
 	if s.shadow {
+		s.recordSkipped(ctx, shadowlog.KindDelete, who, &m, shadowlog.Detail{Messages: 1})
 		return
 	}
 	s.queueDelete(ctx, who.User.ID, pendingDelete{

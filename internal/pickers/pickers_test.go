@@ -109,3 +109,63 @@ func TestSeesThreads(t *testing.T) {
 		}
 	}
 }
+
+// TestPlacesFor: the channels a viewer sees, and those whose private threads they do; no threads.
+func TestPlacesFor(t *testing.T) {
+	t.Parallel()
+	const helper, keeper = snowflake.ID(30), snowflake.ID(31)
+	g := discordtest.GuildID
+	c := discordtest.Caches()
+	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: g}})
+	c.AddRole(discord.Role{ID: g, GuildID: g, Permissions: discord.PermissionViewChannel | discord.PermissionReadMessageHistory | discord.PermissionConnect})
+	c.AddRole(discord.Role{ID: helper, GuildID: g})
+	c.AddRole(discord.Role{ID: keeper, GuildID: g, Permissions: discord.PermissionManageThreads})
+	var open, hidden, noHistory discord.GuildTextChannel
+	var voice discord.GuildVoiceChannel
+	var stage discord.GuildStageVoiceChannel
+	var thread discord.GuildThread
+	for ch, raw := range map[json.Unmarshaler]string{
+		&open:   `{"id":"1","type":0,"guild_id":"%d","name":"c"}`,
+		&hidden: `{"id":"2","type":0,"guild_id":"%[1]d","name":"c","permission_overwrites":[{"id":"%[1]d","type":0,"allow":"0","deny":"1024"},{"id":"30","type":0,"allow":"1024","deny":"0"}]}`,
+		// Seen by everyone, read by helper: no history, and no Connect.
+		&noHistory: `{"id":"4","type":0,"guild_id":"%[1]d","name":"c","permission_overwrites":[{"id":"%[1]d","type":0,"allow":"0","deny":"65536"},{"id":"30","type":0,"allow":"65536","deny":"0"}]}`,
+		&voice:     `{"id":"5","type":2,"guild_id":"%[1]d","name":"c","permission_overwrites":[{"id":"%[1]d","type":0,"allow":"0","deny":"1048576"},{"id":"30","type":0,"allow":"1048576","deny":"0"}]}`,
+		&stage:     `{"id":"6","type":13,"guild_id":"%[1]d","name":"c","permission_overwrites":[{"id":"%[1]d","type":0,"allow":"0","deny":"1048576"},{"id":"30","type":0,"allow":"1048576","deny":"0"}]}`,
+		&thread:    `{"id":"3","type":11,"guild_id":"%d","parent_id":"1","name":"t"}`,
+	} {
+		if err := ch.UnmarshalJSON(fmt.Appendf(nil, raw, g)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ch := range []discord.GuildChannel{open, hidden, noHistory, voice, stage, thread} {
+		c.AddChannel(ch)
+	}
+	for _, tt := range []struct {
+		name string
+		mem  core.Member
+		want Places
+	}{
+		{"member", core.Member{}, Places{Visible: []snowflake.ID{1}}},
+		{"role", core.Member{RoleIDs: []snowflake.ID{helper}}, Places{Visible: []snowflake.ID{1, 2, 4, 5, 6}}},
+		{"thread manager", core.Member{RoleIDs: []snowflake.ID{keeper}}, Places{Visible: []snowflake.ID{1}, Managed: []snowflake.ID{1}}},
+		{"administrator", core.Member{Permissions: discord.PermissionAdministrator}, Places{All: true}},
+	} {
+		got := PlacesFor(c, g, webapi.Viewer{UserID: 9, Member: tt.mem})
+		slices.Sort(got.Visible)
+		if got.All != tt.want.All || !slices.Equal(got.Visible, tt.want.Visible) || !slices.Equal(got.Managed, tt.want.Managed) {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+		reads, sees := Reads(c, g, webapi.Viewer{UserID: 9, Member: tt.mem}), Sees(c, g, webapi.Viewer{UserID: 9, Member: tt.mem})
+		for _, ch := range []discord.GuildChannel{open, hidden, noHistory, voice, stage} {
+			if want := got.All || slices.Contains(tt.want.Visible, ch.ID()); reads(ch) != want {
+				t.Errorf("%s: reads %d %v", tt.name, ch.ID(), !want)
+			}
+			if !sees(ch) && ch.ID() != hidden.ID() {
+				t.Errorf("%s: doesn't see %d", tt.name, ch.ID())
+			}
+		}
+		if !reads(thread) {
+			t.Errorf("%s: doesn't read the open channel's thread", tt.name)
+		}
+	}
+}

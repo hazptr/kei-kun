@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
@@ -30,6 +31,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/tagtext"
@@ -73,6 +75,8 @@ func (l *messageLog) has(msg string) bool {
 type shadowHost struct {
 	h      *host.Host
 	posts  *logpost.Poster
+	shadow *shadowlog.Service
+	pool   *pgxpool.Pool
 	rest   *discordtest.Rest
 	client *bot.Client
 	logs   *messageLog
@@ -95,18 +99,18 @@ func startModesHost(t *testing.T, modes map[string]core.Mode, set botSettings, s
 	set.modes = allModes(core.ModeOff)
 	maps.Copy(set.modes, modes)
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Locale: "en", Logs: core.LogChannels{Mod: shadowModLog}})}
-	s := &shadowHost{rest: &discordtest.Rest{}, logs: &messageLog{}, errs: &errorCounter{}}
+	s := &shadowHost{pool: testdb.Pool(t), rest: &discordtest.Rest{}, logs: &messageLog{}, errs: &errorCounter{}}
 	s.client = discordtest.Client(s.rest)
 	s.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
 	if setup != nil {
 		setup(s.client)
 	}
-	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), s.client,
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, s.pool, i18ntest.Catalog(t), s.client,
 		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.NewMultiHandler(s.logs, s.errs)), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.h, s.posts = built.host, built.posts
+	s.h, s.posts, s.shadow = built.host, built.posts, built.shadow
 	if err := s.h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +138,21 @@ func (s *shadowHost) writes() []discordtest.Call {
 		}
 	}
 	return out
+}
+
+// checkShadowLog fails t unless the shadow log holds want entries, all of module.
+func (s *shadowHost) checkShadowLog(t *testing.T, module string, want int) {
+	t.Helper()
+	if err := s.shadow.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var all, of int
+	if err := s.pool.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE module = $1) FROM shadow_log`, module).Scan(&all, &of); err != nil {
+		t.Fatal(err)
+	}
+	if all != want || of != want {
+		t.Errorf("%d shadow log entries, %d of %s; want %d", all, of, module, want)
+	}
 }
 
 // checkRegistered fails t unless the host registered module's commands exactly when it runs On
@@ -203,6 +222,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 			s.say(at, "!cf")
 			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, "tags", map[core.Mode]int{core.ModeShadow: 1}[mode])
 			w := s.writes()
 			switch mode {
 			case core.ModeShadow:
@@ -220,6 +240,36 @@ func TestTagsShadowThroughHost(t *testing.T) {
 			}
 			if errs := s.errs.errors(); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
+}
+
+// TestShadowLogDeletesThroughHost: on the host main builds, a message's delete, a bulk delete, and the
+// delete of a thread or a channel each blank the entry of a tag call.
+func TestShadowLogDeletesThroughHost(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	call, g := snowflake.New(at), discordtest.GuildID
+	for name, ev := range map[string]bot.Event{
+		"message": discordtest.GuildMessageDelete(nil, g, shadowChat, call),
+		"bulk":    discordtest.BulkDelete(nil, g, shadowChat, call),
+		"thread":  discordtest.ThreadDelete(nil, g, 1, shadowChat, discord.GuildThread{}),
+		"channel": discordtest.ChannelDelete(nil, g, shadowChat, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			set.tags.src = core.Fixed(tags.Settings{Prefix: "!"})
+			s := startShadowHost(t, "tags", core.ModeShadow, set, nil)
+			addTag(t, s, "cf", "Cloudflare")
+			s.say(at, "!cf")
+			s.h.OnEvent(ev)
+			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, "tags", 1)
+			var gone bool
+			if err := s.pool.QueryRow(t.Context(), `SELECT content = '' AND detail ? 'deleted' FROM shadow_log`).Scan(&gone); err != nil || !gone {
+				t.Errorf("entry blanked: %v, %v", gone, err)
 			}
 		})
 	}
@@ -264,6 +314,7 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 			s.say(at, "help me")
 			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, autoresp.Name, map[core.Mode]int{core.ModeShadow: 1}[mode])
 			w := s.writes()
 			switch mode {
 			case core.ModeShadow:
@@ -318,7 +369,7 @@ func TestAutorespTagThroughHost(t *testing.T) {
 	set.modes = allModes(core.ModeOff)
 	client := discordtest.Client(&discordtest.Rest{})
 	fb := testFeatureBuild(t, set, client, nil)
-	if _, _, _, src := tagsModule(fb, discordtest.GuildID, set, nil, client, nil, nil, nil, nil, slog.New(slog.DiscardHandler)); src != (tagtext.Off{}) {
+	if _, _, _, src := tagsModule(fb, discordtest.GuildID, set, nil, client, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler)); src != (tagtext.Off{}) {
 		t.Errorf("tags Off: source %#v", src)
 	}
 }
@@ -386,6 +437,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 			}
 			waitFor(t, "the sticky is due", done)
 			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, sticky.Name, map[core.Mode]int{core.ModeShadow: 1}[mode])
 			w := s.writes()
 			switch mode {
 			case core.ModeShadow:
@@ -437,6 +489,7 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 				t.Errorf("silent in Shadow: %q", s.silentOf(t, "levels"))
 			}
 			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, "levels", map[core.Mode]int{core.ModeShadow: 1}[mode])
 			w := s.writes()
 			switch mode {
 			case core.ModeShadow:
@@ -485,6 +538,7 @@ func TestAntispamNoticeShadowThroughHost(t *testing.T) {
 				t.Fatalf("%s: no notice handled", mode)
 			}
 			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, "antispam", map[core.Mode]int{core.ModeShadow: 1}[mode])
 			w := s.writes()
 			switch mode {
 			case core.ModeShadow:

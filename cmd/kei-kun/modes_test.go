@@ -401,7 +401,7 @@ func TestRunsSavedAfterStart(t *testing.T) {
 			p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
 				o.add("build")
 				return fullBot{
-					host: hostFake{o: o, name: "host", startErr: tt.startErr}, posts: postsFake{o: o}, sync: syncFake{},
+					host: hostFake{o: o, name: "host", startErr: tt.startErr}, posts: postsFake{o: o}, shadow: shadowFake{o: o}, sync: syncFake{},
 					started: func(context.Context) { o.add("started"); cancel() },
 				}, nil
 			})
@@ -434,7 +434,7 @@ func TestRestarter(t *testing.T) {
 	r := newRestarter(ctx, cancel, "unless-stopped")
 	p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
 		return fullBot{
-			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, sync: syncFake{},
+			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, shadow: shadowFake{o: o}, sync: syncFake{},
 			started: func(context.Context) {
 				if err := r.Restart(); err != nil {
 					t.Errorf("restart: %v", err)
@@ -447,7 +447,7 @@ func TestRestarter(t *testing.T) {
 	if !errors.Is(err, errRestart) || exitRestart != 75 {
 		t.Errorf("run = %v, want errRestart (exit %d)", err, exitRestart)
 	}
-	if want := []string{"host start", "open", "stop", "gateway", "host", "logpost", "rest", "pool"}; !slices.Equal(o.get(), want) {
+	if want := []string{"host start", "open", "stop", "gateway", "host", "shadowlog", "logpost", "rest", "pool"}; !slices.Equal(o.get(), want) {
 		t.Errorf("steps = %q, want %q", o.get(), want)
 	}
 	if err := r.Restart(); !errors.Is(err, dashboard.ErrShuttingDown) {
@@ -549,5 +549,29 @@ func TestSilentLabels(t *testing.T) {
 	}
 	if got := en.Text(text.silentLabel("tags.prefix")); got != "tags.prefix" {
 		t.Errorf("a key that is no switch reads %q", got)
+	}
+}
+
+// TestShadowFeatures: the shadow log knows every feature with a Shadow mode, under the names their
+// recorders use, with its label and settings group.
+func TestShadowFeatures(t *testing.T) {
+	t.Parallel()
+	catalog := i18ntest.Catalog(t)
+	text, err := newFieldText(catalog, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	infos := shadowFeatures(text)
+	got := make([]string, 0, len(infos))
+	for _, f := range infos {
+		label := catalog.Printer().Text(f.Label)
+		if label == "" || strings.Contains(label, ".") {
+			t.Errorf("%s has no label: %q", f.Name, label)
+		}
+		got = append(got, f.Name+":"+f.Group)
+	}
+	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "levels:levels", "github:github", "extannounce:extannounce"}
+	if !slices.Equal(got, want) {
+		t.Errorf("features %q, want %q", got, want)
 	}
 }

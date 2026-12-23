@@ -405,7 +405,7 @@ func TestSendTypedNil(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
 	logs := &logRecorder{}
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, slog.New(logs))
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, slog.New(logs))
 	id := h.queue(testURL, update("Alpha"))
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
 		return fmt.Errorf("create message: %w", typedNilErr())
@@ -767,7 +767,7 @@ func TestSendBudget(t *testing.T) {
 	t.Parallel()
 	t.Run("defaults", func(t *testing.T) {
 		t.Parallel()
-		m := New(nil, nil, testGuild, nil, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
+		m := New(nil, nil, testGuild, nil, nil, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
 		b, cancel := m.sendBudget(t.Context())
 		defer cancel()
 		c, cancelCall := m.callCtx(b)

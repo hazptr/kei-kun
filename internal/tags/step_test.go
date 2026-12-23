@@ -22,6 +22,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
@@ -169,7 +171,7 @@ func TestStepShadow(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
-	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.set.change(func(s *Settings) { s.Shadow, s.Cooldown = true, 0 })
 	e.start()
 	if v := e.step(chanA, "!CF"); v != core.Pass {
 		t.Errorf("shadow verdict %v", v)
@@ -181,10 +183,17 @@ func TestStepShadow(t *testing.T) {
 	if !strings.Contains(e.logs.String(), `level=INFO msg="would answer tag" module=tags tag=cf`) {
 		t.Errorf("log lacks the shadow line:\n%s", e.logs)
 	}
+	call := shadowlog.Entry{
+		Kind: shadowlog.KindTag, Channel: chanA, Message: shadowlogtest.AnyMessage, Content: "!CF", Users: []snowflake.ID{memberID},
+		Detail: shadowlog.Detail{Name: "cf", Text: "Cloudflare"},
+	}
+	e.would.Want(t, call)
 	// Within the minute: counted, at Debug only. After it: one Info line with the count.
 	for range 3 {
 		e.step(chanA, "!cf")
 	}
+	call.Content = "!cf"
+	e.would.Want(t, call, call, call) // every one, whatever the log line's throttle
 	if n := strings.Count(e.logs.String(), `level=INFO msg="would answer tag"`); n != 1 {
 		t.Errorf("%d Info lines within the minute:\n%s", n, e.logs)
 	}
@@ -198,6 +207,43 @@ func TestStepShadow(t *testing.T) {
 	}
 	if h := e.m.Health(t.Context()); !slices.Equal(h.Silent, []string{"tags.shadow"}) {
 		t.Errorf("health %+v", h)
+	}
+}
+
+// TestStepShadowAsOn: a silent call is recorded only where On would answer: not in its own cooldown or
+// that of an answer in the channel, in a paused channel, or with nothing to send. It holds no answer up.
+func TestStepShadowAsOn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.create("cf", "Cloudflare")
+	e.create("args", "{args}")
+	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.start()
+	step := func(name string, ch snowflake.ID, content string, want int) {
+		t.Helper()
+		if v := e.step(ch, content); v != core.Pass {
+			t.Errorf("%s: verdict %v", name, v)
+		}
+		if n := len(e.would.Take()); n != want {
+			t.Errorf("%s: %d entries, want %d", name, n, want)
+		}
+	}
+	step("empty", chanA, "!args", 0)
+	step("first", chanA, "!cf", 1)
+	step("in its cooldown", chanA, "!cf", 0)
+	step("another channel", chanB, "!cf", 1)
+	e.clk.advance(5 * time.Second)
+	step("after it", chanA, "!cf", 1)
+	if !e.m.cool.Allow(chanA, chanA, e.clk.now(), 10*time.Second) {
+		t.Error("a silent call holds an answer up")
+	}
+	e.clk.advance(5 * time.Second)
+	step("in an answer's cooldown", chanA, "!cf", 0)
+	e.m.cool.Pause(chanB, e.clk.now())
+	step("paused", chanB, "!cf", 0)
+	e.settle()
+	if len(e.sent()) != 0 {
+		t.Error("sent a message")
 	}
 }
 
@@ -220,6 +266,9 @@ func TestStepModuleShadow(t *testing.T) {
 		}
 		if !strings.Contains(e.logs.String(), `msg="would answer tag"`) {
 			t.Errorf("tags.shadow %v: log lacks the shadow line:\n%s", inner, e.logs)
+		}
+		if n := len(e.would.Take()); n != 1 {
+			t.Errorf("tags.shadow %v: %d shadow log entries", inner, n)
 		}
 		if h := e.m.Health(t.Context()); len(h.Silent) != 0 {
 			t.Errorf("tags.shadow %v: silent %q in Shadow", inner, h.Silent)

@@ -18,6 +18,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Sending the outbox (ADR 0010 §7, §9, §10).
@@ -194,6 +196,7 @@ func (m *Module) wouldSend(ctx, budget context.Context, repos map[string]extinde
 		if err != nil {
 			return err
 		}
+		var entry shadowlog.Entry
 		if found {
 			var would post
 			if pub, derr := decodeDiff(raw); derr == nil {
@@ -203,9 +206,17 @@ func (m *Module) wouldSend(ctx, budget context.Context, repos map[string]extinde
 			m.log.InfoContext(ctx, "would announce", slog.String("url", h.URL), slog.Int64("post", h.ID),
 				slog.Uint64("channel", uint64(next.channel)), slog.Int("embeds", len(would.embeds)),
 				slog.Bool("partial", would.partial))
+			detail := shadowlog.Detail{Name: extindex.ShownRepo(repos[h.URL])}
+			if len(would.embeds) > 0 {
+				detail.Text = reply.Shown("", &would.embeds[0])
+			}
+			entry = shadowlog.Entry{Kind: shadowlog.KindAnnouncement, Channel: next.channel, Detail: detail}
 		}
 		if err := deletePost(budget, m.pool, m.guild, h.ID); err != nil {
 			return err
+		}
+		if found { // once it is gone: a failed delete logs the post again
+			m.would.Record(ctx, entry)
 		}
 	}
 	return nil

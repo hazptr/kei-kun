@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 const (
@@ -170,6 +171,14 @@ func TestDuplicates(t *testing.T) {
 			if n := h.logs.errors(); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
+			var would []shadowlog.Entry
+			if tt.shadow {
+				would = append(would, shadowlog.Entry{
+					Kind: shadowlog.KindTimeout, Channel: chanC, Message: ids[2], Content: dupText, Users: []snowflake.ID{userID},
+					Detail: shadowlog.Detail{Duration: "10m", Messages: 3},
+				})
+			}
+			h.would.Want(t, would...)
 			until := checkDuplicateActions(t, h, ids)
 
 			// The alert is the case's post; once sent, the case records it.
@@ -446,6 +455,9 @@ func TestLateCopies(t *testing.T) {
 			}
 			if n := h.logs.errors(); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
+			}
+			if got := h.would.Take(); tt.shadow != (len(got) == 2 && got[1].Kind == shadowlog.KindDelete && got[1].Message == messageID(4)) || !tt.shadow && len(got) != 0 {
+				t.Errorf("shadow log %+v", got)
 			}
 			if n := len(h.rest.Created()); n != 1 {
 				t.Errorf("alerts = %d, want only the run's", n)

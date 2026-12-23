@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // componentsOnly is the module's components alone, so the host runs them without its jobs.
@@ -407,7 +408,7 @@ func TestDismissWriteHangs(t *testing.T) {
 		r := &discordtest.Rest{}
 		c := discordtest.Client(r)
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
-			nil, time.Now, slog.New(slog.DiscardHandler))
+			nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		id := dismissID(member, hintThread)
 		start := time.Now()

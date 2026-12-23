@@ -6,6 +6,7 @@ import { useNow } from "@/app/clock";
 import { formatStarted } from "@/app/format";
 import { ModeBadge, modeLabel, StateBadge, silentLabels } from "@/app/health";
 import { groupPage, Problems } from "@/app/problems";
+import { ShadowLogLink } from "@/app/shadow-log";
 import { ErrorState } from "@/app/states";
 import { list, relativeTime, t } from "@/app/strings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -166,6 +167,7 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
               {t("modes.settings")}
             </Link>
           )}
+          <ShadowLogLink module={f.name} label={f.label} mode={f.running} silent={f.silent} />
         </div>
         {f.stored !== f.running && (
           <p className="text-amber-700 text-xs dark:text-amber-400">

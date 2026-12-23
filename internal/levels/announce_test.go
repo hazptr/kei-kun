@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // annSettings are enabled() announcing in mode, out of shadow, every award exactly 100 XP (level 1
@@ -353,6 +354,10 @@ func TestAnnounceShadow(t *testing.T) {
 		}
 		if n := e.logs.count(slog.LevelInfo, "would announce"); n != 1 {
 			t.Errorf("%d would announce logs, want 1", n)
+		}
+		if got := e.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindLevelUp || got[0].Channel != chanA ||
+			!slices.Equal(got[0].Users, []snowflake.ID{member1}) || len(got[0].Detail.Levels) != 1 || got[0].Detail.Levels[0] < 1 {
+			t.Errorf("shadow log %+v", got)
 		}
 		if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Would announce") != "1" || h.Worst() != core.StateOK {
 			t.Errorf("health %+v, want OK with Would announce 1", h)

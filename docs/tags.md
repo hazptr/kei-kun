@@ -239,10 +239,10 @@ The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next star
 
 - **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered. Auto responses
   that answer with a tag send nothing.
-- **Shadow**: prefix calls are logged as `would answer tag` and get no reply (nor a deleted
+- **Shadow**: prefix calls On would answer (by the cooldown, and with something to send) are logged as `would answer tag` and get no reply (nor a deleted
   call), whatever `shadow` says, and pass on (a `github` reference in the same message may still be answered). `/tag` and
   `/tags` aren't registered, so the old bot's stay the live ones. The Tags page and its edits, the
-  export and the import work.
+  export and the import work. Each would-be answer is in the dashboard's [shadow log](shadowlog.md).
 - **On**: `/tag` and `/tags` answer; prefix calls follow `shadow`.
 
 ## Settings

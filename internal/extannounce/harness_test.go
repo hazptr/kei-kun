@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -123,6 +124,7 @@ type harness struct {
 	ix     *live[extindex.Settings]
 	set    *live[Settings]
 	logs   *logRecorder
+	would  shadowlogtest.Log
 	// locales picks the printer of an answer; English by default.
 	locales answerLocales
 	ctx     context.Context //nolint:containedctx // the test's, for the helpers
@@ -156,14 +158,14 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(h.ix, nil, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, log)
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, log)
 }
 
 // invalidIndex builds the index as main does while the extensions group is invalid.
 func (h *harness) invalidIndex() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(nil, []core.Problem{core.NoStatus()}, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, log)
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, log)
 }
 
 // step moves the clock by d, then runs the index's poll and the module's run once each, as

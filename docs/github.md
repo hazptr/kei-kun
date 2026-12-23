@@ -22,7 +22,8 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
   counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as in their own Shadow. `/issue` and the
-  *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
+  *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works"). Each would-be
+  reply, also of hints and fixed replies in their own Shadow, is in the dashboard's [shadow log](shadowlog.md).
 - **On**: everything runs; hints and fixed replies follow `hints` and `fixed`, whose own Shadow (stored as `trial`) stays silent.
 
 ## Settings and token

@@ -341,6 +341,26 @@ linters:
             - github.com/hazptr/kei-kun/internal/cdnfetch
             - github.com/hazptr/kei-kun/internal/core
             - github.com/hazptr/kei-kun/internal/duration
+        # The shadow log is a shared service (ADR 0031): features hand it entries, it never imports a
+        # feature.
+        shadowlog-no-features:
+          list-mode: strict
+          files: ["**/internal/shadowlog/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/disgoorg/disgo/events
+            - github.com/disgoorg/snowflake/v2
+            - github.com/jackc/pgx/v5
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/db
+            - github.com/hazptr/kei-kun/internal/gwext
+            - github.com/hazptr/kei-kun/internal/discordfmt
+            - github.com/hazptr/kei-kun/internal/i18n
+            - github.com/hazptr/kei-kun/internal/people
+            - github.com/hazptr/kei-kun/internal/pickers
+            - github.com/hazptr/kei-kun/internal/shadowlog
+            - github.com/hazptr/kei-kun/internal/webapi
         # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict

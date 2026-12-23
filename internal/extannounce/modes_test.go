@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // pollIndex serves testURL listing Alpha at code and polls the index once it is due, without
@@ -36,6 +37,9 @@ func TestShadowWouldAnnounce(t *testing.T) {
 	}
 	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Would announce") != "1" {
 		t.Errorf("health %+v, want Would announce 1", got)
+	}
+	if got := h.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindAnnouncement || got[0].Channel != 7 || got[0].Detail.Text == "" || got[0].Detail.Name == "" {
+		t.Errorf("shadow log %+v", got)
 	}
 	// A post that would need its button or file says so.
 	var logged strings.Builder

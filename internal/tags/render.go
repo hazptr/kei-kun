@@ -37,6 +37,9 @@ type rendered struct {
 	noEmbeds bool
 }
 
+// shown is what r shows, for the shadow log: its text, then its embed's.
+func (r rendered) shown() string { return reply.Shown(r.text, r.embed) }
+
 // call renders t for the member who called it. The text is cut to Discord's 2000 units, the embed's
 // parts to theirs (reply.Render). When the arguments bring a link into the text or write a link's
 // host, the message's embeds are suppressed; with an embed of the tag's own, that would hide too,

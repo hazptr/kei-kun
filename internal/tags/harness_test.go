@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -121,6 +122,7 @@ type env struct {
 	set    *settable
 	clk    *clock
 	logs   *logBuf
+	would  shadowlogtest.Log
 	people *fakePeople
 	// doc is the access document the host's gate reads (newCmdEnv).
 	doc *accesstest.Doc
@@ -165,7 +167,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	e.m = New(Deps{
 		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
-		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Now: e.clk.now,
+		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if !o.noLoad {

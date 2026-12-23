@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Telling the channels that wait (ADR 0027 §3).
@@ -140,6 +141,7 @@ func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, 
 	if m.trialFixed(s) {
 		m.wouldFix.Add(1)
 		m.log.InfoContext(ctx, "would reply fixed", slog.Uint64("channel", uint64(ch)), slog.String("issues", refNames(refsOf(batch))))
+		m.would.Record(ctx, wouldFix(ch, batch, pinged))
 		return true, m.recordTold(ctx, ch, batch, toldTrial, nil)
 	}
 	if nonce == "" {
@@ -161,6 +163,18 @@ func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, 
 		pinged = nil
 	}
 	return true, m.recordTold(ctx, ch, batch, result, pinged)
+}
+
+// wouldFix is the shadow log's entry of a message in ch about ms, pinging pinged.
+func wouldFix(ch snowflake.ID, ms []dueMention, pinged []snowflake.ID) shadowlog.Entry {
+	e := shadowlog.Entry{Kind: shadowlog.KindFixed, Channel: ch, Users: pinged}
+	if len(ms) == 1 { // it replies to the message that named the issue
+		e.Message = ms[0].message
+	}
+	for i := range ms {
+		e.Detail.Links = append(e.Detail.Links, issueLink(ms[i].repoName, ms[i].number))
+	}
+	return e
 }
 
 // recordTold stores what came of telling ch about ms, though ctx has ended: a message sent and not

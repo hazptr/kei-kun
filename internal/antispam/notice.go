@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The honeypot notice (ADR 0021): a card (card.go) the bot keeps in the honeypot channel saying
@@ -436,14 +437,18 @@ func (s *Module) settleNotice(ctx context.Context, want noticeWant, gen uint64, 
 	if s.shadow && out.status == noticeWould &&
 		(n.out.status != noticeWould || out.would != n.out.would || out.channel != n.out.channel) {
 		attrs := []slog.Attr{slog.Uint64("channel", uint64(out.channel))}
+		kind := shadowlog.KindNoticePost
 		switch out.would {
 		case wouldPost:
 			s.log.LogAttrs(ctx, slog.LevelInfo, "honeypot notice: would post", attrs...)
 		case wouldEdit:
+			kind = shadowlog.KindNoticeEdit
 			s.log.LogAttrs(ctx, slog.LevelInfo, "honeypot notice: would edit", attrs...)
 		case wouldDelete:
+			kind = shadowlog.KindNoticeDelete
 			s.log.LogAttrs(ctx, slog.LevelInfo, "honeypot notice: would delete", attrs...)
 		}
+		s.would.Record(ctx, shadowlog.Entry{Kind: kind, Channel: out.channel})
 	}
 	n.out, n.retryAt = out, time.Time{}
 	if n.gen == gen {

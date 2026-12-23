@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Level-up announcements (ADR 0015 §16): a flush that landed hands its level-ups here; they are
@@ -211,6 +212,7 @@ func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now 
 	if m.silent(s) {
 		m.wouldAnnounce.Add(n)
 		m.log.InfoContext(ctx, "would announce", slog.Uint64("channel", uint64(g.ch)), slog.String("members", upsText(ups)))
+		m.recordAnnouncement(ctx, g.ch, ups)
 		return
 	}
 	mc := announcement(m.locales.ForServer().Text, ups)
@@ -225,6 +227,15 @@ func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now 
 		},
 		Size: m.size(&mc),
 	})
+}
+
+// recordAnnouncement keeps the announcement of ups in ch in the shadow log.
+func (m *Module) recordAnnouncement(ctx context.Context, ch snowflake.ID, ups []levelUp) {
+	e := shadowlog.Entry{Kind: shadowlog.KindLevelUp, Channel: ch}
+	for _, u := range ups {
+		e.Users, e.Detail.Levels = append(e.Users, u.user), append(e.Detail.Levels, u.level)
+	}
+	m.wouldLog.Record(ctx, e)
 }
 
 // upsText is ups as the shadow log lists them: user:level, space-separated.

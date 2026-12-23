@@ -131,6 +131,13 @@ func (p postsFake) Close(context.Context) error {
 	return nil
 }
 
+type shadowFake struct{ o *order }
+
+func (s shadowFake) Close(context.Context) error {
+	s.o.add("shadowlog")
+	return nil
+}
+
 // waiter binds when bound is closed, to guild.
 type waiter struct {
 	bound chan struct{}
@@ -307,7 +314,7 @@ func TestFailuresAfterBind(t *testing.T) {
 		return func(context.Context, binding.Binding) (fullBot, error) {
 			o.add("build")
 			return fullBot{
-				host: hostFake{o: o, name: "host", startErr: startErr}, posts: postsFake{o: o},
+				host: hostFake{o: o, name: "host", startErr: startErr}, posts: postsFake{o: o}, shadow: shadowFake{o: o},
 				sync: syncFake{err: syncErr},
 			}, nil
 		}
@@ -350,7 +357,7 @@ func TestFailuresAfterBind(t *testing.T) {
 		{
 			"sync", true,
 			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, nil, failed) },
-			[]string{"build", "host start", "gateway", "host", "logpost", "rest", "pool"},
+			[]string{"build", "host start", "gateway", "host", "shadowlog", "logpost", "rest", "pool"},
 			"boom",
 		},
 		{

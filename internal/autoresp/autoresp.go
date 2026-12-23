@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 )
 
@@ -81,6 +82,11 @@ type imageService interface {
 	Read(ctx context.Context, img []byte) (imagetext.Text, error)
 }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // Deps are the module's dependencies.
 type Deps struct {
 	Pool    *pgxpool.Pool
@@ -97,6 +103,7 @@ type Deps struct {
 	// Global pauses the response queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
+	Would  shadowLog // keeps what Shadow would have done
 	Now    func() time.Time
 	Log    *slog.Logger
 }
@@ -127,6 +134,7 @@ type Module struct {
 	testing chan struct{}  // holds a token per image test running
 	queue   *actionq.Queue // the responses, off the chain, keyed by channel
 	size    func(any) int64
+	would   shadowLog
 	now     func() time.Time
 	log     *slog.Logger
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
@@ -158,7 +166,7 @@ func New(d Deps) *Module {
 		guild:  d.GuildID, rest: d.REST, access: d.Access, caches: d.Caches, locales: d.Locales, people: d.People,
 		images: d.Images, issues: d.Issues, index: d.Index, tags: d.Tags, testing: make(chan struct{}, maxImageTests),
 		writing: make(chan struct{}, 1), cool: reply.NewCooldowns[coolKey](maxCooldowns),
-		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, now: d.Now, log: log,
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, would: d.Would, now: d.Now, log: log,
 	}
 }
 

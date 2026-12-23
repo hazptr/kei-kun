@@ -479,7 +479,8 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.shadow` keeps roles and announcements silent. |
 | `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
 
-The rows follow the group's order on the page; the help texts are the dashboard's.
+The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
+would have done is listed on the dashboard for 14 days ([shadowlog.md](shadowlog.md)); that has no settings.
 
 ## Tags
 

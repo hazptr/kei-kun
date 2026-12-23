@@ -11,6 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -30,7 +31,7 @@ func TestHealthOff(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m := New(core.Fixed(tt.s), nil, testGuild, nil, tt.token, nil, extissues.New(), Discord{}, nil, newClock().now, slog.New(slog.DiscardHandler))
+			m := New(core.Fixed(tt.s), nil, testGuild, nil, tt.token, nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
 			if got := m.Health(t.Context()); healthtest.Problems(&got) != tt.problem || healthtest.Figure(&got, "Repositories") != tt.repositories {
 				t.Errorf("Health = %s", healthtest.Text(&got))
 			}
@@ -41,7 +42,7 @@ func TestHealthOff(t *testing.T) {
 // Filing's job runs without GITHUB_TOKEN: it has an account of its own.
 func TestFilingJobs(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(DefaultSettings()), nil, testGuild, nil, "", nil, extissues.New(), Discord{}, filing.New(filing.Deps{}), time.Now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(DefaultSettings()), nil, testGuild, nil, "", nil, extissues.New(), Discord{}, filing.New(filing.Deps{}), &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
 	if jobs := m.Jobs(); len(jobs) != 2 || jobs[0].Name != "filing" || jobs[1].Name != "filing-send" {
 		t.Errorf("jobs without GITHUB_TOKEN: %v", jobs)
 	}

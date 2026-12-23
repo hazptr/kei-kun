@@ -398,3 +398,4 @@ extensions.repositories      # the repositories the three repo modules read
 - 2026-12-23, [ADR 0027](0027-fixed-replies.md): **`github.fixed` is an inner silent switch** like `github.hints`.
   In Shadow, `on` behaves as `trial`: mentions and fixes are stored, the reply is logged `would reply fixed` and
   recorded as `trial`, so turning on sends nothing old.
+- 2026-12-23, [ADR 0031](0031-shadow-log.md): **what a module in Shadow, or a silent inner switch, would have done is stored** and listed on the dashboard's Shadow log, beside the log lines.

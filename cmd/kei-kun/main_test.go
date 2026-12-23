@@ -234,7 +234,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -344,7 +344,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -719,11 +719,11 @@ func TestShutdown(t *testing.T) {
 				logs := &errorCounter{}
 				shutdown(t.Context(), closers{
 					gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h},
-					posts: postsStep{o: o, p: posts},
-					rest:  restStep{o: o}, pool: poolStep{o: o},
+					posts: postsStep{o: o, p: posts}, shadow: shadowFake{o: o},
+					rest: restStep{o: o}, pool: poolStep{o: o},
 				}, slog.New(logs))
 
-				want := []string{"gateway", "host", "drain", "logpost", "post while draining", "post from drain", "rest", "pool"}
+				want := []string{"gateway", "host", "drain", "shadowlog", "logpost", "post while draining", "post from drain", "rest", "pool"}
 				if got := o.get(); !slices.Equal(got, want) {
 					t.Errorf("shutdown order = %q, want %q", got, want)
 				}

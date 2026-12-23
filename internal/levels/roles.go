@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Role rewards (ADR 0015 §7). A member due a role sync has a row in level_role_syncs, written in
@@ -397,6 +398,10 @@ func (m *Module) syncRoles(ctx context.Context, s *Settings, r *syncRow) syncOut
 	if m.silent(s) {
 		log.InfoContext(ctx, "would sync roles", slog.Int("level", l), slog.Any("add", add), slog.Any("remove", remove))
 		m.noteWouldSync(r.user)
+		m.wouldLog.Record(ctx, shadowlog.Entry{
+			Kind: shadowlog.KindRoles, Users: []snowflake.ID{r.user},
+			Detail: shadowlog.Detail{Levels: []int{l}, Add: add, Remove: remove},
+		})
 		return syncDone
 	}
 	return m.changeRoles(ctx, r.user, l, add, remove)

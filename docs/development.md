@@ -408,8 +408,11 @@ Rules the host relies on:
 - **Log posts are queued.** Post to log channels through `logpost` (`Enqueue` returns at once; the post
   goes out later, in order, possibly sharing a message with neighbouring embed-only posts). Don't post
   to log channels with REST yourself.
-- **Shadow mode never drops or claims.** A chain step that detects something in shadow mode logs it
-  and returns `core.Pass`.
+- **Shadow mode never drops or claims.** A chain step that detects something in shadow mode logs it,
+  records it in the [shadow log](shadowlog.md) and returns `core.Pass`. The recorder is
+  `shadowlog.Service.For(<module>)`, taken through an interface of the module's own (`Record`, which never
+  waits); a new kind is a constant in `internal/shadowlog/entry.go` with its label. Record beside every
+  would-line, also those a throttle keeps out of the log. Tests use `shadowlogtest.Log`.
 
 **Side effects checklist** ([ADR 0014](adr/0014-action-queue.md) §9). A branch that adds a side
 effect, queued (an `actionq.Queue`, `logpost`, a durable outbox) or not, answers each of these in its

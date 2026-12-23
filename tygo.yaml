@@ -143,3 +143,11 @@ packages:
       secrets.Value: string
     frontmatter: |
       import type * as people from "./people";
+  - path: github.com/hazptr/kei-kun/internal/shadowlog
+    include_files: [api.go]
+    output_path: web/src/api/gen/shadowlog.ts
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+    frontmatter: |
+      import type * as people from "./people";

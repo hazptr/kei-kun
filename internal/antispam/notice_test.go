@@ -24,6 +24,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // The honeypot notice's tests (ADR 0021) run the module's queue and notice job in a synctest
@@ -160,6 +162,7 @@ type noticeEnv struct {
 	live  *liveSettings
 	store *memNotices
 	logs  *logRecorder
+	would *shadowlogtest.Log
 }
 
 // guildChannel is a cached channel of kind with the permission overwrites given as JSON.
@@ -207,14 +210,14 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	}
 	live := &liveSettings{v: set}
 	shared := &noticeShared{v: o.shared}
-	logs := &logRecorder{}
+	logs, would := &logRecorder{}, &shadowlogtest.Log{}
 	m := New(guildID, live, shared, i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
-		nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
+		nopCases{}, r, c.Caches, c, nopPoster{}, would, nil, time.Now, slog.New(logs))
 	m.notices = store
 	if o.shadow {
 		m.EnterShadow()
 	}
-	e := &noticeEnv{t: t, m: m, rest: r, caches: c.Caches, live: live, store: store, logs: logs}
+	e := &noticeEnv{t: t, m: m, rest: r, caches: c.Caches, live: live, store: store, logs: logs, would: would}
 	if !o.stopped {
 		e.startQueue()
 		e.startJob()
@@ -777,6 +780,11 @@ func TestNoticeSettles(t *testing.T) {
 				if tt.shadow && e.logs.find("honeypot notice: would post") != 1 {
 					t.Errorf("would post logged %d times, want once", e.logs.find("honeypot notice: would post"))
 				}
+				if tt.shadow {
+					e.would.Want(t, shadowlog.Entry{Kind: shadowlog.KindNoticePost, Channel: honeypotCh})
+				} else {
+					e.would.Want(t)
+				}
 			})
 		})
 	}
@@ -854,6 +862,7 @@ func TestNoticeShadowKeepsRow(t *testing.T) {
 		if got := shadow.status(); got != "Would delete" {
 			t.Errorf("Shadow, notice off: %q, want Would delete", got)
 		}
+		shadow.would.Want(t, shadowlog.Entry{Kind: shadowlog.KindNoticePost, Channel: honeypotCh}, shadowlog.Entry{Kind: shadowlog.KindNoticeDelete, Channel: chanA})
 		if row, ok := store.row(); !ok || row != *rowOf(chanA, messageID(1)) || store.writeCount() != 0 || len(r.Calls()) != 0 {
 			t.Errorf("Shadow: row %+v %v, %d row writes, calls %v; want the row kept, no call", row, ok, store.writeCount(), r.Methods())
 		}

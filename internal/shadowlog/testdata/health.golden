@@ -1,0 +1,22 @@
+== fresh: ok
+queue Entries: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Deleted messages: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== dropping: degraded
+! degraded Entries dropped
+[Dropped] ok
+  Level-up: 3
+queue Entries: 501 of 0, 0 B, oldest 2026-12-01T12:00:00Z, dropped 3 (0 protected), failed 0, expired 0
+queue Deleted messages: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== a minute after the drop: ok
+[Dropped] ok
+  Level-up: 3
+queue Entries: 501 of 0, 0 B, oldest 2026-12-01T12:00:00Z, dropped 3 (0 protected), failed 0, expired 0
+queue Deleted messages: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== a write failed: degraded
+! degraded Not stored
+queue Entries: 1 of 0, 0 B, oldest 2026-12-01T12:00:00Z, dropped 0 (0 protected), failed 0, expired 0
+queue Deleted messages: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

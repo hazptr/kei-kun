@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Name is the module's name.
@@ -83,6 +84,11 @@ type peopleResolver interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // Deps are the module's dependencies.
 type Deps struct {
 	Pool    *pgxpool.Pool
@@ -95,6 +101,7 @@ type Deps struct {
 	// Global pauses the queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
+	Would  shadowLog // keeps what Shadow would have done
 	Now    func() time.Time
 	Log    *slog.Logger
 }
@@ -108,6 +115,7 @@ type Module struct {
 	self    identity
 	locales locales
 	people  peopleResolver
+	would   shadowLog
 	now     func() time.Time
 	log     *slog.Logger
 	queue   *actionq.Queue // the Discord work, keyed by channel
@@ -145,7 +153,7 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", Name))
 	return &Module{
 		pool: d.Pool, guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, locales: d.Locales, people: d.People,
-		now: d.Now, log: log, queue: actionq.New(queueConfig(d.Global), d.Now, log), writing: make(chan struct{}, 1),
+		would: d.Would, now: d.Now, log: log, queue: actionq.New(queueConfig(d.Global), d.Now, log), writing: make(chan struct{}, 1),
 		stickies: map[snowflake.ID]*entry{},
 	}
 }
@@ -276,6 +284,13 @@ func (m *Module) wouldLocked(ctx context.Context, e *entry, now time.Time) {
 	if e.wanted() {
 		level, attrs := m.shadow.Next(now, slog.LevelInfo, []slog.Attr{slog.Uint64("channel", uint64(e.channel))})
 		m.log.LogAttrs(ctx, level, "would post sticky", attrs...)
+		text := e.body.Content
+		if em := e.body.embeds(); len(em) > 0 {
+			text = reply.Shown(text, &em[0])
+		}
+		m.would.Record(ctx, shadowlog.Entry{
+			Kind: shadowlog.KindSticky, Channel: e.channel, Detail: shadowlog.Detail{Text: text},
+		})
 		e.place(max(snowflake.New(now), e.newest), e.sum, now, now)
 	}
 	e.posted.old, e.unsynced = 0, false

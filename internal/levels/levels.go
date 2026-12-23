@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // poster queues posts to log channels (logpost.Poster).
@@ -69,6 +70,7 @@ type Module struct {
 	rest     discordREST
 	posts    poster
 	locales  answerLocales
+	wouldLog shadowLog
 	now      func() time.Time
 	log      *slog.Logger
 	// start is now() when the module was made: mono measures from it.
@@ -211,6 +213,11 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessag
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // deps are what newModule builds the module from; New fills them for production.
 type deps struct {
 	settings core.Source[Settings]
@@ -235,6 +242,7 @@ type deps struct {
 	posts    poster
 	locales  answerLocales
 	global   actionq.GlobalLimit
+	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
 	seed     uint64 // the awards' random source
@@ -257,12 +265,12 @@ type CardDeps struct {
 // roles; rest sends the announcements and, with self (the bot), makes the role changes, both paused
 // by global (the client's restlimit.Limiter) while its reset is pending; posts queues the notices;
 // locales render them, the announcements and the audit-log reasons for the server, /rank's and
-// /leaderboard's answers for the member or the server and their descriptions; cd draws those. now is the clock (time.Now): its
-// readings' monotonic part times cooldowns, eviction, the announcement and public answer limits
-// and health.
+// /leaderboard's answers for the member or the server and their descriptions; cd draws
+// those; would keeps what Shadow and the trials would do. now is the clock (time.Now): its readings'
+// monotonic part times cooldowns, eviction, the announcement and public answer limits and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, pool *pgxpool.Pool,
 	guild snowflake.ID, caches gatewayCaches, rest discordREST, self identity, posts poster, locales answerLocales, global actionq.GlobalLimit,
-	cd CardDeps, now func() time.Time, log *slog.Logger,
+	would shadowLog, cd CardDeps, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
 		settings: settings, shared: shared, access: acc, guild: guild, db: pgFlush{pool: pool, guild: guild},
@@ -270,7 +278,7 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
 		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, caches: caches,
-		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
+		rest: rest, self: self, posts: posts, locales: locales, global: global, would: would, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
@@ -287,8 +295,8 @@ func newModule(d deps) *Module {
 		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 		rankDB: d.rank, board: d.board, public: newPublicLimit(),
-		cards:  &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
-		people: d.people, previews: semaphore.NewWeighted(1),
+		cards:    &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
+		wouldLog: d.would, people: d.people, previews: semaphore.NewWeighted(1),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)

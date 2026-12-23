@@ -147,6 +147,7 @@ that may change its groups.
 | `dashboard.health` | dashboard | View health | staff | – | – |
 | `dashboard.audit` | dashboard | View dashboard audit | staff | – | – |
 | `dashboard.setup` | dashboard | View setup | – | – | – |
+| `shadowlog.view` | shadowlog | View the shadow log | staff | – | sensitive |
 | `status.view` | status | View bot status | staff | – | everyone OK |
 | `mod.cases.view` | mod | View cases | staff | – | sensitive |
 | `mod.cases.edit` | mod | Edit case reasons | staff | – | – |

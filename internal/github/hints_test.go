@@ -31,6 +31,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // Channels and roles of the hints tests: a text channel and a forum listed, a thread under the
@@ -61,6 +63,7 @@ type hintsHarness struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	logs   *logBuf
+	would  shadowlogtest.Log
 }
 
 // hintItems are the open issues: Example Scans #5, #2 (by its form field) and #1; Other Reader
@@ -113,7 +116,7 @@ func (h *hintsHarness) build() {
 	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
 	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
-	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, nil, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, nil, &h.would, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
 
@@ -980,6 +983,10 @@ func TestHintsTrial(t *testing.T) {
 		strings.Count(logs, `msg="would hint"`) != 2 {
 		t.Errorf("logs = %s", logs)
 	}
+	if got := h.would.Take(); len(got) != 2 || got[0].Kind != shadowlog.KindHint || got[0].Channel != hintThread || got[0].Content != "Example Scans is broken" ||
+		len(got[0].Detail.Links) != 3 || got[0].Detail.Links[0].Text != "example-org/app#5" {
+		t.Errorf("shadow log %+v", got)
+	}
 	want := fmt.Sprintf("example-org/app#3 <https://discord.com/channels/%d/9001>; "+
 		"example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/%d/9011>", testGuild, testGuild)
 	if got := healthFigure(h.m, "Would hint"); got != want {
@@ -1150,7 +1157,7 @@ func TestHintsHungDatabase(t *testing.T) {
 		}
 		c.Caches.AddChannel(th)
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
-			nil, time.Now, slog.New(slog.DiscardHandler))
+			nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
 		snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")
@@ -1294,6 +1301,12 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 	if !strings.Contains(logs, `msg="would reply" module=github channel=9001 message=1 refs=example-org/app#3`) ||
 		!strings.Contains(logs, `msg="would hint" module=github channel=9011 message=2`) {
 		t.Errorf("logs = %s", logs)
+	}
+	if got := h.would.Take(); len(got) != 2 || got[1].Kind != shadowlog.KindHint || !reflect.DeepEqual(got[0], shadowlog.Entry{
+		Kind: shadowlog.KindReference, Channel: hintChan, Message: 1, Content: "see #3", Users: []snowflake.ID{member},
+		Detail: shadowlog.Detail{Links: []shadowlog.Link{{Text: "example-org/app#3", URL: got[0].Detail.Links[0].URL}}},
+	}) || got[0].Detail.Links[0].URL == "" {
+		t.Errorf("shadow log %+v", got)
 	}
 	health := h.m.Health(h.ctx)
 	if healthFigure(h.m, "Would reply") != "1" || healthFigure(h.m, "Would hint") == "None yet" || len(health.Silent) != 0 {

@@ -455,7 +455,7 @@ func TestDatabaseOutage(t *testing.T) {
 	down := h.closedPool()
 	log := h.m.log
 	idx := extindex.New(h.ix, nil, down, testGuild, h.srv, h.clock.now, log)
-	m := New(h.set, down, testGuild, idx, h.dc, h.caches, h.locales, h.clock.now, log)
+	m := New(h.set, down, testGuild, idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, log)
 	h.clock.t = h.clock.t.Add(h.untilDue())
 	if err := idx.Poll(h.ctx); err == nil {
 		t.Error("poll succeeded without a database")

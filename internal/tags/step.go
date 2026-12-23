@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The reply queue's sizes and budgets (docs/tags.md). A channel gets at most one prefix reply
@@ -79,8 +80,8 @@ type replyJob struct {
 // not use (its allowed roles) is passed like an unknown name: no claim, no cooldown, no log line
 // at Info. It reads the settings, the index, the cooldowns and the gateway caches only: no
 // database, no Discord (ADR 0014 §1). In Shadow, and with tags.shadow on, it logs what it would
-// post (throttled: shadowHit) and passes without claiming, so a later step (references) may
-// answer the message.
+// post (throttled: shadowHit), by the same cooldown, and passes without claiming, so a later step
+// (references) may answer the message.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	if msg.Claimed != "" {
 		return core.Pass, nil
@@ -104,23 +105,25 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 			slog.Uint64("channel", uint64(e.ChannelID)), slog.Uint64("user", uint64(dm.Author.ID)))
 		return core.Pass, nil
 	}
-	if m.silentPrefix(&s) {
-		m.shadowHit(ctx, t.name, e.ChannelID, dm.Author.ID)
-		return core.Pass, nil
+	silent := m.silentPrefix(&s)
+	verdict := core.Claim
+	if silent {
+		verdict = core.Pass
 	}
-	who := caller{
-		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args,
-		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
-	}
+	who := m.callerOf(e.ChannelID, dm, c.args)
 	r, now := m.renderer.call(t, who), m.now()
 	if r.empty() {
 		m.log.DebugContext(ctx, "tag call empty", slog.String("tag", t.name), slog.Uint64("channel", uint64(e.ChannelID)))
-		return core.Claim, nil
+		return verdict, nil
 	}
-	if !m.cool.Allow(e.ChannelID, e.ChannelID, now, s.Cooldown) {
+	if !m.mayAnswer(e.ChannelID, now, s.Cooldown, silent) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
 			slog.Uint64("channel", uint64(e.ChannelID)))
-		return core.Claim, nil
+		return verdict, nil
+	}
+	if silent {
+		m.shadowHit(ctx, t, dm, who, r)
+		return verdict, nil
 	}
 	j := &replyJob{
 		channel: e.ChannelID, tagID: t.id, name: t.name, msg: r, caller: who, at: now,
@@ -149,11 +152,34 @@ func pingable(ref *discord.Message, caller snowflake.ID) snowflake.ID {
 	return ref.Author.ID
 }
 
-// shadowHit logs a call shadow mode doesn't answer, throttled at Info.
-func (m *Module) shadowHit(ctx context.Context, tag string, ch, user snowflake.ID) {
-	level, attrs := m.shadow.Next(m.now(), slog.LevelInfo,
-		[]slog.Attr{slog.String("tag", tag), slog.Uint64("channel", uint64(ch)), slog.Uint64("user", uint64(user))})
+// callerOf is dm's author in ch, calling a tag with args.
+func (m *Module) callerOf(ch snowflake.ID, dm *discord.Message, args string) caller {
+	return caller{
+		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: ch, args: args,
+		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
+	}
+}
+
+// mayAnswer reports whether ch may get an answer at now, and if so starts its cooldown. A silent one
+// starts one of its own: the shared one would keep a real /tag from answering in public.
+func (m *Module) mayAnswer(ch snowflake.ID, now time.Time, cooldown time.Duration, silent bool) bool {
+	if silent {
+		return !m.cool.Active(ch, ch, now) && m.quiet.Allow(ch, ch, now, cooldown)
+	}
+	return m.cool.Allow(ch, ch, now, cooldown)
+}
+
+// shadowHit logs who's call dm of t, which shadow mode doesn't answer with r, throttled at Info, and records it
+// in the shadow log.
+func (m *Module) shadowHit(ctx context.Context, t *entry, dm *discord.Message, who caller, r rendered) {
+	level, attrs := m.shadow.Next(m.now(), slog.LevelInfo, []slog.Attr{
+		slog.String("tag", t.name), slog.Uint64("channel", uint64(who.channelID)), slog.Uint64("user", uint64(who.userID)),
+	})
 	m.log.LogAttrs(ctx, level, "would answer tag", attrs...)
+	m.would.Record(ctx, shadowlog.Entry{
+		Kind: shadowlog.KindTag, Channel: who.channelID, Message: dm.ID, Content: dm.Content, Users: []snowflake.ID{who.userID},
+		Detail: shadowlog.Detail{Name: t.name, Text: r.shown(), Deletes: t.deleteCall},
+	})
 }
 
 // queueReply queues j's reply, keyed by its channel. Dropped or expired, it gives the channel's

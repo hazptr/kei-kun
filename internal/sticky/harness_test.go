@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -164,6 +165,7 @@ type env struct {
 	client *bot.Client
 	clk    *clock
 	logs   *logBuf
+	would  shadowlogtest.Log
 	seq    snowflake.ID // the next message's place within its millisecond
 }
 
@@ -182,7 +184,7 @@ func (e *env) start(shadow bool) {
 	e.t.Helper()
 	m := New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Self: e.client,
-		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Now: e.clk.now,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Would: &e.would, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	e.m = m

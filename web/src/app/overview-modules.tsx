@@ -15,6 +15,7 @@ import { ModeBadge, StateBadge, silentLabels } from "./health";
 import { groupPage, ProblemList, useSettings, Value } from "./problems";
 import { SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
+import { ShadowLogLink } from "./shadow-log";
 import { type MessageId, t } from "./strings";
 
 /** The element ID of a module's details button. */
@@ -202,6 +203,13 @@ function Row({ module: m, page, icon, open, onToggle }: RowProps) {
                 )}
               </h3>
               <ModeBadge mode={m.mode} />
+              <ShadowLogLink
+                module={m.module}
+                label={m.label}
+                mode={m.mode}
+                silent={m.silent}
+                className="-my-2 relative z-10 py-2"
+              />
               {!off &&
                 (m.state === "ok" ? (
                   <span className="sr-only">{moduleStateLabel(m.state)}</span>

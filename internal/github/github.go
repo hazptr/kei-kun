@@ -20,8 +20,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
+
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
 // and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
@@ -36,6 +42,7 @@ type Module struct {
 	token string
 	// catalogSrc is the extension catalog (§8); nil: no catalog job.
 	catalogSrc Catalog
+	would      shadowLog
 	now        func() time.Time
 	log        *slog.Logger
 	// budget is a run's requesting context: ctx bounded by runBudget.
@@ -148,14 +155,14 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessag
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
 // lists the extensions hints match (§8; extindex.Service), and issues is where their open
 // issues are published, for the hints and for other features. dc is Discord, for
-// the references' replies. fil is the filing half (ADR 0026), nil in tests without it. now is the
-// clock.
+// the references' replies. fil is the filing half (ADR 0026), nil in tests without it. would keeps
+// what Shadow and the trials would send. now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	catalog Catalog, issues *extissues.Service, dc Discord, fil *filing.Service, now func() time.Time, log *slog.Logger,
+	catalog Catalog, issues *extissues.Service, dc Discord, fil *filing.Service, would shadowLog, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "github"))
 	m := &Module{
-		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, now: now,
+		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, would: would, now: now,
 		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
 		limits: newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {

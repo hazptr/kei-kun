@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // fakeCatalog is the extension catalog a test sets, counting its calls.
@@ -297,7 +298,7 @@ func TestOpenIssuesNotOK(t *testing.T) {
 		t.Errorf("match off = %q", got)
 	}
 
-	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, extissues.New(), Discord{}, nil, h.clk.now, h.m.log)
+	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, h.clk.now, h.m.log)
 	if jobs := noToken.Jobs(); len(jobs) != 0 { // nothing builds or publishes
 		t.Errorf("jobs without a token = %v", jobs)
 	}

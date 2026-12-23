@@ -83,7 +83,7 @@ The module's mode (`modules` `sticky`: Off, Shadow or On, Off by default, applie
 
 - **Shadow** logs `would post sticky` with the channel ID when a post or an edit is due (one line a
   minute, the rest at Debug) and calls Discord for nothing. The section works; its changes are
-  stored. Copies posted by an earlier run stay.
+  stored. Copies posted by an earlier run stay. Each post is in the dashboard's [shadow log](shadowlog.md).
 - **Off** leaves the posted copies where they are; the mode control says so. Switch the stickies off
   first to remove them.
 

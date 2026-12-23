@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The job's schedule and the outbox's retention (ADR 0010 §7, §10; ADR 0017 §5).
@@ -49,6 +50,11 @@ type answerLocales interface {
 	ForInteraction(i discord.Interaction) *i18n.Printer
 }
 
+// shadowLog keeps what the module would have done (shadowlog.Recorder). Record never waits.
+type shadowLog interface {
+	Record(ctx context.Context, e shadowlog.Entry)
+}
+
 // Module announces the index's changes.
 type Module struct {
 	settings core.Source[Settings]
@@ -58,6 +64,7 @@ type Module struct {
 	rest     poster
 	chans    channelCache
 	locales  answerLocales
+	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
 	// kept is the posts whose lists were opened last.
@@ -98,12 +105,13 @@ var (
 )
 
 // New returns the module for guild. idx is the extension index; r sends posts and chans finds
-// channels (the client's REST API and caches); locales picks an answer's language; now is the clock.
+// channels (the client's REST API and caches); locales picks an answer's language; would
+// keeps what Shadow would post; now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, idx index, r poster,
-	chans channelCache, locales answerLocales, now func() time.Time, log *slog.Logger,
+	chans channelCache, locales answerLocales, would shadowLog, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, locales: locales, now: now,
+		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, locales: locales, would: would, now: now,
 		kept: newKeptPosts(),
 		handoffCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, handoffBudget)

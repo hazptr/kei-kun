@@ -167,3 +167,17 @@ func TestSentLink(t *testing.T) {
 		}
 	}
 }
+
+func TestShown(t *testing.T) {
+	t.Parallel()
+	e := &discord.Embed{Title: "T", Fields: []discord.EmbedField{{Name: "n", Value: "v"}, {Name: "", Value: "w"}}}
+	for _, tt := range []struct {
+		text string
+		e    *discord.Embed
+		want string
+	}{{"", nil, ""}, {"hi", nil, "hi"}, {"hi", e, "hi\nT\nn\nv\nw"}, {"", &discord.Embed{Description: "d"}, "d"}} {
+		if got := Shown(tt.text, tt.e); got != tt.want {
+			t.Errorf("Shown(%q, %+v) = %q, want %q", tt.text, tt.e, got, tt.want)
+		}
+	}
+}

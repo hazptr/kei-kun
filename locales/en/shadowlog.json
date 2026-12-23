@@ -1,0 +1,100 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/shadowlog",
+  "section_title": "Shadow log",
+  "@section_title": {
+    "description": "Dashboard: the Shadow log section's navigation heading: what features would have done while in shadow mode."
+  },
+  "cap_view": "View the shadow log",
+  "@cap_view": {
+    "description": "Access page: the capability to read the shadow log."
+  },
+  "cap_view_help": "Read what features in Shadow would have done, members' messages included.",
+  "@cap_view_help": {
+    "description": "Access page: what the capability to read the shadow log allows."
+  },
+  "kind.tag": "Tag",
+  "@kind.tag": {
+    "description": "Shadow log: what a feature would have done. It would have answered with a tag (a stored text)."
+  },
+  "kind.auto_response": "Auto response",
+  "@kind.auto_response": {
+    "description": "Shadow log: what a feature would have done. It would have answered a message by a rule."
+  },
+  "kind.sticky": "Sticky message",
+  "@kind.sticky": {
+    "description": "Shadow log: what a feature would have done. It would have posted a channel's sticky message."
+  },
+  "kind.announcement": "Announcement",
+  "@kind.announcement": {
+    "description": "Shadow log: what a feature would have done. It would have announced extension changes."
+  },
+  "kind.level_up": "Level-up",
+  "@kind.level_up": {
+    "description": "Shadow log: what a feature would have done. It would have announced the levels members reached."
+  },
+  "kind.roles": "Role change",
+  "@kind.roles": {
+    "description": "Shadow log: what a feature would have done. It would have given or taken a member's reward roles."
+  },
+  "kind.reference": "Issue links",
+  "@kind.reference": {
+    "description": "Shadow log: what a feature would have done. It would have answered with the issues a message names."
+  },
+  "kind.hint": "Issue hint",
+  "@kind.hint": {
+    "description": "Shadow log: what a feature would have done. It would have hinted at open issues."
+  },
+  "kind.fixed": "Fixed reply",
+  "@kind.fixed": {
+    "description": "Shadow log: what a feature would have done. It would have told a channel that issues are fixed."
+  },
+  "kind.ban": "Ban",
+  "@kind.ban": {
+    "description": "Shadow log: what a feature would have done. A noun: it would have banned the member."
+  },
+  "kind.softban": "Softban",
+  "@kind.softban": {
+    "description": "Shadow log: what a feature would have done. A noun: it would have banned the member and lifted the ban at once."
+  },
+  "kind.timeout": "Timeout",
+  "@kind.timeout": {
+    "description": "Shadow log: what a feature would have done. A noun: it would have timed the member out."
+  },
+  "kind.delete": "Delete",
+  "@kind.delete": {
+    "description": "Shadow log: what a feature would have done. It would have deleted messages."
+  },
+  "kind.notice_post": "Post notice",
+  "@kind.notice_post": {
+    "description": "Shadow log: what a feature would have done. It would have posted the honeypot channel's notice."
+  },
+  "kind.notice_edit": "Edit notice",
+  "@kind.notice_edit": {
+    "description": "Shadow log: what a feature would have done. It would have edited the honeypot channel's notice."
+  },
+  "kind.notice_delete": "Delete notice",
+  "@kind.notice_delete": {
+    "description": "Shadow log: what a feature would have done. It would have deleted the honeypot channel's notice."
+  },
+  "health.entries": "Entries",
+  "@health.entries": {
+    "description": "Health: the queue of shadow log entries waiting to be stored."
+  },
+  "health.deletes": "Deleted messages",
+  "@health.deletes": {
+    "description": "Health: the queue of messages deleted in Discord whose text is still to be removed from the shadow log."
+  },
+  "health.dropped": "Dropped",
+  "@health.dropped": {
+    "description": "Heading of a health group: shadow log entries lost since the bot started, by feature."
+  },
+  "health.dropping": "Entries dropped",
+  "@health.dropping": {
+    "description": "Health problem: shadow log entries came in faster than they could be stored."
+  },
+  "health.failed": "Not stored",
+  "@health.failed": {
+    "description": "Health problem: the last write of the shadow log failed; it is tried again."
+  }
+}

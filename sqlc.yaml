@@ -141,3 +141,10 @@ sql:
       go:
         <<: *go
         out: internal/mod/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/shadowlog/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/shadowlog/internal/queries

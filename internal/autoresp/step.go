@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The response queue's sizes and budgets, the tag replies' (docs/autoresp.md).
@@ -81,12 +82,13 @@ type response struct {
 // asked is the member's message a rule answers.
 type asked struct {
 	id, channel, author snowflake.ID
+	content             string
 	fill                filled
 }
 
 func (m *Module) askedBy(ch snowflake.ID, dm *discord.Message) asked {
 	name := reply.ShownName(dm.Author, dm.Member)
-	return asked{id: dm.ID, channel: ch, author: dm.Author.ID, fill: filled{
+	return asked{id: dm.ID, channel: ch, author: dm.Author.ID, content: dm.Content, fill: filled{
 		user: escapedName(name), name: name, avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
 		mention: discord.UserMention(dm.Author.ID), channel: discord.ChannelMention(ch),
 	}}
@@ -184,7 +186,7 @@ func lineTexts(lines []imagetext.Line) []string {
 
 // respondTo queues r's response to a, whose text or image it matched with c, unless it is in its
 // cooldown, the channel is paused or there is nothing to send, its tag gone included. names finds the extensions a names,
-// asked only when r shows one. In Shadow it logs what it would answer.
+// asked only when r shows one. In Shadow it logs the answer instead, which takes the cooldown as a sent one would.
 func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, image bool, names func(*extissues.Snapshot) []string) {
 	attrs := []slog.Attr{slog.String("rule", r.name), slog.Uint64("channel", uint64(a.channel)), slog.Uint64("user", uint64(a.author))}
 	if image {
@@ -204,14 +206,6 @@ func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, im
 		}
 		return only(names(m.issues.Current()))
 	}
-	if m.inShadow {
-		if pkg := named(); pkg != "" {
-			attrs = append(attrs, slog.String("extension", pkg))
-		}
-		level, all := m.shadow.Next(m.now(), slog.LevelInfo, attrs)
-		m.log.LogAttrs(ctx, level, "would answer", all...)
-		return
-	}
 	out := m.fill(r.answer, a.fill, c)
 	if out.empty() {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response empty", attrs...)
@@ -220,6 +214,18 @@ func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, im
 	key, now := coolKey{rule: r.id, channel: a.channel}, m.now()
 	if !m.cool.Allow(key, a.channel, now, r.cooldown) {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response in cooldown", attrs...)
+		return
+	}
+	if m.inShadow {
+		if pkg := named(); pkg != "" {
+			attrs = append(attrs, slog.String("extension", pkg))
+		}
+		level, all := m.shadow.Next(now, slog.LevelInfo, attrs)
+		m.log.LogAttrs(ctx, level, "would answer", all...)
+		m.would.Record(ctx, shadowlog.Entry{
+			Kind: shadowlog.KindAutoResponse, Channel: a.channel, Message: a.id, Content: a.content, Users: []snowflake.ID{a.author},
+			Detail: shadowlog.Detail{Name: r.name, Text: out.shown(), Deletes: r.deleteMatch && !image, Image: image},
+		})
 		return
 	}
 	m.enqueue(ctx, &response{

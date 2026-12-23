@@ -16,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // hintJob is a hint to send: the issues to show for message by author in channel (a thread
@@ -104,6 +105,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 		m.trial.add(j)
 		m.log.InfoContext(ctx, "would hint", slog.Uint64("channel", uint64(j.channel)),
 			slog.Uint64("message", uint64(j.message)), slog.String("issues", issueNames(j.issues)))
+		m.would.Record(ctx, wouldAnswer(shadowlog.KindHint, &e.Message, hintLinks(j.issues)))
 		return nil
 	}
 	m.queueHint(ctx, j)
@@ -139,6 +141,15 @@ func (m *Module) hintable(s *Settings, msg *core.Message) (text string, thread, 
 // member the rule can't be applied to), so the hint is sent; the miss is counted.
 func (m *Module) hintExempt(guild, user snowflake.ID, member *discord.Member) bool {
 	return m.inScope(guild, user, member, ScopeHintExempt)
+}
+
+// hintLinks are issues for the shadow log.
+func hintLinks(issues []hintIssue) []shadowlog.Link {
+	out := make([]shadowlog.Link, len(issues))
+	for i := range issues {
+		out[i] = issueLink(issues[i].issue.Repo, issues[i].issue.Number)
+	}
+	return out
 }
 
 // issueNames are issues as `owner/name#123`, separated by spaces.

@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // resyncs are the open resync's list requests among reqs.
@@ -426,7 +427,7 @@ func TestLookupRefused(t *testing.T) {
 	if _, ok, err := h.m.Lookup(h.ctx, "example-org/other", 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("rows not in use: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}
-	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{}, nil, h.clk.now, h.m.log)
+	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, h.clk.now, h.m.log)
 	if _, ok, err := noToken.Lookup(h.ctx, appRepo, 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("no token: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}

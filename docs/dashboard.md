@@ -351,7 +351,8 @@ Codes, tokens, the state and cookies never appear in logs or responses.
     Modules page; the button on its right opens the details.
   - *Services*: the core services, "10 / 11 OK"; closed at first on a phone.
   - *Details*: the problems, the figures, the queues ("Replies: Idle", or what waits, the oldest and
-    the size) and what the host counted. Counters show above zero only.
+    the size) and what the host counted. Counters show above zero only. A feature in Shadow, or with a
+    silent switch, links to its [shadow log](#shadow-log) entries.
 - **Header search**: the member search in the header (**/** focuses it) opens the
   [member page](#member-page) of the person picked: a name in the server, a person who left, or
   a pasted ID.
@@ -359,6 +360,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   name in the case list and a case, the Messages log and the audit opens it.
 - **Moderation** (`/m/mod/cases`): the case list, a case, the locked channels and the channels, [below](#moderation).
 - **Anti-spam** (`/m/antispam/hits`): who posted in the honeypot, [below](#anti-spam).
+- **Shadow log** (`/m/shadowlog`): what features in Shadow would have done, [below](#shadow-log).
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
   as a chat log, newest first: a divider per day (again when recorded times run out of order,
@@ -749,7 +751,8 @@ change to the one being edited stops its save. How a form is built on this:
   switches ("Prefix: silent"), for `modlog` the categories that post ("Posting: Messages, Mod
   actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
-  group's page, and its mode control: a toggle per mode it offers. While a control shows Off, the
+  group's page, a **Shadow log** link to its entries while it is in Shadow or has a silent switch (for viewers
+  with `shadowlog.view`), and its mode control: a toggle per mode it offers. While a control shows Off, the
   module's Off note (`offNote`) is shown under it and names what Off leaves behind (anti-spam:
   "Off leaves the honeypot notice posted."); the group page's Mode card shows the same. The
   controls are read-only without `settings.modules` and `settings.protected` (the keys are
@@ -1005,6 +1008,12 @@ statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](
 The `antispam` module's section, "Anti-spam", with **Hits** under it in the navigation for holders of
 `antispam.hits`: the messages posted in the honeypot and what the bot did about them, by member and date,
 in every mode of the module. Page and API: [antispam.md](antispam.md#hits-on-the-dashboard).
+
+## Shadow log
+
+The `shadowlog` service's section, for holders of `shadowlog.view`: what each feature in Shadow, or a part of it that is
+silent, would have done, by feature, member and date. What is stored, page and API:
+[shadowlog.md](shadowlog.md).
 
 ## Tags
 

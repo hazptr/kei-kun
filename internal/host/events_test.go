@@ -37,6 +37,10 @@ func TestEveryEventInTheTable(t *testing.T) {
 		},
 		"GuildMessageDelete":     func(g snowflake.ID) bot.Event { return discordtest.GuildMessageDelete(nil, g, 2, 1) },
 		"GuildMessageDeleteBulk": func(g snowflake.ID) bot.Event { return discordtest.BulkDelete(nil, g, 2, 1) },
+		"ThreadDelete": func(g snowflake.ID) bot.Event {
+			return discordtest.ThreadDelete(nil, g, 2, 4, discord.GuildThread{})
+		},
+		"GuildChannelDelete": func(g snowflake.ID) bot.Event { return discordtest.ChannelDelete(nil, g, 2, nil) },
 		"GuildMemberJoin": func(g snowflake.ID) bot.Event {
 			return discordtest.MemberJoin(nil, g, discord.Member{User: discord.User{ID: 3}})
 		},
@@ -63,6 +67,8 @@ func TestEveryEventInTheTable(t *testing.T) {
 				see[*events.GuildMessageUpdate](s, "GuildMessageUpdate", &got)
 				see[*events.GuildMessageDelete](s, "GuildMessageDelete", &got)
 				see[*gwext.GuildMessageDeleteBulk](s, "GuildMessageDeleteBulk", &got)
+				see[*events.ThreadDelete](s, "ThreadDelete", &got)
+				see[*events.GuildChannelDelete](s, "GuildChannelDelete", &got)
 				see[*events.GuildMemberJoin](s, "GuildMemberJoin", &got)
 				see[*events.GuildMemberLeave](s, "GuildMemberLeave", &got)
 				see[*events.GuildMemberUpdate](s, "GuildMemberUpdate", &got)

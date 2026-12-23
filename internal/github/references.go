@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/pickers"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // The reply queue's sizes and budgets (docs/github.md#references). A channel gets at most one
@@ -168,10 +169,32 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 		m.wouldReply.Add(1)
 		m.log.InfoContext(ctx, "would reply", slog.Uint64("channel", uint64(e.ChannelID)),
 			slog.Uint64("message", uint64(e.Message.ID)), slog.String("refs", refNames(refs)))
+		m.would.Record(ctx, wouldAnswer(shadowlog.KindReference, &e.Message, refLinks(refs)))
 		return nil
 	}
 	m.queueReply(ctx, &refJob{channel: e.ChannelID, message: e.Message.ID, refs: refs, at: now})
 	return nil
+}
+
+// wouldAnswer is the shadow log's entry of an answer to msg with links.
+func wouldAnswer(kind shadowlog.Kind, msg *discord.Message, links []shadowlog.Link) shadowlog.Entry {
+	return shadowlog.Entry{
+		Kind: kind, Channel: msg.ChannelID, Message: msg.ID, Content: msg.Content, Users: []snowflake.ID{msg.Author.ID},
+		Detail: shadowlog.Detail{Links: links},
+	}
+}
+
+// refLinks are refs for the shadow log.
+func refLinks(refs []refKey) []shadowlog.Link {
+	out := make([]shadowlog.Link, len(refs))
+	for i, r := range refs {
+		out[i] = issueLink(r.repo, r.number)
+	}
+	return out
+}
+
+func issueLink(repo string, number int) shadowlog.Link {
+	return shadowlog.Link{Text: repo + "#" + strconv.Itoa(number), URL: itemURL(repo, number, false)}
 }
 
 // refNames are refs as the shadow log lists them: repo#number, space-separated.

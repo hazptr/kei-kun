@@ -5,6 +5,7 @@ import * as autoresp from "@/sections/autoresp/fixtures";
 import * as emoji from "@/sections/emoji/fixtures";
 import * as github from "@/sections/github/fixtures";
 import * as levels from "@/sections/levels/fixtures";
+import * as shadowlog from "@/sections/shadowlog/fixtures";
 import * as sticky from "@/sections/sticky/fixtures";
 import { apiError, fakeApi, me, renderApp, status } from "@/test/app";
 import {
@@ -124,6 +125,7 @@ function answers(): Record<string, unknown> {
     "/api/m/settings/guild/roles": { roles },
     "/api/m/antispam/notice": notice,
     "/api/m/antispam/hits": hits,
+    "/api/m/shadowlog/entries": shadowlog.entries(shadowlog.everything),
     "/api/m/mod/cases": { items: [caseRow], next: "", people },
     "/api/m/mod/cases/42": {
       ...caseRow,
@@ -312,6 +314,7 @@ describe("a minute of each page", () => {
       },
     ],
     ["/m/antispam/hits", { "/api/m/antispam/hits": 6 }],
+    ["/m/shadowlog", { "/api/m/shadowlog/entries": 6 }],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
     [

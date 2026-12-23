@@ -3191,3 +3191,9 @@ a pause holds undoes what the pause keeps; the late timeout and the double case 
 `core.QueueHealth` instead of string fields, and a problem under the same conditions in the same
 priority ([ADR 0003](0003-module-architecture.md), same date). A pause is the problem's `Retry`; which
 routes are paused, and a drop's exact reason, are in the log.
+
+### The shadow log's close (2026-12-23, Accepted)
+
+§6 gains a step within `logpost`'s: once the host has stopped, `shadowlog.Close` writes what still
+waits ([ADR 0031](0031-shadow-log.md)), in at most 1 of the 5 seconds, then `logpost` closes in what is
+left. The total stays 22 s.

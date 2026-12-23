@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Members and messages of the fixed reply tests.
@@ -1738,6 +1739,9 @@ func TestFixTrial(t *testing.T) {
 		if got := h.logs.String(); !strings.Contains(got, "would reply fixed") || !strings.Contains(got, "example-org/app#1") {
 			t.Error("not logged")
 		}
+		h.would.Want(t, shadowlog.Entry{Kind: shadowlog.KindFixed, Channel: hintChan, Message: msg, Users: []snowflake.ID{fixA}, Detail: shadowlog.Detail{
+			Links: []shadowlog.Link{{Text: "example-org/app#1", URL: "https://github.com/example-org/app/issues/1"}},
+		}})
 		h.edit(func(s *Settings) { s.Fixed = FixedOn })
 		h.restart()
 		h.fixes(syncEvery)

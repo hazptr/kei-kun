@@ -15,6 +15,7 @@ func Services() map[string]core.ModuleInfo {
 		"binding":     {Label: msgServiceBinding()},
 		"logpost":     {Label: msgServiceLogpost()},
 		"imagetext":   {Label: msgServiceImagetext()},
+		"shadowlog":   {Label: msgServiceShadowlog()},
 		"status":      {Label: msgServiceStatus()},
 		"healthcheck": {Label: msgServiceHealthcheck()},
 		"permissions": {Label: msgServicePermissions()},

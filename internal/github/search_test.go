@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -71,7 +72,7 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	t.Helper()
 	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: newClock()}
 	e.set.set(searchSettings())
-	e.m = New(e.set, e.pool, testGuild, nil, token, nil, extissues.New(), Discord{}, nil, e.clk.now, slog.New(slog.DiscardHandler))
+	e.m = New(e.set, e.pool, testGuild, nil, token, nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, e.clk.now, slog.New(slog.DiscardHandler))
 	e.client = discordtest.Client(&discordtest.Rest{})
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
@@ -298,7 +299,7 @@ func (e *searchEnv) seedApp() {
 
 func TestSearchCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "issue" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {

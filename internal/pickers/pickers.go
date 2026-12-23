@@ -26,13 +26,34 @@ type ChannelCache interface {
 // overwrites of its own, so it goes by its cached parent: a public one is seen with it, a private one
 // only by those who may also manage threads there (thread membership isn't cached).
 func Sees(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
+	return may(c, guild, v, func(discord.ChannelType) discord.Permissions { return discord.PermissionViewChannel })
+}
+
+// Reads reports for each channel of the server guild whether v may read the messages in it, old ones
+// too (toRead), threads as Sees has them.
+func Reads(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
+	return may(c, guild, v, toRead)
+}
+
+// toRead are the permissions reading a channel's messages takes: View Channel and Read Message History,
+// and Connect in a voice or stage channel, where denying it denies the chat too.
+func toRead(t discord.ChannelType) discord.Permissions {
+	need := discord.PermissionViewChannel | discord.PermissionReadMessageHistory
+	if t == discord.ChannelTypeGuildVoice || t == discord.ChannelTypeGuildStageVoice {
+		need |= discord.PermissionConnect
+	}
+	return need
+}
+
+// may reports for each channel of guild whether v has there what takes says for its type.
+func may(c ChannelCache, guild snowflake.ID, v webapi.Viewer, takes func(discord.ChannelType) discord.Permissions) func(ch discord.GuildChannel) bool {
 	if v.Member.OwnerOrAdmin() {
 		return func(discord.GuildChannel) bool { return true }
 	}
 	mem := discord.Member{User: discord.User{ID: v.UserID}, GuildID: guild, RoleIDs: v.Member.RoleIDs}
 	return func(ch discord.GuildChannel) bool {
 		if !core.IsThread(ch.Type()) {
-			return c.MemberPermissionsInChannel(ch, mem).Has(discord.PermissionViewChannel)
+			return c.MemberPermissionsInChannel(ch, mem).Has(takes(ch.Type()))
 		}
 		p := ch.ParentID()
 		if p == nil {
@@ -42,12 +63,43 @@ func Sees(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.G
 		if !ok || parent.GuildID() != guild || core.IsThread(parent.Type()) {
 			return false
 		}
-		need := discord.PermissionViewChannel
+		need := takes(parent.Type())
 		if ch.Type() == discord.ChannelTypeGuildPrivateThread {
 			need |= discord.PermissionManageThreads
 		}
 		return c.MemberPermissionsInChannel(parent, mem).Has(need)
 	}
+}
+
+// Places is where a viewer reads rows stored with their channel: everywhere with All, else in the
+// Visible channels, and in private threads under the Managed ones. It holds no threads: a thread's row
+// is stored with its parent, so it can be judged after the thread left the cache.
+type Places struct {
+	All              bool
+	Visible, Managed []snowflake.ID
+}
+
+// PlacesFor is where in the server guild v reads rows, by Reads' rule.
+func PlacesFor(c ChannelCache, guild snowflake.ID, v webapi.Viewer) Places {
+	if v.Member.OwnerOrAdmin() {
+		return Places{All: true}
+	}
+	mem := discord.Member{User: discord.User{ID: v.UserID}, GuildID: guild, RoleIDs: v.Member.RoleIDs}
+	var out Places
+	for ch := range c.ChannelsForGuild(guild) {
+		if core.IsThread(ch.Type()) {
+			continue
+		}
+		perms := c.MemberPermissionsInChannel(ch, mem)
+		if !perms.Has(toRead(ch.Type())) {
+			continue
+		}
+		out.Visible = append(out.Visible, ch.ID())
+		if perms.Has(discord.PermissionManageThreads) {
+			out.Managed = append(out.Managed, ch.ID())
+		}
+	}
+	return out
 }
 
 // ChannelsFor are the cached channels of the server guild that v may see, threads aside, by

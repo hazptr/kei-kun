@@ -132,6 +132,14 @@ func msgServiceRouter() core.Msg {
 	}
 }
 
+// msgServiceShadowlog: "Shadow log"
+func msgServiceShadowlog() core.Msg {
+	return core.Msg{
+		ID:      "host.service.shadowlog",
+		Pattern: "Shadow log",
+	}
+}
+
 // msgServiceStatus: "Status"
 func msgServiceStatus() core.Msg {
 	return core.Msg{

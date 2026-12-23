@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 func restErr(status int, code rest.JSONErrorCode, msg string) *rest.Error {
@@ -562,6 +563,10 @@ func TestShadow(t *testing.T) {
 	if n := strings.Count(e.logs.String(), "would post sticky"); n != 4 {
 		t.Errorf("%d would post lines, want 4", n)
 	}
+	would := func(ch snowflake.ID, text string) shadowlog.Entry {
+		return shadowlog.Entry{Kind: shadowlog.KindSticky, Channel: ch, Detail: shadowlog.Detail{Text: text}}
+	}
+	e.would.Want(t, would(chanA, "Rules"), would(chanA, "Rules"), would(chanA, "New rules"), would(chanB, "News"))
 	if after := e.row(chanA).posted; after != before {
 		t.Errorf("row %+v, want %+v", after, before)
 	}

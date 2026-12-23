@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -115,6 +116,7 @@ type harness struct {
 	db     dbtx
 	logs   *logRecorder
 	clock  *testClock
+	would  *shadowlogtest.Log
 }
 
 // testClock is the module's clock: clock() until a test moves it on.
@@ -176,10 +178,11 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	}
 	shared := core.Shared{Locale: cfg.Locale, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
 	gates := &gatedRest{Rest: r}
+	would := &shadowlogtest.Log{}
 	live := &liveSettings{v: settings}
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
 	m := New(guildID, live, core.Fixed(shared), i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
-		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, posts, nil, tc.now, log)
+		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, posts, would, nil, tc.now, log)
 	if cfg.Shadow {
 		m.EnterShadow()
 	}
@@ -198,6 +201,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 		db:     pool,
 		logs:   logs,
 		clock:  tc,
+		would:  would,
 	}, m, posts
 }
 

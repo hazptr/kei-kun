@@ -16,6 +16,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -167,11 +169,16 @@ func TestTagShadow(t *testing.T) {
 	if logs := e.logs.String(); !strings.Contains(logs, `msg="would answer"`) || !strings.Contains(logs, "tag=guide") {
 		t.Errorf("no line with the tag:\n%s", logs)
 	}
+	e.would.Want(t, shadowlog.Entry{
+		Kind: shadowlog.KindAutoResponse, Channel: chanA, Message: shadowlogtest.AnyMessage, Content: "help", Users: []snowflake.ID{memberID},
+		Detail: shadowlog.Detail{Name: "help", Text: "x"},
+	})
 	e.tags.state = tagtext.StateOff
 	e.step(chanA, "help")
 	if logs := e.logs.String(); strings.Count(logs, "would answer") != 1 || !strings.Contains(logs, "auto response tag unavailable") {
 		t.Errorf("tags off:\n%s", logs)
 	}
+	e.would.Want(t)
 }
 
 // TestTagMemberName: what a member puts in their name pings no one and previews nothing, and an

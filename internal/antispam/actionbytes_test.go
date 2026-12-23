@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
 // The byte bound from the module's side (ADR 0014 G9c): what each action is charged, delete
@@ -247,7 +248,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 	})
 	// No printer: these tests never start the notice's job.
 	m := New(guildID, settings, core.Fixed(core.Shared{}), i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c,
-		nopPoster{}, nil, now, slog.New(logs))
+		nopPoster{}, &shadowlogtest.Log{}, nil, now, slog.New(logs))
 	if size != nil {
 		m.size = size
 	}

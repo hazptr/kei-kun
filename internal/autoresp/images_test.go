@@ -514,6 +514,9 @@ func TestImageShadow(t *testing.T) {
 	e.wantStep(core.Pass, chanA, "Other Toons HTTP error 403")
 	e.wantSent("Shadow", 0)
 	head := `msg="would answer" module=autoresp rule=error channel=` + chanA.String() + " user=" + memberID.String()
+	if got := e.would.Take(); len(got) != 2 || !got[0].Detail.Image && !got[1].Detail.Image || got[0].Detail.Text == "" {
+		t.Errorf("shadow log %+v, want the image's and the text's", got)
+	}
 	for _, want := range []string{head + " source=image extension=" + pkgExample, head + " extension=" + pkgOther} {
 		if !strings.Contains(e.logs.String(), want) {
 			t.Errorf("no line %q:\n%s", want, e.logs)

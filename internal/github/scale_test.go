@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -147,7 +148,7 @@ func TestScaleIssueSearch(t *testing.T) {
 	for i := range scaleRepos {
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Alias: fmt.Sprintf("r%d", i), Match: MatchOn})
 	}
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
 	queries := []struct{ name, query, repo, state string }{
 		{"one letter", "a", "", ""},
 		{"one letter, all", "e", "r9", "all"},
@@ -259,7 +260,7 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Match: MatchOn})
 	}
 	exts, cut := boundExts(scaleCatalog())
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, extissues.New(), Discord{}, nil, time.Now,
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, time.Now,
 		slog.New(slog.DiscardHandler))
 	before := heapAfterGC()
 	start := time.Now()
