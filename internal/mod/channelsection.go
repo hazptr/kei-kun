@@ -30,9 +30,11 @@ func (m *Module) listChannels(r *http.Request) (Channels, error) {
 		return Channels{}, err
 	}
 	locked := make(map[snowflake.ID]*ChannelLock, len(locks))
+	held := map[snowflake.ID]bool{} // by a lockdown, which refuses /lock
 	for i := range locks {
 		w := locks[i].wire()
 		locked[locks[i].channel] = &w
+		held[locks[i].channel] = locks[i].lockdown != 0 && locks[i].state != lockLifting
 	}
 	out := Channels{Channels: []Channel{}}
 	position := map[snowflake.ID]int{}
@@ -46,10 +48,7 @@ func (m *Module) listChannels(r *http.Request) (Channels, error) {
 			parent := *id
 			c.ParentID = &parent
 		}
-		for _, action := range []string{ActionPurge, ActionSlowmode, ActionLock, ActionUnlock} {
-			if action == ActionUnlock && c.Lock == nil {
-				continue
-			}
+		for _, action := range channelActions(c.Lock != nil, held[c.ID]) {
 			if v.Can(channelCap(action)) && m.mayIn(a, p, action) {
 				c.Actions = append(c.Actions, action)
 			}
@@ -61,6 +60,18 @@ func (m *Module) listChannels(r *http.Request) (Channels, error) {
 		return cmp.Or(cmp.Compare(position[x.ID], position[y.ID]), cmp.Compare(x.ID, y.ID))
 	})
 	return out, nil
+}
+
+// channelActions are what can be done to a channel as its lock is.
+func channelActions(locked, held bool) []string {
+	out := []string{ActionPurge, ActionSlowmode}
+	if !held {
+		out = append(out, ActionLock)
+	}
+	if locked {
+		out = append(out, ActionUnlock)
+	}
+	return out
 }
 
 // channelCap is the capability action takes.
@@ -120,7 +131,7 @@ func (m *Module) previewPurge(r *http.Request, req PurgeFilter) (PurgePreview, e
 		return PurgePreview{}, failure
 	}
 	return PurgePreview{
-		Token: m.previews.put(a.Member.UserID, plan, m.now()), Count: len(plan.ids), From: plan.oldest(), To: plan.newest(),
+		Token: m.previews.put(a.Member.UserID, p.ch.ID(), plan, m.now()), Count: len(plan.ids), From: plan.oldest(), To: plan.newest(),
 		Kept: plan.kept, Scanned: plan.scanned,
 	}, nil
 }
@@ -164,14 +175,14 @@ func (m *Module) unlockChannel(r *http.Request, _ Unlock) (ChannelAction, error)
 		return ChannelAction{}, err
 	}
 	vis := m.visibilityOf(a.Member)
-	if !locked || !vis.showsRow(l.action) { // before Discord is asked about any ID
+	if !locked || !vis.showsLock(l) { // before Discord is asked about any ID
 		return ChannelAction{}, notFound
 	}
 	p, gone, refusal, err := m.uncachedPlace(r.Context(), id)
 	var prep Prepared
 	switch {
 	case gone:
-		prep, refusal = m.unlockOf(a, id), core.Msg{}
+		prep, refusal = m.unlockOf(a, id, actionDetails{}), core.Msg{}
 	case err == nil && !refused(refusal):
 		if !vis.showsPlace(p) {
 			return ChannelAction{}, notFound
@@ -239,6 +250,12 @@ func (v visibility) showsRow(row channelAction) bool {
 	return row.channel == 0 || v.shows(row.channel, row.details.Parent, row.details.Private)
 }
 
+// showsLock is shows for a lock. One of a lockdown, whose action is about no channel, is never a
+// thread's.
+func (v visibility) showsLock(l channelLock) bool {
+	return v.shows(l.channel, l.action.details.Parent, l.action.details.Private)
+}
+
 // wireAction is row on the wire.
 func (m *Module) wireAction(row channelAction) ChannelAction {
 	d := row.details
@@ -250,6 +267,12 @@ func (m *Module) wireAction(row channelAction) ChannelAction {
 	}
 	if ch, ok := m.channel(row.channel); ok {
 		out.ChannelName = ch.Name()
+	}
+	if l := d.Lockdown; l != nil {
+		out.Lockdown = &LockdownResult{Channels: l.Channels, Failed: l.Failed}
+		if l.Counted {
+			out.Lockdown.Done = &l.Done
+		}
 	}
 	if p := d.Purge; p != nil {
 		out.Purge = &Purge{
@@ -316,7 +339,7 @@ func parseActionFilter(r *http.Request) (actionFilter, error) {
 		return actionFilter{}, err
 	}
 	for _, v := range q["action"] {
-		if !slices.Contains([]string{ActionPurge, ActionSlowmode, ActionLock, ActionUnlock}, v) {
+		if !slices.Contains([]string{ActionPurge, ActionSlowmode, ActionLock, ActionUnlock, ActionLockdown, ActionLockdownEnd}, v) {
 			return actionFilter{}, badParam("action")
 		}
 		f.actions = append(f.actions, v)
@@ -372,7 +395,9 @@ func (m *Module) readLock(ctx context.Context, channel snowflake.ID) (l channelL
 }
 
 // wire is l on the wire.
-func (l channelLock) wire() ChannelLock { return ChannelLock{State: l.state, EndsAt: l.endsAt} }
+func (l *channelLock) wire() ChannelLock {
+	return ChannelLock{State: l.state, EndsAt: l.endsAt, Lockdown: l.byLockdown()}
+}
 
 // listActiveChannels answers GET /active/channels: the locks of the channels the viewer sees.
 func (m *Module) listActiveChannels(r *http.Request) (ActiveChannels, error) {
@@ -386,7 +411,7 @@ func (m *Module) listActiveChannels(r *http.Request) (ActiveChannels, error) {
 	var ids []snowflake.ID
 	for i := range locks {
 		l := &locks[i]
-		if !vis.showsRow(l.action) {
+		if !vis.showsLock(*l) {
 			continue
 		}
 		item := ActiveChannel{

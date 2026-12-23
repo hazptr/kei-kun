@@ -22,7 +22,8 @@ in Go with Postgres, as one container.
   above the bot's or the moderator's highest role are refused. For staff only.
 - **Channel actions** ([docs](docs/channels.md)): `/purge` deletes a channel's messages by count,
   member, kind or text, over 50 only after a preview; `/slowmode`; `/lock`, for a time or until
-  `/unlock`, which puts the channel's permissions back as they were. All also on the dashboard, with
+  `/unlock`, which puts the channel's permissions back as they were; `/lockdown`, which does that to
+  every open channel at once. All also on the dashboard, with
   their history. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
   acting. On by default.

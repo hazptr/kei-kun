@@ -81,6 +81,11 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Get(view, PathActiveTimeouts, m.listActiveTimeouts)
 	webapi.Get(view, PathActiveBans, m.listActiveBans)
 	webapi.Get(view, PathActiveChannels, m.listActiveChannels)
+	webapi.Get(view, PathLockdown, m.getLockdown)
+	lockdown := r.Need(CapLockdown)
+	webapi.Query(lockdown, PathLockdownPreview, m.previewLockdownRoute)
+	webapi.Post(lockdown, PathLockdown, m.startLockdownRoute)
+	webapi.Post(lockdown, PathLockdownEnd, m.endLockdownRoute)
 }
 
 // caseCursor is the case list's position: the last case's number.

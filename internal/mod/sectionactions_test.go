@@ -35,7 +35,7 @@ func staffViewer() webapi.Viewer {
 	return webapi.Viewer{
 		UserID: staffID, Name: "Nick", Username: "someone",
 		Member: core.Member{UserID: staffID, RoleIDs: []snowflake.ID{staffRole}, Permissions: botPermissions},
-		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapChannels, CapKick, CapPurge, CapTimeout, CapWarn},
+		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapChannels, CapKick, CapLockdown, CapPurge, CapTimeout, CapWarn},
 	}
 }
 
@@ -73,7 +73,9 @@ func (e testEnv) send(t *testing.T, c change) done {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(s.Endpoints, func(ep webapi.Endpoint) bool { return ep.Path == c.path })
+	i := slices.IndexFunc(s.Endpoints, func(ep webapi.Endpoint) bool {
+		return ep.Path == c.path && (ep.Method == http.MethodGet) == (c.body == "")
+	})
 	if i < 0 {
 		t.Fatalf("no endpoint %s", c.path)
 	}

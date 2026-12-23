@@ -166,10 +166,69 @@ function useLocking<T>(path: string, onClose: () => void) {
   return { change, reload };
 }
 
+/** What is typed about a lock's end and reason. */
+export interface LockTerms {
+  readonly for: string;
+  readonly reason: string;
+}
+
+export const noTerms: LockTerms = { for: "", reason: "" };
+
+/** The request's part for the fields; those left empty are left out. */
+export function termsOf(f: LockTerms): Lock {
+  const time = f.for.trim();
+  const reason = f.reason.trim();
+  return { ...(time !== "" && { for: time }), ...(reason !== "" && { reason }) };
+}
+
+/** How long a lock, or a lockdown, lasts, and why. */
+export function LockFields({
+  fields,
+  forever = t("mod.untilUnlocked"),
+  disabled,
+  onChange,
+}: {
+  readonly fields: LockTerms;
+  /** What no length means. */
+  readonly forever?: string;
+  readonly disabled: boolean;
+  readonly onChange: (change: Partial<LockTerms>) => void;
+}) {
+  const id = useId();
+  return (
+    <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+      <Labelled
+        id={`${id}-for`}
+        label={t("mod.for")}
+        aside={<Aside id={`${id}-for`} text={t("mod.lockRange")} />}
+        errors={undefined}
+      >
+        <Input
+          id={`${id}-for`}
+          aria-describedby={`${id}-for-aside`}
+          autoComplete="off"
+          placeholder={forever}
+          maxLength={20}
+          value={fields.for}
+          onChange={(e) => onChange({ for: e.target.value })}
+        />
+      </Labelled>
+      <Labelled id={`${id}-reason`} label={t("mod.reason")} errors={undefined}>
+        <Input
+          id={`${id}-reason`}
+          autoComplete="off"
+          maxLength={MaxReason}
+          value={fields.reason}
+          onChange={(e) => onChange({ reason: e.target.value })}
+        />
+      </Labelled>
+    </fieldset>
+  );
+}
+
 /** Locks a channel, for a while or until it is unlocked; one locked already once more, with that end. */
 export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
-  const id = useId();
-  const [fields, setFields] = useState({ for: "", reason: "" });
+  const [fields, setFields] = useState(noTerms);
   const { change, reload } = useLocking<Lock>(lockPath(channel.id), onClose);
   // As it was opened: the lock appears in the channel while the request runs.
   const [title] = useState(() => t(hasLock(channel) ? "mod.lockAgain" : "mod.lock"));
@@ -181,15 +240,10 @@ export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
       </Dialog>
     );
   }
-  const send = () => {
-    const time = fields.for.trim();
-    const reason = fields.reason.trim();
-    change.mutate({ ...(time !== "" && { for: time }), ...(reason !== "" && { reason }) });
-  };
   return (
     <Dialog
       {...frame}
-      onSubmit={() => !change.isPending && send()}
+      onSubmit={() => !change.isPending && change.mutate(termsOf(fields))}
       footer={
         <>
           <Cancel pending={change.isPending} />
@@ -199,36 +253,11 @@ export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
         </>
       }
     >
-      <fieldset
+      <LockFields
+        fields={fields}
         disabled={change.isPending}
-        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
-      >
-        <Labelled
-          id={`${id}-for`}
-          label={t("mod.for")}
-          aside={<Aside id={`${id}-for`} text={t("mod.lockRange")} />}
-          errors={undefined}
-        >
-          <Input
-            id={`${id}-for`}
-            aria-describedby={`${id}-for-aside`}
-            autoComplete="off"
-            placeholder={t("mod.untilUnlocked")}
-            maxLength={20}
-            value={fields.for}
-            onChange={(e) => setFields((f) => ({ ...f, for: e.target.value }))}
-          />
-        </Labelled>
-        <Labelled id={`${id}-reason`} label={t("mod.reason")} errors={undefined}>
-          <Input
-            id={`${id}-reason`}
-            autoComplete="off"
-            maxLength={MaxReason}
-            value={fields.reason}
-            onChange={(e) => setFields((f) => ({ ...f, reason: e.target.value }))}
-          />
-        </Labelled>
-      </fieldset>
+        onChange={(c) => setFields((f) => ({ ...f, ...c }))}
+      />
       {change.isError && <Problem error={change.error} />}
     </Dialog>
   );
@@ -617,7 +646,7 @@ function Aside({ id, text }: { readonly id: string; readonly text: string }) {
   );
 }
 
-function Cancel({ pending }: { readonly pending: boolean }) {
+export function Cancel({ pending }: { readonly pending: boolean }) {
   return (
     <AlertDialogCancel type="button" disabled={pending}>
       {t("mod.cancel")}
@@ -627,7 +656,8 @@ function Cancel({ pending }: { readonly pending: boolean }) {
 
 interface DialogProps {
   readonly title: string;
-  readonly channel: Pick<Channel, "name" | "type">;
+  /** What it is about; absent for the whole server. */
+  readonly channel?: Pick<Channel, "name" | "type">;
   readonly pending: boolean;
   readonly trigger: RefObject<HTMLButtonElement | null>;
   readonly onClose: () => void;
@@ -636,8 +666,8 @@ interface DialogProps {
   readonly children: ReactNode;
 }
 
-/** A dialog about a channel. It stays open while a request runs and when it fails. */
-function Dialog({
+/** A dialog about a channel, or the whole server. It stays open while a request runs and when it fails. */
+export function Dialog({
   title,
   channel,
   pending,
@@ -664,10 +694,12 @@ function Dialog({
         <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <AlertDialogTitle>{title}</AlertDialogTitle>
-            <span className="flex min-w-0 items-center gap-1.5 text-sm">
-              <ChannelIcon type={channel.type} />
-              <span className="truncate">{channel.name}</span>
-            </span>
+            {channel !== undefined && (
+              <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                <ChannelIcon type={channel.type} />
+                <span className="truncate">{channel.name}</span>
+              </span>
+            )}
           </div>
           {children}
           <AlertDialogFooter>{footer}</AlertDialogFooter>

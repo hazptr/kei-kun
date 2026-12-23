@@ -476,3 +476,33 @@ func TestLockKeeps(t *testing.T) {
 		})
 	}
 }
+
+// TestPublic: whether a lockdown is for a channel: who isn't staff sees it and writes in it by a role.
+func TestPublic(t *testing.T) {
+	t.Parallel()
+	const rOther = snowflake.ID(50) // another bot's role
+	hidden := overwriteBits{Deny: view}
+	for _, tt := range []struct {
+		name string
+		have bitsByKey
+		want bool
+	}{
+		{"no overwrites", bitsByKey{}, true},
+		{"nobody sees it", bitsByKey{role(rEveryone): hidden}, false},
+		{"staff alone see it", bitsByKey{role(rEveryone): hidden, role(rStaff): {Allow: view | send}}, false},
+		{"a member role sees it", bitsByKey{role(rEveryone): hidden, role(rHelper): {Allow: view}}, true},
+		{"nobody writes", bitsByKey{role(rEveryone): {Deny: lockPermissions}}, false},
+		{"only in threads", bitsByKey{role(rEveryone): {Deny: lockPermissions &^ inThread}}, true},
+		{"a member role writes", bitsByKey{role(rEveryone): {Deny: lockPermissions}, role(rHelper): {Allow: send}}, true},
+		{"a member by name sees it", bitsByKey{role(rEveryone): hidden, member(uMember): {Allow: view | send}}, false},
+		{"another bot sees it", bitsByKey{role(rEveryone): hidden, role(rOther): {Allow: view | send}}, false},
+		{"another bot writes", bitsByKey{role(rEveryone): {Deny: lockPermissions}, role(rOther): {Allow: send}}, false},
+		{"the bot sees it", bitsByKey{role(rEveryone): hidden, role(rBot): {Allow: view | send}}, false},
+	} {
+		s := sceneOf(tt.have)
+		s.roles[rOther] = discord.Role{ID: rOther, Tags: &discord.RoleTag{BotID: ptr(snowflake.ID(51))}}
+		if got := s.public(); got != tt.want {
+			t.Errorf("%s: %t, want %t", tt.name, got, tt.want)
+		}
+	}
+}

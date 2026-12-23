@@ -4,6 +4,7 @@ import { type ComponentType, memo, type ReactNode, useId, useMemo, useRef, useSt
 import { Link, useSearchParams } from "react-router";
 import {
   ActionLock,
+  ActionLockdown,
   ActionPurge,
   ActionSlowmode,
   ActionUnlock,
@@ -13,6 +14,7 @@ import {
   type ChannelLock,
   type Channels,
   LockActive,
+  type LockdownResult,
   MaxFilterIDs,
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
@@ -62,11 +64,14 @@ import {
   historyKey,
   historyQuery,
   labelOfOnly,
+  lockdownText,
   lockState,
   purgedMessagesPath,
   stateOf,
   untilText,
+  whereOf,
 } from "./channels-model";
+import { LockdownButton, LockdownCard } from "./lockdown";
 import { labelOf } from "./model";
 
 // The Channels page (ADR 0025 §10): the server's channels with what the viewer may do in each, and
@@ -94,7 +99,11 @@ export function ChannelsPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8">
       <section className="flex flex-col gap-4">
-        <h1 className="font-semibold text-2xl">{t("mod.channels")}</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="font-semibold text-2xl">{t("mod.channels")}</h1>
+          <LockdownButton />
+        </div>
+        <LockdownCard />
         <SearchBox
           label={t("mod.searchChannels")}
           value={filters.q}
@@ -484,6 +493,9 @@ function Details({
   readonly member: Person | undefined;
   readonly canRead: boolean;
 }) {
+  if (a.lockdown !== null) {
+    return <LockDetails action={a} lockdown={a.lockdown} />;
+  }
   if (a.action === ActionLock || a.action === ActionUnlock) {
     return <LockDetails action={a} />;
   }
@@ -518,11 +530,23 @@ function Details({
   );
 }
 
-/** A lock's end and reason, and what of the channel's permissions someone else had changed. */
-function LockDetails({ action: a }: { readonly action: ChannelAction }) {
+/** A lock's end and reason, and what of the channel's permissions someone else had changed; a
+ * lockdown's channels before them. */
+function LockDetails({
+  action: a,
+  lockdown,
+}: {
+  readonly action: ChannelAction;
+  readonly lockdown?: LockdownResult;
+}) {
   const lines = [
+    ...(lockdown !== undefined ? [lockdownText(a, lockdown)] : []),
+    ...(lockdown !== undefined && lockdown.failed > 0
+      ? [t("mod.lockdown.failed", { count: lockdown.failed })]
+      : []),
     ...(a.endChanged ? [t("mod.endChanged")] : []),
     ...(a.action === ActionLock ? [untilText(a.endsAt)] : []),
+    ...(a.action === ActionLockdown && a.endsAt !== null ? [untilText(a.endsAt)] : []),
     ...(a.kept > 0 ? [t("mod.lockKept", { count: a.kept })] : []),
   ];
   return (
@@ -548,8 +572,8 @@ const TableRow = memo(function TableRow({
       <td className="px-4 py-3">
         <ActionLabel action={a.action} />
       </td>
-      <td className="truncate px-4 py-3" title={a.channelName}>
-        {a.channelName}
+      <td className="truncate px-4 py-3" title={whereOf(a)}>
+        {whereOf(a)}
       </td>
       <td className="px-4 py-2">
         <PersonName id={a.moderatorId} person={moderator} to={memberPath(a.moderatorId)} />
@@ -600,7 +624,7 @@ const Card = memo(function Card({ action: a, moderator, member, canRead }: Histo
     <li className="flex flex-col gap-1 px-4 py-3 text-sm">
       <div className="flex items-center gap-2">
         <ActionLabel action={a.action} />
-        <span className="min-w-0 flex-1 truncate">{a.channelName}</span>
+        <span className="min-w-0 flex-1 truncate">{whereOf(a)}</span>
         <When at={a.createdAt} />
       </div>
       <Details action={a} member={member} canRead={canRead} />

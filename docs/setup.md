@@ -87,7 +87,7 @@ The required set, for reference:
 | View Audit Log | `modlog`, `mod` | moderator and reason of bans, kicks and timeouts; cases for what is done outside the bot; noticing a temporary ban changed by hand |
 | Create Expressions | `emoji` | adding emoji (`/emoji`, *Add emoji*, the Emoji page) |
 | Manage Expressions | `emoji` | renaming, restricting to roles and deleting emoji (`/emoji-manage`, the Emoji page), the bot's own included |
-| Manage Roles | `levels`, `mod` | giving and removing level reward roles; changing a channel's permissions for `/lock` and `/unlock` |
+| Manage Roles | `levels`, `mod` | giving and removing level reward roles; changing a channel's permissions for `/lock`, `/unlock` and `/lockdown` |
 
 Permission integer: `10292083944598`. The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The

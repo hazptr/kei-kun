@@ -103,6 +103,15 @@ func msgAuditLock(action, channel, state string) core.Msg {
 	}
 }
 
+// msgAuditLockdown: "{action, select, lockdown_end {lockdown end} other {lockdown}}: {count, plural, one {# channel} other {# channels}}"
+func msgAuditLockdown(action string, count int) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.lockdown",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "count", Value: count}},
+		Pattern: "{action, select, lockdown_end {lockdown end} other {lockdown}}: {count, plural, one {# channel} other {# channels}}",
+	}
+}
+
 // msgAuditNoAnswer: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, no answer from Discord"
 func msgAuditNoAnswer(action, member string) core.Msg {
 	return core.Msg{
@@ -278,6 +287,22 @@ func msgCapKickHelp() core.Msg {
 	}
 }
 
+// msgCapLockdown: "Lock down the server"
+func msgCapLockdown() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_lockdown",
+		Pattern: "Lock down the server",
+	}
+}
+
+// msgCapLockdownHelp: "Lock all open channels at once with /lockdown or on the Channels page, and end it."
+func msgCapLockdownHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_lockdown_help",
+		Pattern: "Lock all open channels at once with /lockdown or on the Channels page, and end it.",
+	}
+}
+
 // msgCapPurge: "Purge messages"
 func msgCapPurge() core.Msg {
 	return core.Msg{
@@ -422,6 +447,30 @@ func msgCmdLock() core.Msg {
 	return core.Msg{
 		ID:      "mod.cmd_lock",
 		Pattern: "Lock a channel: only staff can write",
+	}
+}
+
+// msgCmdLockdown: "Lock all open channels, or end that"
+func msgCmdLockdown() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_lockdown",
+		Pattern: "Lock all open channels, or end that",
+	}
+}
+
+// msgCmdLockdownEnd: "Unlock the channels the lockdown locked"
+func msgCmdLockdownEnd() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_lockdown_end",
+		Pattern: "Unlock the channels the lockdown locked",
+	}
+}
+
+// msgCmdLockdownStart: "Lock all open channels: only staff can write"
+func msgCmdLockdownStart() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_lockdown_start",
+		Pattern: "Lock all open channels: only staff can write",
 	}
 }
 
@@ -614,6 +663,23 @@ func msgHealthLockFailing(n int, cause string) core.Msg {
 	}
 }
 
+// msgHealthLockdown: "Lockdown"
+func msgHealthLockdown() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.lockdown",
+		Pattern: "Lockdown",
+	}
+}
+
+// msgHealthLockdownFailed: "Lockdown: {n, plural, one {# channel} other {# channels}} not locked"
+func msgHealthLockdownFailed(n int) core.Msg {
+	return core.Msg{
+		ID:      "mod.health.lockdown_failed",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Lockdown: {n, plural, one {# channel} other {# channels}} not locked",
+	}
+}
+
 // msgHealthLocks: "Locked channels"
 func msgHealthLocks() core.Msg {
 	return core.Msg{
@@ -785,6 +851,75 @@ func msgLockReplaced() core.Msg {
 	}
 }
 
+// msgLockdownAsk: "Lock {count, plural, one {# channel} other {# channels}}?{held, plural, =0 {} other { Already locked: #.}}{lacking, plural, =0 {} other { No permission: #.}}{silenced, select, yes { You couldn't write either.} other {}}"
+func msgLockdownAsk(count, held, lacking int, silenced string) core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.ask",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "held", Value: held}, {Name: "lacking", Value: lacking}, {Name: "silenced", Value: silenced}},
+		Pattern: "Lock {count, plural, one {# channel} other {# channels}}?{held, plural, =0 {} other { Already locked: #.}}{lacking, plural, =0 {} other { No permission: #.}}{silenced, select, yes { You couldn't write either.} other {}}",
+	}
+}
+
+// msgLockdownEnded: "Lockdown ended. Unlocking {count, plural, one {# channel} other {# channels}}."
+func msgLockdownEnded(count int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.ended",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "Lockdown ended. Unlocking {count, plural, one {# channel} other {# channels}}.",
+	}
+}
+
+// msgLockdownLock: "Lock"
+func msgLockdownLock() core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.lock",
+		Pattern: "Lock",
+	}
+}
+
+// msgLockdownNoStaff: "No staff roles."
+func msgLockdownNoStaff() core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.no_staff",
+		Pattern: "No staff roles.",
+	}
+}
+
+// msgLockdownNone: "No lockdown."
+func msgLockdownNone() core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.none",
+		Pattern: "No lockdown.",
+	}
+}
+
+// msgLockdownNothing: "Nothing to lock.{lacking, plural, =0 {} other { No permission: #.}}"
+func msgLockdownNothing(lacking int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.nothing",
+		Args:    []core.Arg{{Name: "lacking", Value: lacking}},
+		Pattern: "Nothing to lock.{lacking, plural, =0 {} other { No permission: #.}}",
+	}
+}
+
+// msgLockdownStarted: "Lockdown: {count, plural, one {# channel} other {# channels}}."
+func msgLockdownStarted(count int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.started",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "Lockdown: {count, plural, one {# channel} other {# channels}}.",
+	}
+}
+
+// msgLockdownUnlocking: "Unlocking {count, plural, one {# channel} other {# channels}}."
+func msgLockdownUnlocking(count int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lockdown.unlocking",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "Unlocking {count, plural, one {# channel} other {# channels}}.",
+	}
+}
+
 // msgLogChannel: "Channel"
 func msgLogChannel() core.Msg {
 	return core.Msg{
@@ -876,6 +1011,24 @@ func msgLogLockFailing(action, channel, cause string) core.Msg {
 		ID:      "mod.log.lock_failing",
 		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "channel", Value: channel}, {Name: "cause", Value: cause}},
 		Pattern: "{action, select, lock {Lock} other {Unlock}} failing: {channel}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}.",
+	}
+}
+
+// msgLogLockdown: "{action, select, lockdown_end {{done, number} unlocked} other {{done, number} locked}}{failed, plural, =0 {} other {, # failed}}"
+func msgLogLockdown(action string, done, failed int) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.lockdown",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "done", Value: done}, {Name: "failed", Value: failed}},
+		Pattern: "{action, select, lockdown_end {{done, number} unlocked} other {{done, number} locked}}{failed, plural, =0 {} other {, # failed}}",
+	}
+}
+
+// msgLogLockdownFailing: "{action, select, lock {Lock} other {Unlock}} failing: {n, plural, one {# channel} other {# channels}}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}."
+func msgLogLockdownFailing(action string, n int, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.lockdown_failing",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "n", Value: n}, {Name: "cause", Value: cause}},
+		Pattern: "{action, select, lock {Lock} other {Unlock}} failing: {n, plural, one {# channel} other {# channels}}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}.",
 	}
 }
 
@@ -972,12 +1125,12 @@ func msgLogSpan(from, to string) core.Msg {
 	}
 }
 
-// msgLogTitle: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}}"
+// msgLogTitle: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} lockdown {Lockdown} lockdown_end {Lockdown ended} other {{action}}}"
 func msgLogTitle(action string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.title",
 		Args:    []core.Arg{{Name: "action", Value: action}},
-		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}}",
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} lockdown {Lockdown} lockdown_end {Lockdown ended} other {{action}}}",
 	}
 }
 
@@ -1223,6 +1376,15 @@ func msgOptLockFor(low, high time.Duration) core.Msg {
 		ID:      "mod.opt_lock_for",
 		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
 		Pattern: "For how long, {low} to {high} (default: until unlocked)",
+	}
+}
+
+// msgOptLockdownFor: "For how long, {low} to {high} (default: until ended)"
+func msgOptLockdownFor(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_lockdown_for",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "For how long, {low} to {high} (default: until ended)",
 	}
 }
 

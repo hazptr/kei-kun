@@ -183,6 +183,8 @@ restart). `on-failure:N` is accepted but hides the button too: Docker doesn't re
 count while the container runs, so the (N+1)th restart would leave the bot down. The bot also refuses one in its first minute, so a stale tab or a crash loop can't keep
 restarting it. By hand: `docker compose restart kei-kun`.
 
+Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
+
 ## Backups
 
 The data lives in the `pgdata` volume. Backups use `pg_dump`; a copy of a running database's files is

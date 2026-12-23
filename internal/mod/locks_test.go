@@ -178,7 +178,7 @@ func (e lockEnv) work(t *testing.T) (n int) {
 	}
 	for ; ; n++ {
 		due, err := dueLocks(ctx, e.pool, discordtest.GuildID, nil, 1, e.clock.now())
-		if err != nil || n == 20 {
+		if err != nil || n == 600 {
 			t.Fatalf("work %d: %v", n, err)
 		}
 		if len(due) == 0 {

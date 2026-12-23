@@ -127,6 +127,15 @@ func (s lockScene) permissions(member snowflake.ID, roles ...snowflake.ID) disco
 	return p
 }
 
+// staffed reports whether someone keeps writing in a locked channel by a role: one of the exempt is
+// the server's.
+func (s lockScene) staffed() bool {
+	return slices.ContainsFunc(s.exempt, func(id snowflake.ID) bool {
+		_, ok := s.roles[id]
+		return ok && id != s.everyone
+	})
+}
+
 // administrator reports whether role, alone or with @everyone, passes every overwrite.
 func (s lockScene) administrator(role snowflake.ID) bool {
 	return (s.roles[role].Permissions | s.roles[s.everyone].Permissions).Has(discord.PermissionAdministrator)
@@ -138,17 +147,19 @@ func (s lockScene) botsOwn(role snowflake.ID) bool {
 	return tags != nil && tags.BotID != nil && *tags.BotID == s.bot
 }
 
-// open are the four permissions that those a lock is for have in the channel, by any role; none when
-// nobody of them sees it. Seeing it and writing in it may come from two roles, or seeing it from an
-// overwrite of one's own, so each is looked for alone: a lock too many, when no one has both, is put
-// back like any other.
-func (s lockScene) open() discord.Permissions {
-	var (
-		sees   bool
-		writes discord.Permissions
-	)
+// ofBot reports whether role is one Discord gave a bot, any.
+func (s lockScene) ofBot(role snowflake.ID) bool {
+	tags := s.roles[role].Tags
+	return tags != nil && tags.BotID != nil
+}
+
+// byRoles is whether those a lock is for see the channel by some role, and which of the four
+// permissions they have in it by some role, but for the roles skip names. The two may come from
+// different roles, so each is looked for alone: a lock too many, when no one has both, is put back like
+// any other.
+func (s lockScene) byRoles(skip func(role snowflake.ID) bool) (sees bool, writes discord.Permissions) {
 	for id := range s.roles {
-		if slices.Contains(s.exempt, id) || s.administrator(id) || s.botsOwn(id) {
+		if slices.Contains(s.exempt, id) || s.administrator(id) || skip(id) {
 			continue
 		}
 		var p discord.Permissions
@@ -160,6 +171,21 @@ func (s lockScene) open() discord.Permissions {
 		sees = sees || p.Has(discord.PermissionViewChannel)
 		writes |= p & lockPermissions
 	}
+	return sees, writes
+}
+
+// public reports whether a lockdown is for the channel: people who aren't staff see it and write in
+// it by their roles. Members with an overwrite of their own and other bots don't make it one, so the
+// log and staff channels they are let into are left alone.
+func (s lockScene) public() bool {
+	sees, writes := s.byRoles(s.ofBot)
+	return sees && writes != 0
+}
+
+// open are the four permissions that those a lock is for have in the channel, by any role; none when
+// nobody of them sees it, by a role or by an overwrite of their own.
+func (s lockScene) open() discord.Permissions {
+	sees, writes := s.byRoles(s.botsOwn)
 	for k, o := range s.overwrites {
 		sees = sees || k.member && k.id != s.bot && o.Allow.Has(discord.PermissionViewChannel)
 	}

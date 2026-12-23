@@ -30,6 +30,9 @@ const (
 	cmdSlowmode  = ActionSlowmode
 	cmdLock      = ActionLock
 	cmdUnlock    = ActionUnlock
+	cmdLockdown  = ActionLockdown
+	subStart     = "start"
+	subEnd       = "end"
 	// cmdPurgeHere is the message command's name in English: its path and its key.
 	cmdPurgeHere = "Purge to here"
 

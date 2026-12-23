@@ -117,6 +117,7 @@ function answers(): Record<string, unknown> {
     "/api/m/mod/active/timeouts": { items: [], total: 0, people: {} },
     "/api/m/mod/active/bans": { items: [], next: "", people: {} },
     "/api/m/mod/active/channels": { items: [], people: {} },
+    "/api/m/mod/lockdown": { lockdown: null, unlocking: 0, people: {} },
     "/api/m/mod/channel-actions": { items: [], next: "", people: {} },
     "/api/m/modlog/messages": {
       items: [],
@@ -293,9 +294,13 @@ describe("a minute of each page", () => {
         "/api/m/mod/active/timeouts": 6,
         "/api/m/mod/active/bans": 6,
         "/api/m/mod/active/channels": 6,
+        "/api/m/mod/lockdown": 6,
       },
     ],
-    ["/m/mod/channels", { "/api/m/mod/channels": 1, "/api/m/mod/channel-actions": 6 }],
+    [
+      "/m/mod/channels",
+      { "/api/m/mod/channels": 1, "/api/m/mod/lockdown": 6, "/api/m/mod/channel-actions": 6 },
+    ],
     ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
     ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
     ["/m/tags", { "/api/m/tags/tags": 6 }],

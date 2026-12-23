@@ -1,4 +1,13 @@
-import type { Channel, ChannelAction, ChannelActions, Purge, PurgePreview } from "@/api/gen/mod";
+import type {
+  Channel,
+  ChannelAction,
+  ChannelActions,
+  Lockdown,
+  LockdownPreview,
+  LockdownStatus,
+  Purge,
+  PurgePreview,
+} from "@/api/gen/mod";
 
 // The Channels page's test data: a category with two channels, one with threads, and a channel
 // outside it.
@@ -64,6 +73,7 @@ export function action(over: Partial<ChannelAction> = {}): ChannelAction {
     finishedAt: "2026-12-12T12:01:05Z",
     delay: null,
     purge: purgeOf(),
+    lockdown: null,
     ...over,
   };
 }
@@ -89,4 +99,33 @@ export function preview(over: Partial<PurgePreview> = {}): PurgePreview {
     scanned: 340,
     ...over,
   };
+}
+
+/** GET /lockdown: none unless given one. */
+export function lockdownStatus(
+  lockdown: Partial<Lockdown> | null = null,
+  unlocking = 0,
+): LockdownStatus {
+  return {
+    lockdown: lockdown === null ? null : { ...noLockdown, ...lockdown },
+    unlocking,
+    people: history().people,
+  };
+}
+
+const noLockdown: Lockdown = {
+  id: "7",
+  moderatorId: rowan,
+  reason: "",
+  startedAt: "2026-12-12T12:01:00Z",
+  endsAt: null,
+  channels: 80,
+  locked: 80,
+  locking: 0,
+  failed: [],
+  hiddenFailed: 0,
+};
+
+export function lockdownPreview(over: Partial<LockdownPreview> = {}): LockdownPreview {
+  return { count: 80, held: 0, lacking: 0, silenced: false, version: "v1", ...over };
 }

@@ -33,6 +33,8 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/slowmode <delay> [channel]` | Sets a channel's slowmode. | `mod.channels` | [channels.md](channels.md#slowmode) |
 | `/lock [for] [reason] [channel]` | Locks a channel: only staff can write. | `mod.channels` | [channels.md](channels.md#locks) |
 | `/unlock [channel]` | Unlocks a channel the bot locked. | `mod.channels` | [channels.md](channels.md#locks) |
+| `/lockdown start [for] [reason]` | Locks all open channels, after a preview. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
+| `/lockdown end` | Unlocks the channels the lockdown locked. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
 | `/ext <name> [show]` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |

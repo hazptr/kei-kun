@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ActiveChannel, ActiveChannels } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { fakeApi, me, refetched, renderApp } from "@/test/app";
-import { action, general, history, media, rowan } from "./channels-fixtures";
+import { action, general, history, lockdownStatus, media, rowan } from "./channels-fixtures";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
@@ -13,7 +13,7 @@ const item = (over: Partial<ActiveChannel> = {}): ActiveChannel => ({
   channelId: general,
   channelName: "general",
   type: 0,
-  lock: { state: "active", endsAt },
+  lock: { state: "active", endsAt, lockdown: false },
   moderatorId: rowan,
   reason: "raid",
   lockedAt: "2026-12-12T12:01:00Z",
@@ -38,7 +38,9 @@ function setup(items: ActiveChannel[]) {
       const empty = { items: [], next: "", total: 0, people: {} };
       return p === `${base}/active/channels`
         ? Promise.resolve(answer as T)
-        : Promise.resolve(empty as T);
+        : p === `${base}/lockdown`
+          ? Promise.resolve(lockdownStatus({ reason: "raid night" }) as T)
+          : Promise.resolve(empty as T);
     },
     send: <T,>(method: string, p: string, body?: unknown) => {
       sent.push([method, p, body]);
@@ -56,7 +58,7 @@ describe("the Active page", () => {
       item({
         channelId: media,
         channelName: "media",
-        lock: { state: "lifting", endsAt: null },
+        lock: { state: "lifting", endsAt: null, lockdown: false },
         reason: "",
         cause: "permissions",
         canUnlock: false,
@@ -72,8 +74,18 @@ describe("the Active page", () => {
     expect(screen.queryByRole("button", { name: "Unlock media" })).toBeNull();
   });
 
+  it("shows the lockdown, and which locks are its", async () => {
+    setup([item({ lock: { state: "active", endsAt: null, lockdown: true } })]);
+    const card = within(await screen.findByRole("region", { name: "Lockdown" }));
+    expect(card.getByText("raid night")).toBeDefined();
+    const row = within(screen.getByRole("region", { name: "Channels" })).getByRole("listitem");
+    expect(within(row).getByText("Lockdown")).toBeDefined();
+  });
+
   it("never calls a lock Discord didn't answer about failed", async () => {
-    setup([item({ lock: { state: "applying", endsAt: null }, cause: "no_answer" })]);
+    setup([
+      item({ lock: { state: "applying", endsAt: null, lockdown: false }, cause: "no_answer" }),
+    ]);
     expect(await screen.findByText("No answer from Discord")).toBeDefined();
     expect(screen.queryByText(/Failed/)).toBeNull();
   });

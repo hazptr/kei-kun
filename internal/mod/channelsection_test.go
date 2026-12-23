@@ -396,7 +396,7 @@ func TestChannelActionsPages(t *testing.T) {
 			t.Errorf("%v: %v, want %v", q, got, want)
 		}
 	}
-	for _, bad := range []string{"channel=x", "moderator=0", "action=lockdown", "limit=0", "before=x", "before=a&before=b", "state=done"} {
+	for _, bad := range []string{"channel=x", "moderator=0", "action=ban", "limit=0", "before=x", "before=a&before=b", "state=done"} {
 		if d := e.send(t, change{path: PathChannelActions, query: bad}); d.status != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, d.status)
 		}

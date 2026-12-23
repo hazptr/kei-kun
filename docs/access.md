@@ -157,6 +157,7 @@ that may change its groups.
 | `mod.ban` | mod | Ban members | moderators, hand | Ban Members (required) | dangerous |
 | `mod.purge` | mod | Purge messages | moderators, hand | Manage Messages (required) | dangerous |
 | `mod.channels` | mod | Manage channels | moderators, hand | Manage Channels (required) | – |
+| `mod.lockdown` | mod | Lock down the server | moderators, hand | Manage Channels (required) | dangerous |
 | `modlog.messages` | modlog | View logged messages | staff | – | sensitive |
 | `antispam.hits` | antispam | View honeypot hits | staff | – | sensitive |
 | `tags.manage` | tags | Manage tags | staff, hand | Manage Messages | – |

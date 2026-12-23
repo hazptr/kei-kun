@@ -409,6 +409,26 @@ A single lock says so in the channel: `Locked.` or `Locked until <time>.`, and `
   viewer can't see as a number only.
 - Channels created during it aren't locked, and invites aren't paused.
 - Health shows `Lockdown: 84 channels` while it lasts.
+- *Amended (`mod-lockdown`):*
+  - **A lock there before keeps its own end**, whenever that is, and only waits for the lockdown's: taken over,
+    it would have been opened by the end though its moderator had asked for longer. Its
+    `lockdown_id` is the lockdown's, its `action_id` its own.
+  - **Which channels**: seeing and writing may come from two roles. Other bots' roles and
+    single members' overwrites don't count, else a log channel another bot writes in would be locked.
+    A channel the bot has no permission to lock isn't tried, but shown before and counted as failed.
+  - **The press compares the channels, not their count** (`version`): one created and one deleted
+    leave the count as it was.
+  - **`lockdown_end` stays `running`** until its channels are unlocked, for its post to say how many.
+  - `Unlock failing` is posted once per lockdown, not per channel, with how many fail.
+  - **Refused without staff roles** (`No staff roles.`): no exempt role that exists, so staff would be
+    silenced too. A starter without one is told, and may.
+  - **A lock there before whose channel is open** by the rule above is made again (`relocked`) with its
+    own action, plan and end, as `/lock` on it would, and counts as one of the lockdown's.
+  - **A lock that ends open**, by what someone allowed meanwhile, stays `active` with the `failure` `open`, and
+    counts as failed.
+  - **An older version finishes the `lockdown` row** with the first of its locks. The feeder, a start and an
+    end first set such a row, with locks still `applying` or `active`, back to `running`.
+  - `/lockdown end` without a lockdown makes the locks an ended one is still lifting due at once.
 
 ### 9. Cases for native actions
 
@@ -521,7 +541,7 @@ channel, moderator, action). A purge links to the Messages page for its channel 
 | `GET /channels`, `GET /channel-actions` | `mod.cases.view` |
 | `POST /channels/{id}/purge/preview` `{count?, member?, only?, contains?, before?, after?}` → `{token, count, from, to, kept}`; `…/purge` `{token}` | `mod.purge` |
 | `POST /channels/{id}/slowmode` `{delay}`, `…/lock` `{for?, reason?}`, `…/unlock` | `mod.channels` |
-| `POST /lockdown/preview`, `POST /lockdown` `{for?, reason?, count}`, `POST /lockdown/end` | `mod.lockdown` |
+| `POST /lockdown/preview`, `POST /lockdown` `{for?, reason?, version}`, `POST /lockdown/end` `{id?}` | `mod.lockdown` |
 
 A lockdown whose channel count changed since the preview is `409`. Rows of a channel the viewer can't
 see are left out of every list.

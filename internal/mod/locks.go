@@ -43,18 +43,12 @@ func (m *Module) prepareLock(a Actor, p place, forText, reason string) (Prepared
 	if refused(r) {
 		return Prepared{}, r, nil
 	}
-	if r, err := m.lockPlaceRefusal(a, p); err != nil || refused(r) {
+	r, err := m.lockPlaceRefusal(a, p)
+	if err != nil || refused(r) {
 		return Prepared{}, r, err
 	}
-	var length time.Duration
-	if forText = strings.TrimSpace(forText); forText != "" {
-		var err error
-		if length, err = duration.Parse(forText); err != nil || length < minLock || length > maxLock {
-			return Prepared{}, msgLockRange(minLock, maxLock), nil //nolint:nilerr // not a duration: the refusal
-		}
-	}
-	reason = strings.TrimSpace(reason)
-	if r := textRefusal(reason, core.Msg{}, msgReasonLong(cases.MaxReason)); refused(r) { // empty is none
+	length, reason, r := lockTerms(forText, reason)
+	if refused(r) {
 		return Prepared{}, r, nil
 	}
 	return Prepared{run: func(ctx context.Context) (Outcome, core.Msg, error) {
@@ -68,6 +62,19 @@ func (m *Module) prepareLock(a Actor, p place, forText, reason string) (Prepared
 	}}, core.Msg{}, nil
 }
 
+// lockTerms are how long a lock or lockdown is for (0: until it is ended) and why, as typed, or why
+// they can't be.
+func lockTerms(forText, reason string) (length time.Duration, why string, refusal core.Msg) {
+	if forText = strings.TrimSpace(forText); forText != "" {
+		var err error
+		if length, err = duration.Parse(forText); err != nil || length < minLock || length > maxLock {
+			return 0, "", msgLockRange(minLock, maxLock)
+		}
+	}
+	why = strings.TrimSpace(reason)
+	return length, why, textRefusal(why, core.Msg{}, msgReasonLong(cases.MaxReason)) // empty is none
+}
+
 // prepareUnlock checks unlocking p. Run is prepareLock's, but for a channel the bot didn't lock, which
 // is its refusal.
 func (m *Module) prepareUnlock(a Actor, p place) (Prepared, core.Msg, error) {
@@ -77,13 +84,13 @@ func (m *Module) prepareUnlock(a Actor, p place) (Prepared, core.Msg, error) {
 	if r, err := m.lockPlaceRefusal(a, p); err != nil || refused(r) {
 		return Prepared{}, r, err
 	}
-	return m.unlockOf(a, p.ch.ID()), core.Msg{}, nil
+	return m.unlockOf(a, p.ch.ID(), placeDetails(p)), core.Msg{}, nil
 }
 
-// unlockOf is a's unlocking of channel, whose checks passed.
-func (m *Module) unlockOf(a Actor, channel snowflake.ID) Prepared {
+// unlockOf is a's unlocking of channel, whose checks passed; d is what is known of it now.
+func (m *Module) unlockOf(a Actor, channel snowflake.ID, d actionDetails) Prepared {
 	return Prepared{run: func(ctx context.Context) (Outcome, core.Msg, error) {
-		return m.runLockAction(ctx, newAction(a, channel, ActionUnlock, actionDetails{}, m.now()), m.askUnlock)
+		return m.runLockAction(ctx, newAction(a, channel, ActionUnlock, d, m.now()), m.askUnlock)
 	}}
 }
 
@@ -108,21 +115,30 @@ func (m *Module) lockPlaceRefusal(a Actor, p place) (core.Msg, error) {
 	if core.IsThread(p.ch.Type()) {
 		return m.placeRefusal(a, p, lockPermission(p), discord.PermissionManageThreads)
 	}
-	if r, err := m.placeRefusal(a, p, lockPermission(p), discord.PermissionManageRoles); err != nil || refused(r) {
-		return r, err
+	if missing := m.actorLacks(a.Member, p, lockPermission(p)); missing != 0 {
+		return msgMissingHere(permissionList(missing)), nil
+	}
+	missing, err := m.botLacksToLock(p)
+	if err != nil || missing == 0 {
+		return core.Msg{}, err
+	}
+	return msgBotLacksHere(permissionList(missing)), nil
+}
+
+// botLacksToLock are the permissions the bot lacks to lock p, which is no thread.
+func (m *Module) botLacksToLock(p place) (discord.Permissions, error) {
+	if missing, err := m.botLacks(p, discord.PermissionManageRoles); err != nil || missing != 0 {
+		return missing, err
 	}
 	here, err := m.botLacks(p, lockPermissions)
 	if err != nil {
-		return core.Msg{}, err
+		return 0, err
 	}
 	bot, err := core.EffectivePermissions(m.caches, m.guild, m.self.ID())
 	if err != nil {
-		return core.Msg{}, fmt.Errorf("bot: %w", err)
+		return 0, fmt.Errorf("bot: %w", err)
 	}
-	if missing := here & lockPermissions &^ bot; missing != 0 {
-		return msgBotLacksHere(permissionList(missing)), nil
-	}
-	return core.Msg{}, nil
+	return here & lockPermissions &^ bot, nil
 }
 
 // newAction is a's action on a channel, not recorded yet.
@@ -227,7 +243,7 @@ func (m *Module) askLock(ctx context.Context, tx pgx.Tx, row channelAction) (loc
 	if err != nil {
 		return lockAsked{}, err
 	}
-	if ok && l.lockdown && l.state != lockLifting {
+	if ok && l.lockdown != 0 && l.state != lockLifting {
 		return lockAsked{refusal: msgLockLockdown(), over: true}, nil
 	}
 	if ok && l.state == lockApplying {
@@ -289,8 +305,9 @@ func (m *Module) askUnlock(ctx context.Context, tx pgx.Tx, row channelAction) (l
 	case l.state == lockLifting:
 		return lockAsked{refusal: msgUnlockRunning()}, retryUnlock(ctx, tx, l, row.createdAt)
 	}
-	d := l.action.details
-	row.details = actionDetails{Name: d.Name, Parent: d.Parent, Private: d.Private}
+	if d := l.action.details; !l.byLockdown() { // else its action is about no channel
+		row.details = actionDetails{Name: d.Name, Parent: d.Parent, Private: d.Private}
+	}
 	asked, err := m.begun(ctx, tx, row)
 	if err != nil {
 		return asked, err

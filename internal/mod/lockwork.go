@@ -108,8 +108,12 @@ func (m *Module) feedLocks(ctx context.Context) error {
 	return nil
 }
 
-// endLocks has the locks whose time has come taken back, those not made yet too.
+// endLocks has the locks whose time has come taken back, those not made yet too, and a lockdown's;
+// before that it takes note of what the work on a lockdown came to.
 func (m *Module) endLocks(ctx context.Context) error {
+	if err := m.tendLockdowns(ctx); err != nil {
+		return err
+	}
 	replaced, err := endDueLocks(ctx, m.db, m.guild, m.self.ID(), m.now())
 	if err != nil {
 		return err
@@ -144,6 +148,15 @@ func (m *Module) workLock(ctx context.Context, channel snowflake.ID) error {
 	l, ok, err := getLock(ctx, m.db, m.guild, channel)
 	if err != nil || !ok || l.state == lockActive {
 		return err
+	}
+	if l.relocked && l.forLockdown() { // Discord's audit log names who started it, not who locked the channel first
+		var down channelAction
+		if down, ok, err = getAction(ctx, m.db, m.guild, l.lockdown); err != nil {
+			return err
+		}
+		if ok {
+			l.asked = &down
+		}
 	}
 	// Before the channel is read: what the read finds is final only then.
 	unsure := m.now().Before(l.unsure)
@@ -189,7 +202,7 @@ func (m *Module) lockFailed(ctx context.Context, l channelLock, cause error, sto
 	case l.state == lockApplying && lockRefused(cause):
 		m.log.WarnContext(ctx, "lock refused", slog.Uint64("channel", uint64(l.channel)), slog.Any("err", cause))
 		to := lockLifting
-		if l.action.details.Again {
+		if l.again() {
 			to = lockActive
 		}
 		return m.endLock(ctx, l, to, StateFailed, lockResult{none: lockCause(cause)})
@@ -220,7 +233,7 @@ func (m *Module) changeChannel(ctx context.Context, l *channelLock) (lockResult,
 		return lockResult{}, err
 	}
 	res := lockResult{kind: ch.Type()}
-	if l.plan == nil || l.action.details.Again && l.state == lockApplying && !l.plan.Thread {
+	if l.plan == nil || l.again() && !l.plan.Thread {
 		if res.none, err = m.storePlan(ctx, l, ch); err != nil || res.none != "" {
 			return res, err
 		}
@@ -289,13 +302,20 @@ func (m *Module) planLock(ch discord.GuildChannel, was *lockPlan) (plan lockPlan
 
 // lockScene is ch and the server's roles as they are now.
 func (m *Module) lockScene(ch discord.GuildChannel) (lockScene, error) {
+	s, err := m.serverScene()
+	s.overwrites = overwritesOf(ch)
+	return s, err
+}
+
+// serverScene is lockScene without a channel.
+func (m *Module) serverScene() (lockScene, error) {
 	bot, err := core.CachedMember(m.caches, m.guild, m.self.ID())
 	if err != nil {
 		return lockScene{}, fmt.Errorf("bot: %w", err)
 	}
 	s := lockScene{
 		everyone: m.guild, bot: m.self.ID(), botRoles: bot.RoleIDs, exempt: m.access.Roles(ScopeLockExempt),
-		roles: map[snowflake.ID]discord.Role{}, overwrites: overwritesOf(ch),
+		roles: map[snowflake.ID]discord.Role{},
 	}
 	for r := range m.caches.Roles(m.guild) {
 		s.roles[r.ID] = r
@@ -397,7 +417,11 @@ func (m *Module) writeOverwrite(ctx context.Context, l channelLock, w overwriteW
 // lockReason is what Discord's audit log says about l's changes.
 func (m *Module) lockReason(l channelLock) rest.RequestOpt {
 	msg := msgLockEndedReason()
-	if a := l.action; a.source != cases.SourceExpiry {
+	a := l.action
+	if l.asked != nil {
+		a = *l.asked
+	}
+	if a.source != cases.SourceExpiry {
 		who := m.username(a.moderator)
 		if who == "" {
 			who = a.moderator.String()
@@ -408,21 +432,30 @@ func (m *Module) lockReason(l channelLock) rest.RequestOpt {
 }
 
 // endLock turns l to to, its work being over, and ends the action it is for, if that isn't over
-// already: state, with what res found.
+// already: state, with what res found. A lockdown isn't over with one of its locks: why it couldn't
+// lock the channel, or left it open, is noted on the lock.
 func (m *Module) endLock(ctx context.Context, l channelLock, to, state string, res lockResult) error {
 	var (
 		row   channelAction
 		ends  *time.Time
 		ended bool // the action, by this
 	)
+	failure := failCause("")
+	switch {
+	case !l.forLockdown():
+	case res.open:
+		failure = causeOpen
+	case to != lockEnded:
+		failure = res.none
+	}
 	if err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
-		id, at, err := setLockState(ctx, tx, l, to, m.now())
+		id, at, err := setLockState(ctx, tx, l, to, failure, m.now())
 		if err != nil {
 			return err
 		}
 		ends = at
 		var ok bool
-		if row, ok, err = getAction(ctx, tx, m.guild, id); err != nil || !ok || row.state != StateRunning {
+		if row, ok, err = getAction(ctx, tx, m.guild, id); err != nil || !ok || row.state != StateRunning || row.whole() {
 			return err
 		}
 		done := m.now()
@@ -439,7 +472,7 @@ func (m *Module) endLock(ctx context.Context, l channelLock, to, state string, r
 		slog.Uint64("channel", uint64(row.channel)), slog.Uint64("by", uint64(row.moderator)), slog.String("state", row.state),
 		slog.String("cause", row.details.Cause))
 	m.settled(ctx, row)
-	if res.none != "" || res.silent || res.open || l.lockdown {
+	if res.none != "" || res.silent || res.open {
 		return nil
 	}
 	if to == lockActive {
@@ -457,7 +490,8 @@ func (m *Module) settled(ctx context.Context, row channelAction) {
 }
 
 // retryLock records an attempt that failed with cause and when the next comes, tells who waits for
-// it, and says so in the mod log at the failingAfter-th in a row.
+// it, and says so in the mod log at the failingAfter-th in a row; for a lockdown, or its end, once for
+// all its channels.
 func (m *Module) retryLock(ctx context.Context, l channelLock, cause error, stopped bool) error {
 	var end time.Time
 	if l.endsAt != nil {
@@ -477,12 +511,39 @@ func (m *Module) retryLock(ctx context.Context, l channelLock, cause error, stop
 		return fmt.Errorf("%s of channel %d: %w", l.state, l.channel, err)
 	}
 	if n == failingAfter {
-		m.postLine(ctx, msgLogLockFailing(lockWork(l.state), "<#"+l.channel.String()+">", string(f.cause)))
+		if err := m.tellFailing(ctx, l, f.cause); err != nil {
+			return err
+		}
 	}
 	if !stopped && l.action.state == StateRunning {
 		row := l.action
 		row.details.Cause = string(f.cause)
 		m.locking.tell(row)
+	}
+	return nil
+}
+
+// tellFailing says in the mod log that l's work keeps failing for cause; for a lockdown, or its end,
+// once, with how many of its channels fail.
+func (m *Module) tellFailing(ctx context.Context, l channelLock, cause failCause) error {
+	work, n := lockWork(l.state), int64(1)
+	if l.byLockdown() || l.forLockdown() {
+		of := l.action.id
+		if !l.byLockdown() {
+			of = l.lockdown
+		}
+		first, err := markFailing(ctx, m.db, of)
+		if err != nil || !first {
+			return err
+		}
+		if n, err = countFailing(ctx, m.db, l); err != nil {
+			return err
+		}
+	}
+	if n > 1 {
+		m.postLine(ctx, msgLogLockdownFailing(work, int(n), string(cause)))
+	} else {
+		m.postLine(ctx, msgLogLockFailing(work, "<#"+l.channel.String()+">", string(cause)))
 	}
 	return nil
 }
@@ -517,10 +578,20 @@ func (m *Module) notice(ctx context.Context, kind discord.ChannelType, channel s
 	}
 }
 
-// lockHealth adds how many channels are locked to h, and those that making or taking back their lock
-// keeps failing for.
+// lockHealth adds how many channels are locked to h, those a lockdown couldn't lock, and those that
+// making or taking back their lock keeps failing for.
 func (m *Module) lockHealth(ctx context.Context, h *core.Health) {
 	all, failing, err := countLocks(ctx, m.db, m.guild)
+	var (
+		down   *channelAction
+		failed []lockdownFailure
+	)
+	if err == nil {
+		down, err = m.lockdown(ctx, m.db)
+	}
+	if err == nil && down != nil {
+		failed, err = lockdownFailures(ctx, m.db, down.id)
+	}
 	if err != nil {
 		m.log.WarnContext(ctx, "channel locks not counted", slog.Any("err", err))
 		if len(h.Problems) == 0 { // else the temporary bans said so
@@ -528,8 +599,14 @@ func (m *Module) lockHealth(ctx context.Context, h *core.Health) {
 		}
 		return
 	}
+	if down != nil {
+		h.Headline(msgHealthLockdown(), core.Count(int64(down.details.Lockdown.Channels)))
+	}
 	if all > 0 {
 		h.Headline(msgHealthLocks(), core.Count(all))
+	}
+	if len(failed) != 0 {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthLockdownFailed(len(failed))})
 	}
 	for _, f := range failing {
 		text := msgHealthUnlockFailing(f.n, string(f.cause))

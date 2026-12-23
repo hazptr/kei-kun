@@ -31,8 +31,11 @@ type channelLock struct {
 	state   string
 	plan    *lockPlan // what it changes; nil until the channel was read
 	action  channelAction
-	// lockdown: it is part of one.
-	lockdown  bool
+	asked   *channelAction // a lockdown that only has l made again; nil for action itself
+	// lockdown is the one it is part of, which made it (byLockdown) or found it there; 0 for none.
+	lockdown int64
+	// relocked: that one found its channel open, and has it made again as it is.
+	relocked  bool
 	endsAt    *time.Time
 	attempts  int       // failed in a row
 	lastError failCause // the last one's; "" for none
@@ -41,16 +44,32 @@ type channelLock struct {
 	createdAt time.Time
 }
 
+// byLockdown reports whether l's work is a lockdown's, or its end's, and not one channel's own.
+func (l *channelLock) byLockdown() bool { return l.action.whole() }
+
+// forLockdown reports whether a lockdown counts what making l comes to.
+func (l *channelLock) forLockdown() bool {
+	return l.state == lockApplying && l.lockdown != 0 && (l.byLockdown() || l.relocked)
+}
+
+// again reports whether l was active before, and is only made again.
+func (l *channelLock) again() bool {
+	return l.state == lockApplying && (l.action.details.Again || l.relocked)
+}
+
 // errLockChanged is a lock that isn't as it was read.
 var errLockChanged = errors.New("channel lock changed meanwhile")
 
 func lockOf(l queries.ModChannelLock, a queries.ModChannelAction) (channelLock, error) {
 	out := channelLock{
-		id: l.ID, channel: db.FromDB(l.ChannelID), state: l.State, lockdown: l.LockdownID != nil, endsAt: l.EndsAt,
+		id: l.ID, channel: db.FromDB(l.ChannelID), state: l.State, relocked: l.Relocked, endsAt: l.EndsAt,
 		attempts: int(l.Attempts), nextTry: l.NextTryAt, createdAt: l.CreatedAt,
 	}
 	if l.LastError != nil {
 		out.lastError = failCause(*l.LastError)
+	}
+	if l.LockdownID != nil {
+		out.lockdown = *l.LockdownID
 	}
 	if l.UnsureUntil != nil {
 		out.unsure = *l.UnsureUntil
@@ -206,10 +225,12 @@ func setLockPlan(ctx context.Context, q db.DBTX, l channelLock, p lockPlan) erro
 	return changedLock("plan", l.id, n, err)
 }
 
-// setLockState turns l from the state it was worked on in to to. It returns the action the lock is
+// setLockState turns l from the state it was worked on in to to, noting why its lockdown couldn't lock
+// the channel, if so. It returns the action the lock is
 // for and its end as they are then, which a later command may have changed.
-func setLockState(ctx context.Context, q db.DBTX, l channelLock, to string, now time.Time) (action int64, endsAt *time.Time, err error) {
-	row, err := queries.New().SetLockState(ctx, q, queries.SetLockStateParams{ID: l.id, Leaves: l.state, State: to, Now: now})
+func setLockState(ctx context.Context, q db.DBTX, l channelLock, to string, failure failCause, now time.Time,
+) (action int64, endsAt *time.Time, err error) {
+	row, err := queries.New().SetLockState(ctx, q, queries.SetLockStateParams{ID: l.id, Leaves: l.state, State: to, Failure: string(failure), Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil, changedLock("end the work on", l.id, 0, nil)
 	}

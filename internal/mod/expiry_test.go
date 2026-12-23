@@ -886,7 +886,8 @@ func TestHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := n.mod.Health(t.Context())
-	if _, err := n.pool.Exec(t.Context(), `DROP TABLE mod_channel_locks`); err != nil {
+	// Not dropped: that locks the actions too, and would deadlock with the lock work reading both.
+	if _, err := n.pool.Exec(t.Context(), `ALTER TABLE mod_channel_locks RENAME TO gone`); err != nil {
 		t.Fatal(err)
 	}
 	healthtest.Golden(t, []healthtest.Case{

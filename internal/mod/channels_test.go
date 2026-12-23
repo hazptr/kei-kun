@@ -742,15 +742,15 @@ func TestPurgePreview(t *testing.T) {
 // TestPreviewStore: the oldest of 51 previews makes room; expired ones go first.
 func TestPreviewStore(t *testing.T) {
 	t.Parallel()
-	var s previewStore
+	var s previewStore[purgePlan]
 	now := testNow()
 	plan := purgePlan{channel: general, ids: []snowflake.ID{1}}
-	stale := s.put(staffID, plan, now.Add(-previewAge))
-	first := s.put(staffID, plan, now)
+	stale := s.put(staffID, general, plan, now.Add(-previewAge))
+	first := s.put(staffID, general, plan, now)
 	tokens := map[string]bool{stale: true, first: true}
 	var second string
 	for i := range maxPreviews - 1 {
-		token := s.put(staffID, plan, now)
+		token := s.put(staffID, general, plan, now)
 		if i == 0 {
 			second = token
 		}
@@ -759,7 +759,7 @@ func TestPreviewStore(t *testing.T) {
 	if len(tokens) != maxPreviews+1 || len(s.list) != maxPreviews {
 		t.Fatalf("%d tokens, %d kept", len(tokens), len(s.list))
 	}
-	s.put(staffID, plan, now)
+	s.put(staffID, general, plan, now)
 	if _, ok := s.take(first, staffID, general, now); ok {
 		t.Error("the oldest is still there")
 	}

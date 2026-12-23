@@ -102,9 +102,9 @@ WHERE guild_id = sqlc.arg(guild_id) AND action = 'unban' AND state = 'pending';
 -- What staff did to channels (channelactions.go).
 
 -- name: InsertChannelAction :one
--- A channel action about to start: running.
+-- A channel action about to start: running. Channel 0 is none: a lockdown.
 INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at)
-VALUES (sqlc.arg(guild_id), sqlc.arg(channel_id)::bigint, sqlc.arg(action), sqlc.arg(moderator_id), sqlc.arg(source),
+VALUES (sqlc.arg(guild_id), nullif(sqlc.arg(channel_id)::bigint, 0), sqlc.arg(action), sqlc.arg(moderator_id), sqlc.arg(source),
         nullif(sqlc.arg(reason)::text, ''), 'running', sqlc.narg(ends_at)::timestamptz, sqlc.arg(details), sqlc.arg(created_at))
 RETURNING id;
 
@@ -177,7 +177,7 @@ WHERE id = sqlc.arg(id) AND state = 'running' AND action IN ('lock', 'unlock');
 -- A lock that is active or being taken back is made again, alone, with its plan.
 UPDATE mod_channel_locks
 SET state = 'applying', action_id = sqlc.arg(action_id), lockdown_id = NULL, ends_at = sqlc.narg(ends_at)::timestamptz,
-    attempts = 0, last_error = NULL, next_try_at = sqlc.arg(now)::timestamptz
+    attempts = 0, last_error = NULL, failure = NULL, relocked = false, next_try_at = sqlc.arg(now)::timestamptz
 WHERE id = sqlc.arg(id) AND state IN ('active', 'lifting') AND action_id = sqlc.arg(replaced);
 
 -- name: UnlockChannel :execrows
@@ -190,13 +190,23 @@ WHERE id = sqlc.arg(id) AND state IN ('applying', 'active') AND action_id = sqlc
 -- An unlock under way is tried again at once.
 UPDATE mod_channel_locks SET next_try_at = sqlc.arg(now)::timestamptz WHERE id = sqlc.arg(id) AND state = 'lifting';
 
+-- name: RetryLockdownEnd :many
+-- RetryUnlock for what the ends of lockdowns still take back: their actions.
+UPDATE mod_channel_locks l SET next_try_at = sqlc.arg(now)::timestamptz
+FROM mod_channel_actions a
+WHERE l.guild_id = sqlc.arg(guild_id) AND l.state <> 'ended' AND l.state = 'lifting' AND a.id = l.action_id AND a.action = 'lockdown_end'
+RETURNING a.id;
+
 -- name: EndDueLocks :many
 -- The locks whose end has come are taken back, made or not, each with an unlock of the bot's. Gives
--- the locks' own actions that weren't over, which the unlock takes the place of.
+-- the locks' own actions that weren't over, which the unlock takes the place of. A lockdown holds the
+-- locks that were there before it: they end with it at the earliest.
 WITH due AS (
     SELECT l.id, l.guild_id, l.channel_id, l.action_id, a.details
     FROM mod_channel_locks l JOIN mod_channel_actions a ON a.id = l.action_id
     WHERE l.guild_id = sqlc.arg(guild_id) AND l.state <> 'ended' AND l.state IN ('applying', 'active') AND l.ends_at <= sqlc.arg(now)::timestamptz
+      AND l.lockdown_id IS NULL
+    ORDER BY l.id
     FOR UPDATE OF l
 ), unlocks AS (
     INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, state, details, created_at)
@@ -230,9 +240,10 @@ UPDATE mod_channel_locks SET plan = sqlc.arg(plan)::jsonb
 WHERE id = sqlc.arg(id) AND state = 'applying' AND action_id = sqlc.arg(action_id);
 
 -- name: SetLockState :one
--- Work on Discord is over: from applying to active, ended or lifting, or from lifting to ended.
+-- Work on Discord is over: from applying to active, ended or lifting, or from lifting to ended. With
+-- failure its lockdown couldn't lock the channel.
 UPDATE mod_channel_locks
-SET state = sqlc.arg(state), attempts = 0, last_error = NULL, next_try_at = sqlc.arg(now)::timestamptz
+SET state = sqlc.arg(state), failure = coalesce(nullif(sqlc.arg(failure)::text, ''), failure), attempts = 0, last_error = NULL, next_try_at = sqlc.arg(now)::timestamptz
 WHERE id = sqlc.arg(id) AND state = sqlc.arg(leaves)
 RETURNING action_id, ends_at;
 
@@ -275,6 +286,136 @@ FROM mod_channel_locks
 WHERE guild_id = sqlc.arg(guild_id) AND state <> 'ended'
 GROUP BY 1, 2
 ORDER BY 1, 2;
+
+-- Lockdowns (ADR 0025 §8, lockdownqueries.go). A transaction takes a lockdown's row before its locks'.
+
+-- name: RunningLockdowns :many
+-- The lockdowns, and ends of one, that aren't over; at most one is a lockdown.
+SELECT * FROM mod_channel_actions
+WHERE guild_id = sqlc.arg(guild_id) AND state = 'running' AND action IN ('lockdown', 'lockdown_end')
+ORDER BY id;
+
+-- name: ResumeLockdown :execrows
+-- An older version of the bot takes a lockdown for one channel's action: it finishes the row with the
+-- first of its locks, without the details it doesn't know. Such a row, with locks still made or being
+-- made, runs again, its numbers and its count anew; not beside another lockdown.
+WITH resumed AS (
+    UPDATE mod_channel_actions a
+    SET state = 'running', finished_at = NULL,
+        details = jsonb_build_object('lockdown', jsonb_build_object('channels', (
+            SELECT count(*) FROM mod_channel_locks c WHERE c.action_id = a.id AND (c.failure IS NULL OR c.plan IS NOT NULL)
+               OR c.lockdown_id = a.id AND c.relocked)))
+    WHERE a.id = (
+        SELECT d.id FROM mod_channel_locks l JOIN mod_channel_actions d ON d.id = coalesce(l.lockdown_id, l.action_id)
+        WHERE l.guild_id = sqlc.arg(guild_id) AND l.state <> 'ended' AND l.state IN ('applying', 'active')
+          AND d.action = 'lockdown' AND d.state <> 'running'
+        ORDER BY d.id DESC
+        LIMIT 1)
+      AND a.state <> 'running'
+      AND NOT EXISTS (SELECT 1 FROM mod_channel_actions r WHERE r.guild_id = sqlc.arg(guild_id) AND r.state = 'running' AND r.action = 'lockdown')
+    RETURNING a.id
+), theirs AS (
+    -- One that a later lockdown held was let go by its end.
+    UPDATE mod_channel_locks l SET lockdown_id = l.action_id
+    FROM resumed
+    WHERE l.action_id = resumed.id AND l.lockdown_id IS NULL AND l.state <> 'ended'
+)
+SELECT id FROM resumed;
+
+-- name: LockRunningAction :one
+-- The row id while it is running, held until the transaction ends.
+SELECT * FROM mod_channel_actions WHERE id = sqlc.arg(id) AND state = 'running' FOR NO KEY UPDATE;
+
+-- name: SetChannelActionDetails :exec
+UPDATE mod_channel_actions SET details = sqlc.arg(details) WHERE id = sqlc.arg(id) AND state = 'running';
+
+-- name: MarkActionFailing :execrows
+-- Once per lockdown, and per end of one: a row back the first time.
+UPDATE mod_channel_actions SET details = details || '{"failing": true}'::jsonb
+WHERE id = sqlc.arg(id) AND NOT details ? 'failing';
+
+-- name: OpenLocks :many
+-- The locks that haven't ended, without their plans.
+SELECT id, channel_id, state, action_id, relocked FROM mod_channel_locks WHERE guild_id = sqlc.arg(guild_id) AND state <> 'ended' ORDER BY id;
+
+-- name: InsertLockdownLocks :execrows
+-- A lockdown's new locks, in the channels' order; no row for a channel that has one by now.
+INSERT INTO mod_channel_locks (guild_id, channel_id, state, action_id, lockdown_id, next_try_at, created_at)
+SELECT sqlc.arg(guild_id)::bigint, c.id, 'applying', sqlc.arg(lockdown)::bigint, sqlc.arg(lockdown)::bigint,
+       sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz
+FROM unnest(sqlc.arg(channels)::bigint[]) WITH ORDINALITY AS c (id, n)
+ORDER BY c.n
+ON CONFLICT (guild_id, channel_id) WHERE state <> 'ended' DO NOTHING;
+
+-- name: InsertLockdownFailures :exec
+-- The channels a lockdown leaves alone since the bot can't lock them.
+INSERT INTO mod_channel_locks (guild_id, channel_id, state, action_id, lockdown_id, failure, next_try_at, created_at)
+SELECT sqlc.arg(guild_id)::bigint, unnest(sqlc.arg(channels)::bigint[]), 'ended', sqlc.arg(lockdown)::bigint, sqlc.arg(lockdown)::bigint,
+       sqlc.arg(failure)::text, sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz;
+
+-- name: RelockForLockdown :execrows
+-- Locks being taken back are made again, by the lockdown, with their plans.
+UPDATE mod_channel_locks
+SET state = 'applying', action_id = sqlc.arg(lockdown), lockdown_id = sqlc.arg(lockdown), ends_at = NULL,
+    attempts = 0, last_error = NULL, failure = NULL, relocked = false, next_try_at = sqlc.arg(now)::timestamptz
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND state = 'lifting' AND action_id = ANY(sqlc.arg(replaced)::bigint[]);
+
+-- name: ReplaceChannelActions :many
+-- InterruptChannelAction for several.
+UPDATE mod_channel_actions
+SET state = 'interrupted', finished_at = sqlc.arg(finished_at)::timestamptz,
+    details = details || jsonb_build_object('cause', sqlc.arg(cause)::text)
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND state = 'running' AND action IN ('lock', 'unlock')
+RETURNING *;
+
+-- name: HoldLocks :execrows
+-- Locks that are there already stay for as long as the lockdown lasts; those whose channel is open are
+-- made again, with their own plan, action and end.
+WITH held AS (
+    SELECT id FROM mod_channel_locks
+    WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND state IN ('applying', 'active')
+    ORDER BY id
+    FOR UPDATE
+)
+UPDATE mod_channel_locks l
+SET lockdown_id = sqlc.arg(lockdown)::bigint, relocked = l.id = ANY(sqlc.arg(open)::bigint[]),
+    state = CASE WHEN l.id = ANY(sqlc.arg(open)::bigint[]) THEN 'applying' ELSE l.state END,
+    attempts = CASE WHEN l.id = ANY(sqlc.arg(open)::bigint[]) THEN 0 ELSE l.attempts END,
+    last_error = CASE WHEN l.id = ANY(sqlc.arg(open)::bigint[]) THEN NULL ELSE l.last_error END,
+    next_try_at = CASE WHEN l.id = ANY(sqlc.arg(open)::bigint[]) THEN sqlc.arg(now)::timestamptz ELSE l.next_try_at END
+FROM held WHERE l.id = held.id;
+
+-- name: LiftLockdownLocks :execrows
+-- The locks a lockdown made are taken back, made or not.
+UPDATE mod_channel_locks
+SET state = 'lifting', action_id = sqlc.arg(action_id), attempts = 0, last_error = NULL, next_try_at = sqlc.arg(now)::timestamptz
+WHERE lockdown_id = sqlc.arg(lockdown)::bigint AND action_id = sqlc.arg(lockdown)::bigint AND state IN ('applying', 'active');
+
+-- name: ReleaseLocks :exec
+-- The locks a lockdown held are their own again; one it is making again still is.
+UPDATE mod_channel_locks SET lockdown_id = NULL, failure = NULL
+WHERE lockdown_id = sqlc.arg(lockdown)::bigint AND action_id <> sqlc.arg(lockdown)::bigint AND state <> 'ended';
+
+-- name: CountLockdown :one
+-- How far the work of a lockdown, or of its end (action_id), is. A lock whose channel is open all the
+-- same failed, and isn't active.
+SELECT count(*) FILTER (WHERE state = 'applying') AS applying, count(*) FILTER (WHERE state = 'active' AND failure IS NULL) AS active,
+       count(*) FILTER (WHERE state = 'lifting') AS lifting, count(*) FILTER (WHERE state = 'ended') AS ended,
+       count(*) FILTER (WHERE failure IS NOT NULL) AS failed
+FROM mod_channel_locks
+WHERE lockdown_id = sqlc.arg(lockdown)::bigint AND (action_id = sqlc.arg(action_id) OR relocked);
+
+-- name: CountFailing :one
+-- The locks of a lockdown, or of its end, whose last attempt failed.
+SELECT count(*) FROM mod_channel_locks WHERE lockdown_id = sqlc.arg(lockdown)::bigint AND state = sqlc.arg(works) AND attempts > 0;
+
+-- name: LockdownFailures :many
+-- The channels a lockdown couldn't lock, or left open, that aren't locked since.
+SELECT channel_id, failure::text AS failure FROM mod_channel_locks l
+WHERE lockdown_id = sqlc.arg(lockdown)::bigint AND failure IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM mod_channel_locks o
+                  WHERE o.guild_id = l.guild_id AND o.channel_id = l.channel_id AND o.id <> l.id AND o.state IN ('applying', 'active'))
+ORDER BY id;
 
 -- How far the audit log was read (native.go).
 

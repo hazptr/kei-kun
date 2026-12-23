@@ -415,6 +415,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 |---|---|
 | 10 s | everything not named below; of a list newest first, its first page |
 | 10 s for each page loaded | tags, auto responses: every loaded page |
+| 5 s | a lockdown while its channels are being locked or unlocked |
 | 60 s | channels (10 s while one is being locked or unlocked), roles, the emoji, the Access page's member check, Messages while a text is searched |
 | 30 s | `/api/me`, the settings groups, the member page's GitHub issues, whether a member is blocked from filing |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
@@ -853,8 +854,14 @@ it in the navigation (`/m/mod` opens it).
     come says "Ending".
   - **Channels**: the locked channels the viewer can see, newest first, each with its state and end,
     who asked, when and why, what fails, and **Unlock** if the viewer may.
+  - A [lockdown](channels.md#lockdown) is on top, as on the Channels page.
 
   The member page's **Active** panel has the person's own timeout and temporary ban.
+- **Lockdown**, on top of the Channels page for `mod.lockdown`: the dialog says how many channels it would lock, how
+  many are locked already and how many the bot may not lock, and takes how long (none: until ended) and a
+  reason. If the channels changed since, **Lock** shows the new numbers and locks nothing. While it lasts everyone sees
+  how many are locked, its end, who asked, when and why, and which channels failed (those they can't see as a
+  number), and **End lockdown** ends it at once; "Unlocking: 12" goes down until all are open.
 - **Channels** (`/m/mod/channels`): the channels the viewer can see, by category, each with its slowmode, its lock and
   what the viewer may do there ([channels.md](channels.md)); active threads open under "Threads: 2",
   and the search finds them too. **Slowmode** edits the delay. **Lock** takes how long (none: until unlocked) and a reason; in a locked channel it is
@@ -882,15 +889,19 @@ The API:
 | `POST /api/m/mod/members/{user}/unban` | `{"reason"?, "once"?}` (`mod.ban`): `/unban`, about anyone. |
 | `GET /api/m/mod/active/timeouts` | `{"items", "total", "people"}`: who is timed out by the member cache, the first to end first, at most 200 of `total`: `userId`, `endsAt`, `case`, `moderatorId`, `reason` (those of the newest timeout case with that end, to the second, else `null`, `null` and `""`) and `canLift`. `member` asks for one person. |
 | `GET /api/m/mod/active/bans` | `{"items", "next", "people"}`: the temporary bans that haven't ended, by `(end, id)`: `userId`, `endsAt`, `case` (`null` until it is opened), `moderatorId`, `reason`, `cause` (why the last check or unban failed: `permissions`, `rate_limited`, `no_answer`, `other`, else `""`) and `canUnban`. `member` asks for one person; `before`, `limit`. |
-| `GET /api/m/mod/channels` | `{"channels": [{"id", "name", "type", "parentId", "delay", "actions", "lock"}]}`: the channels, categories and active threads the viewer can see, by position; `delay` is the slowmode in seconds, `actions` what they may do there (`purge`, `slowmode`, `lock`, `unlock`), `lock` its lock (`{"state", "endsAt"}`, `state` being `applying`, `active` or `lifting`) or `null`. |
+| `GET /api/m/mod/channels` | `{"channels": [{"id", "name", "type", "parentId", "delay", "actions", "lock"}]}`: the channels, categories and active threads the viewer can see, by position; `delay` is the slowmode in seconds, `actions` what they may do there (`purge`, `slowmode`, `lock`, `unlock`), `lock` its lock (`{"state", "endsAt", "lockdown"}`, `state` being `applying`, `active` or `lifting`, `lockdown` whether a lockdown holds it) or `null`. |
 | `POST /api/m/mod/channels/{id}/purge/preview` | `{"count"?, "member"?, "only"?, "contains"?, "before"?, "after"?}` (`mod.purge`; `only` is `bots`, `links` or `attachments`): `{"token", "count", "from", "to", "kept", "scanned"}`, `kept` being what ended the search early (`age`, `scan`, `""`). Deletes nothing. |
 | `POST /api/m/mod/channels/{id}/purge` | `{"token"}` (`mod.purge`): deletes the preview's messages, once, and answers the channel action; its `state` is `running` when that takes over 10 s. |
 | `POST /api/m/mod/channels/{id}/slowmode` | `{"delay"}` (`mod.channels`; `0` to `6h`): `/slowmode`. Answers the channel action. |
 | `POST /api/m/mod/channels/{id}/lock` | `{"for"?, "reason"?}` (`mod.channels`; `1m` to `4w`, absent: until unlocked): `/lock`. Answers the channel action; its `state` is `running` when that takes over 10 s, or with a `cause` when it failed and is tried again; the cause stays on the row until it ends. |
 | `POST /api/m/mod/channels/{id}/unlock` | `{}` (`mod.channels`): `/unlock`, the same way; `409` `refused` without a lock. Takes archived threads and deleted channels too. |
 | `GET /api/m/mod/active/channels` | `{"items", "people"}`: the locks that haven't ended, newest first, at most 500: `channelId`, `channelName`, `type`, `lock`, `moderatorId`, `reason`, `lockedAt`, `cause` (why the last attempt failed) and `canUnlock`. |
+| `GET /api/m/mod/lockdown` | `{"lockdown", "unlocking", "people"}`: the one that lasts, or `null`: `id`, `moderatorId`, `reason`, `startedAt`, `endsAt`, `channels` (that it locks), `locked`, `locking`, `failed` (`channelId`, `channelName`, `type`, `cause`; those the viewer can see) and `hiddenFailed`; `unlocking` is how many channels an ended one still unlocks. |
+| `POST /api/m/mod/lockdown/preview` | `{}` (`mod.lockdown`): `{"count", "held", "lacking", "silenced", "version"}`, what a lockdown would lock now, what is locked already, what the bot may not lock and (`silenced`) whether the viewer couldn't write either; `409` `refused` when that is nothing, no staff role exists or one is running. Locks nothing. |
+| `POST /api/m/mod/lockdown` | `{"for"?, "reason"?, "version"}` (`mod.lockdown`; the preview's version): starts it. Answers the channel action, `running` while it lasts; `409` `conflict` when it would lock other channels than previewed, `409` `refused` while one is running. |
+| `POST /api/m/mod/lockdown/end` | `{"id"?}` (`mod.lockdown`; the lockdown's): ends it. Answers the end's channel action, `running` until all are unlocked; `409` `conflict` while another runs. Without one, tries the channels an ended one still unlocks again at once; `409` `refused` when there are none. |
 | `GET /api/m/mod/channel-actions` | The history, newest first: `{"items", "next", "people"}`. Filters `channel`, `moderator` (at most 25 each) and `action`, each repeatable; `before`, `limit`. |
-| `GET /api/m/mod/channel-actions/{id}` | One channel action: `id`, `channelId`, `channelName`, `action`, `moderatorId`, `source`, `state` (`running`, `done`, `partial`, `failed`, `interrupted`), `cause`, `unclear` (Discord gave no clear answer), `createdAt`, `finishedAt`, `delay` (a slowmode's), a lock's `reason`, `endsAt` and `endChanged` (it only gave the lock being made another end), `kept` (permissions left as someone else set them) and `purge` (`asked`, `deleted`, `from`, `to` and the filters). |
+| `GET /api/m/mod/channel-actions/{id}` | One channel action: `id`, `channelId`, `channelName`, `action`, `moderatorId`, `source`, `state` (`running`, `done`, `partial`, `failed`, `interrupted`), `cause`, `unclear` (Discord gave no clear answer), `createdAt`, `finishedAt`, `delay` (a slowmode's), a lock's `reason`, `endsAt` and `endChanged` (it only gave the lock being made another end), `kept` (permissions left as someone else set them), `lockdown` (`channels`, `done`, `null` until all were tried, and `failed`; a lockdown and its end have no channel) and `purge` (`asked`, `deleted`, `from`, `to` and the filters). |
 
 A channel the viewer can't see, and a history row of one, is left out of the lists and `404` `not_found` by
 its ID. A purge that stopped or failed on Discord's side still answers `200` with its row, which says so, and so does a lock. A deleted channel's lock is

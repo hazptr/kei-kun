@@ -14,6 +14,7 @@ import { Tempbans, Timeouts } from "./active-people";
 import { UnlockDialog } from "./channel-dialogs";
 import { LockBadge } from "./channels";
 import { activeChannelsKey, activeChannelsPath, causeText } from "./channels-model";
+import { LockdownCard } from "./lockdown";
 
 /** /m/mod/active (ADR 0025 §10): what ends by itself, the timeouts, the temporary bans and the locked
  * channels. */
@@ -21,6 +22,7 @@ export function ActivePage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8">
       <h1 className="font-semibold text-2xl">{t("mod.active")}</h1>
+      <LockdownCard />
       <Timeouts />
       <Tempbans />
       <LockedChannels />

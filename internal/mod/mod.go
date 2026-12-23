@@ -6,7 +6,8 @@
 // Each is gated on a capability (ADR 0018: the host's gate checks it before the handler runs) and
 // answers ephemerally. /purge and the message command Purge to here delete a channel's messages
 // (purge.go), /slowmode sets its delay (slowmode.go), /lock and /unlock take writing from all but
-// staff and give it back (locks.go, lockplan.go, lockwork.go); each needs its Discord permission in that
+// staff and give it back (locks.go, lockplan.go, lockwork.go), /lockdown does for every open channel at
+// once (lockdown.go); each but the last needs its Discord permission in that
 // channel (place.go) and leaves a row and a mod-log post (channelactions.go). The dashboard's
 // Moderation section (section.go) shows the cases and takes the same actions through the same
 // cores (cores.go, acts.go).
@@ -137,7 +138,8 @@ type Module struct {
 
 	queue     *actionq.Queue // the purges and the locks' work, keyed by channel
 	locking   *lockDesk
-	previews  previewStore
+	previews  previewStore[purgePlan]
+	lockdowns previewStore[lockdownAsk]
 	started   time.Time     // rows begun before it are an earlier run's
 	purgeWait time.Duration // how long a purge's or lock's answer waits for its result when set, by tests
 }
@@ -252,7 +254,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 }
 
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
-// /untimeout, /kick, /ban, /tempban, /softban, /unban, /purge, /slowmode, /lock and /unlock, each under
+// /untimeout, /kick, /ban, /tempban, /softban, /unban, /purge, /slowmode, /lock, /unlock and /lockdown, each under
 // its capability.
 func (m *Module) Commands() []core.Command {
 	minNumber := 1
@@ -266,16 +268,18 @@ func (m *Module) Commands() []core.Command {
 }
 
 // Components implements core.Interactive: the /history page buttons, custom ID
-// "/mod/history/<user>/<page>", and a purge preview's Delete, "/mod/purge/<token>".
+// "/mod/history/<user>/<page>", a purge preview's Delete, "/mod/purge/<token>", and a lockdown
+// preview's Lock, "/mod/lockdown/<token>".
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/history/{user}/{page}", m.historyPage)
 	r.ButtonComponent("/purge/{token}", m.purgeButton)
+	r.ButtonComponent("/lockdown/{token}", m.lockdownButton)
 }
 
-// ComponentCaps implements core.Interactive: a page button is mod.cases.view and Delete mod.purge,
-// checked on each press (the ephemeral message outlives the role that opened it).
+// ComponentCaps implements core.Interactive: a page button is mod.cases.view, Delete mod.purge and
+// Lock mod.lockdown, checked on each press (the ephemeral message outlives the role that opened it).
 func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/history/{user}/{page}": CapCasesView, "/purge/{token}": CapPurge}
+	return map[string]core.CapID{"/history/{user}/{page}": CapCasesView, "/purge/{token}": CapPurge, "/lockdown/{token}": CapLockdown}
 }
 
 // slashCase answers /case <number>: the case's embed, or that there is no such case. One bounded

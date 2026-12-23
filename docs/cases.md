@@ -232,7 +232,7 @@ timeouts have entries of their own and open no case.
 
 `shared.log_mod` is the channel for the posts, and `mod.native_cases` (*Native cases*, on by default) opens cases for
 what is done outside the bot ([configuration.md](configuration.md#moderation)); who may use the commands and who they can't target is the `access` group ([access.md](access.md)). The `mod` module is down while the shared or the
-`mod` group is invalid; temporary bans and channel locks then don't end until the first start after it is fixed.
+`mod` group is invalid; temporary bans, channel locks and lockdowns then don't end until the first start after it is fixed.
 
 ## Required permissions
 

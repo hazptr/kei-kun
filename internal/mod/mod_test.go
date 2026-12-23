@@ -306,11 +306,11 @@ func TestCommands(t *testing.T) {
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
 	}
-	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock"}
+	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v", names, want)
 	}
-	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2, 6, 2, 3, 1} {
+	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2, 6, 2, 3, 1, 2} {
 		if len(cmds[i].Create.Options) != n {
 			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
@@ -454,6 +454,11 @@ func TestGates(t *testing.T) {
 		{"slowmode", inChannel("slowmode", `{"type":3,"name":"delay","value":"30s"}`), action("Manage Channels", false)},
 		{"lock", inChannel("lock", ""), action("Manage Channels", false)},
 		{"unlock", inChannel("unlock", ""), action("Manage Channels", false)},
+		{"lockdown start", inChannel("lockdown", `{"type":1,"name":"start","options":[]}`), action("Manage Channels", false)},
+		{"lockdown end", inChannel("lockdown", `{"type":1,"name":"end","options":[]}`), action("Manage Channels", false)},
+		{"lockdown button", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+			return pressIn(c, general, "/mod/lockdown/x", testNow(), u, r...)
+		}, []string{"Expired.", "Expired.", "Expired.", refused, "Missing: Manage Channels.", refused, failed}},
 	}
 	// One database and host for every caller: cases are read or added, never edited.
 	e := newChannelEnv(t, envOpts{})
@@ -725,6 +730,7 @@ func TestDeclarations(t *testing.T) {
 		fmt.Sprintf("mod.ban {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionBanMembers),
 		fmt.Sprintf("mod.purge {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionManageMessages),
 		fmt.Sprintf("mod.channels {[moderators] [] true} perm=%d req=true danger=false sens=false", discord.PermissionManageChannels),
+		fmt.Sprintf("mod.lockdown {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionManageChannels),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities\n got %v\nwant %v", got, want)
@@ -742,11 +748,11 @@ func TestDeclarations(t *testing.T) {
 		maps.Copy(caps, c.Caps)
 	}
 	if got := fmt.Sprint(caps); got != "map[/ban:mod.ban /case:mod.cases.view /history:mod.cases.view /kick:mod.kick "+
-		"/lock:mod.channels /note:mod.warn /purge:mod.purge /reason:mod.cases.edit /slowmode:mod.channels /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
+		"/lock:mod.channels /lockdown/end:mod.lockdown /lockdown/start:mod.lockdown /note:mod.warn /purge:mod.purge /reason:mod.cases.edit /slowmode:mod.channels /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
 		"/unlock:mod.channels /untimeout:mod.timeout /warn:mod.warn]" {
 		t.Errorf("Caps %s", got)
 	}
-	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view /purge/{token}:mod.purge]" {
+	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view /lockdown/{token}:mod.lockdown /purge/{token}:mod.purge]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 	if m.Cap() != CapCasesView {

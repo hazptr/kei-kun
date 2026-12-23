@@ -10,6 +10,59 @@ import (
 	"time"
 )
 
+const countFailing = `-- name: CountFailing :one
+SELECT count(*) FROM mod_channel_locks WHERE lockdown_id = $1::bigint AND state = $2 AND attempts > 0
+`
+
+type CountFailingParams struct {
+	Lockdown int64
+	Works    string
+}
+
+// The locks of a lockdown, or of its end, whose last attempt failed.
+func (q *Queries) CountFailing(ctx context.Context, db DBTX, arg CountFailingParams) (int64, error) {
+	row := db.QueryRow(ctx, countFailing, arg.Lockdown, arg.Works)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countLockdown = `-- name: CountLockdown :one
+SELECT count(*) FILTER (WHERE state = 'applying') AS applying, count(*) FILTER (WHERE state = 'active' AND failure IS NULL) AS active,
+       count(*) FILTER (WHERE state = 'lifting') AS lifting, count(*) FILTER (WHERE state = 'ended') AS ended,
+       count(*) FILTER (WHERE failure IS NOT NULL) AS failed
+FROM mod_channel_locks
+WHERE lockdown_id = $1::bigint AND (action_id = $2 OR relocked)
+`
+
+type CountLockdownParams struct {
+	Lockdown int64
+	ActionID int64
+}
+
+type CountLockdownRow struct {
+	Applying int64
+	Active   int64
+	Lifting  int64
+	Ended    int64
+	Failed   int64
+}
+
+// How far the work of a lockdown, or of its end (action_id), is. A lock whose channel is open all the
+// same failed, and isn't active.
+func (q *Queries) CountLockdown(ctx context.Context, db DBTX, arg CountLockdownParams) (CountLockdownRow, error) {
+	row := db.QueryRow(ctx, countLockdown, arg.Lockdown, arg.ActionID)
+	var i CountLockdownRow
+	err := row.Scan(
+		&i.Applying,
+		&i.Active,
+		&i.Lifting,
+		&i.Ended,
+		&i.Failed,
+	)
+	return i, err
+}
+
 const countLocks = `-- name: CountLocks :many
 SELECT CASE WHEN attempts >= $1::integer THEN state ELSE '' END::text AS failing,
        CASE WHEN attempts >= $1::integer THEN coalesce(last_error, '') ELSE '' END::text AS cause,
@@ -177,6 +230,8 @@ WITH due AS (
     SELECT l.id, l.guild_id, l.channel_id, l.action_id, a.details
     FROM mod_channel_locks l JOIN mod_channel_actions a ON a.id = l.action_id
     WHERE l.guild_id = $3 AND l.state <> 'ended' AND l.state IN ('applying', 'active') AND l.ends_at <= $1::timestamptz
+      AND l.lockdown_id IS NULL
+    ORDER BY l.id
     FOR UPDATE OF l
 ), unlocks AS (
     INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, state, details, created_at)
@@ -206,7 +261,8 @@ type EndDueLocksParams struct {
 }
 
 // The locks whose end has come are taken back, made or not, each with an unlock of the bot's. Gives
-// the locks' own actions that weren't over, which the unlock takes the place of.
+// the locks' own actions that weren't over, which the unlock takes the place of. A lockdown holds the
+// locks that were there before it: they end with it at the earliest.
 func (q *Queries) EndDueLocks(ctx context.Context, db DBTX, arg EndDueLocksParams) ([]ModChannelAction, error) {
 	rows, err := db.Query(ctx, endDueLocks,
 		arg.Now,
@@ -327,7 +383,7 @@ func (q *Queries) GetChannelAction(ctx context.Context, db DBTX, arg GetChannelA
 }
 
 const getChannelLock = `-- name: GetChannelLock :one
-SELECT l.id, l.guild_id, l.channel_id, l.state, l.plan, l.action_id, l.lockdown_id, l.ends_at, l.attempts, l.last_error, l.next_try_at, l.unsure_until, l.created_at, a.id, a.guild_id, a.channel_id, a.action, a.moderator_id, a.source, a.reason, a.state, a.ends_at, a.details, a.created_at, a.finished_at
+SELECT l.id, l.guild_id, l.channel_id, l.state, l.plan, l.action_id, l.lockdown_id, l.ends_at, l.attempts, l.last_error, l.next_try_at, l.unsure_until, l.created_at, l.failure, l.relocked, a.id, a.guild_id, a.channel_id, a.action, a.moderator_id, a.source, a.reason, a.state, a.ends_at, a.details, a.created_at, a.finished_at
 FROM mod_channel_locks l JOIN mod_channel_actions a ON a.id = l.action_id
 WHERE l.guild_id = $1 AND l.channel_id = $2 AND l.state <> 'ended'
 `
@@ -360,6 +416,8 @@ func (q *Queries) GetChannelLock(ctx context.Context, db DBTX, arg GetChannelLoc
 		&i.ModChannelLock.NextTryAt,
 		&i.ModChannelLock.UnsureUntil,
 		&i.ModChannelLock.CreatedAt,
+		&i.ModChannelLock.Failure,
+		&i.ModChannelLock.Relocked,
 		&i.ModChannelAction.ID,
 		&i.ModChannelAction.GuildID,
 		&i.ModChannelAction.ChannelID,
@@ -408,10 +466,48 @@ func (q *Queries) GetPendingUnban(ctx context.Context, db DBTX, arg GetPendingUn
 	return i, err
 }
 
+const holdLocks = `-- name: HoldLocks :execrows
+WITH held AS (
+    SELECT id FROM mod_channel_locks
+    WHERE id = ANY($4::bigint[]) AND state IN ('applying', 'active')
+    ORDER BY id
+    FOR UPDATE
+)
+UPDATE mod_channel_locks l
+SET lockdown_id = $1::bigint, relocked = l.id = ANY($2::bigint[]),
+    state = CASE WHEN l.id = ANY($2::bigint[]) THEN 'applying' ELSE l.state END,
+    attempts = CASE WHEN l.id = ANY($2::bigint[]) THEN 0 ELSE l.attempts END,
+    last_error = CASE WHEN l.id = ANY($2::bigint[]) THEN NULL ELSE l.last_error END,
+    next_try_at = CASE WHEN l.id = ANY($2::bigint[]) THEN $3::timestamptz ELSE l.next_try_at END
+FROM held WHERE l.id = held.id
+`
+
+type HoldLocksParams struct {
+	Lockdown int64
+	Open     []int64
+	Now      time.Time
+	Ids      []int64
+}
+
+// Locks that are there already stay for as long as the lockdown lasts; those whose channel is open are
+// made again, with their own plan, action and end.
+func (q *Queries) HoldLocks(ctx context.Context, db DBTX, arg HoldLocksParams) (int64, error) {
+	result, err := db.Exec(ctx, holdLocks,
+		arg.Lockdown,
+		arg.Open,
+		arg.Now,
+		arg.Ids,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertChannelAction = `-- name: InsertChannelAction :one
 
 INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at)
-VALUES ($1, $2::bigint, $3, $4, $5,
+VALUES ($1, nullif($2::bigint, 0), $3, $4, $5,
         nullif($6::text, ''), 'running', $7::timestamptz, $8, $9)
 RETURNING id
 `
@@ -429,7 +525,7 @@ type InsertChannelActionParams struct {
 }
 
 // What staff did to channels (channelactions.go).
-// A channel action about to start: running.
+// A channel action about to start: running. Channel 0 is none: a lockdown.
 func (q *Queries) InsertChannelAction(ctx context.Context, db DBTX, arg InsertChannelActionParams) (int64, error) {
 	row := db.QueryRow(ctx, insertChannelAction,
 		arg.GuildID,
@@ -473,6 +569,62 @@ func (q *Queries) InsertChannelLock(ctx context.Context, db DBTX, arg InsertChan
 		arg.ActionID,
 		arg.EndsAt,
 		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertLockdownFailures = `-- name: InsertLockdownFailures :exec
+INSERT INTO mod_channel_locks (guild_id, channel_id, state, action_id, lockdown_id, failure, next_try_at, created_at)
+SELECT $1::bigint, unnest($2::bigint[]), 'ended', $3::bigint, $3::bigint,
+       $4::text, $5::timestamptz, $5::timestamptz
+`
+
+type InsertLockdownFailuresParams struct {
+	GuildID  int64
+	Channels []int64
+	Lockdown int64
+	Failure  string
+	Now      time.Time
+}
+
+// The channels a lockdown leaves alone since the bot can't lock them.
+func (q *Queries) InsertLockdownFailures(ctx context.Context, db DBTX, arg InsertLockdownFailuresParams) error {
+	_, err := db.Exec(ctx, insertLockdownFailures,
+		arg.GuildID,
+		arg.Channels,
+		arg.Lockdown,
+		arg.Failure,
+		arg.Now,
+	)
+	return err
+}
+
+const insertLockdownLocks = `-- name: InsertLockdownLocks :execrows
+INSERT INTO mod_channel_locks (guild_id, channel_id, state, action_id, lockdown_id, next_try_at, created_at)
+SELECT $1::bigint, c.id, 'applying', $2::bigint, $2::bigint,
+       $3::timestamptz, $3::timestamptz
+FROM unnest($4::bigint[]) WITH ORDINALITY AS c (id, n)
+ORDER BY c.n
+ON CONFLICT (guild_id, channel_id) WHERE state <> 'ended' DO NOTHING
+`
+
+type InsertLockdownLocksParams struct {
+	GuildID  int64
+	Lockdown int64
+	Now      time.Time
+	Channels []int64
+}
+
+// A lockdown's new locks, in the channels' order; no row for a channel that has one by now.
+func (q *Queries) InsertLockdownLocks(ctx context.Context, db DBTX, arg InsertLockdownLocksParams) (int64, error) {
+	result, err := db.Exec(ctx, insertLockdownLocks,
+		arg.GuildID,
+		arg.Lockdown,
+		arg.Now,
+		arg.Channels,
 	)
 	if err != nil {
 		return 0, err
@@ -615,6 +767,27 @@ func (q *Queries) InterruptChannelActions(ctx context.Context, db DBTX, arg Inte
 	return items, nil
 }
 
+const liftLockdownLocks = `-- name: LiftLockdownLocks :execrows
+UPDATE mod_channel_locks
+SET state = 'lifting', action_id = $1, attempts = 0, last_error = NULL, next_try_at = $2::timestamptz
+WHERE lockdown_id = $3::bigint AND action_id = $3::bigint AND state IN ('applying', 'active')
+`
+
+type LiftLockdownLocksParams struct {
+	ActionID int64
+	Now      time.Time
+	Lockdown int64
+}
+
+// The locks a lockdown made are taken back, made or not.
+func (q *Queries) LiftLockdownLocks(ctx context.Context, db DBTX, arg LiftLockdownLocksParams) (int64, error) {
+	result, err := db.Exec(ctx, liftLockdownLocks, arg.ActionID, arg.Now, arg.Lockdown)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAuditCursors = `-- name: ListAuditCursors :many
 
 SELECT guild_id, action_type, last_id FROM mod_audit_cursors WHERE guild_id = $1
@@ -713,7 +886,7 @@ func (q *Queries) ListChannelActions(ctx context.Context, db DBTX, arg ListChann
 }
 
 const listChannelLocks = `-- name: ListChannelLocks :many
-SELECT l.id, l.guild_id, l.channel_id, l.state, l.plan, l.action_id, l.lockdown_id, l.ends_at, l.attempts, l.last_error, l.next_try_at, l.unsure_until, l.created_at, a.id, a.guild_id, a.channel_id, a.action, a.moderator_id, a.source, a.reason, a.state, a.ends_at, a.details, a.created_at, a.finished_at
+SELECT l.id, l.guild_id, l.channel_id, l.state, l.plan, l.action_id, l.lockdown_id, l.ends_at, l.attempts, l.last_error, l.next_try_at, l.unsure_until, l.created_at, l.failure, l.relocked, a.id, a.guild_id, a.channel_id, a.action, a.moderator_id, a.source, a.reason, a.state, a.ends_at, a.details, a.created_at, a.finished_at
 FROM mod_channel_locks l JOIN mod_channel_actions a ON a.id = l.action_id
 WHERE l.guild_id = $1 AND l.state <> 'ended'
 ORDER BY l.id DESC
@@ -754,6 +927,8 @@ func (q *Queries) ListChannelLocks(ctx context.Context, db DBTX, arg ListChannel
 			&i.ModChannelLock.NextTryAt,
 			&i.ModChannelLock.UnsureUntil,
 			&i.ModChannelLock.CreatedAt,
+			&i.ModChannelLock.Failure,
+			&i.ModChannelLock.Relocked,
 			&i.ModChannelAction.ID,
 			&i.ModChannelAction.GuildID,
 			&i.ModChannelAction.ChannelID,
@@ -834,6 +1009,79 @@ func (q *Queries) ListUnbans(ctx context.Context, db DBTX, arg ListUnbansParams)
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRunningAction = `-- name: LockRunningAction :one
+SELECT id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at FROM mod_channel_actions WHERE id = $1 AND state = 'running' FOR NO KEY UPDATE
+`
+
+// The row id while it is running, held until the transaction ends.
+func (q *Queries) LockRunningAction(ctx context.Context, db DBTX, id int64) (ModChannelAction, error) {
+	row := db.QueryRow(ctx, lockRunningAction, id)
+	var i ModChannelAction
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.ChannelID,
+		&i.Action,
+		&i.ModeratorID,
+		&i.Source,
+		&i.Reason,
+		&i.State,
+		&i.EndsAt,
+		&i.Details,
+		&i.CreatedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const lockdownFailures = `-- name: LockdownFailures :many
+SELECT channel_id, failure::text AS failure FROM mod_channel_locks l
+WHERE lockdown_id = $1::bigint AND failure IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM mod_channel_locks o
+                  WHERE o.guild_id = l.guild_id AND o.channel_id = l.channel_id AND o.id <> l.id AND o.state IN ('applying', 'active'))
+ORDER BY id
+`
+
+type LockdownFailuresRow struct {
+	ChannelID int64
+	Failure   string
+}
+
+// The channels a lockdown couldn't lock, or left open, that aren't locked since.
+func (q *Queries) LockdownFailures(ctx context.Context, db DBTX, lockdown int64) ([]LockdownFailuresRow, error) {
+	rows, err := db.Query(ctx, lockdownFailures, lockdown)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockdownFailuresRow
+	for rows.Next() {
+		var i LockdownFailuresRow
+		if err := rows.Scan(&i.ChannelID, &i.Failure); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markActionFailing = `-- name: MarkActionFailing :execrows
+UPDATE mod_channel_actions SET details = details || '{"failing": true}'::jsonb
+WHERE id = $1 AND NOT details ? 'failing'
+`
+
+// Once per lockdown, and per end of one: a row back the first time.
+func (q *Queries) MarkActionFailing(ctx context.Context, db DBTX, id int64) (int64, error) {
+	result, err := db.Exec(ctx, markActionFailing, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const moveLockEnd = `-- name: MoveLockEnd :execrows
@@ -934,10 +1182,60 @@ func (q *Queries) NextUnbanWake(ctx context.Context, db DBTX, guildID int64) (ti
 	return wake_at, err
 }
 
+const openLocks = `-- name: OpenLocks :many
+SELECT id, channel_id, state, action_id, relocked FROM mod_channel_locks WHERE guild_id = $1 AND state <> 'ended' ORDER BY id
+`
+
+type OpenLocksRow struct {
+	ID        int64
+	ChannelID int64
+	State     string
+	ActionID  int64
+	Relocked  bool
+}
+
+// The locks that haven't ended, without their plans.
+func (q *Queries) OpenLocks(ctx context.Context, db DBTX, guildID int64) ([]OpenLocksRow, error) {
+	rows, err := db.Query(ctx, openLocks, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenLocksRow
+	for rows.Next() {
+		var i OpenLocksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChannelID,
+			&i.State,
+			&i.ActionID,
+			&i.Relocked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const releaseLocks = `-- name: ReleaseLocks :exec
+UPDATE mod_channel_locks SET lockdown_id = NULL, failure = NULL
+WHERE lockdown_id = $1::bigint AND action_id <> $1::bigint AND state <> 'ended'
+`
+
+// The locks a lockdown held are their own again; one it is making again still is.
+func (q *Queries) ReleaseLocks(ctx context.Context, db DBTX, lockdown int64) error {
+	_, err := db.Exec(ctx, releaseLocks, lockdown)
+	return err
+}
+
 const relockChannel = `-- name: RelockChannel :execrows
 UPDATE mod_channel_locks
 SET state = 'applying', action_id = $1, lockdown_id = NULL, ends_at = $2::timestamptz,
-    attempts = 0, last_error = NULL, next_try_at = $3::timestamptz
+    attempts = 0, last_error = NULL, failure = NULL, relocked = false, next_try_at = $3::timestamptz
 WHERE id = $4 AND state IN ('active', 'lifting') AND action_id = $5
 `
 
@@ -964,6 +1262,151 @@ func (q *Queries) RelockChannel(ctx context.Context, db DBTX, arg RelockChannelP
 	return result.RowsAffected(), nil
 }
 
+const relockForLockdown = `-- name: RelockForLockdown :execrows
+UPDATE mod_channel_locks
+SET state = 'applying', action_id = $1, lockdown_id = $1, ends_at = NULL,
+    attempts = 0, last_error = NULL, failure = NULL, relocked = false, next_try_at = $2::timestamptz
+WHERE id = ANY($3::bigint[]) AND state = 'lifting' AND action_id = ANY($4::bigint[])
+`
+
+type RelockForLockdownParams struct {
+	Lockdown int64
+	Now      time.Time
+	Ids      []int64
+	Replaced []int64
+}
+
+// Locks being taken back are made again, by the lockdown, with their plans.
+func (q *Queries) RelockForLockdown(ctx context.Context, db DBTX, arg RelockForLockdownParams) (int64, error) {
+	result, err := db.Exec(ctx, relockForLockdown,
+		arg.Lockdown,
+		arg.Now,
+		arg.Ids,
+		arg.Replaced,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replaceChannelActions = `-- name: ReplaceChannelActions :many
+UPDATE mod_channel_actions
+SET state = 'interrupted', finished_at = $1::timestamptz,
+    details = details || jsonb_build_object('cause', $2::text)
+WHERE id = ANY($3::bigint[]) AND state = 'running' AND action IN ('lock', 'unlock')
+RETURNING id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at
+`
+
+type ReplaceChannelActionsParams struct {
+	FinishedAt time.Time
+	Cause      string
+	Ids        []int64
+}
+
+// InterruptChannelAction for several.
+func (q *Queries) ReplaceChannelActions(ctx context.Context, db DBTX, arg ReplaceChannelActionsParams) ([]ModChannelAction, error) {
+	rows, err := db.Query(ctx, replaceChannelActions, arg.FinishedAt, arg.Cause, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModChannelAction
+	for rows.Next() {
+		var i ModChannelAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.Action,
+			&i.ModeratorID,
+			&i.Source,
+			&i.Reason,
+			&i.State,
+			&i.EndsAt,
+			&i.Details,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resumeLockdown = `-- name: ResumeLockdown :execrows
+WITH resumed AS (
+    UPDATE mod_channel_actions a
+    SET state = 'running', finished_at = NULL,
+        details = jsonb_build_object('lockdown', jsonb_build_object('channels', (
+            SELECT count(*) FROM mod_channel_locks c WHERE c.action_id = a.id AND (c.failure IS NULL OR c.plan IS NOT NULL)
+               OR c.lockdown_id = a.id AND c.relocked)))
+    WHERE a.id = (
+        SELECT d.id FROM mod_channel_locks l JOIN mod_channel_actions d ON d.id = coalesce(l.lockdown_id, l.action_id)
+        WHERE l.guild_id = $1 AND l.state <> 'ended' AND l.state IN ('applying', 'active')
+          AND d.action = 'lockdown' AND d.state <> 'running'
+        ORDER BY d.id DESC
+        LIMIT 1)
+      AND a.state <> 'running'
+      AND NOT EXISTS (SELECT 1 FROM mod_channel_actions r WHERE r.guild_id = $1 AND r.state = 'running' AND r.action = 'lockdown')
+    RETURNING a.id
+), theirs AS (
+    -- One that a later lockdown held was let go by its end.
+    UPDATE mod_channel_locks l SET lockdown_id = l.action_id
+    FROM resumed
+    WHERE l.action_id = resumed.id AND l.lockdown_id IS NULL AND l.state <> 'ended'
+)
+SELECT id FROM resumed
+`
+
+// An older version of the bot takes a lockdown for one channel's action: it finishes the row with the
+// first of its locks, without the details it doesn't know. Such a row, with locks still made or being
+// made, runs again, its numbers and its count anew; not beside another lockdown.
+func (q *Queries) ResumeLockdown(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	result, err := db.Exec(ctx, resumeLockdown, guildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const retryLockdownEnd = `-- name: RetryLockdownEnd :many
+UPDATE mod_channel_locks l SET next_try_at = $1::timestamptz
+FROM mod_channel_actions a
+WHERE l.guild_id = $2 AND l.state <> 'ended' AND l.state = 'lifting' AND a.id = l.action_id AND a.action = 'lockdown_end'
+RETURNING a.id
+`
+
+type RetryLockdownEndParams struct {
+	Now     time.Time
+	GuildID int64
+}
+
+// RetryUnlock for what the ends of lockdowns still take back: their actions.
+func (q *Queries) RetryLockdownEnd(ctx context.Context, db DBTX, arg RetryLockdownEndParams) ([]int64, error) {
+	rows, err := db.Query(ctx, retryLockdownEnd, arg.Now, arg.GuildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retryUnlock = `-- name: RetryUnlock :execrows
 UPDATE mod_channel_locks SET next_try_at = $1::timestamptz WHERE id = $2 AND state = 'lifting'
 `
@@ -980,6 +1423,48 @@ func (q *Queries) RetryUnlock(ctx context.Context, db DBTX, arg RetryUnlockParam
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const runningLockdowns = `-- name: RunningLockdowns :many
+
+SELECT id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at FROM mod_channel_actions
+WHERE guild_id = $1 AND state = 'running' AND action IN ('lockdown', 'lockdown_end')
+ORDER BY id
+`
+
+// Lockdowns (ADR 0025 §8, lockdownqueries.go). A transaction takes a lockdown's row before its locks'.
+// The lockdowns, and ends of one, that aren't over; at most one is a lockdown.
+func (q *Queries) RunningLockdowns(ctx context.Context, db DBTX, guildID int64) ([]ModChannelAction, error) {
+	rows, err := db.Query(ctx, runningLockdowns, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModChannelAction
+	for rows.Next() {
+		var i ModChannelAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.Action,
+			&i.ModeratorID,
+			&i.Source,
+			&i.Reason,
+			&i.State,
+			&i.EndsAt,
+			&i.Details,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setAuditCursors = `-- name: SetAuditCursors :exec
@@ -1012,6 +1497,20 @@ type SetChannelActionCauseParams struct {
 // Why the last attempt of a lock or unlock still running failed; its end sets its own.
 func (q *Queries) SetChannelActionCause(ctx context.Context, db DBTX, arg SetChannelActionCauseParams) error {
 	_, err := db.Exec(ctx, setChannelActionCause, arg.Cause, arg.ID)
+	return err
+}
+
+const setChannelActionDetails = `-- name: SetChannelActionDetails :exec
+UPDATE mod_channel_actions SET details = $1 WHERE id = $2 AND state = 'running'
+`
+
+type SetChannelActionDetailsParams struct {
+	Details []byte
+	ID      int64
+}
+
+func (q *Queries) SetChannelActionDetails(ctx context.Context, db DBTX, arg SetChannelActionDetailsParams) error {
+	_, err := db.Exec(ctx, setChannelActionDetails, arg.Details, arg.ID)
 	return err
 }
 
@@ -1079,16 +1578,17 @@ func (q *Queries) SetLockPlan(ctx context.Context, db DBTX, arg SetLockPlanParam
 
 const setLockState = `-- name: SetLockState :one
 UPDATE mod_channel_locks
-SET state = $1, attempts = 0, last_error = NULL, next_try_at = $2::timestamptz
-WHERE id = $3 AND state = $4
+SET state = $1, failure = coalesce(nullif($2::text, ''), failure), attempts = 0, last_error = NULL, next_try_at = $3::timestamptz
+WHERE id = $4 AND state = $5
 RETURNING action_id, ends_at
 `
 
 type SetLockStateParams struct {
-	State  string
-	Now    time.Time
-	ID     int64
-	Leaves string
+	State   string
+	Failure string
+	Now     time.Time
+	ID      int64
+	Leaves  string
 }
 
 type SetLockStateRow struct {
@@ -1096,10 +1596,12 @@ type SetLockStateRow struct {
 	EndsAt   *time.Time
 }
 
-// Work on Discord is over: from applying to active, ended or lifting, or from lifting to ended.
+// Work on Discord is over: from applying to active, ended or lifting, or from lifting to ended. With
+// failure its lockdown couldn't lock the channel.
 func (q *Queries) SetLockState(ctx context.Context, db DBTX, arg SetLockStateParams) (SetLockStateRow, error) {
 	row := db.QueryRow(ctx, setLockState,
 		arg.State,
+		arg.Failure,
 		arg.Now,
 		arg.ID,
 		arg.Leaves,

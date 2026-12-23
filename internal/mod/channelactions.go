@@ -107,7 +107,9 @@ func (m *Module) postAction(ctx context.Context, row channelAction, moderator st
 	raw := func(name core.Msg, value string) {
 		fields = append(fields, discord.EmbedField{Name: p.Text(name), Value: value})
 	}
-	raw(msgLogChannel(), "<#"+row.channel.String()+">")
+	if !row.whole() {
+		raw(msgLogChannel(), "<#"+row.channel.String()+">")
+	}
 	raw(msgLogModerator(), discordfmt.UserLine(row.moderator, moderator))
 	if row.reason != "" {
 		raw(msgLogReasonField(), discordfmt.Escape(row.reason))
@@ -138,7 +140,7 @@ func (m *Module) postAction(ctx context.Context, row channelAction, moderator st
 
 // color is row's colour in the mod log.
 func (row channelAction) color() int {
-	if row.state == StateDone {
+	if d := row.details.Lockdown; row.state == StateDone || d != nil && d.Failed == 0 {
 		return discordfmt.ColorBlue
 	}
 	return discordfmt.ColorOrange
@@ -147,7 +149,7 @@ func (row channelAction) color() int {
 // result is what came of row, in the mod log.
 func (row channelAction) result() core.Msg {
 	switch row.action {
-	case ActionLock, ActionUnlock:
+	case ActionLock, ActionUnlock, ActionLockdown, ActionLockdownEnd:
 		return row.lockResult()
 	}
 	d := row.details
@@ -173,10 +175,12 @@ func (row channelAction) result() core.Msg {
 	}
 }
 
-// lockResult is result for a lock or unlock.
+// lockResult is result for a lock or unlock, of one channel or many.
 func (row channelAction) lockResult() core.Msg {
 	d := row.details
 	switch {
+	case d.Lockdown != nil:
+		return msgLogLockdown(row.action, d.Lockdown.Done, d.Lockdown.Failed)
 	case d.Cause == string(causeReplaced), d.Cause == string(causeAlreadyLocked):
 		return msgLogLock(d.Cause, 0)
 	case row.state == StateFailed:
@@ -207,6 +211,7 @@ const (
 	causeNoAnswer       failCause = "no_answer"
 	causeAlreadyLocked  failCause = "already"  // nobody a lock is for could write
 	causeReplaced       failCause = "replaced" // a later lock or unlock took its place
+	causeOpen           failCause = "open"     // locked by a lockdown, but someone allowed others to write in it
 )
 
 // channelCause is why Discord refused a call about a channel.

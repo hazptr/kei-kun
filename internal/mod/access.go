@@ -28,6 +28,8 @@ const (
 	CapPurge core.CapID = "mod.purge"
 	// CapChannels is /slowmode, /lock and /unlock, and the dashboard's.
 	CapChannels core.CapID = "mod.channels"
+	// CapLockdown is /lockdown, its preview's button and the dashboard's Lockdown.
+	CapLockdown core.CapID = "mod.lockdown"
 	// ScopeProtected can't be the target of the mod commands.
 	ScopeProtected core.ScopeID = "mod.protected"
 	// ScopeLockExempt keeps writing in the channels the bot locked.
@@ -75,6 +77,10 @@ func Capabilities() []core.Capability {
 		{
 			ID: CapChannels, Label: msgCapChannels(), Help: msgCapChannelsHelp(), Default: byHand,
 			Permission: discord.PermissionManageChannels, Required: true,
+		},
+		{
+			ID: CapLockdown, Label: msgCapLockdown(), Help: msgCapLockdownHelp(), Default: byHand,
+			Permission: discord.PermissionManageChannels, Required: true, Dangerous: true,
 		},
 	}
 }

@@ -10,6 +10,7 @@ import {
 } from "@/api/gen/mod";
 import type { Section } from "@/app/sections";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import { lockdownStatus } from "./channels-fixtures";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
@@ -85,6 +86,9 @@ function setup(over: Partial<State> = {}, path = "/m/mod/active") {
       }
       if (p.startsWith(`${base}/active/bans`)) {
         return Promise.resolve({ items: state.bans, next: "", people } satisfies ActiveBans as T);
+      }
+      if (p === `${base}/lockdown`) {
+        return Promise.resolve(lockdownStatus() as T);
       }
       if (p.startsWith("/api/members?q=")) {
         return Promise.resolve({ items: [people[ana]] } as T);

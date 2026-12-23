@@ -13,7 +13,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// /purge, Purge to here, their preview's Delete, /slowmode, /lock and /unlock.
+// /purge, Purge to here, their preview's Delete, /slowmode, /lock and /unlock; /lockdown is
+// lockdowncommands.go's.
 
 // purgeCommandTimeout bounds a purge's interaction: reading up to maxScan messages, then commandWait.
 const purgeCommandTimeout = time.Minute
@@ -21,7 +22,7 @@ const purgeCommandTimeout = time.Minute
 // maxEdgeText is the longest message link or ID an option takes.
 const maxEdgeText = 150
 
-// channelCommands are /purge, /slowmode, /lock and /unlock.
+// channelCommands are /purge, /slowmode, /lock, /unlock and /lockdown.
 func (m *Module) channelCommands() []core.Command {
 	low, high := 1, MaxPurge
 	member := m.userOption(optMember, msgOptPurgeMember())
@@ -61,6 +62,7 @@ func (m *Module) channelCommands() []core.Command {
 			m.stringOption(optReason, msgOptReason(), cases.MaxReason),
 			m.channelOption(msgOptLockChannel(), lockKinds)),
 		unlock,
+		m.lockdownCommand(),
 	}
 }
 
@@ -127,7 +129,7 @@ func (m *Module) purgeCommand(e *handler.CommandEvent, cmd string, ask int,
 		return m.runDeferred(e, cmd, Prepared{}, refusal, err)
 	}
 	if len(plan.ids) > ask {
-		return m.showPreview(e, cmd, m.previews.put(a.Member.UserID, plan, m.now()), plan)
+		return m.showPreview(e, cmd, m.previews.put(a.Member.UserID, p.ch.ID(), plan, m.now()), plan)
 	}
 	prep, refusal, err := m.prepareDelete(a, p, plan)
 	return m.runDeferred(e, cmd, prep, refusal, err)

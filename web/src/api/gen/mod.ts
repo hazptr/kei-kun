@@ -158,6 +158,23 @@ export const PathUnlock = "/channels/{channel}/unlock";
  */
 export const PathActiveChannels = "/active/channels";
 /**
+ * PathLockdown is the server's lockdown (GET): LockdownStatus. POST StartLockdown (mod.lockdown)
+ * starts one: the ChannelAction, StateRunning for as long as it lasts; 409 conflict when it would lock
+ * other channels than its preview said, 409 refused while there is one.
+ */
+export const PathLockdown = "/lockdown";
+/**
+ * PathLockdownPreview is what a lockdown would lock (POST NoOptions, mod.lockdown): LockdownPreview; 409
+ * refused while there is one, without staff roles, or when it is nothing.
+ */
+export const PathLockdownPreview = "/lockdown/preview";
+/**
+ * PathLockdownEnd ends it (POST EndLockdown, mod.lockdown): the end's ChannelAction, StateRunning until every
+ * channel is unlocked; 409 conflict while another runs. Without one, the channels still being unlocked
+ * are tried again at once; 409 refused when there are none.
+ */
+export const PathLockdownEnd = "/lockdown/end";
+/**
  * The channel actions, as Channel.Actions and ChannelAction.Action name them.
  */
 export const ActionPurge = "purge";
@@ -173,6 +190,14 @@ export const ActionLock = "lock";
  * The channel actions, as Channel.Actions and ChannelAction.Action name them.
  */
 export const ActionUnlock = "unlock";
+/**
+ * ActionLockdown and ActionLockdownEnd are about the whole server: no channel's action.
+ */
+export const ActionLockdown = "lockdown";
+/**
+ * The channel actions, as Channel.Actions and ChannelAction.Action name them.
+ */
+export const ActionLockdownEnd = "lockdown_end";
 /**
  * The states of a channel's lock.
  */
@@ -503,6 +528,10 @@ export interface Channel {
 export interface ChannelLock {
   state: string; // a Lock constant
   endsAt: string | null; // null for none
+  /**
+   * Lockdown: a lockdown, or its end, does the lock's work.
+   */
+  lockdown: boolean;
 }
 /**
  * ActiveChannels is GET /active/channels: at most 500, the newest first.
@@ -626,6 +655,18 @@ export interface ChannelAction {
   endsAt: string | null; // a lock's end; null for none
   endChanged: boolean; // a lock that only gave the one being made another end
   kept: number /* int */; // permissions a lock or unlock left as someone else changed them
+  /**
+   * Lockdown is a lockdown's or its end's; null for another action.
+   */
+  lockdown: LockdownResult | null;
+}
+/**
+ * LockdownResult is what a lockdown, or its end, does.
+ */
+export interface LockdownResult {
+  channels: number /* int */; // that it locks or unlocks
+  done: number | null; // the channels locked or unlocked; null until all were tried
+  failed: number /* int */; // those that couldn't be locked
 }
 /**
  * Purge is what a purge was asked, and what it did.
@@ -688,4 +729,81 @@ export interface Lock {
  * Unlock is POST /channels/{channel}/unlock.
  */
 export interface Unlock {
+}
+/**
+ * NoOptions is the body of a request that takes none.
+ */
+export interface NoOptions {
+}
+/**
+ * LockdownStatus is GET /lockdown.
+ */
+export interface LockdownStatus {
+  lockdown: Lockdown | null; // null for none
+  /**
+   * Unlocking is how many channels the end of one is still unlocking.
+   */
+  unlocking: number /* int */;
+  /**
+   * People names the lockdown's moderator, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * Lockdown is the lockdown that lasts.
+ */
+export interface Lockdown {
+  id: string;
+  moderatorId: string;
+  reason: string; // "" none
+  startedAt: string;
+  endsAt: string | null; // null: until it is ended
+  channels: number /* int */; // that it locks
+  locked: number /* int */;
+  locking: number /* int */; // still to be locked
+  /**
+   * Failed are the channels it couldn't lock, or left open, that aren't locked since, those the viewer sees; HiddenFailed is
+   * how many more there are.
+   */
+  failed: LockdownFailure[];
+  hiddenFailed: number /* int */;
+}
+/**
+ * LockdownFailure is a channel a lockdown couldn't lock, or left open.
+ */
+export interface LockdownFailure {
+  channelId: string;
+  channelName: string;
+  type: number /* int */; // Discord's channel type
+  cause: string; // as ChannelAction's, or open: locked, but others than staff can still write in it
+}
+/**
+ * LockdownPreview is what a lockdown would do now.
+ */
+export interface LockdownPreview {
+  count: number /* int */; // the channels it would lock
+  held: number /* int */; // locked already: they stay as they are
+  lacking: number /* int */; // open ones the bot has no permission to lock
+  /**
+   * Silenced: the viewer couldn't write in locked channels either.
+   */
+  silenced: boolean;
+  /**
+   * Version stands for the very channels: StartLockdown takes it back.
+   */
+  version: string;
+}
+/**
+ * StartLockdown is POST /lockdown.
+ */
+export interface StartLockdown {
+  for?: string; // how long, "1m" to "4w"; absent: until it is ended
+  reason?: string;
+  version: string; // the LockdownPreview's
+}
+/**
+ * EndLockdown is POST /lockdown/end.
+ */
+export interface EndLockdown {
+  id?: string; // the Lockdown's; absent: only what an ended one is still unlocking
 }

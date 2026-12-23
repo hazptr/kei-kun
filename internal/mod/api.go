@@ -102,6 +102,17 @@ const (
 	PathUnlock = "/channels/{channel}/unlock"
 	// PathActiveChannels is the channels' locks that haven't ended: ActiveChannels.
 	PathActiveChannels = "/active/channels"
+	// PathLockdown is the server's lockdown (GET): LockdownStatus. POST StartLockdown (mod.lockdown)
+	// starts one: the ChannelAction, StateRunning for as long as it lasts; 409 conflict when it would lock
+	// other channels than its preview said, 409 refused while there is one.
+	PathLockdown = "/lockdown"
+	// PathLockdownPreview is what a lockdown would lock (POST NoOptions, mod.lockdown): LockdownPreview; 409
+	// refused while there is one, without staff roles, or when it is nothing.
+	PathLockdownPreview = "/lockdown/preview"
+	// PathLockdownEnd ends it (POST EndLockdown, mod.lockdown): the end's ChannelAction, StateRunning until every
+	// channel is unlocked; 409 conflict while another runs. Without one, the channels still being unlocked
+	// are tried again at once; 409 refused when there are none.
+	PathLockdownEnd = "/lockdown/end"
 )
 
 // The channel actions, as Channel.Actions and ChannelAction.Action name them.
@@ -110,6 +121,9 @@ const (
 	ActionSlowmode = "slowmode"
 	ActionLock     = "lock"
 	ActionUnlock   = "unlock"
+	// ActionLockdown and ActionLockdownEnd are about the whole server: no channel's action.
+	ActionLockdown    = "lockdown"
+	ActionLockdownEnd = "lockdown_end"
 )
 
 // The states of a channel's lock.
@@ -350,6 +364,8 @@ type Channel struct {
 type ChannelLock struct {
 	State  string     `json:"state"`                                  // a Lock constant
 	EndsAt *time.Time `json:"endsAt" tstype:"string | null,required"` // null for none
+	// Lockdown: a lockdown, or its end, does the lock's work.
+	Lockdown bool `json:"lockdown"`
 }
 
 // ActiveChannels is GET /active/channels: at most 500, the newest first.
@@ -448,6 +464,15 @@ type ChannelAction struct {
 	EndsAt     *time.Time `json:"endsAt" tstype:"string | null,required"`     // a lock's end; null for none
 	EndChanged bool       `json:"endChanged"`                                 // a lock that only gave the one being made another end
 	Kept       int        `json:"kept"`                                       // permissions a lock or unlock left as someone else changed them
+	// Lockdown is a lockdown's or its end's; null for another action.
+	Lockdown *LockdownResult `json:"lockdown" tstype:"LockdownResult | null,required"`
+}
+
+// LockdownResult is what a lockdown, or its end, does.
+type LockdownResult struct {
+	Channels int  `json:"channels"`                             // that it locks or unlocks
+	Done     *int `json:"done" tstype:"number | null,required"` // the channels locked or unlocked; null until all were tried
+	Failed   int  `json:"failed"`                               // those that couldn't be locked
 }
 
 // Purge is what a purge was asked, and what it did.
@@ -501,3 +526,62 @@ type Lock struct {
 
 // Unlock is POST /channels/{channel}/unlock.
 type Unlock struct{}
+
+// NoOptions is the body of a request that takes none.
+type NoOptions struct{}
+
+// LockdownStatus is GET /lockdown.
+type LockdownStatus struct {
+	Lockdown *Lockdown `json:"lockdown" tstype:"Lockdown | null,required"` // null for none
+	// Unlocking is how many channels the end of one is still unlocking.
+	Unlocking int `json:"unlocking"`
+	// People names the lockdown's moderator, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Lockdown is the lockdown that lasts.
+type Lockdown struct {
+	ID          string       `json:"id"`
+	ModeratorID snowflake.ID `json:"moderatorId"`
+	Reason      string       `json:"reason"` // "" none
+	StartedAt   time.Time    `json:"startedAt"`
+	EndsAt      *time.Time   `json:"endsAt" tstype:"string | null,required"` // null: until it is ended
+	Channels    int          `json:"channels"`                               // that it locks
+	Locked      int          `json:"locked"`
+	Locking     int          `json:"locking"` // still to be locked
+	// Failed are the channels it couldn't lock, or left open, that aren't locked since, those the viewer sees; HiddenFailed is
+	// how many more there are.
+	Failed       []LockdownFailure `json:"failed"`
+	HiddenFailed int               `json:"hiddenFailed"`
+}
+
+// LockdownFailure is a channel a lockdown couldn't lock, or left open.
+type LockdownFailure struct {
+	ChannelID   snowflake.ID `json:"channelId"`
+	ChannelName string       `json:"channelName"`
+	Type        int          `json:"type"`  // Discord's channel type
+	Cause       string       `json:"cause"` // as ChannelAction's, or open: locked, but others than staff can still write in it
+}
+
+// LockdownPreview is what a lockdown would do now.
+type LockdownPreview struct {
+	Count   int `json:"count"`   // the channels it would lock
+	Held    int `json:"held"`    // locked already: they stay as they are
+	Lacking int `json:"lacking"` // open ones the bot has no permission to lock
+	// Silenced: the viewer couldn't write in locked channels either.
+	Silenced bool `json:"silenced"`
+	// Version stands for the very channels: StartLockdown takes it back.
+	Version string `json:"version"`
+}
+
+// StartLockdown is POST /lockdown.
+type StartLockdown struct {
+	For     string `json:"for,omitempty"` // how long, "1m" to "4w"; absent: until it is ended
+	Reason  string `json:"reason,omitempty"`
+	Version string `json:"version"` // the LockdownPreview's
+}
+
+// EndLockdown is POST /lockdown/end.
+type EndLockdown struct {
+	ID string `json:"id,omitempty"` // the Lockdown's; absent: only what an ended one is still unlocking
+}

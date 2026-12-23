@@ -476,6 +476,40 @@
   ]
 }
 {
+  "type": 1,
+  "name": "lockdown",
+  "description": "Lock all open channels, or end that",
+  "options": [
+    {
+      "type": 1,
+      "name": "start",
+      "description": "Lock all open channels: only staff can write",
+      "options": [
+        {
+          "type": 3,
+          "name": "for",
+          "description": "For how long, 1m to 4w (default: until ended)",
+          "max_length": 32
+        },
+        {
+          "type": 3,
+          "name": "reason",
+          "description": "Reason",
+          "max_length": 512
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "name": "end",
+      "description": "Unlock the channels the lockdown locked"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
   "type": 3,
   "name": "Purge to here",
   "contexts": [

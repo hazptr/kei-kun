@@ -11,6 +11,7 @@ import {
   channels,
   general,
   history,
+  lockdownStatus,
   media,
   preview,
   purgeOf,
@@ -46,6 +47,9 @@ function setup({
   const answer = (p: string): unknown => {
     if (p === `${base}/channels`) {
       return { channels: state.channels };
+    }
+    if (p === `${base}/lockdown`) {
+      return lockdownStatus();
     }
     if (p.startsWith(`${base}/channel-actions/`)) {
       return state.one;
@@ -215,7 +219,7 @@ describe("Slowmode", () => {
 });
 
 describe("Lock", () => {
-  const lock = { state: "active", endsAt: null };
+  const lock = { state: "active", endsAt: null, lockdown: false };
   const locked = channels({ lock, actions: ["purge", "slowmode", "lock", "unlock"] });
   const open = channels({ actions: ["purge", "slowmode", "lock"] });
   const done = (over: Partial<ChannelAction> = {}) =>
@@ -228,7 +232,7 @@ describe("Lock", () => {
     await view.user.type(dialog.getByRole("textbox", { name: "For" }), " 2h ");
     await view.user.type(dialog.getByRole("textbox", { name: "Reason" }), "raid");
     const endsAt = "2026-12-12T14:01:00Z";
-    view.state.channels = channels({ lock: { state: "active", endsAt } });
+    view.state.channels = channels({ lock: { state: "active", endsAt, lockdown: false } });
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
     expect(await screen.findByText(`Locked: Until ${fullTime(endsAt)}`)).toBeDefined();
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -290,7 +294,9 @@ describe("Lock", () => {
 
   it("is read again soon while it is being made or taken back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const view = setup({ list: channels({ lock: { state: "lifting", endsAt: null } }) });
+    const view = setup({
+      list: channels({ lock: { state: "lifting", endsAt: null, lockdown: false } }),
+    });
     expect(await screen.findByText("Unlocking")).toBeDefined();
     view.state.channels = channels();
     await act(() => vi.advanceTimersByTimeAsync(pollMs + 100));
@@ -526,6 +532,40 @@ describe("History", () => {
       ["Lock", "End changedUntil unlocked", "Done"],
       ["Lock", `Until ${fullTime(endsAt)}raid`, "Done"],
       ["Lock", "Until unlocked", "Interrupted: replaced"],
+    ]);
+  });
+
+  it("says how many channels a lockdown and its end were about, on the server", async () => {
+    const down = (over: Partial<ChannelAction>) =>
+      action({ channelId: null, channelName: "", purge: null, ...over });
+    setup({
+      rows: [
+        down({
+          id: "9",
+          action: "lockdown_end",
+          state: "running",
+          lockdown: { channels: 80, done: null, failed: 0 },
+        }),
+        down({
+          id: "8",
+          action: "lockdown",
+          state: "partial",
+          reason: "raid",
+          lockdown: { channels: 80, done: 78, failed: 2 },
+        }),
+      ],
+    });
+    const table = await screen.findByRole("table");
+    const cells = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => {
+        const c = within(r).getAllByRole("cell");
+        return [c[0], c[1], c[3], c[4]].map((x) => x?.textContent);
+      });
+    expect(cells).toEqual([
+      ["Lockdown end", "Server", "Channels: 80", "Running"],
+      ["Lockdown", "Server", "Locked: 78 of 80Not locked: 2raid", "Partial"],
     ]);
   });
 

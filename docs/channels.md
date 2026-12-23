@@ -1,7 +1,7 @@
 # Channel actions
 
-Package `internal/mod` ([ADR 0025](adr/0025-moderation-tools.md) §4 to §7): deleting a channel's
-messages in bulk, setting its slowmode, and locking it, as commands and on the dashboard's
+Package `internal/mod` ([ADR 0025](adr/0025-moderation-tools.md) §4 to §8): deleting a channel's
+messages in bulk, setting its slowmode, and locking it, alone or with every other open channel, as commands and on the dashboard's
 [Channels page](dashboard.md#moderation).
 
 | Command | |
@@ -11,6 +11,8 @@ messages in bulk, setting its slowmode, and locking it, as commands and on the d
 | `/slowmode <delay> [channel]` | Sets a channel's slowmode: `0` to `6h`, whole seconds. `mod.channels` |
 | `/lock [for] [reason] [channel]` | Only staff can write in a channel, until `/unlock` or for `1m` to `4w`. `mod.channels` |
 | `/unlock [channel]` | Puts a channel the bot locked back as it was. `mod.channels` |
+| `/lockdown start [for] [reason]` | [Locks every open channel](#lockdown), until `/lockdown end` or for `1m` to `4w`. `mod.lockdown` |
+| `/lockdown end` | Unlocks them. `mod.lockdown` |
 
 ## Who may, and where
 
@@ -30,6 +32,8 @@ included, and so does the bot. The dashboard leaves out channels the viewer can'
 - Voice and stage channels take Connect too.
 - Refusals: `Missing here: Manage Messages.`, `Bot lacks Manage Messages here.`, `Bot has no access
   here.`, `Unknown channel.`
+
+- A lockdown acts on the whole server: the capability alone decides.
 
 The permissions are checked again when a preview's Delete is pressed.
 
@@ -158,28 +162,89 @@ permission that the bot lacks itself. Taking either from the bot while a channel
 
 ### Limits
 
-- A lock is on one channel. Locking a channel synced with its category ends the sync, and the category's
+- Locking a channel synced with its category ends the sync, and the category's
   changes meanwhile don't reach it; after the unlock Discord shows it as synced again if both are equal.
 - A member with an allow of their own keeps writing.
 - Changes to *Write in locked channels* reach a locked channel only by `/unlock` and `/lock`.
 - Another bot that locks the same channel restores what it saw. Use one of them.
 
+## Lockdown
+
+Locks every open channel at once, with a [lock](#locks) each: `/lockdown start`, or **Lockdown** on the
+dashboard's Channels page. It first says what it would do, `Lock 84 channels? Already locked: 2.`, and
+**Lock** does it. If other channels would be locked by then, it asks again.
+Whoever has no role in *Write in locked channels* is told `You couldn't write either.`, and may start it all the same.
+Without any such role on the server it is refused, `No staff roles.`: it would silence staff everywhere.
+The button works once, for 10 minutes, like a [purge's](#preview).
+
+**Which channels**: those of the kinds `/lock` takes, but for threads, that people outside *Write in locked
+channels* can see by a role, `@everyone` included, and write in by one. Left alone:
+
+- channels only staff see, so staff rooms and the log channels, and those only staff write in;
+- a channel open only to members allowed by name, or to another bot's own role. That is the one Discord makes
+  for the bot: a "Bots" role made by hand counts as people, so a log channel open to it is locked, and the
+  bots in it can't write there meanwhile. Add the role to *Write in locked channels* to keep them writing;
+- channels the bot isn't allowed to lock, shown as `No permission: 1.`
+
+**Channels locked already** stay as they were: they aren't locked again and stay locked afterwards. One whose
+own end comes during the lockdown is unlocked when the lockdown ends. One that people can write in
+all the same, synced with its category since for instance, is locked again as [`/lock` there](#locks) would, counts
+as one of the lockdown's, and keeps its own lock and end. One just being unlocked is locked again, by the lockdown.
+
+| | During a lockdown |
+|---|---|
+| `/lockdown start` | `Lockdown running.` There is one at a time |
+| `/lock` in one of its channels, or in one locked before | `Lockdown running.` |
+| `/lock` elsewhere, a new channel for instance | Locks it; it stays locked afterwards |
+| `/unlock` | Unlocks the channel, and takes it out of the lockdown |
+
+`/lockdown end` or its **End lockdown** on the dashboard asks nothing. It works at any time, also while channels
+are still being locked, and the next lockdown can start right after: it takes over the channels still
+being unlocked. While channels of one that ended are still locked, `/lockdown end`, or **Retry** on the
+dashboard, tries them all again at once: `Unlocking 3 channels.` A lockdown `for` a time ends up to a minute late, as a lock does.
+
+Channels aren't told. The mod log says it once each: `82 locked, 2 failed` when every channel
+was tried, `84 unlocked` at the end when all are open. Which ones failed is on the dashboard, for those the viewer can
+see; the others are a number. `/status` shows `Lockdown: 84` while it lasts, and `Lockdown: 2 channels not locked`.
+
+### When a lockdown goes wrong
+
+| | |
+|---|---|
+| Two moderators start one at once | One does; the other is told `Lockdown running.` |
+| The bot stops in the middle | It goes on at the next start, locking or unlocking |
+| Discord refuses a channel | It is put back as it was and counts as failed; the others go on |
+| Someone allows a role to write while a channel is being locked, or in one locked before | That stays, as after a `/lock`, and the channel counts as failed: `still open` |
+| Rate limit, server error, no answer | That channel is [tried again](#when-something-goes-wrong); the others go on. The count waits for it |
+| A channel can't be unlocked | It is tried again without end, `Unlock failing: 84 channels` is posted once per lockdown, and nothing else waits for it. `/lockdown end` tries all now, `/unlock` one |
+
+Four channels are locked at a time, single locks first. With many the time is Discord's limit on changes of permissions.
+
+### Limits of a lockdown
+
+- A channel created during it isn't locked, but `/lock` works there. One cloned from a locked channel, or made in a
+  category whose permissions were changed, starts with those permissions, and the end doesn't change them.
+- It goes by what the bot has cached of the channels and roles; one changed in that second may be missed.
+- Threads close with their channel. Invites, slowmode and voice members already connected aren't touched.
+
 ## History
 
 Each action is a row of `mod_channel_actions`, `running` from before anything changes until its result is
-known, and one post in the mod log with the channel, the moderator, the result, a purge's filters and a
+known, and one post in the mod log with the channel (none for a lockdown), the moderator, the result, a purge's filters and a
 lock's reason and end. The unlock at a lock's end is the bot's.
+A lockdown and its end are one row each, not one per channel; a lockdown's is `running` while it lasts, its end's
+until every channel is unlocked.
 There is no case: it isn't about a person. The rows are kept.
 
 | State | |
 |---|---|
 | Running | Waiting or under way |
 | Done | |
-| Partial | Stopped, or without a clear answer, after some of it; a lock others than staff can still write in |
+| Partial | Stopped, or without a clear answer, after some of it; a lock others than staff can still write in; a lockdown with channels that failed, or ended before all were tried |
 | Failed | Nothing done, or a lock put back |
 | Interrupted | The bot was killed in the middle: how many messages are gone isn't known. A lock or unlock: a later one took its place |
 
 A normal stop lets running and waiting purges finish within the [shutdown
 budget](architecture.md#shutdown-budget) and otherwise ends one between two requests, with its count. At
 the next start, purges and slowmodes still `running` become `interrupted` and are posted; they aren't resumed.
-Locks and unlocks are.
+Locks, unlocks and lockdowns are.

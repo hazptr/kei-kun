@@ -12,6 +12,8 @@ import {
   channels,
   general,
   history,
+  lockdownPreview,
+  lockdownStatus,
   preview,
   purgeOf,
   rowan,
@@ -64,6 +66,25 @@ const rows: ChannelAction[] = [
   action({ id: "5c", action: "unlock", purge: null, kept: 2, state: "failed", cause: "no_answer" }),
   action({ id: "5d", action: "lock", purge: null, state: "failed", cause: "already" }),
   action({ id: "5e", action: "lock", purge: null, state: "interrupted", cause: "replaced" }),
+  ...["lockdown", "lockdown_end"].map((name, i) =>
+    action({
+      id: `4${i}`,
+      action: name,
+      channelId: null,
+      channelName: "",
+      purge: null,
+      endsAt: at,
+      lockdown: { channels: 80, done: 78, failed: 2 },
+    }),
+  ),
+  action({
+    id: "42",
+    action: "lockdown",
+    channelId: null,
+    channelName: "",
+    purge: null,
+    lockdown: { channels: 80, done: null, failed: 0 },
+  }),
   ...["permissions", "rate_limited", "unknown_channel", "archived", "stopped", "busy"].map(
     (cause, i) => action({ id: String(i), state: i % 2 === 0 ? "failed" : "partial", cause }),
   ),
@@ -71,14 +92,14 @@ const rows: ChannelAction[] = [
 
 const listed = channels({
   actions: ["slowmode", "purge", "lock", "unlock"],
-  lock: { state: "active", endsAt: at },
+  lock: { state: "active", endsAt: at, lockdown: false },
 });
 const active: ActiveChannels = {
   items: ["applying", "active", "lifting"].map((state, i) => ({
     channelId: `${general}${i}`,
     channelName: "general",
     type: 0,
-    lock: { state, endsAt: i === 1 ? at : null },
+    lock: { state, endsAt: i === 1 ? at : null, lockdown: false },
     moderatorId: rowan,
     reason: "spam",
     lockedAt: at,
@@ -111,25 +132,48 @@ const bans: ActiveBans = {
   people: history().people,
 };
 
-function render(search: string, answers: unknown[] = [], page = "channels") {
+const none = lockdownStatus();
+const running = lockdownStatus(
+  {
+    reason: "spam",
+    endsAt: at,
+    locked: 70,
+    locking: 7,
+    failed: ["permissions", "open"].map((cause, i) => ({
+      channelId: `${general}${i}`,
+      channelName: "general",
+      type: 0,
+      cause,
+    })),
+    hiddenFailed: 2,
+  },
+  3,
+);
+
+function render(search: string, answers: unknown[] = [], page = "channels", down = none) {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
   return renderApp(
     fakeApi({
       me: () =>
         Promise.resolve(
-          me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
+          me({
+            caps: ["dashboard.use", "mod.lockdown"],
+            sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }],
+          }),
         ),
       get: <T,>(p: string) =>
         Promise.resolve(
-          (p.endsWith("/active/channels")
-            ? active
-            : p.endsWith("/active/timeouts")
-              ? timeouts
-              : p.endsWith("/active/bans")
-                ? bans
-                : p.endsWith("/channels")
-                  ? { channels: listed }
-                  : history(...rows)) as T,
+          (p.endsWith("/lockdown")
+            ? down
+            : p.endsWith("/active/channels")
+              ? active
+              : p.endsWith("/active/timeouts")
+                ? timeouts
+                : p.endsWith("/active/bans")
+                  ? bans
+                  : p.endsWith("/channels")
+                    ? { channels: listed }
+                    : history(...rows)) as T,
         ),
       send: <T,>() => Promise.resolve(answers.shift() as T),
     }),
@@ -176,6 +220,23 @@ describe("the Channels page in en-XA", () => {
       screen.getByRole("button", { name: pseudo("Unlock {name}", { name: "general" }) }),
     );
     await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in Lockdown, running and in its dialog", async () => {
+    const { user, unmount } = render("", [
+      lockdownPreview({ held: 3, lacking: 2, silenced: true }),
+    ]);
+    await user.click(await screen.findByRole("button", { name: pseudo("Lockdown") }));
+    await screen.findByText(pseudo("Already locked: {count}", { count: 3 }));
+    expectNoEnglish(renderedTexts(), values);
+    unmount();
+    const active = render("", [], "active", running);
+    await screen.findByText(pseudo("Unlocking: {count}", { count: 3 }));
+    expectNoEnglish(renderedTexts(), values);
+    active.unmount();
+    render("", [], "active", lockdownStatus(null, 3));
+    await screen.findByRole("button", { name: pseudo("Retry") });
     expectNoEnglish(renderedTexts(), values);
   });
 

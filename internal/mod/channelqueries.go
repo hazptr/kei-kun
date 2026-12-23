@@ -47,6 +47,26 @@ type actionDetails struct {
 	EndChanged bool `json:"endChanged,omitempty"`
 	// Again: a lock of a channel that was locked already.
 	Again bool `json:"again,omitempty"`
+	// Lockdown is a lockdown's, or its end's.
+	Lockdown *lockdownRecord `json:"lockdown,omitempty"`
+	// Failing: the mod log was told that a lockdown's work, or its end's, keeps failing.
+	Failing bool `json:"failing,omitempty"`
+}
+
+// lockdownRecord is what a lockdown or its end does to the server's channels.
+type lockdownRecord struct {
+	Channels int `json:"channels"` // that it locks or unlocks
+	// Counted: Done and Failed are known. A lockdown goes on after that.
+	Counted bool `json:"counted,omitempty"`
+	Done    int  `json:"done,omitempty"`   // the channels locked or unlocked
+	Failed  int  `json:"failed,omitempty"` // those that couldn't be locked
+	// Of is the lockdown an end is of.
+	Of int64 `json:"of,omitempty"`
+}
+
+// whole reports whether a is about the whole server: a lockdown, or the end of one.
+func (a *channelAction) whole() bool {
+	return a.action == ActionLockdown || a.action == ActionLockdownEnd
 }
 
 // purgeRecord is what a purge was asked, and what it did.

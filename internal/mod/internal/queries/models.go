@@ -43,6 +43,8 @@ type ModChannelLock struct {
 	NextTryAt   time.Time
 	UnsureUntil *time.Time
 	CreatedAt   time.Time
+	Failure     *string
+	Relocked    bool
 }
 
 type ScheduledAction struct {

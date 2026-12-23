@@ -173,6 +173,7 @@ async function open(name: string, count: number) {
   const answers: Record<string, unknown> = {
     "/api/access": accessDoc(),
     "/api/m/mod/channels": { channels: [] },
+    "/api/m/mod/lockdown": { lockdown: null, unlocking: 0, people: {} },
     "/api/m/modlog/channels": { channels: [] },
     "/api/m/settings/groups": { groups: [] },
     "/api/m/settings/guild/channels": { channels },

@@ -1,5 +1,7 @@
 import {
   ActionLock,
+  ActionLockdown,
+  ActionLockdownEnd,
   ActionPurge,
   ActionSlowmode,
   ActionUnlock,
@@ -8,6 +10,7 @@ import {
   type ChannelLock,
   LockActive,
   LockApplying,
+  type LockdownResult,
   LockLifting,
   MaxFilterIDs,
   OnlyAttachments,
@@ -18,6 +21,9 @@ import {
   PathChannelActions,
   PathChannels,
   PathLock,
+  PathLockdown,
+  PathLockdownEnd,
+  PathLockdownPreview,
   PathPurge,
   PathPurgePreview,
   PathSlowmode,
@@ -40,6 +46,10 @@ export const channelsPath = `${apiBase}${PathChannels}`;
 export const channelsKey = ["mod", "channels"] as const;
 export const activeChannelsPath = `${apiBase}${PathActiveChannels}`;
 export const activeChannelsKey = ["mod", "active", "channels"] as const;
+export const lockdownPath = `${apiBase}${PathLockdown}`;
+export const lockdownPreviewPath = `${apiBase}${PathLockdownPreview}`;
+export const lockdownEndPath = `${apiBase}${PathLockdownEnd}`;
+export const lockdownKey = ["mod", "lockdown"] as const;
 /** The history's keys, whatever its filters. */
 export const historyKey = ["mod", "channel-actions"] as const;
 
@@ -63,12 +73,17 @@ export function actionKey(id: string): readonly [string, string, string] {
 /** The capability that opens the Messages section (modlog.CapMessages). */
 export const capMessages = "modlog.messages";
 
+/** The capability that starts and ends a lockdown (mod.CapLockdown). */
+export const capLockdown = "mod.lockdown";
+
 /** The channel actions, in the filter's order, with their labels. */
 export const channelActionLabels: Readonly<Record<string, MessageId>> = {
   [ActionPurge]: "mod.purge",
   [ActionSlowmode]: "mod.slowmode",
   [ActionLock]: "mod.lock",
   [ActionUnlock]: "mod.unlock",
+  [ActionLockdown]: "mod.lockdown",
+  [ActionLockdownEnd]: "mod.lockdownEnd",
 };
 
 /** The kinds a purge can be limited to, with their labels. */
@@ -105,6 +120,7 @@ const causeLabels: Readonly<Record<string, MessageId>> = {
   no_answer: "mod.cause.no_answer",
   already: "mod.cause.already",
   replaced: "mod.cause.replaced",
+  open: "mod.cause.open",
 };
 
 /** Why the last attempt on a lock failed; one Discord didn't answer never reads as failed. */
@@ -138,14 +154,33 @@ const lockLabels: Readonly<Record<string, MessageId>> = {
   [LockLifting]: "mod.lock.lifting",
 };
 
-/** A lock's state. */
+/** A lock's state; a lockdown's says so. */
 export function lockState(l: ChannelLock): string {
+  if (l.lockdown && l.state === LockActive) {
+    return t("mod.lockdown");
+  }
   return labelOf(lockLabels, l.state);
 }
 
 /** When a lock ends. */
 export function untilText(endsAt: string | null): string {
   return endsAt === null ? t("mod.untilUnlocked") : t("mod.until", { time: fullTime(endsAt) });
+}
+
+/** The channel an action was about; a lockdown's is the whole server. */
+export function whereOf(a: ChannelAction): string {
+  return a.lockdown === null ? a.channelName : t("mod.server");
+}
+
+/** How far a lockdown, or its end, came; the channels it is about until all were tried. */
+export function lockdownText(a: ChannelAction, l: LockdownResult): string {
+  if (l.done === null) {
+    return t("mod.lockdown.channels", { count: l.channels });
+  }
+  const args = { count: l.done, of: l.channels };
+  return a.action === ActionLockdown
+    ? t("mod.lockdown.lockedOf", args)
+    : t("mod.lockdown.unlockedOf", args);
 }
 
 /** Whether locking the channel gives the lock it has another end. */
