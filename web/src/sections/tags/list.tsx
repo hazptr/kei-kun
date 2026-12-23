@@ -1,10 +1,11 @@
 import { Download, Lock, PanelTop, Plus, Trash2, Upload } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Person } from "@/api/gen/people";
 import type { Role, TagRow, Tags } from "@/api/gen/tags";
-import { ListState, useList, When } from "@/app/list";
-import { type People, PersonName } from "@/app/people";
+import { ListState, When } from "@/app/list";
+import { useSortedList } from "@/app/list-data";
+import { PersonName, usePagePeople } from "@/app/people";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
@@ -30,21 +31,11 @@ export function TagsPage() {
   const [params, setParams] = useSearchParams();
   const q = searchOf(params);
   const path = tagsQuery(q);
-  const query = useList<TagRow, Tags>([...listKey, path], path, true, false);
-  const pages = query.data?.pages;
+  const list = useSortedList<TagRow, Tags>({ key: [...listKey, path], path });
   // Named only when a row is restricted.
-  const restricted = pages?.some((p) => p.items.some((r) => r.allowedRoles.length > 0)) === true;
+  const restricted = list.items.some((r) => r.allowedRoles.length > 0);
   const roles = useTagRoles(restricted).data?.roles;
-  // The first page naming a person wins, so Load more keeps the rows' Person objects.
-  const people = useMemo<People>(() => {
-    const out: Record<string, Person> = {};
-    for (const p of pages ?? []) {
-      for (const [id, person] of Object.entries(p.people)) {
-        out[id] ??= person;
-      }
-    }
-    return out;
-  }, [pages]);
+  const people = usePagePeople(list.pages);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -79,7 +70,7 @@ export function TagsPage() {
           value={q}
           onSearch={(next, replace) => setParams(searchParams(next), { replace })}
         />
-        <ListState query={query}>
+        <ListState list={list}>
           {(items) => (
             <ul className="divide-y rounded-lg border">
               {items.map((r) => (

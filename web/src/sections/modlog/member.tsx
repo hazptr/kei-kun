@@ -1,4 +1,3 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -11,12 +10,10 @@ import {
   EventUnbanned,
   type MemberEvent,
   type MemberNames,
-  type Messages,
-  type Profile,
 } from "@/api/gen/modlog";
-import { useApi } from "@/app/api";
-import { ListError, When } from "@/app/list";
-import { memberPath, type People, PersonAvatar, PersonName, usePeopleCache } from "@/app/people";
+import { ListError, ListState, When } from "@/app/list";
+import { useList, useNewest } from "@/app/list-data";
+import { memberPath, type People, PersonAvatar, PersonName, usePagePeople } from "@/app/people";
 import type { MemberPanelProps } from "@/app/sections";
 import { Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
@@ -26,11 +23,12 @@ import { cn } from "@/lib/utils";
 import { MessageLog } from "./log";
 import {
   filterSearch,
+  messageList,
   messagesQuery,
   messagesRoute,
   type Names,
   noFilters,
-  profilePath,
+  profileList,
 } from "./model";
 import { useChannels } from "./page";
 
@@ -38,27 +36,10 @@ import { useChannels } from "./page";
 // is), their timeline (joins, leaves, kicks, bans, unbans, renames) and their latest deleted and
 // edited messages.
 
-/** The person's profile: GET /people/{id}, its events continued with ?before=. */
-function useProfile(userId: string) {
-  const api = useApi();
-  const path = profilePath(userId);
-  return useInfiniteQuery({
-    queryKey: ["modlog", "person", userId],
-    refetchInterval: false, // as useList
-    initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
-      api.get<Profile>(
-        pageParam === "" ? path : `${path}?before=${encodeURIComponent(pageParam)}`,
-        signal,
-      ),
-    getNextPageParam: (last) => (last.events.next === "" ? undefined : last.events.next),
-  });
-}
-
 /** The person, from the newest page of their profile. */
 export function MemberHeader({ userId }: MemberPanelProps) {
-  const query = useProfile(userId);
-  const profile = query.data?.pages[0];
+  const query = useNewest(profileList(userId));
+  const profile = query.data;
   if (profile === undefined) {
     return query.isError ? (
       <ListError error={query.error} onRetry={() => void query.refetch()} />
@@ -158,27 +139,12 @@ function shown(n: MemberNames): string {
 
 /** The person's member history, newest first, with Load more. */
 export function MemberTimeline({ userId, hasSection }: MemberPanelProps) {
-  const query = useProfile(userId);
+  const list = useList(profileList(userId));
   const cases = hasSection("mod");
-  const pages = query.data?.pages;
-  const people = useMemo<People>(
-    () => Object.assign({}, ...(pages?.map((p) => p.people) ?? [])),
-    [pages],
-  );
-  usePeopleCache(people);
-  if (pages === undefined) {
-    return query.isError ? (
-      <ListError error={query.error} onRetry={() => void query.refetch()} />
-    ) : (
-      <Loading />
-    );
-  }
-  const events = pages.flatMap((p) => p.events.items);
+  const people = usePagePeople(list.pages);
   return (
-    <div className="flex flex-col gap-4">
-      {events.length === 0 ? (
-        <p className="py-4 text-center text-muted-foreground text-sm">{t("list.noResults")}</p>
-      ) : (
+    <ListState list={list}>
+      {(events) => (
         <ol className="flex flex-col rounded-lg border">
           {events.map((e) => (
             <li key={e.id} className="border-b last:border-b-0">
@@ -187,22 +153,7 @@ export function MemberTimeline({ userId, hasSection }: MemberPanelProps) {
           ))}
         </ol>
       )}
-      {query.isFetchNextPageError && (
-        <ListError error={query.error} onRetry={() => void query.fetchNextPage()} />
-      )}
-      {query.hasNextPage && (
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {t("list.loadMore")}
-          </Button>
-        </div>
-      )}
-    </div>
+    </ListState>
   );
 }
 
@@ -273,49 +224,27 @@ const panelMessages = 10;
 
 /** The person's latest deleted and edited messages (the list's default range), and All messages. */
 export function MemberMessages({ userId }: MemberPanelProps) {
-  const api = useApi();
   const filters = { ...noFilters, authors: [userId] };
-  const path = `${messagesQuery(filters)}&limit=${panelMessages}`;
-  const query = useQuery({
-    queryKey: ["modlog", "messages", path],
-    queryFn: ({ signal }) => api.get<Messages>(path, signal),
-    refetchInterval: false, // as useList
-    refetchOnWindowFocus: false,
-  });
+  const list = useList(messageList(`${messagesQuery(filters)}&limit=${panelMessages}`));
   const channels = useChannels();
-  const data = query.data;
-  usePeopleCache(data?.people ?? noPeople);
+  const people = usePagePeople(list.pages);
   const names = useMemo(
     (): Names => ({
-      people: data?.people ?? {},
-      threads: data?.threads ?? {},
+      people,
+      threads: Object.assign({}, ...(list.pages ?? []).map((p) => p.threads)),
       channels: new Map((channels.data?.channels ?? []).map((c) => [c.id, c])),
     }),
-    [data, channels.data],
+    [people, list.pages, channels.data],
   );
   const search = filterSearch(filters).toString();
-  const all = (
-    <Button variant="outline" size="sm" asChild className="self-start">
-      <Link to={{ pathname: messagesRoute, search }}>{t("member.allMessages")}</Link>
-    </Button>
-  );
-  if (data === undefined) {
-    return query.isError ? (
-      <ListError error={query.error} onRetry={() => void query.refetch()} />
-    ) : (
-      <Loading />
-    );
-  }
   return (
     <div className="flex flex-col gap-3">
-      {data.items.length === 0 ? (
-        <p className="py-4 text-center text-muted-foreground text-sm">{t("list.noResults")}</p>
-      ) : (
-        <MessageLog items={data.items} names={names} search={search} />
-      )}
-      {all}
+      <ListState list={list} latest>
+        {(items) => <MessageLog items={items} names={names} search={search} />}
+      </ListState>
+      <Button variant="outline" size="sm" asChild className="self-start">
+        <Link to={{ pathname: messagesRoute, search }}>{t("member.allMessages")}</Link>
+      </Button>
     </div>
   );
 }
-
-const noPeople = {};

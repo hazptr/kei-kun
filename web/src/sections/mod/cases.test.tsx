@@ -262,7 +262,7 @@ describe("case list", () => {
     expect(document.activeElement).toBe(box);
   });
 
-  it("doesn't ask for the loaded pages again when the window regains focus", async () => {
+  it("asks for its first page only when the window regains focus", async () => {
     const { api, calls } = listApi({
       [base]: cases([row()], "c1"),
       [`${base}?before=c1`]: cases([row({ number: 41 })]),
@@ -277,7 +277,7 @@ describe("case list", () => {
     focusManager.setFocused(true);
     focusManager.setFocused(undefined);
     await new Promise((r) => setTimeout(r, 50));
-    expect(calls).toHaveLength(before);
+    expect(calls.slice(before)).toEqual([base]);
   });
 
   it("holds back a short search with one line, and says the same for the server's query_short", async () => {

@@ -14,9 +14,10 @@ import {
   type Messages,
 } from "@/api/gen/modlog";
 import { useApi } from "@/app/api";
-import { DayInput, dayLabel, Field, FilterBar, ListState, useList } from "@/app/list";
-import { MemberPicker, type People, useNames, usePeopleCache } from "@/app/people";
-import { pollEvery, slowPollMs } from "@/app/query";
+import { DayInput, dayLabel, Field, FilterBar, ListState } from "@/app/list";
+import { useList } from "@/app/list-data";
+import { MemberPicker, type People, useNames, usePagePeople } from "@/app/people";
+import { pollEvery, pollMs, slowPollMs } from "@/app/query";
 import { errorText, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -32,6 +33,7 @@ import {
   type Kind,
   type MessageFilters,
   messageFilters,
+  messageList,
   messagesQuery,
   type Names,
   noFilters,
@@ -64,24 +66,20 @@ export function MessagesPage() {
   const path = messagesQuery(filters);
   const rangeBad = badRange(filters);
   const textTooLong = textRangeTooLong(filters);
-  const query = useList<MessageEntry, Messages>(
-    ["modlog", "messages", path],
-    path,
-    !rangeBad && !textTooLong,
-    false,
-  );
+  const list = useList<MessageEntry, Messages>({
+    ...messageList(path),
+    enabled: !rangeBad && !textTooLong,
+    // A text search reads many rows.
+    every: filters.q === "" ? pollMs : slowPollMs,
+  });
   const channels = useChannels();
-  const pages = query.data?.pages;
-  const pagePeople = useMemo<People>(
-    () => Object.assign({}, ...(pages?.map((p) => p.people) ?? [])),
-    [pages],
-  );
-  usePeopleCache(pagePeople);
+  const pages = list.pages;
+  const pagePeople = usePagePeople(pages);
   // Chips the page doesn't name are looked up once it has answered.
   const chipNames = useNames(
     filters.authors,
     pagePeople,
-    rangeBad || textTooLong || query.isSuccess,
+    rangeBad || textTooLong || pages !== undefined,
   );
   const names = useMemo((): Names => {
     const threads: Record<string, string> = {};
@@ -97,7 +95,7 @@ export function MessagesPage() {
   const apply = (next: MessageFilters, replace = false) =>
     setParams(filterSearch(next), { replace });
   const search = filterSearch(filters).toString();
-  const days = rangeDays(query.data?.pages[0]?.from);
+  const days = rangeDays(pages?.[0]?.from);
   const personName = (id: string) => {
     const n = names.people[id]?.name ?? "";
     return n === "" ? id : n;
@@ -198,7 +196,7 @@ export function MessagesPage() {
           </AlertTitle>
         </Alert>
       ) : (
-        <ListState query={query} lines={[CodeRangeTooLong]}>
+        <ListState list={list} lines={[CodeRangeTooLong]}>
           {(items) => <MessageLog items={items} names={names} search={search} />}
         </ListState>
       )}

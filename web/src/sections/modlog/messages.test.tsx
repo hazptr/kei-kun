@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
 import type { Channels, MessageEntry, MessageFile, Messages } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
 import { messagesQuery, noFilters } from "./model";
 import { section } from "./routes";
 
@@ -255,7 +255,7 @@ describe("messages page", () => {
     expect(router.state.location.search).toBe("?message=1300000000000000001");
   });
 
-  it("keeps an entry's view when a row is added above it, and shows whitespace edits", async () => {
+  it("keeps an entry and its view when rows of its run come in above and below, and shows whitespace edits", async () => {
     const edit = entry({
       id: 2,
       kind: "edited",
@@ -270,10 +270,19 @@ describe("messages page", () => {
     expect(article.querySelector("ins")?.textContent).toBe("added ↵\n");
     expect(article.querySelector("del")?.textContent).toBe("removed ·");
     await user.click(within(article).getByRole("radio", { name: "Before" }));
-    answers[list] = page([entry({ id: 3, content: "newer", at: local(13, 16, 29) }), edit]);
-    await queryClient.refetchQueries();
+    // The view's button has the focus: someone reads, and the new entry waits.
+    const newer = entry({ id: 3, content: "newer", at: local(13, 16, 29) });
+    answers[list] = page([newer, edit], "c1");
+    answers[`${list}?before=c1`] = page([entry({ id: 1, content: "older" })]);
+    await refetched(queryClient);
+    expect(screen.queryByText("newer")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "1 new" }));
     await screen.findByText("newer");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("older");
+    expect(screen.getAllByRole("link", { name: "sora.k" })).toHaveLength(1);
     const again = screen.getAllByRole("article")[1] as HTMLElement;
+    expect(again).toBe(article);
     expect(within(again).getByRole("radio", { name: "Before" }).getAttribute("aria-checked")).toBe(
       "true",
     );

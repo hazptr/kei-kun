@@ -23,17 +23,18 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   type AccessRecord,
+  accessHistory,
   concerns,
   fieldMessages,
   groupName,
   pickableRoles,
   sameGrant,
   sameSet,
-  useAccessHistory,
   useAccessRecord,
   widens,
 } from "./access-model";
 import { When } from "./list";
+import { useNewest } from "./list-data";
 import { PersonName } from "./people";
 import { errorText } from "./states";
 import { t } from "./strings";
@@ -200,13 +201,12 @@ export function RowConflict<V>({ record }: { readonly record: AccessRecord<V> })
 }
 
 function Written({ access }: { readonly access: Access }) {
-  const history = useAccessHistory();
+  const history = useNewest(accessHistory);
   const by = access.updatedBy;
-  const people = history.data?.pages.map((p) => p.people) ?? [];
   return (
     <span className="flex flex-wrap items-center gap-x-3">
       {t("access.revision", { revision: access.revision })}
-      {by !== "" && <PersonName id={by} person={people.find((p) => p[by] !== undefined)?.[by]} />}
+      {by !== "" && <PersonName id={by} person={history.data?.people[by]} />}
       {access.updatedAt !== null && <When at={access.updatedAt} />}
     </span>
   );

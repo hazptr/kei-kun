@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useId, useMemo, useState } from "react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { Navigate, NavLink, Outlet, useSearchParams } from "react-router";
 import {
   type Audit,
@@ -11,6 +11,7 @@ import {
   PathAudit,
   PathBinding,
 } from "@/api/gen/dashboard";
+import type { Page } from "@/api/gen/webapi";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -25,11 +26,11 @@ import {
   FilterBar,
   isId,
   ListState,
-  useList,
   validDay,
   When,
 } from "./list";
-import { memberPath, nameOf, type People, PersonName, usePeopleCache } from "./people";
+import { useList } from "./list-data";
+import { memberPath, nameOf, type People, PersonName, usePagePeople } from "./people";
 import { SectionsContext } from "./sections";
 import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
@@ -159,13 +160,13 @@ export function DashboardAudit() {
   const isMobile = useIsMobile();
   const path = auditQuery(filters);
   const rangeBad = badRange(filters);
-  const query = useList<AuditEntry, Audit>(["audit", path], path, !rangeBad);
-  const pages = query.data?.pages;
-  const people = useMemo<People>(
-    () => Object.assign({}, ...(pages?.map((p) => p.people) ?? [])),
-    [pages],
-  );
-  usePeopleCache(people);
+  const list = useList<AuditEntry, Audit>({
+    key: ["audit", path],
+    path,
+    id: (e) => e.id,
+    enabled: !rangeBad,
+  });
+  const people = usePagePeople(list.pages);
   const apply = (next: AuditFilters, replace = false) => setParams(filterSearch(next), { replace });
   const chips: { name: string; value: string; key: keyof AuditFilters }[] = [];
   if (filters.member !== "") {
@@ -199,7 +200,7 @@ export function DashboardAudit() {
           <AlertTitle>{t("list.badRange")}</AlertTitle>
         </Alert>
       ) : (
-        <ListState query={query}>
+        <ListState list={list}>
           {(items) =>
             isMobile ? (
               <AuditCards items={items} people={people} />
@@ -328,7 +329,7 @@ function StatusBadge({ status }: { status: number }) {
 }
 
 interface RowsProps {
-  readonly items: AuditEntry[];
+  readonly items: readonly AuditEntry[];
   readonly people: People;
 }
 
@@ -408,9 +409,13 @@ export function BindingAudit() {
 
 function BindingList() {
   const isMobile = useIsMobile();
-  const query = useList<BindingEntry>(["binding"], PathBinding);
+  const list = useList<BindingEntry, Page<BindingEntry>>({
+    key: ["binding"],
+    path: PathBinding,
+    id: (e) => e.id,
+  });
   return (
-    <ListState query={query}>
+    <ListState list={list}>
       {(items) =>
         isMobile ? (
           <ul className="divide-y rounded-lg border">

@@ -214,12 +214,13 @@ it is shown in a visible tab, so a new page is live without doing anything. An e
 ```tsx
 refetchInterval: pollEvery(slowPollMs), // seldom changes: channels, roles
 refetchInterval: pollEvery((r: Rewards) => (draining(r) ? outboxPollMs : pollMs)), // from its data
-refetchInterval: false, // a search, a preview, a list with Load more
+refetchInterval: false, // a search, a preview
 ```
 
 - Always through `pollEvery`, never a bare number: it leaves a query without data to its page's Retry,
   and ends with **New version**.
-- A query with `useInfiniteQuery` says `false`: an interval asks for every loaded page.
+- A list with Load more goes through [`useList` or `useSortedList`](#lists), never `useInfiniteQuery`: an
+  interval there asks for every loaded page.
 - An unchanged answer keeps the same data object, so nothing renders again. Key rows by their ID, and
   give a picture an address that changes only with it (`rev`), or each poll loads it anew.
 - A picker's `status` is `listStatus(query)`: a failed poll keeps the list it has.
@@ -228,6 +229,32 @@ refetchInterval: false, // a search, a preview, a list with Load more
 
 `src/app/live.test.tsx` counts each page's requests over a minute on fake timers and compares five
 tabs of it with the server's limit; a new page gets a line there.
+
+### Lists
+
+A list that loads page by page (`webapi.Page`) takes its data from `src/app/list-data.ts` and is shown by
+`ListState` (`src/app/list.tsx`), which has its loading, failure and empty states, Load more and the button
+for new rows ([ADR 0029](adr/0029-live-dashboard.md) §4; what the viewer sees:
+[dashboard.md](dashboard.md#live-pages)).
+
+```tsx
+const list = useList<CaseRow, Cases>({ key: ["mod", "cases", path], path, id: (c) => c.number });
+const people = usePagePeople(list.pages);
+return <ListState list={list}>{(items) => <CaseTable items={items} people={people} />}</ListState>;
+```
+
+- **`useList`** is for newest first: it polls the first page and works out what goes in and what waits
+  (`src/app/pages.ts`). `id` tells rows apart and orders them, higher first; a list in another order also
+  gives `newer`. `read` turns an answer that isn't a page into one.
+- **`useSortedList`** is for an order of its own, changed by hand and seldom: every page loaded is polled.
+- `latest` on `ListState` leaves out Load more: a panel of the latest rows, with `limit` in its path.
+- `useNewest` is the first page alone, of the same query: a header beside the list.
+- Key every row by its ID, and what groups rows by something that stays when a row comes in at either end
+  (`runKeys` of the Messages page): a changed key closes what is open in it and drops its focus.
+- A menu or a popover in a row has `aria-expanded` on its trigger (Radix sets it): that is how an open one
+  is known.
+
+`src/app/list-data.test.tsx` runs each list while rows come in; a new one gets an entry there.
 
 ### Edit forms
 

@@ -25,6 +25,9 @@ beforeEach(() => {
   });
 });
 
+// jsdom has no layout to scroll.
+window.scrollTo = () => undefined;
+
 // jsdom has no ResizeObserver; Radix's switch, checkbox and popover measure with it.
 globalThis.ResizeObserver ??= class {
   observe(): void {}

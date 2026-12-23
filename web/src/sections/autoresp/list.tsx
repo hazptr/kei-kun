@@ -5,7 +5,8 @@ import { Link, useSearchParams } from "react-router";
 import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
-import { ListState, useList } from "@/app/list";
+import { ListState } from "@/app/list";
+import { useSortedList } from "@/app/list-data";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
@@ -38,7 +39,7 @@ export function RulesPage() {
   const [params, setParams] = useSearchParams();
   const q = searchOf(params);
   const path = rulesPath(q);
-  const query = useList<RuleRow, Rules>([...listKey, path], path, true, false);
+  const list = useSortedList<RuleRow, Rules>({ key: [...listKey, path], path });
   const toggle = useToggle();
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -70,16 +71,18 @@ export function RulesPage() {
           onSearch={(next, replace) => setParams(searchParams(next), { replace })}
         />
         {toggle.isError && <Problem error={toggle.error} />}
-        <ListState query={query}>
+        <ListState list={list}>
           {(items) => (
             <ul className="divide-y rounded-lg border">
               {items.map((r) => (
                 <RuleItem
                   key={r.id}
                   r={r}
-                  // The switch shows where it is going until the list says so.
+                  // The switch shows where it is going until the list is read again.
                   enabled={
-                    toggle.isPending && toggle.variables.id === r.id ? !r.enabled : r.enabled
+                    toggle.isPending && toggle.variables.id === r.id
+                      ? !toggle.variables.enabled
+                      : r.enabled
                   }
                   busy={toggle.isPending}
                   onToggle={canManage ? toggle.mutate : undefined}

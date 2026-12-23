@@ -11,6 +11,7 @@ import {
   messagesQuery,
   noFilters,
   onCdn,
+  runKeys,
   textRangeTooLong,
 } from "./model";
 
@@ -165,6 +166,25 @@ describe("groupEntries", () => {
       entry({ id: 1, authorId: null, cached: false, at: at("2026-12-11T21:00:00") }),
     ]);
     expect(days[0]?.groups).toHaveLength(2);
+  });
+});
+
+describe("runKeys", () => {
+  const run = (...ids: number[]) => ids.map((id) => entry({ id }));
+  const keys = (m: ReadonlyMap<number, number>, ...ids: number[]) => ids.map((id) => m.get(id));
+
+  it("keeps a run's key while rows come in and go at both ends", () => {
+    const first = runKeys([run(5, 4), run(3)], new Map());
+    expect(keys(first, 5, 4, 3)).toEqual([5, 5, 3]);
+    const next = runKeys([run(7), run(6, 5, 4), run(3, 2)], first);
+    expect(keys(next, 7, 6, 5, 4, 3, 2)).toEqual([7, 5, 5, 5, 3, 3]);
+    expect(keys(runKeys([run(6, 5)], next), 6, 5)).toEqual([5, 5]);
+  });
+
+  it("gives the parts of a run that was split a key each", () => {
+    const whole = runKeys([run(5, 4, 2)], new Map());
+    const split = runKeys([run(5, 4), run(3), run(2)], whole);
+    expect(keys(split, 5, 4, 3, 2)).toEqual([5, 5, 3, 2]);
   });
 });
 

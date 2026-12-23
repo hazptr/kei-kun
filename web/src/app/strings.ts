@@ -231,6 +231,8 @@ const messages = {
   "access.revision": "Revision {revision}",
 
   "list.loadMore": "Load more",
+  "list.new": "{count} new",
+  "list.newMore": "{count}+ new",
   "list.noResults": "No results.",
   "list.rateLimited": "Too many requests.",
   "list.retryIn": "Wait: {seconds} s",

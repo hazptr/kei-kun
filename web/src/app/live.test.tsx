@@ -240,11 +240,23 @@ const everywhere = { "/api/me": 2, "/api/m/settings/groups": 2 };
 describe("a minute of each page", () => {
   it.each<[string, Record<string, number>]>([
     ["/", { "/api/status": 6, "/api/access": 6 }],
-    ["/access", { "/api/access": 6 }],
-    [`/access?check=${ana}`, { "/api/access": 6, [`/api/access/check/${ana}`]: 1 }],
-    ["/audit", {}],
-    ["/audit/binding", {}],
-    [`/members/${ana}`, { "/api/m/mod/cases": 6, "/api/m/modlog/channels": 1 }],
+    ["/access", { "/api/access": 6, "/api/access/history": 6 }],
+    [
+      `/access?check=${ana}`,
+      { "/api/access": 6, "/api/access/history": 6, [`/api/access/check/${ana}`]: 1 },
+    ],
+    ["/audit", { "/api/audit": 6 }],
+    ["/audit/binding", { "/api/binding": 6 }],
+    [
+      `/members/${ana}`,
+      {
+        "/api/m/mod/cases": 6,
+        "/api/m/modlog/messages": 6,
+        // The header and the history share it.
+        [`/api/m/modlog/people/${ana}`]: 6,
+        "/api/m/modlog/channels": 1,
+      },
+    ],
     ["/m/settings/modules", { "/api/modules": 6 }],
     ["/m/settings/antispam", { "/api/modules": 6, "/api/m/antispam/notice": 6 }],
     [
@@ -255,14 +267,14 @@ describe("a minute of each page", () => {
         "/api/m/settings/guild/roles": 1,
       },
     ],
-    ["/m/mod/cases", {}],
+    ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
-    ["/m/modlog/messages", { "/api/m/modlog/channels": 1 }],
-    ["/m/modlog/messages?q=hello", { "/api/m/modlog/channels": 1 }],
-    ["/m/tags", {}],
+    ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
+    ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
+    ["/m/tags", { "/api/m/tags/tags": 6 }],
     ["/m/tags/5", { "/api/m/tags/tags/5": 6 }],
     ["/m/tags/new", { "/api/m/tags/roles": 1 }],
-    ["/m/autoresp", {}],
+    ["/m/autoresp", { "/api/m/autoresp/rules": 6 }],
     [
       "/m/autoresp/3",
       {
@@ -480,20 +492,6 @@ describe("what a person is at", () => {
     expect(screen.getByText("Bans: 8")).toBeDefined();
     expect(screen.getByRole("img", { name: "Honeypot" })).toBe(picture);
     expect(picture.getAttribute("src")).toBe(src);
-  });
-
-  it("leaves the messages on a member's page to the reader", async () => {
-    const { calls } = await open(`/members/${ana}`);
-    expect(calls).toContain("/api/m/modlog/messages");
-    calls.length = 0;
-    await pass(30_100);
-    setHidden(true);
-    await pass(30_100);
-    setHidden(false);
-    fireEvent.focus(window);
-    await pass(100);
-    expect(calls).toContain("/api/m/mod/cases");
-    expect(calls).not.toContain("/api/m/modlog/messages");
   });
 
   it("leaves an open dialog and its focus alone", async () => {

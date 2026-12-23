@@ -104,6 +104,16 @@ export function usePeopleCache(people: People): void {
   }, [people, queryClient]);
 }
 
+/** The people a list's pages name, the first page naming one first; kept in the people cache. */
+export function usePagePeople(pages: readonly { readonly people: People }[] | undefined): People {
+  const people = useMemo<People>(
+    () => Object.assign({}, ...(pages ?? []).map((p) => p.people).reverse()),
+    [pages],
+  );
+  usePeopleCache(people);
+  return people;
+}
+
 /** A person's name, else their ID. */
 export function nameOf(people: People, id: string): string {
   const name = people[id]?.name ?? "";

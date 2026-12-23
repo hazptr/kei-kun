@@ -375,7 +375,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   asking the server; the server's `range_too_long` and `too_broad` messages show as one line,
   without Retry. Ranges are measured in hours on both sides, From's local midnight to the end
   of To's day (or now), so a 31-day range across a clock change is an hour longer or shorter,
-  and may be refused. The list isn't refetched when the window regains focus.
+  and may be refused.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
   **Dashboard** and **Binding**, the latter only with `dashboard.setup` (absent otherwise, and its
   path goes to Dashboard).
@@ -402,18 +402,33 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 
 | Every | What |
 |---|---|
-| 10 s | everything not named below |
-| 60 s | channels, roles, the emoji, the Access page's member check |
+| 10 s | everything not named below; of a list newest first, its first page |
+| 10 s for each page loaded | tags, auto responses: every loaded page |
+| 60 s | channels, roles, the emoji, the Access page's member check, Messages while a text is searched |
 | 30 s | `/api/me`, the settings groups |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
 | 3 s | the rewards while role syncs are due, stickies being posted |
 | 2 s | a restart under way |
 | 5 minutes | the bot's name and avatar (every 5 s until known) |
-| never | searches, previews, the members a resync would queue, people's names, and the lists that load page by page: cases, messages, audit, a member's header, history and messages, access history, tags, auto responses |
+| never | searches, previews, the members a resync would queue, people's names |
 
 A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
 refresh keeps what the page has and says nothing, except on the overview, which shows the error under
 it. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
+
+**Lists newest first** (cases, messages, both audit tabs, access history, a member's cases, messages and
+history) never move what someone reads. A row on screen changes in place: an edited reason, a new name.
+New rows go in on top while nobody reads; else a button at the top of the list, in view wherever it is
+scrolled, says **3 new**, or **50+ new** when there may be more than the page the server sent. It shows
+them, scrolls to the top and moves the focus to the list; its first label is announced. Someone reads while
+
+- the top of the list is scrolled out of view, or
+- a list on the page has the focus in it, a text selection or an open time or menu.
+
+After **50+ new** the list starts over from the newest page, and **Load more** goes on from there. Rows
+past the first page keep their content until the list is opened again.
+
+**Tags and auto responses** change in place, a new one at its place in the order.
 
 When the server's app is replaced by another build, the open pages say **New version** with **Reload**
 and stop refreshing. They never reload by themselves.

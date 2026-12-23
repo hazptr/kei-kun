@@ -5,14 +5,20 @@ import {
   KindEdited,
   MaxFilterIDs,
   MaxTextRangeDays,
+  type MemberEvent,
   type MessageEntry,
   type MessageFile,
+  type Messages,
   PathChannels,
   PathMessages,
   PathPerson,
+  type Profile,
 } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
+import type { Page } from "@/api/gen/webapi";
+import { newer } from "@/app/form-base";
 import { dayStart, isId, validDay } from "@/app/list";
+import type { ListSource } from "@/app/list-data";
 
 // The Messages page's model (ADR 0013 §6, §14): its filters as the URL holds them and as the API
 // takes them, the chat layout's grouping, mentions named, and what an attachment can show.
@@ -23,6 +29,26 @@ export const channelsPath = `${base}${PathChannels}`;
 export const channelsKey = ["modlog", "channels"] as const;
 /** The app's path of the Messages page. */
 export const messagesRoute = "/m/modlog/messages";
+/** The messages at `path` (messagesQuery) as a list. */
+export function messageList(path: string): ListSource<MessageEntry, Messages> {
+  return { key: ["modlog", "messages", path], path, id: (e) => e.id };
+}
+
+/** A person's profile as the list of their member history. */
+export interface ProfilePage extends Profile, Page<MemberEvent> {}
+
+/** A person's member history, newest first. */
+export function profileList(id: string): ListSource<MemberEvent, ProfilePage> {
+  return {
+    key: ["modlog", "person", id],
+    path: profilePath(id),
+    read: (p: Profile) => ({ ...p, ...p.events }),
+    id: (e) => e.id,
+    // An audit entry's event has the entry's time, earlier than when it was recorded.
+    newer: (a, b) => (a.at === b.at ? a.id > b.id : newer(a.at, b.at)),
+  };
+}
+
 /** GET /people/{id}'s path. */
 export function profilePath(id: string): string {
   return `${base}${PathPerson.replace("{id}", id)}`;
@@ -201,6 +227,27 @@ export function groupEntries(items: readonly MessageEntry[]): Day[] {
     prev = e;
   }
   return days;
+}
+
+/**
+ * A key per run of entries (a group, a day) that stays with the run: the one an entry of it had
+ * (`was`, by entry ID), else its first entry's ID. Rows come in at both ends of a run.
+ */
+export function runKeys(
+  runs: readonly (readonly MessageEntry[])[],
+  was: ReadonlyMap<number, number>,
+): Map<number, number> {
+  const used = new Set<number>();
+  const keys = new Map<number, number>();
+  for (const run of runs) {
+    const had = run.map((e) => was.get(e.id)).find((k) => k !== undefined && !used.has(k));
+    const key = had ?? run[0]?.id ?? 0;
+    used.add(key);
+    for (const e of run) {
+      keys.set(e.id, key);
+    }
+  }
+  return keys;
 }
 
 /** What names the people, channels and threads on the page, and mentions in its text. */

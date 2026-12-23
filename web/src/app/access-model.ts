@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Access,
   type Check,
@@ -8,6 +8,7 @@ import {
   PathAccess,
   PathCheck,
   PathHistory,
+  type Revision,
   type Role,
 } from "@/api/gen/accessapi";
 import { ApiError, useApi } from "./api";
@@ -20,6 +21,7 @@ import {
   useInstall,
   useReread,
 } from "./form-base";
+import type { ListSource } from "./list-data";
 import { pollEvery, slowPollMs } from "./query";
 
 // The Access page's data (ADR 0018 §8): GET and PATCH /api/access, the member check and the
@@ -184,23 +186,12 @@ export function useAccessCheck(user: string) {
 /** History page size. */
 export const historyLimit = 20;
 
-/** GET /api/access/history, newest first, paged by its cursor. */
-export function useAccessHistory() {
-  const api = useApi();
-  return useInfiniteQuery({
-    queryKey: accessHistoryKey,
-    queryFn: ({ pageParam, signal }) => {
-      const q = new URLSearchParams({ limit: String(historyLimit) });
-      if (pageParam !== "") {
-        q.set("before", pageParam);
-      }
-      return api.get<History>(`${PathHistory}?${q.toString()}`, signal);
-    },
-    refetchInterval: false, // as useList
-    initialPageParam: "",
-    getNextPageParam: (last) => (last.next === "" ? undefined : last.next),
-  });
-}
+/** GET /api/access/history, newest first. */
+export const accessHistory: ListSource<Revision, History> = {
+  key: accessHistoryKey,
+  path: `${PathHistory}?limit=${historyLimit}`,
+  id: (r) => r.revision,
+};
 
 /** The field errors of a failed save at one record ("grants.mod.ban"), their messages. */
 export function fieldMessages(err: unknown, field: string): string[] {

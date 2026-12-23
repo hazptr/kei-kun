@@ -37,6 +37,7 @@ import {
   messagesRoute,
   type Names,
   noFilters,
+  runKeys,
 } from "./model";
 
 // The message log as a chat (ADR 0013 §14): day dividers, one header per run of an author's
@@ -73,17 +74,29 @@ interface LogProps {
 /** The entries of every page loaded so far, newest first. */
 export function MessageLog({ items, names, search }: LogProps) {
   const [store] = useState(() => new Map<string, unknown>());
-  const days = useMemo(() => groupEntries(items), [items]);
+  const [keys] = useState(() => ({ days: new Map<number, number>(), groups: new Map() }));
+  const days = useMemo(() => {
+    const out = groupEntries(items);
+    keys.days = runKeys(
+      out.map((d) => d.groups.flatMap((g) => g.entries)),
+      keys.days,
+    );
+    keys.groups = runKeys(
+      out.flatMap((d) => d.groups.map((g) => g.entries)),
+      keys.groups,
+    );
+    return out;
+  }, [items, keys]);
   return (
     <EntryStore.Provider value={store}>
       <div className="flex flex-col rounded-lg border pb-2">
         {days.map((d) => (
-          // Keyed by the first entry: a day can come twice when recorded times run out of step
-          // with the order (a bulk delete across midnight).
-          <DaySection key={d.groups[0]?.entries[0]?.id} day={d.day}>
+          // Not keyed by the day: it can come twice when recorded times run out of step with the
+          // order (a bulk delete across midnight).
+          <DaySection key={keys.days.get(d.groups[0]?.entries[0]?.id ?? 0)} day={d.day}>
             <ol>
               {d.groups.map((g) => (
-                <li key={g.entries[0]?.id}>
+                <li key={keys.groups.get(g.entries[0]?.id ?? 0)}>
                   <GroupView group={g} names={names} search={search} />
                 </li>
               ))}

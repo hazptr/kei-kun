@@ -4,16 +4,8 @@ import { Link, useSearchParams } from "react-router";
 import { type CaseRow, type Cases, CodeQueryShort, MaxFilterIDs } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useNow } from "@/app/clock";
-import {
-  type Chip,
-  DayInput,
-  dayLabel,
-  Field,
-  FilterBar,
-  ListState,
-  useList,
-  When,
-} from "@/app/list";
+import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
+import { useList } from "@/app/list-data";
 import {
   MemberPicker,
   memberPath,
@@ -21,7 +13,7 @@ import {
   type People,
   PersonName,
   useNames,
-  usePeopleCache,
+  usePagePeople,
 } from "@/app/people";
 import { relativeTime, t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -37,6 +29,7 @@ import {
   badRange,
   type CaseFilters,
   caseFilters,
+  caseList,
   casesQuery,
   endLabels,
   filterSearch,
@@ -64,24 +57,13 @@ export function CasesPage() {
   const rangeBad = badRange(filters);
   const short = shortQuery(filters);
   const listed = !rangeBad && !short;
-  const query = useList<CaseRow, Cases>(["mod", "cases", path], path, listed, false);
-  const pages = query.data?.pages;
-  // The first page naming a person wins, so Load more keeps the rows' Person objects.
-  const pagePeople = useMemo<People>(() => {
-    const out: Record<string, Person> = {};
-    for (const p of pages ?? []) {
-      for (const [id, person] of Object.entries(p.people)) {
-        out[id] ??= person;
-      }
-    }
-    return out;
-  }, [pages]);
-  usePeopleCache(pagePeople);
+  const list = useList<CaseRow, Cases>({ ...caseList(path), enabled: listed });
+  const pagePeople = usePagePeople(list.pages);
   // Chips the page doesn't name are looked up once it has answered.
   const names = useNames(
     [...filters.members, ...filters.moderators],
     pagePeople,
-    !listed || query.isSuccess,
+    !listed || list.pages !== undefined,
   );
   const people = useMemo<People>(() => ({ ...names, ...pagePeople }), [names, pagePeople]);
   const apply = (next: CaseFilters, replace = false) => setParams(filterSearch(next), { replace });
@@ -133,7 +115,7 @@ export function CasesPage() {
   } else {
     body = (
       <ListState
-        query={query}
+        list={list}
         lines={[CodeQueryShort]}
         lineText={{ [CodeQueryShort]: t("mod.queryShort") }}
       >
@@ -348,7 +330,7 @@ function FilterForm({ filters, people, onChange }: FilterFormProps) {
 }
 
 interface RowsProps {
-  readonly items: CaseRow[];
+  readonly items: readonly CaseRow[];
   readonly people: People;
   /** The list's search (its filters), carried to the case page. */
   readonly search: string;

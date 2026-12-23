@@ -5,9 +5,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleText } from "./access-grants";
-import { groupName, useAccessCheck, useAccessHistory } from "./access-model";
+import { accessHistory, groupName, useAccessCheck } from "./access-model";
 import { useNow } from "./clock";
-import { MemberSearch, memberPath, nameOf, PersonName } from "./people";
+import { ListState } from "./list";
+import { useList } from "./list-data";
+import { MemberSearch, memberPath, nameOf, PersonName, usePagePeople } from "./people";
 import { ErrorState, Loading } from "./states";
 import { list, relativeTime, t } from "./strings";
 
@@ -146,71 +148,55 @@ const viaLabels = {
 
 /** The access group's revisions, newest first. */
 export function HistoryPanel() {
-  const history = useAccessHistory();
+  const revisions = useList(accessHistory);
   const now = useNow();
-  const items = history.data?.pages.flatMap((p) => p.items) ?? [];
-  const people = Object.assign({}, ...(history.data?.pages.map((p) => p.people) ?? []));
+  const people = usePagePeople(revisions.pages);
   return (
-    <Card>
+    <Card className="overflow-visible">
       <CardHeader>
         <CardTitle>
           <h2>{t("access.history")}</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {history.isPending ? (
-          <Loading />
-        ) : history.isError && items.length === 0 ? (
-          <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-        ) : items.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{t("access.historyEmpty")}</p>
-        ) : (
-          <ol className="flex flex-col divide-y">
-            {items.map((r) => {
-              const via =
-                r.via in viaLabels ? t(viaLabels[r.via as keyof typeof viaLabels]) : r.via;
-              return (
-                <li key={r.revision} className="flex flex-col gap-1 py-2">
-                  <span className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-medium">
-                      {t("access.revision", { revision: r.revision })}
+        <ListState list={revisions} empty={t("access.historyEmpty")}>
+          {(items) => (
+            <ol className="flex flex-col divide-y">
+              {items.map((r) => {
+                const via =
+                  r.via in viaLabels ? t(viaLabels[r.via as keyof typeof viaLabels]) : r.via;
+                return (
+                  <li key={r.revision} className="flex flex-col gap-1 py-2">
+                    <span className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-medium">
+                        {t("access.revision", { revision: r.revision })}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {t("access.historyChanged", {
+                          who: r.by === "" ? t("access.historySeed") : nameOf(people, r.by),
+                          via,
+                          when: relativeTime(r.at, now),
+                        })}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground text-xs">
-                      {t("access.historyChanged", {
-                        who: r.by === "" ? t("access.historySeed") : nameOf(people, r.by),
-                        via,
-                        when: relativeTime(r.at, now),
-                      })}
-                    </span>
-                  </span>
-                  {r.changes.length === 0 ? (
-                    <span className="text-muted-foreground text-xs">
-                      {t("access.historyNoChanges")}
-                    </span>
-                  ) : (
-                    <ul className="text-xs">
-                      {r.changes.map((c, i) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: a revision's lines never reorder
-                        <li key={i}>{c}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {history.hasNextPage && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            disabled={history.isFetchingNextPage}
-            onClick={() => void history.fetchNextPage()}
-          >
-            {t("list.loadMore")}
-          </Button>
-        )}
+                    {r.changes.length === 0 ? (
+                      <span className="text-muted-foreground text-xs">
+                        {t("access.historyNoChanges")}
+                      </span>
+                    ) : (
+                      <ul className="text-xs">
+                        {r.changes.map((c, i) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: a revision's lines never reorder
+                          <li key={i}>{c}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </ListState>
       </CardContent>
     </Card>
   );

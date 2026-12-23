@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntry, BindingEntry, Me } from "@/api/gen/dashboard";
 import type { Page } from "@/api/gen/webapi";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { apiError, fakeApi, me, renderApp, settled } from "@/test/app";
 import { auditFilters, auditQuery } from "./audit";
 import { dayLabel } from "./list";
 
@@ -282,17 +282,17 @@ describe("audit page", () => {
     expect(calls).toEqual(["/api/audit", "/api/audit"]);
   });
 
-  it("keeps the rows under the failure of a refetch", async () => {
+  it("keeps the rows when a refetch fails, and says nothing", async () => {
     const pages: Record<string, unknown> = { "/api/audit": page([entry()]) };
     const { api } = listApi(pages);
     const { queryClient } = renderApp(api, { path: "/audit" });
     const table = await screen.findByRole("table");
     pages["/api/audit"] = apiError(500, "internal", "Internal error.");
     await queryClient.refetchQueries({ queryKey: ["audit"] });
-    const failure = await screen.findByText("Internal error.");
+    await settled();
+    expect(screen.getByRole("table")).toBe(table);
     expect(rows()).toHaveLength(1);
-    expect(failure.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows any other failure with Retry", async () => {

@@ -1,5 +1,13 @@
-import { MaxFilterIDs, PathCase, PathCaseReason, PathCases } from "@/api/gen/mod";
+import {
+  type CaseRow,
+  type Cases,
+  MaxFilterIDs,
+  PathCase,
+  PathCaseReason,
+  PathCases,
+} from "@/api/gen/mod";
 import { dayStart, isId, validDay } from "@/app/list";
+import type { ListSource } from "@/app/list-data";
 import { type MessageId, t } from "@/app/strings";
 
 // The case list's filters (ADR 0013 §5, §14) as they are in the page's URL, and the requests
@@ -172,6 +180,11 @@ export function shortQuery(f: CaseFilters): boolean {
   }
   const span = Date.parse(dayStart(f.to, 1)) - Date.parse(dayStart(f.from));
   return span > shortRangeDays * 86_400_000;
+}
+
+/** The cases at `path` (casesQuery) as a list. */
+export function caseList(path: string): ListSource<CaseRow, Cases> {
+  return { key: ["mod", "cases", path], path, id: (c) => c.number };
 }
 
 /** GET /cases's path and query for the filters: "To" includes its whole day. */

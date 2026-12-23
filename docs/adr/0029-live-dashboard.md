@@ -138,6 +138,9 @@ Known limit: rows past the first page of a newest-first list keep their content 
 3. **`live-lists`**: §4 on every list and the timeline. *Done*: Vitest for reading by scroll, focus,
    selection and menu, the counts and *Load more* during a refresh; a scripted raid of 400 cases watched
    on a desktop and at 390 px.
+   *As built*: another list of the page in use counts as reading too, since rows coming in above it would
+   push it away; a member's cases and messages follow the same rule. Tags and auto responses are asked for
+   every 10 s for each page loaded, so a long list makes no more requests than a short one.
 
 Branches in flight merge in any order. Read-only pages need nothing; a page with an edit form adopts the
 shared base ([development.md](../development.md#edit-forms)).

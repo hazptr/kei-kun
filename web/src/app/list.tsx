@@ -1,12 +1,6 @@
-import {
-  type InfiniteData,
-  type QueryKey,
-  type UseInfiniteQueryResult,
-  useInfiniteQuery,
-} from "@tanstack/react-query";
-import { ListFilter, RotateCw, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { CodeRateLimited, CodeTooBroad, type Page } from "@/api/gen/webapi";
+import { ArrowUp, ListFilter, RotateCw, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CodeRateLimited, CodeTooBroad } from "@/api/gen/webapi";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,118 +8,99 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { ApiError, useApi } from "./api";
+import { ApiError } from "./api";
 import { useNow } from "./clock";
+import { type List, listAttribute } from "./list-data";
 import { ErrorState, Loading } from "./states";
 import { relativeTime, t } from "./strings";
 
-// The list conventions of ADR 0013 §3 and §14 as the pages see them: keyset pages continued by
-// Load more, the empty and error states, removable filter chips and times.
-
-/**
- * A keyset list at `path` (its filters already in the query string): pages of `Page<T>` continued
- * with ?before=<next>; the key holds the filters, so a change starts over from the newest page.
- * Nothing is fetched while `enabled` is false. `refetchOnFocus` false keeps a list from asking for
- * every loaded page again when the window regains focus.
- */
-export function useList<T, P extends Page<T> = Page<T>>(
-  key: QueryKey,
-  path: string,
-  enabled = true,
-  refetchOnFocus = true,
-): UseInfiniteQueryResult<InfiniteData<P, string>> {
-  const api = useApi();
-  return useInfiniteQuery({
-    queryKey: key,
-    enabled,
-    refetchOnWindowFocus: refetchOnFocus,
-    refetchInterval: false, // it would ask for every loaded page (ADR 0029 §4)
-    initialPageParam: "",
-    queryFn: ({ pageParam, signal }) => {
-      const sep = path.includes("?") ? "&" : "?";
-      const url = pageParam === "" ? path : `${path}${sep}before=${encodeURIComponent(pageParam)}`;
-      return api.get<P>(url, signal);
-    },
-    getNextPageParam: (last) => (last.next === "" ? undefined : last.next),
-  });
-}
-
-/** The rows of every page loaded so far. */
-export function listItems<T>(data: InfiniteData<Page<T>, string> | undefined): T[] {
-  return data?.pages.flatMap((p) => p.items) ?? [];
-}
+// How lists look (ADR 0013 §3 and §14): the rows with Load more, the empty and error states,
+// removable filter chips and times. Their data: list-data.ts.
 
 interface ListStateProps<T> {
-  readonly query: UseInfiniteQueryResult<InfiniteData<Page<T>, string>>;
+  readonly list: List<T>;
   /** Error codes whose server message is the whole answer: one line, no Retry. */
   readonly lines?: readonly string[];
   /** The page's own text for some of those codes, instead of the server's message. */
   readonly lineText?: Readonly<Record<string, string>>;
+  /** What a list without rows says; default "No results.". */
+  readonly empty?: string;
+  /** Without Load more: a panel of the latest rows. */
+  readonly latest?: boolean;
   /** The rows, rendered once there are some. */
-  readonly children: (items: T[]) => ReactNode;
+  readonly children: (items: readonly T[]) => ReactNode;
 }
 
 /**
  * A list's states: loading, the failure (too broad and rate limited as their own lines, anything
- * else with Retry), "No results.", or the rows with Load more while there is a next page. A failed
- * refetch keeps the rows it had, under the failure.
+ * else with Retry), "No results.", or the rows with Load more while there is a next page. Rows held
+ * back wait behind a button at the top of the list, in view wherever the list is scrolled.
  */
-export function ListState<T>({ query, lines, lineText, children }: ListStateProps<T>) {
-  // One array per change of the data, so a page can memoize what it builds from the rows.
-  const items = useMemo(() => listItems(query.data), [query.data]);
-  if (query.isPending) {
-    return <Loading />;
-  }
-  if (query.isError && query.data === undefined) {
-    return (
-      <ListError
-        error={query.error}
-        lines={lines}
-        lineText={lineText}
-        onRetry={() => void query.refetch()}
-      />
-    );
-  }
-  const refetchError = query.isRefetchError && (
-    <ListError
-      error={query.error}
-      lines={lines}
-      lineText={lineText}
-      onRetry={() => void query.refetch()}
-    />
-  );
-  if (items.length === 0) {
-    return (
-      <div className="flex flex-col gap-4">
-        {refetchError}
-        <p className="py-8 text-center text-muted-foreground text-sm">{t("list.noResults")}</p>
-      </div>
+export function ListState<T>({
+  list,
+  lines,
+  lineText,
+  empty = t("list.noResults"),
+  latest = false,
+  children,
+}: ListStateProps<T>) {
+  const { items, news } = list;
+  if (list.pages === undefined) {
+    return list.error === null ? (
+      <Loading />
+    ) : (
+      <ListError error={list.error} lines={lines} lineText={lineText} onRetry={list.retry} />
     );
   }
   return (
-    <div className="flex flex-col gap-4">
-      {refetchError}
-      {children(items)}
-      {query.isFetchNextPageError && (
-        <ListError
-          error={query.error}
-          lines={lines}
-          lineText={lineText}
-          onRetry={() => void query.fetchNextPage()}
-        />
+    <div
+      ref={list.root}
+      {...{ [listAttribute]: "" }}
+      tabIndex={-1}
+      className="relative min-w-0 outline-none"
+    >
+      {news !== undefined && (
+        <>
+          <p aria-live="polite" className="sr-only">
+            {news.announced}
+          </p>
+          {news.label !== "" && (
+            // Takes no room: nothing below it moves.
+            <div className="pointer-events-none sticky top-5 z-10 flex h-0 items-center justify-center">
+              <Button
+                size="sm"
+                className="pointer-events-auto rounded-full shadow-md"
+                onClick={news.show}
+              >
+                <ArrowUp aria-hidden />
+                {news.label}
+              </Button>
+            </div>
+          )}
+        </>
       )}
-      {query.hasNextPage && (
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {t("list.loadMore")}
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-col gap-4">
+        {items.length === 0 ? (
+          <p className="py-8 text-center text-muted-foreground text-sm">{empty}</p>
+        ) : (
+          children(items)
+        )}
+        {list.moreError !== null && (
+          <ListError
+            error={list.moreError}
+            lines={lines}
+            lineText={lineText}
+            onRetry={list.loadMore}
+          />
+        )}
+        {list.hasMore && !latest && (
+          <div className="flex justify-center">
+            <Button variant="outline" size="sm" disabled={list.loadingMore} onClick={list.loadMore}>
+              {t("list.loadMore")}
+            </Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
