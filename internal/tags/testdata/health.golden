@@ -1,6 +1,6 @@
 == prefix off: ok
 * Tags: 1
-Prefix: Off
+Prefixes: Off
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == prefix silent, a reply waiting: ok

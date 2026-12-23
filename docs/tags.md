@@ -8,8 +8,9 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 
 ## Using a tag
 
-- **Prefix form**: a message that starts with the prefix (`!` by default) followed at once by a
-  tag's name or alias, in any case: `!cf`, `!CF please`. The bot posts the tag in the channel. If
+- **Prefix form**: a message that starts with one of the [prefixes](#settings) (`!` by default) followed at
+  once by a tag's name or alias, in any case: `!cf`, `!CF please`. Where two prefixes start the
+  message (`!` and `!!`), the longer one is tried first, then the shorter if no tag follows the longer. The bot posts the tag in the channel. If
   the message is a reply, the tag replies to the message it replied to and, with `reply_ping` on,
   pings its author (never a bot, a webhook, a system message or the caller themself). The text after the name is
   `{args}`. Messages from bots, webhooks and the system are ignored, as
@@ -254,7 +255,10 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
   `would answer tag`: at Info at most once a minute, with `unlogged` counting the calls since the
   previous Info line, and each call at Debug. No effect in Shadow (prefix calls are silent
   anyway).
-- `prefix` (`!`): up to 5 characters with no white space. Empty turns the prefix form off.
+- `prefix` (`!`), labelled *Prefixes*: one or several, separated by spaces (`! ?`): at most 5, of at most
+  5 characters each. A save drops extra spaces and repeats. Empty turns the prefix form off. `?`, `??`,
+  `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#restart)
+  with several needs a change first.
 - `cooldown` (`5s`): from 0 to 10 minutes.
 - `reply_ping` (on), labelled *Ping replied member*: a prefix call sent as a reply pings the author
   of the message it replies to, unless that is a bot, a webhook or the caller.
@@ -351,8 +355,8 @@ within 30 s.
 
 ## Failure behaviour
 
-- **No database read per message.** Every tag lives in memory. The prefix step compares the prefix,
-  looks the name up in that index, checks the cooldown and queues the reply. It never waits on
+- **No database read per message.** Every tag lives in memory. The prefix step compares the prefixes
+  (split once per change of the setting), looks the name up in that index, checks the cooldown and queues the reply. It never waits on
   Discord or the database.
 - **Index**: reloaded after every change made here, once the command has answered (a reload at
   1,000 tags takes about 0.3 s, and a modal's answer must come within 3 s), so a tag can be
@@ -377,7 +381,7 @@ within 30 s.
   a time. A name taken, a limit reached, or the tag deleted or edited between the check and the
   write gets the same refusal as at the check, and nothing is written.
 
-**Health**: *Tags*; *Prefix* `Off` when the prefix form is off; when above 0 *Calls not deleted*,
+**Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Calls not deleted*,
 *Paused channels* and *Access cache misses*; and the queue *Replies*. On with `shadow` on, the row's silent switches name it (*Prefix: silent*); in
 Shadow the row shows the mode instead.
 

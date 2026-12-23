@@ -243,10 +243,30 @@ func decodeString(info FieldInfo, raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return cleanString(info, s)
+}
+
+// cleanString is s as the string field info keeps it, or why it can't.
+func cleanString(info FieldInfo, s string) (string, error) {
+	if info.words {
+		s = cleanWords(s)
+	}
 	if err := checkString(info, s); err != nil {
 		return "", err
 	}
 	return s, nil
+}
+
+// cleanWords is s's words, each once in the order they first come, one space between them
+// (Opts.Words).
+func cleanWords(s string) string {
+	words := strings.Fields(s)
+	seen := make(map[string]bool, len(words))
+	return strings.Join(slices.DeleteFunc(words, func(w string) bool {
+		again := seen[w]
+		seen[w] = true
+		return again
+	}), " ")
 }
 
 // checkString applies a string field's Optional and MaxLen, and refuses control characters

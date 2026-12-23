@@ -7,39 +7,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-func TestParseCall(t *testing.T) {
-	t.Parallel()
-	long := strings.Repeat("a", MaxName)
-	for _, c := range []struct {
-		content, prefix string
-		want            call
-		ok              bool
-	}{
-		{"!cf", "!", call{name: "cf"}, true},
-		{"!CF", "!", call{name: "CF"}, true},
-		{"!ua  some   args here ", "!", call{name: "ua", args: "some   args here"}, true},
-		{"!rules\nline two", "!", call{name: "rules", args: "line two"}, true},
-		{"?cf", "!", call{}, false},
-		{"cf", "!", call{}, false},
-		{"!", "!", call{}, false},
-		{"! cf", "!", call{}, false},
-		{"!\tcf", "!", call{}, false},
-		{" !cf", "!", call{}, false}, // the prefix starts the message
-		{"!!!", "!", call{name: "!!"}, true},
-		{"!cf", "", call{}, false}, // the prefix form off
-		{"t!cf x", "t!", call{name: "cf", args: "x"}, true},
-		{"!" + long, "!", call{name: long}, true},
-		{"!" + long + "a", "!", call{}, false},
-		{"!café", "!", call{name: "café"}, true}, // NFC
-		{"", "!", call{}, false},
-	} {
-		got, ok := parseCall(c.content, c.prefix)
-		if got != c.want || ok != c.ok {
-			t.Errorf("parseCall(%q, %q) = %+v, %v; want %+v, %v", c.content, c.prefix, got, ok, c.want, c.ok)
-		}
-	}
-}
-
 func TestNameRules(t *testing.T) {
 	t.Parallel()
 	if got := cleanName("  café \n"); got != "café" {

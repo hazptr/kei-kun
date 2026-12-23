@@ -96,6 +96,7 @@ type Module struct {
 	locales  locales
 	people   peopleResolver
 	index    *index
+	prefixes prefixes                       // tags.prefix, split
 	cool     *reply.Cooldowns[snowflake.ID] // by channel
 	quiet    *reply.Cooldowns[snowflake.ID] // of the answers only logged, by channel
 	shadow   reply.Throttle                 // shadow mode's "would answer tag" lines

@@ -75,7 +75,7 @@ type replyJob struct {
 }
 
 // OnMessage implements core.Trigger: the prefix step (ADR 0016). A member's message starting
-// with the prefix and a tag's name claims the message and queues the tag's reply, keyed by
+// with a prefix and a tag's name claims the message and queues the tag's reply, keyed by
 // channel; in the channel's cooldown or pause, or with nothing to send, it claims and sends nothing. A tag the author may
 // not use (its allowed roles) is passed like an unknown name: no claim, no cooldown, no log line
 // at Info. It reads the settings, the index, the cooldowns and the gateway caches only: no
@@ -92,17 +92,8 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		return core.Pass, nil
 	}
 	s := m.settings.Current()
-	c, ok := parseCall(dm.Content, s.Prefix)
+	t, args, ok := m.called(ctx, dm, m.prefixes.of(s.Prefix))
 	if !ok {
-		return core.Pass, nil
-	}
-	t, ok := m.index.get().lookup(c.name)
-	if !ok {
-		return core.Pass, nil
-	}
-	if !m.userOf(dm.Author.ID, dm.Member).may(t) {
-		m.log.DebugContext(ctx, "tag call not allowed", slog.String("tag", t.name),
-			slog.Uint64("channel", uint64(e.ChannelID)), slog.Uint64("user", uint64(dm.Author.ID)))
 		return core.Pass, nil
 	}
 	silent := m.silentPrefix(&s)
@@ -110,7 +101,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if silent {
 		verdict = core.Pass
 	}
-	who := m.callerOf(e.ChannelID, dm, c.args)
+	who := m.callerOf(e.ChannelID, dm, args)
 	r, now := m.renderer.call(t, who), m.now()
 	if r.empty() {
 		m.log.DebugContext(ctx, "tag call empty", slog.String("tag", t.name), slog.Uint64("channel", uint64(e.ChannelID)))

@@ -53,34 +53,6 @@ func contentRefusal(content string) core.Msg {
 // cleanContent is a body as saved (reply.CleanText).
 func cleanContent(content string) string { return reply.CleanText(content) }
 
-// call is a tag call parsed from a message: the name as typed (cleaned) and the text after it.
-type call struct {
-	name, args string
-}
-
-// parseCall reads a tag call from a message's content: the prefix, then at once the name up to
-// the first white space, then the arguments, trimmed. ok is false for a message that isn't one,
-// an empty prefix (the prefix form off) included.
-func parseCall(content, prefix string) (call, bool) {
-	if prefix == "" || !strings.HasPrefix(content, prefix) {
-		return call{}, false
-	}
-	rest := content[len(prefix):]
-	end := strings.IndexFunc(rest, unicode.IsSpace)
-	if end == 0 || rest == "" {
-		return call{}, false
-	}
-	name, args := rest, ""
-	if end > 0 {
-		name, args = rest[:end], strings.TrimSpace(rest[end:])
-	}
-	name = norm.NFC.String(name)
-	if utf8.RuneCountInString(name) > MaxName {
-		return call{}, false
-	}
-	return call{name: name, args: args}, true
-}
-
 // foldKey is name's index key, as the step compares a typed name with the stored ones. The
 // index is keyed by SQL's lower() of each stored name; a typed name is folded with Go's
 // strings.ToLower, which agrees with it but for rare characters (a name whose two lower cases

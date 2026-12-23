@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -91,6 +92,44 @@ func TestParseText(t *testing.T) {
 }
 
 // TestParseTextDecodes checks that every value ParseText produces decodes to what it says.
+// TestWords: a string of words (Opts.Words) comes out clean from a document and from text alike, and
+// its uncleaned form is the same value.
+func TestWords(t *testing.T) {
+	t.Parallel()
+	f := String("note", func(s *sample) *string { return &s.Note }, Opts{Section: "main", Optional: true, MaxLen: 5, Words: true})
+	for _, tt := range []struct{ name, in, want, msg string }{
+		{"clean", "a b", "a b", ""},
+		{"white space", " \t a \n  b\u00a0", "a b", ""},
+		{"repeats", "b a b a a", "b a", ""},
+		{"case kept", "a A", "a A", ""},
+		{"blank", "  ", "", ""},
+		{"too long once clean", "ab  cd ef", "", "note: must be at most 5 characters"},
+	} {
+		raw, err := json.Marshal(tt.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v sample
+		_, err = f.decode(&v, raw)
+		text, textErr := ParseText(f.Info(), tt.in)
+		if tt.msg != "" {
+			if err == nil || fieldError("note", err).Error() != tt.msg || textErr == nil || textErr.Error() != tt.msg {
+				t.Errorf("%s: errors %v and %v, want %s", tt.name, err, textErr, tt.msg)
+			}
+			continue
+		}
+		if err != nil || v.Note != tt.want {
+			t.Errorf("%s: decoded %q, %v; want %q", tt.name, v.Note, err, tt.want)
+		}
+		if textErr != nil || !sameJSON(t, text, json.RawMessage(strconv.Quote(tt.want))) {
+			t.Errorf("%s: parsed %s, %v; want %q", tt.name, text, textErr, tt.want)
+		}
+		if !SameValue(f.Info(), raw, text) {
+			t.Errorf("%s: %s and %s aren't the same value", tt.name, raw, text)
+		}
+	}
+}
+
 func TestParseTextDecodes(t *testing.T) {
 	t.Parallel()
 	s := sampleSpec()

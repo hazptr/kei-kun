@@ -64,6 +64,7 @@ func TestCheckSpec(t *testing.T) {
 			Section: "main", Optional: true, MaxLen: 3, Multiline: true, Placeholder: true,
 		})), ""},
 		{"multiline int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Multiline: true})), `key "count": Opts.Multiline is for a string`},
+		{"words int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Words: true})), `key "count": Opts.Words is for a string`},
 		{"placeholder duration", replace("wait", Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main", Placeholder: true})), `key "wait": Opts.Placeholder is for a string`},
 		{"placeholder channel", replace("room", Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", Placeholder: true})), `key "room": Opts.Placeholder is for a string`},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},

@@ -19,7 +19,7 @@ import (
 // "1h30m", "1w2d"), bools as strconv.ParseBool reads them, enums one of the values, strings as
 // they are, records as Records describes ("warn duration=0; timeout duration=10m", values
 // possibly single-quoted, a record field not given taking its zero value). The text is trimmed first, strings included (a
-// stored string never starts or ends with whitespace). "" unsets an ID, a list, a records value
+// stored string never starts or ends with whitespace), and a string of words cleaned (Opts.Words). "" unsets an ID, a list, a records value
 // or an Optional string, and is an error for any other kind. Errors are core.FieldErrors naming
 // f.Key, or a record field of it (core.ItemField); records report their first problem.
 func ParseText(f FieldInfo, s string) (json.RawMessage, error) {
@@ -51,12 +51,10 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 			return nil, core.ErrNotDuration("")
 		}
 		return encodeDuration(d)
-	case KindString, KindEnum:
-		check := checkString
-		if f.Kind == KindEnum {
-			check = checkEnum
-		}
-		if err := check(f, s); err != nil {
+	case KindString:
+		return parseStringText(f, s)
+	case KindEnum:
+		if err := checkEnum(f, s); err != nil {
 			return nil, err
 		}
 		return encodeJSON(s)
@@ -71,6 +69,14 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 	default:
 		return nil, fmt.Errorf("unknown kind %q", f.Kind)
 	}
+}
+
+func parseStringText(f FieldInfo, s string) (json.RawMessage, error) {
+	s, err := cleanString(f, s)
+	if err != nil {
+		return nil, err
+	}
+	return encodeJSON(s)
 }
 
 func parseIDText(s string) (json.RawMessage, error) {

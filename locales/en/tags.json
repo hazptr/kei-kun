@@ -349,13 +349,13 @@
   "@settings.section.calls": {
     "description": "Settings section: tags called in a message with the prefix."
   },
-  "settings.prefix.label": "Prefix",
+  "settings.prefix.label": "Prefixes",
   "@settings.prefix.label": {
-    "description": "Settings label."
+    "description": "Settings label: what a message starts with to call a tag, one or several."
   },
-  "settings.prefix.help": "Starts a tag call in a message, as in !rules; empty: off.",
+  "settings.prefix.help": "Separate several with spaces: ! ?",
   "@settings.prefix.help": {
-    "description": "Settings help."
+    "description": "Settings help: how to write several prefixes; the two characters at the end are the example and stay as written."
   },
   "settings.cooldown.label": "Cooldown",
   "@settings.cooldown.label": {
@@ -484,13 +484,13 @@
   "@health.not_deleted": {
     "description": "Health figure: messages calling a tag that the bot should have deleted and could not, since it started."
   },
-  "health.prefix": "Prefix",
+  "health.prefix": "Prefixes",
   "@health.prefix": {
-    "description": "Health figure: the prefix that calls a tag in a message; shown only when it is off."
+    "description": "Health figure: the prefixes that call a tag in a message; shown only while there are none."
   },
   "health.prefix_off": "Off",
   "@health.prefix_off": {
-    "description": "Health figure's value: calling tags by a prefix is off."
+    "description": "Health figure's value: no prefix, so no message calls a tag."
   },
   "health.paused": "Paused channels",
   "@health.paused": {

@@ -697,7 +697,8 @@ label message),
 `Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1),
 `Records` (a bounded list of records read and written as one value, such as a ladder's steps).
 IDs and lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
-string must not be blank nor start or end with whitespace, checked before `Validate` runs. `settings.ParseText` turns trimmed text (a
+string must not be blank nor start or end with whitespace, checked before `Validate` runs. `Words` marks a
+string of words: extra white space and repeated words are dropped before those checks. `settings.ParseText` turns trimmed text (a
 CLI argument, a form field) into a value of the field's kind; `""` unsets. `settings.FormatText` is
 its inverse (every stored value's text parses back to it), which `kei-kun settings show` prints.
 

@@ -197,6 +197,9 @@ runs again.
 With GitHub references answered in all channels, also pick at least one reference channel: a version from
 before that setting (`reference_scope`) refuses the group without one, and the whole GitHub module is down
 until it has one.
+With several [tag prefixes](tags.md#settings) (`! ?`), also leave one: a version that knows only one refuses the space
+(`prefix: must not contain " "`), and the whole tags module is down (no `/tag`, no Tags page, no tag in an auto response) until
+`prefix` holds one and the bot restarted (`kei-kun settings set tags prefix '!'`). The tags themselves are untouched.
 
 ## Backups
 

@@ -110,6 +110,9 @@ type Opts struct {
 	// Multiline, on a String: the text may run over several lines, so forms give it a text
 	// area and trim the value they send (a trailing newline isn't padding to refuse).
 	Multiline bool
+	// Words, on a String: the value is words separated by white space, kept with one space
+	// between them and each word once, the first of its repeats.
+	Words bool
 	// Placeholder, on a String: the field has the message <group>.settings.<key>.placeholder,
 	// shown in the empty input (what an empty value stands for).
 	Placeholder bool
@@ -167,6 +170,8 @@ type FieldInfo struct {
 	staleAsDefault bool
 	// placeholder: Opts.Placeholder.
 	placeholder bool
+	// words: Opts.Words.
+	words bool
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -310,6 +315,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			silent:         o.Silent,
 			staleAsDefault: o.StaleAsDefault,
 			placeholder:    o.Placeholder,
+			words:          o.Words,
 		},
 		ptr:   ptr,
 		codec: c,

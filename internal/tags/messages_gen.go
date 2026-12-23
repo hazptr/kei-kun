@@ -220,11 +220,11 @@ func msgHealthPaused() core.Msg {
 	}
 }
 
-// msgHealthPrefix: "Prefix"
+// msgHealthPrefix: "Prefixes"
 func msgHealthPrefix() core.Msg {
 	return core.Msg{
 		ID:      "tags.health.prefix",
-		Pattern: "Prefix",
+		Pattern: "Prefixes",
 	}
 }
 

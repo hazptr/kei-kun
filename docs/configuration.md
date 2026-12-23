@@ -490,7 +490,7 @@ with the [settings CLI](#settings-cli) or the dashboard.
 | Setting | Default | Valid | Description |
 |---|---|---|---|
 | `tags` `shadow` | `true` | | *Prefix: silent*. In a module On, prefix calls are logged (`would answer tag`) and get no reply; `/tag` answers. No effect in Shadow. |
-| `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
+| `tags` `prefix` | `!` | at most 5 prefixes of at most 5 characters, separated by spaces (`! ?`); empty: off | *Prefixes*. Each starts a tag call in a message (`!cf`, `?cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `reply_ping` | `true` | | *Ping replied member*. A prefix call sent as a reply pings the author of the message it replies to; never a bot, a webhook, a system message or the caller. |
 

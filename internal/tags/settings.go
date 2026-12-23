@@ -2,9 +2,9 @@ package tags
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -20,7 +20,8 @@ const (
 
 // Bounds of the settings (ADR 0016).
 const (
-	maxPrefix   = 5
+	maxPrefixes = 5
+	maxPrefix   = 5 // characters of each
 	maxCooldown = 10 * time.Minute
 )
 
@@ -28,7 +29,8 @@ const (
 type Settings struct {
 	// Shadow logs what the prefix form would answer and answers nothing; the commands work.
 	Shadow bool
-	// Prefix starts a tag call in a message ("!cf"); "" turns the prefix form off.
+	// Prefix holds the prefixes that start a tag call in a message ("!cf"), separated by a space;
+	// "" turns the prefix form off.
 	Prefix string
 	// Cooldown is a channel's quiet time after a tag was posted there; 0 is none.
 	Cooldown time.Duration
@@ -51,7 +53,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Fields: []settings.Field[Settings]{
 			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.String(keyPrefix, func(s *Settings) *string { return &s.Prefix }, settings.Opts{
-				Section: calls, Optional: true, MaxLen: maxPrefix,
+				Section: calls, Optional: true, Words: true,
 			}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: calls}),
 			settings.Bool(keyReplyPing, func(s *Settings) *bool { return &s.ReplyPing }, settings.Opts{Section: calls}),
@@ -62,9 +64,12 @@ func SettingsSpec() settings.Spec[Settings] {
 // Validate reports what the module can't work with, by setting key.
 func (s Settings) Validate() error {
 	var errs []error
-	if i := strings.IndexFunc(s.Prefix, unicode.IsSpace); i >= 0 {
-		r, _ := utf8.DecodeRuneInString(s.Prefix[i:])
-		errs = append(errs, core.ErrForbiddenChar(keyPrefix, string(r)))
+	prefixes := strings.Fields(s.Prefix)
+	if len(prefixes) > maxPrefixes {
+		errs = append(errs, core.ErrAtMostItems(keyPrefix, maxPrefixes))
+	}
+	if slices.ContainsFunc(prefixes, func(p string) bool { return utf8.RuneCountInString(p) > maxPrefix }) {
+		errs = append(errs, core.ErrEntryTooLong(keyPrefix, maxPrefix))
 	}
 	if s.Cooldown < 0 || s.Cooldown > maxCooldown {
 		errs = append(errs, core.ErrBetween(keyCooldown, time.Duration(0), maxCooldown))
