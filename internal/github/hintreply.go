@@ -157,6 +157,7 @@ func (m *Module) queueHint(ctx context.Context, j *hintJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key:    j.channel,
 		Name:   "hints",
+		Low:    true, // at most half the queue, the rest is the references'
 		Routes: sendRoutes,
 		Run:    func(ctx context.Context) error { return m.hint(ctx, j) },
 		Drop: func() int {

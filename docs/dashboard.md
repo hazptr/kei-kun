@@ -666,8 +666,8 @@ descriptions: the app has no validation rules of its own.
   waiting for Save.
 - **Inputs by kind**: `bool` a switch; `int` a number field (sent as a JSON number, or as typed
   when it isn't a whole number JavaScript holds exactly, so the server's problem names it);
-  `duration` a text field with its units inside (`m/h/d/w`; screen readers get `e.g. 30m, 1h, 2d,
-  1w`), trimmed when sent; `string` a text field, its length limit in the state line (a longer
+  `duration` a text field with its units inside (`s/m/h/d/w`; screen readers get `e.g. 30s, 5m,
+  1h, 2d, 1w`), trimmed when sent; `string` a text field, its length limit in the state line (a longer
   value is the server's to refuse), a growing text area for a `multiline` one, trimmed when sent
   (a trailing newline isn't refused as padding, and one typed onto the value in use is no
   change), and the field's `placeholder` in either while it is empty; `enum` a select over `choices`; `channel` and `role` a button

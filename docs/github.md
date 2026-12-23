@@ -643,9 +643,10 @@ extensions drop out of a message before its issues are picked, so `Example Scans
 after a hint about `Example Scans` there is a hint about `Other Reader` alone. A hint that goes out
 to no one (dropped by a full queue or at shutdown, hints no longer `on` or the channel paused by the
 time it runs, waiting at least 1 minute (expired by the queue), refused by the thread's stored limits when it runs, or a send
-that failed) gives back its in-memory limits unless a later hint took their place. The maps are
-bounded: 10 000 members, 10 000 member-extension and 10 000 channel-extension entries; full, the entries
-past their wait go; past a bound a message gets no hint. Rows older than 90 days are purged ([Index](#index)).
+that failed) gives back its in-memory limits unless a later hint took their place: the hint before it counts again. The
+maps are bounded: 10 000 members, 10 000 member-extension and 10 000 channel-extension entries. A new entry in
+a full one drops its 1000 oldest, so a member always gets their hint, and one of those dropped may get the
+same hint early. Hints take at most half the reply queue, so they never crowd out reference replies. Rows older than 90 days are purged ([Index](#index)).
 
 **The chain step** is the references' step (`OnMessage` gives the message to both; their database
 reads share one `db.Bound`). The hints' part (`hintreply.go`) reads the message, the settings, the

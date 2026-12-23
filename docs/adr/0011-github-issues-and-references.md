@@ -1084,4 +1084,6 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   `hint_wait_channel_extension` (2 min, 0 to 1 d: outside threads, whoever asks); 0 is no limit. They hold at
   once for hints already given. An extension held back drops out of a message alone, so its other one is
   still hinted. §2: would-be hints count against each other in `trial`, but are forgotten once hints are on.
-  The limits per thread don't change.
+  The limits per thread don't change. The maps hold 10,000 entries each; a new one in a full map drops the
+  1,000 oldest, at the cost of an early repeat, rather than refuse the hint. Hints are `Low` in the reply
+  queue (ADR 0014): at most half of it, so they can't crowd out references.

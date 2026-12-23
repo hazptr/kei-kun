@@ -1,7 +1,6 @@
 package github
 
 import (
-	"maps"
 	"regexp"
 	"slices"
 	"sync"
@@ -22,11 +21,12 @@ const (
 	maxHintExtensions = 2
 	// maxThreadHints is how many hints one thread gets in total.
 	maxThreadHints = 3
-	// maxHintMembers, maxHintMemberPkgs and maxHintChannelPkgs bound the maps: past them, expired
-	// entries are dropped; a hint whose entries still find no room isn't given.
+	// maxHintMembers, maxHintMemberPkgs and maxHintChannelPkgs bound the maps: a new entry in a
+	// full one drops its oldest hintDropShare-th, the expired ones first among them.
 	maxHintMembers     = 10000
 	maxHintMemberPkgs  = 10000
 	maxHintChannelPkgs = 10000
+	hintDropShare      = 10
 	// maxTrialShown is how many would-be hints health shows in trial.
 	maxTrialShown = 5
 )
@@ -141,16 +141,15 @@ type hintLimits struct {
 
 func newHintLimits() *hintLimits {
 	return &hintLimits{
-		members:     lastHints[snowflake.ID]{limit: maxHintMembers, at: map[snowflake.ID]time.Time{}},
-		memberPkgs:  lastHints[memberPkg]{limit: maxHintMemberPkgs, at: map[memberPkg]time.Time{}},
-		channelPkgs: lastHints[channelPkg]{limit: maxHintChannelPkgs, at: map[channelPkg]time.Time{}},
+		members:     lastHints[snowflake.ID]{limit: maxHintMembers, at: map[snowflake.ID]hintTimes{}},
+		memberPkgs:  lastHints[memberPkg]{limit: maxHintMemberPkgs, at: map[memberPkg]hintTimes{}},
+		channelPkgs: lastHints[channelPkg]{limit: maxHintChannelPkgs, at: map[channelPkg]hintTimes{}},
 	}
 }
 
 // mayAdmit returns the extensions of pkgs a hint by author in ch could still be about at now,
 // counting nothing: those past the waits of the member and, outside a thread, of the channel. None
-// when the member's own wait runs or a map has no room for the hint, so a message the limits would
-// refuse costs no database read.
+// while the member's own wait runs. So a message the limits would refuse costs no database read.
 func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -158,25 +157,25 @@ func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread boo
 }
 
 // admit takes the limits for a hint by author in ch about pkgs at now: false, counting nothing,
-// when mayAdmit would no longer admit every one of pkgs (a message took the room meanwhile).
+// when mayAdmit would no longer admit every one of pkgs (another message was admitted meanwhile).
 func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(pkgs) == 0 || len(l.free(ch, author, pkgs, thread, w, now)) != len(pkgs) {
 		return false
 	}
-	l.members.at[author] = now
+	l.members.put(author, now)
 	for _, p := range pkgs {
-		l.memberPkgs.at[memberPkg{author, p}] = now
+		l.memberPkgs.put(memberPkg{author, p}, now)
 		if !thread {
-			l.channelPkgs.at[channelPkg{ch, p}] = now
+			l.channelPkgs.put(channelPkg{ch, p}, now)
 		}
 	}
 	return true
 }
 
 // unsent gives back what admit took at at for a hint that went out to no one, unless a later
-// hint took its place.
+// hint took its place: the hint before it counts again, which a wait raised meanwhile may reach.
 func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []string, thread bool, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -201,61 +200,64 @@ func (l *hintLimits) free(ch, author snowflake.ID, pkgs []string, thread bool, w
 	if l.members.held(author, w.member, now) {
 		return nil
 	}
-	var out []string
-	var byMember []memberPkg
-	var byChannel []channelPkg
-	for _, p := range pkgs {
-		mp, cp := memberPkg{author, p}, channelPkg{ch, p}
-		if l.memberPkgs.held(mp, w.memberPkg, now) || (!thread && l.channelPkgs.held(cp, w.channelPkg, now)) {
-			continue
-		}
-		out, byMember = append(out, p), append(byMember, mp)
-		if !thread {
-			byChannel = append(byChannel, cp)
-		}
-	}
-	if !l.members.room([]snowflake.ID{author}, w.member, now) || !l.memberPkgs.room(byMember, w.memberPkg, now) ||
-		!l.channelPkgs.room(byChannel, w.channelPkg, now) {
-		return nil
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(pkgs), func(p string) bool {
+		return l.memberPkgs.held(memberPkg{author, p}, w.memberPkg, now) ||
+			(!thread && l.channelPkgs.held(channelPkg{ch, p}, w.channelPkg, now))
+	})
 }
 
-// lastHints is when each key last had a hint, for at most limit keys.
+// hintTimes are when a key last had a hint, and the one before it (zero: none known), which counts
+// again should the last go out to no one.
+type hintTimes struct{ last, before time.Time }
+
+// lastHints are the hint times of at most limit keys.
 type lastHints[K comparable] struct {
 	limit int
-	at    map[K]time.Time
+	at    map[K]hintTimes
 }
 
-// held reports whether k had a hint less than wait before now.
+// held reports whether k had a hint less than wait before now; with no wait, never.
 func (l *lastHints[K]) held(k K, wait time.Duration, now time.Time) bool {
 	t, ok := l.at[k]
-	return ok && now.Sub(t) < wait
+	return ok && wait > 0 && now.Sub(t.last) < wait
 }
 
-// room reports whether keys fit, dropping the entries past wait when they don't.
-func (l *lastHints[K]) room(keys []K, wait time.Duration, now time.Time) bool {
-	if l.fits(keys) {
-		return true
+// put records a hint for k at now, making room for a new key in a full map.
+func (l *lastHints[K]) put(k K, now time.Time) {
+	t, ok := l.at[k]
+	if !ok && len(l.at) >= l.limit {
+		l.dropOldest()
 	}
-	maps.DeleteFunc(l.at, func(_ K, t time.Time) bool { return now.Sub(t) >= wait })
-	return l.fits(keys)
+	l.at[k] = hintTimes{last: now, before: t.last}
 }
 
-// fits reports whether keys, those not held yet added, are within the limit.
-func (l *lastHints[K]) fits(keys []K) bool {
-	n := len(l.at)
-	for _, k := range keys {
-		if _, ok := l.at[k]; !ok {
-			n++
-		}
+// dropOldest drops the hintDropShare-th of the limit with the oldest hints, at least one. A batch,
+// so that a map that stays full is sorted once per batch of new keys, not for each.
+func (l *lastHints[K]) dropOldest() {
+	type entry struct {
+		key  K
+		last time.Time
 	}
-	return n <= l.limit
+	entries := make([]entry, 0, len(l.at))
+	for k, t := range l.at {
+		entries = append(entries, entry{k, t.last})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return a.last.Compare(b.last) })
+	for _, e := range entries[:max(1, l.limit/hintDropShare)] {
+		delete(l.at, e.key)
+	}
 }
 
-// undo drops k's entry if it is the hint given at at.
+// undo takes back the hint given for k at at: the last, or the one before it.
 func (l *lastHints[K]) undo(k K, at time.Time) {
-	if t, ok := l.at[k]; ok && t.Equal(at) {
+	t, ok := l.at[k]
+	switch {
+	case !ok:
+	case t.last.Equal(at) && t.before.IsZero():
 		delete(l.at, k)
+	case t.last.Equal(at):
+		l.at[k] = hintTimes{last: t.before}
+	case t.before.Equal(at):
+		l.at[k] = hintTimes{last: t.last}
 	}
 }

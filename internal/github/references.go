@@ -21,7 +21,8 @@ import (
 )
 
 // The reply queue's sizes and budgets (docs/github.md#references). A channel gets at most one
-// reply per 10 s, so the queue holds about one item per busy channel.
+// reference reply per 10 s, so they take about one item per busy channel; hints, which have no such
+// limit, are Low and take at most half the queue.
 const (
 	// replyWorkers is how many replies are worked on at once: each resolves up to 3 references
 	// (a live lookup waits up to 5 s for GitHub) and sends one message.

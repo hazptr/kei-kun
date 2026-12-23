@@ -25,7 +25,7 @@ export function DurationInput({
       <Input
         id={id}
         aria-label={label}
-        className="pr-16"
+        className="pr-20"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={invalid || undefined}

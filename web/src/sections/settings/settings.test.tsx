@@ -341,9 +341,9 @@ describe("settings form", () => {
     // The duration's units are always there, and the full hint is read with the field.
     expect(dur.getAttribute("aria-describedby")).toContain("setting-honeypot_delete_messages-hint");
     expect(document.getElementById("setting-honeypot_delete_messages-hint")?.textContent).toBe(
-      "e.g. 30m, 1h, 2d, 1w",
+      "e.g. 30s, 5m, 1h, 2d, 1w",
     );
-    expect(screen.getAllByText("m/h/d/w")).not.toHaveLength(0);
+    expect(screen.getAllByText("s/m/h/d/w")).not.toHaveLength(0);
     expect(screen.getByRole("textbox", { name: "Channels" })).toHaveProperty("value", "3");
     const note = screen.getByRole("textbox", { name: "Note" });
     expect(note).toHaveProperty("value", "");
