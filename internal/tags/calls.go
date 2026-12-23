@@ -63,28 +63,59 @@ func parseCall(content, prefix string) (call, bool) {
 	return call{name: name, args: args}, true
 }
 
-// called is the tag dm calls after one of prefixes, with the call's arguments. A tag dm's author may
-// not use counts as an unknown name, so a shorter prefix may still find one. A message that starts
-// with none of the prefixes allocates nothing.
+// child is c read as a call of two words: its name and the first word after it joined with "-"
+// ("!rule 10" is rule-10), then the rest. ok is false without a word, or with one too long for a name.
+func (c call) child() (call, bool) {
+	word, args := c.args, ""
+	if end := strings.IndexFunc(word, unicode.IsSpace); end >= 0 {
+		word, args = word[:end], strings.TrimSpace(word[end:])
+	}
+	word = norm.NFC.String(word)
+	if word == "" || utf8.RuneCountInString(c.name)+1+utf8.RuneCountInString(word) > MaxName {
+		return call{}, false
+	}
+	return call{name: c.name + "-" + word, args: args}, true
+}
+
+// called is the tag dm calls after one of prefixes, with the call's arguments: the tag its first word
+// names or, when that is one and the first two words name another (call.child), that one. A tag
+// dm's author may not use counts as an unknown name, so a shorter prefix may still find one. A
+// message that starts with none of the prefixes, or with no tag after them, allocates nothing (but
+// for a word in capitals, folded to look it up).
 func (m *Module) called(ctx context.Context, dm *discord.Message, prefixes []string) (*entry, string, bool) {
 	var u *user
+	snap := m.index.get()
+	// find is the tag called name if dm's author may use it.
+	find := func(name string) (*entry, bool) {
+		t, ok := snap.lookup(name)
+		if !ok {
+			return nil, false
+		}
+		if u == nil {
+			u = m.userOf(dm.Author.ID, dm.Member)
+		}
+		if !u.may(t) {
+			m.log.DebugContext(ctx, "tag call not allowed", slog.String("tag", t.name),
+				slog.Uint64("channel", uint64(dm.ChannelID)), slog.Uint64("user", uint64(dm.Author.ID)))
+			return nil, false
+		}
+		return t, true
+	}
 	for _, p := range prefixes {
 		c, ok := parseCall(dm.Content, p)
 		if !ok {
 			continue
 		}
-		t, ok := m.index.get().lookup(c.name)
+		t, ok := find(c.name)
 		if !ok {
 			continue
 		}
-		if u == nil {
-			u = m.userOf(dm.Author.ID, dm.Member)
+		if two, ok := c.child(); ok {
+			if sub, ok := find(two.name); ok {
+				return sub, two.args, true
+			}
 		}
-		if u.may(t) {
-			return t, c.args, true
-		}
-		m.log.DebugContext(ctx, "tag call not allowed", slog.String("tag", t.name),
-			slog.Uint64("channel", uint64(dm.ChannelID)), slog.Uint64("user", uint64(dm.Author.ID)))
+		return t, c.args, true
 	}
 	return nil, "", false
 }

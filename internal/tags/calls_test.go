@@ -119,6 +119,40 @@ func TestCalledPrefixes(t *testing.T) {
 	}
 }
 
+// TestCalledChild: the word after a tag's name picks the tag named by both, joined with "-".
+func TestCalledChild(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", MaxName-2)
+	m := callModule(rowsOf(
+		[]string{"rule", "r"}, []string{"rule-10", "rule-ten", "rule10", "R-X"}, []string{"rule-10-b"}, []string{"faq-1"},
+		[]string{"Größe"}, []string{"größe-é"}, []string{"b"}, []string{"b-" + long},
+	))
+	for _, tt := range []struct{ name, content, tag, args string }{
+		{"by name", "!rule 10", "rule-10", ""},
+		{"by alias", "!rule ten", "rule-10", ""},
+		{"by the parent's alias", "!r x", "rule-10", ""},
+		{"an alias joins as typed", "!r 10", "rule", "10"},
+		{"another case", "!RULE TEN", "rule-10", ""},
+		{"more text", "!rule 10  please  read ", "rule-10", "please  read"},
+		{"several spaces", "!rule   10", "rule-10", ""},
+		{"a new line", "!rule\n10\nplease", "rule-10", "please"},
+		{"one level", "!rule 10 b", "rule-10", "b"},
+		{"the child as parent", "!rule-10 b", "rule-10-b", ""},
+		{"unknown child", "!rule 11 please", "rule", "11 please"},
+		{"no word", "!rule", "rule", ""},
+		{"unknown parent", "!faq 1", "", ""},
+		{"in full", "!rule-10 x", "rule-10", "x"},
+		{"in one word", "!rule10 x", "rule-10", "x"},
+		{"composed", "!größe e\u0301", "größe-é", ""},
+		{"longest name", "!b " + long, "b-" + long, ""},
+		{"over a name's length", "!b " + long + "a", "b", long + "a"},
+	} {
+		if tag, args := calledBy(t, m, "! ?", tt.content); tag != tt.tag || args != tt.args {
+			t.Errorf("%s: %q calls %q with %q, want %q with %q", tt.name, tt.content, tag, args, tt.tag, tt.args)
+		}
+	}
+}
+
 // TestCalledAllocates nothing for a message that calls no tag: the step sees every message.
 func TestCalledAllocates(t *testing.T) { //nolint:paralleltest // testing.AllocsPerRun counts the whole process's
 	m := callModule(rowsOf([]string{"cf"}))
@@ -157,6 +191,71 @@ func TestStepPrefixForbidden(t *testing.T) {
 	e.settle()
 	if got := contents(e); !slices.Equal(got, []string{"Open", "Restricted"}) {
 		t.Errorf("sent %q", got)
+	}
+}
+
+// TestStepChild: the child answers with its text, its count, its deletion and the rest as {args}.
+func TestStepChild(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	parent := e.createWith("rule", "Rules: {args}", Options{DeleteCall: true})
+	child := e.create("rule-10", "Ten: {args}", "rule-ten")
+	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.start()
+	for _, content := range []string{"!rule 10", "!rule TEN and more", "!rule 11 please"} {
+		if v := e.step(chanA, content); v != core.Claim {
+			t.Errorf("%q: verdict %v, want claim", content, v)
+		}
+		e.settle()
+	}
+	if got, want := contents(e), []string{"Ten: ", "Ten: and more", "Rules: 11 please"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	p, _ := e.tag(parent)
+	c, _ := e.tag(child)
+	if p.Uses != 1 || c.Uses != 2 {
+		t.Errorf("uses: parent %d, child %d; want 1 and 2", p.Uses, c.Uses)
+	}
+	if got := methods(e); len(got) != 4 || !strings.HasPrefix(got[3], discordtest.MethodDeleteMessage) {
+		t.Errorf("calls %q, want only the parent's call deleted", got)
+	}
+	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.step(chanA, "!rule 10")
+	if !strings.Contains(e.logs.String(), `msg="would answer tag" module=tags tag=rule-10`) {
+		t.Errorf("Shadow doesn't name the child:\n%s", e.logs)
+	}
+}
+
+// TestStepChildForbidden: a child the caller may not use is an unknown word: the parent answers as
+// without it. A parent they may not use is an unknown name, whatever follows it.
+func TestStepChildForbidden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	staff := Options{AllowedRoles: []snowflake.ID{staffRole}}
+	e.create("rule", "Rules: {args}")
+	e.createWith("rule-10", "Ten", staff)
+	e.createWith("staff", "Staff", staff)
+	e.create("staff-list", "List")
+	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.start()
+	asStaff := msgOpts{author: staffID, roles: []snowflake.ID{staffRole}}
+	for _, tt := range []struct {
+		content string
+		o       msgOpts
+		want    core.Verdict
+	}{
+		{"!rule 10 x", msgOpts{}, core.Claim},
+		{"!staff list", msgOpts{}, core.Pass},
+		{"!rule 10 x", asStaff, core.Claim},
+		{"!staff list", asStaff, core.Claim},
+	} {
+		if v := e.step(chanA, tt.content, tt.o); v != tt.want {
+			t.Errorf("%q by %d: verdict %v, want %v", tt.content, tt.o.author, v, tt.want)
+		}
+		e.settle()
+	}
+	if got, want := contents(e), []string{"Rules: 10 x", "Ten", "List"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
 	}
 }
 

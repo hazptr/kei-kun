@@ -15,6 +15,10 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
   pings its author (never a bot, a webhook, a system message or the caller themself). The text after the name is
   `{args}`. Messages from bots, webhooks and the system are ignored, as
   are messages anti-spam dropped or another step claimed.
+- **Two words**: when the word after a tag's name, joined to it with `-`, is another name or alias, that tag
+  answers, with the rest as `{args}`: `!rule 10 please` posts `rule-10` with `please`. Else `rule` answers,
+  with `10 please`. The first word must itself be a tag the member may use, a `rule-10` they may not use counts as
+  no tag, and only one word is joined. Uses, *Delete prefix call* and Shadow's log are those of the tag that answered.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
   messages there, and anyone while the channel is cooling down, get it ephemerally under
@@ -187,7 +191,7 @@ The Tags section, under `dashboard.use`, has three pages:
   was last changed. An imported tag still needing review shows "Needs review"; a tag with an embed
   "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes call".
   *Export* downloads `tags.json`; *Import* (holders of `tags.import`) opens the import.
-- **New tag** (`/m/tags/new`): name, body, the embed (*Add embed*:
+- **New tag** (`/m/tags/new`): name (with a line on [two words](#using-a-tag), also under a new alias), body, the embed (*Add embed*:
   [the embed editor](dashboard.md#embeds)), a
   preview of the message as Discord shows it, the [placeholders](#placeholders) filled in as for the
   viewer, without arguments: `{random:…}` shows its first choice, and `{channel}` and arguments without

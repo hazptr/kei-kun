@@ -675,6 +675,7 @@ const messages = {
   "tags.new": "New tag",
   "tags.create": "Create",
   "tags.name": "Name",
+  "tags.nameArgs": 'With a tag "rule", "rule-10" also answers "rule 10".',
   "tags.alias": "Alias",
   "tags.aliases": "Aliases",
   "tags.body": "Body",

@@ -222,6 +222,16 @@ describe("new tag", () => {
     expect(screen.getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("says how a name of two words is called", async () => {
+    const { api } = tagsApi({});
+    render(api, "/m/tags/new");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    const described = (name.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toEqual(["0 / 32", 'With a tag "rule", "rule-10" also answers "rule 10".']);
+  });
+
   it("shows the server's refusal as it comes and stays", async () => {
     const { api } = tagsApi({}, () => apiError(409, "refused", "The name faq is taken."));
     const { user, router } = render(api, "/m/tags/new");
@@ -463,6 +473,7 @@ describe("tag page", () => {
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Add alias" }));
     await user.type(screen.getByRole("textbox", { name: "Alias" }), "help{Enter}");
+    expect(screen.getByText(/"rule-10" also answers "rule 10"/)).toBeDefined();
     expect(await screen.findByText("The name help is taken.")).toBeDefined();
     expect(screen.getByRole("textbox", { name: "Alias" })).toBeDefined();
   });

@@ -33,7 +33,8 @@ interface FieldProps {
   readonly onChange: (v: string) => void;
 }
 
-/** A name (primary or alias): its label, the input and its length in characters. */
+/** A name (primary or alias): its label, the input, its length in characters and how a name of
+ * two words is called. */
 export function NameField({
   id,
   label,
@@ -53,12 +54,15 @@ export function NameField({
       <Input
         id={id}
         autoComplete="off"
-        aria-describedby={`${id}-count`}
+        aria-describedby={`${id}-count ${id}-args`}
         aria-invalid={n > MaxName}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         {...rest}
       />
+      <p id={`${id}-args`} className="text-muted-foreground text-xs">
+        {t("tags.nameArgs")}
+      </p>
     </div>
   );
 }
