@@ -1098,8 +1098,9 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
     `version_at` can't tell: it also moves when an index is rolled back, restored, or lists a package again.
   - A fixed issue is matched as ADR 0027 matches it, by its form answer when that names one extension, else by its
     title: a passing mention in the title would name a wrong version. Open issues stay matched by either.
-  - An issue closed before its extension was first listed (`first_at`) asked for it, and is never shown as fixed. A new
-    package name counts as a new extension.
+  - An issue closed before its extension is known to be listed (`first_at`) may have asked for it, and is never shown as
+    fixed. So one closed before the bot first read the repository has no line. A new package name counts as a new
+    extension.
   - What closed an issue isn't asked, so one closed by hand counts, about 6 % by ADR 0027's count. The rest of ADR
     0027's limits hold too: a build started before the merge and published after the closing is named until the
     next one; after a gap in the checks any version found an hour or more after the closing counts; and a mass rebuild

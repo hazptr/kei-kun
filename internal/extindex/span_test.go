@@ -169,12 +169,13 @@ func TestListedAt(t *testing.T) {
 	}
 	h.serve(testURL, alpha(5, "Alpha"))
 	h.poll(0)
-	if l := listing("org.example.alpha"); !l.At.IsZero() || !l.Added.IsZero() {
-		t.Errorf("since the seed = %+v, want no time", l)
+	seeded := listing("org.example.alpha")
+	if l := seeded; !l.At.IsZero() || l.Added.IsZero() {
+		t.Errorf("since the seed = %+v, want no version time and a listed one", l)
 	}
 	serve(alpha(6, "Alpha"))
 	out := listing("org.example.alpha")
-	if !out.Since.Equal(current) || !out.At.After(out.Since) || !out.Added.IsZero() {
+	if !out.Since.Equal(current) || !out.At.After(out.Since) || !out.Added.Equal(seeded.Added) {
 		t.Errorf("updated = %+v, want since %v", out, current)
 	}
 	serve(alpha(6, "Alpha Two"))
@@ -258,7 +259,15 @@ func TestTopAtMigration(t *testing.T) {
 		h.exec(`INSERT INTO extindex_changes (guild_id, url, created_at, since, diff) VALUES ($1, $2, $3, $4, $5::text::jsonb)`,
 			testGuild, testURL, at.Add(c.after), at.Add(c.after-5*time.Minute), c.diff)
 	}
+	h.exec(`UPDATE extindex_feeds SET seeded_at = now() - interval '60 days'`)
 	h.exec(up)
+	var week time.Time // before the change log's first
+	if err = h.m.pool.QueryRow(h.ctx, `SELECT first_at FROM extindex_packages WHERE pkg = 'org.example.delta'`).Scan(&week); err != nil {
+		t.Fatal(err)
+	}
+	if ago := time.Since(week); ago < 7*24*time.Hour || ago > 7*24*time.Hour+time.Hour {
+		t.Errorf("read 60 days ago: first_at %v ago, want 7 days", ago)
+	}
 	got, err := h.m.Listed(h.ctx, h.m.pool, []string{"org.example.alpha", "org.example.beta", "org.example.gamma", "org.example.delta", "org.example.epsilon"})
 	if err != nil {
 		t.Fatal(err)
@@ -266,11 +275,21 @@ func TestTopAtMigration(t *testing.T) {
 	for pkg, want := range map[string][3]time.Time{
 		"org.example.alpha": {at, at.Add(2*time.Second - 5*time.Minute), at.Add(-5 * time.Hour)},
 		"org.example.beta":  {at.Add(-time.Hour), {}, at.Add(-4 * time.Hour)},
-		"org.example.gamma": {}, "org.example.delta": {}, "org.example.epsilon": {},
+		"org.example.gamma": {2: week}, "org.example.delta": {2: week}, "org.example.epsilon": {2: week},
 	} {
 		if l := got[pkg]; len(l) != 1 || !l[0].At.Equal(want[0]) || !l[0].Since.Equal(want[1]) || !l[0].Added.Equal(want[2]) {
 			t.Errorf("%s = %+v, want %v", pkg, l, want)
 		}
+	}
+
+	// A repository read since: nothing is known from before.
+	h.exec(down)
+	h.exec(`UPDATE extindex_feeds SET seeded_at = now() - interval '2 days'`)
+	h.exec(up)
+	var fresh bool
+	if err = h.m.pool.QueryRow(h.ctx, `SELECT p.first_at = f.seeded_at FROM extindex_packages p JOIN extindex_feeds f USING (guild_id, url)
+		WHERE p.pkg = 'org.example.delta'`).Scan(&fresh); err != nil || !fresh {
+		t.Errorf("read 2 days ago: first_at = seeded_at is %v, %v", fresh, err)
 	}
 }
 

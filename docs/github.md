@@ -413,8 +413,8 @@ seen after the closing, and either not listed yet at a check after it, or seen a
 two checks at most three polls (15 minutes if longer) apart. No line for:
 
 - an extension without a new version since the bot first read its repository: when it came out isn't known;
-- one that was itself first listed after the closing (`Listed`'s `Added`), at any version: the issue asked for it. A new
-  package name counts as a new extension;
+- one not known to be listed before the closing (`Listed`'s `Added`), at any version: the issue may have asked for it. A new
+  package name counts as a new extension, and nothing is known from before the bot first read the repository;
 - a removed one, and one rolled back to an older version;
 - one that several repositories list, unless all list the same version and each since the closing;
 - one that shares its display name with another extension, unless the issue is about both and both have the same

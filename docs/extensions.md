@@ -124,7 +124,7 @@ What features read, each taking a `db.DBTX` where a caller may want its own tran
 | `Filter()` | the display filter (`content`, `languages`); safe extensions only while the group is invalid |
 | `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID; each with `Since`, when the index was last known to be current before it |
 | `HeadAt(t)` | the change log's head as it was at `t`: a cursor from then |
-| `Listed(packages)` | which repositories list each of the packages given, with its version there, when that version was first listed (`At`) and when the index was last known to be current before that (`Since`); no `At` for one listed since the seed or below an earlier version; and when the package itself was first listed (`Added`), none for one listed since the seed |
+| `Listed(packages)` | which repositories list each of the packages given, with its version there, when that version was first listed (`At`) and when the index was last known to be current before that (`Since`); no `At` for one listed since the seed or below an earlier version; and since when the package itself is known to be listed (`Added`), at the earliest since the seed |
 | `Interval()` | how often a repository is polled; 0 while the group is invalid |
 | `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
 | `Extensions()` | the [catalog](#catalog) |

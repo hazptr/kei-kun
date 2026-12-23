@@ -383,7 +383,7 @@ type Listing struct {
 	// last known to be current before that: it came out between the two, as a ChangeSet's changes did.
 	// Zero when unknown: At for a version listed since the seed, or below one listed before.
 	At, Since time.Time
-	// Added is when the package itself was first listed, on the same clock; zero: since the seed.
+	// Added is since when the package itself is known to be listed, on the same clock; never zero.
 	Added time.Time
 }
 
@@ -399,7 +399,7 @@ func (s *Service) Listed(ctx context.Context, q db.DBTX, pkgs []string) (map[str
 	}
 	for i := range rows {
 		r := &rows[i]
-		l := Listing{URL: r.Url, Code: r.Code, Version: r.Version, Added: deref(r.FirstAt)}
+		l := Listing{URL: r.Url, Code: r.Code, Version: r.Version, Added: r.FirstAt}
 		if r.Code == r.TopCode && r.TopAt != nil {
 			l.At, l.Since = *r.TopAt, deref(r.TopSince)
 		}

@@ -41,14 +41,14 @@ WHERE guild_id = $1 AND url = $2;
 -- Packages stored as listed, given as a JSON array of objects. version_at is the poll time of a
 -- changed code or a re-add and stays otherwise; a new row takes the given one (NULL on the seed).
 -- top_code only rises; top_at is the database's clock when it does (NULL on the seed), top_since the
--- feed's current_at, read before UpdateFeed moves it. first_at is a new row's alone, as top_at.
+-- feed's current_at, read before UpdateFeed moves it. first_at is a new row's
+-- alone, by its default.
 INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
-                              source_ids, updated_at, version_at, top_at, top_since, first_at, name_key, keys, search)
+                              source_ids, updated_at, version_at, top_at, top_since, name_key, keys, search)
 SELECT sqlc.arg(guild_id), sqlc.arg(url), p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
        p.lib, p.sources, p.source_ids, sqlc.arg(at)::timestamptz, sqlc.narg(version_at)::timestamptz,
        CASE WHEN sqlc.narg(version_at)::timestamptz IS NOT NULL THEN now() END,
        (SELECT f.current_at FROM extindex_feeds f WHERE f.guild_id = sqlc.arg(guild_id) AND f.url = sqlc.arg(url)),
-       CASE WHEN sqlc.narg(version_at)::timestamptz IS NOT NULL THEN now() END,
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset(sqlc.arg(packages)::jsonb)
     AS p (pkg text, name text, code bigint, version text, langs text[], content text, apk text, icon text,
