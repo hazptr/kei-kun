@@ -9,10 +9,12 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
 
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/db"
@@ -73,23 +75,31 @@ func TestRolesAndAnnouncements(t *testing.T) {
 	}
 }
 
-// TestResyncRolesOff: a resync asked for while reward_roles is off is answered as ever, changes no
-// role and leaves nothing that turning it on would run.
+// TestResyncRolesOff: a resync asked for while reward_roles is off, for all or for one member, is
+// refused, queues nothing and isn't audited; rolesync deletes the rows stored before, and turning it
+// on runs none of them.
 func TestResyncRolesOff(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	g := discordtest.GuildID
 	addReward(t, pool, g, rLow, 5)
 	putXP(t, pool, g, member1, Cum(6), false)
-	exec(t, pool, `INSERT INTO level_role_syncs (guild_id, user_id, next_at, attempts) VALUES ($1, $2, now() + interval '1 hour', 3), ($3, $2, now(), 0)`,
-		db.ID64(g), db.ID64(member2), db.ID64(otherGuild))
 	h := pgModule(t, pool, g, newClock())
 	cacheRoles(h)
 	h.cacheMember(member1)
-	rec, _ := h.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: ResyncRequest{}, viewer: staffViewer()})
-	if got := decodeAs[Resynced](t, rec, http.StatusOK); got.Queued != 1 || got.Outbox != (Outbox{Due: 1, Retrying: 1}) {
-		t.Errorf("resynced %+v", got)
+	h.cacheMember(member2)
+	for _, req := range []ResyncRequest{{}, {Member: member1}} {
+		rec, summary := h.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: req, viewer: staffViewer()})
+		if f := refusedField(t, rec); f.Field != "" || f.Message != "Give reward roles: off." || summary != "" {
+			t.Errorf("resync of %d: refused %+v, audited %q", req.Member, f, summary)
+		}
 	}
+	if n := syncCount(t, pool, g); n != 0 {
+		t.Errorf("%d syncs queued, want none", n)
+	}
+	exec(t, pool, `INSERT INTO level_role_syncs (guild_id, user_id, next_at, attempts)
+		VALUES ($1, $3, now(), 0), ($1, $4, now() + interval '1 hour', 3), ($2, $4, now(), 0)`,
+		db.ID64(g), db.ID64(otherGuild), db.ID64(member1), db.ID64(member2))
 	h.m.rolesync(t.Context())
 	if n := syncCount(t, pool, g); n != 0 || len(h.m.queuedSyncs()) != 0 {
 		t.Errorf("%d syncs stored, %v queued; want none", n, h.m.queuedSyncs())
@@ -118,12 +128,12 @@ func migrationHalves(t *testing.T) (up, down string) {
 	return up, down
 }
 
-// levelsDocs are the stored levels document and its audit rows', by version.
-func levelsDocs(t *testing.T, pool *pgxpool.Pool) (current string, audit []string) {
+// levelsDocs are guild's stored levels document and its audit rows', by version.
+func levelsDocs(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID) (current string, audit []string) {
 	t.Helper()
 	err := pool.QueryRow(t.Context(), `SELECT value::text,
 		(SELECT array_agg(a.value::text ORDER BY a.version) FROM guild_settings_audit a WHERE a.guild_id = s.guild_id AND a.grp = s.grp)
-		FROM guild_settings s WHERE s.guild_id = $1 AND s.grp = 'levels'`, db.ID64(discordtest.GuildID)).Scan(&current, &audit)
+		FROM guild_settings s WHERE s.guild_id = $1 AND s.grp = 'levels'`, db.ID64(guild)).Scan(&current, &audit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,19 +149,20 @@ func sameJSON(t *testing.T, a, b string) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-// TestSplitMigration: levels.shadow becomes reward_roles and announce from every state it was
-// stored in, nothing that was silent starting; the document loads, the latest audit row follows, the
-// older ones and other groups stay, and Down reads back as silent wherever the old shape can't say it.
-func TestSplitMigration(t *testing.T) {
-	t.Parallel()
-	const silent = `{"reward_roles": false, "announce": "off", "announce_channel": "5"}`
-	for _, tt := range []struct {
-		name, old, want, down string
-		roles                 bool
-		announce              AnnounceMode
-	}{
+// splitState is a state levels.shadow was stored in: the old document, what the migration makes of
+// it, what Down makes of that, and whether it gave roles and announced.
+type splitState struct {
+	name, old, up, down string
+	roles               bool
+	announce            AnnounceMode
+}
+
+// splitStates are the states to migrate from.
+func splitStates() []splitState {
+	return []splitState{
 		{
-			"stored true", `{"shadow": true, "announce": "channel", "announce_channel": "5"}`, silent,
+			"stored true", `{"shadow": true, "announce": "channel", "announce_channel": "5"}`,
+			`{"reward_roles": false, "announce": "off", "announce_channel": "5"}`,
 			`{"shadow": true, "announce": "off", "announce_channel": "5"}`, false, AnnounceOff,
 		},
 		{
@@ -161,7 +172,8 @@ func TestSplitMigration(t *testing.T) {
 		},
 		{"stored false, announcements by default", `{"shadow": false}`, `{"reward_roles": true}`, `{"shadow": false}`, true, AnnounceOff},
 		{
-			"nothing stored", `{"announce": "channel", "announce_channel": "5"}`, silent,
+			"nothing stored", `{"announce": "channel", "announce_channel": "5"}`,
+			`{"reward_roles": false, "announce": "off", "announce_channel": "5"}`,
 			`{"shadow": true, "announce": "off", "announce_channel": "5"}`, false, AnnounceOff,
 		},
 		{"empty", `{}`, `{"reward_roles": false, "announce": "off"}`, `{"shadow": true, "announce": "off"}`, false, AnnounceOff},
@@ -169,20 +181,57 @@ func TestSplitMigration(t *testing.T) {
 			"unreadable", `{"shadow": "no", "announce": "here"}`, `{"reward_roles": false, "announce": "off"}`,
 			`{"shadow": true, "announce": "off"}`, false, AnnounceOff,
 		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
+	}
+}
+
+// putSplitStates stores guild's levels group with one version per splitStates entry, starting at
+// its index first, so the last of them is current; the entries' indexes by version are returned.
+func putSplitStates(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, first int) []int {
+	t.Helper()
+	states := splitStates()
+	order := make([]int, len(states))
+	for i := range order {
+		order[i] = (first + i) % len(states)
+	}
+	exec(t, pool, `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'levels', $2, $3)`,
+		db.ID64(guild), states[order[len(order)-1]].old, len(order))
+	for i, n := range order {
+		exec(t, pool, `INSERT INTO guild_settings_audit (guild_id, grp, version, value, via) VALUES ($1, 'levels', $2, $3, 'cli')`,
+			db.ID64(guild), i+1, states[n].old)
+	}
+	return order
+}
+
+// TestSplitMigration: levels.shadow becomes reward_roles and announce from every state it was
+// stored in, nothing that was silent starting, in the current document and every audit row of each
+// server; another group stays; and Down reads back as silent wherever the old shape can't say it.
+func TestSplitMigration(t *testing.T) {
+	t.Parallel()
+	states := splitStates()
+	up, down := migrationHalves(t)
+	for first := range states { // each state current once, beside another in a second server
+		t.Run(states[(first+len(states)-1)%len(states)].name, func(t *testing.T) {
 			t.Parallel()
 			pool := testdb.Pool(t)
-			g := db.ID64(discordtest.GuildID)
-			up, down := migrationHalves(t)
-			const first = `{"shadow": true, "announce": "here"}`
-			exec(t, pool, `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'levels', $2, 2), ($1, 'tags', '{"shadow": true}', 1)`, g, tt.old)
-			exec(t, pool, `INSERT INTO guild_settings_audit (guild_id, grp, version, value, via)
-				VALUES ($1, 'levels', 1, $2, 'seed'), ($1, 'levels', 2, $3, 'cli'), ($1, 'tags', 1, '{"shadow": true}', 'seed')`, g, first, tt.old)
-			check := func(step, want string) {
+			orders := map[snowflake.ID][]int{
+				discordtest.GuildID: putSplitStates(t, pool, discordtest.GuildID, first),
+				otherGuild:          putSplitStates(t, pool, otherGuild, first+1),
+			}
+			exec(t, pool, `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'tags', '{"shadow": true}', 1)`, db.ID64(discordtest.GuildID))
+			exec(t, pool, `INSERT INTO guild_settings_audit (guild_id, grp, version, value, via) VALUES ($1, 'tags', 1, '{"shadow": true}', 'seed')`,
+				db.ID64(discordtest.GuildID))
+			check := func(step string, want func(n int) string) {
 				t.Helper()
-				if cur, audit := levelsDocs(t, pool); !sameJSON(t, cur, want) || len(audit) != 2 || !sameJSON(t, audit[0], first) || !sameJSON(t, audit[1], want) {
-					t.Errorf("%s: %s, audit %q; want %s, its latest audit row alike and the first untouched", step, cur, audit, want)
+				for guild, order := range orders {
+					cur, audit := levelsDocs(t, pool, guild)
+					if w := want(order[len(order)-1]); !sameJSON(t, cur, w) {
+						t.Errorf("%s, server %d: %s, want %s", step, guild, cur, w)
+					}
+					for i, n := range order {
+						if w := want(n); !sameJSON(t, audit[i], w) {
+							t.Errorf("%s, server %d, version %d (%s): %s, want %s", step, guild, i+1, states[n].name, audit[i], w)
+						}
+					}
 				}
 				var tags int
 				if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings s JOIN guild_settings_audit a USING (guild_id, grp, version)
@@ -191,31 +240,74 @@ func TestSplitMigration(t *testing.T) {
 				}
 			}
 			exec(t, pool, up)
-			check("up", tt.want)
-
-			reg := settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-			live, rep, err := settings.Register(t.Context(), reg, SettingsSpec(), nil)
-			if err != nil || live == nil {
-				t.Fatalf("register: %v, problems %v", err, rep.Problems)
-			}
-			if s := live.Current(); s.RewardRoles != tt.roles || s.Announce != tt.announce {
-				t.Errorf("reads as roles %v, announce %q; want %v, %q", s.RewardRoles, s.Announce, tt.roles, tt.announce)
-			}
-			grp, ok := reg.Group("levels")
-			if !ok {
-				t.Fatal("no levels group")
-			}
-			if hist, err := grp.History(t.Context(), 0, 10); err != nil || len(hist) != 2 || hist[0].After["reward_roles"] == nil || hist[0].Before["shadow"] == nil {
-				t.Errorf("history %+v, %v; want the first version as written, the latest in the new shape", hist, err)
-			}
-
+			check("up", func(n int) string { return states[n].up })
 			exec(t, pool, down)
-			check("down", tt.down)
+			check("down", func(n int) string { return states[n].down })
 			exec(t, pool, up)
-			if cur, _ := levelsDocs(t, pool); !sameJSON(t, cur, tt.want) {
-				t.Errorf("up again: %s, want %s", cur, tt.want)
-			}
+			check("up again", func(n int) string { return states[n].up })
 		})
+	}
+}
+
+// TestSplitRestore: after the migration, restoring a revision written before it, as the dashboard
+// does (its values, and a reset of every setting it lacks), gives roles and announces as that
+// revision did, whatever its state, in each of two servers.
+func TestSplitRestore(t *testing.T) {
+	t.Parallel()
+	pool, states := testdb.Pool(t), splitStates()
+	up, _ := migrationHalves(t)
+	orders := map[snowflake.ID][]int{
+		discordtest.GuildID: putSplitStates(t, pool, discordtest.GuildID, 0),
+		otherGuild:          putSplitStates(t, pool, otherGuild, 2),
+	}
+	exec(t, pool, up)
+	for guild, order := range orders {
+		reg := settings.NewRegistry(pool, guild, i18ntest.English(t), slog.New(slog.DiscardHandler))
+		live, rep, err := settings.Register(t.Context(), reg, SettingsSpec(), nil)
+		if err != nil || live == nil {
+			t.Fatalf("register: %v, problems %v", err, rep.Problems)
+		}
+		grp, ok := reg.Group("levels")
+		if !ok {
+			t.Fatal("no levels group")
+		}
+		check := func(when string, n int) {
+			t.Helper()
+			if s, st := live.Current(), states[n]; s.RewardRoles != st.roles || s.Announce != st.announce {
+				t.Errorf("server %d, %s, %s: roles %v, announce %q; want %v, %q", guild, when, st.name, s.RewardRoles, s.Announce, st.roles, st.announce)
+			}
+		}
+		check("loaded", order[len(order)-1])
+		for i, n := range order {
+			// The other way round first, so the restore has both to change back.
+			doc, err := grp.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err = grp.Set(t.Context(), settings.Actor{Via: settings.ViaDashboard}, settings.Patch{
+				BaseVersion: doc.Version,
+				Values: map[string]json.RawMessage{
+					keyRewardRoles: json.RawMessage(strconv.FormatBool(!states[n].roles)), keyAnnounce: json.RawMessage(`"here"`),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, err := grp.History(t.Context(), int64(i+2), 1)
+			if err != nil || len(found) != 1 || found[0].Version != int64(i+1) {
+				t.Fatalf("revision %d: %+v, %v", i+1, found, err)
+			}
+			p := settings.Patch{BaseVersion: doc.Version, Values: found[0].After}
+			for key := range doc.Values {
+				if _, held := found[0].After[key]; !held {
+					p.Reset = append(p.Reset, key)
+				}
+			}
+			if _, err := grp.Set(t.Context(), settings.Actor{Via: settings.ViaDashboard}, p); err != nil {
+				t.Fatalf("restore %s: %v", states[n].name, err)
+			}
+			check("restored", n)
+		}
 	}
 }
 
@@ -227,7 +319,7 @@ func TestSplitDownRolesOff(t *testing.T) {
 	_, down := migrationHalves(t)
 	exec(t, pool, `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'levels', '{"announce": "here"}', 1)`, db.ID64(discordtest.GuildID))
 	exec(t, pool, down)
-	if cur, _ := levelsDocs(t, pool); !sameJSON(t, cur, `{"shadow": true, "announce": "here"}`) {
+	if cur, _ := levelsDocs(t, pool, discordtest.GuildID); !sameJSON(t, cur, `{"shadow": true, "announce": "here"}`) {
 		t.Errorf("down: %s", cur)
 	}
 }

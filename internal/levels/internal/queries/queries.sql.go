@@ -228,12 +228,19 @@ func (q *Queries) ChangeByRequest(ctx context.Context, db DBTX, arg ChangeByRequ
 }
 
 const clearSyncs = `-- name: ClearSyncs :execrows
-DELETE FROM level_role_syncs WHERE guild_id = $1
+DELETE FROM level_role_syncs WHERE guild_id = $1 AND NOT (user_id = ANY($2::bigint[]))
 `
 
-// Every sync of the guild, due or backed off: reward_roles is off.
-func (q *Queries) ClearSyncs(ctx context.Context, db DBTX, guildID int64) (int64, error) {
-	result, err := db.Exec(ctx, clearSyncs, guildID)
+type ClearSyncsParams struct {
+	GuildID int64
+	Queued  []int64
+}
+
+// reward_roles is off: every sync of the guild, due or backed off, but those queued in memory, whose
+// items finish their own rows. Deleting one here would let a later sync of that member start again
+// at gen 0, which the item then takes for its own.
+func (q *Queries) ClearSyncs(ctx context.Context, db DBTX, arg ClearSyncsParams) (int64, error) {
+	result, err := db.Exec(ctx, clearSyncs, arg.GuildID, arg.Queued)
 	if err != nil {
 		return 0, err
 	}

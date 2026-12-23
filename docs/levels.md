@@ -260,9 +260,10 @@ roles ([setup.md](setup.md#role-order)). Without Manage Roles every call is refu
 permissions check shows it missing.
 
 **With `reward_roles` off** (the default) in a module On, no role is given or taken and `rolesync`
-deletes the rows waiting, those backed off after a failure and those of a resync included. Turning
-it on therefore changes roles from then on only: members who have the level already get theirs from
-a [resync](#resync).
+deletes the rows waiting, those backed off after a failure included; the few already handed to the
+role queue finish there without a change. Turning it on therefore changes roles from then on: members
+who have the level already get theirs from a [resync](#resync). Only a level-up within 30 s before a
+quick off and on, not deleted yet, still gives its role.
 
 **In Shadow**, whatever `reward_roles` says, the module computes each change, logs `would sync roles` at
 info with the member, the level and the roles, counts it in health with the last 5 members, makes
@@ -295,8 +296,13 @@ XP (below the lowest reward it removes reward roles), merging into syncs already
 migrates, and calls nothing on Discord: the running bot's `rolesync` takes the rows within 30 s.
 Members already right cost no call, so a resync of the whole server costs Discord only the
 changes. Run it after adding a reward that members already passed, and after
-turning on `reward_roles`; while that is off in a module On the rows are deleted without a change, and
-the dashboard's confirmation says *Give reward roles: off* and offers no Resync.
+turning on `reward_roles`.
+
+While `reward_roles` is off (except in Shadow) a resync is refused and queues nothing: the dashboard's
+confirmation says *Give reward roles: off*, and the command prints `levels.reward_roles is off,
+nothing queued` and exits 1. The command reads the stored settings, which a running bot follows only
+when they were saved on the dashboard: after `settings set levels reward_roles true`, restart the bot
+before the resync, or it deletes the rows.
 
 ## Importing from Amari
 
@@ -575,7 +581,7 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `POST /api/m/levels/rewards` | Adds a reward (`{"level", "role"}`) and answers the rewards as `GET` does. |
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members", "syncs"}`: how many members a resync would queue now (`syncs` as in the rewards), counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
-| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged, and `off`, where they are deleted. |
+| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged; `422` `validation`, nothing queued, while they are `off`. |
 | `GET /api/m/levels/leaderboard` | `{"items": [row…], "next", "people"}`: the members in the server with saved XP, most first, ties by ID. A row is `rank` (equal XP, equal rank), `user`, `level`, `xp` and `messages` (`null` after an import); `people` names them. `?limit=` 1 to 100 (50), `?before=` the last page's `next`, `?q=` only members whose name contains it or whose ID (or mention) it is, still at their place among all. The cursor carries the last row's place, so the next page doesn't count. A page reads its own rows through `xp_rank_idx`; a search passes over the ranked members once (50,000 members, a name matching all: under 0.1 s). |
 | `GET /api/m/levels/members/{user}` | `{"xp", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
 | `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |
@@ -589,8 +595,8 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 
 Errors on a change:
 
-- `403` `missing_capability`: the viewer doesn't hold `levels.rewards` (Manage Roles included);
-  this is the only error of `POST /resync` besides a database failure.
+- `403` `missing_capability`: the viewer doesn't hold `levels.rewards` (Manage Roles included).
+  Besides it and a database failure, `POST /resync` fails only with `422` while `reward_roles` is off.
 - `422` `validation`, with one field problem whose message is the reason: `level` outside 1 to
   838 (the curve's last level); `role` for `@everyone`, a role not in the server, a managed role,
   one at or above the bot's highest role, one at or above the viewer's highest role (the server's

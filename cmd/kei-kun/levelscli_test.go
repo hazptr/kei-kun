@@ -65,6 +65,7 @@ func TestLevelsResyncCLI(t *testing.T) {
 	pool, get := cliDB(t, nil)
 	g := db.ID64(testGuild)
 	for _, q := range []string{
+		`INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'levels', '{"reward_roles": true}', 1)`,
 		`INSERT INTO level_roles (guild_id, role_id, level) VALUES ($1, 1215000000000000301, 5)`,
 		`INSERT INTO xp (guild_id, user_id, xp) VALUES ($1, 1215000000000000101, 2000), ($1, 1215000000000000102, 10)`,
 	} {
@@ -89,6 +90,58 @@ func TestLevelsResyncCLI(t *testing.T) {
 	}
 	if len(users) != 2 || snowflake.ID(users[0]) != 1215000000000000101 || snowflake.ID(users[1]) != 1215000000000000102 {
 		t.Errorf("queued = %v, want both members", users)
+	}
+}
+
+// TestLevelsResyncCLIOff: with levels.reward_roles off in the database, stored or by default,
+// `kei-kun levels resync` says so, queues nothing and exits 1, for one member too; not with the
+// module in Shadow, which logs the syncs, and not once it is on.
+func TestLevelsResyncCLIOff(t *testing.T) {
+	t.Parallel()
+	const off = "kei-kun levels: levels.reward_roles is off, nothing queued\n"
+	for _, tt := range []struct {
+		name, levels, modules string // stored documents; "" for none
+		errOut                string // "": queued
+	}{
+		{"nothing stored", "", "", off},
+		{"off by default", `{"announce": "here"}`, `{"levels": "on"}`, off},
+		{"off, module On", `{"reward_roles": false}`, `{"levels": "on"}`, off},
+		{"off, module Off", `{"reward_roles": false}`, `{"levels": "off"}`, off},
+		{"off, module Shadow", `{"reward_roles": false}`, `{"levels": "shadow"}`, ""},
+		{"off, another module in Shadow", `{"reward_roles": false}`, `{"levels": "on", "tags": "shadow"}`, off},
+		{"on, module On", `{"reward_roles": true}`, `{"levels": "on"}`, ""},
+		{"unreadable", `{"reward_roles": "x"}`, `{"levels": "on"}`, "kei-kun levels: levels settings: "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pool, get := cliDB(t, nil)
+			g := db.ID64(testGuild)
+			for grp, doc := range map[string]string{"levels": tt.levels, "modules": tt.modules} {
+				if doc == "" {
+					continue
+				}
+				if _, err := pool.Exec(t.Context(), `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, $2, $3, 1)`, g, grp, doc); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, args := range [][]string{{"resync"}, {"resync", "--member", "1215000000000000101"}} {
+				code, out, errOut := levelsCLI(t, get, args...)
+				if tt.errOut == "" {
+					if code != exitOK || errOut != "" {
+						t.Errorf("%q: %d %q %q", args, code, out, errOut)
+					}
+				} else if code != exitFailed || out != "" || !strings.HasPrefix(errOut, tt.errOut) {
+					t.Errorf("%q: %d %q %q, want exit 1 and %q", args, code, out, errOut, tt.errOut)
+				}
+			}
+			var n int
+			if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM level_role_syncs`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[bool]int{true: 1}[tt.errOut == ""]; n != want {
+				t.Errorf("%d syncs queued, want %d", n, want)
+			}
+		})
 	}
 }
 

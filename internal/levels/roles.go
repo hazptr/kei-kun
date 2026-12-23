@@ -100,8 +100,8 @@ type rolesDB interface {
 	rewards(ctx context.Context) ([]reward, error)
 	// deleteSync deletes user's row if its gen is still gen; false if it isn't (or is gone).
 	deleteSync(ctx context.Context, user snowflake.ID, gen int64) (bool, error)
-	// clearSyncs deletes every row, those backed off too, and returns how many.
-	clearSyncs(ctx context.Context) (int64, error)
+	// clearSyncs deletes every row but queued's, those backed off too, and returns how many.
+	clearSyncs(ctx context.Context, queued []snowflake.ID) (int64, error)
 	// backOff counts an attempt on user's row and makes it due after delay, if its gen is still
 	// gen; false if it isn't (or is gone).
 	backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error)
@@ -241,10 +241,10 @@ func (m *Module) rolesyncJob(ctx context.Context) error {
 func (m *Module) rolesDropped(s *Settings) bool { return !s.RewardRoles && !m.inShadow }
 
 // rolesync refreshes the rewards health reads, then reads up to syncBatch due rows not queued
-// already and queues one item per member; with the syncs dropped (rolesDropped) it deletes every
-// row instead. Nothing but the rewards before
-// the guild is cached (the rows wait), and nothing while the queue holds roleQueueSize syncs. A failed read is logged
-// at warn; the next run retries.
+// already and queues one item per member; with the syncs dropped (rolesDropped) it deletes the rows
+// not queued instead, and the queued items finish theirs (syncRoles). Nothing but the rewards before
+// the guild is cached (the rows wait), and nothing while the queue holds roleQueueSize syncs. A
+// failed read is logged at warn; the next run retries.
 func (m *Module) rolesync(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, rolesyncTimeout)
 	defer cancel()
@@ -255,7 +255,7 @@ func (m *Module) rolesync(ctx context.Context) {
 	}
 	m.rewardSnap.Store(&rewards)
 	if s := m.settings.Current(); m.rolesDropped(&s) {
-		n, cerr := m.roles.clearSyncs(ctx)
+		n, cerr := m.roles.clearSyncs(ctx, m.queuedSyncs())
 		if cerr != nil {
 			m.log.WarnContext(ctx, "rolesync failed", slog.Any("err", cerr))
 		} else if n > 0 {

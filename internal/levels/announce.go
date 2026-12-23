@@ -269,10 +269,11 @@ func (m *Module) channelCached(ch snowflake.ID) bool {
 }
 
 // sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Another mode
-// (off included) or (channel mode) another announce_channel meanwhile, or ch paused, sends nothing. A refusal for missing access or permissions
-// pauses ch for pauseFor; Unknown Channel marks it missing for health; both are logged and
-// return nil. Every failure counts the members as dropped; any other is returned. The call is
-// observed under routeAnnounce, which pauses the queue on transient failures.
+// (off included) or (channel mode) another announce_channel meanwhile, or ch paused, sends nothing.
+// A refusal for missing access or permissions pauses ch for pauseFor; Unknown Channel marks it
+// missing for health; both are logged and return nil. Every failure counts the members as dropped;
+// any other is returned. The call is observed under routeAnnounce, which pauses the queue on
+// transient failures.
 func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch snowflake.ID, mc discord.MessageCreate, n int64) error {
 	s := m.settings.Current()
 	if s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||

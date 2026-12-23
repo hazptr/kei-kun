@@ -279,9 +279,16 @@ func (m *Module) resyncPreview(r *http.Request) (ResyncPreview, error) {
 // resync answers POST /resync: a full sync queued for every member in the server whose XP reaches
 // the lowest reward, or for req.Member alone whatever their XP, as `levels resync [--member]`
 // (Resync) does, rolesync woken to take them; the count and the outbox after. Allowed while levels
-// is in Shadow, where the rows are logged, and with reward_roles off, where rolesync drops them.
+// is in Shadow, where the rows are logged; refused with reward_roles off, where they'd be deleted.
 func (m *Module) resync(r *http.Request, req ResyncRequest) (Resynced, error) {
 	ctx := r.Context()
+	if s := m.settings.Current(); m.rolesDropped(&s) {
+		msg := msgResyncOff()
+		return Resynced{}, &webapi.Error{
+			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msg,
+			Fields: []webapi.FieldError{{Code: string(msg.ID), Message: m.locales.ForRequest(r).Text(msg)}},
+		}
+	}
 	n, err := m.roles.resync(ctx, req.Member)
 	if err != nil {
 		return Resynced{}, fmt.Errorf("resync: %w", err)

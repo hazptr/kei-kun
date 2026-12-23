@@ -2,6 +2,7 @@ package levels
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -630,6 +631,49 @@ func TestSyncOffWhileQueued(t *testing.T) {
 			t.Errorf("row left %v, queued %v; want neither", ok, h.m.queuedSyncs())
 		}
 	})
+}
+
+// TestResyncAfterOffWhileQueued: switching reward_roles off and on while a member's level-up sync
+// waits in the role queue keeps its row, so a resync asked for then merges into it and isn't
+// finished by the older item: the member gets the roles of the levels passed before.
+func TestResyncAfterOffWhileQueued(t *testing.T) {
+	t.Parallel()
+	for _, member := range []snowflake.ID{0, member1} {
+		t.Run(fmt.Sprintf("resync of %d", member), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				h := newRoleHarness(t, roleSettings())
+				h.db.setXP(member1, Cum(6))
+				h.db.setXP(member2, Cum(6))
+				h.cacheMember(member1)
+				h.cacheMember(member2)
+				h.global.set(time.Now().Add(time.Minute))
+				h.db.merge(member1, false, 5)
+				h.syncNow(t)
+				if got := h.m.queuedSyncs(); !slices.Equal(got, []snowflake.ID{member1}) {
+					t.Fatalf("queued = %v, want the member", got)
+				}
+				h.db.merge(member2, false, 5) // not queued: deleted while off
+				h.set.update(func(s *Settings) { s.RewardRoles = false })
+				h.syncNow(t)
+				if _, ok := h.db.sync(member2); ok {
+					t.Error("the sync not queued is left, want it deleted")
+				}
+				h.set.update(func(s *Settings) { s.RewardRoles = true })
+				if _, err := h.m.roles.resync(t.Context(), member); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * time.Minute)
+				h.syncNow(t)
+				if got := roleCalls(h.rest)[member1]; !slices.Equal(got, []string{plus(rLow), plus(rLow2)}) {
+					t.Errorf("calls = %v, want level 5's roles", got)
+				}
+				if _, ok := h.db.sync(member1); ok {
+					t.Error("row left, want deleted")
+				}
+			})
+		})
+	}
 }
 
 // TestSyncAlreadyRight: a member already holding the right roles costs no call and their row goes.

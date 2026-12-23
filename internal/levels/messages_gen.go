@@ -807,6 +807,14 @@ func msgRankUnranked() core.Msg {
 	}
 }
 
+// msgResyncOff: "Give reward roles: off."
+func msgResyncOff() core.Msg {
+	return core.Msg{
+		ID:      "levels.resync.off",
+		Pattern: "Give reward roles: off.",
+	}
+}
+
 // msgRewardAboveBot: "Role not below the bot's highest role."
 func msgRewardAboveBot() core.Msg {
 	return core.Msg{

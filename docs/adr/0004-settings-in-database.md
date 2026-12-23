@@ -474,7 +474,8 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   choice) fails the start instead of being stored. **Shape migrations rewrite the latest audit
   row too**: a migration that rewrites `guild_settings.value` also rewrites the `value` of that
   group's latest `guild_settings_audit` row the same way, so `History` shows the next change's
-  `Before` in the new shape (older audit rows keep the shape they were written in). The update
+  `Before` in the new shape (older audit rows keep the shape they were written in; since 2026-12-23
+  every row is rewritten, below). The update
   also checks the base version (`AND version = base`) besides the row lock.
   **`Register` returns a report** instead of bare problems: `(live, Registered, err)`, where
   `Registered` holds `Problems`, `Seeded`, `Differs` (keys whose seed value differs from the stored
@@ -693,3 +694,5 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   the dashboard is stored encrypted by `internal/secrets`, never in a settings document, its audit rows
   or the CLI. A module may own a second settings group (`filing`, `Module: "github"`); while that one is
   invalid only its feature is off, and the module runs.
+- 2026-12-23, `levels-split`: **shape migrations rewrite every audit row of the group**, not only the latest:
+  versions can be restored now, and a restored revision must mean what it meant.

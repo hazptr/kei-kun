@@ -13,7 +13,7 @@ An entry is written each time a feature would have acted:
 | Tags | Shadow, or On with *Prefix: silent* | `tag` |
 | Auto responses | Shadow | `auto_response` |
 | Sticky messages | Shadow | `sticky` |
-| Levels | Shadow, or On with *Roles and announcements: silent* | `level_up`, `roles` |
+| Levels | Shadow | `level_up`, `roles` |
 | GitHub | Shadow (references, hints, fixed replies), or On with *Hints: Shadow* or *Fixed replies: Shadow* | `reference`, `hint`, `fixed` |
 | Extension announcements | Shadow | `announcement` |
 

@@ -6,13 +6,19 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/locales"
 )
 
 // levelsUsage is `kei-kun levels`' usage.
@@ -79,7 +85,11 @@ func parseUserID(name, v string) (snowflake.ID, error) {
 	return id, nil
 }
 
-// resync connects (one attempt), reads the bound server and queues the syncs there.
+// errRewardRolesOff refuses a resync whose syncs the running bot would delete.
+var errRewardRolesOff = errors.New("levels.reward_roles is off, nothing queued")
+
+// resync connects (one attempt), reads the bound server and queues the syncs there, unless its
+// stored settings would have them deleted (errRewardRolesOff).
 func resync(ctx context.Context, get func(string) string, member snowflake.ID) (int64, error) {
 	cfg, err := LoadCLIConfig(get)
 	if err != nil {
@@ -94,7 +104,44 @@ func resync(ctx context.Context, get func(string) string, member snowflake.ID) (
 	if err != nil {
 		return 0, err
 	}
+	runs, err := syncsRun(ctx, pool, guild)
+	if err != nil {
+		return 0, err
+	}
+	if !runs {
+		return 0, errRewardRolesOff
+	}
 	return levels.Resync(ctx, pool, guild, member) //nolint:wrapcheck // Resync names the step
+}
+
+// syncsRun reports whether guild's stored settings let role syncs run: levels.reward_roles on, or
+// the module in Shadow, which logs them whatever it says. It reads what the database holds, which a
+// bot running since before a CLI change doesn't use yet.
+func syncsRun(ctx context.Context, pool *pgxpool.Pool, guild snowflake.ID) (bool, error) {
+	catalog, err := i18n.Load(locales.FS)
+	if err != nil {
+		return false, fmt.Errorf("load message catalogs: %w", err)
+	}
+	reg := settings.NewRegistry(pool, guild, catalog.English, slog.New(slog.DiscardHandler))
+	mods, err := settings.Describe(reg, settings.ModulesSpec(features()))
+	if err != nil {
+		return false, fmt.Errorf("describe module settings: %w", err)
+	}
+	doc, err := mods.Load(ctx)
+	if err != nil {
+		return false, fmt.Errorf("read module settings: %w", err)
+	}
+	if modes, _ := settings.ModesOf(mods.Fields(), doc.Values); modes["levels"] == core.ModeShadow {
+		return true, nil
+	}
+	s, problems, err := settings.Read(ctx, reg, levels.SettingsSpec())
+	if err != nil {
+		return false, fmt.Errorf("read levels settings: %w", err)
+	}
+	if len(problems) > 0 {
+		return false, fmt.Errorf("levels settings: %w", problems[0])
+	}
+	return s.RewardRoles, nil
 }
 
 // importAmariArgs are `kei-kun levels import-amari`'s arguments.

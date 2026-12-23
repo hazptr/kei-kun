@@ -128,8 +128,10 @@ SELECT role_id, level FROM level_roles WHERE guild_id = $1 ORDER BY level, role_
 DELETE FROM level_role_syncs WHERE guild_id = $1 AND user_id = $2 AND gen = sqlc.arg(gen)::bigint;
 
 -- name: ClearSyncs :execrows
--- Every sync of the guild, due or backed off: reward_roles is off.
-DELETE FROM level_role_syncs WHERE guild_id = $1;
+-- reward_roles is off: every sync of the guild, due or backed off, but those queued in memory, whose
+-- items finish their own rows. Deleting one here would let a later sync of that member start again
+-- at gen 0, which the item then takes for its own.
+DELETE FROM level_role_syncs WHERE guild_id = $1 AND NOT (user_id = ANY(sqlc.arg(queued)::bigint[]));
 
 -- name: BackOffSync :execrows
 -- The member's sync failed: one more attempt, due again after delay_ms, unless a merge changed it

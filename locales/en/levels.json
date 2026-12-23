@@ -471,6 +471,10 @@
     "description": "Dashboard, adding a role reward: the role is already given at another (or the same) level; a role can be the reward of one level only.",
     "placeholders": { "level": { "type": "int" } }
   },
+  "resync.off": "Give reward roles: off.",
+  "@resync.off": {
+    "description": "Dashboard, Resync (matching every member's reward roles to their level): refused while the setting \"Give reward roles\" is off."
+  },
   "reward.full": "At most {max, number} rewards.",
   "@reward.full": {
     "description": "Dashboard, adding a role reward: the server already has the most role rewards allowed.",

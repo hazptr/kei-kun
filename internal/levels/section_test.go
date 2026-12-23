@@ -329,6 +329,7 @@ func TestRewardsRefusalPseudo(t *testing.T) {
 		}
 		i18ntest.NoEnglish(t, strings.ReplaceAll(summary, "@Free", ""))
 	}
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	if _, resynced := h.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: ResyncRequest{}, viewer: staffViewer()}); !strings.ContainsRune(resynced, '⟦') {
 		t.Errorf("resync summary %q not rendered by the pseudo-locale", resynced)
 	} else {
@@ -384,6 +385,7 @@ func TestResyncMemberRoute(t *testing.T) {
 	h := newSectionHarness(t)
 	h.db.setXP(member1, Cum(30))
 	h.db.setXP(member2, 0) // below every reward: still queued
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	rec, _ := h.serve(t, sectionCall{method: http.MethodGet, pattern: PathResync, query: "member=" + member2.String(), viewer: staffViewer()})
 	if got := decodeAs[ResyncPreview](t, rec, http.StatusOK); got.Members != 1 {
 		t.Errorf("preview %+v, want 1", got)
@@ -420,6 +422,7 @@ func TestResyncRoute(t *testing.T) {
 	if got := decodeAs[ResyncPreview](t, rec, http.StatusOK); got.Members != 2 || got.Syncs != SyncsOff {
 		t.Errorf("preview %+v, want the 2 members resync queues, dropped", got)
 	}
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	rec, summary := h.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: ResyncRequest{}, viewer: staffViewer()})
 	got := decodeAs[Resynced](t, rec, http.StatusOK)
 	if got.Queued != 2 || got.Outbox != (Outbox{Due: 2}) {
@@ -441,7 +444,6 @@ func TestResyncRoute(t *testing.T) {
 	default:
 		t.Error("rolesync not woken")
 	}
-	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	rec, _ = h.serve(t, sectionCall{method: http.MethodGet, pattern: PathRewards, viewer: staffViewer()})
 	if list := decodeAs[Rewards](t, rec, http.StatusOK); list.Outbox != (Outbox{Due: 2}) || list.Syncs != SyncsOn {
 		t.Errorf("rewards outbox %+v, syncs %q", list.Outbox, list.Syncs)
@@ -512,6 +514,7 @@ func gated(t *testing.T, h *harness, acc *accesstest.Access, c sectionCall) *htt
 func TestRewardsAuthorisation(t *testing.T) {
 	t.Parallel()
 	h := newSectionHarness(t)
+	h.set.update(func(s *Settings) { s.RewardRoles = true }) // a resync is refused while off
 	acc := accesstest.New(t, accesstest.Roles([]snowflake.ID{rStaff}, nil), accesstest.Declaring("levels", Capabilities(), nil))
 	noManage := staffViewer()
 	noManage.Member.Permissions = 0

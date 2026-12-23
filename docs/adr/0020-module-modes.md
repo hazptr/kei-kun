@@ -404,4 +404,4 @@ extensions.repositories      # the repositories the three repo modules read
   announcements; both are plain settings, not silent switches: off does nothing and logs nothing, and a trial is
   the module's Shadow. The inner silent switches are `tags.shadow`, `github.hints` and `github.fixed`. The rewards API's
   `syncs` is `on`, `off` or `shadow`. With `reward_roles` off the role syncs waiting are deleted, so turning it on
-  gives nothing for the time before; *Resync* does. Migration `00060` keeps silent what was silent.
+  gives nothing for the time before; *Resync*, refused while off, does. Migration `00060` keeps silent what was silent.

@@ -225,6 +225,27 @@ func TestRoleSyncQueries(t *testing.T) {
 	}
 }
 
+// TestClearSyncs: clearSyncs deletes the guild's rows, backed off or due, but those of the members
+// queued, and no other guild's.
+func TestClearSyncs(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	g := discordtest.GuildID
+	r := pgRoles{pool: pool, guild: g}
+	exec(t, pool, `INSERT INTO level_role_syncs (guild_id, user_id, next_at, attempts) VALUES
+		($1, $3, now(), 0), ($1, $4, now(), 0), ($1, $5, now() + interval '1 hour', 3), ($2, $4, now(), 0)`,
+		db.ID64(g), db.ID64(otherGuild), db.ID64(member1), db.ID64(member2), db.ID64(member3))
+	if n, err := r.clearSyncs(t.Context(), []snowflake.ID{member1}); err != nil || n != 2 {
+		t.Errorf("cleared %d, %v; want members 2 and 3", n, err)
+	}
+	if _, ok := storedSync(t, pool, g, member1); !ok || syncCount(t, pool, g) != 1 || syncCount(t, pool, otherGuild) != 1 {
+		t.Errorf("left %d here, member 1 %v, %d in the other guild; want member 1 and the other's", syncCount(t, pool, g), ok, syncCount(t, pool, otherGuild))
+	}
+	if n, err := r.clearSyncs(t.Context(), nil); err != nil || n != 1 {
+		t.Errorf("cleared %d, %v with nothing queued; want member 1", n, err)
+	}
+}
+
 // TestRejoinQueues: a join clears left_at and queues a full sync only when the member's XP reaches
 // the lowest rewarded level, whether or not the row read as left; none without a row or without
 // rewards; a level-up queued already becomes full.
