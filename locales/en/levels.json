@@ -278,7 +278,7 @@
   },
   "xp.changed": "XP: {old, number} → {new, number} (level {from, number} → {to, number})",
   "@xp.changed": {
-    "description": "Answer of /xp: a member's XP and level before and after.",
+    "description": "Answer of /xp: a member's XP and level before and after, the level another one.",
     "placeholders": {
       "old": {
         "type": "int"
@@ -290,6 +290,21 @@
         "type": "int"
       },
       "to": {
+        "type": "int"
+      }
+    }
+  },
+  "xp.changed_within": "XP: {old, number} → {new, number} (level {level, number})",
+  "@xp.changed_within": {
+    "description": "Answer of /xp: a member's XP before and after, and their level, which stayed the same.",
+    "placeholders": {
+      "old": {
+        "type": "int"
+      },
+      "new": {
+        "type": "int"
+      },
+      "level": {
         "type": "int"
       }
     }

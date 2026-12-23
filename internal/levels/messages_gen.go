@@ -933,6 +933,15 @@ func msgXpChanged(old, new, from, to int) core.Msg {
 	}
 }
 
+// msgXpChangedWithin: "XP: {old, number} → {new, number} (level {level, number})"
+func msgXpChangedWithin(old, new, level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.changed_within",
+		Args:    []core.Arg{{Name: "old", Value: old}, {Name: "new", Value: new}, {Name: "level", Value: level}},
+		Pattern: "XP: {old, number} → {new, number} (level {level, number})",
+	}
+}
+
 // msgXpFromTo: "{old, number} → {new, number}"
 func msgXpFromTo(old, new int) core.Msg {
 	return core.Msg{

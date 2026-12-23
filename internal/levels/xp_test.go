@@ -64,9 +64,9 @@ func TestXPCommand(t *testing.T) {
 		want string
 	}{
 		{"add", xpCall{op: XPAdd, amount: 1500, reason: " event ", target: member1}, "XP: 0 → 1,500 (level 0 → 5)"},
-		{"remove", xpCall{op: XPRemove, amount: 100, reason: "oops", target: member1}, "XP: 1,500 → 1,400 (level 5 → 5)"},
+		{"remove", xpCall{op: XPRemove, amount: 100, reason: "oops", target: member1}, "XP: 1,500 → 1,400 (level 5)"},
 		{"set", xpCall{op: XPSet, amount: 0, reason: "reset", target: member1}, "XP: 1,400 → 0 (level 5 → 0)"},
-		{"left", xpCall{op: XPSet, amount: 9, reason: "r", target: member2, left: true}, "XP: 0 → 9 (level 0 → 0)"},
+		{"left", xpCall{op: XPSet, amount: 9, reason: "r", target: member2, left: true}, "XP: 0 → 9 (level 0)"},
 		{"same", xpCall{op: XPSet, amount: 0, reason: "r", target: member1}, "XP: no change."},
 		{"bot", xpCall{op: XPAdd, amount: 5, reason: "r", target: botUser, bot: true}, "Bots earn no XP."},
 		{"blank reason", xpCall{op: XPAdd, amount: 5, reason: "  ", target: member1}, "Reason: empty."},

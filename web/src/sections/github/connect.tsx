@@ -331,10 +331,7 @@ function Confirm({
 }) {
   const { identity, previous } = checked;
   return (
-    <AlertDialogContent
-      aria-describedby={undefined}
-      className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
-    >
+    <AlertDialogContent aria-describedby={undefined} className="sm:max-w-lg">
       <AlertDialogTitle className="break-all">
         {t("github.confirmTitle", { login: identity.login })}
       </AlertDialogTitle>

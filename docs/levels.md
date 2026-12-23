@@ -450,7 +450,7 @@ are the buttons *Previous* and *Next*, each disabled when there is no page that 
 
 `/xp set|add|remove <member> <amount> <reason>`, for `levels.xp`: sets a member's XP, gives them XP or
 takes it. *Adjust XP* on the [member page](#dashboard) makes the same change. The answer, ephemeral,
-is what it did: `XP: 1,500 → 1,600 (level 5 → 5)`.
+is what it did: `XP: 1,500 → 1,600 (level 5)`.
 
 - **Amount**: 0 to 1,000,000,000 to set, from 1 to add or remove. The result stays within 0 and
   1,000,000,000: removing more than there is leaves 0. **Reason**: required, at most 512 characters.

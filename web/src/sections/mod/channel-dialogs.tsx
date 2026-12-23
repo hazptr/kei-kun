@@ -655,7 +655,7 @@ function Dialog({
     <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <AlertDialogContent
         aria-describedby={undefined}
-        className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md"
+        className="sm:max-w-md"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           trigger.current?.focus();

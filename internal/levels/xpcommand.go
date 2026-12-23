@@ -98,7 +98,11 @@ func (m *Module) slashXP(op XPOp, data discord.SlashCommandInteractionData, e *h
 	var msg core.Msg
 	switch {
 	case err == nil:
-		msg = msgXpChanged(int(got.old), int(got.new), Level(got.old), Level(got.new))
+		from, to := Level(got.old), Level(got.new)
+		msg = msgXpChanged(int(got.old), int(got.new), from, to)
+		if from == to {
+			msg = msgXpChangedWithin(int(got.old), int(got.new), to)
+		}
 	case errors.Is(err, errXPSame):
 		msg = msgXpSame()
 	case errors.Is(err, errXPUnsaved):
