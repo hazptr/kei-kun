@@ -560,7 +560,7 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 }
 
 const listed = `-- name: Listed :many
-SELECT url, pkg, code, version, top_code, top_at, top_since
+SELECT url, pkg, code, version, top_code, top_at, top_since, first_at
 FROM extindex_packages
 WHERE guild_id = $1 AND pkg = ANY($2::text[]) AND removed_at IS NULL
 ORDER BY pkg, url
@@ -579,6 +579,7 @@ type ListedRow struct {
 	TopCode  int64
 	TopAt    *time.Time
 	TopSince *time.Time
+	FirstAt  *time.Time
 }
 
 // Where the packages pkgs are listed, with their versions.
@@ -599,6 +600,7 @@ func (q *Queries) Listed(ctx context.Context, db DBTX, arg ListedParams) ([]List
 			&i.TopCode,
 			&i.TopAt,
 			&i.TopSince,
+			&i.FirstAt,
 		); err != nil {
 			return nil, err
 		}
@@ -796,11 +798,12 @@ func (q *Queries) SearchPackages(ctx context.Context, db DBTX, arg SearchPackage
 
 const storePackages = `-- name: StorePackages :exec
 INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
-                              source_ids, updated_at, version_at, top_at, top_since, name_key, keys, search)
+                              source_ids, updated_at, version_at, top_at, top_since, first_at, name_key, keys, search)
 SELECT $1, $2, p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
        p.lib, p.sources, p.source_ids, $3::timestamptz, $4::timestamptz,
        CASE WHEN $4::timestamptz IS NOT NULL THEN now() END,
        (SELECT f.current_at FROM extindex_feeds f WHERE f.guild_id = $1 AND f.url = $2),
+       CASE WHEN $4::timestamptz IS NOT NULL THEN now() END,
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset($5::jsonb)
     AS p (pkg text, name text, code bigint, version text, langs text[], content text, apk text, icon text,
@@ -842,7 +845,7 @@ type StorePackagesParams struct {
 // Packages stored as listed, given as a JSON array of objects. version_at is the poll time of a
 // changed code or a re-add and stays otherwise; a new row takes the given one (NULL on the seed).
 // top_code only rises; top_at is the database's clock when it does (NULL on the seed), top_since the
-// feed's current_at, read before UpdateFeed moves it.
+// feed's current_at, read before UpdateFeed moves it. first_at is a new row's alone, as top_at.
 func (q *Queries) StorePackages(ctx context.Context, db DBTX, arg StorePackagesParams) error {
 	_, err := db.Exec(ctx, storePackages,
 		arg.GuildID,

@@ -1089,16 +1089,26 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   queue (ADR 0014): at most half of it, so they can't crowd out references.
 - 2026-12-23, `fixed-hints`: **hints also name recently fixed issues, with the version to be on.** Many issues are
   closed the day they are reported, and members keep asking because their app has the old version. §8's map also
-  lists the issues closed as completed in the last `hint_fixed_days` days (7, 0 to 30, 0 is off), matched as open ones
-  are, once the extension has a version that came out after the closing. §9's 3 lines hold the open issues
+  lists the issues closed as completed in the last `hint_fixed_days` days (7, 0 to 30, 0 is off) once the extension
+  has a version that came out after the closing. §9's 3 lines hold the open issues
   first, then the fixed ones under *Recently fixed*, and close with `Make sure you're on **Example Scans 1.6.33** or
   newer.`: the version listed now, which is the one people can install. It never says that it is the same problem.
   - "After the closing" is ADR 0027 §1's order without its rows, which exist only for issues a channel waits for while
     `fixed` is on. `extindex_packages` keeps the span in which the newest version came out (`top_at`, `top_since`).
     `version_at` can't tell: it also moves when an index is rolled back, restored, or lists a package again.
-  - What closed an issue isn't asked, so one closed by hand counts. A wrong line costs a member an update.
+  - A fixed issue is matched as ADR 0027 matches it, by its form answer when that names one extension, else by its
+    title: a passing mention in the title would name a wrong version. Open issues stay matched by either.
+  - An issue closed before its extension was first listed (`first_at`) asked for it, and is never shown as fixed. A new
+    package name counts as a new extension.
+  - What closed an issue isn't asked, so one closed by hand counts, about 6 % by ADR 0027's count. The rest of ADR
+    0027's limits hold too: a build started before the merge and published after the closing is named until the
+    next one; after a gap in the checks any version found an hour or more after the closing counts; and a mass rebuild
+    always counts here, as nothing remembers which publish an issue waited for. A wrong line costs a member an update.
   - In doubt there is no line: a version listed since the bot first read the repository, several repositories with
-    different versions, two extensions of one name with different versions.
+    different versions, two extensions of one name of which the issue is about one, or with different versions.
+  - A hint with only fixed issues doesn't hold back the first one about an open issue of the extension, in the thread,
+    its 3 hints included, for the member or in the channel: the open one is news. So a thread can get 3 of each. The
+    member's own wait counts either way, and a hint with an open issue holds back both kinds.
   - Limits, *Dismiss*, the exempt scope, `hint_ignore`, `skip_labels` and Shadow hold for both kinds. A thread doesn't
     wait for a fixed issue (ADR 0027 §2): its version is out.
   - `/ext` and the auto responses' line still show open issues only.

@@ -1471,7 +1471,7 @@
                   "key": "match",
                   "kind": "enum",
                   "label": "Match",
-                  "help": "Its open issues feed support hints and /ext.",
+                  "help": "Its issues feed support hints, and /ext the open ones.",
                   "choices": [
                     {
                       "value": "on",
@@ -1672,7 +1672,7 @@
               "key": "hints",
               "kind": "enum",
               "label": "Hints",
-              "help": "Point out open issues for the extensions a message names.",
+              "help": "Point out open and recently fixed issues for the extensions a message names.",
               "value": "off",
               "default": "off",
               "stored": false,

@@ -458,9 +458,21 @@ func clamp32(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }
 
 // threadHints is what a thread's stored hint limits decide on (ADR 0011 §9).
 type threadHints struct {
-	dismissed bool
-	pkgs      []string // the extensions hinted in it, sorted
-	hints     int      // the hints it got
+	dismissed        bool
+	pkgs, openPkgs   []string // the extensions hinted in it, and those with an open issue, sorted
+	hints, openHints int      // the hints it got, and those with an open issue
+}
+
+// free are those of pkgs the thread may still get a hint about: none once dismissed, each once, and
+// maxThreadHints hints in all. A hint with only fixed issues counts only against its like.
+func (t *threadHints) free(pkgs []hintPkg) []hintPkg {
+	return slices.DeleteFunc(slices.Clone(pkgs), func(p hintPkg) bool {
+		had, n := t.pkgs, t.hints
+		if p.open {
+			had, n = t.openPkgs, t.openHints
+		}
+		return t.dismissed || n >= maxThreadHints || slices.Contains(had, p.pkg)
+	})
 }
 
 // readThreadHints reads thread's stored hints and dismissal.
@@ -469,16 +481,23 @@ func readThreadHints(ctx context.Context, q queries.DBTX, guild, thread snowflak
 	if err != nil {
 		return threadHints{}, fmt.Errorf("read hints of thread %d: %w", thread, err)
 	}
-	return threadHints{dismissed: r.Dismissed, pkgs: r.Pkgs, hints: int(r.Hints)}, nil
+	return threadHints{
+		dismissed: r.Dismissed, pkgs: r.Pkgs, openPkgs: r.OpenPkgs, hints: int(r.Hints), openHints: int(r.OpenHints),
+	}, nil
 }
 
 // addThreadHints stores the hint message sent in thread at at, one row per extension it named,
 // pkgs[i] shown from the repository repos[i].
 func addThreadHints(ctx context.Context, q queries.DBTX, guild, thread, message snowflake.ID, at time.Time,
-	pkgs, repos []string,
+	pkgs []hintPkg, repos []string,
 ) error {
+	names, opens := make([]string, len(pkgs)), make([]bool, len(pkgs))
+	for i, p := range pkgs {
+		names[i], opens[i] = p.pkg, p.open
+	}
 	err := queries.New().AddHintThreads(ctx, q, queries.AddHintThreadsParams{
-		GuildID: db.ID64(guild), ThreadID: db.ID64(thread), HintedAt: at, MessageID: db.ID64(message), Pkgs: pkgs, Repos: repos,
+		GuildID: db.ID64(guild), ThreadID: db.ID64(thread), HintedAt: at, MessageID: db.ID64(message),
+		Pkgs: names, Opens: opens, Repos: repos,
 	})
 	if err != nil {
 		return fmt.Errorf("store hint in thread %d: %w", thread, err)

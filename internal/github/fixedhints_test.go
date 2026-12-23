@@ -59,7 +59,15 @@ func newerCases(closed time.Time) []newerCase {
 		l.Since = time.Time{}
 		return l
 	}
+	first := func(l extindex.Listing, at time.Duration) extindex.Listing {
+		l.Added = after(at)
+		return l
+	}
 	return []newerCase{
+		{"the package new since the closing", []extindex.Listing{first(listing(extRepo, 8, after(20*time.Minute)), 20*time.Minute)}, ""},
+		{"its second version", []extindex.Listing{first(listing(extRepo, 8, after(48*time.Hour)), 20*time.Minute)}, ""},
+		{"the package new before the closing", []extindex.Listing{first(listing(extRepo, 8, after(20*time.Minute)), -20*time.Minute)}, "1.6.8"},
+		{"new in one of two repositories", []extindex.Listing{listing(extRepo, 8, after(5*time.Minute)), first(listing(extRepo2, 8, after(9*time.Minute)), 9*time.Minute)}, "1.6.8"},
 		{"published after", []extindex.Listing{listing(extRepo, 8, after(20*time.Minute))}, "1.6.8"},
 		{"published before", []extindex.Listing{listing(extRepo, 8, after(-20*time.Minute))}, ""},
 		{"seen at the closing", []extindex.Listing{listing(extRepo, 8, closed)}, ""},
@@ -132,6 +140,17 @@ func TestCatalogFixed(t *testing.T) {
 	h.catalog(catalogEvery)
 	want("published", "1.6.11 #21 #20", "1.6.4 #25", "1.6.2 #26")
 
+	// A request fulfilled: the extension is new since, at its first version and at its second.
+	for _, code := range []int64{2, 3} {
+		l := listing(extRepo, code, h.clk.now())
+		l.Added = closed.Add(time.Hour)
+		h.cat.list(fourthPkg, l)
+		h.catalog(catalogEvery)
+		want("requested", "1.6.11 #21 #20", "1.6.4 #25", "")
+	}
+	h.cat.list(fourthPkg, listing(extRepo, 2, h.clk.now()))
+	h.catalog(catalogEvery)
+
 	h.gh.edit(appID, func(r *ghRepo) { r.items[21].state, r.items[21].updated = "open", h.clk.now() })
 	sync()
 	want("reopened", "1.6.11 #20", "1.6.4 #25", "1.6.2 #26")
@@ -142,6 +161,37 @@ func TestCatalogFixed(t *testing.T) {
 	h.cat.list(readerPkg)
 	h.catalog(catalogEvery)
 	want("removed", "", "1.6.4 #25", "1.6.2 #26")
+}
+
+// TestCatalogFixedAbout: a fixed issue is about what its form answer names when that is one extension, else the
+// one to three its title names, as for fixed replies; an open one still counts for every name in either.
+func TestCatalogFixedAbout(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	closed := h.clk.now().Add(-2 * time.Hour)
+	for i, p := range []string{scansPkg, readerPkg, thirdPkg, fourthPkg} {
+		h.cat.list(p, listing(extRepo, int64(i+1), closed.Add(20*time.Minute)))
+	}
+	h.gh.put(appID,
+		ghItem{number: 20, title: "Same captcha as Example Scans", body: formBody("Other Reader"), state: "closed", reason: "completed", updated: closed},
+		ghItem{number: 21, title: "Example Scans, Other Reader, Third Source, Fourth Source", state: "closed", reason: "completed", updated: closed},
+		ghItem{number: 22, title: "Third Source", body: formBody("Other Reader and Fourth Source"), state: "closed", reason: "completed", updated: closed},
+		ghItem{number: 23, title: "Same captcha as Third Source", body: formBody("Other Reader"), state: "open", updated: closed},
+	)
+	for range 6 {
+		h.run(pollEvery)
+	}
+	h.catalog(catalogEvery)
+	for pkg, want := range map[string]string{scansPkg: "", readerPkg: "1.6.2 #20", thirdPkg: "1.6.3 #22", fourthPkg: ""} {
+		if got := h.fixedText(pkg); got != want {
+			t.Errorf("%s: fixed = %q, want %q", pkg, got, want)
+		}
+	}
+	for _, pkg := range []string{readerPkg, thirdPkg} {
+		if got := h.open(pkg); !strings.Contains(got, "example-org/app#23") {
+			t.Errorf("%s: open = %q, want #23 in it", pkg, got)
+		}
+	}
 }
 
 // TestCatalogFixedDays: an issue shows for hint_fixed_days after its closing, not at them; a changed setting
@@ -225,7 +275,11 @@ func TestPickFixed(t *testing.T) {
 		return strings.Join(out, "; ")
 	}
 	fixed := func(n int, title string, closed time.Time) {
-		s.AddFixed(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: n, Title: title, Closed: closed}, s.Named(title, ""), versions)
+		about := map[string]string{}
+		for _, p := range named(s, title, "") {
+			about[p] = versions[p]
+		}
+		s.AddFixed(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: n, Title: title, Closed: closed}, about)
 	}
 	open := func(n int, updated time.Time) {
 		s.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: n, Title: "Other Reader", Updated: updated}, "")
@@ -333,8 +387,136 @@ func TestFixedHintTrial(t *testing.T) {
 	if got := h.rest.Created(); len(got) != 0 {
 		t.Errorf("sent %+v", got)
 	}
-	if got := h.logs.String(); !strings.Contains(got, `msg="would hint"`) || !strings.Contains(got, "issues=example-org/app#3") {
+	const name = "example-org/app#3 (fixed: Other Reader 1.6.9)"
+	if got := h.logs.String(); !strings.Contains(got, `msg="would hint"`) || !strings.Contains(got, `issues="`+name+`"`) {
 		t.Errorf("log = %s", got)
+	}
+	if got := h.would.Take(); len(got) != 1 || len(got[0].Detail.Links) != 1 || got[0].Detail.Links[0].Text != name ||
+		got[0].Detail.Links[0].URL != "https://github.com/example-org/app/issues/3" {
+		t.Errorf("shadow log = %+v", got)
+	}
+	if got := healthFigure(h.m, "Would hint"); !strings.HasPrefix(got, name+" <") {
+		t.Errorf("Would hint = %q", got)
+	}
+}
+
+// reopen opens issue #3, Other Reader's, again.
+func (h *hintsHarness) reopen() {
+	h.gh.edit(appID, func(r *ghRepo) {
+		it := r.items[3]
+		it.state, it.reason, it.updated = "open", "", h.clk.now()
+	})
+	h.run(pollEvery)
+	h.catalog(catalogEvery)
+}
+
+// TestFixedHintThenOpen: a hint with only fixed issues holds back its like, not the first one about an open
+// issue: not for the member, nor in the thread, a restart between. That one then holds back both.
+func TestFixedHintThenOpen(t *testing.T) {
+	t.Parallel()
+	for _, ch := range []snowflake.ID{hintChan, hintThread} {
+		h := fixedHint(t)
+		say := func(id snowflake.ID, want int) {
+			t.Helper()
+			h.clk.add(time.Minute) // past the member's own wait
+			h.post(hintMsg(id, ch, member, "Other Reader times out"))
+			if got := h.texts(ch); len(got) != want {
+				t.Fatalf("channel %d, message %d: %d hints, want %d: %q", ch, id, len(got), want, got)
+			}
+		}
+		say(1, 1)
+		say(2, 1)
+		h.reopen()
+		say(3, 2)
+		if got := h.texts(ch)[1]; !strings.HasPrefix(got, "Open issues with Other Reader\n") {
+			t.Errorf("second hint = %q", got)
+		}
+		say(4, 2)
+		h.gh.edit(appID, func(r *ghRepo) {
+			it := r.items[3]
+			it.state, it.reason, it.updated = "closed", "completed", h.clk.now()
+		})
+		h.run(pollEvery)
+		h.cat.list(readerPkg, listing(extRepo, 10, h.clk.now()))
+		h.catalog(catalogEvery)
+		say(5, 2)
+	}
+}
+
+// TestThreadHintsFree: a thread's stored limits: each extension once, 3 hints; those with only fixed issues
+// count against their like alone, those with an open one against both.
+func TestThreadHintsFree(t *testing.T) {
+	t.Parallel()
+	open, fixed := hintPkg{"p", true}, hintPkg{"p", false}
+	for _, tt := range []struct {
+		name string
+		th   threadHints
+		want []hintPkg
+	}{
+		{"new", threadHints{}, []hintPkg{open, fixed}},
+		{"another extension's", threadHints{pkgs: []string{"q"}, openPkgs: []string{"q"}, hints: 1, openHints: 1}, []hintPkg{open, fixed}},
+		{"hinted fixed", threadHints{pkgs: []string{"p"}, hints: 1}, []hintPkg{open}},
+		{"hinted open", threadHints{pkgs: []string{"p"}, openPkgs: []string{"p"}, hints: 1, openHints: 1}, nil},
+		{"3 hints, 2 open", threadHints{hints: 3, openHints: 2}, []hintPkg{open}},
+		{"3 open", threadHints{hints: 3, openHints: 3}, nil},
+		{"dismissed", threadHints{dismissed: true}, nil},
+	} {
+		if got := tt.th.free([]hintPkg{open, fixed}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: free = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestThreadHintsStored: what a thread's hints are stored as and read back.
+func TestThreadHintsStored(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	add := func(msg snowflake.ID, pkgs ...hintPkg) {
+		t.Helper()
+		repos := slices.Repeat([]string{appRepo}, len(pkgs))
+		if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, msg, h.clk.now(), pkgs, repos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1, hintPkg{"p", false})
+	add(2, hintPkg{"p", true}, hintPkg{"q", false})
+	add(3, hintPkg{"r", true})
+	got, err := readThreadHints(h.ctx, h.pool, testGuild, hintThread)
+	want := threadHints{pkgs: []string{"p", "p", "q", "r"}, openPkgs: []string{"p", "r"}, hints: 3, openHints: 2}
+	if err != nil || !slices.Equal(got.pkgs, want.pkgs) || !slices.Equal(got.openPkgs, want.openPkgs) || got.hints != want.hints || got.openHints != want.openHints {
+		t.Errorf("stored = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// TestFixedHintLimits: a hint with only fixed issues takes the member's wait and those of its like, and
+// gives them back when it went out to no one; one with an open issue holds back both.
+func TestFixedHintLimits(t *testing.T) {
+	t.Parallel()
+	l, w := newHintLimits(), defaultWaits()
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	fixed := []hintPkg{{"p", false}}
+	if !l.admit(hintChan, member, fixed, false, w, now) {
+		t.Fatal("not admitted")
+	}
+	later := now.Add(time.Minute)
+	if got := l.mayAdmit(hintChan, otherMember, fixed, false, w, later); len(got) != 0 {
+		t.Errorf("its like in the channel = %v", got)
+	}
+	if got := l.mayAdmit(hintChan, otherMember, openPkgs("p"), false, w, later); len(got) != 1 {
+		t.Error("held back an open one in the channel")
+	}
+	if got := l.mayAdmit(hintChan, member, openPkgs("p"), false, w, now); len(got) != 0 {
+		t.Error("the member's own wait didn't count")
+	}
+	l.unsent(hintChan, member, fixed, false, now)
+	if got := l.mayAdmit(hintChan, member, fixed, false, w, now); len(got) != 1 {
+		t.Error("after unsent: still held back")
+	}
+	if !l.admit(hintChan, member, openPkgs("p"), false, w, now) {
+		t.Fatal("not admitted")
+	}
+	if got := l.mayAdmit(hintChan2, member, []hintPkg{{"p", false}, {"p", true}}, false, w, later); len(got) != 0 {
+		t.Errorf("after one with an open issue = %v, want neither", got)
 	}
 }
 
@@ -353,4 +535,19 @@ func TestFixedHintNoMention(t *testing.T) {
 	}
 	hint, _ := h.sentHint(hintThread)
 	h.wantMentions("open one alone", fixRow(hintThread, 4, hint, 0, "-"))
+}
+
+// TestFixedHintOnlyNoMention: after a hint with fixed issues alone nothing waits.
+func TestFixedHintOnlyNoMention(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.edit(func(s *Settings) { s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan} })
+	h.closeIssue(3, "completed", "pr")
+	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.now()))
+	h.catalog(catalogEvery)
+	h.say(hintThread, fixA, "Other Reader doesn't load")
+	if got := h.texts(hintThread); len(got) != 1 || !strings.HasPrefix(got[0], "Recently fixed: Other Reader") {
+		t.Fatalf("hints = %q", got)
+	}
+	h.wantMentions("fixed ones alone")
 }

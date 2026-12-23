@@ -16,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
@@ -25,7 +26,7 @@ type hintJob struct {
 	channel, message, author snowflake.ID
 	thread                   bool
 	issues                   []hintIssue
-	pkgs                     []string
+	pkgs                     []hintPkg
 	at                       time.Time
 }
 
@@ -79,8 +80,8 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 		return nil
 	}
 	waits := m.hintWaits(s)
-	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, named, thread, waits, now)
-	if len(pickIssues(open, pkgs)) == 0 {
+	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, aboutPkgs(open, named), thread, waits, now)
+	if len(pkgs) == 0 {
 		return nil
 	}
 	if thread {
@@ -88,12 +89,9 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 		if err != nil {
 			return fmt.Errorf("hints: %w", err)
 		}
-		if th.dismissed || th.hints >= maxThreadHints {
-			return nil
-		}
-		pkgs = withoutPkgs(pkgs, th.pkgs)
+		pkgs = th.free(pkgs)
 	}
-	issues := pickIssues(open, pkgs)
+	issues := pickIssues(open, pkgNames(pkgs))
 	hinted, _ := hintedPkgs(issues)
 	if len(issues) == 0 || !m.hintLimits.admit(e.ChannelID, author, hinted, thread, waits, now) {
 		return nil
@@ -148,17 +146,32 @@ func hintLinks(issues []hintIssue) []shadowlog.Link {
 	out := make([]shadowlog.Link, len(issues))
 	for i := range issues {
 		out[i] = issueLink(issues[i].issue.Repo, issues[i].issue.Number)
+		out[i].Text = issueName(&issues[i])
 	}
 	return out
 }
 
-// issueNames are issues as `owner/name#123`, separated by spaces.
+// issueNames are issues (issueName), separated by spaces.
 func issueNames(issues []hintIssue) string {
 	names := make([]string, len(issues))
 	for i := range issues {
-		names[i] = issues[i].issue.Repo + "#" + strconv.Itoa(issues[i].issue.Number)
+		names[i] = issueName(&issues[i])
 	}
 	return strings.Join(names, " ")
+}
+
+// issueName is h as `owner/name#123`, a fixed one with ` (fixed: Example Scans 1.6.33)` after it, in
+// English as every text kept of what Shadow would have sent.
+func issueName(h *hintIssue) string {
+	name := h.issue.Repo + "#" + strconv.Itoa(h.issue.Number)
+	if !h.fixed() {
+		return name
+	}
+	exts := make([]string, len(h.names))
+	for i := range h.names {
+		exts[i] = shownName(h.names[i]) + " " + discordfmt.Truncate(discordfmt.Plain(h.versions[i]), maxVersion)
+	}
+	return msgWouldFixed(name, strings.Join(exts, ", ")).English()
 }
 
 // queueHint queues j's hint, keyed by its channel, so a thread's hints run one at a time and
@@ -203,12 +216,9 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 			m.hintUnsent(j)
 			return err
 		}
-		if th.dismissed || th.hints >= maxThreadHints {
-			m.hintUnsent(j)
-			return nil
-		}
+		free := pkgNames(th.free(j.pkgs))
 		issues = slices.DeleteFunc(slices.Clone(issues), func(h hintIssue) bool {
-			return !slices.ContainsFunc(h.pkgs, func(p string) bool { return !slices.Contains(th.pkgs, p) })
+			return !slices.ContainsFunc(h.pkgs, func(p string) bool { return slices.Contains(free, p) })
 		})
 	}
 	if len(issues) == 0 {

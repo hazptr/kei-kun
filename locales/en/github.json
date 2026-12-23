@@ -229,6 +229,20 @@
   "@hint_fixed": {
     "description": "Support hint: heading, in bold, between the open issues and those closed lately; keep the markdown as it is."
   },
+  "would_fixed": "{issue} (fixed: {extensions})",
+  "@would_fixed": {
+    "description": "Shadow log, health and logs: an issue closed lately that a support hint would have named, then its extension and the version out now.",
+    "placeholders": {
+      "issue": {
+        "type": "String",
+        "example": "example-org/app#3"
+      },
+      "extensions": {
+        "type": "String",
+        "example": "Example Scans 1.6.33"
+      }
+    }
+  },
   "hint_version": "Make sure you're on {extension} or newer.",
   "@hint_version": {
     "description": "Support hint: below the recently fixed issues, once per extension: its name and the version out now, in bold (fixed_extension). The member's problem may be another one, so it doesn't say this fixes it.",
@@ -345,7 +359,7 @@
   "@settings.repositories.match.label": {
     "description": "Settings form: label of whether a repository's open issues feed support hints and /ext."
   },
-  "settings.repositories.match.help": "Its open issues feed support hints and /ext.",
+  "settings.repositories.match.help": "Its issues feed support hints, and /ext the open ones.",
   "@settings.repositories.match.help": {
     "description": "Settings form: help under a repository's match. /ext is a command name."
   },
@@ -425,7 +439,7 @@
   "@settings.hints.label": {
     "description": "Settings form: label of the support hints mode."
   },
-  "settings.hints.help": "Point out open issues for the extensions a message names.",
+  "settings.hints.help": "Point out open and recently fixed issues for the extensions a message names.",
   "@settings.hints.help": {
     "description": "Settings form: help under the support hints mode."
   },

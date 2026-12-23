@@ -1,7 +1,7 @@
-// Package extissues shares which extension a text names and that extension's open and
-// recently fixed issues (ADR 0011 §8, ADR 0017, ADR 0028): one immutable Snapshot in memory, swapped whole. The GitHub
-// module builds and publishes it; its hints, /ext and other features read it. No table, no
-// settings, no feature imported.
+// Package extissues shares which extension a text names and that extension's open and recently
+// fixed issues (ADR 0011 §8, ADR 0017, ADR 0028): one immutable Snapshot in memory, swapped whole.
+// The GitHub module builds and publishes it; its hints, /ext and other features read it. No table,
+// no settings, no feature imported.
 package extissues
 
 import (
@@ -57,6 +57,8 @@ type Extension struct {
 type Catalog struct {
 	matcher *extmatch.Matcher
 	exts    []named
+	// twins are the packages of each display name that several have, by the name normalised.
+	twins map[string][]string
 }
 
 type named struct{ pkg, name string }
@@ -71,15 +73,34 @@ func NewCatalog(exts []extmatch.Extension, ignore []string) *Catalog {
 			c.exts[i].name = keep(e.Names[0], MaxName)
 		}
 	}
+	c.twins = twins(c.exts)
 	return c
+}
+
+// twins are the packages of exts by display name, normalised, where several share one.
+func twins(exts []named) map[string][]string {
+	first, out := make(map[string]string, len(exts)), map[string][]string{}
+	for _, e := range exts {
+		n := extmatch.Normalize(e.name)
+		p, ok := first[n]
+		switch {
+		case !ok:
+			first[n] = e.pkg
+		case out[n] == nil:
+			out[n] = []string{p, e.pkg}
+		default:
+			out[n] = append(out[n], e.pkg)
+		}
+	}
+	return out
 }
 
 // Len is how many extensions c holds.
 func (c *Catalog) Len() int { return len(c.exts) }
 
-// Snapshot is a catalog and the open and recently fixed issues that name each of its extensions. It is
-// built with NewSnapshot, Add and AddFixed, then immutable: published, it is read without a lock. The zero value
-// holds nothing.
+// Snapshot is a catalog and the open and recently fixed issues that name each of its extensions. It
+// is built with NewSnapshot, Add and AddFixed, then immutable: published, it is read without a lock.
+// The zero value holds nothing.
 type Snapshot struct {
 	catalog *Catalog
 	byPkg   map[string]*entry
@@ -118,7 +139,14 @@ func NewSnapshot(c *Catalog, indexed bool) *Snapshot {
 // Add lists it, an open issue (its URL isn't read), under every extension its title or formValue
 // names; false when they name none. Only before s is published.
 func (s *Snapshot) Add(it *Issue, formValue string) bool {
-	pkgs := s.Named(it.Title, formValue)
+	pkgs := s.Find(it.Title)
+	if formValue != "" {
+		for _, p := range s.Find(formValue) {
+			if !slices.Contains(pkgs, p) {
+				pkgs = append(pkgs, p)
+			}
+		}
+	}
 	var k *kept // made once it enters a top
 	for _, p := range pkgs {
 		e := s.byPkg[p] // the matcher names only held extensions
@@ -135,30 +163,15 @@ func (s *Snapshot) Add(it *Issue, formValue string) bool {
 	return len(pkgs) > 0
 }
 
-// Named are the packages an issue's title or formValue names, each once.
-func (s *Snapshot) Named(title, formValue string) []string {
-	pkgs := s.Find(title)
-	if formValue != "" {
-		for _, p := range s.Find(formValue) {
-			if !slices.Contains(pkgs, p) {
-				pkgs = append(pkgs, p)
-			}
-		}
-	}
-	return pkgs
-}
-
-// AddFixed lists it, a fixed issue, under those of pkgs, the packages it names (Named), that versions has:
-// the version of each listed now, which came out after the issue was closed. One that shares its
-// name with another of pkgs at another version, or without one, is left out: a reader couldn't
-// tell which is meant. False when none is left. Only before s is published.
-func (s *Snapshot) AddFixed(it *Issue, pkgs []string, versions map[string]string) bool {
+// AddFixed lists it, a fixed issue, under the packages of versions: those it is about that came out
+// after it was closed, with the version of each listed now. One is left out when another held package
+// has its name and isn't in versions at the same version: a reader couldn't tell which is meant. False
+// when none is left. Only before s is published.
+func (s *Snapshot) AddFixed(it *Issue, versions map[string]string) bool {
 	var k *kept
-	for _, p := range pkgs {
-		e, v := s.byPkg[p], versions[p]
-		if v == "" || slices.ContainsFunc(pkgs, func(o string) bool {
-			return versions[o] != v && extmatch.Normalize(s.byPkg[o].name) == extmatch.Normalize(e.name)
-		}) {
+	for p, v := range versions {
+		e := s.byPkg[p]
+		if slices.ContainsFunc(s.catalog.twins[extmatch.Normalize(e.name)], func(o string) bool { return versions[o] != v }) {
 			continue
 		}
 		if k == nil {

@@ -195,20 +195,25 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: HintThread :one
 -- What a thread's stored hint limits decide on (ADR 0011 §9): whether it was dismissed, the
--- extensions hinted in it, and how many hints it got.
+-- extensions hinted in it, and how many hints it got; of both, those with an open issue.
 SELECT EXISTS (SELECT 1 FROM github_hint_dismissals d WHERE d.guild_id = $1 AND d.thread_id = $2) AS dismissed,
        coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2), '{}')::text[] AS pkgs,
+       coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
+                 WHERE t.guild_id = $1 AND t.thread_id = $2 AND t.open), '{}')::text[] AS open_pkgs,
        (SELECT count(DISTINCT t.message_id) FROM github_hint_threads t
-        WHERE t.guild_id = $1 AND t.thread_id = $2)::int AS hints;
+        WHERE t.guild_id = $1 AND t.thread_id = $2)::int AS hints,
+       (SELECT count(DISTINCT t.message_id) FROM github_hint_threads t
+        WHERE t.guild_id = $1 AND t.thread_id = $2 AND t.open)::int AS open_hints;
 
 -- name: AddHintThreads :exec
--- A hint sent in a thread, one row per extension it named (pkgs[i] shown from repos[i]). A
--- repository removed meanwhile gets no row; an extension hinted already keeps its row.
-INSERT INTO github_hint_threads (guild_id, thread_id, pkg, hinted_at, message_id, repo)
-SELECT $1, $2, p.pkg, sqlc.arg(hinted_at)::timestamptz, sqlc.arg(message_id)::bigint, q.repo
+-- A hint sent in a thread, one row per extension it named (pkgs[i] shown from repos[i], opens[i] with an
+-- open issue). A repository removed meanwhile gets no row; an extension hinted already keeps its row.
+INSERT INTO github_hint_threads (guild_id, thread_id, pkg, open, hinted_at, message_id, repo)
+SELECT $1, $2, p.pkg, o.open, sqlc.arg(hinted_at)::timestamptz, sqlc.arg(message_id)::bigint, q.repo
 FROM unnest(sqlc.arg(pkgs)::text[]) WITH ORDINALITY AS p (pkg, n)
 JOIN unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
+JOIN unnest(sqlc.arg(opens)::boolean[]) WITH ORDINALITY AS o (open, n) ON o.n = p.n
 JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
 ON CONFLICT DO NOTHING;
 

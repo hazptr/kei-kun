@@ -58,8 +58,7 @@ type catalogBuild struct {
 	sum    [sha256.Size]byte
 	ignore string
 	read   time.Time
-	// key is what the issues were read by (catalogKey); built is when, took
-	// how long the build took.
+	// key is what the issues were read by (catalogKey); built is when, took how long the build took.
 	key   string
 	built time.Time
 	took  time.Duration
@@ -76,9 +75,9 @@ type matchRepo struct {
 // catalogRun is one run of the catalog job (every catalogTick), under catalogBudget. The map is
 // rebuilt, the catalog read again, when none was built yet, catalogEvery has passed since the
 // last read, or hint_ignore changed; it is rebuilt from the published matcher when the match
-// repositories changed (their rows' use, names, backfill started, skip_labels) or hint_fixed_days did, or when an item write
-// changed an open issue and the floor (catalogFloor, or 3× the last build's time) has passed
-// since the last build. Only the database's and the catalog's errors are returned; the
+// repositories changed (their rows' use, names, backfill started, skip_labels) or hint_fixed_days
+// did, or when an item write changed an open issue and the floor (catalogFloor, or 3× the last
+// build's time) has passed since the last build. Only the database's and the catalog's errors are returned; the
 // published map stays meanwhile.
 func (m *Module) catalogRun(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, m.catalogBudget)
@@ -227,7 +226,7 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 	}
 }
 
-// namedIssue is a fixed issue and the packages it names.
+// namedIssue is a fixed issue and the packages it is about (named).
 type namedIssue struct {
 	issue extissues.Issue
 	pkgs  []string
@@ -243,14 +242,14 @@ func (m *Module) mapFixed(ctx context.Context, s *extissues.Snapshot, repos []ma
 	var issues []namedIssue
 	var pkgs []string
 	for _, r := range repos {
-		named, ferr := m.fixedOf(ctx, s, r, cutoff)
+		about, ferr := m.fixedOf(ctx, s, r, cutoff)
 		if ferr != nil {
 			return 0, ferr
 		}
-		for i := range named {
-			pkgs = append(pkgs, named[i].pkgs...)
+		for i := range about {
+			pkgs = append(pkgs, about[i].pkgs...)
 		}
-		issues = append(issues, named...)
+		issues = append(issues, about...)
 	}
 	slices.Sort(pkgs)
 	listed, err := m.catalogSrc.Listed(ctx, m.pool, slices.Compact(pkgs))
@@ -266,15 +265,15 @@ func (m *Module) mapFixed(ctx context.Context, s *extissues.Snapshot, repos []ma
 				versions[p] = v
 			}
 		}
-		if s.AddFixed(&f.issue, f.pkgs, versions) {
+		if s.AddFixed(&f.issue, versions) {
 			n++
 		}
 	}
 	return n, nil
 }
 
-// fixedOf are r's issues closed as completed after cutoff that name an extension of s, but those with a
-// skipped label.
+// fixedOf are r's issues closed as completed after cutoff that are about an extension of s, but those with
+// a skipped label.
 func (m *Module) fixedOf(ctx context.Context, s *extissues.Snapshot, r matchRepo, cutoff time.Time) ([]namedIssue, error) {
 	rows, err := fixedIssues(ctx, m.pool, m.guild, r.key, cutoff, maxFixedIssues)
 	if err != nil {
@@ -286,7 +285,7 @@ func (m *Module) fixedOf(ctx context.Context, s *extissues.Snapshot, r matchRepo
 		if r.skipped(it.Labels) {
 			continue
 		}
-		if pkgs := s.Named(it.Title, it.FormValue); len(pkgs) > 0 {
+		if pkgs := named(s, it.Title, it.FormValue); len(pkgs) > 0 {
 			out = append(out, namedIssue{extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Closed: it.Closed}, pkgs})
 		}
 	}

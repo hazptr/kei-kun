@@ -699,3 +699,12 @@ func msgUnsearchedToken() core.Msg {
 		Pattern: "no GITHUB_TOKEN",
 	}
 }
+
+// msgWouldFixed: "{issue} (fixed: {extensions})"
+func msgWouldFixed(issue, extensions string) core.Msg {
+	return core.Msg{
+		ID:      "github.would_fixed",
+		Args:    []core.Arg{{Name: "issue", Value: issue}, {Name: "extensions", Value: extensions}},
+		Pattern: "{issue} (fixed: {extensions})",
+	}
+}

@@ -362,7 +362,7 @@ func TestScaleCatalogFixed(t *testing.T) { //nolint:paralleltest // measures the
 	s.Hints, s.HintFixedDays = HintsOn, 0
 	set := &liveSettings{}
 	set.set(s)
-	m := New(set, pool, testGuild, nil, "tok", cat, extissues.New(), Discord{}, nil, func() time.Time { return now },
+	m := New(set, pool, testGuild, nil, "tok", cat, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, func() time.Time { return now },
 		slog.New(slog.DiscardHandler))
 	build := func(days int) (uint64, time.Duration) {
 		s.HintFixedDays = days

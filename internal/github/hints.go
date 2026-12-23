@@ -68,7 +68,8 @@ func (h *hintIssue) fixed() bool { return h.versions != nil }
 
 // pickIssues are the issues s lists under pkgs (§9 step 3), each once: the open ones, newest updated
 // first, then the fixed ones, newest closing first (a tie keeps the order of pkgs, then of each
-// extension's top), at most maxHintIssues in all. Pure.
+// extension's top), at most maxHintIssues in all. So an extension with an open issue is never shown
+// with fixed ones alone. Pure.
 func pickIssues(s *extissues.Snapshot, pkgs []string) []hintIssue {
 	open, fixed := make([]hintIssue, 0, 2*maxHintIssues), make([]hintIssue, 0, 2*maxHintIssues)
 	for _, p := range pkgs {
@@ -98,35 +99,57 @@ func listIssue(list *[]hintIssue, it *extissues.Issue) *hintIssue {
 	return &(*list)[i]
 }
 
-// hintedPkgs are the extensions issues show at least one issue for, in order of first
-// appearance, and for each the configured repository of its first issue: what a hint counts
+// hintPkg is an extension a hint is about, and whether with an open issue: one with only fixed issues
+// holds back only its like.
+type hintPkg struct {
+	pkg  string
+	open bool
+}
+
+// aboutPkgs are pkgs as a hint would show them from s, without those that have no issue. Pure.
+func aboutPkgs(s *extissues.Snapshot, pkgs []string) []hintPkg {
+	out := make([]hintPkg, 0, len(pkgs))
+	for _, p := range pkgs {
+		if e, _ := s.Extension(p); len(e.Issues.Top)+len(e.Fixed) > 0 {
+			out = append(out, hintPkg{p, len(e.Issues.Top) > 0})
+		}
+	}
+	return out
+}
+
+// pkgNames are the packages of pkgs.
+func pkgNames(pkgs []hintPkg) []string {
+	out := make([]string, len(pkgs))
+	for i := range pkgs {
+		out[i] = pkgs[i].pkg
+	}
+	return out
+}
+
+// hintedPkgs are the extensions issues, open ones first, show at least one issue for, in order of
+// first appearance, and for each the configured repository of its first issue: what a hint counts
 // against (the per-member and per-thread extension limits) and stores. Pure.
-func hintedPkgs(issues []hintIssue) (pkgs, repos []string) {
+func hintedPkgs(issues []hintIssue) (pkgs []hintPkg, repos []string) {
 	for i := range issues {
 		for _, p := range issues[i].pkgs {
-			if !slices.Contains(pkgs, p) {
-				pkgs, repos = append(pkgs, p), append(repos, issues[i].issue.Key)
+			if !slices.ContainsFunc(pkgs, func(h hintPkg) bool { return h.pkg == p }) {
+				pkgs, repos = append(pkgs, hintPkg{p, !issues[i].fixed()}), append(repos, issues[i].issue.Key)
 			}
 		}
 	}
 	return pkgs, repos
 }
 
-// withoutPkgs is pkgs less those in drop.
-func withoutPkgs(pkgs, drop []string) []string {
-	return slices.DeleteFunc(slices.Clone(pkgs), func(p string) bool { return slices.Contains(drop, p) })
-}
-
 // memberPkg is a member hinted about an extension.
 type memberPkg struct {
 	member snowflake.ID
-	pkg    string
+	hintPkg
 }
 
 // channelPkg is a channel with a hint about an extension.
 type channelPkg struct {
 	channel snowflake.ID
-	pkg     string
+	hintPkg
 }
 
 // hintWaits are the settings the in-memory limits apply: the waits after a hint (0 none), and
@@ -165,8 +188,9 @@ func newHintLimits() *hintLimits {
 
 // mayAdmit returns the extensions of pkgs a hint by author in ch could still be about at now,
 // counting nothing: those past the waits of the member and, outside a thread, of the channel. None
-// while the member's own wait runs. So a message the limits would refuse costs no database read.
-func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) []string {
+// while the member's own wait runs. A hint with only fixed issues of an extension doesn't hold back one
+// with an open issue. So a message the limits would refuse costs no database read.
+func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []hintPkg, thread bool, w hintWaits, now time.Time) []hintPkg {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.free(ch, author, pkgs, thread, w, now)
@@ -174,7 +198,7 @@ func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread boo
 
 // admit takes the limits for a hint by author in ch about pkgs at now: false, counting nothing,
 // when mayAdmit would no longer admit every one of pkgs (another message was admitted meanwhile).
-func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) bool {
+func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []hintPkg, thread bool, w hintWaits, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(pkgs) == 0 || len(l.free(ch, author, pkgs, thread, w, now)) != len(pkgs) {
@@ -192,7 +216,7 @@ func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, 
 
 // unsent gives back what admit took at at for a hint that went out to no one, unless a later
 // hint took its place: the hint before it counts again, which a wait raised meanwhile may reach.
-func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []string, thread bool, at time.Time) {
+func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []hintPkg, thread bool, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.members.undo(author, at)
@@ -206,7 +230,7 @@ func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []string, thread bool,
 
 // free is mayAdmit. The first call after trial forgets every entry: a would-be hint holds back no
 // real one. l.mu must be held.
-func (l *hintLimits) free(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) []string {
+func (l *hintLimits) free(ch, author snowflake.ID, pkgs []hintPkg, thread bool, w hintWaits, now time.Time) []hintPkg {
 	if l.trial && !w.trial {
 		clear(l.members.at)
 		clear(l.memberPkgs.at)
@@ -216,9 +240,12 @@ func (l *hintLimits) free(ch, author snowflake.ID, pkgs []string, thread bool, w
 	if l.members.held(author, w.member, now) {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(pkgs), func(p string) bool {
+	held := func(p hintPkg) bool {
 		return l.memberPkgs.held(memberPkg{author, p}, w.memberPkg, now) ||
 			(!thread && l.channelPkgs.held(channelPkg{ch, p}, w.channelPkg, now))
+	}
+	return slices.DeleteFunc(slices.Clone(pkgs), func(p hintPkg) bool {
+		return held(hintPkg{p.pkg, true}) || (!p.open && held(p))
 	})
 }
 

@@ -88,15 +88,19 @@ func TestSnapshotTop(t *testing.T) {
 // version alone. Of packages that share a name none is listed unless all have the same version.
 func TestSnapshotFixed(t *testing.T) {
 	t.Parallel()
-	const twin = "example.twin"
+	const twin, side, side2 = "example.twin", "example.side", "example.side2"
 	s := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{
-		{Pkg: scans, Names: []string{"Example Scans"}}, {Pkg: reader, Names: []string{"Other Reader"}}, {Pkg: twin, Names: []string{"example scans"}},
+		{Pkg: scans, Names: []string{"Example Scans"}},
+		{Pkg: reader, Names: []string{"Other Reader"}},
+		{Pkg: twin, Names: []string{"example scans"}},
+		{Pkg: side, Names: []string{"Shared Name", "Side Source"}},
+		{Pkg: side2, Names: []string{"shared name"}},
 	}, nil), true)
 	fixed := func(n int, title string, closed time.Time, versions map[string]string) bool {
-		return s.AddFixed(&extissues.Issue{Key: "example-org/app", Repo: "Example-Org/App", Number: n, Title: title, Closed: closed},
-			s.Named(title, ""), versions)
+		return s.AddFixed(&extissues.Issue{Key: "example-org/app", Repo: "Example-Org/App", Number: n, Title: title, Closed: closed}, versions)
 	}
 	add(s, 1, "Other Reader open", "", at(1))
+	one := map[string]string{reader: "1.6.9"}
 	both := map[string]string{reader: "1.6.9", scans: "1.6.2", twin: "1.6.2"}
 	for _, tt := range []struct {
 		n        int
@@ -105,19 +109,21 @@ func TestSnapshotFixed(t *testing.T) {
 		versions map[string]string
 		listed   bool
 	}{
-		{2, "Other Reader", at(5), both, true},
+		{2, "Other Reader", at(5), one, true},
 		{3, "Other Reader, Example Scans", at(2), both, true},
-		{4, "Other Reader", at(9), both, true},
-		{5, "Other Reader", at(3), both, true},
-		{6, "Other Reader, Example Scans", at(4), map[string]string{scans: "1.6.2"}, false},
+		{4, "Other Reader", at(9), one, true},
+		{5, "Other Reader", at(3), one, true},
+		{6, "Other Reader, Example Scans", at(4), map[string]string{scans: "1.6.2"}, false}, // its twin has no new version
 		{7, "Example Scans", at(9), map[string]string{scans: "1.6.2", twin: "1.6.3"}, false},
-		{8, "Nothing named", at(9), both, false},
+		{8, "Nothing named", at(9), nil, false},
+		{9, "Side Source", at(9), map[string]string{side: "1.6.33"}, false}, // "Shared Name" 1.6.33 would mislead side2's users
+		{10, "Shared Name", at(9), map[string]string{side: "1.6.33", side2: "1.6.33"}, true},
 	} {
 		if got := fixed(tt.n, tt.title, tt.closed, tt.versions); got != tt.listed {
 			t.Errorf("AddFixed(#%d) = %v, want %v", tt.n, got, tt.listed)
 		}
 	}
-	for pkg, want := range map[string]string{reader: "1.6.9 #4 #2 #5", scans: "1.6.2 #3", twin: "1.6.2 #3"} {
+	for pkg, want := range map[string]string{reader: "1.6.9 #4 #2 #5", scans: "1.6.2 #3", twin: "1.6.2 #3", side: "1.6.33 #10", side2: "1.6.33 #10"} {
 		e, _ := s.Extension(pkg)
 		got := e.Version
 		for _, i := range e.Fixed {

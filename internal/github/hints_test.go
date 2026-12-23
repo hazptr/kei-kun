@@ -545,6 +545,15 @@ func TestHintsWithReferences(t *testing.T) {
 	}
 }
 
+// openPkgs are pkgs hinted with an open issue.
+func openPkgs(pkgs ...string) []hintPkg {
+	out := make([]hintPkg, len(pkgs))
+	for i, p := range pkgs {
+		out[i] = hintPkg{p, true}
+	}
+	return out
+}
+
 // defaultWaits are the default settings' limits.
 func defaultWaits() hintWaits {
 	s := DefaultSettings()
@@ -585,8 +594,8 @@ func TestHintLimits(t *testing.T) {
 		{"the member's extension after 6 h", 5 * time.Hour, hintChan2, member, false, []string{a}, []string{a}},
 	} {
 		now = now.Add(s.after)
-		got := l.mayAdmit(s.ch, s.author, s.pkgs, s.thread, w, now)
-		if !slices.Equal(got, s.want) {
+		got := l.mayAdmit(s.ch, s.author, openPkgs(s.pkgs...), s.thread, w, now)
+		if !slices.Equal(got, openPkgs(s.want...)) {
 			t.Errorf("%s: mayAdmit = %v, want %v", s.name, got, s.want)
 		}
 		if len(got) > 0 && !l.admit(s.ch, s.author, got, s.thread, w, now) {
@@ -602,22 +611,22 @@ func TestHintLimitsUnsent(t *testing.T) {
 	l, w := newHintLimits(), defaultWaits()
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	t1 := t0.Add(3 * time.Minute)
-	if !l.admit(hintChan, member, []string{"a"}, false, w, t0) || !l.admit(hintChan, member, []string{"b", "c"}, false, w, t1) {
+	if !l.admit(hintChan, member, openPkgs("a"), false, w, t0) || !l.admit(hintChan, member, openPkgs("b", "c"), false, w, t1) {
 		t.Fatal("not admitted")
 	}
 	// Refused whole: "b" is the channel's still.
-	if l.admit(hintChan, otherMember, []string{"b", "d"}, false, w, t1) {
+	if l.admit(hintChan, otherMember, openPkgs("b", "d"), false, w, t1) {
 		t.Error("admitted an extension within the channel's wait")
 	}
 	if len(l.members.at) != 1 || len(l.memberPkgs.at) != 3 || len(l.channelPkgs.at) != 3 {
 		t.Errorf("a refused hint left %v, %v, %v", l.members.at, l.memberPkgs.at, l.channelPkgs.at)
 	}
-	l.unsent(hintChan, member, []string{"a"}, false, t1) // not when "a" was taken
-	l.unsent(hintChan, member, []string{"b", "c"}, false, t1)
+	l.unsent(hintChan, member, openPkgs("a"), false, t1) // not when "a" was taken
+	l.unsent(hintChan, member, openPkgs("b", "c"), false, t1)
 	if !l.members.at[member].last.Equal(t0) || len(l.memberPkgs.at) != 1 || len(l.channelPkgs.at) != 1 {
 		t.Errorf("after unsent: %v, %v, %v", l.members.at, l.memberPkgs.at, l.channelPkgs.at)
 	}
-	if got := l.mayAdmit(hintChan, member, []string{"a", "b", "c"}, false, w, t1); !slices.Equal(got, []string{"b", "c"}) {
+	if got := l.mayAdmit(hintChan, member, openPkgs("a", "b", "c"), false, w, t1); !slices.Equal(got, openPkgs("b", "c")) {
 		t.Errorf("mayAdmit after unsent = %v", got)
 	}
 }
@@ -641,7 +650,7 @@ func TestHintLimitsLive(t *testing.T) {
 	} {
 		l := newHintLimits()
 		var w hintWaits // no limit but the one set
-		if !l.admit(hintChan, member, []string{"p"}, false, w, t0) {
+		if !l.admit(hintChan, member, openPkgs("p"), false, w, t0) {
 			t.Fatalf("%s: not admitted", tt.name)
 		}
 		for _, d := range []struct {
@@ -649,7 +658,7 @@ func TestHintLimitsLive(t *testing.T) {
 			ok   bool
 		}{{0, true}, {time.Hour, false}, {5 * time.Second, true}, {6 * time.Second, false}, {0, true}} {
 			tt.set(&w, d.wait)
-			if got := l.mayAdmit(tt.ch, tt.author, []string{tt.pkg}, false, w, now); (len(got) == 1) != d.ok {
+			if got := l.mayAdmit(tt.ch, tt.author, openPkgs(tt.pkg), false, w, now); (len(got) == 1) != d.ok {
 				t.Errorf("%s, wait %v: mayAdmit = %v, want admitted %v", tt.name, d.wait, got, d.ok)
 			}
 		}
@@ -664,11 +673,11 @@ func TestHintLimitsUnsentRestores(t *testing.T) {
 	short := hintWaits{member: time.Minute, memberPkg: time.Minute, channelPkg: time.Minute}
 	admit := func(l *hintLimits, at time.Time) {
 		t.Helper()
-		if !l.admit(hintChan, member, []string{"p"}, false, short, at) {
+		if !l.admit(hintChan, member, openPkgs("p"), false, short, at) {
 			t.Fatalf("not admitted at %v", at)
 		}
 	}
-	unsent := func(l *hintLimits, at time.Time) { l.unsent(hintChan, member, []string{"p"}, false, at) }
+	unsent := func(l *hintLimits, at time.Time) { l.unsent(hintChan, member, openPkgs("p"), false, at) }
 	t1, t2 := t0.Add(time.Hour), t0.Add(2*time.Hour)
 
 	l := newHintLimits()
@@ -678,7 +687,7 @@ func TestHintLimitsUnsentRestores(t *testing.T) {
 	for name, w := range map[string]hintWaits{
 		"member": {member: 6 * time.Hour}, "member and extension": {memberPkg: 6 * time.Hour}, "channel and extension": {channelPkg: 6 * time.Hour},
 	} {
-		if got := l.mayAdmit(hintChan, member, []string{"p"}, false, w, t1); len(got) != 0 {
+		if got := l.mayAdmit(hintChan, member, openPkgs("p"), false, w, t1); len(got) != 0 {
 			t.Errorf("%s: the hint at t0 forgotten", name)
 		}
 	}
@@ -701,7 +710,7 @@ func TestHintLimitsNoWaitSameInstant(t *testing.T) {
 	l := newHintLimits()
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	for _, now := range []time.Time{t0, t0.Add(-time.Microsecond)} {
-		if !l.admit(hintChan, member, []string{"p"}, false, hintWaits{}, now) {
+		if !l.admit(hintChan, member, openPkgs("p"), false, hintWaits{}, now) {
 			t.Errorf("refused at %v", now)
 		}
 	}
@@ -751,7 +760,7 @@ func TestHintLimitsBounds(t *testing.T) {
 			when := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Second) }
 			held := func(i, now int) bool {
 				ch, author, pkg, thread := tt.hint(i)
-				return len(l.mayAdmit(ch, author, []string{pkg}, thread, tt.wait, when(now))) == 0
+				return len(l.mayAdmit(ch, author, openPkgs(pkg), thread, tt.wait, when(now))) == 0
 			}
 			sweeps, n := 0, 0
 			total := 2*tt.bound + 1
@@ -760,7 +769,7 @@ func TestHintLimitsBounds(t *testing.T) {
 					t.Fatalf("hint %d: refused, or mayAdmit changed the map (%d entries, had %d)", i, tt.size(l), n)
 				}
 				ch, author, pkg, thread := tt.hint(i)
-				if !l.admit(ch, author, []string{pkg}, thread, tt.wait, when(i)) {
+				if !l.admit(ch, author, openPkgs(pkg), thread, tt.wait, when(i)) {
 					t.Fatalf("hint %d refused", i)
 				}
 				if tt.size(l) <= n {
@@ -810,13 +819,13 @@ func TestHintLimitsAfterTrial(t *testing.T) {
 	trial := on
 	trial.trial = true
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	if !l.admit(hintChan, member, []string{"p"}, false, trial, t0) || l.admit(hintChan, member, []string{"p"}, false, trial, t0) {
+	if !l.admit(hintChan, member, openPkgs("p"), false, trial, t0) || l.admit(hintChan, member, openPkgs("p"), false, trial, t0) {
 		t.Fatal("trial: want the first admitted and the second refused")
 	}
-	if !l.admit(hintChan, member, []string{"p"}, false, on, t0) {
+	if !l.admit(hintChan, member, openPkgs("p"), false, on, t0) {
 		t.Error("on: a would-be hint counted")
 	}
-	if l.admit(hintChan, member, []string{"p"}, false, on, t0) {
+	if l.admit(hintChan, member, openPkgs("p"), false, on, t0) {
 		t.Error("on: the hint given didn't count")
 	}
 }
@@ -1039,7 +1048,7 @@ func TestHintsUnknownReferencedMessage(t *testing.T) {
 	if !strings.Contains(h.logs.String(), `msg="action failed" module=github action=hints`) {
 		t.Errorf("logs = %s", h.logs.String())
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, []string{scansPkg}, false, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, openPkgs(scansPkg), false, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("a failed hint kept its limits")
 	}
 }
@@ -1094,7 +1103,7 @@ func TestHintsOffBeforeRun(t *testing.T) {
 			if rows := h.threadRows(hintThread); len(rows) != 0 {
 				t.Errorf("rows = %v", rows)
 			}
-			if got := h.m.hintLimits.mayAdmit(hintThread, member, []string{scansPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
+			if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
 				t.Error("limits kept")
 			}
 		})
@@ -1129,7 +1138,7 @@ func TestPickIssues(t *testing.T) {
 		t.Errorf("first = %+v", got[0])
 	}
 	pkgs, repos := hintedPkgs(got)
-	if !slices.Equal(pkgs, []string{readerPkg, scansPkg}) || !slices.Equal(repos, []string{appRepo, appRepo}) {
+	if !slices.Equal(pkgs, openPkgs(readerPkg, scansPkg)) || !slices.Equal(repos, []string{appRepo, appRepo}) {
 		t.Errorf("hinted = %v, %v", pkgs, repos)
 	}
 	if got := pickIssues(m, []string{thirdPkg, "unknown"}); len(got) != 0 {
@@ -1216,7 +1225,7 @@ func TestHintsWorkerThreadTotal(t *testing.T) {
 		t.Errorf("rows = %v", rows)
 	}
 	// The one not sent gave its limits back.
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, []string{fourthPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, openPkgs(fourthPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("the refused hint kept its limits")
 	}
 }
@@ -1234,7 +1243,7 @@ func TestHintsWorkerPaused(t *testing.T) {
 	if got := h.rest.Calls(); len(got) != 1 {
 		t.Errorf("calls = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, []string{readerPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, openPkgs(readerPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("the paused hint kept its limits")
 	}
 }
@@ -1251,7 +1260,7 @@ func TestHintsDropped(t *testing.T) {
 	if got := h.m.queue.Stats(); got.Dropped != 1 {
 		t.Fatalf("queue = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, openPkgs(scansPkg), false, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("a dropped hint kept its limits")
 	}
 	if got := h.rest.Calls(); len(got) != 0 {

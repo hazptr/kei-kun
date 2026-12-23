@@ -401,9 +401,11 @@ most 30 µs.
 
 ### Fixed issues
 
-The map also lists recently fixed issues (`mapFixed`) for hints, while `hints` isn't `off` and `hint_fixed_days` isn't 0: the
-issues, not pull requests, of the same repositories closed as completed in the last `hint_fixed_days` days, matched as open ones
-are, `skip_labels` included. Closed as not planned or as a duplicate never counts. At most the 1000 newest closings
+The map also lists recently fixed issues (`mapFixed`) for hints, while `hints` isn't `off` and `hint_fixed_days`
+isn't 0: the issues, not pull requests, of the same repositories closed as completed in the last `hint_fixed_days`
+days, but those with one of `skip_labels`. They are matched as for [fixed replies](#fixed-replies), stricter than open ones: an
+issue is about the extension its form answer names when that is exactly one, else about the one to three its
+title names. Closed as not planned or as a duplicate never counts. At most the 1000 newest closings
 of a repository are read. An issue is listed under an extension only when the version listed now came out after
 the closing: the version is the one people can install, not the one with the fix. When a version came out is
 `Listed`'s `At` and `Since` ([extensions.md](extensions.md#calls)), ordered as for [fixed replies](#fixed-replies):
@@ -411,13 +413,16 @@ seen after the closing, and either not listed yet at a check after it, or seen a
 two checks at most three polls (15 minutes if longer) apart. No line for:
 
 - an extension without a new version since the bot first read its repository: when it came out isn't known;
+- one that was itself first listed after the closing (`Listed`'s `Added`), at any version: the issue asked for it. A new
+  package name counts as a new extension;
 - a removed one, and one rolled back to an older version;
 - one that several repositories list, unless all list the same version and each since the closing;
-- one that shares its name with another the issue names, unless both have the same version.
+- one that shares its display name with another extension, unless the issue is about both and both have the same
+  version.
 
 Per extension the map keeps the version and the newest 3 closings. Closed by hand counts as completed: only fixed
-replies ask GitHub what closed an issue. A new version or a changed label shows at the next catalog read, at most
-10 minutes later, and so does an issue's end after `hint_fixed_days`.
+replies ask GitHub what closed an issue. A new version, a rollback, a removal or a changed label shows at the next
+catalog read, at most 10 minutes later, and so does an issue's end after `hint_fixed_days`.
 
 ## Replies
 
@@ -640,8 +645,8 @@ thread started from a text-channel message has no such starter, so its messages 
 
 **Which extensions**: the snapshot's matcher finds the extensions the text names. None, or three
 or more (a list, not a report), gets no hint. Their issues come from the snapshot, each once: the open ones,
-newest updated first across the extensions, then the [fixed ones](#fixed-issues), newest closing first, at most 3 in all. None gets no hint.
-What follows holds for both kinds alike.
+newest updated first across the extensions, then the [fixed ones](#fixed-issues), newest closing first, at most 3 in
+all. None gets no hint. What follows holds for both kinds alike, but for what one holds back (below).
 
 **Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
 message already points at an issue: any reference to a configured repository (the references'
@@ -664,6 +669,10 @@ a channel that is in both lists a message with a reference gets the reference re
 
 The three waits are settings; `0` is no such limit. A changed wait holds at once for the hints already
 given. An extension held back by a limit drops out of a message, which still gets a hint about its other one.
+
+A hint that shows only fixed issues of an extension holds back only its like: the first one with an open issue still
+goes out, in the thread (`github_hint_threads.open`; its 3 hints then count those with an open issue alone), for the
+member and in the channel, once the member's own wait is over. One with an open issue holds back both.
 
 The extensions a hint counts against are those it shows at least one issue for. A thread's hinted
 extensions drop out of a message before its issues are picked, so `Example Scans and Other Reader`
@@ -696,7 +705,8 @@ stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
 later), takes the in-memory limits (forgotten at the first message naming an extension once hints are on, so
 no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
-(*Would hint*: the issues, with a link to the channel, newest first). Nothing is queued.
+(*Would hint*: the issues, with a link to the channel, newest first). A fixed issue reads
+`owner/name#123 (fixed: Example Scans 1.6.33)` there, in the log and in the shadow log. Nothing is queued.
 
 **Health**, while `hints` is on or in Shadow: the group *Hints* with *Sent* and *Dismissed* (hints
 `Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;

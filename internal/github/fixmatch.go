@@ -104,9 +104,12 @@ func (v *setView) sort(c *extindex.Change, listed, n int) {
 	}
 }
 
+// finder finds the packages a text names.
+type finder interface{ Find(text string) []string }
+
 // named are the packages an issue is about: what its form answer names when that is exactly one,
 // else the one to three its title names.
-func named(m *extmatch.Matcher, title, form string) []string {
+func named(m finder, title, form string) []string {
 	if form != "" {
 		if pkgs := m.Find(form); len(pkgs) == 1 {
 			return pkgs
@@ -138,8 +141,12 @@ func holds(closed, since, at time.Time, maxSpan time.Duration) (can, later bool)
 }
 
 // newerVersion is the version listed now by in, a package's listings, when it came out after closed; false
-// for one that didn't or may not have, and for repositories that list different versions.
+// for one that didn't or may not have, for a package first listed since, whose issue asked for it, and for
+// repositories that list different versions.
 func newerVersion(in []extindex.Listing, closed time.Time, maxSpan time.Duration) (string, bool) {
+	if !slices.ContainsFunc(in, func(l extindex.Listing) bool { return !l.Added.After(closed) }) {
+		return "", false
+	}
 	for i := range in {
 		l := &in[i]
 		if l.Code != in[0].Code || l.Version != in[0].Version || !l.At.After(closed) {
@@ -148,9 +155,6 @@ func newerVersion(in []extindex.Listing, closed time.Time, maxSpan time.Duration
 		if can, _ := holds(closed, l.Since, l.At, maxSpan); !can {
 			return "", false
 		}
-	}
-	if len(in) == 0 {
-		return "", false
 	}
 	return in[0].Version, true
 }

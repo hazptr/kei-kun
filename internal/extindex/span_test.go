@@ -169,12 +169,12 @@ func TestListedAt(t *testing.T) {
 	}
 	h.serve(testURL, alpha(5, "Alpha"))
 	h.poll(0)
-	if l := listing("org.example.alpha"); !l.At.IsZero() {
+	if l := listing("org.example.alpha"); !l.At.IsZero() || !l.Added.IsZero() {
 		t.Errorf("since the seed = %+v, want no time", l)
 	}
 	serve(alpha(6, "Alpha"))
 	out := listing("org.example.alpha")
-	if !out.Since.Equal(current) || !out.At.After(out.Since) {
+	if !out.Since.Equal(current) || !out.At.After(out.Since) || !out.Added.IsZero() {
 		t.Errorf("updated = %+v, want since %v", out, current)
 	}
 	serve(alpha(6, "Alpha Two"))
@@ -199,13 +199,28 @@ func TestListedAt(t *testing.T) {
 		t.Errorf("updated again = %+v, want since %v", l, current)
 	}
 	serve(v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}, tpkg{id: "gamma", name: "Gamma", code: 1}))
-	if l := listing("org.example.gamma"); !l.Since.Equal(current) || l.At.IsZero() {
-		t.Errorf("new = %+v, want since %v", l, current)
+	gamma := func(code int64) []byte {
+		return v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}, tpkg{id: "gamma", name: "Gamma", code: code})
+	}
+	added := listing("org.example.gamma")
+	if !added.Since.Equal(current) || added.At.IsZero() || !added.Added.Equal(added.At) {
+		t.Errorf("new = %+v, want since %v and first listed then", added, current)
+	}
+	for _, body := range [][]byte{gamma(2), v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}), gamma(3)} {
+		serve(body)
+	}
+	if l := listing("org.example.gamma"); !l.At.After(added.At) || !l.Added.Equal(added.Added) {
+		t.Errorf("new, updated and listed again = %+v, want first listed at %v", l, added.Added)
+	}
+	serve(v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}, tpkg{id: "delta", name: "Gamma", code: 4}))
+	if l := listing("org.example.delta"); !l.Added.After(added.Added) {
+		t.Errorf("under a new package name = %+v, want a new one", l)
 	}
 }
 
 // TestTopAtMigration: what is stored gets its time from version_at and its span from the change set of
-// that poll, when it is still logged; a seeded or rolled back package gets none.
+// that poll, when it is still logged; a seeded or rolled back package gets none, nor one listed again as it
+// was. A package's own time is that of the set that added it or gave it its package name.
 func TestTopAtMigration(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("../db/migrations/*_extindex_top_at.sql")
@@ -221,27 +236,39 @@ func TestTopAtMigration(t *testing.T) {
 		t.Fatal("no Down")
 	}
 	h := newHarness(t)
-	h.serve(testURL, v2Body("Repo", pkgAlpha5(), tpkg{id: "beta", name: "Beta", code: 2}, tpkg{id: "delta", name: "Delta", code: 2}, tpkg{id: "gamma", name: "Gamma", code: 2}))
+	h.serve(testURL, v2Body("Repo", pkgAlpha5(), tpkg{id: "beta", name: "Beta", code: 2}, tpkg{id: "delta", name: "Delta", code: 2}, tpkg{id: "gamma", name: "Gamma", code: 2},
+		tpkg{id: "epsilon", name: "Epsilon", code: 2}))
 	h.poll(0)
 	h.exec(down)
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.alpha'`, at)
 	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.beta'`, at.Add(-time.Hour))
 	h.exec(`UPDATE extindex_packages SET version_at = $1, top_code = 9 WHERE pkg = 'org.example.gamma'`, at)
-	for _, d := range []time.Duration{2 * time.Second, time.Hour} {
-		h.exec(`INSERT INTO extindex_changes (guild_id, url, created_at, since, diff) VALUES ($1, $2, $3, $4, '{}')`,
-			testGuild, testURL, at.Add(d), at.Add(d-5*time.Minute))
+	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.epsilon'`, at)
+	for _, c := range []struct {
+		after time.Duration
+		diff  string
+	}{
+		{-5 * time.Hour, `{"changes": [{"kind": "added", "new": {"pkg": "org.example.alpha"}}, {"kind": "removed", "old": {"pkg": "org.example.beta"}}]}`},
+		{-4 * time.Hour, `{"changes": [{"kind": "renamed", "old": {"pkg": "org.example.old"}, "new": {"pkg": "org.example.beta"}},
+			{"kind": "renamed", "seen": true, "old": {"pkg": "org.example.old"}, "new": {"pkg": "org.example.gamma"}}]}`},
+		{2 * time.Second, `{"changes": [{"kind": "updated", "new": {"pkg": "org.example.alpha"}}, {"kind": "readded", "seen": true, "new": {"pkg": "org.example.epsilon"}}]}`},
+		{time.Hour, `{"changes": null}`},
+	} {
+		h.exec(`INSERT INTO extindex_changes (guild_id, url, created_at, since, diff) VALUES ($1, $2, $3, $4, $5::text::jsonb)`,
+			testGuild, testURL, at.Add(c.after), at.Add(c.after-5*time.Minute), c.diff)
 	}
 	h.exec(up)
-	got, err := h.m.Listed(h.ctx, h.m.pool, []string{"org.example.alpha", "org.example.beta", "org.example.gamma", "org.example.delta"})
+	got, err := h.m.Listed(h.ctx, h.m.pool, []string{"org.example.alpha", "org.example.beta", "org.example.gamma", "org.example.delta", "org.example.epsilon"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for pkg, want := range map[string][2]time.Time{
-		"org.example.alpha": {at, at.Add(2*time.Second - 5*time.Minute)}, "org.example.beta": {at.Add(-time.Hour)},
-		"org.example.gamma": {}, "org.example.delta": {},
+	for pkg, want := range map[string][3]time.Time{
+		"org.example.alpha": {at, at.Add(2*time.Second - 5*time.Minute), at.Add(-5 * time.Hour)},
+		"org.example.beta":  {at.Add(-time.Hour), {}, at.Add(-4 * time.Hour)},
+		"org.example.gamma": {}, "org.example.delta": {}, "org.example.epsilon": {},
 	} {
-		if l := got[pkg]; len(l) != 1 || !l[0].At.Equal(want[0]) || !l[0].Since.Equal(want[1]) {
+		if l := got[pkg]; len(l) != 1 || !l[0].At.Equal(want[0]) || !l[0].Since.Equal(want[1]) || !l[0].Added.Equal(want[2]) {
 			t.Errorf("%s = %+v, want %v", pkg, l, want)
 		}
 	}
