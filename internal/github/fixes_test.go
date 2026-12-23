@@ -525,6 +525,27 @@ func TestFixPublishedBefore(t *testing.T) {
 	}
 }
 
+// TestFixAcrossClosing: a set polled across the closing that isn't about the issue moves its row on
+// though no repository has published anything since; the next one tells.
+func TestFixAcrossClosing(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1")
+	closed := h.clk.now()
+	h.closeIssue(1, "completed", "pr")
+	h.fixes(0)
+	h.publish(updated("com.example.other", "Other", 3))
+	set := &h.cat.log[len(h.cat.log)-1]
+	set.Since, set.At = closed.Add(-30*time.Second), closed.Add(30*time.Second)
+	h.fixes(time.Minute)
+	if got := h.state(1); got != "waiting" {
+		t.Errorf("#1 = %q", got)
+	}
+	h.publish(updated(scansPkg, "Example Scans", 9))
+	h.fixes(time.Minute)
+	h.want("published after the closing", 1)
+}
+
 // TestFixDowntime: closed, published and the bot down for hours: told once it is back, all in one
 // message per channel; what waited its three days is settled as no version, and not told.
 func TestFixDowntime(t *testing.T) {

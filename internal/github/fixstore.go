@@ -287,13 +287,13 @@ func addFix(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *fix) err
 
 // updateFix writes f while its row is about the same closing.
 func updateFix(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *fix) error {
-	raw, err := json.Marshal(slices.Concat([]fixPackage{}, f.packages))
+	raw, err := json.Marshal(append([]fixPackage{}, f.packages...)) // [] for none, as below
 	if err != nil {
 		return fmt.Errorf("encode packages: %w", err)
 	}
 	if err := queries.New().UpdateFix(ctx, q, queries.UpdateFixParams{
 		GuildID: db.ID64(guild), Repo: f.repo, Number: clamp32(f.number), ClosedAt: f.closed, State: string(f.state),
-		Reason: string(f.reason), Packages: raw, AfterChange: f.after, Passed: slices.Concat([]string{}, f.passed),
+		Reason: string(f.reason), Packages: raw, AfterChange: f.after, Passed: append([]string{}, f.passed...),
 		PublishedAt: orNil(f.published), DecidedAt: orNil(f.decided),
 	}); err != nil {
 		return fmt.Errorf("update fix %s#%d: %w", f.repo, f.number, err)
