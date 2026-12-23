@@ -714,4 +714,5 @@ in §1 is gone; rows 3 and 4 stay.
 
 - Status: Accepted (2026-12-22), with the typed health of [ADR 0003](0003-module-architecture.md).
 
-§7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem. Slice 2 keeps the settings pages' health banner, over the same problems.
+§7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem. Slice 2 keeps the settings pages' health banner, over the same problems. `extindex.BoundFields` and `internal/extannounce/extannouncetest` are gone: lists are
+bounded by count, and `/status` has its own goldens.

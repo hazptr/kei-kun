@@ -302,18 +302,18 @@ start; [architecture.md](architecture.md#module-modes)):
 
 - **No database read per message.** The compiled rules live in memory and are swapped whole. A change
   is live before the dashboard's answer. If the reload after it fails, the change is saved, the older
-  rules stay in use, health is Degraded (`Rules outdated: reload failed`) and a job retries every
+  rules stay in use, health is Degraded (`Latest changes not in use yet`) and a job retries every
   30 s. It also loads the rules at start; until then messages pass, and health tries the load itself and
-  says `Rules not loaded` while it fails.
+  says `Rules not loaded: none answered yet` while it fails.
 - **A stored pattern that no longer compiles** (a new Go version could refuse one) skips its rule:
-  Degraded, `Invalid rules skipped: <names>`.
+  Degraded, `Pattern not valid: skipped`, once per rule.
 - **Response queue**: 2 workers, 100 responses, 1 MiB; 15 s for the send, its retry and the delete. A
   response waiting over a minute is dropped. A dropped or failed one gives its cooldown back and
   leaves the message. Repeated transient failures pause a route for up to a minute: `send` holds the
   responses, `delete` skips its deletions (counted).
 - **The message is gone**: a response set to reply is sent once more without the reference.
 - **The image reader stops**: images get no answers, text does. While an enabled rule reads images,
-  health is Degraded with the reader's state (`Image reader: not running`).
+  health is Degraded (`Images not read: the image reader isn't running`).
 - **An image not read** (too many waiting, too late, a failed download) gets no answer and is counted
   by [`imagetext`](imagetext.md#health).
 - **The extension can't be read** from the database: the response goes out without its line, with a
@@ -323,9 +323,9 @@ start; [architecture.md](architecture.md#module-modes)):
 - **Uses** are counted after the send, in a short bounded write.
 - **Changes racing each other** run one at a time, so the limits hold.
 
-**Health**: `Rules`, `Active rules` (enabled and valid), and when above 0 `Paused channels`,
-`Messages not deleted` and `Access cache misses` (an exemption the caches couldn't tell, read as not
-exempt) and `Rules reading images` (enabled ones), then the queue's fields.
+**Health**: *Active rules* (enabled and valid, of all), and when above 0 *Messages not deleted*,
+*Paused channels* and *Access cache misses* (an exemption the caches couldn't tell, read as not
+exempt) and *Rules reading images* (enabled ones), then the queue *Replies*.
 
 **Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT
 (`BenchmarkStep`): about 0.1 ms for a 70-character message and 6 ms for one of 4,000. The worst

@@ -246,19 +246,14 @@ is live: at once from the dashboard, after the next start from the CLI.
 A repository's outage is never Down, so it doesn't fail the bot's health check; only invalid
 settings are.
 
-- Invalid settings: **Down**, `invalid settings: <problems>`, a field per problem; the stored data
-  is still served.
-- No repositories: OK, `No repositories`.
-- Each failing or invalid repository gets a field, in settings order: its name (the index's, else
-  the URL's host and path), the reason, the failure count when above one and the next try
-  (`HTTP 503 (3×), next 20m`).
-- A repository whose bad entries pass 10 % of its index gets a field too (`3 bad entries of 20`).
-- The rest are one field: `OK: 3 repositories, 5210 extensions`, with their bad entries if any.
-- The fields, as `/status` joins them with the detail and the host's counters, stay within 1024
-  characters: repositories that don't fit are counted in `and N more` on the last one shown.
-- **Degraded** for an invalid index, a `4xx`, a `Retry-After` wait, a value that couldn't be stored,
-  three failures in a row or bad entries over 10 %; the detail counts the repositories
-  (`1 of 3 repositories failing`).
+- Invalid settings: **Down**, a problem per setting, leading to it; the stored data is still served.
+- *Repositories* and *Extensions*, and *Bad entries* when there are any.
+- Each failing or invalid repository, in settings order, is a group named by the index's name (else
+  the URL's host and path): the *Error*, *Failures in a row* and *Next try*; one with bad entries
+  over 10 % of its index, *Bad entries* of all. At most 10, then `and N more`.
+- **Degraded**, a problem per repository leading to `repositories`, for an invalid index, a `4xx`, a
+  `Retry-After` wait, a value that couldn't be stored, three failures in a row or bad entries over
+  10 %.
 
 ## Permissions
 

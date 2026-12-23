@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `detail`, `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` and `restart`. |
+| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
@@ -133,19 +133,26 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
-**`/api/status`**: version, start time, the gateway's state and latency, and each module's health
-row with its `mode` (`off`, `shadow` or `on`; `""` for a core service) and its `silent` switches
-(inner switches that keep a running feature silent, each `{"key", "label"}`: the setting key,
-`tags.shadow`, and its silent state as the settings name it in the request's language, "Prefix:
-silent") (the dashboard's listen address, web directory and listen error only with
-`dashboard.setup`; the invite link never as a row's field); `permissions`:
-`inServer`, `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants
-them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and
-empty; and `commands`: `pending` once a registration failed (not before the first result),
-`refused` when Discord refused for want of access (the bot isn't in the server or lacks the
-`applications.commands` scope), which the invite link fixes. `permissions` isn't redacted for
-viewers without `dashboard.setup`: the names and the link aren't secret, and only a member with
-Manage Server can use the link.
+**`/api/status`**: version, start time, the gateway's state and latency, and `modules`, each module's
+health row ([ADR 0003](adr/0003-module-architecture.md)), every text rendered in the request's language and
+every row whole for every viewer:
+
+- `module`, `label`, `mode` (`off`, `shadow` or `on`; `""` for a core service), `group` (its settings
+  group, `""` none), `state` (`ok`, `degraded`, `down`) and `host`, the host's counters;
+- `problems`: `{"state", "subject", "text", "retry", "fix"}`: what it is about (a value, or `null`),
+  the next try (a time, or `null`), and where to fix it: `{"invite", "join"}`, the invite link (`join`:
+  it adds the bot to the server), or `{"group", "key", "title"}`, a settings group, its key (`""`: the
+  group) and its title; `null` none;
+- `silent`: the inner switches that keep a running feature silent, each `{"key", "label"}`: the setting
+  key, `tags.shadow`, and its silent state as the settings name it, "Prefix: silent";
+- `groups`: its figures, `{"title", "state", "figures": [{"label", "value", "headline"}]}`; `title` is
+  `null` for the module's own;
+- `queues`: `{"label", "waiting", "max", "bytes", "oldestAt", "dropped", "droppedProtected", "failed",
+  "expired"}`; `max` `0`: no single bound; the counters are since the start.
+
+A **value** is `{"text"}`, with `at` for a time (`text` is then `""`), `url` for a link, and `n` and
+`of` for a ratio. Channels, roles and members are named from the bot's caches; one the cache lacks reads
+"Unknown channel 123".
 
 **`/api/members?q=`**: finds people for the header's search and every member filter, never a
 full list: `{"items": [Person, …]}`, at most 25, each person once, in this order:
@@ -267,7 +274,7 @@ Discord refused). These never count:
   whoever is behind it;
 - a trusted proxy's request with the header missing or malformed (it keeps the proxy's address);
   this is logged at warn at most every 5 minutes and turns the health row Degraded
-  (`Client address header: unusable`) for 5 minutes.
+  (`The proxy doesn't send visitors' addresses`) for 5 minutes.
 
 A sign-in drops the address's failures; its block history stays for the doubling. Callbacks
 already past the check when a block starts still finish, so a block can trail the requests in
@@ -276,7 +283,7 @@ address itself. The state is kept in memory for up to 4096 addresses, so a resta
 
 **Behind a proxy**: an https base URL means a TLS-terminating proxy in front (the server speaks
 plain HTTP). With `DASHBOARD_TRUSTED_PROXIES` unset every client then has the proxy's address,
-so the backoff is off: start logs a warning and the health row is Degraded (`Trusted proxies:
+so the backoff is off: start logs a warning and the health row is Degraded (`Trusted proxies
 not set`). The per-address start limit still holds for all clients together.
 
 An address is an IPv4 address or an IPv6 /64; IPv4-mapped, IPv4-compatible and NAT64
@@ -325,22 +332,20 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
-- **Overview** (`/api/status`): a banner per module in Shadow
-  ("antispam · Shadow"), per running module with silent switches ("tags · Prefix: silent") and
-  per module that is Down (with its detail); an Off module raises none and counts in no total; a
-  banner naming the
-  missing permissions (`Missing: Kick Members, Ban Members`) and one for "Commands not
-  registered", each with **Grant permissions** (the invite link, in a new tab) and a copy button
-  ("Copied" next to it; no button where the browser has no clipboard, as on plain `http` off
-  localhost). The commands banner has them only when `refused`, labelled **Add to server** when
-  the bot isn't in the server, and shows nothing before the first registration's result. The
-  link is never shown as text, in the banners or in the module rows. For a bot
-  already in the server, authorizing the link again may not update its role (untested,
-  [ADR 0009](adr/0009-required-permissions.md)); a permission that still shows missing is
-  granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
-  gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
-  version; then each module's row: state (an Off module shows "Off" alone, greyed), its mode
-  badge in Shadow, detail, silent switches, its fields and its non-zero counters.
+- **Overview** (`/api/status`): a banner per running module with problems, Down first ("Log posts ·
+  Degraded"): each problem with what it is about and its next try, relative to now, then where to
+  fix them: **Grant permissions** (the invite link, in a new tab; **Add to server** when the bot
+  isn't in it) with a copy button ("Copied" next to it; no button where the browser has no clipboard,
+  as on plain `http` off localhost), and a link to the settings group ("Extensions settings") for
+  viewers with `settings.view`. The invite link is never shown as text. For a bot already in the
+  server, authorizing the link again may not update its role (untested,
+  [ADR 0009](adr/0009-required-permissions.md)); a permission that still shows missing is granted by
+  editing the bot's role in *Server Settings → Roles*. Then a banner per module in Shadow ("Anti-spam ·
+  Shadow") and per running module with silent switches ("Tags · Prefix: silent"); an Off module raises
+  none and counts in no total. Below the banners: the gateway's state and heartbeat, uptime and start
+  time, modules OK out of the total, the version; then each module's row: state (an Off module shows
+  "Off" alone, greyed), its mode badge in Shadow, silent switches, figures, queues ("Replies: Idle", or
+  what waits, the oldest and the size, then the counters above zero) and the host's non-zero counters.
 - **Header search**: the member search in the header (**/** focuses it) opens the
   [member page](#member-page) of the person picked: a name in the server, a person who left, or
   a pasted ID.
@@ -685,7 +690,7 @@ change to the one being edited stops its save. How a form is built on this:
 `settings.view`), from `GET /api/modules` ([ADR 0020](adr/0020-module-modes.md) §5):
 
 - **Feature modules**: one row per module, in the `modules` group's order: its label, the mode it
-  runs in (badge for Off and Shadow), its health state and detail while it runs, its silent
+  runs in (badge for Off and Shadow), its health state and its problems with their links while it runs, its silent
   switches ("Prefix: silent"), for `modlog` the categories that post ("Posting: Messages, Mod
   actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
@@ -706,8 +711,7 @@ change to the one being edited stops its save. How a form is built on this:
 - **Problems**: the `modules` group's values that don't read (that module is Off) and its keys no
   module has (ignored). They block every save of the group, so the bar counts them as pending
   changes: the next save sends each bad value's shown mode (Off) and resets each unknown key.
-- **Core services**: every other health row, its state and detail; no control. `imagetext` always
-  shows its reader's state ([imagetext.md](imagetext.md#health)).
+- **Core services**: every other health row, its state and problems; no control.
 - **Restart required**: while a saved mode differs from the running one, a banner names the
   modules ("Restart required: Anti-spam, Tags") with **Restart** behind a confirmation, for a
   viewer with `dashboard.setup` when the bot's `RESTART_POLICY` is `unless-stopped`, `always` or
@@ -1026,14 +1030,14 @@ The `dashboard` row in `/status` is OK or Degraded, never Down, so the dashboard
 bot's health check down and moderation never depends on it. It is Degraded when:
 
 - it isn't serving: the port is in use or the server failed (the bot retries with backoff);
-- the app isn't built: `DASHBOARD_WEB_DIR` has no `index.html` (the row names the directory). The
+- the app isn't built: `DASHBOARD_WEB_DIR` has no `index.html` (the log names the directory). The
   API still runs and every page answers `503` "Dashboard not built." A build placed there later is
   served without a restart;
 - an audit row failed to write in the last 5 minutes;
 - a sign-in or access check failed on Discord's side in the last 5 minutes.
 
-Its fields are the listen address, the web directory and the live sessions (up to 1000, then
-`1000+`; not in setup mode).
+Its figure is *Sessions*, the live ones (up to 1000, then `1000+`; not in setup mode). The listen
+address and an error's text are in the log.
 
 ## Adding a section
 

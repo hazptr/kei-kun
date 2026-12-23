@@ -15,7 +15,7 @@ grep -c avx2 /proc/cpuinfo
 
 1. In `.env`: `COMPOSE_PROFILES=ocr`, or `tunnel,ocr` with the dashboard's tunnel.
 2. `docker compose pull && docker compose up -d` (from source: `up -d --build`).
-3. The dashboard's Modules page, under Core services, shows `Image reader: running` within a minute.
+3. The dashboard's Overview shows *Image reader* with `Reader: Running` within a minute.
 
 To turn it off, take `ocr` out of `.env` and run `docker compose rm -sf ocr`.
 
@@ -40,27 +40,25 @@ number of lines and an error.
 
 ## Health
 
-The `imagetext` row on the dashboard's Modules page and Overview, and in `/status`:
+The *Image reader* row on the dashboard's Overview, and in `/status`:
 
-| Detail | Meaning |
+| Reader | Meaning |
 |---|---|
-| `Image reader: running` | Ready. |
-| `Image reader: not running` | Nothing answers on the socket: the container is off, starting or stopped (`docker compose logs ocr`), or `OCR_SOCKET` is unset. Checked once a minute. |
-| `Image reader: CPU without AVX2` | It can't run on this machine. |
-| `Image reader: slow` | Degraded: more than 5 of the last 50 images came too late. |
+| `Running` | Ready. |
+| `Not running` | Nothing answers on the socket: the container is off, starting or stopped (`docker compose logs ocr`), or `OCR_SOCKET` is unset. Checked once a minute. |
+| `CPU without AVX2` | It can't run on this machine. |
 
-The first three are no fault of the bot's, so the row stays OK. Its fields, on
-the Overview and in `/status`, count since the start:
+None of these is a fault of the bot's, so the row stays OK. It is Degraded, `Slow: too many images take
+too long to read`, while more than 5 of the last 50 images came too late. Its figures count since the
+start:
 
-| Field | Counts |
+| Figure | Counts |
 |---|---|
 | Images read | Images read, with or without text. |
 | Median time | The reader's, over the last 50 images. |
-| Waiting | Images in the queue now. |
-| Skipped: full | Not taken, because too many were waiting. |
-| Skipped: late | Too old before or after reading. |
-| Failed | The download or the reader failed, or the reader refused the image. |
+| Too late | Too old before or after reading. |
 | Several images | Messages with more images than the one read. |
+| Images (the queue) | Waiting now; *Dropped*: not taken, because too many were waiting; *Failed*: the download or the reader failed, or the reader refused the image. |
 | Reader version | The container's, while it runs. |
 
 ## The reader

@@ -1247,12 +1247,12 @@ the audit wrapper on state-changing routes.
     `fields` and `detail` go at once: the web ships in the same image. `permissions` and `commands` go
     too, their contents now being problems of those rows.
   - **`/status`** renders the same report: *Up since* and *Gateway ping*; a field per module with
-    problems, worst first (`Retry` and `At` as `<t:…:R>`, IDs as mentions, `Fix.Invite` as a masked
+    problems, named `Log posts · Degraded`, worst first (`Retry` and `At` as `<t:…:R>`, IDs as mentions, `Fix.Invite` as a masked
     link); *Features*, a line each: `**Tags** · Tags: 47`, with its mode, silent switches and headline
     figures; *Services*, OK ones by name on one line; *Off*, by name. No plain details: those are the
     dashboard's. Every rendered `Msg` is escaped once. Bounds: a field is cut at whole lines to 1,024
     characters, ending `and N more`; at most 15 problem fields and 6,000 characters in all, what
-    doesn't fit counted in a last line, `and N more modules`; the lists always fit.
+    doesn't fit counted in the footer, `and N more modules`; the lists always fit.
   - **Left to ADR 0017's slice 2**: the module health banner on settings pages, with these problems.
   - `health-typed` is *done* with: API goldens of every value; `/status` goldens all well, with
     problems, and with 25 modules failing at the longest texts; `dashboard.md`, `operations.md`.

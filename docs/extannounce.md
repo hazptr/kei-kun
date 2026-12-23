@@ -30,7 +30,7 @@ Every 30 s:
      logged, so the expiry is reported once.
 2. **Send** ([Sending](#sending)). While posts are off nothing is sent: the unsent posts are
    deleted instead (logged at info), so turning posts on again posts only what changes from then
-   on. Until that run, health reads `Off, N unsent posts deleted at the next run`.
+   on. Until that run, health shows *Unsent posts being deleted*.
 3. **Once a day**, sent posts older than 30 days are deleted, and of those whose list can still be
    opened (their `diff` kept) all but the newest 500.
 
@@ -46,7 +46,7 @@ The module's mode (`modules` `extannounce`: Off, Shadow or On, applied at the ne
 - **Off**: nothing runs; the change log fills and the index purges it after 7 days.
 - **Shadow**: the handoff runs as On (rows while `enabled` is on); the send step renders each due
   post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`, `partial`), counts it in
-  health (`Would announce`) and deletes it unsent. A post of a repository without a channel waits,
+  health (*Would announce*) and deletes it unsent. A post of a repository without a channel waits,
   as On. Nothing is posted.
 - **On**: posts go out while `enabled` is on.
 
@@ -172,22 +172,18 @@ are the `extensions` group's ([extensions.md](extensions.md#settings)).
 
 Never Down.
 
-- Off (`enabled` off): OK, `Off`.
-- In Shadow: `Would announce`, the posts logged since the start, first.
-- Each present repository whose posts have no channel (no route, no default): `<repository>: no
-  channel`, Degraded.
-- Each channel whose next post waits after a failed attempt: the channel that failed, its unsent
-  posts, the reason, the attempt count when above one and the next try, in seconds under a minute
-  (`<#123>: 2 pending, missing permissions (3×), next 4m`).
-- Each route whose URL is no repository: `Route not used: <url>` (not Degraded).
-- Unsent posts dropped in the last hour: `Outbox: 2 unsent posts dropped`, Degraded.
-- Change sets expired before they were handed off, in the last hour: Degraded, `Changes expired
-  before they were announced`.
-- The fields, as `/status` joins them with the detail and the host's counters, stay within 1024
-  characters: what doesn't fit is counted in `and N more` on the last one shown.
-- **Degraded** also for a channel that is gone, the wrong type or missing access or permissions,
-  and a post failing three attempts in a row; the detail counts them (`1 repository without a
-  channel, 1 channel waiting`).
+- *Would announce* in Shadow: the posts logged since the start. *Posts*: `Off` with `enabled` off.
+  *Unsent posts*, when there are any.
+- Each present repository whose posts have no channel (no route, no default): Degraded, `No channel.
+  Choose one`, leading to `routes`.
+- Each channel whose next post waits after a failed attempt: a group with its *Unsent posts*, the
+  *Error*, *Attempts* and *Next try*. **Degraded** for a channel that is gone, the wrong type or
+  missing access or permissions, and for a post failing three attempts in a row, leading to `channel`
+  or, for a repository's own channel, `routes`.
+- *Unused routes*: those whose URL is no repository. No problem.
+- Degraded for an hour: unsent posts dropped (`2 unsent posts dropped: too old`), and change sets
+  expired before they were handed off (`Some changes were too old to announce`).
+- At most 10 repositories and 10 channels are listed, then `and N more`.
 
 ## Permissions
 

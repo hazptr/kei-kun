@@ -162,7 +162,7 @@ When something stops a `/tempban` halfway:
 - Someone else's ban came first: `Already banned.`, with `DM sent.` if it was. That ban stays.
 
 An unban that fails is tried again after 1, 2, 4 … 60 minutes, without end. From the third failure
-in a row `/status` shows `mod` as Degraded (`Unban failing: 1`), and the mod log gets one post with the
+in a row `/status` shows *Moderation* as Degraded (`1 temporary ban couldn't be ended`), and the mod log gets one post with the
 reason.
 
 ### Failure behaviour

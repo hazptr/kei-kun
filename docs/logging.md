@@ -10,7 +10,7 @@ Only events from the bound server ([configuration.md](configuration.md#server)) 
 Message events (create, edit, delete, bulk delete) are handled per channel in gateway order, one at a
 time, so a message's edit or delete always finds what its create cached; member events per user. Its
 `/status` row shows the estimated number of cached messages (Postgres's planner estimate, refreshed by
-autovacuum; "not counted yet" on a fresh table) and is Down when the cache can't be read.
+autovacuum; "Not counted yet" on a fresh table) and is Down when the cache can't be read.
 
 ## Categories
 
@@ -281,9 +281,10 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   handler only ran out of time is still sent, so an action that timed out still gets its alert.
 - A failure or panic while sending (including in a post's callback) is logged with the channel and
   counted; the sender goes on with the next post.
-- Its `/status` row (`logpost`) shows the posts queued (and their size, in B, KiB or MiB) and dropped and the messages sent and failed (a
-  post can need several messages, and coalesced posts share one; an edit counts as one of each). It is Degraded, with the reason,
-  while posts are being dropped, and after a failed message until the next one goes out.
+- Its `/status` row (*Log posts*) shows the messages *Sent* (a post can need several, and coalesced posts
+  share one; an edit counts as one of each); the dashboard adds the queue *Posts*: waiting, its size,
+  dropped, and the messages that failed. It is Degraded while posts are being dropped, and after a
+  failed message until the next one goes out; the log has Discord's answer.
 
 ## Configuration
 
@@ -330,10 +331,10 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   creates and edits first. A dropped create or edit costs a cache row: the message's later edit or
   delete is posted as uncached, as for a message older than the bot. A dropped protected event
   costs a delete log, a member history row or a parked action's name. Drops are counted in
-  `/status` (`Dropped`, `Dropped protected`) and warned at most once a minute (`queue full, events
+  the dashboard's overview (*Dropped*, *Dropped protected*) and warned at most once a minute (`queue full, events
   dropped` with `dropped`, the count since the last warning, and `protected`, how many of them were
-  protected events); the row is Degraded for a minute after a drop, with `queue full, dropping
-  deletes and member events` after a protected one. Protected drops also get a
+  protected events); the row is Degraded for a minute after a drop, with `Too many events:
+  deletes and member events were missed` after a protected one. Protected drops also get a
   [missed events](#missed-events) notice in the mod log.
 - Anti-spam's alerts and the bans, timeouts and deletes behind them wait in its own bounded action
   queue ([antispam.md](antispam.md#action-queue)); an action it drops posts nothing. Its warning

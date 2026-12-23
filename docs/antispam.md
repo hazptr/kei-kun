@@ -8,11 +8,9 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-its mode (`· Shadow` after the state in Shadow), the queue's counters (`Queued actions`, `Queued size`, `Dropped
-actions`, `Dropped protected actions` when nonzero, `Failed actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
-forgotten`, [below](#cross-channel-duplicates)), the [honeypot notice](#honeypot-notice)'s status
-(`Honeypot notice`, and `Old notice` while one couldn't be deleted), and its health row carries the
-mode the dashboard's banner reads.
+the [honeypot notice](#honeypot-notice)'s status and, when nonzero, *Posts forgotten* and *Bursts
+forgotten* ([below](#cross-channel-duplicates)); the dashboard adds *Tracked posts*, *Old notice*
+while one couldn't be deleted, and the queue *Actions*.
 
 ## Who is checked
 
@@ -154,12 +152,12 @@ delete. Off, anti-spam isn't built and a posted notice stays up, promising a ban
 the mode control says so at Off. To remove the notice, turn `honeypot_notice` off while anti-spam
 runs, then switch the module Off.
 
-**Status** (the `Honeypot notice` health field): `Off`, `Pending`, `Posted: <link>`, `Retrying at
-<time>: <Discord's message>`, `Failed: <reason>`, `Not posted: channel not found`, `Not posted: log
-channel` (a `shared` log channel is never used), `Not posted: forum channel` (forum honeypots aren't
-supported yet); in Shadow `Would post`, `Would edit`, `Would delete` or `Up to date`. `Old notice:
-<link>` names a notice the bot couldn't delete, until a restart. Anti-spam is **Degraded** while the
-notice failed, its channel isn't found or is a log channel.
+**Status** (the *Honeypot notice* in health): `Off`, `Not posted yet`, `Posted` (a link to it),
+`Not posted`, or `Trying again` with *Notice error* and *Notice next try*; in Shadow `Would post`,
+`Would edit`, `Would delete` or `Up to date`. *Old notice* links one the bot couldn't delete, until a
+restart. Anti-spam is **Degraded** while the notice failed (with Discord's reason), its channel was
+deleted, is a log channel (a `shared` log channel is never used) or a forum (forum honeypots aren't
+supported yet); the problem leads to `honeypot_channel`.
 
 **Failures.** A failure is logged at warn (`honeypot notice failed`) and shown in the status; it
 isn't counted in `Failed actions`, which stays about members' actions. A transient failure (5xx, network, timeout, 429 after retries) retries no sooner than
@@ -237,11 +235,11 @@ restart.
 The detector holds at most 100 000 posts (keys stored as 64-bit hashes; ~22 MiB at the bound). Past
 that it forgets the oldest post whoever sent it, so under a flood the effective window is shorter
 than `DUPLICATE_WINDOW` (about 33 s at 3000 posts a second). Each post forgotten while still inside
-the window is counted (*Detector evictions*), warned about at most once a minute (`duplicate detector
-full, oldest posts forgotten`) and makes health Degraded for a minute (`detector full: window cut to
-…`). The burst claims (late copies, honeypot repeats) keep at most 16 384 settled claims (~6 MiB); past
-that the earliest settled is forgotten (*Claims forgotten*, `burst claims forgotten early`, Degraded
-for a minute), and a later copy from that member starts a new run. Claims whose action is still queued
+the window is counted (*Posts forgotten*), warned about at most once a minute (`duplicate detector
+full, oldest posts forgotten`) and makes health Degraded for a minute (`Too many messages: duplicates
+checked over 33 s only`). The burst claims (late copies, honeypot repeats) keep at most 16 384 settled claims (~6 MiB); past
+that the earliest settled is forgotten (*Bursts forgotten*, `Too many spammers at once: some may be
+counted twice`, Degraded for a minute), and a later copy from that member starts a new run. Claims whose action is still queued
 or running are never forgotten. Health also shows *Tracked posts*, the posts held; the 100 000 counts
 places in arrival order, including those of runs a trigger cleared until they age out, so the
 detector can be full with fewer posts tracked.
@@ -309,8 +307,8 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   counts and the reasons: `dropped`, `protected` (the protected units among them), `reason` (the
   last drop's: `queue full`, `queue bytes full`, `low-priority share full` or `shutdown`) and, when
   `protected` is nonzero, `protected_reason` (the last protected drop's, never the low share), and
-  the module reports Degraded for a minute (`dropping protected actions: <reason>`
-  after a protected drop, else `dropping actions: <reason>`). A dropped ban leaves the raider in the
+  the module reports Degraded for a minute (`Actions: Full: important items dropped`
+  after a protected drop). A dropped ban leaves the raider in the
   server until they post again; a dropped duplicate run leaves the spam up; a dropped delete leaves
   that message up, though for a honeypot repeat the ban usually removes it with the member's last
   hour of messages (not after a failed ban or a softban, with `honeypot_delete_messages` at 0, or for
@@ -332,14 +330,12 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   channel, the channel unwritable or REST down (the send fails), a global rate limit at shutdown
   outlasting the 5 s the bot has left to post, or the process killed without a shutdown (then
   neither). Each process reports only its own drops, so a restart loop posts once per restart.
-- **Backlog**: `/status` shows `Queued actions`, `Queued size` (the estimate, running actions
-  included; KiB under 1 MiB, else MiB) and `Oldest queued action`; the module reports Degraded while
-  500 or more are queued, the oldest has waited 2 minutes or 256 MiB is queued (`action backlog: <n>
-  queued, <size>, oldest <d>`, the size in KiB under 1 MiB, else MiB).
+- **Backlog**: the dashboard shows what waits, its size (the estimate, running actions included) and
+  the oldest; the module reports Degraded while 500 or more are queued, the oldest has waited 2
+  minutes or 256 MiB is queued.
 - **Global rate limit**: while Discord or Cloudflare has the bot wait out a global 429
   ([operations.md](operations.md#discord-rate-limits)), the workers start no action: the queue keeps
-  its actions, their claims and their order, and `/status` shows `Paused` (`until <time>`, else `no`)
-  with the module Degraded (`paused: global rate limit until <time>`). Actions already running are not
+  its actions, their claims and their order, and the module is Degraded, with when the wait ends. Actions already running are not
   stopped: their calls wait for the reset, or, when it ends after their minute, fail at once unsent
   and give back their claims, so a reset costs at most the four running actions. When it passes, the
   workers go on in the queue's order. New actions are still queued, and dropped at the bound as usual.

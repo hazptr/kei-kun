@@ -163,7 +163,7 @@ A honeypot softban of a banned user lifts whatever ban they have, a temporary on
 only if it still has the value the look started from. A missed entry only delays what the dashboard
 shows; what is lifted is decided by the look at `run_at`.
 
-**Failures** show in health: Degraded with `Unban failing: <n>` once a row has failed three times, and
+**Failures** show in health: Degraded with `<n> temporary bans couldn't be ended` once a row has failed three times, and
 one mod-log post at the third.
 
 **Module Off**: due unbans, locks and lockdowns wait and end at the next start with the module On.

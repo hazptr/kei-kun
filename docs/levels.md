@@ -23,13 +23,13 @@ A message counts when, in order:
    reply (a thread's or forum post's first message is a default message). Edits never count;
 2. its channel isn't in `exempt_channels`, nor a thread whose parent is. The parent comes from the
    channel cache: with `exempt_channels` set, a channel the cache lacks (in practice an uncached
-   thread) earns nothing and is counted in health as `Parent unknown`, so a no-XP forum's threads
+   thread) earns nothing and is counted in health as *Parent unknown*, so a no-XP forum's threads
    never earn through a cache miss. With no exempt channels the cache isn't read;
 3. the member isn't in the scope `levels.no_xp` ([access.md](access.md#catalog); no group by
    default, so staff earn like anyone; its groups changed with `settings.levels`). The member comes
    from the caches (the message's roles, the cached guild's owner and roles' permissions; no REST
    call); a guild or role the cache lacks reads as in no scope, so the message earns, counted in
-   health as `Scope cache misses`.
+   health as *Scope cache misses*.
 
 A counted message adds one to the member's messages. If `cooldown` has passed since their last
 award (or they have none since the bot started), it also awards a random whole number of XP from
@@ -196,8 +196,8 @@ in the server with XP above 0.
 - **A partial cache skips the run.** When the cache holds fewer than 95% of the server's member
   count (from the gateway, kept current by joins and leaves), walking it would mark the members it
   lacks as left. The run is skipped, `reconcile skipped: member cache partial` is logged at warn
-  with both counts, and health is Degraded with `Reconcile skipped: <cached>/<count> members
-  cached` until a run goes through. A skipped run is retried 5 minutes later instead of in an hour.
+  with both counts, and health is Degraded with `Members who left not checked:
+  94 of 100 members known` until a run goes through. A skipped run is retried 5 minutes later instead of in an hour.
   At 50,000 members that refuses any gap over 2,500, while the small drift between the cache and
   the count passes. A run while the server isn't cached is skipped quietly and clears an earlier
   skip from health. A failed page ends the run, logged `reconcile failed` at warn; the next run
@@ -251,9 +251,9 @@ read, so a sync merged while the item ran (a level-up, a join) keeps its row, du
 
 **Roles the bot can't give** are left out of the change, without a call, while the rest of the
 sync goes on (in `replace` the member holds the highest tier the bot can give, so a tier above the
-bot never costs them the one below), and named in health: a role at or above the bot's highest role or `@everyone` (`Reward role above the
-bot: <role>`), one managed by an integration (`Reward role managed: <role>`), and one deleted
-(`Reward role missing: <id>`, until staff remove the reward). Place the bot's role above the reward
+bot never costs them the one below), and named in health: a role at or above the bot's highest role or `@everyone` (`Above the bot's
+role`), one managed by an integration (`Managed by an integration`), and one deleted
+(`Role deleted`, until staff remove the reward). Place the bot's role above the reward
 roles ([setup.md](setup.md#role-order)). Without Manage Roles every call is refused; the
 permissions check shows it missing.
 
@@ -561,25 +561,28 @@ its ID alone), `resync: 412 members`, `resync: member <id>`, `level cards: #6d7c
 
 ## Health
 
-`Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
-larger of the two, so approximate), `Last flush` (the last run
-that left nothing unwritten), `Parent unknown`, `Not recorded` and `Scope cache misses` counts once nonzero. Degraded with
-`XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed`
-at warn, at most once a minute with the count since the last), `Buffer full` for a minute after
-the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the
-last reconcile was skipped for a partial member cache. The role rewards add `Roles changed`, `Role
-changes refused` (once nonzero), `Would sync roles` while silent (the count and the last 5 members)
-and the role queue's fields, and Degraded with each reward role the bot can't give ([Role
-rewards](#role-rewards)) and the queue's backlog or pause. Never Down. On with `shadow` on, the
-row's silent switches name it (*Roles and announcements: silent*); in Shadow the row shows the mode
-instead.
+*Last save* (the last run that left nothing unwritten); *Unsaved members* (held with unsaved counts, a
+kept batch's included; while a batch is kept, the larger of the two, so approximate); *Not recorded*,
+*Parent unknown* and *Scope cache misses* once nonzero. The group *Since start* has *Roles changed*,
+and *Announced* with `announce` on; *Role changes refused* and *Announcements dropped* show once
+nonzero. While silent the group *Shadow* has *Would sync roles* (with the last 5 members) and *Would
+announce*. Its queues are *Role changes* and, with `announce` on, *Announcements*.
 
-With `announce` on: `Announced` and `Announcements dropped` (members since the start), `Would
-announce` while silent, and the announcement queue's fields. Degraded with
-`Announcement channel missing` (`channel` mode: the channel absent from the cache, or answered
-Unknown Channel), `<#channel>: missing permissions` for each channel paused for permissions where
-announcements still go (in `here` mode it so shows only while members level up there), and the
-queue's backlog or paused route.
+Never Down. Degraded with:
+
+- `XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed` at
+  warn, at most once a minute with the count since the last);
+- `Too much unsaved XP: some was lost` for a minute after the bound refused a message;
+- `Members who left not checked` while the last reconcile was skipped for a partial member cache;
+- each reward role the bot can't give ([Role rewards](#role-rewards));
+- `Announcement channel deleted` (`channel` mode: the channel absent from the cache, or answered
+  Unknown Channel), leading to `announce_channel`;
+- `Missing permissions` for each channel paused for permissions where announcements still go (in
+  `here` mode it so shows only while members level up there), with when it is tried again;
+- a queue's backlog or pause.
+
+On with `shadow` on, the row's silent switches name it (*Roles and announcements: silent*); in Shadow
+the row shows the mode instead.
 
 ## Storage
 

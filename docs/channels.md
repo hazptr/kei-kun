@@ -63,6 +63,7 @@ At most 50 are kept, in memory: a new one past that drops the oldest, and a rest
 
 Purges run on a queue, one at a time per channel, four at once, newest messages first, at most 100 per
 request. A message someone else deleted meanwhile is no failure.
+The waiting and running ones are the queue *Purges* of *Moderation* in `/status` and on the dashboard.
 
 When its turn comes, the moderator's and the bot's permissions are checked again and the channel's pins
 read again. Messages pinned since they were picked are kept: the answer, the row and the post say how many

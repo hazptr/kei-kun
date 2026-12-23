@@ -115,7 +115,7 @@ to 20 s for a rate limit Discord announced (10 per 20 s each, measured); a call 
 limiter can't send within its time pauses writes for 30 s, unless it was cut by the command's or
 request's own time (`Out of time.`). A command or request already over when its add would
 run, or ending while the server's emoji are read, is answered `Out of time.`. The pause is in
-health (`Writes paused until`) and on the Emoji page.
+health (*Changes paused until*) and on the Emoji page.
 
 ### 7TV
 
@@ -310,12 +310,11 @@ Both are read per use; no restart.
 
 ## Health
 
-OK, unless 7TV fails. Fields: `Slots` (`static 37/50, animated 12/50`, from the last read with its
-age; absent before the first), `Writes paused until` while the pause runs, `7TV backoff until` while
-7TV's backoff runs and `7TV search paused until` while searches are paused. Degraded: `7TV:
-unreachable since <time> (<class>)` while the backoff runs (`HTTP 503`, `rate limited`,
-`timeout`, `connection`), and `7TV: search paused` once a search pause has held over a minute. A
-full server is a field value, not a fault. A missing Create or Manage Expressions shows in the host's permissions row.
+*Static* and *Animated* are the used and all slots of the last read, *Last listed* its time (absent
+before the first); *Changes paused until* shows while the pause runs. Degraded, each with its next try:
+`7TV can't be reached` while its backoff runs, and `7TV search paused: too many requests` once a search
+pause has held over a minute. A full server is a figure, not a problem. A missing Create or Manage
+Expressions shows in the permissions row.
 
 ## Outbound requests
 

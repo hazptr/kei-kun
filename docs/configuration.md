@@ -88,7 +88,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   variables (or remove it) to silence the warning.
 - **A stored group that doesn't decode or validate** stops only the modules using it: its own module,
   or for `shared` both `modlog` and `antispam`. Such a module is shown as down in `/status` and the
-  container's health check, with each problem named by group and key (`shared.log_mod`), and
+  container's health check, with each problem naming its setting and leading to it, and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
 - Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
@@ -213,7 +213,7 @@ which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built 
 | `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
-| `OCR_SOCKET` | bootstrap | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Modules page says `Image reader: not running`. |
+| `OCR_SOCKET` | bootstrap | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
 
 ## Dashboard
 
@@ -239,7 +239,7 @@ No session, signing or sealing key is configured.
 > **Required behind a proxy.** Without `DASHBOARD_TRUSTED_PROXIES` every client has the proxy's
 > address: the per-address sign-in limit holds for all of them together, and with an `https`
 > base URL the sign-in failure backoff is off (a warning at start, the health row Degraded with
-> `Trusted proxies: not set`).
+> `Trusted proxies not set`).
 
 The header is read only when the direct peer is in `DASHBOARD_TRUSTED_PROXIES`; an untrusted
 peer's headers are never read. `X-Forwarded-For` (several header lines are joined in order) is
@@ -402,7 +402,7 @@ no variables: it starts off and is set with the [settings CLI](#settings-cli) or
 
 The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no seed variables: it
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
-repositories the module is off (health `Off`). This version stores the settings, keeps the index of
+repositories the module is off. This version stores the settings, keeps the index of
 the repositories' issues and pull requests ([github.md](github.md#index)), answers `/issue search`
 from it ([github.md](github.md#search)), answers references ([github.md](github.md#references)), gives support hints
 ([github.md](github.md#support-hints)) with their `Dismiss` button ([github.md](github.md#dismiss)) and
@@ -424,7 +424,7 @@ Process configuration (never a setting, never logged):
 
 | Variable | Default | Description |
 |---|---|---|
-| `GITHUB_TOKEN` | none | A GitHub personal access token ([setup.md](setup.md#github-token)). Without one the module requests nothing, and with repositories configured it is degraded (`No token`). |
+| `GITHUB_TOKEN` | none | A GitHub personal access token ([setup.md](setup.md#github-token)). Without one the module requests nothing, and with repositories configured it is degraded (`No GitHub token`). |
 | `GITHUB_TOKEN_FILE` | none | A file holding the token instead (a Docker secret), read once at start and trimmed. A missing, empty or unreadable file, one that isn't a regular file, or one over 4 KiB is an error. A token (from either variable) with a character outside printable ASCII (space, BOM, NUL, an inner line break) is an error. Setting both variables is an error: the bot exits with status 1. |
 
 ## Issue filing

@@ -71,50 +71,62 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 
 `/status` in Discord, under `status.view` (Staff by default; [access.md](access.md)), as an ephemeral reply in the member's Discord language
 (else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
-field per module with its state (`OK`, `Degraded`, `Down`; `Off` alone for an Off feature
-module, `OK · Shadow` for one in Shadow), any detail, a line naming the inner switches that keep
-a running feature silent by their settings labels (`Prefix: silent`), and `Label: value` lines such as `Cached messages:
-~12`, `Handled: 40 · Errors: 2`. Members without
-the capability get `Not allowed.` The module's own detail and fields stay as the module writes them (English)
-for now.
+field per module with a problem, worst first: what is wrong, a line each, naming what it is about,
+when it is tried again, and the invite link where that fixes it. Then every feature module that runs,
+a line each, with its mode in Shadow, the inner switches that keep it silent by their settings labels
+(`Prefix: silent`) and its most telling figures; the core services that are OK, by name; and the
+modules that are Off. At most 15 modules with problems are shown, a field ending `and N more` where it is
+cut; the footer counts the modules that didn't fit. Every figure, queue and counter is on the
+dashboard's overview. Members without the capability get `Not allowed.`
+
+```
+Up since: 3 days ago        Gateway ping: 42 ms
+
+Log posts · Degraded
+The last log post couldn't be sent
+
+Features
+Tags · Prefix: silent · Tags: 47
+Mod log · Cached messages: ~12
+
+Services
+Access, Permissions, Slash commands
+```
 
 The gateway latency is rounded to the millisecond and shown in its two largest units, in
-milliseconds only under a second: `42 ms`, `1 s`, `1 min 5 s`. Sizes are binary: bytes under 1 KiB, then KiB, MiB or GiB to one decimal, a whole
-number without `.0` (`512 B`, `2.4 KiB`, `19 MiB`). Numbers use the reader's language's digits
-and separators where it has the unit's message.
+milliseconds only under a second: `42 ms`, `1 s`, `1 min 5 s`. Sizes are binary: bytes under 1 KiB, then
+KiB, MiB or GiB to one decimal, a whole number without `.0` (`512 B`, `2.4 KiB`, `19 MiB`). Numbers use
+the reader's language's digits and separators where it has the unit's message.
 
-The last line of a module's field is what the host counted, each shown when nonzero: `Handled`,
-`Errors`, `Panics`, `Queued` (events waiting), `Queued size` (their estimated size, the running
-events included), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
+On the dashboard's overview a module's row ends with what the host counted, each shown when nonzero:
+`Handled`, `Errors`, `Panics`, `Queued` (events waiting), `Queued size` (their estimated size, the
+running events included), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
 deletes, member events, audit entries and guild events among them), `Discarded` (left queued at a
-shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last
-minute is `Degraded` with `queue full, dropping events`, or `queue full, dropping deletes and member
-events` after a protected drop (`queue full, dropping protected events` for `cmdsync`, which has
-only guild events) ([architecture.md](architecture.md#the-module-host)). The dashboard's
-overview shows the same counters.
+shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last minute is
+`Degraded` with `Too many events: some were missed`, or `Too many events: deletes and member events were
+missed` after a protected drop (`server events` for `cmdsync`, which has only guild events)
+([architecture.md](architecture.md#the-module-host)).
 
-The `permissions` row compares the bot's server-wide permissions with the set its modules need,
-from the gateway caches at the time of asking: `OK`; `Degraded` with `Missing: Kick Members, Ban
-Members` and `Invite: <link>`; or `Degraded` with `Not in the server` (READY didn't list it, or it
-was removed), `Server not cached` (still connecting) or `Bot member not
-cached`, and the link. The link grants the
-permissions on first invite; afterwards, if the bot's role lacks a permission, edit the bot's role
-([setup.md](setup.md#permissions)). A timed-out bot keeps only
-View Channels and Read Message History, so the rest shows missing until the timeout ends. A missing
-permission never makes the container unhealthy.
+*Permissions* compares the bot's server-wide permissions with the set its modules need, from the
+gateway caches at the time of asking: `Degraded` with `Missing: Kick Members, Ban Members`, or with
+`Not in the server` (READY didn't list it, or it was removed), both with the invite link, or with
+`Waiting for Discord to send the server` (still connecting). The link grants the permissions on first
+invite; afterwards, if the bot's role lacks a permission, edit the bot's role
+([setup.md](setup.md#permissions)). A timed-out bot keeps only View Channels and Read Message History, so
+the rest shows missing until the timeout ends. A missing permission never makes the container unhealthy.
 
-The `cmdsync` row is `Degraded` while the slash commands aren't registered: `Commands not
-registered` with the link while the bot isn't in the server, or `Commands not registered: <cause>`
-after another failure. A bot whose commands Discord refuses stays up: the log has one warning, `not in
-the server or the bot lacks the applications.commands scope`, with `invite_url`; with the dashboard on, its sign-in screen offers the same link as Add to server
-([dashboard.md](dashboard.md#first-time-setup)). The commands are
-registered again whenever the gateway connects and when the bot is added (also after a kick and
-a new invite): three tries over a minute, each logged, the last failure at error.
+*Slash commands* is `Degraded`, `Commands not registered`, while they aren't: with the link when the bot
+isn't in the server or lacks the `applications.commands` scope, else with Discord's reason. A bot whose
+commands Discord refuses stays up: the log has one warning, `not in the server or the bot lacks the
+applications.commands scope`, with `invite_url`; with the dashboard on, its sign-in screen offers the
+same link as Add to server ([dashboard.md](dashboard.md#first-time-setup)). The commands are registered
+again whenever the gateway connects and when the bot is added (also after a kick and a new invite):
+three tries over a minute, each logged, the last failure at error.
 
-The `binding` row is never `Down`: `OK` with `Server: <id>`; `Degraded` with `Leaving: <n>
-servers` while leaves of other servers fail (retried every minute). In setup mode, where only
-`binding`, `healthcheck` and the setup dashboard run, it is `Degraded` with `Not bound`, `Public
-Bot on` or `Check failing: <error>`. Its `Left: <n>` field counts the servers left since start, each logged as
+The `binding` row is never `Down`; `Degraded` with `Leaving 1 other server` while leaves of other
+servers fail (retried every minute). In setup mode, where only `binding`, `healthcheck` and the setup
+dashboard run, it is `Degraded` while there is no server yet, while Public Bot is on or while
+Discord doesn't answer the check of the application. *Servers left* counts those left since the start, each logged as
 `binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`;
 its state shows in the log, the container's health probe and, with the dashboard on, the setup
 dashboard's sign-in screen.
@@ -130,8 +142,7 @@ whose own time ends before the wait fails without being sent. A command reply he
 bucket, and stop only their route.
 
 Action queues (anti-spam's actions, github's reference replies) start nothing while a reset is
-pending: their items stay queued in order, and the module is Degraded `paused: global rate limit
-until <time>` ([antispam.md](antispam.md#action-queue), [github.md](github.md#references)).
+pending: their items stay queued in order, and the module is Degraded, with when the wait ends ([antispam.md](antispam.md#action-queue), [github.md](github.md#references)).
 
 Not held: the application check in setup mode, which calls Discord's API on its own client (when
 the guard starts, once a minute, and once per server it decides on, 5 s each, no retry); a 429
@@ -192,7 +203,7 @@ Keep a copy of `backups/` off the machine.
 The token connected for issue filing ([filing.md](filing.md#token)) is in the database, encrypted under a
 key derived from `DISCORD_TOKEN`:
 
-- **A new `DISCORD_TOKEN`** makes it unreadable: health says `Reconnect the GitHub account`, the mod log
+- **A new `DISCORD_TOKEN`** makes it unreadable: health says `Token can't be read. Connect the account again`, the mod log
   gets a post, and an administrator connects the account again on GitHub → Setup.
 - **A dump** holds the encrypted token; reading it needs `.env` too. Keep the two apart: whoever has both
   can write issues as the account.

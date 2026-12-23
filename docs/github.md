@@ -20,7 +20,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 - **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
-  counted in health (`Would reply`), never queued; hints `on` behave as `trial`. `/issue` and the
+  counted in health (*Would reply*), never queued; hints `on` behave as `trial`. `/issue` and the
   *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
 - **On**: everything runs; hints follow `hints` (`trial` stays silent).
 
@@ -42,10 +42,10 @@ The token comes from `GITHUB_TOKEN` or `GITHUB_TOKEN_FILE` (a regular file of at
 once at start, trimmed), printable ASCII only, never a setting and never logged; both set is an
 error at start ([setup.md](setup.md#github-token)).
 
-**Health**: `Off` with no repositories; Degraded, `No token`, with repositories and no token (the
-module then requests nothing, and its `sync` job isn't registered); otherwise one field per
-repository and the rate limit ([Index](#index)). While references or hints are on, `Scope cache
-misses`: the authors the member cache couldn't resolve for a scope since the start; such an author
+**Health**: *Repositories* `None` without any; Degraded, `No GitHub token. Set GITHUB_TOKEN`, with repositories and no
+token (the module then requests nothing, and its `sync` job isn't registered); otherwise the index's
+figures and a group per repository ([Index](#index)). While references or hints are on, *Scope cache
+misses*: the authors the member cache couldn't resolve for a scope since the start; such an author
 is in no scope, so hints and the reference limit apply to them.
 
 ## Fetching
@@ -188,8 +188,8 @@ are spent or none has work left. Each request is one step:
    recovery); a confirmation losing its connection or timing out, or 5 confirmations in a row
    failing for their items, waits the same with the run kept. The failures go with the
    repository's removal, its dropped index or `issues_disabled`, and follow a rename in place.
-   Health shows `resync failing: <error> (n×), next 4m` in the repository's field, and degrades
-   (`<repo>: resync failing`) once the resync has failed for over a day. A `404`, `410` or unfollowed `301` to a page is the repository's (its state, or the
+   Health shows the *Full check error*, its failures in a row and its next try in the repository's
+   group, and degrades (`Full check failing`) once the resync has failed for over a day. A `404`, `410` or unfollowed `301` to a page is the repository's (its state, or the
    check), and the run's budget, GitHub's limit or a rejected token end the run with the resync
    kept. A resync stops at 500 pages like the backfill;
    one that stops there confirms nothing, since the items it didn't reach may be open. It runs
@@ -222,11 +222,11 @@ flight while the repository is recreated under its name).
 | Outcome | State | Rows | Health |
 |---|---|---|---|
 | `200`, public, `full_name` the configured name (ignoring case) | `ok` | used | `OK` |
-| `200`, `private: true` | `private` | deleted at once, with the sync progress | Degraded `<repo>: private` |
-| `200` with another `full_name` (through the stored-ID redirect) | `renamed` | used; syncing goes on by the stored ID | Degraded `<repo>: renamed to <full_name>` |
-| `301` not followed (before an ID is stored, or to another ID) | `moved` | kept, not used | Degraded `<repo>: moved` |
-| `404` | `not_found` | kept, not used | Degraded `<repo>: not found` |
-| issues list `410` | `issues_disabled` | kept, not used | Degraded `<repo>: issues disabled` |
+| `200`, `private: true` | `private` | deleted at once, with the sync progress | Degraded `Private. Not read` |
+| `200` with another `full_name` (through the stored-ID redirect) | `renamed` | used; syncing goes on by the stored ID | Degraded `Renamed to <full_name>. Update the setting` |
+| `301` not followed (before an ID is stored, or to another ID) | `moved` | kept, not used | Degraded `Moved. Enter the new name` |
+| `404` | `not_found` | kept, not used | Degraded `Not found. Check the name` |
+| issues list `410` | `issues_disabled` | kept, not used | Degraded `Issues are off on GitHub` |
 | `200` with another `id` under the name | `ok` or `renamed` | deleted; the backfill starts over | |
 
 In `issues_disabled` the hourly check is followed by one issues list, which decides; a `200` there
@@ -259,25 +259,21 @@ below).
 
 **Purge**: hint and dismissal rows older than 90 days are deleted once a day.
 
-**Health**, with repositories and a token: a field per repository, named by its `full_name` (its key
-when renamed): its state, items indexed, the backfill's page while it runs or `backfill capped`, the
-last completed poll (`synced 3m ago`, in memory) and a failure with its count and next try; then
-`Rate limit: 4210/5000, resets in 12m` once a response reported it, and `Live lookups given up: 3`
-once one was, and `Catalog: cut at 20000 extensions` while the catalog is cut ([Catalog](#catalog)).
-Degraded, `Token rejected` first, while the token is rejected; while `hints` is `on` or `trial`
-and hints have nothing to match, a line naming the page that fixes it:
+**Health**, with repositories and a token: *Items* of all repositories, the oldest *Last sync* (in
+memory) and *Rate limit* with *Limit resets* once a response reported it; *Lookups given up* once one
+was, and *Extensions used* while the catalog is cut ([Catalog](#catalog)). Then a group per
+repository, named by its `full_name` (its key when renamed): *Items*, *Last sync*, the *Backfill page*
+while it runs or *Backfill* `Capped`, and a failure's *Error*, *Failures in a row* and *Next try*.
+Degraded, `GitHub token rejected` first, while the token is rejected; while `hints` is `on` or `trial`
+and hints have nothing to match, one problem leading to the page that fixes it:
 
-- the `extensions` settings invalid: `Hints: the extension settings are invalid. Fix them in
-  Settings → Extensions.`;
-- no repositories configured: `Hints: no extension repositories. Add one in Settings →
-  Extensions.`;
-- repositories configured but the last map built from an empty catalog: `Hints: no extensions yet
-  (repositories not loaded). See Settings → Extensions.` (that page's health shows each
-  repository's failure);
+- the `extensions` settings invalid: `Hints: Extension settings not valid`;
+- no repositories configured: `Hints: No extension repositories. Add one`;
+- repositories configured but the last map built from an empty catalog: `Hints: No extensions read
+  yet` (the *Extensions* row has each repository's failure);
 
-and naming each
-repository's problem (`example-org/app: private, example-org/ext: failing`) while one is in any state
-but `ok`, fails with a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
+and a problem per repository, leading to `repositories`, while it is in any state but `ok`, fails with
+a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
 
 ## Live lookup
 
@@ -319,7 +315,7 @@ included.
 ## Token
 
 A `401` to any request (the sync job's or a live lookup's) puts the module in the `token_rejected`
-state, logged at error once: health is Degraded (`Token rejected`), every sync and live lookup stops,
+state, logged at error once: health is Degraded (`GitHub token rejected`), every sync and live lookup stops,
 and references, search, hints and `/ext` go on reading the index. No repository counts it as a
 failure. Every 15 minutes the sync job sends one probe, `GET /rate_limit` (free); its first `200`
 resumes syncing in the same run where each repository left off. A probe in a wait GitHub asked for
@@ -353,8 +349,8 @@ counting as one) and whose bytes, as given plus their forms, come to at most 4 M
 reads packages 50 at a time in primary-key order (repository URL, then package) and stops at the
 first package or name past a bound: that name's extension is left out whole (one a repository read
 earlier kept included), and everything after it. Names too short to match, and extensions left with
-none, aren't kept. A cut is logged at warn when it starts and shown in health (`Catalog: cut at
-20000 extensions`).
+none, aren't kept. A cut is logged at warn when it starts and shown in health (*Extensions
+used*).
 
 **The map**: the open issues, not pull requests, of the repositories with `match` `on` whose rows are
 in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is listed under every
@@ -554,14 +550,13 @@ it out, logged; the rest are sent), renders the reply and sends it. A reply or h
 waited at least 1 minute (the queue's `MaxAge`) is expired by the queue rather than run: never
 sent, its limits given back when a worker takes the next reply or a waiting worker wakes at its
 minute (also during a global rate limit), so with both workers busy nothing expires until one
-finishes; counted in `Expired actions` and logged at info at most once a minute (`actions
+finishes; counted in the queue's *Expired* and logged at info at most once a minute (`actions
 expired`). The module is a `core.Drainer`: the host drains the queue at shutdown, after its
 shards, with anti-spam's.
 
 **Global rate limit**: while Discord or Cloudflare has the bot wait out a global 429
 ([operations.md](operations.md#discord-rate-limits)), the workers start no reply; replies stay
-queued in order, and health shows `Paused` (`until <time>`, else `no`) and is Degraded `paused:
-global rate limit until <time>`. A reply held for a minute expires at its minute, as above, not
+queued in order, and health is Degraded, with when the wait ends. A reply held for a minute expires at its minute, as above, not
 when the reset passes; the rest are sent when it passes. A shutdown during the reset drops what
 waits (`shutdown`), giving back its limits.
 
@@ -573,8 +568,7 @@ for 5 s: replies and hints are held in order, unrun, so a held reply makes no Gi
 expire at their minute as above. When the pause ends the next reply probes: its send succeeding
 (or Discord answering at all) resumes the rest; failing, it pauses again for 10, 20, 40, then 60 s.
 A pause is logged at warn (`actions paused: transient failures`), each failed probe and the resume
-at info. Health shows `Paused routes` (`none`, `send until <time>` or `send probing`) and is
-Degraded `paused: send failing, <n> held, next try <time>` while `send` is paused, or probing with
+at info. Health is Degraded, with the next try, while `send` is paused, or probing with
 a reply waiting or the probe running. A shutdown while `send` is paused (not probing) drops the
 held replies (`shutdown`), giving back their limits.
 
@@ -582,20 +576,18 @@ held replies (`shutdown`), giving back their limits.
 because the member's message is gone (a `50035` naming `message_reference` with
 `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` or the older `REPLIES_UNKNOWN_MESSAGE`, or a `10008`) sends it once more without the reference; no
 other refusal is retried, and a failed reply is logged (`action failed`, `action=references`) and
-counted in the queue's `Failed actions`.
+counted in the queue's *Failed*.
 
 **Missing permissions**: a reply refused with `50001` or `50013` pauses replies in that channel (a
 thread on its own) for 1 h, logged at warn (`replies paused: missing permissions`, `channel`,
-`code`), once per refusal; health is Degraded with `<#id>: missing permissions` per paused channel
+`code`), once per refusal; health is Degraded with `Missing permissions` per paused channel
 while references are on and the channel is still listed. `/issue search`'s
 `show` is the interaction's response and isn't paused. The module declares View Channels, Send
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 
-**Health**, while `references` is on (or `hints`, which share the queue): in Shadow `Would reply`
-(the reference replies logged since the start), then the reply queue's fields
-(`Queued actions`, `Queued size`, `Oldest queued action`, `Dropped actions`, `Failed actions`,
-`Expired actions`, `Paused`, `Paused routes`) and its Degraded texts; expired replies and hints don't make it
-Degraded.
+**Health**, while `references` is on (or `hints`, which share the queue): in Shadow *Would reply* (the
+reference replies logged since the start), then the queue *Replies* and its problems; expired replies
+and hints don't make it Degraded.
 
 ## Support hints
 
@@ -664,12 +656,11 @@ bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) a
 stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
 later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
-(`Would hint: <#id>: owner/name#1 owner/name#2; …`, newest first). Nothing is queued.
+(*Would hint*: the issues, with a link to the channel, newest first). Nothing is queued.
 
-**Health**, while `hints` is `on` or `trial`: `Hints sent: <n>` and `Hints dismissed: <n>` (hints
-`Dismiss` deleted) since the start; in `trial` (or in Shadow) the `Would hint` field (`None yet` before the first); the
-reply queue's fields; Degraded with `Hints: no
-extensions` while the last map was built from an empty catalog ([Index](#index)). On with `hints`
+**Health**, while `hints` is `on` or `trial`: the group *Hints* with *Sent* and *Dismissed* (hints
+`Dismiss` deleted) since the start; in `trial` (or in Shadow) *Would hint*; the queue *Replies*;
+Degraded while hints have nothing to match ([Index](#index)). On with `hints`
 `trial`, the row's silent switches name it (*Hints: trial*); in Shadow the row shows the mode
 instead.
 

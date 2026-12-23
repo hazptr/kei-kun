@@ -83,10 +83,11 @@ doesn't answer.
   and health is Degraded. With no mod log set the
   post waits. An `unreadable` token is posted once too.
 
-**Health** is in the `github` row: the account and its expiry, `Filing targets` (available of all).
+**Health** is in the `github` row: *Filing account*, *Account token expires* and *Filing
+repositories* (available of all). Each problem leads to GitHub → Setup.
 Degraded by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
 unavailable repository, a form that is switched on but can't be offered, and three checks, or three
-reads of a repository's forms, in a row that failed. Connecting starts those counts over. `No token` there is about `GITHUB_TOKEN` and the index alone.
+reads of a repository's forms, in a row that failed. Connecting starts those counts over. The row's `No GitHub token` is about `GITHUB_TOKEN` and the index alone.
 
 The job runs in Shadow as in On; with the module Off nothing runs and the page is gone.
 

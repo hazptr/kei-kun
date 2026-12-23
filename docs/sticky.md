@@ -94,10 +94,10 @@ channel.
 
 ## Health
 
-`Stickies`, `Active stickies` and `Posts` (since the start), and the queue's fields. Degraded:
+*Active stickies* (of all), *Posted* (since the start), and the queue *Posts*. Degraded:
 
-- `Stickies not loaded`, `Stickies outdated: reload failed`: the database; tried again every 30
-  seconds;
-- `#rules: Missing: Send Messages`, `#rules: Discord: <reason>`, `<ID>: channel deleted`: up to five
-  failing channels by name, then `and N more`;
+- `Stickies not loaded: none posted yet`, `Latest changes not in use yet`: the database; tried again
+  every 30 seconds;
+- each failing channel, at most 10: `Missing: Send Messages.`, Discord's reason, or `Channel deleted.
+  Delete the sticky`;
 - the queue's own (a pause, a backlog).

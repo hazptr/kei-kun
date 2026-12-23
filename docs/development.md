@@ -362,7 +362,7 @@ skipped silently.
 | `core.Trigger` | `OnMessage(ctx, *core.Message) (core.Verdict, error)` | a step of the message chain (`main` declares the order) |
 | `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
 | `core.Drainer` | `Drain(ctx) error` | work queued past its handlers (an `actionq.Queue`): the host calls it after its shards, concurrently with the other Drainers, with `Shutdown`'s context (ended if the shards missed the deadline); it runs or drops what waits and returns by the deadline (the host gives up on it 0.5 s past). It may post to `logpost`, never enqueue into another Drainer |
-| `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); `Shadow` set while it runs in shadow mode |
+| `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); [Health](#health) |
 | `core.Limited` | `Limits() core.Limits` | its call timeout (default 30 s) and shard count (default `host.Config.Shards`) |
 | `core.Permissioned` | `Permissions() discord.Permissions` | the server permissions its own calls need, even those another module declares too; fixed, not from settings; exported as the package's `Permissions` constant, pinned by a test in the package and added to `requiredPermissions` in `cmd/kei-kun` ([architecture.md](architecture.md#permissions)) |
 
@@ -421,7 +421,8 @@ review:
 - **Drop accounting.** Every drop runs its `Drop` (releasing claims and batches), is counted, and is
   warned about at most once a minute, with its reason. A drop that leaves moderation undone names
   its subject (`Item.Subject`), so staff get the members in a notice.
-- **Health.** Its queue's fields in the module's row, Degraded after a drop and at a backlog.
+- **Health.** `queue.Report(ctx, &h, msgHealthQueue())` adds the queue to the module's row, and its
+  problem after a drop, at a backlog and while paused.
 - **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
   what may have happened, what to keep or release. A typed-nil `*rest.Error` reads as `Other`;
   never build one ([code standard](code-standard.md#errors)).
@@ -568,6 +569,42 @@ negative limits, and repeated job names; `Chain` fails for a `Trigger` left out 
 a `Trigger` registered without a chain. A new kind of capability is a new optional interface with its
 own ADR.
 
+### Health
+
+A `Reporter` returns a `core.Health`: what is wrong, its figures and its queues. The host adds its own
+measurements and the state; `/status`, the dashboard and the health file render it
+([ADR 0003](adr/0003-module-architecture.md), 2026-12-22).
+
+```go
+func (m *Module) Health(ctx context.Context) core.Health {
+	var h core.Health
+	n, err := m.count(ctx)
+	if err != nil {
+		m.log.WarnContext(ctx, "health", "err", err)
+		h.Add(core.NoStatus())
+		return h
+	}
+	h.Headline(msgHealthTags(), core.Count(n))
+	if until := m.pausedUntil(); !until.IsZero() {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPaused(), Retry: until})
+	}
+	m.queue.Report(ctx, &h, msgHealthReplies())
+	return h
+}
+```
+
+- **A problem** is written for the person who runs the server: what is wrong and what to do, in a few
+  words. What it is about (a channel, a role, a repository) is its `Subject`, the next try its `Retry`,
+  and where to fix it its `Fix` (`core.FixSetting(group, key)`): never in the text. Down makes the
+  container unhealthy; most problems are Degraded.
+- **Never an error's text**: log it. A reason stored in the database reads through `failtext`.
+- **Figures**: `Headline` for the one to three that `/status` and the module's row show, `Figure` for the
+  rest; a counter of losses is left out at zero. A time is a `core.At`, a link a `core.Link`, never text.
+- **Lists** go through `AddAll`, `AddGroups` and `NewList`: 10, then *and N more*.
+- **Test**: `healthtest.Golden(t, cases)`, one case OK and one per problem (`GOLDEN_UPDATE=1` writes
+  the golden). `cmd/kei-kun` fails for a module without a golden, a queue missing from it and a fix that
+  names no setting.
+
 ## Writing settings
 
 A module's settings are one group: a struct, its defaults and a spec listing its fields
@@ -702,8 +739,7 @@ message's `{field}` placeholder is the setting itself, its subject. Both are une
 group) and changes the subject with it. A group-level problem is `core.TextError(text)`.
 
 Each editor renders the message with the setting in the sentence: the CLI and the logs
-(`err.Error()`) in English with keys and values, `err.English()` the same without the colon (the
-health fields of a group with invalid settings), the dashboard (`settings.FormMessage(p, fields,
+(`err.Error()`) in English with keys and values, `err.English()` the same without the colon (health file), the dashboard (`settings.FormMessage(p, fields,
 err, names)`, `p` the request's printer) with labels, choice labels and role or channel names in
 its locale, and a printer (`(*i18n.Printer).FieldError(err, name)`) in a locale. All go through `err.Render(name, text)`: a
 `core.Namer` names a setting (`name(key, "")`) or one value of it (a choice, or a role or channel

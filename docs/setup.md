@@ -64,11 +64,11 @@ The link grants the permissions on first invite; afterwards, if the bot's role l
 edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
 server or the bot lacks the applications.commands scope`, with `guild_id` and `invite_url`; it registers the commands once it is added. Until then the link is in the log and, with the
 dashboard on, behind the sign-in screen's Add to server; `/status` needs the commands. The
-`permissions` row of `/status` and the
+*Permissions* row of `/status` and the
 dashboard's status compare the bot's server-wide permissions (its roles and `@everyone`;
 Administrator grants all) with the required set: `OK`, or `Degraded` with `Missing: Kick Members,
 Ban Members` and the link ([operations.md](operations.md#status)); the dashboard's overview shows
-the missing names with **Grant permissions**.
+the missing names with **Grant permissions**, and `/status` links it.
 
 The required set, for reference:
 
@@ -96,8 +96,8 @@ The bot also needs to see the honeypot channel and every channel it watches, to 
 files and read message history in the honeypot channel (the [honeypot notice](antispam.md#honeypot-notice)),
 and to post in the log channels; channel overrides that deny these take precedence and aren't part
 of the check yet. [Channel actions](channels.md#who-may-and-where) check the channel they act in, and need
-Connect in a voice channel. A denied notice permission shows in anti-spam's health as `Failed: missing Send
-Messages` (or whichever is missing).
+Connect in a voice channel. A denied notice permission shows in anti-spam's health (`Missing: Send
+Messages`, or whichever is).
 
 ## Role order
 
@@ -133,7 +133,7 @@ enough:
 1. GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
    Generate new token.
 2. Resource owner: the account itself. Expiration: as the account's policy allows; an expired token
-   shows as `Token rejected` in health.
+   shows as `GitHub token rejected` in health.
 3. Repository access: **Public repositories** (read-only access to every public repository).
    Permissions: none.
 4. Generate the token and put it in `.env` as `GITHUB_TOKEN`, or in a file named by

@@ -45,13 +45,13 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
   Holders of `tags.manage` see every tag in `/tags list`, restricted ones marked "(restricted)",
   and a restricted tag's options in `/tags info` (an open tag's show to everyone). The check reads the member's roles from the gateway event or the
   interaction; whether a member holds `tags.manage` comes from the access service over the caches,
-  and a member the cache can't resolve is treated as not holding it (health: `Access cache
-  misses`).
+  and a member the cache can't resolve is treated as not holding it (health: *Access cache
+  misses*).
 - **Delete prefix call** (off by default): once the tag's reply was sent, the `!name` message is
   deleted. Never for `/tag`, and never when the call got no reply: in cooldown, a silent prefix,
   Shadow, not allowed, or a failed send. A reply to another message references that message, not
   the call, so it stands once the call is gone. Deleting needs Manage Messages; a refused or failed
-  delete is counted (health: `Calls not deleted`) and logged, the warnings at most one a minute
+  delete is counted (health: *Calls not deleted*) and logged, the warnings at most one a minute
   (the rest at debug, the next warning saying how many), and the reply stays. Deletes that keep
   failing transiently pause only the deletes: replies go on, and the calls in the meantime are
   left (counted) until a delete gets through again. A call its author deleted first counts
@@ -313,18 +313,18 @@ within 30 s.
   1,000 tags takes about 0.3 s, and a modal's answer must come within 3 s), so a tag can be
   missing from prefix calls for that long after the confirmation. A job checks the stored tag version every 30 s
   and reloads when another process (the import) wrote. Until the first load, prefix calls pass
-  unanswered; health loads it if the job hasn't, and is Degraded (`Tags not loaded`) while it
+  unanswered; health loads it if the job hasn't, and is Degraded (`Tags not loaded: none answered yet`) while it
   can't.
 - **Reply queue**: 2 workers, 100 replies, 1 MiB. A reply waiting over a minute is dropped, and a
   dropped reply gives the channel's cooldown back (its call isn't deleted). A tag set to delete its
   calls deletes the call in the same queued action, right after the send, under its own route
   (`delete`), within the action's 15 s. Repeated transient failures pause a route for up to a
   minute: `send` holds the replies; `delete` holds none, its deletions are skipped (counted) until
-  the pause ends and the next one tries it. Its fields appear in health.
+  the pause ends and the next one tries it. The queue is in health.
 - **Reference gone**: if the message a reply answers has been deleted, the tag is sent once more
   without the reference; a member the reply would have pinged is mentioned at its start instead.
 - **Missing permissions**: if Discord refuses a reply with `50001` or `50013`, that channel gets no
-  prefix replies for 10 minutes, with a warning; health shows `Paused channels`. Any other failure
+  prefix replies for 10 minutes, with a warning; health shows *Paused channels*. Any other failure
   is logged and gives the cooldown back.
 - **Uses**: counted after the send, in a short bounded write. A failure is logged, and the tag was
   sent.
@@ -332,8 +332,8 @@ within 30 s.
   a time. A name taken, a limit reached, or the tag deleted or edited between the check and the
   write gets the same refusal as at the check, and nothing is written.
 
-**Health**: the tag count, `Prefix: off` when the prefix form is off, the paused channels, `Calls
-not deleted` and `Access cache misses` when above 0, and the reply queue's fields. On with `shadow` on, the row's silent switches name it (*Prefix: silent*); in
+**Health**: *Tags*; *Prefix* `Off` when the prefix form is off; when above 0 *Calls not deleted*,
+*Paused channels* and *Access cache misses*; and the queue *Replies*. On with `shadow` on, the row's silent switches name it (*Prefix: silent*); in
 Shadow the row shows the mode instead.
 
 ## Permissions
