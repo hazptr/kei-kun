@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Channel, MessageEntry, MessageFile } from "@/api/gen/modlog";
+import type { Channel, MessageEntry, MessageFile, Messages } from "@/api/gen/modlog";
 import { personAvatarUrl } from "@/app/avatar";
 import { dayStart, isId } from "@/app/list";
 import {
@@ -8,6 +8,7 @@ import {
   filterSearch,
   groupEntries,
   messageFilters,
+  messageList,
   messagesQuery,
   noFilters,
   onCdn,
@@ -169,6 +170,21 @@ describe("groupEntries", () => {
   });
 });
 
+describe("messageList", () => {
+  it("reads two answers without changes as the same, though their range moves with the clock", () => {
+    const answer = (from: string): Messages => ({
+      items: [],
+      next: "",
+      people: {},
+      threads: {},
+      from,
+    });
+    const { read } = messageList("/x");
+    const [a, b] = [answer("2026-12-15T12:00:07.5Z"), answer("2026-12-15T12:00:17.9Z")];
+    expect(read?.(a as never)).toEqual(read?.(b as never));
+  });
+});
+
 describe("runKeys", () => {
   const run = (...ids: number[]) => ids.map((id) => entry({ id }));
   const keys = (m: ReadonlyMap<number, number>, ...ids: number[]) => ids.map((id) => m.get(id));
@@ -185,6 +201,13 @@ describe("runKeys", () => {
     const whole = runKeys([run(5, 4, 2)], new Map());
     const split = runKeys([run(5, 4), run(3), run(2)], whole);
     expect(keys(split, 5, 4, 3, 2)).toEqual([5, 5, 3, 2]);
+  });
+
+  it("gives them different ones when the key was an entry's further down", () => {
+    const whole = runKeys([run(5, 4)], new Map([[4, 4]]));
+    expect(keys(whole, 5, 4)).toEqual([4, 4]);
+    const split = runKeys([run(5), run(4)], whole);
+    expect(new Set(split.values()).size).toBe(2);
   });
 });
 

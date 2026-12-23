@@ -31,7 +31,13 @@ export const channelsKey = ["modlog", "channels"] as const;
 export const messagesRoute = "/m/modlog/messages";
 /** The messages at `path` (messagesQuery) as a list. */
 export function messageList(path: string): ListSource<MessageEntry, Messages> {
-  return { key: ["modlog", "messages", path], path, id: (e) => e.id };
+  return {
+    key: ["modlog", "messages", path],
+    path,
+    // A default range starts later with every answer: to the hour, the same page reads the same.
+    read: (m: Messages) => ({ ...m, from: m.from.replace(/:\d\d:\d\d(\.\d+)?/, ":00:00") }),
+    id: (e) => e.id,
+  };
 }
 
 /** A person's profile as the list of their member history. */
@@ -231,7 +237,7 @@ export function groupEntries(items: readonly MessageEntry[]): Day[] {
 
 /**
  * A key per run of entries (a group, a day) that stays with the run: the one an entry of it had
- * (`was`, by entry ID), else its first entry's ID. Rows come in at both ends of a run.
+ * (`was`, by entry ID), else one made from its first entry's ID. Rows come in at both ends of a run.
  */
 export function runKeys(
   runs: readonly (readonly MessageEntry[])[],
@@ -241,7 +247,9 @@ export function runKeys(
   const keys = new Map<number, number>();
   for (const run of runs) {
     const had = run.map((e) => was.get(e.id)).find((k) => k !== undefined && !used.has(k));
-    const key = had ?? run[0]?.id ?? 0;
+    // Negative where a run before has the ID as its key.
+    const first = run[0]?.id ?? 0;
+    const key = had ?? (used.has(first) ? -first : first);
     used.add(key);
     for (const e of run) {
       keys.set(e.id, key);

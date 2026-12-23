@@ -425,6 +425,30 @@ describe("Load more", () => {
     expect(shown(1)).toBe(true);
     expect(screen.queryByText("Down.")).toBeNull();
   });
+
+  it("stays live after a failure, and when opened again", async () => {
+    const { add, failing, router } = await open("cases", 60);
+    failing.set("/api/m/mod/cases?before=11", apiError(500, "internal", "Down."));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await pass(100);
+    add(1);
+    await poll();
+    expect(shown(61)).toBe(true);
+    expect(screen.getByText("Down.")).toBeDefined();
+    screen.getByRole("button", { name: "Retry" }).focus();
+    add(1);
+    await poll();
+    expect(shown(62)).toBe(false);
+    expect(news()?.textContent).toBe("1 new");
+    await act(() => router.navigate("/m/mod/cases/3"));
+    await pass(1_000);
+    await act(() => router.navigate("/m/mod/cases"));
+    await pass(100);
+    expect(screen.queryByText("Down.")).toBeNull();
+    add(1);
+    await poll();
+    expect(shown(63)).toBe(true);
+  });
 });
 
 describe("a list opened again", () => {

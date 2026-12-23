@@ -135,6 +135,8 @@ export function useList<T, P extends Page<T>>(source: ListSource<T, P>): List<T,
   const root = useRef<HTMLDivElement>(null);
   const showing = useRef(false);
   const [announced, setAnnounced] = useState("");
+  // Kept here, not read from the query: rows going in there would take its Retry away.
+  const [failed, setFailed] = useState<{ readonly path: string; readonly error: unknown }>();
   const { enabled = true } = source;
   const newest = useQuery(newestQuery(api, source));
   const pagesKey = [...source.key, "pages"];
@@ -172,13 +174,11 @@ export function useList<T, P extends Page<T>>(source: ListSource<T, P>): List<T,
       { updatedAt: loaded.dataUpdatedAt || newest.dataUpdatedAt },
     );
 
-  // The newest page goes into the list. Not while a page loads, nor over a failed Load more, whose
-  // Retry it would take away, nor when the list was read since.
-  const idle = !loaded.isFetching && !loaded.isFetchNextPageError;
+  // The newest page goes into the list. Not while a page loads, nor when the list was read since.
   useLayoutEffect(() => {
     if (first === undefined) {
       setAnnounced("");
-    } else if (idle && newest.dataUpdatedAt >= loaded.dataUpdatedAt) {
+    } else if (!loaded.isFetching && newest.dataUpdatedAt >= loaded.dataUpdatedAt) {
       const label = newsLabel(put(first)?.pages ?? [], first, source);
       setAnnounced((was) => (label === "" || was === "" ? label : was));
     }
@@ -204,8 +204,13 @@ export function useList<T, P extends Page<T>>(source: ListSource<T, P>): List<T,
     retry: () => void newest.refetch(),
     hasMore: loaded.hasNextPage,
     loadingMore: loaded.isFetchingNextPage,
-    moreError: loaded.isFetchNextPageError ? loaded.error : null,
-    loadMore: () => void loaded.fetchNextPage(),
+    moreError: failed?.path === source.path && !loaded.isFetchingNextPage ? failed.error : null,
+    loadMore: () =>
+      void loaded
+        .fetchNextPage()
+        .then((r) =>
+          setFailed(r.isFetchNextPageError ? { path: source.path, error: r.error } : undefined),
+        ),
     root,
     news: {
       label,
