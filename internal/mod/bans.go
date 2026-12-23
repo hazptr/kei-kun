@@ -199,15 +199,21 @@ func (m *Module) finishUnban(ctx context.Context, row unban) error {
 // closeUnban is one transaction: row ends as state, next (nil for none) is opened, and row's case is
 // closed as how, by next. The posts follow it.
 func (m *Module) closeUnban(ctx context.Context, row unban, state, how string, next *cases.New) error {
-	_, err := m.replaceUnban(ctx, row, how, next, func(tx pgx.Tx, _ cases.Case) error {
+	c, err := m.replaceUnban(ctx, row, how, next, func(tx pgx.Tx, _ cases.Case) error {
 		return endUnban(ctx, tx, row, state, m.now())
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	if next != nil {
+		m.post(ctx, c)
+	}
+	return nil
 }
 
 // replaceUnban is one transaction about row: next (nil for none) is opened, change made with it, and
 // row's case, if it has one, closed as how, by next. A case closed already stays as it is, which
-// never keeps a row from ending. The posts follow the commit.
+// never keeps a row from ending. The closed case's post follows the commit; next's is the caller's.
 func (m *Module) replaceUnban(ctx context.Context, row unban, how string, next *cases.New,
 	change func(tx pgx.Tx, next cases.Case) error,
 ) (cases.Case, error) {
@@ -237,9 +243,6 @@ func (m *Module) replaceUnban(ctx context.Context, row unban, how string, next *
 	}
 	if isClosed {
 		m.refresh(ctx, closed)
-	}
-	if next != nil {
-		m.post(ctx, opened)
 	}
 	return opened, nil
 }
@@ -413,6 +416,7 @@ func (m *Module) moveEnd(ctx context.Context, a memberAct, row unban, d time.Dur
 	if err != nil {
 		return Outcome{}, core.Msg{}, err
 	}
+	m.post(ctx, c)
 	m.signal()
 	return Outcome{Asked: a.action, Action: cmdTempban, Case: c.Number, Done: true, Change: ChangeEnd}, core.Msg{}, nil
 }
@@ -425,6 +429,7 @@ func (m *Module) makePermanent(ctx context.Context, a memberAct, row unban) (Out
 	if err != nil {
 		return Outcome{}, core.Msg{}, err
 	}
+	m.post(ctx, c)
 	return Outcome{Asked: a.action, Action: cmdBan, Case: c.Number, Done: true, Change: ChangePermanent}, core.Msg{}, nil
 }
 

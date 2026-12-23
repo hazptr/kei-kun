@@ -335,6 +335,20 @@ func (e testEnv) logLines(t *testing.T) []string {
 	return out
 }
 
+// casePosts is how many cases were posted to the mod log.
+func (e testEnv) casePosts(t *testing.T) int {
+	t.Helper()
+	e.posts.Flush(t.Context())
+	n := 0
+	created := e.rest.Created()
+	for i := range created {
+		if created[i].ChannelID == modLog && len(created[i].Message.Embeds) > 0 {
+			n += len(created[i].Message.Embeds)
+		}
+	}
+	return n
+}
+
 func permanentLine(number int) string {
 	return fmt.Sprintf("Temporary ban now permanent: <@%d> (`%d`), case %d.", memberID, memberID, number)
 }
@@ -402,6 +416,9 @@ func TestBanCommands(t *testing.T) {
 					t.Errorf("answer %q (err %v), want %q", got, err, tt.want[i].answer)
 				}
 				e.wantState(t, tt.want[i].state)
+				if posts, n := e.casePosts(t), e.countCases(t); posts != n {
+					t.Errorf("%d cases posted to the mod log, want each of the %d once", posts, n)
+				}
 				// A ban there already costs one read, and nobody is sent anything.
 				if s.name != "none" && tt.cmd != "unban" {
 					if m := methods(e.rest.Calls()[calls:]); !slices.Contains(m, discordtest.MethodGetBan) ||
