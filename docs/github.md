@@ -588,7 +588,8 @@ With `reference_scope` `all` nobody picked the channel, so its pause is logged b
 problem (unless hints or fixed replies list it), and the step first checks the bot's permissions in
 the channel from the cache (a thread's from its parent, with Manage Threads in a locked one; Connect
 in a voice channel): where it may not reply, a reference is passed over, with no request, limit or
-log line. What the cache can't tell, Discord's answer and the pause decide. `/issue search`'s
+log line. A permission the bot lacks in the whole server is one problem, on the *Permissions* row
+([operations.md](operations.md)). What the cache can't tell, Discord's answer and the pause decide. `/issue search`'s
 `show` is the interaction's response and isn't paused. The module declares View Channels, Send
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 

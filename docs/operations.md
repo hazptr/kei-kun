@@ -184,6 +184,9 @@ count while the container runs, so the (N+1)th restart would leave the bot down.
 restarting it. By hand: `docker compose restart kei-kun`.
 
 Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
+With GitHub references answered in all channels, also pick at least one reference channel: a version from
+before that setting (`reference_scope`) refuses the group without one, and the whole GitHub module is down
+until it has one.
 
 ## Backups
 

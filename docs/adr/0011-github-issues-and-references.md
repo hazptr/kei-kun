@@ -1073,6 +1073,7 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   kept, not read and not required; `/issue search`'s `show` follows it (§7). §6's limits don't change.
   A channel the bot may not reply in is passed over from the cached permissions, before any request,
   and a refusal the cache didn't foresee pauses the channel without degrading health: nobody picked it.
+  A permission missing in the whole server still shows once, on the *Permissions* row.
   `hint_channels` and `fixed_channels` stay lists. Health's *Rate limit* is now *Calls left*.
   What `hints` and `fixed` store as `trial` reads Shadow everywhere people see it (*Hints: Shadow*,
   *Fixed replies: Shadow*), as a module's mode does (ADR 0020, 0027); the stored value stays.

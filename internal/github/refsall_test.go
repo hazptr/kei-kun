@@ -157,6 +157,57 @@ func TestReferencesAllRefused(t *testing.T) {
 	}
 }
 
+// TestReferencesAllLockedThread: a bot with Manage Threads replies in a locked thread.
+func TestReferencesAllLockedThread(t *testing.T) {
+	t.Parallel()
+	h := newRefsHarness(t)
+	h.allChannels()
+	h.client.Caches.AddRole(discord.Role{ID: testGuild, GuildID: testGuild, Permissions: Permissions | discord.PermissionManageThreads})
+	h.channel(8100, discord.ChannelTypeGuildText, 0, 0, false)
+	h.channel(8101, discord.ChannelTypeGuildPublicThread, 8100, 0, true)
+	h.start()
+	h.post(1, 8101, member, "#1")
+	if got := h.replies(8101); len(got) != 1 {
+		t.Errorf("replies = %v, want one", got)
+	}
+}
+
+// TestReferencesAllBotNotCached: while the bot's own member isn't cached its permissions can't be
+// told, so the reply goes out and Discord decides.
+func TestReferencesAllBotNotCached(t *testing.T) {
+	t.Parallel()
+	h := newRefsHarness(t)
+	h.allChannels()
+	h.channel(8100, discord.ChannelTypeGuildText, 0, discord.PermissionSendMessages, false)
+	h.client.Caches.RemoveMember(testGuild, botID)
+	h.start()
+	h.post(1, 8100, member, "#1")
+	if got := h.replies(8100); len(got) != 1 {
+		t.Errorf("replies = %v, want one", got)
+	}
+}
+
+// TestReferencesSelectedClosedChannel: a picked channel the bot may not send in is still tried and
+// reported, though the cache could tell: staff picked it.
+func TestReferencesSelectedClosedChannel(t *testing.T) {
+	t.Parallel()
+	h := newRefsHarness(t)
+	h.allChannels()
+	s := h.set.Current()
+	s.ReferenceScope, s.ReferenceChannels = ReferencesSelected, []snowflake.ID{8100}
+	h.set.set(s)
+	h.channel(8100, discord.ChannelTypeGuildText, 0, discord.PermissionSendMessages, false)
+	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
+	h.start()
+	h.post(1, 8100, member, "#1")
+	if got := len(h.rest.Created()); got != 1 {
+		t.Errorf("%d requests, want 1", got)
+	}
+	if got := h.m.Health(h.ctx); !strings.Contains(healthtest.Problems(&got), "channel 8100: Missing permissions") {
+		t.Errorf("health = %s, want the channel", healthtest.Problems(&got))
+	}
+}
+
 // TestReferencesAllKeepsList: the list stays in the settings with all, and counts again with selected.
 func TestReferencesAllKeepsList(t *testing.T) {
 	t.Parallel()

@@ -180,6 +180,33 @@ describe("a setting another one leaves unused", () => {
     expect(picker()).not.toBeNull();
   });
 
+  it("stays in view with a reset queued", async () => {
+    const g = withField(github("selected"), "reference_channels", { isDefault: false });
+    const { user } = render(settingsApi([g]), "/m/settings/github");
+    await heading("GitHub");
+    await user.click(screen.getByRole("button", { name: "Reset Reference channels" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Answer in" }), "all");
+    expect(picker()).not.toBeNull();
+  });
+
+  it("stays in view with another writer's value to choose from", async () => {
+    const theirs = withField(github("all", 7), "reference_channels", { value: ["202"] });
+    const api = settingsApi([github("selected")], () =>
+      Promise.reject(apiErr(409, { code: "conflict", message: "Conflict.", data: theirs })),
+    );
+    const { user } = render(api, "/m/settings/github");
+    await heading("GitHub");
+    const channelsField = picker() as HTMLElement;
+    await user.click(await within(channelsField).findByRole("button", { name: "Remove honeypot" }));
+    await user.click(saveButton());
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    expect(await screen.findByText(/^Changed elsewhere/)).toBeDefined();
+    expect(screen.getByRole("combobox", { name: "Answer in" })).toHaveProperty("value", "all");
+    expect(picker()).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Use theirs for Reference channels" }));
+    expect(picker()).toBeNull();
+  });
+
   it("stays in view with a problem", async () => {
     const g = {
       ...github("all"),

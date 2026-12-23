@@ -93,7 +93,7 @@ type Discord struct {
 	REST   discordREST
 	Caches guildCache
 	Global actionq.GlobalLimit
-	// Self is the bot, whose permissions references in every channel check first; nil never checks.
+	// Self is the bot, whose permissions references in every channel check first.
 	Self identity
 }
 
@@ -215,7 +215,7 @@ func (m *Module) referenceChannel(s *Settings, ch snowflake.ID) bool {
 // over instead of paused after a refusal. True when the caches can't tell: Discord then decides.
 func (m *Module) mayReply(ch snowflake.ID) bool {
 	c := m.discord.Caches
-	if c == nil || m.discord.Self == nil {
+	if c == nil {
 		return true
 	}
 	at, ok := c.Channel(ch)

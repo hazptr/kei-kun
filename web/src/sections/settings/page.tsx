@@ -488,12 +488,7 @@ export function GroupForm({
 
   const hidden = (f: Field): boolean =>
     unused[`${group.name}.${f.key}`]?.(setting) === true &&
-    (draft === null ||
-      !(
-        Object.hasOwn(draft.values, f.key) ||
-        draft.reset.includes(f.key) ||
-        Object.hasOwn(draft.elsewhere, f.key)
-      )) &&
+    (draft === null || !(Object.hasOwn(draft.values, f.key) || draft.reset.includes(f.key))) &&
     !shown.at.has(f.key);
 
   const touch = (update: (p: Problems) => Problems) => {
