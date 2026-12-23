@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 // failingAfter is the checks, or reads of a repository's forms, GitHub didn't answer in a row
@@ -68,6 +69,41 @@ func (s *Service) report(ctx context.Context, h *core.Health) error {
 	}
 	h.AddAll(bad)
 	h.AddAll(s.formsHealth(ts))
+	return s.queueHealth(ctx, h)
+}
+
+const (
+	// waitsLong is how long the oldest filing may wait before health degrades.
+	waitsLong = time.Hour
+	// outcomesFor is how far back health counts what went wrong.
+	outcomesFor = duration.Day
+)
+
+// queueHealth adds what waits to be filed, and what lately wasn't or lost its labels.
+func (s *Service) queueHealth(ctx context.Context, h *core.Health) error {
+	now := s.stamp()
+	waits, err := countOpen(ctx, s.Pool, s.GuildID)
+	if err != nil {
+		return err
+	}
+	failed, unlabelled, err := countOutcomes(ctx, s.Pool, s.GuildID, now.Add(-outcomesFor))
+	if err != nil {
+		return err
+	}
+	q := core.QueueHealth{Label: msgHealthQueue(), Waiting: waits.count, Max: maxWaiting}
+	if waits.count > 0 {
+		q.OldestAt = waits.oldest
+		if s.mode() != ModeOff && now.Sub(waits.oldest) >= waitsLong { // Off holds them on purpose
+			h.Add(pageProblem(nil, msgHealthWaiting()))
+		}
+	}
+	h.Queues = append(h.Queues, q)
+	if failed > 0 {
+		h.Add(pageProblem(nil, msgHealthFailed(failed)))
+	}
+	if unlabelled > 0 {
+		h.Add(pageProblem(nil, msgHealthUnlabelled(unlabelled)))
+	}
 	return nil
 }
 

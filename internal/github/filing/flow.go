@@ -1,0 +1,780 @@
+package filing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/github/issueform"
+	"github.com/hazptr/kei-kun/internal/i18n"
+)
+
+// What a member does in Discord (ADR 0026 §5): the form's pages, likely duplicates, the preview,
+// submit. Every step reads the draft again under the presser's own ID, so a custom ID opens nobody
+// else's.
+
+const (
+	// maxWaiting bounds what is submitted and not sent yet.
+	maxWaiting = 200
+	// repeatFor is how long the same text isn't filed again, sameTitleFor how long another member's
+	// issue of the same title counts as a likely duplicate, closedFor how long a closed issue does.
+	repeatFor    = 7 * duration.Day
+	sameTitleFor = duration.Day
+	closedFor    = 90 * duration.Day
+	maxDuplicate = 5
+	// mineShown is how many filings /issue mine lists.
+	mineShown = 10
+)
+
+const (
+	subNew  = "new"
+	subMine = "mine"
+	optForm = "form"
+)
+
+// Subcommands are filing's subcommands of /issue.
+func (s *Service) Subcommands() []discord.ApplicationCommandOption {
+	sub := func(name string, desc core.Msg, opts ...discord.ApplicationCommandOption) discord.ApplicationCommandOption {
+		return discord.ApplicationCommandOptionSubCommand{
+			Name: name, Description: desc.English(), DescriptionLocalizations: s.Locales.Descriptions(desc), Options: opts,
+		}
+	}
+	return []discord.ApplicationCommandOption{
+		sub(subNew, msgCmdNew(), discord.ApplicationCommandOptionString{
+			Name: optForm, Description: msgOptForm().English(), DescriptionLocalizations: s.Locales.Descriptions(msgOptForm()),
+			Autocomplete: true,
+		}),
+		sub(subMine, msgCmdMine()),
+	}
+}
+
+// CommandCaps are who may use them: everyone, the checks are the handlers' own.
+func CommandCaps(command string) map[string]core.CapID {
+	return map[string]core.CapID{"/" + command + "/" + subNew: core.Public, "/" + command + "/" + subMine: core.Public}
+}
+
+// Mount registers the subcommands under command.
+func (s *Service) Mount(r handler.Router, command string) {
+	r.SlashCommand("/"+command+"/"+subNew, s.slashNew)
+	r.Autocomplete("/"+command+"/"+subNew, s.autocompleteForm)
+	r.SlashCommand("/"+command+"/"+subMine, s.slashMine)
+}
+
+// route is a component's path and its handler.
+type route struct {
+	path   string
+	button handler.ButtonComponentHandler
+}
+
+func (s *Service) buttons() []route {
+	return []route{
+		{pathOpen + "{" + varDraft + "}/{" + varPage + "}", s.buttonOpen},
+		{pathCard + "{" + varDraft + "}", s.buttonCard},
+		{pathThis + "{" + varDraft + "}/{" + varNumber + "}", s.buttonThis},
+		{pathNext + "{" + varDraft + "}", s.buttonNext},
+		{pathPass + "{" + varDraft + "}", s.buttonPass},
+		{pathDrop + "{" + varDraft + "}", s.buttonDrop},
+		{pathSend + "{" + varDraft + "}/{" + varHash + "}", s.buttonSend},
+	}
+}
+
+const (
+	routePick = pathPick + "/{n}"
+	routePage = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
+)
+
+// Components registers the buttons, the form picker and the modals on the github module's router.
+func (s *Service) Components(r handler.Router) {
+	for _, b := range s.buttons() {
+		r.ButtonComponent(b.path, b.button)
+	}
+	r.SelectMenuComponent(routePick, s.selectForm)
+	r.Modal(routePage, s.modalPage)
+}
+
+// ComponentCaps are who may use them: everyone, each only for their own draft.
+func (s *Service) ComponentCaps() map[string]core.CapID {
+	out := map[string]core.CapID{routePick: core.Public, routePage: core.Public}
+	for _, b := range s.buttons() {
+		out[b.path] = core.Public
+	}
+	return out
+}
+
+// person is who uses an interaction.
+type person struct {
+	id     snowflake.ID
+	name   string // the username
+	joined time.Time
+	member core.Member
+}
+
+// personOf is the member of an interaction; one the caches can't resolve is in no scope.
+func (s *Service) personOf(ctx context.Context, u discord.User, rm *discord.ResolvedMember) person {
+	p := person{id: u.ID, name: u.Username, member: core.Member{UserID: u.ID}}
+	if rm == nil {
+		return p
+	}
+	if rm.JoinedAt != nil {
+		p.joined = *rm.JoinedAt
+	}
+	m, err := core.MemberFromCache(s.Caches, s.GuildID, u.ID, &rm.Member)
+	if err != nil {
+		s.Log.WarnContext(ctx, "member's roles not cached", slog.Any("err", err))
+		return p
+	}
+	p.member = m
+	return p
+}
+
+// trustsNow reports whether user is in ScopeTrusted by the caches.
+func (s *Service) trustsNow(user snowflake.ID) bool {
+	mem, ok := s.Caches.Member(s.GuildID, user)
+	if !ok {
+		return false
+	}
+	m, err := core.MemberFromCache(s.Caches, s.GuildID, user, &mem)
+	return err == nil && s.Access.In(m, ScopeTrusted)
+}
+
+// mode is the mode in force: off while the settings are invalid.
+func (s *Service) mode() Mode {
+	if s.Settings == nil {
+		return ModeOff
+	}
+	return s.Settings.Current().Mode
+}
+
+// allowed refuses who may not file at all; the zero Msg: p may.
+func (s *Service) allowed(p *person) core.Msg {
+	mode := s.mode()
+	if mode == ModeOff {
+		return msgOff()
+	}
+	if mode == ModeTrusted && !s.Access.In(p.member, ScopeTrusted) {
+		return msgNotAllowed()
+	}
+	if only, ok := s.Access.Assignment(ScopeOnly); ok && len(only.Groups) > 0 && !s.Access.In(p.member, ScopeOnly) {
+		return msgNotAllowed()
+	}
+	return core.Msg{}
+}
+
+// within refuses who is past a limit now (ADR 0026 §8), naming it and when it ends; the zero Msg: p
+// isn't.
+func (s *Service) within(ctx context.Context, q db.DBTX, p *person) (core.Msg, error) {
+	if !s.Access.In(p.member, ScopeTrusted) {
+		if m, err := s.memberLimits(ctx, q, p); err != nil || m.ID != "" {
+			return m, err
+		}
+	}
+	waits, err := countOpen(ctx, q, s.GuildID)
+	if err != nil {
+		return core.Msg{}, err
+	}
+	if waits.count >= maxWaiting {
+		return msgFull(), nil
+	}
+	return core.Msg{}, nil
+}
+
+// memberLimits refuses a p who is too new or has submitted as many as a member may.
+func (s *Service) memberLimits(ctx context.Context, q db.DBTX, p *person) (core.Msg, error) {
+	set, now := s.Settings.Current(), s.stamp()
+	if ok := p.id.Time().Add(set.AccountAge); now.Before(ok) {
+		return msgAccountTooNew(when(ok)), nil
+	}
+	if ok := p.joined.Add(set.MemberAge); set.MemberAge > 0 && now.Before(ok) {
+		return msgMemberTooNew(when(ok)), nil
+	}
+	times, err := submittedBy(ctx, q, s.GuildID, p.id, now.Add(-duration.Day), int32(set.MemberDaily)) //nolint:gosec // at most maxMemberDaily
+	if err != nil {
+		return core.Msg{}, err
+	}
+	if until, reached := limited(times, set.MemberDaily, duration.Day, now); reached {
+		return msgMemberLimit(set.MemberDaily, when(until)), nil
+	}
+	return core.Msg{}, nil
+}
+
+// slashNew answers /issue new: the member's draft when there is one, else the form's first page, or
+// the forms to pick from.
+func (s *Service) slashNew(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	pr := s.Locales.ForInteraction(e.ApplicationCommandInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	all, v, err := s.begin(ctx, &p, pr)
+	if err != nil {
+		return fmt.Errorf("/issue new: %w", err)
+	}
+	if v != nil {
+		return answered(e.CreateMessage(v.create()), "/issue new")
+	}
+	o := chosenOffer(all, data.String(optForm))
+	if o == nil {
+		pick := pickView(pr, all)
+		return answered(e.CreateMessage(pick.create()), "/issue new")
+	}
+	sh, err := s.sheet(ctx, s.Pool, o)
+	if err != nil {
+		return fmt.Errorf("/issue new: %w", err)
+	}
+	if sh == nil {
+		none := text(pr, msgFormGone())
+		return answered(e.CreateMessage(none.create()), "/issue new")
+	}
+	return answered(e.Modal(s.modal(pr, sh, newDraft(o), 0, noDraft)), "/issue new")
+}
+
+// begin is what a new issue starts from: the forms offered, or a view when it doesn't start: a refusal,
+// or the draft there is.
+func (s *Service) begin(ctx context.Context, p *person, pr *i18n.Printer) ([]offer, *view, error) {
+	say := func(m core.Msg) *view { v := text(pr, m); return &v }
+	if m := s.allowed(p); m.ID != "" {
+		return nil, say(m), nil
+	}
+	all, err := s.offers(ctx, s.Pool)
+	if err != nil {
+		return nil, nil, err
+	}
+	d, err := s.draftOf(ctx, s.Pool, p.id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if d != nil {
+		sh, serr := s.sheetOf(ctx, s.Pool, d)
+		if serr != nil {
+			return nil, nil, serr
+		}
+		if sh != nil {
+			v := cardView(pr, sh, d, core.Msg{})
+			return nil, &v, nil
+		}
+	}
+	if len(all) == 0 {
+		return nil, say(msgNoForms()), nil
+	}
+	m, err := s.within(ctx, s.Pool, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	if m.ID != "" {
+		return nil, say(m), nil
+	}
+	return all, nil, nil
+}
+
+// sheetOf is d's form; nil while it isn't offered.
+func (s *Service) sheetOf(ctx context.Context, q db.DBTX, d *draft) (*sheet, error) {
+	all, err := s.offers(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	o := offered(all, refOf(d.repo, d.file))
+	if o == nil {
+		return nil, nil //nolint:nilnil // not offered is an answer
+	}
+	return s.sheet(ctx, q, o)
+}
+
+// chosenOffer is the only offer, or the one typed names: a choice's value, or a form's name.
+func chosenOffer(all []offer, typed string) *offer {
+	if len(all) == 1 {
+		return &all[0]
+	}
+	if o := offered(all, typed); o != nil {
+		return o
+	}
+	var found *offer
+	for i := range all {
+		if typed != "" && strings.EqualFold(all[i].name, strings.TrimSpace(typed)) {
+			if found != nil {
+				return nil // two repositories have it
+			}
+			found = &all[i]
+		}
+	}
+	return found
+}
+
+// autocompleteForm offers the forms whose name or repository holds what was typed.
+func (s *Service) autocompleteForm(e *handler.AutocompleteEvent) error {
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	choices := []discord.AutocompleteChoice{}
+	if m := s.allowed(&p); m.ID == "" {
+		ctx, cancel := db.Bound(e.Ctx)
+		defer cancel()
+		all, err := s.offers(ctx, s.Pool)
+		if err != nil {
+			return fmt.Errorf("/issue new autocomplete: %w", err)
+		}
+		typed := strings.ToLower(strings.TrimSpace(e.Data.String(optForm)))
+		for i := range all {
+			name := discordfmt.Plain(all[i].name) + " · " + all[i].target.name
+			if len(choices) < 25 && strings.Contains(strings.ToLower(name), typed) {
+				choices = append(choices, discord.AutocompleteChoiceString{Name: discordfmt.Cut(name, maxHint, asIs), Value: all[i].ref})
+			}
+		}
+	}
+	return answered(e.AutocompleteResult(choices), "/issue new autocomplete")
+}
+
+// slashMine answers /issue mine, whatever the mode.
+func (s *Service) slashMine(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	fs, err := memberFilings(ctx, s.Pool, s.GuildID, e.User().ID, mineShown)
+	if err != nil {
+		return fmt.Errorf("/issue mine: %w", err)
+	}
+	v := mineView(s.Locales.ForInteraction(e.ApplicationCommandInteraction), fs)
+	return answered(e.CreateMessage(v.create()), "/issue mine")
+}
+
+func answered(err error, what string) error {
+	if err != nil {
+		return fmt.Errorf("answer %s: %w", what, err)
+	}
+	return nil
+}
+
+// selectForm opens the first page of the form picked.
+func (s *Service) selectForm(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	all, v, err := s.begin(ctx, &p, pr)
+	if err != nil {
+		return fmt.Errorf("pick form: %w", err)
+	}
+	if v != nil {
+		return answered(e.UpdateMessage(v.update()), "form picker")
+	}
+	ref := ""
+	if menu, ok := data.(discord.StringSelectMenuInteractionData); ok && len(menu.Values) > 0 {
+		ref = menu.Values[0]
+	}
+	var sh *sheet
+	if o := offered(all, ref); o != nil {
+		if sh, err = s.sheet(ctx, s.Pool, o); err != nil {
+			return fmt.Errorf("pick form: %w", err)
+		}
+	}
+	if sh == nil {
+		gone := text(pr, msgFormGone())
+		return answered(e.UpdateMessage(gone.update()), "form picker")
+	}
+	return answered(e.Modal(s.modal(pr, sh, newDraft(sh.offer), 0, noDraft)), "form picker")
+}
+
+// onDraft runs fn in a transaction that holds p's draft id, with its form. A draft that is gone, a
+// form that isn't offered now and a member who may not file get their answer instead.
+func (s *Service) onDraft(ctx context.Context, pr *i18n.Printer, p *person, id string,
+	fn func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error),
+) (view, error) {
+	var v view
+	err := s.inTx(ctx, func(q db.DBTX) error {
+		d, err := s.lockDraft(ctx, q, p.id, id)
+		if err != nil {
+			return err
+		}
+		if d == nil {
+			v = text(pr, msgDraftGone())
+			return nil
+		}
+		if m := s.allowed(p); m.ID != "" {
+			v = text(pr, m)
+			return nil
+		}
+		sh, err := s.sheetOf(ctx, q, d)
+		if err != nil {
+			return err
+		}
+		if sh == nil {
+			v = text(pr, msgFormGone())
+			return nil
+		}
+		v, err = fn(ctx, q, sh, d)
+		return err
+	})
+	return v, err
+}
+
+// modalPage stores a page's answers and shows what comes next.
+func (s *Service) modalPage(e *handler.ModalEvent) error {
+	pr := s.Locales.ForInteraction(e.ModalSubmitInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	v, err := s.submitPage(ctx, pr, &p, e.Vars[varDraft], e.Vars[varRef], e.Data)
+	if err != nil {
+		return fmt.Errorf("store page: %w", err)
+	}
+	if e.Message != nil { // opened from a message of the bot's
+		return answered(e.UpdateMessage(v.update()), "page")
+	}
+	return answered(e.CreateMessage(v.create()), "page")
+}
+
+func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, id, ref string, data discord.ModalSubmitInteractionData) (view, error) {
+	store := func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
+		sh.take(d, data)
+		if d.size() > maxAnswers {
+			return text(pr, msgTooLong()), nil
+		}
+		ok, err := s.putDraft(ctx, q, p.id, d)
+		if err != nil {
+			return view{}, err
+		}
+		if !ok {
+			return text(pr, msgFull()), nil
+		}
+		return s.next(ctx, q, pr, p, sh, d)
+	}
+	if id != noDraft {
+		return s.onDraft(ctx, pr, p, id, store)
+	}
+	if m := s.allowed(p); m.ID != "" {
+		return text(pr, m), nil
+	}
+	var v view
+	err := s.inTx(ctx, func(q db.DBTX) error {
+		all, err := s.offers(ctx, q)
+		if err != nil {
+			return err
+		}
+		v = text(pr, msgFormGone())
+		o := offered(all, ref)
+		if o == nil {
+			return nil
+		}
+		sh, err := s.sheet(ctx, q, o)
+		if err != nil || sh == nil {
+			return err
+		}
+		v, err = store(ctx, q, sh, newDraft(o))
+		return err
+	})
+	return v, err
+}
+
+// next is what follows d as it is: its card while a page is missing, likely duplicates the member
+// hasn't gone past, the preview.
+func (s *Service) next(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+	for _, st := range sh.steps(d) {
+		if !st.done() {
+			return cardView(pr, sh, d, core.Msg{}), nil
+		}
+	}
+	found, searched, err := s.duplicates(ctx, q, p.id, sh, d)
+	if err != nil {
+		return view{}, err
+	}
+	if len(found) > 0 && (d.passed == nil || *d.passed != d.title) {
+		return duplicatesView(pr, sh, d, found), nil
+	}
+	return s.preview(ctx, q, pr, p, sh, d, searched)
+}
+
+// preview renders d for the member to agree to.
+func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, searched bool) (view, error) {
+	a, ok, err := readAccount(ctx, q, s.GuildID)
+	if err != nil {
+		return view{}, err
+	}
+	if !ok { // its targets went with it
+		return text(pr, msgFormGone()), nil
+	}
+	if merr := s.markDraft(ctx, q, p.id, d); merr != nil {
+		return view{}, merr
+	}
+	r, err := s.render(sh, d, &a, p.name)
+	if err != nil {
+		return cardView(pr, sh, d, renderMsg(err)), nil
+	}
+	return previewView(pr, r, d, searched), nil
+}
+
+// renderMsg is why an issue can't be written.
+func renderMsg(err error) core.Msg {
+	if errors.Is(err, issueform.ErrTitleTooLong) {
+		return msgTitleTooLong()
+	}
+	return msgTooLong()
+}
+
+// duplicates are issues that may be about d's: other members' of the same title, then the index's.
+func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft) (found []Duplicate, searched bool, err error) {
+	title := strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title)))
+	now := s.stamp()
+	written, err := sh.form.Write(issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)})
+	if err == nil { // else the preview says what is wrong
+		found, err = sameTitle(ctx, q, s.GuildID, user, sh.target.id, storable(written.Title), now.Add(-sameTitleFor), maxDuplicate)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	similar, searched, err := s.Index.Similar(ctx, q, sh.target.id, title, now.Add(-closedFor), maxDuplicate)
+	if err != nil {
+		return nil, false, err //nolint:wrapcheck // named by the index
+	}
+	have := map[int]bool{}
+	for _, f := range found {
+		have[f.Number] = true
+	}
+	for _, f := range similar {
+		if !have[f.Number] && len(found) < maxDuplicate {
+			found = append(found, f)
+		}
+	}
+	return found, searched, nil
+}
+
+// buttonOpen opens a page of the draft.
+func (s *Service) buttonOpen(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	var modal *discord.ModalCreate
+	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(_ context.Context, _ db.DBTX, sh *sheet, d *draft) (view, error) {
+		n, ok := numberVar(e, varPage)
+		if !ok || n >= len(sh.pages) { // the form got shorter
+			return cardView(pr, sh, d, core.Msg{}), nil
+		}
+		m := s.modal(pr, sh, d, n, d.id)
+		modal = &m
+		return view{}, nil
+	})
+	if err != nil {
+		return fmt.Errorf("open page: %w", err)
+	}
+	if modal != nil {
+		return answered(e.Modal(*modal), "page button")
+	}
+	return answered(e.UpdateMessage(v.update()), "page button")
+}
+
+// numberVar is a number in the custom ID; false when it isn't one.
+func numberVar(e *handler.ComponentEvent, name string) (int, bool) {
+	n, err := strconv.Atoi(e.Vars[name])
+	return n, err == nil && n >= 0
+}
+
+// change answers a button with the view fn makes of the draft.
+func (s *Service) change(e *handler.ComponentEvent, what string,
+	fn func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error),
+) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
+		return fn(ctx, q, pr, &p, sh, d)
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return answered(e.UpdateMessage(v.update()), what)
+}
+
+func (s *Service) buttonCard(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.change(e, "edit draft", func(_ context.Context, _ db.DBTX, pr *i18n.Printer, _ *person, sh *sheet, d *draft) (view, error) {
+		return cardView(pr, sh, d, core.Msg{}), nil
+	})
+}
+
+// buttonNext goes on from a card whose pages are done.
+func (s *Service) buttonNext(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.change(e, "preview", s.next)
+}
+
+// buttonPass goes on past the duplicates shown.
+func (s *Service) buttonPass(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.change(e, "file anyway", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+		if err := s.passDraft(ctx, q, p.id, d); err != nil {
+			return view{}, err
+		}
+		return s.next(ctx, q, pr, p, sh, d)
+	})
+}
+
+// buttonThis ends the draft: the member's issue is there already.
+func (s *Service) buttonThis(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.change(e, "take duplicate", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+		n, ok := numberVar(e, varNumber)
+		if !ok || n == 0 {
+			return cardView(pr, sh, d, core.Msg{}), nil
+		}
+		return text(pr, msgAlready(issueLink(sh.target.name, n))), s.deleteDraft(ctx, q, p.id, d.id)
+	})
+}
+
+// buttonDrop discards the draft, whatever became of its form.
+func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	if err := s.deleteDraft(ctx, s.Pool, e.User().ID, e.Vars[varDraft]); err != nil {
+		return err
+	}
+	v := text(s.Locales.ForInteraction(e.ComponentInteraction), msgDiscarded())
+	return answered(e.UpdateMessage(v.update()), "discard")
+}
+
+// submission is what a press of Submit came to.
+type submission struct {
+	number   int64 // queued now, by this press
+	again    bool  // queued by an earlier press: that one's message shows the rest
+	replaces bool  // view takes the place of the preview; else it is a message of its own
+	view     view
+}
+
+// buttonSend submits the draft (ADR 0026 §9).
+func (s *Service) buttonSend(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	var sub submission
+	err := s.inTx(ctx, func(q db.DBTX) error {
+		var err error
+		sub, err = s.submit(ctx, q, pr, &p, e.Vars[varDraft], e.Vars[varHash])
+		if sub.number != 0 && err == nil {
+			s.addCard(sub.number, e.ComponentInteraction, pr) // before the job can see the filing
+		}
+		return err
+	})
+	if err != nil {
+		s.dropCard(sub.number)
+		return fmt.Errorf("submit issue: %w", err)
+	}
+	if sub.number == 0 {
+		switch {
+		case sub.again:
+			return answered(e.DeferUpdateMessage(), "submit")
+		case sub.replaces:
+			return answered(e.UpdateMessage(sub.view.update()), "submit")
+		}
+		return answered(e.CreateMessage(sub.view.create()), "submit")
+	}
+	s.kickSend()
+	if err := e.UpdateMessage(sub.view.update()); err != nil {
+		s.dropCard(sub.number) // the issue is queued all the same: the member gets a DM
+		return answered(err, "submit")
+	}
+	s.readyCard(sub.number)
+	return nil
+}
+
+// submit queues p's draft id if it still reads as hash says: what the member saw is what is filed.
+func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, id, hash string) (submission, error) {
+	refuse := func(m core.Msg) submission { return submission{view: text(pr, m)} }
+	if err := lockFilings(ctx, q, s.GuildID); err != nil {
+		return submission{}, err
+	}
+	d, err := s.lockDraft(ctx, q, p.id, id)
+	if err != nil {
+		return submission{}, err
+	}
+	if d == nil {
+		return s.ended(ctx, q, pr, p, id)
+	}
+	if m := s.allowed(p); m.ID != "" {
+		return refuse(m), nil
+	}
+	sh, err := s.sheetOf(ctx, q, d)
+	if err != nil {
+		return submission{}, err
+	}
+	if sh == nil {
+		return refuse(msgFormGone()), nil
+	}
+	r, v, err := s.agreed(ctx, q, pr, p, sh, d, hash)
+	if err != nil || r == nil {
+		return submission{view: v, replaces: true}, err
+	}
+	if m, err := s.within(ctx, q, p); err != nil || m.ID != "" {
+		return refuse(m), err
+	}
+	if m, rerr := s.repeated(ctx, q, r); rerr != nil || m.ID != "" {
+		return refuse(m), rerr
+	}
+	if err := insertFiling(ctx, q, s.GuildID, p.id, d, r, s.stamp()); err != nil {
+		return submission{}, err
+	}
+	if err := s.deleteDraft(ctx, q, p.id, d.id); err != nil {
+		return submission{}, err
+	}
+	return submission{number: d.number, replaces: true, view: text(pr, msgResultSending())}, nil
+}
+
+// repeated refuses an issue whose text was submitted before, whoever did.
+func (s *Service) repeated(ctx context.Context, q db.DBTX, r *rendered) (core.Msg, error) {
+	f, repeats, err := repeatOf(ctx, q, s.GuildID, r.repeat, s.stamp().Add(-repeatFor))
+	switch {
+	case err != nil || !repeats:
+		return core.Msg{}, err
+	case f.status == statusFiled:
+		return msgAlready(issueLink(f.repo, f.issue)), nil
+	}
+	return msgAlreadyWaiting(), nil
+}
+
+// ended answers a press on a draft that is gone: submitted already, or expired.
+func (s *Service) ended(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, id string) (submission, error) {
+	f, ok, err := filingOfDraft(ctx, q, s.GuildID, p.id, id)
+	switch {
+	case err != nil:
+		return submission{}, err
+	case !ok:
+		return submission{view: text(pr, msgDraftGone()), replaces: true}, nil
+	case f.status == statusFiled || f.status == statusFailed || f.status == statusExpired:
+		return submission{view: resultView(pr, &f), replaces: true}, nil
+	}
+	return submission{again: true}, nil
+}
+
+// agreed is d rendered again; nil, with what to show instead, when it isn't what hash stands for.
+func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, hash string) (*rendered, view, error) {
+	for _, st := range sh.steps(d) {
+		if !st.done() {
+			return nil, cardView(pr, sh, d, core.Msg{}), nil
+		}
+	}
+	a, ok, err := readAccount(ctx, q, s.GuildID)
+	if err != nil {
+		return nil, view{}, err
+	}
+	if !ok {
+		return nil, text(pr, msgFormGone()), nil
+	}
+	if d.number != 0 {
+		r, rerr := s.render(sh, d, &a, p.name)
+		if rerr != nil {
+			return nil, cardView(pr, sh, d, renderMsg(rerr)), nil
+		}
+		if r.hash == hash {
+			return r, view{}, nil
+		}
+	}
+	_, searched, err := s.duplicates(ctx, q, p.id, sh, d)
+	if err != nil {
+		return nil, view{}, err
+	}
+	v, err := s.preview(ctx, q, pr, p, sh, d, searched)
+	return nil, v, err
+}

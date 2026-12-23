@@ -3,8 +3,10 @@ package filing
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
@@ -14,9 +16,29 @@ const Group = "filing"
 
 // Setting keys that Validate names, and the form record's field.
 const (
-	keyMode   = "mode"
-	keyForms  = "forms"
-	fieldForm = "form"
+	keyMode         = "mode"
+	keyForms        = "forms"
+	fieldForm       = "form"
+	keyShowReporter = "show_reporter"
+	keyMemberDaily  = "member_daily"
+	keyServerHourly = "server_hourly"
+	keyServerDaily  = "server_daily"
+	keyAccountAge   = "account_age"
+	keyMemberAge    = "member_age"
+)
+
+// The form's headings.
+const (
+	sectionFiling = "filing"
+	sectionLimits = "limits"
+)
+
+// The most a limit takes: well under GitHub's own.
+const (
+	maxMemberDaily  = 20
+	maxServerHourly = 60
+	maxServerDaily  = 300
+	maxAge          = 365 * duration.Day
 )
 
 const (
@@ -27,13 +49,42 @@ const (
 // Mode is who may file.
 type Mode string
 
-// ModeOff files nothing.
-const ModeOff Mode = "off"
+// The modes.
+const (
+	// ModeOff files nothing, also nothing that waits.
+	ModeOff Mode = "off"
+	// ModeTrusted lets only ScopeTrusted file.
+	ModeTrusted Mode = "trusted"
+	// ModeOn lets every member file, or only ScopeOnly's.
+	ModeOn Mode = "on"
+)
+
+// filingOpen offers the modes that file. It stays false until staff can act on what is filed
+// (docs/filing.md, Trying it).
+const filingOpen = false
+
+// modes are the modes offered.
+func modes() []settings.Choice {
+	if !filingOpen {
+		return []settings.Choice{{Value: string(ModeOff)}}
+	}
+	return []settings.Choice{{Value: string(ModeOff)}, {Value: string(ModeTrusted)}, {Value: string(ModeOn)}}
+}
 
 // Settings are the filing group.
 type Settings struct {
 	Mode  Mode
 	Forms []FormRef
+	// ShowReporter names the member in the issue.
+	ShowReporter bool
+	// MemberDaily is how many a member may submit in 24 hours, ServerHourly and ServerDaily how many
+	// are filed for everyone.
+	MemberDaily  int
+	ServerHourly int
+	ServerDaily  int
+	// AccountAge and MemberAge are the least age of a Discord account and of a membership; 0 none.
+	AccountAge time.Duration
+	MemberAge  time.Duration
 }
 
 // FormRef is a form switched on.
@@ -42,7 +93,9 @@ type FormRef struct {
 }
 
 // DefaultSettings are the defaults: nothing is filed.
-func DefaultSettings() Settings { return Settings{Mode: ModeOff} }
+func DefaultSettings() Settings {
+	return Settings{Mode: ModeOff, MemberDaily: 5, ServerHourly: 10, ServerDaily: 50, AccountAge: duration.Day}
+}
 
 // SettingsSpec describes the filing group, owned by the github module: while it is invalid only
 // filing is off.
@@ -52,18 +105,45 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "github",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Enum(keyMode, func(s *Settings) *Mode { return &s.Mode }, []settings.Choice{{Value: string(ModeOff)}},
-				settings.Opts{Section: "filing"}),
+			settings.Enum(keyMode, func(s *Settings) *Mode { return &s.Mode }, modes(),
+				settings.Opts{Section: sectionFiling}),
+			settings.Bool(keyShowReporter, func(s *Settings) *bool { return &s.ShowReporter }, settings.Opts{Section: sectionFiling}),
+			settings.Int(keyMemberDaily, func(s *Settings) *int { return &s.MemberDaily }, settings.Opts{Section: sectionLimits}),
+			settings.Int(keyServerHourly, func(s *Settings) *int { return &s.ServerHourly }, settings.Opts{Section: sectionLimits}),
+			settings.Int(keyServerDaily, func(s *Settings) *int { return &s.ServerDaily }, settings.Opts{Section: sectionLimits}),
+			settings.Duration(keyAccountAge, func(s *Settings) *time.Duration { return &s.AccountAge }, settings.Opts{Section: sectionLimits}),
+			settings.Duration(keyMemberAge, func(s *Settings) *time.Duration { return &s.MemberAge }, settings.Opts{Section: sectionLimits}),
 			settings.Records(keyForms, func(s *Settings) *[]FormRef { return &s.Forms }, []settings.Field[FormRef]{
 				settings.String(fieldForm, func(f *FormRef) *string { return &f.Form }, settings.Opts{MaxLen: maxFormName, NaturalKey: true}),
 			}, settings.Opts{Section: keyForms, MaxItems: maxForms}),
 		},
+		Scopes: []settings.ScopeRef{{Scope: ScopeTrusted, Section: sectionFiling}, {Scope: ScopeOnly, Section: sectionFiling}},
 	}
 }
 
 // Validate reports what filing can't work with, by setting key.
 func (s Settings) Validate() error {
 	var errs []error
+	for _, l := range []struct {
+		key     string
+		n, most int
+	}{
+		{keyMemberDaily, s.MemberDaily, maxMemberDaily},
+		{keyServerHourly, s.ServerHourly, maxServerHourly},
+		{keyServerDaily, s.ServerDaily, maxServerDaily},
+	} {
+		if l.n < 1 || l.n > l.most {
+			errs = append(errs, core.ErrBetween(l.key, 1, l.most))
+		}
+	}
+	for _, a := range []struct {
+		key string
+		age time.Duration
+	}{{keyAccountAge, s.AccountAge}, {keyMemberAge, s.MemberAge}} {
+		if a.age < 0 || a.age > maxAge {
+			errs = append(errs, core.ErrBetween(a.key, 0, maxAge))
+		}
+	}
 	seen := make(map[string]int, len(s.Forms))
 	for i, f := range s.Forms {
 		key := core.ItemField(keyForms, i+1, fieldForm)

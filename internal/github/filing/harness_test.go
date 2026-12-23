@@ -20,10 +20,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -92,6 +97,16 @@ type ghRepo struct {
 	files                        map[string]string
 }
 
+// ghIssue is an issue at the fake GitHub.
+type ghIssue struct {
+	repo    int64
+	number  int
+	author  *ghAccount
+	in      newIssue
+	created time.Time
+	pull    bool
+}
+
 // ghFake is GitHub as filing uses it. Every request is recorded as "METHOD /path token".
 type ghFake struct {
 	mu      sync.Mutex
@@ -102,15 +117,25 @@ type ghFake struct {
 	moved   map[string]string
 	status  map[string]int // path → answered instead
 	says    string         // the message of a status answered instead
-	issues  int            // the status of a POST of an issue; 0: 422
-	reqs    []string
-	bodies  []string
+	issues  int            // the status of a POST of an issue without a title; 0: 422
+	// made are the issues, plan what the next requests for one do: "" creates it, "lost" creates it
+	// and breaks the connection, "cut" breaks it without, "garbled" creates it and answers no issue,
+	// "numberless" creates it and answers {}, "500" creates it and answers 500, "!<status>" creates nothing and answers that.
+	made     []ghIssue
+	plan     []string
+	unlabels bool // GitHub leaves the labels out
+	// lag is how long a new issue isn't listed yet; null has the list answered as null.
+	lag    time.Duration
+	null   bool
+	now    func() time.Time
+	reqs   []string
+	bodies []string
 	// hold, when set, is run for each request outside the lock.
 	hold func(r *http.Request)
 	srv  *httptest.Server
 }
 
-func newFake(tb testing.TB) *ghFake {
+func newFake(tb testing.TB, now func() time.Time) *ghFake {
 	tb.Helper()
 	g := &ghFake{
 		tokens: map[string]*ghAccount{
@@ -122,7 +147,7 @@ func newFake(tb testing.TB) *ghFake {
 			{id: appRepo, name: "Example/App", files: map[string]string{"bug.yml": simpleForm, "config.yml": "x: 1", "old.md": "hi"}},
 			{id: docsRepo, name: "example/docs"},
 		},
-		moved: map[string]string{}, status: map[string]int{},
+		moved: map[string]string{}, status: map[string]int{}, now: now,
 	}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	tb.Cleanup(g.srv.Close)
@@ -151,6 +176,7 @@ func sha(s string) string {
 
 func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
+	w.Header().Set("Date", g.now().UTC().Format(http.TimeFormat))
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	g.mu.Lock()
 	hold := g.hold
@@ -198,7 +224,7 @@ func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"id": acc.id, "login": acc.login, "type": kind, "avatar_url": "https://" + avatarHost + "/u/1?v=4"})
 		return
 	}
-	g.serveRepo(w, r, acc)
+	g.serveRepo(w, r, acc, body)
 }
 
 func answer(w http.ResponseWriter, v any) {
@@ -207,7 +233,7 @@ func answer(w http.ResponseWriter, v any) {
 }
 
 // serveRepo answers under /repos/{owner}/{name} and /repositories/{id}.
-func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccount) {
+func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccount, body []byte) {
 	seg := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	var repo *ghRepo
 	var rest string
@@ -241,6 +267,10 @@ func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccoun
 			"id": repo.id, "full_name": repo.name, "private": repo.private, "archived": repo.archived,
 			"has_issues": !repo.issuesOff, "permissions": permissions(repo.role),
 		})
+	case rest == "issues" && r.Method == http.MethodGet:
+		g.serveIssues(w, r, repo)
+	case rest == "issues" && strings.Contains(string(body), `"title"`):
+		g.createIssue(w, repo, acc, body)
 	case rest == "issues":
 		status := http.StatusUnprocessableEntity
 		if acc.refuses {
@@ -263,6 +293,91 @@ func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccoun
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// createIssue does what plan says.
+func (g *ghFake) createIssue(w http.ResponseWriter, repo *ghRepo, acc *ghAccount, body []byte) {
+	what := ""
+	if len(g.plan) > 0 {
+		what, g.plan = g.plan[0], g.plan[1:]
+	}
+	if status, ok := strings.CutPrefix(what, "!"); ok {
+		n, _ := strconv.Atoi(status)
+		w.WriteHeader(n)
+		_, _ = io.WriteString(w, `{"message":"`+g.says+`"}`)
+		return
+	}
+	if what == "cut" {
+		panic(http.ErrAbortHandler) //nolint:forbidigo // how a handler breaks its connection
+	}
+	i := ghIssue{repo: repo.id, number: 100 + len(g.made), author: acc, created: g.now()}
+	_ = json.Unmarshal(body, &i.in)
+	if g.unlabels {
+		i.in.Labels = nil
+	}
+	g.made = append(g.made, i)
+	switch what {
+	case "lost":
+		panic(http.ErrAbortHandler) //nolint:forbidigo // how a handler breaks its connection
+	case "garbled":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"number":`)
+	case "numberless":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{}`)
+	case "500":
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(i.wire())
+	}
+}
+
+func (i *ghIssue) wire() map[string]any {
+	labels := make([]map[string]any, 0, len(i.in.Labels))
+	for _, l := range i.in.Labels {
+		labels = append(labels, map[string]any{"name": l})
+	}
+	out := map[string]any{
+		"number": i.number, "title": i.in.Title, "body": i.in.Body, "labels": labels, "created_at": i.created.UTC().Format(time.RFC3339),
+		"user": map[string]any{"id": i.author.id, "login": i.author.login},
+	}
+	if i.pull {
+		out["pull_request"] = map[string]any{}
+	}
+	return out
+}
+
+// serveIssues lists as GitHub does what the request asks for, the newest first.
+func (g *ghFake) serveIssues(w http.ResponseWriter, r *http.Request, repo *ghRepo) {
+	q := r.URL.Query()
+	since, _ := time.Parse(time.RFC3339, q.Get("since"))
+	size, _ := strconv.Atoi(q.Get("per_page"))
+	page, _ := strconv.Atoi(q.Get("page"))
+	if g.null {
+		answer(w, nil)
+		return
+	}
+	all := []map[string]any{}
+	for n := range slices.Backward(g.made) {
+		i := &g.made[n]
+		if i.repo == repo.id && !g.now().Before(i.created.Add(g.lag)) && !i.created.Before(since) && (q.Get("creator") == "" || q.Get("creator") == i.author.login) {
+			all = append(all, i.wire())
+		}
+	}
+	from := min((page-1)*size, len(all))
+	answer(w, all[from:min(from+size, len(all))])
+}
+
+// titles are the issues made, by title.
+func (g *ghFake) titles() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]string, 0, len(g.made))
+	for i := range g.made {
+		out = append(out, g.made[i].in.Title)
+	}
+	return out
 }
 
 func permissions(role string) map[string]bool {
@@ -338,6 +453,67 @@ func (p *posts) texts() []string {
 	return out
 }
 
+// testLocales is i18ntest.Fixed with command descriptions (none: English only).
+type testLocales struct{ i18ntest.Fixed }
+
+func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
+
+// fakeIndex is the github module's index.
+type fakeIndex struct {
+	found    []Duplicate
+	searched bool
+	why      core.Msg
+	asked    string // the last title
+}
+
+func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, _ int64, title string, _ time.Time, _ int) ([]Duplicate, bool, error) {
+	f.asked = title
+	return f.found, f.searched, nil
+}
+
+func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }
+
+// fakeAccess has the users of its scopes; only nil leaves ScopeOnly without a group.
+type fakeAccess struct{ trusted, only []snowflake.ID }
+
+func (f *fakeAccess) In(m core.Member, s core.ScopeID) bool {
+	if s == ScopeTrusted {
+		return slices.Contains(f.trusted, m.UserID)
+	}
+	return slices.Contains(f.only, m.UserID)
+}
+
+func (f *fakeAccess) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
+	a := core.ScopeAssignment{}
+	if f.only != nil {
+		a.Groups = []core.Msg{core.Literal("Testers")}
+	}
+	return a, true
+}
+
+// fakeDMs records the DMs, "user: text", which end in state.
+type fakeDMs struct {
+	mu    sync.Mutex
+	state cases.DM
+	got   []string
+}
+
+func (f *fakeDMs) SendDM(_ context.Context, user snowflake.ID, _ cases.DMClass, embed discord.Embed) cases.DM {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.got = append(f.got, user.String()+": "+embed.Description)
+	return f.state
+}
+
+// texts are the DMs, and forgets them.
+func (f *fakeDMs) texts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.got
+	f.got = nil
+	return out
+}
+
 type noPeople struct{}
 
 func (noPeople) Resolve(context.Context, []snowflake.ID, map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
@@ -372,6 +548,12 @@ type env struct {
 	posts *posts
 	set   Settings
 	due   schedule
+	index *fakeIndex
+	acc   *fakeAccess
+	dms   *fakeDMs
+	rest  *discordtest.Rest
+	disc  *bot.Client
+	send  sender
 	// seen is every answer and audit summary of serve, for the canary.
 	seen *lockedBuffer
 }
@@ -379,10 +561,14 @@ type env struct {
 // newEnv is a service over a fresh database and a fake GitHub, at 2026-12-22.
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	clk := &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	e := &env{
-		t: t, pool: testdb.Pool(t), gh: newFake(t), clk: &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)},
-		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{},
+		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.now), clk: clk,
+		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
+		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
+	e.disc = discordtest.Client(e.rest)
+	e.disc.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: testGuild}})
 	e.s = e.service("discord secret")
 	return e
 }
@@ -422,7 +608,8 @@ func (e *env) service(discordToken string) *Service {
 		Pool: e.pool, GuildID: testGuild, Settings: settingsOf{e}, Shared: core.Fixed(shared), Secrets: store,
 		Client:  newClient(noRedirects(), base, "test", e.clk.now),
 		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
-		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: noPeople{}, Now: e.clk.now,
+		Locales: testLocales{i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}}, People: noPeople{}, Now: e.clk.now,
+		Access: e.acc, Caches: e.disc.Caches, DMs: e.dms, REST: e.rest, Index: e.index,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 }

@@ -3,6 +3,7 @@ package github
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/disgoorg/disgo/discord"
@@ -15,15 +16,23 @@ import (
 )
 
 // Components implements core.Interactive: the hint's Dismiss button, custom ID
-// "/github/dismiss/<author>/<thread>" (dismissID).
+// "/github/dismiss/<author>/<thread>" (dismissID), and filing's components.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/dismiss/{author}/{thread}", m.dismiss)
+	if m.filing != nil {
+		m.filing.Components(r)
+	}
 }
 
 // ComponentCaps implements core.Interactive: Dismiss is public at the gate; the handler lets
-// the hint's author press it and asks github.dismiss of anyone else (mayDismiss).
-func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/dismiss/{author}/{thread}": core.Public}
+// the hint's author press it and asks github.dismiss of anyone else (mayDismiss). So are
+// filing's.
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	caps := map[string]core.CapID{"/dismiss/{author}/{thread}": core.Public}
+	if m.filing != nil {
+		maps.Copy(caps, m.filing.ComponentCaps())
+	}
+	return caps
 }
 
 // dismiss answers a press of a hint's Dismiss button (§9). A custom ID the pressed message

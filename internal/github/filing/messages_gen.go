@@ -17,6 +17,32 @@ func msgAccountChanged(login string) core.Msg {
 	}
 }
 
+// msgAccountTooNew: "Your Discord account is too new. You can file {when}."
+func msgAccountTooNew(when string) core.Msg {
+	return core.Msg{
+		ID:      "filing.account_too_new",
+		Args:    []core.Arg{{Name: "when", Value: when}},
+		Pattern: "Your Discord account is too new. You can file {when}.",
+	}
+}
+
+// msgAlready: "Already reported: {link}"
+func msgAlready(link string) core.Msg {
+	return core.Msg{
+		ID:      "filing.already",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "Already reported: {link}",
+	}
+}
+
+// msgAlreadyWaiting: "Already reported, waiting to be filed."
+func msgAlreadyWaiting() core.Msg {
+	return core.Msg{
+		ID:      "filing.already_waiting",
+		Pattern: "Already reported, waiting to be filed.",
+	}
+}
+
 // msgAuditConnect: "connect GitHub account @{login}: {targets}"
 func msgAuditConnect(login, targets string) core.Msg {
 	return core.Msg{
@@ -79,6 +105,72 @@ func msgAuditTest(login string) core.Msg {
 	}
 }
 
+// msgButtonAnyway: "File anyway"
+func msgButtonAnyway() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.anyway",
+		Pattern: "File anyway",
+	}
+}
+
+// msgButtonContinue: "Continue"
+func msgButtonContinue() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.continue",
+		Pattern: "Continue",
+	}
+}
+
+// msgButtonDiscard: "Discard"
+func msgButtonDiscard() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.discard",
+		Pattern: "Discard",
+	}
+}
+
+// msgButtonEdit: "Edit"
+func msgButtonEdit() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.edit",
+		Pattern: "Edit",
+	}
+}
+
+// msgButtonPage: "Page {n, number}"
+func msgButtonPage(n int) core.Msg {
+	return core.Msg{
+		ID:      "filing.button.page",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Page {n, number}",
+	}
+}
+
+// msgButtonPreview: "Preview"
+func msgButtonPreview() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.preview",
+		Pattern: "Preview",
+	}
+}
+
+// msgButtonSubmit: "Submit"
+func msgButtonSubmit() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.submit",
+		Pattern: "Submit",
+	}
+}
+
+// msgButtonThis: "This one: {number}"
+func msgButtonThis(number string) core.Msg {
+	return core.Msg{
+		ID:      "filing.button.this",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "This one: {number}",
+	}
+}
+
 // msgCapConnect: "Connect GitHub account"
 func msgCapConnect() core.Msg {
 	return core.Msg{
@@ -92,6 +184,72 @@ func msgCapConnectHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.cap_connect_help",
 		Pattern: "Connect the account issues are filed as and choose its repositories.",
+	}
+}
+
+// msgCmdMine: "Issues you filed"
+func msgCmdMine() core.Msg {
+	return core.Msg{
+		ID:      "filing.cmd.mine",
+		Pattern: "Issues you filed",
+	}
+}
+
+// msgCmdNew: "File a GitHub issue"
+func msgCmdNew() core.Msg {
+	return core.Msg{
+		ID:      "filing.cmd.new",
+		Pattern: "File a GitHub issue",
+	}
+}
+
+// msgDiscarded: "Discarded."
+func msgDiscarded() core.Msg {
+	return core.Msg{
+		ID:      "filing.discarded",
+		Pattern: "Discarded.",
+	}
+}
+
+// msgDraftGone: "Draft expired."
+func msgDraftGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.draft_gone",
+		Pattern: "Draft expired.",
+	}
+}
+
+// msgDuplicate: "{link} {title}"
+func msgDuplicate(link, title string) core.Msg {
+	return core.Msg{
+		ID:      "filing.duplicate",
+		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}},
+		Pattern: "{link} {title}",
+	}
+}
+
+// msgDuplicateClosed: "{link} {title} (closed)"
+func msgDuplicateClosed(link, title string) core.Msg {
+	return core.Msg{
+		ID:      "filing.duplicate_closed",
+		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}},
+		Pattern: "{link} {title} (closed)",
+	}
+}
+
+// msgDuplicatesTitle: "Possible duplicates"
+func msgDuplicatesTitle() core.Msg {
+	return core.Msg{
+		ID:      "filing.duplicates.title",
+		Pattern: "Possible duplicates",
+	}
+}
+
+// msgFieldTitle: "Title"
+func msgFieldTitle() core.Msg {
+	return core.Msg{
+		ID:      "filing.field_title",
+		Pattern: "Title",
 	}
 }
 
@@ -174,6 +332,22 @@ func msgFormUnknownType(type_ string) core.Msg {
 	}
 }
 
+// msgFormGone: "Form not available."
+func msgFormGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.form_gone",
+		Pattern: "Form not available.",
+	}
+}
+
+// msgFull: "Full. Try again later."
+func msgFull() core.Msg {
+	return core.Msg{
+		ID:      "filing.full",
+		Pattern: "Full. Try again later.",
+	}
+}
+
 // msgGithubLimited: "GitHub asked to wait. Try again in {wait}."
 func msgGithubLimited(wait time.Duration) core.Msg {
 	return core.Msg{
@@ -215,6 +389,15 @@ func msgHealthExpiring() core.Msg {
 	}
 }
 
+// msgHealthFailed: "{n, plural, one {# issue} other {# issues}} not filed in the last day"
+func msgHealthFailed(n int) core.Msg {
+	return core.Msg{
+		ID:      "filing.health.failed",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# issue} other {# issues}} not filed in the last day",
+	}
+}
+
 // msgHealthFormGone: "Form deleted. Switch it off"
 func msgHealthFormGone() core.Msg {
 	return core.Msg{
@@ -237,6 +420,14 @@ func msgHealthNotConnected() core.Msg {
 	return core.Msg{
 		ID:      "filing.health.not_connected",
 		Pattern: "Repository not connected. Switch the form off",
+	}
+}
+
+// msgHealthQueue: "Issues"
+func msgHealthQueue() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.queue",
+		Pattern: "Issues",
 	}
 }
 
@@ -280,11 +471,87 @@ func msgHealthTargets() core.Msg {
 	}
 }
 
+// msgHealthUnlabelled: "{n, plural, one {# issue} other {# issues}} without labels in the last day. Give the account the role Triage"
+func msgHealthUnlabelled(n int) core.Msg {
+	return core.Msg{
+		ID:      "filing.health.unlabelled",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# issue} other {# issues}} without labels in the last day. Give the account the role Triage",
+	}
+}
+
 // msgHealthUnreadable: "Token can't be read. Connect the account again"
 func msgHealthUnreadable() core.Msg {
 	return core.Msg{
 		ID:      "filing.health.unreadable",
 		Pattern: "Token can't be read. Connect the account again",
+	}
+}
+
+// msgHealthWaiting: "Issues waiting for over an hour"
+func msgHealthWaiting() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.waiting",
+		Pattern: "Issues waiting for over an hour",
+	}
+}
+
+// msgMemberLimit: "Limit: {max, number} in 24 hours. Next {when}."
+func msgMemberLimit(max int, when string) core.Msg {
+	return core.Msg{
+		ID:      "filing.member_limit",
+		Args:    []core.Arg{{Name: "max", Value: max}, {Name: "when", Value: when}},
+		Pattern: "Limit: {max, number} in 24 hours. Next {when}.",
+	}
+}
+
+// msgMemberTooNew: "You joined too recently. You can file {when}."
+func msgMemberTooNew(when string) core.Msg {
+	return core.Msg{
+		ID:      "filing.member_too_new",
+		Args:    []core.Arg{{Name: "when", Value: when}},
+		Pattern: "You joined too recently. You can file {when}.",
+	}
+}
+
+// msgMineNone: "No issues."
+func msgMineNone() core.Msg {
+	return core.Msg{
+		ID:      "filing.mine.none",
+		Pattern: "No issues.",
+	}
+}
+
+// msgMineRow: "{title}: {state} {when}"
+func msgMineRow(title string, state core.Msg, when string) core.Msg {
+	return core.Msg{
+		ID:      "filing.mine.row",
+		Args:    []core.Arg{{Name: "title", Value: title}, {Name: "state", Value: state}, {Name: "when", Value: when}},
+		Pattern: "{title}: {state} {when}",
+	}
+}
+
+// msgMineTitle: "Your issues"
+func msgMineTitle() core.Msg {
+	return core.Msg{
+		ID:      "filing.mine.title",
+		Pattern: "Your issues",
+	}
+}
+
+// msgNoForms: "No forms."
+func msgNoForms() core.Msg {
+	return core.Msg{
+		ID:      "filing.no_forms",
+		Pattern: "No forms.",
+	}
+}
+
+// msgNotAllowed: "Not allowed."
+func msgNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "filing.not_allowed",
+		Pattern: "Not allowed.",
 	}
 }
 
@@ -296,12 +563,98 @@ func msgNotConnected() core.Msg {
 	}
 }
 
+// msgOff: "Off."
+func msgOff() core.Msg {
+	return core.Msg{
+		ID:      "filing.off",
+		Pattern: "Off.",
+	}
+}
+
+// msgOptForm: "Form"
+func msgOptForm() core.Msg {
+	return core.Msg{
+		ID:      "filing.opt.form",
+		Pattern: "Form",
+	}
+}
+
+// msgPageDone: "Page {n, number}: done"
+func msgPageDone(n int) core.Msg {
+	return core.Msg{
+		ID:      "filing.page.done",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Page {n, number}: done",
+	}
+}
+
+// msgPageMissing: "Page {n, number}: {missing, plural, one {# missing} other {# missing}}"
+func msgPageMissing(n, missing int) core.Msg {
+	return core.Msg{
+		ID:      "filing.page.missing",
+		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "missing", Value: missing}},
+		Pattern: "Page {n, number}: {missing, plural, one {# missing} other {# missing}}",
+	}
+}
+
+// msgPageOpen: "Page {n, number}: open"
+func msgPageOpen(n int) core.Msg {
+	return core.Msg{
+		ID:      "filing.page.open",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Page {n, number}: open",
+	}
+}
+
+// msgPickForm: "Form"
+func msgPickForm() core.Msg {
+	return core.Msg{
+		ID:      "filing.pick_form",
+		Pattern: "Form",
+	}
+}
+
 // msgPostExpiry: "Token of @{login} expires {when}. Replace it on the dashboard."
 func msgPostExpiry(login, when string) core.Msg {
 	return core.Msg{
 		ID:      "filing.post.expiry",
 		Args:    []core.Arg{{Name: "login", Value: login}, {Name: "when", Value: when}},
 		Pattern: "Token of @{login} expires {when}. Replace it on the dashboard.",
+	}
+}
+
+// msgPostFiled: "{member} filed {link}: {title} ({filing})"
+func msgPostFiled(member, link, title, filing string) core.Msg {
+	return core.Msg{
+		ID:      "filing.post.filed",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "link", Value: link}, {Name: "title", Value: title}, {Name: "filing", Value: filing}},
+		Pattern: "{member} filed {link}: {title} ({filing})",
+	}
+}
+
+// msgPostFiledTitle: "GitHub issue"
+func msgPostFiledTitle() core.Msg {
+	return core.Msg{
+		ID:      "filing.post.filed_title",
+		Pattern: "GitHub issue",
+	}
+}
+
+// msgPostLimitDay: "Server limit reached: {max, number} issues in 24 hours. The rest waits."
+func msgPostLimitDay(max int) core.Msg {
+	return core.Msg{
+		ID:      "filing.post.limit_day",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Server limit reached: {max, number} issues in 24 hours. The rest waits.",
+	}
+}
+
+// msgPostLimitHour: "Server limit reached: {max, number} issues in an hour. The rest waits."
+func msgPostLimitHour(max int) core.Msg {
+	return core.Msg{
+		ID:      "filing.post.limit_hour",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Server limit reached: {max, number} issues in an hour. The rest waits.",
 	}
 }
 
@@ -319,6 +672,74 @@ func msgPostUnreadable(login string) core.Msg {
 		ID:      "filing.post.unreadable",
 		Args:    []core.Arg{{Name: "login", Value: login}},
 		Pattern: "Stored token of @{login} can't be read: the bot's Discord token changed. Connect the account again.",
+	}
+}
+
+// msgPreviewDiscordFiles: "Discord file links expire."
+func msgPreviewDiscordFiles() core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.discord_files",
+		Pattern: "Discord file links expire.",
+	}
+}
+
+// msgPreviewLabels: "Labels"
+func msgPreviewLabels() core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.labels",
+		Pattern: "Labels",
+	}
+}
+
+// msgPreviewMore: "… {n, plural, one {# more character} other {# more characters}} in {file}"
+func msgPreviewMore(n int, file string) core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.more",
+		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "file", Value: file}},
+		Pattern: "… {n, plural, one {# more character} other {# more characters}} in {file}",
+	}
+}
+
+// msgPreviewNamed: "Your name: shown as {name}."
+func msgPreviewNamed(name string) core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.named",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Your name: shown as {name}.",
+	}
+}
+
+// msgPreviewPublic: "Public on GitHub, posted by @{login}."
+func msgPreviewPublic(login string) core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.public",
+		Args:    []core.Arg{{Name: "login", Value: login}},
+		Pattern: "Public on GitHub, posted by @{login}.",
+	}
+}
+
+// msgPreviewRepository: "Repository"
+func msgPreviewRepository() core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.repository",
+		Pattern: "Repository",
+	}
+}
+
+// msgPreviewUnnamed: "Your name: not shown."
+func msgPreviewUnnamed() core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.unnamed",
+		Pattern: "Your name: not shown.",
+	}
+}
+
+// msgPreviewUnsearched: "Duplicates: not checked. [Search]({url})"
+func msgPreviewUnsearched(url string) core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.unsearched",
+		Args:    []core.Arg{{Name: "url", Value: url}},
+		Pattern: "Duplicates: not checked. [Search]({url})",
 	}
 }
 
@@ -418,11 +839,182 @@ func msgReadUnreadable() core.Msg {
 	}
 }
 
+// msgReasonAccount: "GitHub account not connected."
+func msgReasonAccount() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.account",
+		Pattern: "GitHub account not connected.",
+	}
+}
+
+// msgReasonChecking: "checking whether GitHub has it."
+func msgReasonChecking() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.checking",
+		Pattern: "checking whether GitHub has it.",
+	}
+}
+
+// msgReasonFormOff: "form switched off."
+func msgReasonFormOff() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.form_off",
+		Pattern: "form switched off.",
+	}
+}
+
+// msgReasonGithub: "GitHub isn't answering."
+func msgReasonGithub() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.github",
+		Pattern: "GitHub isn't answering.",
+	}
+}
+
+// msgReasonLimit: "server limit reached."
+func msgReasonLimit() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.limit",
+		Pattern: "server limit reached.",
+	}
+}
+
+// msgReasonOff: "filing is off."
+func msgReasonOff() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.off",
+		Pattern: "filing is off.",
+	}
+}
+
+// msgReasonOtherAccount: "GitHub account changed."
+func msgReasonOtherAccount() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.other_account",
+		Pattern: "GitHub account changed.",
+	}
+}
+
+// msgReasonRefused: "refused by GitHub."
+func msgReasonRefused() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.refused",
+		Pattern: "refused by GitHub.",
+	}
+}
+
+// msgReasonTarget: "repository unavailable."
+func msgReasonTarget() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.target",
+		Pattern: "repository unavailable.",
+	}
+}
+
+// msgReasonTargetGone: "repository disconnected."
+func msgReasonTargetGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.target_gone",
+		Pattern: "repository disconnected.",
+	}
+}
+
+// msgReasonUnclear: "no clear answer from GitHub."
+func msgReasonUnclear() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.unclear",
+		Pattern: "no clear answer from GitHub.",
+	}
+}
+
+// msgReasonUntrusted: "filing is limited to trusted members."
+func msgReasonUntrusted() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.untrusted",
+		Pattern: "filing is limited to trusted members.",
+	}
+}
+
+// msgResultExpired: "Not filed: waited 14 days."
+func msgResultExpired() core.Msg {
+	return core.Msg{
+		ID:      "filing.result.expired",
+		Pattern: "Not filed: waited 14 days.",
+	}
+}
+
+// msgResultFailed: "Not filed: {reason}"
+func msgResultFailed(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "filing.result.failed",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Not filed: {reason}",
+	}
+}
+
+// msgResultFiled: "Filed: {link}"
+func msgResultFiled(link string) core.Msg {
+	return core.Msg{
+		ID:      "filing.result.filed",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "Filed: {link}",
+	}
+}
+
+// msgResultSending: "Sending."
+func msgResultSending() core.Msg {
+	return core.Msg{
+		ID:      "filing.result.sending",
+		Pattern: "Sending.",
+	}
+}
+
+// msgResultWaiting: "Waiting: {reason}"
+func msgResultWaiting(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "filing.result.waiting",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Waiting: {reason}",
+	}
+}
+
 // msgRevoking: "Previous token still being revoked. Try again in a few minutes."
 func msgRevoking() core.Msg {
 	return core.Msg{
 		ID:      "filing.revoking",
 		Pattern: "Previous token still being revoked. Try again in a few minutes.",
+	}
+}
+
+// msgScopeOnly: "Filing limited to"
+func msgScopeOnly() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_only",
+		Pattern: "Filing limited to",
+	}
+}
+
+// msgScopeOnlyHelp: "Only they file issues. Empty: every member."
+func msgScopeOnlyHelp() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_only_help",
+		Pattern: "Only they file issues. Empty: every member.",
+	}
+}
+
+// msgScopeTrusted: "Files past limits"
+func msgScopeTrusted() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_trusted",
+		Pattern: "Files past limits",
+	}
+}
+
+// msgScopeTrustedHelp: "In the mode Trusted only they file issues. Limits per member don't apply."
+func msgScopeTrustedHelp() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_trusted_help",
+		Pattern: "In the mode Trusted only they file issues. Limits per member don't apply.",
 	}
 }
 
@@ -467,6 +1059,14 @@ func msgTargetsTooMany(max int) core.Msg {
 	}
 }
 
+// msgTitleTooLong: "Title too long."
+func msgTitleTooLong() core.Msg {
+	return core.Msg{
+		ID:      "filing.title_too_long",
+		Pattern: "Title too long.",
+	}
+}
+
 // msgTokenIsBotToken: "This is GITHUB_TOKEN. Create another token."
 func msgTokenIsBotToken() core.Msg {
 	return core.Msg{
@@ -504,6 +1104,14 @@ func msgTokenRejected() core.Msg {
 	return core.Msg{
 		ID:      "filing.token.rejected",
 		Pattern: "Refused by GitHub: revoked or expired. Create a new token.",
+	}
+}
+
+// msgTooLong: "Too long."
+func msgTooLong() core.Msg {
+	return core.Msg{
+		ID:      "filing.too_long",
+		Pattern: "Too long.",
 	}
 }
 

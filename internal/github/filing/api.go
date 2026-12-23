@@ -126,6 +126,9 @@ type Target struct {
 	Writes bool `json:"writes"`
 	// Labels: GitHub keeps the labels, assignees and type of an issue the account opens.
 	Labels bool `json:"labels"`
+	// Unsearched is why likely duplicates aren't looked for there, rendered; "" when they are, and in
+	// a check's answer.
+	Unsearched string `json:"unsearched"`
 }
 
 // RevocationState is how a token's revocation stands.

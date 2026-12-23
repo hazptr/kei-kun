@@ -196,5 +196,7 @@ that may change its groups.
 | `levels.no_xp` | levels | No XP | – | `settings.levels` |
 | `github.hint_exempt` | github | No support hints | staff | `settings.github` |
 | `github.reference_limit_exempt` | github | No reference limit | staff | `settings.github` |
+| `github.filing_trusted` | github | Files past limits | staff | `settings.filing` |
+| `github.filing_only` | github | Filing limited to | – | `settings.filing` |
 
 <!-- catalog:end -->

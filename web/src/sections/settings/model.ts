@@ -226,6 +226,13 @@ export function fieldsOf(group: Group): Map<string, Field> {
   return new Map(group.sections.flatMap((s) => s.fields).map((f) => [f.key, f] as const));
 }
 
+/** Whether `a` and `b` hold the same values, those of the settings `except` aside. */
+export function sameBut(a: Group, b: Group, except: readonly string[]): boolean {
+  const held = (g: Group) =>
+    [...fieldsOf(g)].filter(([k]) => !except.includes(k)).map(([k, f]) => [k, f.value, f.stored]);
+  return JSON.stringify(held(a)) === JSON.stringify(held(b));
+}
+
 function problemsOf(
   at: ReadonlyMap<string, readonly string[]>,
   general: readonly string[],

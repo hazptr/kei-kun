@@ -506,3 +506,35 @@ func msgUnknownRepo() core.Msg {
 		Pattern: "Unknown repository.",
 	}
 }
+
+// msgUnsearchedFailing: "not readable"
+func msgUnsearchedFailing() core.Msg {
+	return core.Msg{
+		ID:      "github.unsearched.failing",
+		Pattern: "not readable",
+	}
+}
+
+// msgUnsearchedIndexing: "indexing"
+func msgUnsearchedIndexing() core.Msg {
+	return core.Msg{
+		ID:      "github.unsearched.indexing",
+		Pattern: "indexing",
+	}
+}
+
+// msgUnsearchedMissing: "not indexed"
+func msgUnsearchedMissing() core.Msg {
+	return core.Msg{
+		ID:      "github.unsearched.missing",
+		Pattern: "not indexed",
+	}
+}
+
+// msgUnsearchedToken: "no GITHUB_TOKEN"
+func msgUnsearchedToken() core.Msg {
+	return core.Msg{
+		ID:      "github.unsearched.token",
+		Pattern: "no GITHUB_TOKEN",
+	}
+}

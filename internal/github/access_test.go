@@ -37,13 +37,19 @@ func TestDeclarations(t *testing.T) {
 	if c := caps[1]; c.ID != "github.connect" || fmt.Sprint(c.Default) != "{[] [] false}" || !c.Dangerous || c.EveryoneOK {
 		t.Errorf("capability %+v", c)
 	}
+	want := [][3]string{ // id, default groups, editor
+		{"github.hint_exempt", "[staff]", ""},
+		{"github.reference_limit_exempt", "[staff]", ""},
+		{"github.filing_trusted", "[staff]", "settings.filing"},
+		{"github.filing_only", "[]", "settings.filing"},
+	}
 	scopes := Scopes()
-	if len(scopes) != 2 || scopes[0].ID != "github.hint_exempt" || scopes[1].ID != "github.reference_limit_exempt" {
+	if len(scopes) != len(want) {
 		t.Fatalf("scopes %+v", scopes)
 	}
-	for _, sc := range scopes {
-		if fmt.Sprint(sc.Default) != "[staff]" || sc.Editor != "" {
-			t.Errorf("scope %s: default %v, editor %q; want Staff, settings.github", sc.ID, sc.Default, sc.Editor)
+	for i, sc := range scopes {
+		if got := [3]string{string(sc.ID), fmt.Sprint(sc.Default), string(sc.Editor)}; got != want[i] {
+			t.Errorf("scope %v, want %v", got, want[i])
 		}
 	}
 	m := &Module{}

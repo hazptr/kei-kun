@@ -17,7 +17,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs: no sync, no replies, no `/issue`; `/ext` gets no open issues.
-- **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, and
+- **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, `filing-send` not at all, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
   counted in health (*Would reply*), never queued; hints `on` behave as `trial`. `/issue` and the

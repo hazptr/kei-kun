@@ -1,7 +1,7 @@
 // Package filing files GitHub issues from Discord as the project's own GitHub account (ADR 0026):
-// so far connecting the account and its repositories, keeping them checked, and reading their
-// issue forms. It is part of the github module, which gives it its jobs, health and dashboard
-// routes. Nothing is filed yet.
+// connecting the account and its repositories, keeping them checked, reading their issue forms,
+// asking a member a form's questions in Discord, and sending the issue. It is part of the github
+// module, which gives it its commands, jobs, health and dashboard routes.
 package filing
 
 import (
@@ -13,10 +13,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -51,6 +54,25 @@ func Capabilities() []core.Capability {
 	return []core.Capability{{ID: CapConnect, Label: msgCapConnect(), Help: msgCapConnectHelp(), Dangerous: true}}
 }
 
+// The scopes of who may file (ADR 0026 §8), edited with the filing group.
+const (
+	// ScopeTrusted files in the mode trusted, and past the limits of one member.
+	ScopeTrusted core.ScopeID = "github.filing_trusted"
+	// ScopeOnly, once it has a group, is who may file.
+	ScopeOnly core.ScopeID = "github.filing_only"
+)
+
+// Scopes are filing's scopes, declared by the github module.
+func Scopes() []core.Scope {
+	return []core.Scope{
+		{
+			ID: ScopeTrusted, Label: msgScopeTrusted(), Help: msgScopeTrustedHelp(), Default: []core.GroupID{core.GroupStaff},
+			Editor: capForms,
+		},
+		{ID: ScopeOnly, Label: msgScopeOnly(), Help: msgScopeOnlyHelp(), Editor: capForms},
+	}
+}
+
 // poster queues the mod-log notices (logpost.Poster).
 type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, post logpost.Post)
@@ -60,6 +82,46 @@ type poster interface {
 type locales interface {
 	ForServer() *i18n.Printer
 	ForRequest(r *http.Request) *i18n.Printer
+	ForInteraction(i discord.Interaction) *i18n.Printer
+	Descriptions(m core.Msg) map[discord.Locale]string
+}
+
+// accessChecker says who is in a scope (access.Service).
+type accessChecker interface {
+	In(m core.Member, s core.ScopeID) bool
+	Assignment(s core.ScopeID) (core.ScopeAssignment, bool)
+}
+
+// caches are the gateway caches (the client's).
+type caches interface {
+	core.MemberCache
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+}
+
+// dmSender sends members their DMs (cases.Service).
+type dmSender interface {
+	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
+}
+
+// cardEditor edits the answer to an interaction (the client's Rest).
+type cardEditor interface {
+	UpdateInteractionResponse(applicationID snowflake.ID, token string, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+}
+
+// Duplicate is an issue that may be about the same.
+type Duplicate struct {
+	Number int
+	Title  string
+	Closed bool
+}
+
+// Index finds likely duplicates among the issues the bot indexes (the github module's).
+type Index interface {
+	// Similar are repository repo's issues whose title shares words with title, open or closed after
+	// then, the best first. searched is false when the repository can't be searched.
+	Similar(ctx context.Context, q db.DBTX, repo int64, title string, closedAfter time.Time, limit int) (found []Duplicate, searched bool, err error)
+	// Unsearched is why repository repo can't be searched; the zero Msg when it can.
+	Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error)
 }
 
 // peopleResolver names people for the dashboard (people.Resolver).
@@ -84,6 +146,11 @@ type Deps struct {
 	Posts      poster
 	Locales    locales
 	People     peopleResolver
+	Access     accessChecker
+	Caches     caches
+	DMs        dmSender
+	REST       cardEditor
+	Index      Index
 	Now        func() time.Time
 	Log        *slog.Logger
 }
@@ -98,6 +165,8 @@ type Service struct {
 	changing chan struct{}
 	reading  chan struct{}
 	wake     chan struct{}
+	// submitted wakes the send job.
+	submitted chan struct{}
 	// readForms asks the job for the forms now, whenever they were read last.
 	readForms atomic.Bool
 
@@ -108,6 +177,8 @@ type Service struct {
 	failures int
 	// reads are the targets whose forms couldn't be read last time, by repository ID.
 	reads map[int64]readFailure
+	// cards are the messages that show what becomes of a filing, by its number.
+	cards map[int64]*card
 }
 
 // readFailure is why a target's forms couldn't be read, times in a row.
@@ -120,7 +191,7 @@ type readFailure struct {
 func New(d Deps) *Service {
 	s := &Service{
 		Deps: d, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
-		reads: map[int64]readFailure{},
+		submitted: make(chan struct{}, 1), reads: map[int64]readFailure{}, cards: map[int64]*card{},
 	}
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s

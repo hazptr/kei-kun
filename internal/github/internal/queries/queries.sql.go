@@ -727,6 +727,65 @@ func (q *Queries) SearchItems(ctx context.Context, db DBTX, arg SearchItemsParam
 	return items, nil
 }
 
+const similarItems = `-- name: SimilarItems :many
+WITH words AS (
+    SELECT array_agg(lexeme) AS list,
+           string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || '''', ' | ')::tsquery AS query
+    FROM unnest(to_tsvector('simple', $5::text))
+    WHERE length(lexeme) >= 3
+)
+SELECT i.number, i.title, i.state
+FROM github_items i, words w
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr AND i.title_tsv @@ w.query
+  AND (i.state = 'open' OR i.closed_at > $3::timestamptz)
+  AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list)
+ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
+         ts_rank(i.title_tsv, w.query) DESC, i.updated_at DESC, i.number DESC
+LIMIT $4
+`
+
+type SimilarItemsParams struct {
+	GuildID     int64
+	Repo        string
+	ClosedAfter time.Time
+	MaxRows     int32
+	Title       string
+}
+
+type SimilarItemsRow struct {
+	Number int32
+	Title  string
+	State  string
+}
+
+// Issues, open or closed after then, whose title has at least half of the words of title (of three
+// letters and more), the most shared words first.
+func (q *Queries) SimilarItems(ctx context.Context, db DBTX, arg SimilarItemsParams) ([]SimilarItemsRow, error) {
+	rows, err := db.Query(ctx, similarItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.ClosedAfter,
+		arg.MaxRows,
+		arg.Title,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SimilarItemsRow
+	for rows.Next() {
+		var i SimilarItemsRow
+		if err := rows.Scan(&i.Number, &i.Title, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const staleOpenItems = `-- name: StaleOpenItems :many
 SELECT number
 FROM github_items

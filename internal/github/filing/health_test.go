@@ -33,6 +33,22 @@ func TestHealth(t *testing.T) {
 	var down core.Health
 	e.s.Health(ctx, &down)
 
+	filing := newEnv(t)
+	filing.gh.repos[0].files["bug.yml"] = "labels: [Bug]\n" + simpleForm
+	filing.ready()
+	filing.gh.edit(func() { filing.gh.plan, filing.gh.unlabels = []string{"!422", ""}, true })
+	for _, title := range []string{"Refused", "Unlabelled", "Held"} {
+		filing.file(alice, title)
+	}
+	filing.set.ServerHourly, filing.set.ServerDaily = 1, 1
+	filing.workFor(time.Minute)
+	filing.set.ServerHourly, filing.set.ServerDaily = 0, 0
+	waiting := filing.health()
+	filing.clk.add(waitsLong)
+	late := filing.health()
+	filing.set.Mode = ModeOff
+	off := filing.health()
+
 	account := func(state State, expires time.Duration, failures int) core.Health {
 		s := New(Deps{Now: e.clk.now})
 		s.failures, s.failing = failures, &statusError{code: http.StatusBadGateway}
@@ -60,6 +76,9 @@ func TestHealth(t *testing.T) {
 		{Name: "connected", Health: connected},
 		{Name: "forms not offered", Health: forms},
 		{Name: "forms unread", Health: unread},
+		{Name: "issues waiting", Health: waiting},
+		{Name: "issues waiting long", Health: late},
+		{Name: "filing off", Health: off},
 		{Name: "database down", Health: down},
 		{Name: "token rejected", Health: account(StateRejected, 0, 0)},
 		{Name: "token unreadable", Health: account(StateUnreadable, 0, 0)},

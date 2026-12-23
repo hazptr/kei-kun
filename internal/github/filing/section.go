@@ -264,7 +264,15 @@ func (s *Service) account(r *http.Request) (Account, error) {
 	out.ExpiresAt, out.ConnectedAt, out.CheckedAt, out.ConnectedBy = toTime(a.expires), &a.connectedAt, &a.checkedAt, &a.connectedBy
 	pr := s.Locales.ForRequest(r)
 	for i := range ts {
-		out.Targets = append(out.Targets, wireTarget(pr, ts[i].id, ts[i].name, ts[i].role, ts[i].problem))
+		t := wireTarget(pr, ts[i].id, ts[i].name, ts[i].role, ts[i].problem)
+		why, err := s.Index.Unsearched(ctx, s.Pool, ts[i].id)
+		if err != nil {
+			return Account{}, err //nolint:wrapcheck // named by the index
+		}
+		if why.ID != "" {
+			t.Unsearched = pr.Text(why)
+		}
+		out.Targets = append(out.Targets, t)
 	}
 	out.People = s.People.Resolve(ctx, []snowflake.ID{a.connectedBy}, nil)
 	return out, nil

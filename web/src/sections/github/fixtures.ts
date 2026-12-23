@@ -25,6 +25,7 @@ export function target(over: Partial<Target> = {}): Target {
     problem: "",
     writes: false,
     labels: true,
+    unsearched: "",
     ...over,
   };
 }
@@ -91,6 +92,41 @@ export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {
     title: "Issue filing",
     version: 4,
     sections: [
+      {
+        title: "Issue filing",
+        scopes: [
+          {
+            scope: "github.filing_trusted",
+            label: "Files without limits",
+            groups: ["Staff"],
+            isDefault: true,
+          },
+        ],
+        fields: [
+          field({
+            key: "mode",
+            kind: "string",
+            label: "Mode",
+            value: "off",
+            default: "off",
+            choices: [{ value: "off", label: "Off" }],
+          }),
+          field({
+            key: "show_reporter",
+            kind: "bool",
+            label: "Show the reporter",
+            value: false,
+            default: false,
+          }),
+        ],
+      },
+      {
+        title: "Limits",
+        scopes: [],
+        fields: [
+          field({ key: "member_daily", kind: "int", label: "Per member", value: 5, default: 5 }),
+        ],
+      },
       {
         title: "Forms",
         scopes: [],

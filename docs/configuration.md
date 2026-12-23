@@ -435,8 +435,17 @@ are connected too; those aren't settings, and no setting names another repositor
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `filing` `mode` | `off` | `off` | Who may file issues. Nothing is filed yet. |
+| `filing` `mode` | `off` | `off` | Who may file issues with `/issue new`. Off also sends nothing that waits. `trusted` and `on` aren't offered yet ([filing.md](filing.md#trying-it)). |
+| `filing` `show_reporter` | `false` | `true` or `false` | The member's username in the issue. Issues submitted before keep what was shown. |
+| `filing` `member_daily` | `5` | 1 to 20 | Issues a member may submit in 24 hours. |
+| `filing` `server_hourly` | `10` | 1 to 60 | Issues filed in an hour for everyone; the rest waits. |
+| `filing` `server_daily` | `50` | 1 to 300 | Issues filed in 24 hours for everyone; the rest waits. |
+| `filing` `account_age` | `1d` | 0 to 365 days | Least age of the member's Discord account; 0 for any. |
+| `filing` `member_age` | `0` | 0 to 365 days | Least time since the member joined; 0 for any. |
 | `filing` `forms` | none | at most 50 records | The issue forms that are on, one record each: `form` (`owner/name/file.yml`, unique). One of a repository that isn't connected is never offered and degrades health. |
+
+Who files past the limits, and who may file at all, are the scopes `github.filing_trusted` (Staff) and
+`github.filing_only` (none: everyone), assigned on the Access page ([access.md](access.md#catalog)).
 
 ## Modules
 

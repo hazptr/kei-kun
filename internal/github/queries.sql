@@ -208,3 +208,21 @@ ON CONFLICT DO NOTHING;
 INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
 VALUES ($1, $2, sqlc.arg(dismissed_at)::timestamptz, sqlc.arg(dismissed_by)::bigint)
 ON CONFLICT DO NOTHING;
+
+-- name: SimilarItems :many
+-- Issues, open or closed after then, whose title has at least half of the words of title (of three
+-- letters and more), the most shared words first.
+WITH words AS (
+    SELECT array_agg(lexeme) AS list,
+           string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || '''', ' | ')::tsquery AS query
+    FROM unnest(to_tsvector('simple', sqlc.arg(title)::text))
+    WHERE length(lexeme) >= 3
+)
+SELECT i.number, i.title, i.state
+FROM github_items i, words w
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr AND i.title_tsv @@ w.query
+  AND (i.state = 'open' OR i.closed_at > sqlc.arg(closed_after)::timestamptz)
+  AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list)
+ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
+         ts_rank(i.title_tsv, w.query) DESC, i.updated_at DESC, i.number DESC
+LIMIT sqlc.arg(max_rows);

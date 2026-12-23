@@ -5,6 +5,7 @@ package accesstest
 import (
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -46,8 +47,8 @@ func Roles(staff, mods []snowflake.ID) access.Settings {
 }
 
 // New returns the service over doc with the declarations of mods (and the dashboard's
-// dashboard.use, which sections name, unless a module named dashboard declares its own), plus settings.<name> for each module declaring a scope,
-// the default editor its scopes need. It fails tb on a catalog error.
+// dashboard.use, which sections name, unless a module named dashboard declares its own), plus
+// settings.<group> for each settings group that edits a scope of theirs. It fails tb on a catalog error.
 func New(tb testing.TB, doc access.Settings, mods ...core.Module) *access.Service {
 	tb.Helper()
 	s, err := Service(doc, mods...)
@@ -66,7 +67,7 @@ func Service(doc access.Settings, mods ...core.Module) (*access.Service, error) 
 	return access.New(cat, core.Fixed(doc), nil, slog.New(slog.DiscardHandler)), nil
 }
 
-// catalog is the catalog of mods' declarations, dashboard.use and the scopes' default editors.
+// catalog is the catalog of mods' declarations, dashboard.use and their scopes' editors among the settings.
 func catalog(mods []core.Module) (*access.Catalog, error) {
 	var ds []access.Declarer
 	if !slices.ContainsFunc(mods, func(m core.Module) bool { return m.Name() == "dashboard" }) {
@@ -75,16 +76,26 @@ func catalog(mods []core.Module) (*access.Catalog, error) {
 			Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
 		}}})
 	}
-	editors := access.Declarer{Name: "settings"}
+	var groups []string
 	for _, m := range mods {
 		d := access.Of(m)
 		ds = append(ds, d)
-		if len(d.Scopes) > 0 {
-			editors.Caps = append(editors.Caps, core.Capability{
-				ID: core.CapID("settings." + d.Name), Label: msg("Edit " + d.Name), Help: msg("Edit " + d.Name + "."),
-				Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
-			})
+		for i := range d.Scopes {
+			sc := &d.Scopes[i]
+			if sc.Editor == "" {
+				groups = append(groups, d.Name)
+			} else if group, ok := strings.CutPrefix(string(sc.Editor), "settings."); ok {
+				groups = append(groups, group)
+			}
 		}
+	}
+	slices.Sort(groups)
+	editors := access.Declarer{Name: "settings"}
+	for _, group := range slices.Compact(groups) {
+		editors.Caps = append(editors.Caps, core.Capability{
+			ID: core.CapID("settings." + group), Label: msg("Edit " + group), Help: msg("Edit " + group + "."),
+			Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
+		})
 	}
 	if len(editors.Caps) > 0 {
 		ds = append(ds, editors)

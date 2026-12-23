@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 )
 
@@ -47,10 +49,11 @@ const (
 	maxChoiceValue = 100 // characters of a choice's value: Discord's limit
 )
 
-// Commands implements core.Commander: /issue search, open to everyone, guild only.
+// Commands implements core.Commander: /issue search and filing's /issue new and /issue mine, open to
+// everyone, guild only.
 func (m *Module) Commands() []core.Command {
 	queryLen, repoLen := maxQuery, maxRepo
-	return []core.Command{{
+	cmd := core.Command{
 		Create: discord.SlashCommandCreate{
 			Name:        cmdIssue,
 			Description: cmdIssueDesc,
@@ -81,7 +84,17 @@ func (m *Module) Commands() []core.Command {
 			r.SlashCommand("/issue/search", m.slashSearch)
 			r.Autocomplete("/issue/search", m.autocomplete)
 		},
-	}}
+	}
+	if m.filing != nil {
+		cmd.Create.Options = append(cmd.Create.Options, m.filing.Subcommands()...)
+		maps.Copy(cmd.Caps, filing.CommandCaps(cmdIssue))
+		search := cmd.Mount
+		cmd.Mount = func(r handler.Router) {
+			search(r)
+			m.filing.Mount(r, cmdIssue)
+		}
+	}
+	return []core.Command{cmd}
 }
 
 // searching reports whether /issue search answers: search on, a token, and a repository.

@@ -498,5 +498,21 @@
   "health.extensions_empty": "No extensions read yet",
   "@health.extensions_empty": {
     "description": "Health problem of support hints, which match extensions: the extension repositories were not read yet."
+  },
+  "unsearched.token": "no GITHUB_TOKEN",
+  "@unsearched.token": {
+    "description": "Dashboard, after \"Duplicate search: off,\": why likely duplicates of an issue aren't looked for: GITHUB_TOKEN isn't set, so nothing is indexed."
+  },
+  "unsearched.missing": "not indexed",
+  "@unsearched.missing": {
+    "description": "Dashboard, after \"Duplicate search: off,\": why likely duplicates of an issue aren't looked for: the repository isn't among those the bot indexes."
+  },
+  "unsearched.failing": "not readable",
+  "@unsearched.failing": {
+    "description": "Dashboard, after \"Duplicate search: off,\": why likely duplicates of an issue aren't looked for: the bot can't read the repository for its index."
+  },
+  "unsearched.indexing": "indexing",
+  "@unsearched.indexing": {
+    "description": "Dashboard, after \"Duplicate search: off,\": why likely duplicates of an issue aren't looked for: the bot is still reading the repository for the first time."
   }
 }

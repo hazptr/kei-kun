@@ -1,9 +1,10 @@
 # Issue filing
 
 Package `internal/github/filing`, part of the `github` module
-([ADR 0026](adr/0026-filing-issues-from-discord.md)). It will file GitHub issues from Discord as an
-account of the project's own. So far it connects that account and its repositories, keeps them
-checked and reads their issue forms. **Nothing is filed yet**: the mode has one value, Off.
+([ADR 0026](adr/0026-filing-issues-from-discord.md)). Members file GitHub issues from Discord with
+`/issue new`, as an account of the project's own that an administrator connects. **The setting `mode`
+offers only Off so far**: Trusted and On come with the staff's side (blocking a member, closing an
+issue). Trying it before: [Trying it](#trying-it).
 
 ## Setup
 
@@ -44,7 +45,8 @@ checked` and refuses nothing. **Check**, **Connect** and **Test** ask; nothing o
 GitHub tells no one a token's permissions or repositories, so a token with more than asked isn't
 noticed (`Permissions: Not readable`). If it were stolen, the account's role is the limit: *Triage*
 can't push. A repository the account can push to shows `Write access`; one where its role is too low
-for labels, assignees and types shows `Labels: not set by GitHub`.
+for labels, assignees and types shows `Labels: not set by GitHub`; one whose issues aren't searched for
+duplicates `Duplicate search: off` and why ([Duplicates](#duplicates)).
 
 ### Afterwards
 
@@ -83,13 +85,15 @@ doesn't answer.
   and health is Degraded. With no mod log set the
   post waits. An `unreadable` token is posted once too.
 
-**Health** is in the `github` row: *Filing account*, *Account token expires* and *Filing
-repositories* (available of all). Each problem leads to GitHub → Setup.
-Degraded by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
+**Health** is in the `github` row: *Filing account*, *Account token expires*, *Filing
+repositories* (available of all) and the queue *Issues*. Each problem leads to GitHub → Setup.
+Degraded by an issue that waits for over an hour (not while the mode is Off), by issues that failed or lost a label in the last 24
+hours, by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
 unavailable repository, a form that is switched on but can't be offered, and three checks, or three
 reads of a repository's forms, in a row that failed. Connecting starts those counts over. The row's `No GitHub token` is about `GITHUB_TOKEN` and the index alone.
 
-The job runs in Shadow as in On; with the module Off nothing runs and the page is gone.
+The job runs in Shadow as in On; with the module Off nothing runs and the page is gone. In Shadow there
+is no `/issue`, and the job `filing-send` doesn't run: what waits stays, and is sent once the module is On.
 
 ## Token
 
@@ -128,10 +132,98 @@ aliases repeat it to more than 5000 nodes or 256 KiB of text isn't read further:
 A dropdown is always chosen from: up to four selects of 25 options on one page, each labelled with its
 first and last option. An option over 100 characters is numbered, with its full text above.
 
+## Filing an issue
+
+`/issue new` (option `form`, autocompleted), all of it visible to the member alone:
+
+1. **Form**: a picker, only when several are offered and none was named.
+2. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
+   the card: a row per page (`done`, `2 missing`), *Continue* to the next, a button per page, *Discard*.
+   A page that asks nothing isn't a step.
+3. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
+   the draft, and *File anyway*.
+4. **Preview**: title, repository, labels, and the text as GitHub gets it, the first 3000 characters and
+   the whole as `issue.md` when it is longer; that it is public and by which account; whether the
+   member's name is in it; that Discord's file links expire, when it has one.
+5. **Submit**: `Filed` with the link, or `Waiting` and why.
+
+With one form of one page and no likely duplicate that is a command, a modal and *Submit*.
+
+**What was shown is what is filed.** *Submit* carries a hash of the title, text, labels, assignees, type,
+repository, account and name. The text is written again and compared; when anything changed (the form,
+`show_reporter`, the account) the new preview is shown instead. A second press files nothing more.
+
+**Drafts**: one per member, the last one started; kept 48 hours after the last change, at most 60,000
+characters, and 5000 per server (`Full`). When the form changes, answers follow their field by its `id`,
+else its label.
+
+`/issue mine` lists the member's last ten with their state. A result that comes when the card can't be
+edited any more (after 15 minutes, or a restart) is a DM in the server's language; with DMs closed only
+`/issue mine` has it.
+
+### Who and how much
+
+| Check | |
+|---|---|
+| `mode` | Off: nobody, and nothing that waits is sent. Trusted: the scope *Files past limits* (`github.filing_trusted`, Staff). On: everyone |
+| *Filing limited to* (`github.filing_only`) | with groups in it, only they file; empty, everyone |
+| `account_age`, `member_age` | least age of the Discord account and of the membership |
+| `member_daily` | submitted in 24 hours; the refusal says when the next may be |
+| `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
+| Waiting | 200 per server, `Full` beyond |
+| The same title and text | refused for 7 days, with the first one's link; one that failed doesn't count |
+
+The ages and `member_daily` don't apply to *Files past limits*. They are checked before the form opens
+and again, one member at a time, on *Submit*.
+
+### Duplicates
+
+From the module's index ([github.md](github.md)): issues, open or closed in the last 90 days, with at
+least half of the title's words of three letters and more, and issues another member filed from Discord
+under the same title in the last 24 hours. A repository is searched when it is in `github.repositories`,
+its first sync is done and `GITHUB_TOKEN` is set. Otherwise the preview says `Duplicates: not checked`
+with a link to GitHub's search, and *Setup* says why.
+
+## Sending
+
+The job `filing-send` files one issue at a time, at least 2 seconds apart, oldest first. **None is filed
+twice, and none is lost without a word**, whatever happens in between:
+
+1. *Submit* stores the filing and drops the draft in one transaction.
+2. Before the request, a transaction stores it as `sending`, with the account, repository, form, mode
+   and limits checked again. Replacing or disconnecting the token waits for a running request.
+3. GitHub's answer decides:
+
+   | Answer | |
+   |---|---|
+   | `201` | filed; a label GitHub left out is noted |
+   | `401`, a rate limit | not created: waits for the account, or as long as GitHub says (else 1 minute, doubling to 1 hour) |
+   | a redirect, `403`, `404`, `410` | not created: the repository is unavailable, its issues wait. After `403`, `404` or `410` only **Test** on *Setup* clears it |
+   | any other `4xx` but `408` | not created: failed |
+   | anything else: a timeout, a lost connection, `408`, `5xx`, a `201` that can't be read | **unclear** |
+   | the bot stopped meanwhile | **unclear** |
+
+4. An unclear one is looked for before anything is sent again: 15 seconds, 1 minute and 5 minutes after
+   the request, in the repository's issues by the account since the first request. It is the one whose
+   text starts with the filing's own mark, 128 random bits. Not there three times: it is sent
+   once more, and when that is unclear too and not there, it fails. A look GitHub doesn't answer says
+   nothing and is repeated every 5 minutes.
+
+A filing whose form was switched off, whose repository was removed or whose account was replaced by
+another fails and says so. What waits 14 days expires; an unclear one then fails.
+
+**Records**: a row per filing in `github_filings`, kept, without its text 30 days after it ended. Each filed
+issue is a post in the mod log with the member, the link and its number (`F-1042`, also in the issue).
+
+### Trying it
+
+Until the mode offers more, a build of one's own can: set `filingOpen` to `true` in
+`internal/github/filing/settings.go`, build the image, and choose **Trusted** on *Setup*. Then only *Files
+past limits* (Staff) can use `/issue new`. Connect a repository made for it: issues are filed for real.
+
 ## Text
 
-What GitHub gets of a member's answers (`internal/github/issueform`, `Form.Write`; nothing calls it
-yet). The body is the one GitHub's own form would write: per element `### <label>` and the answer,
+What GitHub gets of a member's answers (`internal/github/issueform`, `Form.Write`). The body is the one GitHub's own form would write: per element `### <label>` and the answer,
 `_No response_` for none, a code block for an element with `render`, `- [x]` or `- [ ]` per box. Above
 the first heading stand a comment that marks the filing and `_Filed from Discord (F-1042)._`, with the
 username when it is shown. Elements that aren't asked keep the form's default.

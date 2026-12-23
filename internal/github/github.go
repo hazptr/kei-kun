@@ -186,7 +186,8 @@ func (m *Module) trialHints(s *Settings) bool {
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
-// Jobs implements core.Worker: filing's job, which has its own credential, and with a token
+// Jobs implements core.Worker: filing's jobs, which have their own credential (in Shadow without the
+// one that sends), and with a token
 // (without one the module requests nothing for the index and answers as if it were empty, §3) the
 // sync job every 30 s, the reply queue's workers
 // (references and hints; `actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
@@ -196,6 +197,9 @@ func (m *Module) Jobs() []core.Job {
 	var jobs []core.Job
 	if m.filing != nil {
 		jobs = append(jobs, m.filing.Job())
+		if !m.inShadow {
+			jobs = append(jobs, m.filing.SendJob())
+		}
 	}
 	if m.token == "" {
 		return jobs

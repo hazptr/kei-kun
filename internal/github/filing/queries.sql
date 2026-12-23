@@ -118,3 +118,230 @@ WHERE guild_id = $1 AND state = 'running';
 DELETE FROM github_filing_revocation
 WHERE guild_id = $1 AND state <> 'running'
 RETURNING login;
+
+-- name: LockFilings :exec
+-- Serialises what submits, and what counts it against the limits.
+SELECT pg_advisory_xact_lock(hashtextextended('github_filings', sqlc.arg(guild_id)::bigint));
+
+-- name: DraftOf :one
+SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND updated_at > sqlc.arg(since);
+
+-- name: LockDraft :one
+-- The member's own draft of that ID, held until the transaction ends.
+SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > sqlc.arg(since)
+FOR UPDATE;
+
+-- name: CountDrafts :one
+SELECT count(*)
+FROM github_drafts
+WHERE guild_id = $1;
+
+-- name: PutDraft :exec
+INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, passed, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title, answers = EXCLUDED.answers,
+    passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
+    number = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.number END,
+    mark = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.mark END;
+
+-- name: MarkDraft :one
+-- Draws the draft's number, once.
+UPDATE github_drafts
+SET number = nextval('github_filing_numbers'), mark = $4
+WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND number IS NULL
+RETURNING number::bigint;
+
+-- name: PassDraft :execrows
+UPDATE github_drafts
+SET passed = title, updated_at = $4
+WHERE guild_id = $1 AND user_id = $2 AND id = $3;
+
+-- name: DeleteDraft :execrows
+DELETE FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND id = $3;
+
+-- name: PurgeDrafts :exec
+DELETE FROM github_drafts
+WHERE guild_id = $1 AND updated_at <= sqlc.arg(before);
+
+-- name: InsertFiling :exec
+INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels,
+                            assignees, issue_type, mark, repeat_hash, submitted_at, next_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(now)::timestamptz,
+        sqlc.arg(now)::timestamptz);
+
+-- name: FilingOfDraft :one
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND draft_id = $3;
+
+-- name: MemberFilings :many
+-- The member's filings, newest first.
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2
+ORDER BY submitted_at DESC, number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: SubmittedBy :many
+-- When the member submitted since then, newest first.
+SELECT submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND submitted_at > sqlc.arg(since)
+ORDER BY submitted_at DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: RepeatOf :one
+-- The first filing of the same text since then that has not ended without an issue.
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > sqlc.arg(since) AND repeat_hash = $2 AND status NOT IN ('failed', 'expired')
+ORDER BY submitted_at, number
+LIMIT 1;
+
+-- name: SameTitle :many
+-- Issues other members filed since then in the repository under the same title.
+SELECT issue::integer AS issue, title
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > sqlc.arg(since) AND repo_id = $2 AND user_id <> $3 AND status = 'filed'
+  AND lower(title) = lower(sqlc.arg(title)::text)
+ORDER BY submitted_at DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountOpen :one
+-- What waits: how many, and since when the first of them.
+SELECT count(*), coalesce(min(submitted_at), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NULL;
+
+-- name: CountOutcomes :one
+-- How many failed since then, and how many are without a label of their form.
+SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > sqlc.arg(since);
+
+-- name: PublishedSince :many
+-- When requests that did or may have created an issue were made since then, newest first.
+SELECT attempt_at::timestamptz AS attempt_at
+FROM github_filings
+WHERE guild_id = $1 AND attempt_at > sqlc.arg(since)::timestamptz AND status IN ('filed', 'sending', 'unclear')
+ORDER BY attempt_at DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: Interrupted :execrows
+-- Filings whose request was running when the bot stopped: nobody knows how it ended.
+UPDATE github_filings
+SET status = 'unclear', looks = 0, next_at = attempt_at + interval '15 seconds'
+WHERE guild_id = $1 AND status = 'sending';
+
+-- name: NextQueued :one
+-- The filing to send now. body is only NULL on one that ended.
+SELECT number, user_id, repo_id, repo, file, account_id, title, body::text AS body, labels, assignees, issue_type, mark, attempts,
+       resent
+FROM github_filings
+WHERE guild_id = $1 AND status = 'queued' AND next_at <= sqlc.arg(now)
+ORDER BY number
+LIMIT 1;
+
+-- name: NextUnclear :one
+-- The filing to look for now.
+SELECT number, user_id, repo_id, repo, file, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at,
+       search_from::timestamptz AS search_from, looks
+FROM github_filings
+WHERE guild_id = $1 AND status = 'unclear' AND next_at <= sqlc.arg(now)
+ORDER BY next_at, number
+LIMIT 1;
+
+-- name: NextDue :one
+SELECT min(next_at)::timestamptz AS next_at
+FROM github_filings
+WHERE guild_id = $1 AND status = $2
+HAVING min(next_at) IS NOT NULL;
+
+-- name: StartSending :execrows
+UPDATE github_filings
+SET status = 'sending', reason = '', attempts = attempts + 1, attempt_at = sqlc.arg(now)::timestamptz,
+    search_from = LEAST(search_from, sqlc.arg(search_from)::timestamptz), looks = 0
+WHERE guild_id = $1 AND number = $2 AND status = 'queued' AND attempts = $3;
+
+-- name: Requeue :execrows
+-- Nothing was created: it waits until next_at for reason.
+UPDATE github_filings
+SET status = 'queued', reason = $5, next_at = $6
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4;
+
+-- name: HoldAll :exec
+-- Everything queued waits for the same reason.
+UPDATE github_filings
+SET reason = $2
+WHERE guild_id = $1 AND status = 'queued' AND reason <> $2;
+
+-- name: MarkUnclear :execrows
+UPDATE github_filings
+SET status = 'unclear', looks = 0, next_at = $4
+WHERE guild_id = $1 AND number = $2 AND status = 'sending' AND attempts = $3;
+
+-- name: Looked :execrows
+-- A read that did not find the issue (looks counts it), or that failed.
+UPDATE github_filings
+SET looks = $4, next_at = $5
+WHERE guild_id = $1 AND number = $2 AND status = 'unclear' AND attempts = $3;
+
+-- name: Resend :execrows
+UPDATE github_filings
+SET status = 'queued', reason = '', resent = true, next_at = $4
+WHERE guild_id = $1 AND number = $2 AND status = 'unclear' AND attempts = $3 AND NOT resent;
+
+-- name: FinishFiled :execrows
+UPDATE github_filings
+SET status = 'filed', reason = '', issue = sqlc.arg(issue)::integer, dropped = $5, finished_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4;
+
+-- name: FinishFailed :execrows
+UPDATE github_filings
+SET status = 'failed', reason = $5, finished_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4;
+
+-- name: ExpireFilings :execrows
+-- One whose issue may exist ends as failed: nobody could tell for that long.
+UPDATE github_filings
+SET status = CASE status WHEN 'unclear' THEN 'failed' ELSE 'expired' END,
+    reason = CASE status WHEN 'unclear' THEN 'unclear' ELSE reason END, finished_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND status IN ('queued', 'unclear') AND submitted_at <= sqlc.arg(before);
+
+-- name: DropBodies :exec
+UPDATE github_filings
+SET body = NULL
+WHERE guild_id = $1 AND body IS NOT NULL AND finished_at <= sqlc.arg(before)::timestamptz;
+
+-- name: IssueTaken :one
+SELECT EXISTS (SELECT FROM github_filings WHERE guild_id = $1 AND repo_id = $2 AND issue = sqlc.arg(issue)::integer);
+
+-- name: Untold :many
+-- Ended filings the member or the mod log has still to hear of.
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, told, logged
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+ORDER BY number
+LIMIT sqlc.arg(max_rows);
+
+-- name: SetTold :exec
+UPDATE github_filings
+SET told = $3
+WHERE guild_id = $1 AND number = $2;
+
+-- name: SetLogged :exec
+UPDATE github_filings
+SET logged = true
+WHERE guild_id = $1 AND number = $2;
+
+-- name: Waiting :many
+-- Why each of these filings waits.
+SELECT number, reason
+FROM github_filings
+WHERE guild_id = $1 AND number = ANY (sqlc.arg(numbers)::bigint[]) AND finished_at IS NULL AND reason <> '';

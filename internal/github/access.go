@@ -29,16 +29,16 @@ func Capabilities() []core.Capability {
 	}}, filing.Capabilities()...)
 }
 
-// Scopes are the module's scopes, Staff by default, edited by settings.github.
+// Scopes are the module's scopes, Staff by default, edited by settings.github, then filing's.
 func Scopes() []core.Scope {
 	staff := []core.GroupID{core.GroupStaff}
-	return []core.Scope{
+	return append([]core.Scope{
 		{ID: ScopeHintExempt, Label: msgScopeHintExempt(), Help: msgScopeHintExemptHelp(), Default: staff},
 		{
 			ID: ScopeReferenceLimitExempt, Label: msgScopeReferenceLimitExempt(), Help: msgScopeReferenceLimitExemptHelp(),
 			Default: staff,
 		},
-	}
+	}, filing.Scopes()...)
 }
 
 // Capabilities implements core.Capable.

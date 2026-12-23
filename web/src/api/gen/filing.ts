@@ -168,6 +168,11 @@ export interface Target {
    * Labels: GitHub keeps the labels, assignees and type of an issue the account opens.
    */
   labels: boolean;
+  /**
+   * Unsearched is why likely duplicates aren't looked for there, rendered; "" when they are, and in
+   * a check's answer.
+   */
+  unsearched: string;
 }
 /**
  * RevocationState is how a token's revocation stands.

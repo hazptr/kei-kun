@@ -137,15 +137,13 @@ func (s *Service) noticeExpiry(ctx context.Context, a *account) error {
 	return nil
 }
 
-// post queues a notice for the mod log.
+// post queues a notice about the account for the mod log.
 func (s *Service) post(ctx context.Context, msg core.Msg) {
-	channel := s.Shared.Current().Logs.Mod
-	if channel == 0 {
-		return
-	}
-	pr := s.Locales.ForServer()
-	s.Posts.Enqueue(ctx, channel, logpost.Post{Embeds: []discord.Embed{
-		discord.NewEmbed().WithTitle(pr.Text(msgPostTitle())).WithColor(discordfmt.ColorOrange).
-			WithDescription(pr.Text(msg)).WithTimestamp(s.Now()),
-	}})
+	s.postTitled(ctx, msgPostTitle(), discordfmt.ColorOrange, msg)
+}
+
+func logPost(title, text string, color int, at time.Time) logpost.Post {
+	return logpost.Post{Embeds: []discord.Embed{
+		discord.NewEmbed().WithTitle(title).WithColor(color).WithDescription(text).WithTimestamp(at),
+	}}
 }

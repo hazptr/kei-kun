@@ -50,6 +50,15 @@ const values = [
   "Archived. Unarchive it.",
   "Unknown field type: slider",
   "Access refused",
+  "not indexed",
+  "Issue filing",
+  "Limits",
+  "Files without limits",
+  "Staff",
+  "Mode",
+  "Off",
+  "Show the reporter",
+  "Per member",
   ...[connectedAt, checkedAt, expiresAt].flatMap((at) => [
     relativeTime(at, now),
     fullTime(at),
@@ -88,7 +97,7 @@ describe("GitHub setup in en-XA", () => {
           state: "unreadable",
           revocation: { login: "old-bot", state },
           targets: [
-            target({ role: "admin", writes: true }),
+            target({ role: "admin", writes: true, unsearched: "not indexed" }),
             target({
               id: 12,
               name: "example/docs",

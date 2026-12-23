@@ -4,6 +4,7 @@
 Filing account: @project-bot
 Account token expires: 2027-12-01T10:00:00Z
 Filing repositories: 2/2
+queue Issues: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == forms not offered: degraded
 ! degraded other/app/bug.yml: Repository not connected. Switch the form off
@@ -13,6 +14,7 @@ Filing repositories: 2/2
 Filing account: @project-bot
 Account token expires: 2027-12-01T10:00:00Z
 Filing repositories: 2/2
+queue Issues: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == forms unread: degraded
 ! degraded Example/App: Issue forms: Access refused
@@ -20,6 +22,39 @@ Filing repositories: 2/2
 Filing account: @project-bot
 Account token expires: 2027-12-01T10:00:00Z
 Filing repositories: 2/2
+queue Issues: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== issues waiting: degraded
+! degraded 1 issue not filed in the last day
+  fix: filing/
+! degraded 1 issue without labels in the last day. Give the account the role Triage
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 1/1
+queue Issues: 1 of 200, 0 B, oldest 2026-12-22T12:00:00Z, dropped 0 (0 protected), failed 0, expired 0
+
+== issues waiting long: degraded
+! degraded Issues waiting for over an hour
+  fix: filing/
+! degraded 1 issue not filed in the last day
+  fix: filing/
+! degraded 1 issue without labels in the last day. Give the account the role Triage
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 1/1
+queue Issues: 1 of 200, 0 B, oldest 2026-12-22T12:00:00Z, dropped 0 (0 protected), failed 0, expired 0
+
+== filing off: degraded
+! degraded 1 issue not filed in the last day
+  fix: filing/
+! degraded 1 issue without labels in the last day. Give the account the role Triage
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 1/1
+queue Issues: 1 of 200, 0 B, oldest 2026-12-22T12:00:00Z, dropped 0 (0 protected), failed 0, expired 0
 
 == database down: degraded
 ! degraded Status not available

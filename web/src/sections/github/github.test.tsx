@@ -348,6 +348,50 @@ describe("forms", () => {
   });
 });
 
+describe("who may file and the limits", () => {
+  const gets = { [`${base}/account`]: account(), [`${base}/forms`]: forms(form()) };
+
+  it("saves them on the setup page, without the forms' field", async () => {
+    const { api, sent } = githubApi(gets, () => filingGroup([], { version: 5 }));
+    const { user } = render(api);
+    const settings = await screen.findByRole("form", { name: "Issue filing" });
+    within(settings).getByRole("heading", { name: "Limits" });
+    within(settings).getByText("Files without limits");
+    // The card above has the forms.
+    expect(within(settings).queryByRole("heading", { name: "Forms" })).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const daily = within(settings).getByRole("textbox", { name: /^Per member/ });
+    await user.clear(daily);
+    await user.type(daily, "8");
+    await user.click(within(settings).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ baseVersion: 4, values: { member_daily: 8 }, reset: [] });
+  });
+
+  it("keeps an edit when a form is switched meanwhile", async () => {
+    const { api, sent } = githubApi(gets, () =>
+      filingGroup(["example/app/bug.yml"], { version: 5 }),
+    );
+    const { user } = render(api);
+    const settings = await screen.findByRole("form", { name: "Issue filing" });
+    const daily = within(settings).getByRole("textbox", { name: /^Per member/ });
+    await user.clear(daily);
+    await user.type(daily, "8");
+    await user.click(await screen.findByRole("switch", { name: "Offer Bug report" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect((daily as HTMLInputElement).value).toBe("8");
+    await user.click(await within(settings).findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toEqual({ baseVersion: 5, values: { member_daily: 8 }, reset: [] });
+  });
+
+  it("says where duplicates can't be searched", async () => {
+    const unsearched = target({ unsearched: "not indexed" });
+    render(githubApi({ ...gets, [`${base}/account`]: account({ targets: [unsearched] }) }).api);
+    await screen.findByText("Duplicate search: off, not indexed");
+  });
+});
+
 describe("the filing group's settings page", () => {
   it("is the setup page while the viewer has the section", async () => {
     const { router } = render(githubApi().api, "/m/settings/filing");

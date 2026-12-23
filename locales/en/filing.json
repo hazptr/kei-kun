@@ -392,5 +392,507 @@
   "health.not_connected": "Repository not connected. Switch the form off",
   "@health.not_connected": {
     "description": "Health problem of an issue form, named before it."
+  },
+  "scope_trusted": "Files past limits",
+  "@scope_trusted": {
+    "description": "Access page: scope label: members who may file issues past the limits of one member."
+  },
+  "scope_trusted_help": "In the mode Trusted only they file issues. Limits per member don't apply.",
+  "@scope_trusted_help": {
+    "description": "Access page: help of the scope of members who may file issues past the limits."
+  },
+  "scope_only": "Filing limited to",
+  "@scope_only": {
+    "description": "Access page: scope label: who may file issues at all."
+  },
+  "scope_only_help": "Only they file issues. Empty: every member.",
+  "@scope_only_help": {
+    "description": "Access page: help of the scope of who may file issues."
+  },
+  "cmd.new": "File a GitHub issue",
+  "@cmd.new": {
+    "description": "Description of the slash command /issue new, at most 100 characters."
+  },
+  "cmd.mine": "Issues you filed",
+  "@cmd.mine": {
+    "description": "Description of the slash command /issue mine, at most 100 characters."
+  },
+  "opt.form": "Form",
+  "@opt.form": {
+    "description": "Description of the option form of /issue new, at most 100 characters."
+  },
+  "off": "Off.",
+  "@off": {
+    "description": "Discord, /issue new: answer while filing issues is off."
+  },
+  "not_allowed": "Not allowed.",
+  "@not_allowed": {
+    "description": "Discord, /issue new: answer to a member who may not file issues."
+  },
+  "account_too_new": "Your Discord account is too new. You can file {when}.",
+  "@account_too_new": {
+    "description": "Discord, /issue new: refusal; {when} is a Discord timestamp such as \"in 3 hours\".",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "member_too_new": "You joined too recently. You can file {when}.",
+  "@member_too_new": {
+    "description": "Discord, /issue new: refusal; {when} is a Discord timestamp such as \"in 3 hours\".",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "member_limit": "Limit: {max, number} in 24 hours. Next {when}.",
+  "@member_limit": {
+    "description": "Discord, /issue new: refusal: the member filed as many issues as allowed; {when} is a Discord timestamp such as \"in 3 hours\".",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "full": "Full. Try again later.",
+  "@full": {
+    "description": "Discord, /issue new: refusal: too many issues are being written or sent."
+  },
+  "no_forms": "No forms.",
+  "@no_forms": {
+    "description": "Discord, /issue new: answer while no issue form is offered."
+  },
+  "form_gone": "Form not available.",
+  "@form_gone": {
+    "description": "Discord, /issue new: answer when the issue form isn't offered any more."
+  },
+  "draft_gone": "Draft expired.",
+  "@draft_gone": {
+    "description": "Discord, /issue new: answer to a button of a draft that is gone."
+  },
+  "discarded": "Discarded.",
+  "@discarded": {
+    "description": "Discord, /issue new: the draft was discarded."
+  },
+  "too_long": "Too long.",
+  "@too_long": {
+    "description": "Discord, /issue new: the issue is longer than GitHub takes."
+  },
+  "title_too_long": "Title too long.",
+  "@title_too_long": {
+    "description": "Discord, /issue new: the title is longer than GitHub takes."
+  },
+  "already": "Already reported: {link}",
+  "@already": {
+    "description": "Discord, /issue new: {link} is the issue that is there.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "already_waiting": "Already reported, waiting to be filed.",
+  "@already_waiting": {
+    "description": "Discord, /issue new: the same text was submitted and isn't on GitHub yet."
+  },
+  "pick_form": "Form",
+  "@pick_form": {
+    "description": "Discord, /issue new: placeholder of the select that picks the issue form."
+  },
+  "field_title": "Title",
+  "@field_title": {
+    "description": "Discord, /issue new: label of the issue's title in the form."
+  },
+  "page.done": "Page {n, number}: done",
+  "@page.done": {
+    "description": "Discord, /issue new: state of a page of the form.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "page.open": "Page {n, number}: open",
+  "@page.open": {
+    "description": "Discord, /issue new: state of a page of the form that isn't filled in yet.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "page.missing": "Page {n, number}: {missing, plural, one {# missing} other {# missing}}",
+  "@page.missing": {
+    "description": "Discord, /issue new: state of a page of the form with {missing} required answers missing.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "missing": {
+        "type": "int"
+      }
+    }
+  },
+  "button.page": "Page {n, number}",
+  "@button.page": {
+    "description": "Discord, /issue new: button that opens a page of the form.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "button.continue": "Continue",
+  "@button.continue": {
+    "description": "Discord, /issue new: button that opens the next page to fill in."
+  },
+  "button.preview": "Preview",
+  "@button.preview": {
+    "description": "Discord, /issue new: button that shows the issue as it will be filed."
+  },
+  "button.discard": "Discard",
+  "@button.discard": {
+    "description": "Discord, /issue new: button that deletes the draft."
+  },
+  "button.this": "This one: {number}",
+  "@button.this": {
+    "description": "Discord, /issue new: button on a likely duplicate: it is the member's issue; {number} is like #123.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "button.anyway": "File anyway",
+  "@button.anyway": {
+    "description": "Discord, /issue new: button that goes on although there are likely duplicates."
+  },
+  "button.submit": "Submit",
+  "@button.submit": {
+    "description": "Discord, /issue new: button that files the issue."
+  },
+  "button.edit": "Edit",
+  "@button.edit": {
+    "description": "Discord, /issue new: button that goes back to the form's pages."
+  },
+  "duplicates.title": "Possible duplicates",
+  "@duplicates.title": {
+    "description": "Discord, /issue new: heading of the list of issues that may be about the same."
+  },
+  "duplicate": "{link} {title}",
+  "@duplicate": {
+    "description": "Discord, /issue new: a likely duplicate.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "duplicate_closed": "{link} {title} (closed)",
+  "@duplicate_closed": {
+    "description": "Discord, /issue new: a likely duplicate that is closed.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.public": "Public on GitHub, posted by @{login}.",
+  "@preview.public": {
+    "description": "Discord, /issue new: line of the preview; {login} is the project's GitHub account.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.unnamed": "Your name: not shown.",
+  "@preview.unnamed": {
+    "description": "Discord, /issue new: line of the preview."
+  },
+  "preview.named": "Your name: shown as {name}.",
+  "@preview.named": {
+    "description": "Discord, /issue new: line of the preview; {name} is the member's username.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.discord_files": "Discord file links expire.",
+  "@preview.discord_files": {
+    "description": "Discord, /issue new: line of the preview when the text holds a link to a file on Discord."
+  },
+  "preview.unsearched": "Duplicates: not checked. [Search]({url})",
+  "@preview.unsearched": {
+    "description": "Discord, /issue new: line of the preview when likely duplicates couldn't be looked for; keep the link's Markdown.",
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.more": "… {n, plural, one {# more character} other {# more characters}} in {file}",
+  "@preview.more": {
+    "description": "Discord, /issue new: end of a text that is cut; the whole is attached as {file}.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.repository": "Repository",
+  "@preview.repository": {
+    "description": "Discord, /issue new: field of the preview: the GitHub repository."
+  },
+  "preview.labels": "Labels",
+  "@preview.labels": {
+    "description": "Discord, /issue new: field of the preview: the issue's labels."
+  },
+  "result.sending": "Sending.",
+  "@result.sending": {
+    "description": "Discord: state of an issue a member submitted: it is on its way to GitHub."
+  },
+  "result.filed": "Filed: {link}",
+  "@result.filed": {
+    "description": "Discord: state of an issue a member submitted; {link} is the issue.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "result.waiting": "Waiting: {reason}",
+  "@result.waiting": {
+    "description": "Discord: state of an issue a member submitted that can't be sent yet; {reason} is a short sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
+  "result.failed": "Not filed: {reason}",
+  "@result.failed": {
+    "description": "Discord: state of an issue a member submitted that failed; {reason} is a short sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
+  "result.expired": "Not filed: waited 14 days.",
+  "@result.expired": {
+    "description": "Discord: state of an issue a member submitted that couldn't be sent for 14 days."
+  },
+  "reason.off": "filing is off.",
+  "@reason.off": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.untrusted": "filing is limited to trusted members.",
+  "@reason.untrusted": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.account": "GitHub account not connected.",
+  "@reason.account": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.target": "repository unavailable.",
+  "@reason.target": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.limit": "server limit reached.",
+  "@reason.limit": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.github": "GitHub isn't answering.",
+  "@reason.github": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.checking": "checking whether GitHub has it.",
+  "@reason.checking": {
+    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+  },
+  "reason.unclear": "no clear answer from GitHub.",
+  "@reason.unclear": {
+    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+  },
+  "reason.form_off": "form switched off.",
+  "@reason.form_off": {
+    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+  },
+  "reason.target_gone": "repository disconnected.",
+  "@reason.target_gone": {
+    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+  },
+  "reason.other_account": "GitHub account changed.",
+  "@reason.other_account": {
+    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+  },
+  "reason.refused": "refused by GitHub.",
+  "@reason.refused": {
+    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+  },
+  "mine.title": "Your issues",
+  "@mine.title": {
+    "description": "Discord, /issue mine: heading of the member's issues."
+  },
+  "mine.none": "No issues.",
+  "@mine.none": {
+    "description": "Discord, /issue mine: answer without any."
+  },
+  "mine.row": "{title}: {state} {when}",
+  "@mine.row": {
+    "description": "Discord, /issue mine: an issue of the member's; {state} is like \"Filed: owner/name#12\", {when} a Discord timestamp such as \"2 days ago\".",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "state": {
+        "type": "Msg"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "post.filed_title": "GitHub issue",
+  "@post.filed_title": {
+    "description": "Mod log post: title of posts about issues members file."
+  },
+  "post.filed": "{member} filed {link}: {title} ({filing})",
+  "@post.filed": {
+    "description": "Mod log post: a member filed an issue; {filing} is the bot's own number of it, like F-12.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "link": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      },
+      "filing": {
+        "type": "String"
+      }
+    }
+  },
+  "post.limit_hour": "Server limit reached: {max, number} issues in an hour. The rest waits.",
+  "@post.limit_hour": {
+    "description": "Mod log post: no more issues are filed for now.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "post.limit_day": "Server limit reached: {max, number} issues in 24 hours. The rest waits.",
+  "@post.limit_day": {
+    "description": "Mod log post: no more issues are filed for now.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "settings.section.limits": "Limits",
+  "@settings.section.limits": {
+    "description": "Settings form: heading of the section about how many issues may be filed."
+  },
+  "settings.mode.trusted": "Trusted",
+  "@settings.mode.trusted": {
+    "description": "Settings form: filing mode: only trusted members."
+  },
+  "settings.mode.on": "On",
+  "@settings.mode.on": {
+    "description": "Settings form: filing mode: every member."
+  },
+  "settings.show_reporter.label": "Show member's name",
+  "@settings.show_reporter.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.show_reporter.help": "Username in the issue.",
+  "@settings.show_reporter.help": {
+    "description": "Settings form: help under \"Show member's name\"."
+  },
+  "settings.member_daily.label": "Per member",
+  "@settings.member_daily.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.member_daily.help": "Submitted in 24 hours. 1 to 20.",
+  "@settings.member_daily.help": {
+    "description": "Settings form: help under \"Per member\"."
+  },
+  "settings.server_hourly.label": "Per hour",
+  "@settings.server_hourly.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.server_hourly.help": "Filed for everyone. 1 to 60; the rest waits.",
+  "@settings.server_hourly.help": {
+    "description": "Settings form: help under \"Per hour\"."
+  },
+  "settings.server_daily.label": "Per day",
+  "@settings.server_daily.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.server_daily.help": "Filed for everyone. 1 to 300; the rest waits.",
+  "@settings.server_daily.help": {
+    "description": "Settings form: help under \"Per day\"."
+  },
+  "settings.account_age.label": "Account age",
+  "@settings.account_age.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.account_age.help": "Least age of the Discord account. 0: any.",
+  "@settings.account_age.help": {
+    "description": "Settings form: help under \"Account age\"."
+  },
+  "settings.member_age.label": "Member age",
+  "@settings.member_age.label": {
+    "description": "Settings form: label of an issue filing setting."
+  },
+  "settings.member_age.help": "Least time in the server. 0: any.",
+  "@settings.member_age.help": {
+    "description": "Settings form: help under \"Member age\"."
+  },
+  "health.queue": "Issues",
+  "@health.queue": {
+    "description": "Health, in the GitHub module: the queue of issues members submitted that are still to be filed."
+  },
+  "health.waiting": "Issues waiting for over an hour",
+  "@health.waiting": {
+    "description": "Health problem: issues members submitted have not been filed for that long."
+  },
+  "health.failed": "{n, plural, one {# issue} other {# issues}} not filed in the last day",
+  "@health.failed": {
+    "description": "Health problem: how many submitted issues ended without being filed.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.unlabelled": "{n, plural, one {# issue} other {# issues}} without labels in the last day. Give the account the role Triage",
+  "@health.unlabelled": {
+    "description": "Health problem: GitHub left out labels the forms ask for; Triage is GitHub's name of the role.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

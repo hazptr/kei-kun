@@ -30,6 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { FieldRow } from "./fields";
 import { HoneypotCard } from "./honeypot-card";
 import {
@@ -48,6 +49,7 @@ import {
   type RowsChange,
   rebase,
   remapItems,
+  sameBut,
   sameValue,
   wireValue,
   withoutKey,
@@ -261,8 +263,17 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  * on its own. Problems from a refused save show at
  * their fields (following records items as they move), the rest in a summary, and focus moves to
  * the first.
+ *
+ * On a section's own page `without` names the settings that page edits itself; the form is then a
+ * part of it, without a heading.
  */
-function GroupForm({ current }: { readonly current: Group }) {
+export function GroupForm({
+  current,
+  without,
+}: {
+  readonly current: Group;
+  readonly without?: readonly string[];
+}) {
   const api = useApi();
   const install = useInstallGroup();
   const reread = useRereadGroup(current.name);
@@ -325,6 +336,8 @@ function GroupForm({ current }: { readonly current: Group }) {
     save,
     reread,
     onto: (d, theirs) => rebase(d, theirs, true),
+    // What the page changed of its own settings is no conflict.
+    ...(without !== undefined && { same: (d, now) => sameBut(d.base, now, without) }),
   });
   const { edits: draft, base: group, conflict } = form;
   // The draft as last rendered, for a save's answer arriving after the changes were taken back.
@@ -433,7 +446,7 @@ function GroupForm({ current }: { readonly current: Group }) {
       return;
     }
     setSaved(null);
-    save.mutate(draft);
+    save.mutate({ ...draft, base: group });
   };
 
   const otherError =
@@ -443,33 +456,45 @@ function GroupForm({ current }: { readonly current: Group }) {
       ? save.error
       : null;
 
+  const embedded = without !== undefined;
+  const sections = embedded
+    ? group.sections
+        .map((s) => ({ ...s, fields: s.fields.filter((f) => !without.includes(f.key)) }))
+        .filter((s) => s.fields.length > 0 || s.scopes.length > 0)
+    : group.sections;
+
   return (
     <form
       ref={formRef}
       noValidate
-      aria-labelledby="settings-title"
-      className="mx-auto flex max-w-5xl flex-col gap-6 pb-4"
+      aria-label={embedded ? group.title : undefined}
+      aria-labelledby={embedded ? undefined : "settings-title"}
+      className={cn("flex flex-col gap-6", !embedded && "mx-auto max-w-5xl pb-4")}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 id="settings-title" className="font-semibold text-2xl">
-            {group.title}
-          </h1>
-          <div className="flex items-center gap-2">
-            <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
-            <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
-              {t("settings.showKeys")}
-            </label>
+      {!embedded && (
+        <>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 id="settings-title" className="font-semibold text-2xl">
+                {group.title}
+              </h1>
+              <div className="flex items-center gap-2">
+                <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
+                <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
+                  {t("settings.showKeys")}
+                </label>
+              </div>
+            </div>
+            <RevisionLine group={group} showKeys={showKeys} />
           </div>
-        </div>
-        <RevisionLine group={group} showKeys={showKeys} />
-      </div>
 
-      <GroupMode group={group} />
+          <GroupMode group={group} />
+        </>
+      )}
 
       <ConflictNotice
         conflict={conflict}
@@ -510,7 +535,7 @@ function GroupForm({ current }: { readonly current: Group }) {
 
       {otherError !== null && <ErrorState title={t("settings.notSaved")} error={otherError} />}
 
-      {group.sections.map((s) => (
+      {sections.map((s) => (
         <Card key={s.title}>
           <CardHeader>
             <CardTitle>

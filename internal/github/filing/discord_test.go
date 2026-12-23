@@ -1,0 +1,360 @@
+package filing
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/discordtest"
+)
+
+// The members, with accounts from 2024.
+const (
+	alice snowflake.ID = 1215000000000000010
+	bob   snowflake.ID = 1215000000000000011
+)
+
+// shown is what an interaction was answered with.
+type shown struct {
+	kind    discord.InteractionResponseType
+	text    string // content, embed title, description and fields
+	buttons map[string]string
+	picks   []string // the select's values
+	modal   *discord.ModalCreate
+	files   int
+}
+
+// router is the module's Discord surface as the host mounts it.
+func (e *env) router() *handler.Mux {
+	r := handler.New()
+	r.Error(func(_ *handler.InteractionEvent, err error) { e.t.Errorf("interaction: %v", err) })
+	r.NotFound(func(ev *handler.InteractionEvent) error {
+		e.t.Errorf("no handler for %+v", ev.Interaction)
+		return nil
+	})
+	e.s.Mount(r, "issue")
+	r.Route("/github", e.s.Components)
+	return r
+}
+
+// interact sends an interaction by user and returns the answer; onCard: from a message of the bot's.
+func (e *env) interact(typ int, user snowflake.ID, data string, onCard bool) shown {
+	e.t.Helper()
+	msg := ""
+	if onCard {
+		msg = `"message":{"id":"77","channel_id":"5","author":{"id":"2","username":"bot"},"components":[]},`
+	}
+	payload := fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"token-%d","guild_id":"%d","channel_id":"5",%s
+		"channel":{"id":"5","type":0,"guild_id":"%d","name":"general"},
+		"member":{"user":{"id":"%d","username":"user%d"},"roles":[],"permissions":"0","joined_at":"2025-01-01T00:00:00Z"},
+		"locale":"en-US","data":%s}`, typ, user, testGuild, msg, testGuild, user, user%100, data)
+	ev, got := discordtest.Interaction(e.disc, payload)
+	e.router().OnEvent(ev)
+	all := got.All()
+	if len(all) != 1 {
+		e.t.Fatalf("%s: %d answers, want one", data, len(all))
+	}
+	return look(e.t, all[0])
+}
+
+// look reads an answer, checked against Discord's limits.
+func look(tb testing.TB, r discordtest.Response) shown {
+	tb.Helper()
+	out := shown{kind: r.Type, buttons: map[string]string{}}
+	var rows []discord.LayoutComponent
+	var embeds []discord.Embed
+	switch d := r.Data.(type) {
+	case discord.MessageCreate:
+		if !d.Flags.Has(discord.MessageFlagEphemeral) {
+			tb.Error("a public answer")
+		}
+		out.text, rows, embeds, out.files = d.Content, d.Components, d.Embeds, len(d.Files)
+	case discord.MessageUpdate:
+		out.text, rows, embeds, out.files = *d.Content, *d.Components, *d.Embeds, len(d.Files)
+	case discord.ModalCreate:
+		out.modal = &d
+		checkModal(tb, &d)
+	case discord.AutocompleteResult:
+		for _, c := range d.Choices {
+			if s, ok := c.(discord.AutocompleteChoiceString); ok {
+				out.buttons[s.Name] = s.Value
+			}
+		}
+	}
+	if len(rows) > 5 {
+		tb.Errorf("%d rows", len(rows))
+	}
+	for _, row := range rows {
+		ar, ok := row.(discord.ActionRowComponent)
+		if !ok || len(ar.Components) == 0 || len(ar.Components) > 5 {
+			tb.Fatalf("row %+v", row)
+		}
+		for _, c := range ar.Components {
+			if len(c.GetCustomID()) > 100 {
+				tb.Errorf("custom ID %q", c.GetCustomID())
+			}
+			switch c := c.(type) {
+			case discord.ButtonComponent:
+				out.buttons[c.Label] = c.CustomID
+			case discord.StringSelectMenuComponent:
+				out.buttons["select"] = c.CustomID
+				for _, o := range c.Options {
+					out.picks = append(out.picks, o.Value)
+				}
+			}
+		}
+	}
+	for i := range embeds {
+		em := &embeds[i]
+		out.text += "\n" + em.Title + "\n" + em.Description
+		for _, f := range em.Fields {
+			out.text += "\n" + f.Name + ": " + f.Value
+		}
+		if n := len([]rune(out.text)); n > 6000 {
+			tb.Errorf("%d characters", n)
+		}
+	}
+	out.text = strings.TrimSpace(out.text)
+	return out
+}
+
+func (e *env) command(user snowflake.ID, sub, form string) shown {
+	e.t.Helper()
+	opts := ""
+	if form != "" {
+		opts = fmt.Sprintf(`{"type":3,"name":"form","value":%q}`, form)
+	}
+	return e.interact(2, user, fmt.Sprintf(`{"type":1,"id":"4","name":"issue","options":[{"type":1,"name":%q,"options":[%s]}]}`, sub, opts), false)
+}
+
+func (e *env) press(user snowflake.ID, id string) shown {
+	e.t.Helper()
+	if id == "" {
+		e.t.Fatal("no such button")
+	}
+	return e.interact(3, user, fmt.Sprintf(`{"custom_id":%q,"component_type":2}`, id), true)
+}
+
+func (e *env) pick(user snowflake.ID, id, value string) shown {
+	e.t.Helper()
+	return e.interact(3, user, fmt.Sprintf(`{"custom_id":%q,"component_type":3,"values":[%q]}`, id, value), true)
+}
+
+// inputs are the custom IDs of a modal's inputs, in order.
+func inputs(m *discord.ModalCreate) []discord.InteractiveComponent {
+	var out []discord.InteractiveComponent
+	for _, c := range m.Components {
+		if l, ok := c.(discord.LabelComponent); ok {
+			if in, ok := l.Component.(discord.InteractiveComponent); ok {
+				out = append(out, in)
+			}
+		}
+	}
+	return out
+}
+
+// fill submits a modal; values are its inputs' in order: a text, or the values chosen.
+func (e *env) fill(user snowflake.ID, m *discord.ModalCreate, onCard bool, values ...any) shown {
+	e.t.Helper()
+	if m == nil {
+		e.t.Fatal("no modal")
+	}
+	in := inputs(m)
+	if len(in) != len(values) {
+		e.t.Fatalf("%d values for %d inputs", len(values), len(in))
+	}
+	parts := make([]string, len(in))
+	for i, c := range in {
+		field, typ := "value", 4
+		if _, ok := values[i].([]string); ok {
+			field, typ = "values", int(c.Type())
+		}
+		v, err := json.Marshal(values[i])
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		parts[i] = fmt.Sprintf(`{"type":18,"id":%d,"component":{"type":%d,"id":%d,"custom_id":%q,%q:%s}}`, 2*i+1, typ, 2*i+2, c.GetCustomID(), field, v)
+	}
+	return e.interact(5, user, fmt.Sprintf(`{"custom_id":%q,"components":[%s]}`, m.CustomID, strings.Join(parts, ",")), onCard)
+}
+
+// ready connects the account to Example/App, reads its forms and switches filing on with them.
+func (e *env) ready(files ...string) {
+	e.t.Helper()
+	e.connect(tokenA, "example/app")
+	e.step()
+	e.set = DefaultSettings()
+	e.set.Mode = ModeOn
+	if len(files) == 0 {
+		files = []string{"bug.yml"}
+	}
+	for _, f := range files {
+		e.set.Forms = append(e.set.Forms, FormRef{Form: "example/app/" + f})
+	}
+}
+
+// write fills in the simple form and returns the preview.
+func (e *env) write(user snowflake.ID, title, what string) shown {
+	e.t.Helper()
+	m := e.command(user, "new", "")
+	return e.fill(user, m.modal, false, title, what)
+}
+
+// file submits an issue.
+func (e *env) file(user snowflake.ID, title string) {
+	e.t.Helper()
+	got := e.press(user, e.write(user, title, "It broke "+title).buttons["Submit"])
+	if got.text != "Sending." {
+		e.t.Fatalf("submit %s: %q", title, got.text)
+	}
+}
+
+// work runs the send job once.
+func (e *env) work() time.Time {
+	e.t.Helper()
+	next, err := e.s.sendStep(e.t.Context(), &e.send)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return next
+}
+
+// workFor runs the send job as it would for d, up to what is due.
+func (e *env) workFor(d time.Duration) {
+	e.t.Helper()
+	end := e.clk.now().Add(d)
+	for range 5000 {
+		next := e.work()
+		if next.After(end) {
+			e.clk.add(end.Sub(e.clk.now()))
+			return
+		}
+		e.clk.add(max(next.Sub(e.clk.now()), time.Millisecond))
+	}
+	e.t.Fatal("the job doesn't rest")
+}
+
+// restart is a new process over the same database.
+func (e *env) restart() {
+	e.t.Helper()
+	e.s = e.service("discord secret")
+	e.send = sender{posted: map[time.Duration]time.Time{}}
+	if err := e.s.parseForms(e.t.Context()); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// states are the filings' states by title: "status reason".
+func (e *env) states() map[string]string {
+	e.t.Helper()
+	out := map[string]string{}
+	for _, u := range []snowflake.ID{alice, bob} {
+		fs, err := memberFilings(e.t.Context(), e.pool, testGuild, u, 100)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		for i := range fs {
+			out[fs[i].title] = strings.TrimSpace(string(fs[i].status) + " " + string(fs[i].reason))
+		}
+	}
+	return out
+}
+
+func (e *env) wantState(title, want string) {
+	e.t.Helper()
+	if got := e.states()[title]; got != want {
+		e.t.Errorf("%s is %q, want %q", title, got, want)
+	}
+}
+
+func (e *env) wantMade(titles ...string) {
+	e.t.Helper()
+	if got := e.gh.titles(); !slices.Equal(got, titles) {
+		e.t.Errorf("issues %q, want %q", got, titles)
+	}
+}
+
+func (e *env) sql(query string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.t.Context(), query, args...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// checkModal checks a modal against Discord's limits.
+func checkModal(tb testing.TB, m *discord.ModalCreate) {
+	tb.Helper()
+	units := func(s string) int { return len([]rune(s)) }
+	if units(m.Title) > 45 || m.Title == "" || len(m.CustomID) > 100 || len(m.Components) == 0 || len(m.Components) > 5 {
+		tb.Errorf("modal %q %q with %d parts", m.Title, m.CustomID, len(m.Components))
+	}
+	ids := map[string]bool{}
+	for _, c := range m.Components {
+		l, ok := c.(discord.LabelComponent)
+		if !ok {
+			if t, isText := c.(discord.TextDisplayComponent); !isText || t.Content == "" {
+				tb.Errorf("part %+v", c)
+			}
+			continue
+		}
+		if l.Label == "" || units(l.Label) > 45 || units(l.Description) > 100 {
+			tb.Errorf("label %q %q", l.Label, l.Description)
+		}
+		in, ok := l.Component.(discord.InteractiveComponent)
+		if !ok || in.GetCustomID() == "" || len(in.GetCustomID()) > 100 || ids[in.GetCustomID()] {
+			tb.Fatalf("input %+v", l.Component)
+		}
+		ids[in.GetCustomID()] = true
+		checkInput(tb, in)
+	}
+}
+
+func checkInput(tb testing.TB, in discord.InteractiveComponent) {
+	tb.Helper()
+	least, most, count, defaults, required := 0, 0, 0, 0, false
+	values := map[string]bool{}
+	option := func(label, value string, on bool) {
+		if label == "" || len([]rune(label)) > 100 || value == "" || len(value) > 100 || values[value] {
+			tb.Errorf("option %q %q", label, value)
+		}
+		values[value] = true
+		if on {
+			defaults++
+		}
+	}
+	limit := 25
+	switch c := in.(type) {
+	case discord.TextInputComponent:
+		if len([]rune(c.Value)) > c.MaxLength || c.MaxLength > 4000 || len([]rune(c.Placeholder)) > 100 {
+			tb.Errorf("text input %+v", c)
+		}
+		return
+	case discord.StringSelectMenuComponent:
+		least, most, count, required = *c.MinValues, c.MaxValues, len(c.Options), c.Required
+		for _, o := range c.Options {
+			option(o.Label, o.Value, o.Default)
+		}
+	case discord.CheckboxGroupComponent:
+		limit = 10
+		least, most, count, required = *c.MinValues, c.MaxValues, len(c.Options), c.Required
+		for _, o := range c.Options {
+			option(o.Label, o.Value, o.Default)
+		}
+	default:
+		tb.Fatalf("input %T", in)
+	}
+	if count == 0 || count > limit || most < 1 || most > count || least > most || defaults > most || required != (least > 0) {
+		tb.Errorf("%s: %d to %d of %d, %d chosen, required %v", in.GetCustomID(), least, most, count, defaults, required)
+	}
+}
+
+func member(id snowflake.ID) discord.Member {
+	return discord.Member{GuildID: testGuild, User: discord.User{ID: id, Username: "user"}}
+}

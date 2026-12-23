@@ -1,0 +1,198 @@
+package filing
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/github/issueform"
+)
+
+// offer is a form a member can fill in.
+type offer struct {
+	ref    string // names it in a custom ID
+	name   string
+	file   string
+	url    string
+	target target
+}
+
+// refOf names a form of a repository in a custom ID.
+func refOf(repo int64, file string) string {
+	b, _ := json.Marshal([]any{repo, file}) // never fails
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:8])
+}
+
+// offers are the forms switched on that can be filled in now, in the settings' order.
+func (s *Service) offers(ctx context.Context, q db.DBTX) ([]offer, error) {
+	if s.mode() == ModeOff {
+		return nil, nil
+	}
+	ts, err := listTargets(ctx, q, s.GuildID)
+	if err != nil {
+		return nil, err
+	}
+	forms := s.parsedForms()
+	var out []offer
+	for _, ref := range s.Settings.Current().Forms {
+		for i := range ts {
+			if ts[i].problem != "" {
+				continue
+			}
+			n := slices.IndexFunc(forms, func(p parsed) bool {
+				return p.repo == ts[i].id && p.err == nil && formKey(ts[i].name, p.file) == ref.Form
+			})
+			if n >= 0 {
+				p := &forms[n]
+				out = append(out, offer{ref: refOf(p.repo, p.file), name: p.name, file: p.file, url: p.url, target: ts[i]})
+			}
+		}
+	}
+	return out, nil
+}
+
+// offered is the offer named ref; nil when it isn't one now.
+func offered(all []offer, ref string) *offer {
+	i := slices.IndexFunc(all, func(o offer) bool { return o.ref == ref })
+	if i < 0 {
+		return nil
+	}
+	return &all[i]
+}
+
+// switchedOn reports whether the form of a repository is one the settings list.
+func (s *Service) switchedOn(name, file string) bool {
+	return slices.Contains(s.Settings.Current().Forms, FormRef{Form: formKey(name, file)})
+}
+
+// sheet is an offer's form, laid out.
+type sheet struct {
+	*offer
+	form  *issueform.Form
+	pages []issueform.Page // those that ask something
+	keys  []string
+}
+
+// sheet reads o's form; nil when it went or can't be offered any more.
+func (s *Service) sheet(ctx context.Context, q db.DBTX, o *offer) (*sheet, error) {
+	body, ok, err := formBody(ctx, q, s.GuildID, o.target.id, o.file)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return layOut(o, body), nil
+}
+
+// layOut reads body as o's form; nil when it can't be offered.
+func layOut(o *offer, body string) *sheet {
+	f, err := issueform.Parse(body)
+	if err != nil {
+		return nil
+	}
+	pages, err := f.Pages(o.url)
+	if err != nil {
+		return nil
+	}
+	pages = slices.DeleteFunc(pages, func(p issueform.Page) bool {
+		return !slices.ContainsFunc(p, func(part issueform.Part) bool { return part.Kind != issueform.Show })
+	})
+	return &sheet{offer: o, form: f, pages: pages, keys: f.Keys()}
+}
+
+// step is how far a page is.
+type step struct {
+	answered bool
+	missing  int
+}
+
+func (st step) done() bool { return st.answered && st.missing == 0 }
+
+// steps are the pages' states for d.
+func (sh *sheet) steps(d *draft) []step {
+	missing := sh.form.Missing(d.title, sh.form.Answers(d.kept))
+	out := make([]step, len(sh.pages))
+	for i, page := range sh.pages {
+		seen := map[int]bool{}
+		for _, part := range page {
+			if part.Kind == issueform.Show || seen[part.Element] {
+				continue
+			}
+			seen[part.Element] = true
+			if part.Element == issueform.TitleField {
+				out[i].answered = out[i].answered || d.title != ""
+			} else if _, ok := d.kept[sh.keys[part.Element]]; ok {
+				out[i].answered = true
+			}
+			if slices.Contains(missing, part.Element) {
+				out[i].missing++
+			}
+		}
+	}
+	return out
+}
+
+// rendered is an issue as it would be sent, with what the member agrees to by submitting it.
+type rendered struct {
+	target  target
+	form    string
+	account int64
+	login   string
+	name    string // the member's, as shown; "" when it isn't
+	issue   newIssue
+	repeat  [32]byte
+	hash    string // over all of it but form and login
+}
+
+// render writes d's issue as it would be sent now. An error is issueform's: too long.
+func (s *Service) render(sh *sheet, d *draft, a *account, username string) (*rendered, error) {
+	r := &rendered{target: sh.target, form: sh.name, account: a.id, login: a.login, repeat: d.repeat()}
+	if s.Settings.Current().ShowReporter {
+		r.name = username
+	}
+	issue, err := sh.form.Write(issueform.Report{
+		Title: d.title, Answers: sh.form.Answers(d.kept), Mark: d.mark, Number: d.number, Reporter: r.name,
+	})
+	if err != nil {
+		return nil, err //nolint:wrapcheck // read by the caller
+	}
+	r.issue = newIssue{
+		Title: storable(issue.Title), Body: storable(issue.Body), Labels: some(sh.form.Labels), Assignees: some(sh.form.Assignees),
+		Type: sh.form.IssueType,
+	}
+	b, _ := json.Marshal([]any{r.issue, r.target.id, r.account, r.name}) // strings and numbers never fail
+	h := sha256.Sum256(b)
+	r.hash = hex.EncodeToString(h[:8])
+	return r, nil
+}
+
+// some is list, never nil: a column takes no NULL.
+func some(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
+var discordFile = regexp.MustCompile(`(?i)\b(?:cdn|media|images-ext-\d+)\.discordapp\.(?:com|net)/`)
+
+// maxLink bounds a link: a button takes no longer one.
+const maxLink = 512
+
+// searchURL is GitHub's own search of a repository's issues for title, its last words left out where
+// they don't fit.
+func searchURL(repo, title string) string {
+	words := strings.Fields(title)
+	for {
+		u := "https://github.com/" + repo + "/issues?q=" + url.QueryEscape(strings.TrimSpace("is:issue "+strings.Join(words, " ")))
+		if len(u) <= maxLink || len(words) == 0 {
+			return u
+		}
+		words = words[:len(words)-1]
+	}
+}

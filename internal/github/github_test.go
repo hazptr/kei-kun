@@ -39,7 +39,11 @@ func TestHealthOff(t *testing.T) {
 func TestFilingJobs(t *testing.T) {
 	t.Parallel()
 	m := New(core.Fixed(DefaultSettings()), nil, testGuild, nil, "", nil, extissues.New(), Discord{}, filing.New(filing.Deps{}), time.Now, slog.New(slog.DiscardHandler))
-	if jobs := m.Jobs(); len(jobs) != 1 || jobs[0].Name != "filing" {
+	if jobs := m.Jobs(); len(jobs) != 2 || jobs[0].Name != "filing" || jobs[1].Name != "filing-send" {
 		t.Errorf("jobs without GITHUB_TOKEN: %v", jobs)
+	}
+	m.inShadow = true
+	if jobs := m.Jobs(); len(jobs) != 1 || jobs[0].Name != "filing" {
+		t.Errorf("jobs in Shadow: %v", jobs)
 	}
 }

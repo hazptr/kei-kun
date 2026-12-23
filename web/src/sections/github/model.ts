@@ -41,7 +41,7 @@ export const formsKey = ["github", "forms"] as const;
 
 /** The settings group the forms' switches are in, and its setting. */
 export const filingGroup = "filing";
-const formsField = "forms";
+export const formsField = "forms";
 
 /** Poll interval while GitHub's answer is on its way. */
 const waitingPollMs = 5000;

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
@@ -261,22 +262,53 @@ func TestRevealCallers(t *testing.T) {
 	}
 }
 
+func pick[T any](first bool, a, b T) T {
+	if first {
+		return a
+	}
+	return b
+}
+
 func TestSettings(t *testing.T) {
 	t.Parallel()
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Error(err)
+	}
+	with := func(forms ...FormRef) Settings {
+		s := DefaultSettings()
+		s.Forms = forms
+		return s
 	}
 	for form, ok := range map[string]bool{
 		"example/app/bug.yml": true, "example/.github/Bug report.yaml": true,
 		"Example/app/bug.yml": false, "example/bug.yml": false, "bug.yml": false, "example/app/bug.md": false,
 		"example/app/config.yml": false, "example/app/a/bug.yml": false, "": false,
 	} {
-		if err := (Settings{Forms: []FormRef{{form}}}).Validate(); (err == nil) != ok {
+		if err := with(FormRef{form}).Validate(); (err == nil) != ok {
 			t.Errorf("%q: %v", form, err)
 		}
 	}
-	if err := (Settings{Forms: []FormRef{{"example/app/bug.yml"}, {"example/app/bug.yml"}}}).Validate(); err == nil {
+	if err := with(FormRef{"example/app/bug.yml"}, FormRef{"example/app/bug.yml"}).Validate(); err == nil {
 		t.Error("the same form twice passes")
+	}
+	for name, change := range map[string]func(s *Settings, high bool){
+		keyMemberDaily:  func(s *Settings, high bool) { s.MemberDaily = pick(high, 21, 0) },
+		keyServerHourly: func(s *Settings, high bool) { s.ServerHourly = pick(high, 61, 0) },
+		keyServerDaily:  func(s *Settings, high bool) { s.ServerDaily = pick(high, 301, 0) },
+		keyAccountAge:   func(s *Settings, high bool) { s.AccountAge = pick(high, 366*duration.Day, -1) },
+		keyMemberAge:    func(s *Settings, high bool) { s.MemberAge = pick(high, 366*duration.Day, -1) },
+	} {
+		for _, high := range []bool{false, true} {
+			s := with()
+			change(&s, high)
+			if err := s.Validate(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s out of range (high %t): %v", name, high, err)
+			}
+		}
+	}
+	// Nothing files outside tests yet; the staff's side opens the modes (docs/filing.md).
+	if m := modes(); len(m) != 1 || m[0].Value != string(ModeOff) {
+		t.Errorf("modes %v", m)
 	}
 }
 
@@ -299,7 +331,7 @@ func TestPseudo(t *testing.T) {
 	e.connect(tokenA, "example/app", "example/docs")
 	e.gh.edit(func() { e.gh.repos[1].archived = true; e.gh.repos[0].files["x.yml"] = "name: [" })
 	call[Checked](e, "POST "+PathTest, map[string]any{})
-	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
+	e.s.Locales = testLocales{i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}}
 	a, summary := call[Account](e, "POST "+PathTargets, map[string]any{"targets": []string{"example/app"}, "accountId": botAccount})
 	i18ntest.NoEnglish(t, strings.NewReplacer("project-bot", "", "Example/App", "").Replace(summary))
 	if len(a.Targets) != 1 {

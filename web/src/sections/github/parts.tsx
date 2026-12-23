@@ -99,6 +99,9 @@ export function Targets({
               {!x.labels && x.problem === "" && (
                 <Badge variant="outline">{t("github.noLabels")}</Badge>
               )}
+              {x.unsearched !== "" && x.problem === "" && (
+                <Badge variant="outline">{t("github.unsearched", { reason: x.unsearched })}</Badge>
+              )}
               {o !== undefined && (
                 <Badge variant={o === "no" ? "destructive" : "outline"}>
                   {t(`github.opens.${o}`)}

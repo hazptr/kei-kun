@@ -2,6 +2,7 @@ package filing
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,8 +31,10 @@ const (
 	maxETag = 1 << 10
 	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
 	drainBody = 4 << 10
-	// limitWait is the wait after a rate limit that names none.
-	limitWait = time.Minute
+	// limitWait is the wait after a rate limit that names none; each next one in a row is twice as
+	// long, up to maxLimitWait.
+	limitWait    = time.Minute
+	maxLimitWait = time.Hour
 	// expiryHeader carries the token's end; absent on a token without one.
 	expiryHeader = "Github-Authentication-Token-Expiration"
 )
@@ -62,12 +66,7 @@ func isStatus(err error, codes ...int) bool {
 	if !ok {
 		return false
 	}
-	for _, c := range codes {
-		if se.code == c {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(codes, se.code)
 }
 
 // httpDoer is the HTTP client requests go through: ghhttp.NewClient's in production.
@@ -86,7 +85,9 @@ type Client struct {
 	turn  chan struct{} // holds one token while a request runs
 
 	mu      sync.Mutex
-	blocked time.Time // until when GitHub asked to wait
+	blocked time.Time     // until when GitHub asked to wait
+	guess   time.Duration // the last wait it named none for; 0 once a request went through
+	ahead   time.Duration // how far GitHub's clock is ahead, by its last answer
 }
 
 // NewClient returns the client, sent as kei-kun/version.
@@ -103,19 +104,23 @@ func newClient(h httpDoer, base *url.URL, version string, now func() time.Time) 
 type request struct {
 	method string
 	path   string // canonical: only segments ghhttp.ValidRepo, a number or a hash
+	query  url.Values
 	token  secrets.Value
 	body   any
 	etag   string
 	accept []int
+	// timeout and limit replace requestTimeout and maxBody when set.
+	timeout time.Duration
+	limit   int64
 }
 
-// response is a request's result; the body of a 200 is decoded into do's out.
+// response is a request's result; the body of a 200, or of an accepted 201, is decoded into do's out.
 type response struct {
 	status int
 	header http.Header
 }
 
-// do sends req and decodes a 200's JSON body into out (nil: not read).
+// do sends req and decodes the JSON body of a 200 or an accepted 201 into out (nil: not read).
 func (c *Client) do(ctx context.Context, req request, out any) (response, error) {
 	if err := c.allowed(); err != nil {
 		return response{}, err
@@ -129,7 +134,7 @@ func (c *Client) do(ctx context.Context, req request, out any) (response, error)
 	if err := c.allowed(); err != nil { // the request before may have hit the limit
 		return response{}, err
 	}
-	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	rctx, cancel := context.WithTimeout(ctx, cmp.Or(req.timeout, requestTimeout))
 	defer cancel()
 	res, err := c.send(rctx, req, out)
 	switch {
@@ -153,7 +158,7 @@ func (c *Client) allowed() error {
 
 func (c *Client) send(ctx context.Context, req request, out any) (response, error) {
 	u := *c.base
-	u.Path = req.path
+	u.Path, u.RawQuery = req.path, req.query.Encode()
 	var body io.Reader = http.NoBody
 	if req.body != nil {
 		b, err := json.Marshal(req.body)
@@ -190,35 +195,64 @@ func (c *Client) send(ctx context.Context, req request, out any) (response, erro
 // read turns a response into the request's outcome.
 func (c *Client) read(resp *http.Response, req request, out any) (response, error) {
 	res := response{status: resp.StatusCode, header: resp.Header}
+	c.answered(resp)
 	switch resp.StatusCode {
 	case http.StatusOK:
 		if out == nil {
 			return res, nil
 		}
-		return res, decode(resp, out)
+		return res, decode(resp, out, cmp.Or(req.limit, maxBody))
 	case http.StatusForbidden, http.StatusTooManyRequests:
-		until, ok := ghhttp.Limited(resp.Header, c.now())
-		if !ok && saysLimited(resp) {
-			until, ok = c.now().Add(limitWait), true
+		if until, ok := ghhttp.Limited(resp.Header, c.now()); ok {
+			return response{}, c.block(until)
 		}
-		if ok {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			if until.After(c.blocked) { // a shorter wait never cuts a longer one short
-				c.blocked = until
-			}
-			return response{}, &limitError{until: c.blocked}
+		if saysLimited(resp) {
+			return response{}, c.block(time.Time{})
 		}
 	}
-	for _, code := range req.accept {
-		if resp.StatusCode == code {
-			return res, nil
+	if slices.Contains(req.accept, resp.StatusCode) {
+		if resp.StatusCode == http.StatusCreated && out != nil {
+			return res, decode(resp, out, maxBody)
 		}
+		return res, nil
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return response{}, errRejected
 	}
 	return response{}, &statusError{code: resp.StatusCode}
+}
+
+// answered notes GitHub's clock, and that a request it took ends the guessed waits in a row.
+func (c *Client) answered(resp *http.Response) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		c.ahead = t.Sub(c.now())
+	}
+	if resp.StatusCode < http.StatusBadRequest {
+		c.guess = 0
+	}
+}
+
+// clock is now by GitHub's clock.
+func (c *Client) clock() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now().Add(c.ahead)
+}
+
+// block refuses requests until then; the zero time: GitHub named no time.
+func (c *Client) block(until time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if until.IsZero() {
+		c.guess = min(max(limitWait, 2*c.guess), maxLimitWait)
+		until = c.now().Add(c.guess)
+	}
+	if until.After(c.blocked) { // a shorter wait never cuts a longer one short
+		c.blocked = until
+	}
+	return &limitError{until: c.blocked}
 }
 
 // saysLimited reports whether a 403 or 429 without a limit's headers is one all the same: GitHub's
@@ -231,12 +265,12 @@ func saysLimited(resp *http.Response) bool {
 	var w struct {
 		Message string `json:"message"`
 	}
-	return decode(resp, &w) == nil && strings.Contains(strings.ToLower(w.Message), "rate limit")
+	return decode(resp, &w, maxBody) == nil && strings.Contains(strings.ToLower(w.Message), "rate limit")
 }
 
 // decode reads resp's JSON body into out, decompressed and capped.
-func decode(resp *http.Response, out any) error {
-	r, err := httpbody.Open(resp.Header, resp.Body, maxBody)
+func decode(resp *http.Response, out any, limit int64) error {
+	r, err := httpbody.Open(resp.Header, resp.Body, limit)
 	if err != nil {
 		return errResponse
 	}

@@ -402,8 +402,9 @@ where the answer is already known. Refusals name the limit and when it ends.
    | `201` with a readable body | `filed`, with number and URL |
    | `3xx` (the client follows none: renamed or moved) | nothing was created: `queued`, target `unavailable` |
    | `401`, or a limit | nothing was created: `queued`, account `rejected` or a pause |
-   | another `4xx` | nothing was created: `failed` with the reason and *Retry* |
-   | `201` with an unreadable body, a timeout, a lost connection, `5xx`, or a row found in `sending` at start | `unclear` |
+   | `403`, `404`, `410` | nothing was created: `queued`, target `refused` until *Test* finds it well again, since the token or the repository changed, not the issue |
+   | another `4xx` but `408` | nothing was created: `failed` with the reason and *Retry* |
+   | `201` with an unreadable body, a timeout, `408`, a lost connection, `5xx`, or a row found in `sending` at start | `unclear` |
 
 4. `unclear` is resolved by looking for the mark in
    `GET /repos/{r}/issues?creator=<login>&state=all&since=<attempt − 5 min>`, at 15 seconds, 1 minute

@@ -75,6 +75,63 @@ func (q *Queries) CheckedTarget(ctx context.Context, db DBTX, arg CheckedTargetP
 	return err
 }
 
+const countDrafts = `-- name: CountDrafts :one
+SELECT count(*)
+FROM github_drafts
+WHERE guild_id = $1
+`
+
+func (q *Queries) CountDrafts(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	row := db.QueryRow(ctx, countDrafts, guildID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOpen = `-- name: CountOpen :one
+SELECT count(*), coalesce(min(submitted_at), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NULL
+`
+
+type CountOpenRow struct {
+	Count   int64
+	Oldest  time.Time
+	Unclear int64
+}
+
+// What waits: how many, and since when the first of them.
+func (q *Queries) CountOpen(ctx context.Context, db DBTX, guildID int64) (CountOpenRow, error) {
+	row := db.QueryRow(ctx, countOpen, guildID)
+	var i CountOpenRow
+	err := row.Scan(&i.Count, &i.Oldest, &i.Unclear)
+	return i, err
+}
+
+const countOutcomes = `-- name: CountOutcomes :one
+SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > $2
+`
+
+type CountOutcomesParams struct {
+	GuildID int64
+	Since   time.Time
+}
+
+type CountOutcomesRow struct {
+	Failed     int64
+	Unlabelled int64
+}
+
+// How many failed since then, and how many are without a label of their form.
+func (q *Queries) CountOutcomes(ctx context.Context, db DBTX, arg CountOutcomesParams) (CountOutcomesRow, error) {
+	row := db.QueryRow(ctx, countOutcomes, arg.GuildID, arg.Since)
+	var i CountOutcomesRow
+	err := row.Scan(&i.Failed, &i.Unlabelled)
+	return i, err
+}
+
 const deleteAccount = `-- name: DeleteAccount :execrows
 DELETE FROM github_filing_account
 WHERE guild_id = $1
@@ -83,6 +140,25 @@ WHERE guild_id = $1
 // Its targets and their forms go with it.
 func (q *Queries) DeleteAccount(ctx context.Context, db DBTX, guildID int64) (int64, error) {
 	result, err := db.Exec(ctx, deleteAccount, guildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteDraft = `-- name: DeleteDraft :execrows
+DELETE FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND id = $3
+`
+
+type DeleteDraftParams struct {
+	GuildID int64
+	UserID  int64
+	ID      string
+}
+
+func (q *Queries) DeleteDraft(ctx context.Context, db DBTX, arg DeleteDraftParams) (int64, error) {
+	result, err := db.Exec(ctx, deleteDraft, arg.GuildID, arg.UserID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -132,6 +208,188 @@ func (q *Queries) DeleteRevocation(ctx context.Context, db DBTX, guildID int64) 
 	var login string
 	err := row.Scan(&login)
 	return login, err
+}
+
+const draftOf = `-- name: DraftOf :one
+SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND updated_at > $3
+`
+
+type DraftOfParams struct {
+	GuildID int64
+	UserID  int64
+	Since   time.Time
+}
+
+type DraftOfRow struct {
+	ID        string
+	RepoID    int64
+	File      string
+	Title     string
+	Answers   []byte
+	Number    *int64
+	Mark      []byte
+	Passed    *string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) DraftOf(ctx context.Context, db DBTX, arg DraftOfParams) (DraftOfRow, error) {
+	row := db.QueryRow(ctx, draftOf, arg.GuildID, arg.UserID, arg.Since)
+	var i DraftOfRow
+	err := row.Scan(
+		&i.ID,
+		&i.RepoID,
+		&i.File,
+		&i.Title,
+		&i.Answers,
+		&i.Number,
+		&i.Mark,
+		&i.Passed,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const dropBodies = `-- name: DropBodies :exec
+UPDATE github_filings
+SET body = NULL
+WHERE guild_id = $1 AND body IS NOT NULL AND finished_at <= $2::timestamptz
+`
+
+type DropBodiesParams struct {
+	GuildID int64
+	Before  time.Time
+}
+
+func (q *Queries) DropBodies(ctx context.Context, db DBTX, arg DropBodiesParams) error {
+	_, err := db.Exec(ctx, dropBodies, arg.GuildID, arg.Before)
+	return err
+}
+
+const expireFilings = `-- name: ExpireFilings :execrows
+UPDATE github_filings
+SET status = CASE status WHEN 'unclear' THEN 'failed' ELSE 'expired' END,
+    reason = CASE status WHEN 'unclear' THEN 'unclear' ELSE reason END, finished_at = $2::timestamptz
+WHERE guild_id = $1 AND status IN ('queued', 'unclear') AND submitted_at <= $3
+`
+
+type ExpireFilingsParams struct {
+	GuildID int64
+	Now     time.Time
+	Before  time.Time
+}
+
+// One whose issue may exist ends as failed: nobody could tell for that long.
+func (q *Queries) ExpireFilings(ctx context.Context, db DBTX, arg ExpireFilingsParams) (int64, error) {
+	result, err := db.Exec(ctx, expireFilings, arg.GuildID, arg.Now, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const filingOfDraft = `-- name: FilingOfDraft :one
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND draft_id = $3
+`
+
+type FilingOfDraftParams struct {
+	GuildID int64
+	UserID  int64
+	DraftID string
+}
+
+type FilingOfDraftRow struct {
+	Number      int64
+	Repo        string
+	Title       string
+	Status      string
+	Reason      string
+	Issue       *int32
+	Dropped     []string
+	UserID      int64
+	SubmittedAt time.Time
+}
+
+func (q *Queries) FilingOfDraft(ctx context.Context, db DBTX, arg FilingOfDraftParams) (FilingOfDraftRow, error) {
+	row := db.QueryRow(ctx, filingOfDraft, arg.GuildID, arg.UserID, arg.DraftID)
+	var i FilingOfDraftRow
+	err := row.Scan(
+		&i.Number,
+		&i.Repo,
+		&i.Title,
+		&i.Status,
+		&i.Reason,
+		&i.Issue,
+		&i.Dropped,
+		&i.UserID,
+		&i.SubmittedAt,
+	)
+	return i, err
+}
+
+const finishFailed = `-- name: FinishFailed :execrows
+UPDATE github_filings
+SET status = 'failed', reason = $5, finished_at = $6::timestamptz
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4
+`
+
+type FinishFailedParams struct {
+	GuildID  int64
+	Number   int64
+	Status   string
+	Attempts int32
+	Reason   string
+	Now      time.Time
+}
+
+func (q *Queries) FinishFailed(ctx context.Context, db DBTX, arg FinishFailedParams) (int64, error) {
+	result, err := db.Exec(ctx, finishFailed,
+		arg.GuildID,
+		arg.Number,
+		arg.Status,
+		arg.Attempts,
+		arg.Reason,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishFiled = `-- name: FinishFiled :execrows
+UPDATE github_filings
+SET status = 'filed', reason = '', issue = $6::integer, dropped = $5, finished_at = $7::timestamptz
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4
+`
+
+type FinishFiledParams struct {
+	GuildID  int64
+	Number   int64
+	Status   string
+	Attempts int32
+	Dropped  []string
+	Issue    int32
+	Now      time.Time
+}
+
+func (q *Queries) FinishFiled(ctx context.Context, db DBTX, arg FinishFiledParams) (int64, error) {
+	result, err := db.Exec(ctx, finishFiled,
+		arg.GuildID,
+		arg.Number,
+		arg.Status,
+		arg.Attempts,
+		arg.Dropped,
+		arg.Issue,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const finishRevocation = `-- name: FinishRevocation :exec
@@ -232,6 +490,105 @@ func (q *Queries) GetRevocation(ctx context.Context, db DBTX, guildID int64) (Ge
 	return i, err
 }
 
+const holdAll = `-- name: HoldAll :exec
+UPDATE github_filings
+SET reason = $2
+WHERE guild_id = $1 AND status = 'queued' AND reason <> $2
+`
+
+type HoldAllParams struct {
+	GuildID int64
+	Reason  string
+}
+
+// Everything queued waits for the same reason.
+func (q *Queries) HoldAll(ctx context.Context, db DBTX, arg HoldAllParams) error {
+	_, err := db.Exec(ctx, holdAll, arg.GuildID, arg.Reason)
+	return err
+}
+
+const insertFiling = `-- name: InsertFiling :exec
+INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels,
+                            assignees, issue_type, mark, repeat_hash, submitted_at, next_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::timestamptz,
+        $17::timestamptz)
+`
+
+type InsertFilingParams struct {
+	GuildID    int64
+	Number     int64
+	DraftID    string
+	UserID     int64
+	RepoID     int64
+	Repo       string
+	File       string
+	Form       string
+	AccountID  int64
+	Title      string
+	Body       *string
+	Labels     []string
+	Assignees  []string
+	IssueType  string
+	Mark       []byte
+	RepeatHash []byte
+	Now        time.Time
+}
+
+func (q *Queries) InsertFiling(ctx context.Context, db DBTX, arg InsertFilingParams) error {
+	_, err := db.Exec(ctx, insertFiling,
+		arg.GuildID,
+		arg.Number,
+		arg.DraftID,
+		arg.UserID,
+		arg.RepoID,
+		arg.Repo,
+		arg.File,
+		arg.Form,
+		arg.AccountID,
+		arg.Title,
+		arg.Body,
+		arg.Labels,
+		arg.Assignees,
+		arg.IssueType,
+		arg.Mark,
+		arg.RepeatHash,
+		arg.Now,
+	)
+	return err
+}
+
+const interrupted = `-- name: Interrupted :execrows
+UPDATE github_filings
+SET status = 'unclear', looks = 0, next_at = attempt_at + interval '15 seconds'
+WHERE guild_id = $1 AND status = 'sending'
+`
+
+// Filings whose request was running when the bot stopped: nobody knows how it ended.
+func (q *Queries) Interrupted(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	result, err := db.Exec(ctx, interrupted, guildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const issueTaken = `-- name: IssueTaken :one
+SELECT EXISTS (SELECT FROM github_filings WHERE guild_id = $1 AND repo_id = $2 AND issue = $3::integer)
+`
+
+type IssueTakenParams struct {
+	GuildID int64
+	RepoID  int64
+	Issue   int32
+}
+
+func (q *Queries) IssueTaken(ctx context.Context, db DBTX, arg IssueTakenParams) (bool, error) {
+	row := db.QueryRow(ctx, issueTaken, arg.GuildID, arg.RepoID, arg.Issue)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listForms = `-- name: ListForms :many
 SELECT repo_id, file, sha, size
 FROM github_forms
@@ -317,6 +674,65 @@ func (q *Queries) ListTargets(ctx context.Context, db DBTX, guildID int64) ([]Li
 	return items, nil
 }
 
+const lockDraft = `-- name: LockDraft :one
+SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+FROM github_drafts
+WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > $4
+FOR UPDATE
+`
+
+type LockDraftParams struct {
+	GuildID int64
+	UserID  int64
+	ID      string
+	Since   time.Time
+}
+
+type LockDraftRow struct {
+	ID        string
+	RepoID    int64
+	File      string
+	Title     string
+	Answers   []byte
+	Number    *int64
+	Mark      []byte
+	Passed    *string
+	UpdatedAt time.Time
+}
+
+// The member's own draft of that ID, held until the transaction ends.
+func (q *Queries) LockDraft(ctx context.Context, db DBTX, arg LockDraftParams) (LockDraftRow, error) {
+	row := db.QueryRow(ctx, lockDraft,
+		arg.GuildID,
+		arg.UserID,
+		arg.ID,
+		arg.Since,
+	)
+	var i LockDraftRow
+	err := row.Scan(
+		&i.ID,
+		&i.RepoID,
+		&i.File,
+		&i.Title,
+		&i.Answers,
+		&i.Number,
+		&i.Mark,
+		&i.Passed,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockFilings = `-- name: LockFilings :exec
+SELECT pg_advisory_xact_lock(hashtextextended('github_filings', $1::bigint))
+`
+
+// Serialises what submits, and what counts it against the limits.
+func (q *Queries) LockFilings(ctx context.Context, db DBTX, guildID int64) error {
+	_, err := db.Exec(ctx, lockFilings, guildID)
+	return err
+}
+
 const lockTarget = `-- name: LockTarget :one
 SELECT repo_id
 FROM github_filing_targets
@@ -335,6 +751,346 @@ func (q *Queries) LockTarget(ctx context.Context, db DBTX, arg LockTargetParams)
 	var repo_id int64
 	err := row.Scan(&repo_id)
 	return repo_id, err
+}
+
+const looked = `-- name: Looked :execrows
+UPDATE github_filings
+SET looks = $4, next_at = $5
+WHERE guild_id = $1 AND number = $2 AND status = 'unclear' AND attempts = $3
+`
+
+type LookedParams struct {
+	GuildID  int64
+	Number   int64
+	Attempts int32
+	Looks    int32
+	NextAt   time.Time
+}
+
+// A read that did not find the issue (looks counts it), or that failed.
+func (q *Queries) Looked(ctx context.Context, db DBTX, arg LookedParams) (int64, error) {
+	result, err := db.Exec(ctx, looked,
+		arg.GuildID,
+		arg.Number,
+		arg.Attempts,
+		arg.Looks,
+		arg.NextAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markDraft = `-- name: MarkDraft :one
+UPDATE github_drafts
+SET number = nextval('github_filing_numbers'), mark = $4
+WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND number IS NULL
+RETURNING number::bigint
+`
+
+type MarkDraftParams struct {
+	GuildID int64
+	UserID  int64
+	ID      string
+	Mark    []byte
+}
+
+// Draws the draft's number, once.
+func (q *Queries) MarkDraft(ctx context.Context, db DBTX, arg MarkDraftParams) (int64, error) {
+	row := db.QueryRow(ctx, markDraft,
+		arg.GuildID,
+		arg.UserID,
+		arg.ID,
+		arg.Mark,
+	)
+	var number int64
+	err := row.Scan(&number)
+	return number, err
+}
+
+const markUnclear = `-- name: MarkUnclear :execrows
+UPDATE github_filings
+SET status = 'unclear', looks = 0, next_at = $4
+WHERE guild_id = $1 AND number = $2 AND status = 'sending' AND attempts = $3
+`
+
+type MarkUnclearParams struct {
+	GuildID  int64
+	Number   int64
+	Attempts int32
+	NextAt   time.Time
+}
+
+func (q *Queries) MarkUnclear(ctx context.Context, db DBTX, arg MarkUnclearParams) (int64, error) {
+	result, err := db.Exec(ctx, markUnclear,
+		arg.GuildID,
+		arg.Number,
+		arg.Attempts,
+		arg.NextAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const memberFilings = `-- name: MemberFilings :many
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2
+ORDER BY submitted_at DESC, number DESC
+LIMIT $3
+`
+
+type MemberFilingsParams struct {
+	GuildID int64
+	UserID  int64
+	MaxRows int32
+}
+
+type MemberFilingsRow struct {
+	Number      int64
+	Repo        string
+	Title       string
+	Status      string
+	Reason      string
+	Issue       *int32
+	Dropped     []string
+	UserID      int64
+	SubmittedAt time.Time
+}
+
+// The member's filings, newest first.
+func (q *Queries) MemberFilings(ctx context.Context, db DBTX, arg MemberFilingsParams) ([]MemberFilingsRow, error) {
+	rows, err := db.Query(ctx, memberFilings, arg.GuildID, arg.UserID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MemberFilingsRow
+	for rows.Next() {
+		var i MemberFilingsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Repo,
+			&i.Title,
+			&i.Status,
+			&i.Reason,
+			&i.Issue,
+			&i.Dropped,
+			&i.UserID,
+			&i.SubmittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextDue = `-- name: NextDue :one
+SELECT min(next_at)::timestamptz AS next_at
+FROM github_filings
+WHERE guild_id = $1 AND status = $2
+HAVING min(next_at) IS NOT NULL
+`
+
+type NextDueParams struct {
+	GuildID int64
+	Status  string
+}
+
+func (q *Queries) NextDue(ctx context.Context, db DBTX, arg NextDueParams) (time.Time, error) {
+	row := db.QueryRow(ctx, nextDue, arg.GuildID, arg.Status)
+	var next_at time.Time
+	err := row.Scan(&next_at)
+	return next_at, err
+}
+
+const nextQueued = `-- name: NextQueued :one
+SELECT number, user_id, repo_id, repo, file, account_id, title, body::text AS body, labels, assignees, issue_type, mark, attempts,
+       resent
+FROM github_filings
+WHERE guild_id = $1 AND status = 'queued' AND next_at <= $2
+ORDER BY number
+LIMIT 1
+`
+
+type NextQueuedParams struct {
+	GuildID int64
+	Now     time.Time
+}
+
+type NextQueuedRow struct {
+	Number    int64
+	UserID    int64
+	RepoID    int64
+	Repo      string
+	File      string
+	AccountID int64
+	Title     string
+	Body      string
+	Labels    []string
+	Assignees []string
+	IssueType string
+	Mark      []byte
+	Attempts  int32
+	Resent    bool
+}
+
+// The filing to send now. body is only NULL on one that ended.
+func (q *Queries) NextQueued(ctx context.Context, db DBTX, arg NextQueuedParams) (NextQueuedRow, error) {
+	row := db.QueryRow(ctx, nextQueued, arg.GuildID, arg.Now)
+	var i NextQueuedRow
+	err := row.Scan(
+		&i.Number,
+		&i.UserID,
+		&i.RepoID,
+		&i.Repo,
+		&i.File,
+		&i.AccountID,
+		&i.Title,
+		&i.Body,
+		&i.Labels,
+		&i.Assignees,
+		&i.IssueType,
+		&i.Mark,
+		&i.Attempts,
+		&i.Resent,
+	)
+	return i, err
+}
+
+const nextUnclear = `-- name: NextUnclear :one
+SELECT number, user_id, repo_id, repo, file, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at,
+       search_from::timestamptz AS search_from, looks
+FROM github_filings
+WHERE guild_id = $1 AND status = 'unclear' AND next_at <= $2
+ORDER BY next_at, number
+LIMIT 1
+`
+
+type NextUnclearParams struct {
+	GuildID int64
+	Now     time.Time
+}
+
+type NextUnclearRow struct {
+	Number     int64
+	UserID     int64
+	RepoID     int64
+	Repo       string
+	File       string
+	AccountID  int64
+	Labels     []string
+	Mark       []byte
+	Attempts   int32
+	Resent     bool
+	AttemptAt  time.Time
+	SearchFrom time.Time
+	Looks      int32
+}
+
+// The filing to look for now.
+func (q *Queries) NextUnclear(ctx context.Context, db DBTX, arg NextUnclearParams) (NextUnclearRow, error) {
+	row := db.QueryRow(ctx, nextUnclear, arg.GuildID, arg.Now)
+	var i NextUnclearRow
+	err := row.Scan(
+		&i.Number,
+		&i.UserID,
+		&i.RepoID,
+		&i.Repo,
+		&i.File,
+		&i.AccountID,
+		&i.Labels,
+		&i.Mark,
+		&i.Attempts,
+		&i.Resent,
+		&i.AttemptAt,
+		&i.SearchFrom,
+		&i.Looks,
+	)
+	return i, err
+}
+
+const passDraft = `-- name: PassDraft :execrows
+UPDATE github_drafts
+SET passed = title, updated_at = $4
+WHERE guild_id = $1 AND user_id = $2 AND id = $3
+`
+
+type PassDraftParams struct {
+	GuildID   int64
+	UserID    int64
+	ID        string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PassDraft(ctx context.Context, db DBTX, arg PassDraftParams) (int64, error) {
+	result, err := db.Exec(ctx, passDraft,
+		arg.GuildID,
+		arg.UserID,
+		arg.ID,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const publishedSince = `-- name: PublishedSince :many
+SELECT attempt_at::timestamptz AS attempt_at
+FROM github_filings
+WHERE guild_id = $1 AND attempt_at > $2::timestamptz AND status IN ('filed', 'sending', 'unclear')
+ORDER BY attempt_at DESC
+LIMIT $3
+`
+
+type PublishedSinceParams struct {
+	GuildID int64
+	Since   time.Time
+	MaxRows int32
+}
+
+// When requests that did or may have created an issue were made since then, newest first.
+func (q *Queries) PublishedSince(ctx context.Context, db DBTX, arg PublishedSinceParams) ([]time.Time, error) {
+	rows, err := db.Query(ctx, publishedSince, arg.GuildID, arg.Since, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []time.Time
+	for rows.Next() {
+		var attempt_at time.Time
+		if err := rows.Scan(&attempt_at); err != nil {
+			return nil, err
+		}
+		items = append(items, attempt_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeDrafts = `-- name: PurgeDrafts :exec
+DELETE FROM github_drafts
+WHERE guild_id = $1 AND updated_at <= $2
+`
+
+type PurgeDraftsParams struct {
+	GuildID int64
+	Before  time.Time
+}
+
+func (q *Queries) PurgeDrafts(ctx context.Context, db DBTX, arg PurgeDraftsParams) error {
+	_, err := db.Exec(ctx, purgeDrafts, arg.GuildID, arg.Before)
+	return err
 }
 
 const putAccount = `-- name: PutAccount :exec
@@ -367,6 +1123,43 @@ func (q *Queries) PutAccount(ctx context.Context, db DBTX, arg PutAccountParams)
 		arg.ExpiresAt,
 		arg.ConnectedBy,
 		arg.Now,
+	)
+	return err
+}
+
+const putDraft = `-- name: PutDraft :exec
+INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, passed, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title, answers = EXCLUDED.answers,
+    passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
+    number = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.number END,
+    mark = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.mark END
+`
+
+type PutDraftParams struct {
+	GuildID   int64
+	UserID    int64
+	ID        string
+	RepoID    int64
+	File      string
+	Title     string
+	Answers   []byte
+	Passed    *string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutDraft(ctx context.Context, db DBTX, arg PutDraftParams) error {
+	_, err := db.Exec(ctx, putDraft,
+		arg.GuildID,
+		arg.UserID,
+		arg.ID,
+		arg.RepoID,
+		arg.File,
+		arg.Title,
+		arg.Answers,
+		arg.Passed,
+		arg.UpdatedAt,
 	)
 	return err
 }
@@ -453,6 +1246,158 @@ func (q *Queries) PutTarget(ctx context.Context, db DBTX, arg PutTargetParams) e
 	return err
 }
 
+const repeatOf = `-- name: RepeatOf :one
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > $3 AND repeat_hash = $2 AND status NOT IN ('failed', 'expired')
+ORDER BY submitted_at, number
+LIMIT 1
+`
+
+type RepeatOfParams struct {
+	GuildID    int64
+	RepeatHash []byte
+	Since      time.Time
+}
+
+type RepeatOfRow struct {
+	Number      int64
+	Repo        string
+	Title       string
+	Status      string
+	Reason      string
+	Issue       *int32
+	Dropped     []string
+	UserID      int64
+	SubmittedAt time.Time
+}
+
+// The first filing of the same text since then that has not ended without an issue.
+func (q *Queries) RepeatOf(ctx context.Context, db DBTX, arg RepeatOfParams) (RepeatOfRow, error) {
+	row := db.QueryRow(ctx, repeatOf, arg.GuildID, arg.RepeatHash, arg.Since)
+	var i RepeatOfRow
+	err := row.Scan(
+		&i.Number,
+		&i.Repo,
+		&i.Title,
+		&i.Status,
+		&i.Reason,
+		&i.Issue,
+		&i.Dropped,
+		&i.UserID,
+		&i.SubmittedAt,
+	)
+	return i, err
+}
+
+const requeue = `-- name: Requeue :execrows
+UPDATE github_filings
+SET status = 'queued', reason = $5, next_at = $6
+WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4
+`
+
+type RequeueParams struct {
+	GuildID  int64
+	Number   int64
+	Status   string
+	Attempts int32
+	Reason   string
+	NextAt   time.Time
+}
+
+// Nothing was created: it waits until next_at for reason.
+func (q *Queries) Requeue(ctx context.Context, db DBTX, arg RequeueParams) (int64, error) {
+	result, err := db.Exec(ctx, requeue,
+		arg.GuildID,
+		arg.Number,
+		arg.Status,
+		arg.Attempts,
+		arg.Reason,
+		arg.NextAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resend = `-- name: Resend :execrows
+UPDATE github_filings
+SET status = 'queued', reason = '', resent = true, next_at = $4
+WHERE guild_id = $1 AND number = $2 AND status = 'unclear' AND attempts = $3 AND NOT resent
+`
+
+type ResendParams struct {
+	GuildID  int64
+	Number   int64
+	Attempts int32
+	NextAt   time.Time
+}
+
+func (q *Queries) Resend(ctx context.Context, db DBTX, arg ResendParams) (int64, error) {
+	result, err := db.Exec(ctx, resend,
+		arg.GuildID,
+		arg.Number,
+		arg.Attempts,
+		arg.NextAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sameTitle = `-- name: SameTitle :many
+SELECT issue::integer AS issue, title
+FROM github_filings
+WHERE guild_id = $1 AND submitted_at > $4 AND repo_id = $2 AND user_id <> $3 AND status = 'filed'
+  AND lower(title) = lower($5::text)
+ORDER BY submitted_at DESC
+LIMIT $6
+`
+
+type SameTitleParams struct {
+	GuildID int64
+	RepoID  int64
+	UserID  int64
+	Since   time.Time
+	Title   string
+	MaxRows int32
+}
+
+type SameTitleRow struct {
+	Issue int32
+	Title string
+}
+
+// Issues other members filed since then in the repository under the same title.
+func (q *Queries) SameTitle(ctx context.Context, db DBTX, arg SameTitleParams) ([]SameTitleRow, error) {
+	rows, err := db.Query(ctx, sameTitle,
+		arg.GuildID,
+		arg.RepoID,
+		arg.UserID,
+		arg.Since,
+		arg.Title,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SameTitleRow
+	for rows.Next() {
+		var i SameTitleRow
+		if err := rows.Scan(&i.Issue, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setAccountState = `-- name: SetAccountState :execrows
 UPDATE github_filing_account
 SET state = $3, checked_at = $4
@@ -500,6 +1445,22 @@ func (q *Queries) SetExpiryNotice(ctx context.Context, db DBTX, arg SetExpiryNot
 	return result.RowsAffected(), nil
 }
 
+const setLogged = `-- name: SetLogged :exec
+UPDATE github_filings
+SET logged = true
+WHERE guild_id = $1 AND number = $2
+`
+
+type SetLoggedParams struct {
+	GuildID int64
+	Number  int64
+}
+
+func (q *Queries) SetLogged(ctx context.Context, db DBTX, arg SetLoggedParams) error {
+	_, err := db.Exec(ctx, setLogged, arg.GuildID, arg.Number)
+	return err
+}
+
 const setTargetForms = `-- name: SetTargetForms :exec
 UPDATE github_filing_targets
 SET forms_source = $3, forms_etag = $4, forms_read_at = $5::timestamptz
@@ -523,4 +1484,188 @@ func (q *Queries) SetTargetForms(ctx context.Context, db DBTX, arg SetTargetForm
 		arg.ReadAt,
 	)
 	return err
+}
+
+const setTold = `-- name: SetTold :exec
+UPDATE github_filings
+SET told = $3
+WHERE guild_id = $1 AND number = $2
+`
+
+type SetToldParams struct {
+	GuildID int64
+	Number  int64
+	Told    string
+}
+
+func (q *Queries) SetTold(ctx context.Context, db DBTX, arg SetToldParams) error {
+	_, err := db.Exec(ctx, setTold, arg.GuildID, arg.Number, arg.Told)
+	return err
+}
+
+const startSending = `-- name: StartSending :execrows
+UPDATE github_filings
+SET status = 'sending', reason = '', attempts = attempts + 1, attempt_at = $4::timestamptz,
+    search_from = LEAST(search_from, $5::timestamptz), looks = 0
+WHERE guild_id = $1 AND number = $2 AND status = 'queued' AND attempts = $3
+`
+
+type StartSendingParams struct {
+	GuildID    int64
+	Number     int64
+	Attempts   int32
+	Now        time.Time
+	SearchFrom time.Time
+}
+
+func (q *Queries) StartSending(ctx context.Context, db DBTX, arg StartSendingParams) (int64, error) {
+	result, err := db.Exec(ctx, startSending,
+		arg.GuildID,
+		arg.Number,
+		arg.Attempts,
+		arg.Now,
+		arg.SearchFrom,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const submittedBy = `-- name: SubmittedBy :many
+SELECT submitted_at
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND submitted_at > $3
+ORDER BY submitted_at DESC
+LIMIT $4
+`
+
+type SubmittedByParams struct {
+	GuildID int64
+	UserID  int64
+	Since   time.Time
+	MaxRows int32
+}
+
+// When the member submitted since then, newest first.
+func (q *Queries) SubmittedBy(ctx context.Context, db DBTX, arg SubmittedByParams) ([]time.Time, error) {
+	rows, err := db.Query(ctx, submittedBy,
+		arg.GuildID,
+		arg.UserID,
+		arg.Since,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []time.Time
+	for rows.Next() {
+		var submitted_at time.Time
+		if err := rows.Scan(&submitted_at); err != nil {
+			return nil, err
+		}
+		items = append(items, submitted_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const untold = `-- name: Untold :many
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, told, logged
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+ORDER BY number
+LIMIT $2
+`
+
+type UntoldParams struct {
+	GuildID int64
+	MaxRows int32
+}
+
+type UntoldRow struct {
+	Number      int64
+	Repo        string
+	Title       string
+	Status      string
+	Reason      string
+	Issue       *int32
+	Dropped     []string
+	UserID      int64
+	SubmittedAt time.Time
+	Told        string
+	Logged      bool
+}
+
+// Ended filings the member or the mod log has still to hear of.
+func (q *Queries) Untold(ctx context.Context, db DBTX, arg UntoldParams) ([]UntoldRow, error) {
+	rows, err := db.Query(ctx, untold, arg.GuildID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UntoldRow
+	for rows.Next() {
+		var i UntoldRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Repo,
+			&i.Title,
+			&i.Status,
+			&i.Reason,
+			&i.Issue,
+			&i.Dropped,
+			&i.UserID,
+			&i.SubmittedAt,
+			&i.Told,
+			&i.Logged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waiting = `-- name: Waiting :many
+SELECT number, reason
+FROM github_filings
+WHERE guild_id = $1 AND number = ANY ($2::bigint[]) AND finished_at IS NULL AND reason <> ''
+`
+
+type WaitingParams struct {
+	GuildID int64
+	Numbers []int64
+}
+
+type WaitingRow struct {
+	Number int64
+	Reason string
+}
+
+// Why each of these filings waits.
+func (q *Queries) Waiting(ctx context.Context, db DBTX, arg WaitingParams) ([]WaitingRow, error) {
+	rows, err := db.Query(ctx, waiting, arg.GuildID, arg.Numbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WaitingRow
+	for rows.Next() {
+		var i WaitingRow
+		if err := rows.Scan(&i.Number, &i.Reason); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

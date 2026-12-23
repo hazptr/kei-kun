@@ -4,9 +4,11 @@ import { useApi } from "@/app/api";
 import { pollEvery } from "@/app/query";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { GroupForm } from "@/sections/settings/page";
+import { useGroups } from "@/sections/settings/queries";
 import { AccountCard } from "./account";
 import { FormsCard } from "./forms";
-import { accountKey, accountPath, pollAccount } from "./model";
+import { accountKey, accountPath, filingGroup, formsField, pollAccount } from "./model";
 
 /** /m/github/setup: the connected account and its repositories, and the forms offered. */
 export function SetupPage() {
@@ -29,8 +31,16 @@ export function SetupPage() {
         <>
           <AccountCard account={query.data} />
           <FormsCard account={query.data} />
+          <FilingSettings />
         </>
       )}
     </div>
   );
+}
+
+/** Who may file and the limits: the settings group's form, but for the forms' switches above. */
+function FilingSettings() {
+  const group = useGroups().data?.groups.find((g) => g.name === filingGroup);
+  // The forms card shows the groups loading, and their error.
+  return group === undefined ? null : <GroupForm current={group} without={[formsField]} />;
 }

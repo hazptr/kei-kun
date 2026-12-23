@@ -667,6 +667,7 @@ const messages = {
   "github.role.none": "None",
   "github.writeAccess": "Write access",
   "github.noLabels": "Labels: not set by GitHub",
+  "github.unsearched": "Duplicate search: off, {reason}",
   "github.opens.yes": "Can open issues",
   "github.opens.no": "Can't open issues",
   "github.opens.unknown": "Opening issues: not checked",
