@@ -132,6 +132,22 @@
       }
     }
   },
+  "tag_empty": "Tag empty.",
+  "@tag_empty": {
+    "description": "Refusal: a rule set to answer with a tag names none."
+  },
+  "tag_unavailable": "Tag not available.",
+  "@tag_unavailable": {
+    "description": "Refusal: the tag a rule or a test names doesn't exist, or its editor may not use it."
+  },
+  "tags_off": "Tags off.",
+  "@tags_off": {
+    "description": "Refusal: a rule can't take a tag while the tags module is off."
+  },
+  "answer_both": "Text or tag, not both.",
+  "@answer_both": {
+    "description": "Refusal: a rule has both a text and a tag to answer with."
+  },
   "channels_full": "Channels over {max, number}.",
   "@channels_full": {
     "description": "Refusal: a rule's channel list has too many channels.",
@@ -397,5 +413,13 @@
   "health.replies": "Replies",
   "@health.replies": {
     "description": "Name of a queue in the module's health: answers waiting to be sent."
+  },
+  "health.tag_missing": "Tag missing",
+  "@health.tag_missing": {
+    "description": "Health: the tag the named auto response answers with was deleted, so the rule answers nothing."
+  },
+  "health.tags_off": "Tags off",
+  "@health.tags_off": {
+    "description": "Health: the named auto response answers with a tag, but the tags module is off, so the rule answers nothing."
   }
 }

@@ -109,7 +109,7 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 	var rows []listRow
 	if err := m.read(ctx, func(dq db.DBTX) error {
 		var err error
-		rows, err = listTags(ctx, dq, m.guild, viewerOf(r), after.Name, likeEscape(q), limit+1)
+		rows, err = listTags(ctx, dq, m.guild, viewerOf(webapi.ViewerOf(r)), after.Name, likeEscape(q), limit+1)
 		return err
 	}); err != nil {
 		return Tags{}, fmt.Errorf("tag list: %w", err)
@@ -140,7 +140,7 @@ func (m *Module) getTag(r *http.Request) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	v := viewerOf(r)
+	v := viewerOf(webapi.ViewerOf(r))
 	return m.tagView(r.Context(), id, &v)
 }
 
@@ -151,9 +151,8 @@ type viewer struct {
 	manager bool
 }
 
-// viewerOf is r's viewer as tags see them.
-func viewerOf(r *http.Request) viewer {
-	v := webapi.ViewerOf(r)
+// viewerOf is v as tags see them.
+func viewerOf(v webapi.Viewer) viewer {
 	return viewer{roles: v.Member.RoleIDs, manager: v.Can(CapManage)}
 }
 

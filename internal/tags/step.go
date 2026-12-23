@@ -116,7 +116,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	who := caller{
 		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args,
-		avatar: avatarOf(dm.Author, dm.Member, m.guild),
+		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
 	}
 	j := &replyJob{
 		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.body(), who), caller: who, at: now,

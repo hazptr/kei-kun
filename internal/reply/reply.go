@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 )
 
 // MemberText reports whether msg is a member's own text: a default message or a reply, not
@@ -31,4 +32,15 @@ func ShownName(u discord.User, m *discord.Member) string {
 func HasLink(s string) bool {
 	s = strings.ToLower(s)
 	return strings.Contains(s, "http://") || strings.Contains(s, "https://")
+}
+
+// AvatarURL is the link of the avatar u shows in the server: their server avatar (m, with the
+// server's ID), else their own, else Discord's default.
+func AvatarURL(u discord.User, m *discord.Member, guild snowflake.ID) string {
+	if m != nil && m.Avatar != nil {
+		mm := *m
+		mm.User, mm.GuildID = u, guild
+		return mm.EffectiveAvatarURL()
+	}
+	return u.EffectiveAvatarURL()
 }

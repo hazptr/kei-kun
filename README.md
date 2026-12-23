@@ -33,7 +33,7 @@ in Go with Postgres, as one container.
   TagScript idioms. Starts in shadow mode.
 - **Auto responses** ([docs](docs/autoresp.md)): rules answering messages that match an exact text, a
   start, a word, a part or a regular expression, with captures and placeholders in the response,
-  channel lists and a cooldown, and optionally deleting the message. Made on the dashboard, with a
+  channel lists and a cooldown, and optionally deleting the message. The answer can also be a tag. Made on the dashboard, with a
   test box and an import of Carl-bot's triggers. Rules can also read
   [the text in screenshots](docs/imagetext.md) and name the extension a message is about. Off by default, with a shadow mode.
 - **Sticky messages** ([docs](docs/sticky.md)): an embed or a text kept at the bottom of a channel,

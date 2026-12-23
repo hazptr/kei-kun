@@ -67,6 +67,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/webapi"
 	"github.com/hazptr/kei-kun/locales"
 )
@@ -300,10 +301,10 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 
 // tagsModule builds the tags module in its mode with its chain step and dashboard section, or
 // its stand-in alone. acc answers tags.manage for the members a restricted tag's roles don't
-// open.
+// open. The tags are what auto responses answer with, none when the module isn't built.
 func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
 	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
-) (core.Module, []core.Trigger, []webapi.Provider) {
+) (core.Module, []core.Trigger, []webapi.Provider, tagtext.Source) {
 	var t *tags.Module
 	m, built := fb.feature("tags", set.tags.problems, func(out discordOut) core.Module {
 		t = tags.New(tags.Deps{
@@ -313,19 +314,20 @@ func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgx
 		return t
 	})
 	if !built {
-		return m, nil, nil
+		return m, nil, nil, tagtext.Off{}
 	}
-	return t, []core.Trigger{t}, []webapi.Provider{t}
+	src := t.Source()
+	return t, []core.Trigger{t}, []webapi.Provider{t}, src
 }
 
 // autorespModule builds the auto responses module in its mode with its chain step and dashboard
-// section, or its stand-in alone. It has no settings group of its own.
-func autorespModule(fb *featureBuild, d featureDeps) (core.Module, []core.Trigger, []webapi.Provider) {
+// section, or its stand-in alone, over the tags' texts. It has no settings group of its own.
+func autorespModule(fb *featureBuild, d featureDeps, texts tagtext.Source) (core.Module, []core.Trigger, []webapi.Provider) {
 	var a *autoresp.Module
 	m, built := fb.feature(autoresp.Name, nil, func(out discordOut) core.Module {
 		a = autoresp.New(autoresp.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
-			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Global: d.global, Now: time.Now, Log: d.log,
+			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global, Now: time.Now, Log: d.log,
 		})
 		return a
 	})
@@ -551,10 +553,10 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 		chain = append(chain, as)
 	}
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
-	tagsMod, tagsStep, tagsPages := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.log)
+	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
 	// Auto responses skip what tags claimed (ADR 0023).
-	arMod, arStep, arPages := autorespModule(fb, d)
+	arMod, arStep, arPages := autorespModule(fb, d, texts)
 	mods, chain = append(mods, arMod), append(chain, arStep...)
 	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
 	stMod, stPages := stickyModule(fb, d)

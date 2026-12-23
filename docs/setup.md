@@ -75,7 +75,7 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam`, `mod` | log posts; the messages logging caches and anti-spam watches; channel actions |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` and `autoresp` (Send Messages, Read Message History), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge` |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` (Send Messages, Read Message History), `autoresp` (all but Attach Files), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge` |
 | Send Messages in Threads | `github`, `tags`, `autoresp`, `levels` | replies to issue references, tags, auto responses and level-up announcements in threads |
 | Manage Messages | `antispam`, `tags`, `autoresp`, `mod` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags and the matched messages of auto responses set to; `/purge` |
 | Manage Channels | `mod` | `/slowmode` |

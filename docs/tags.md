@@ -69,6 +69,12 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
 
 Any other text in braces is sent as written; there is no TagScript.
 
+## In auto responses
+
+An [auto response](autoresp.md#tags) can answer with a tag. It takes the tag's text and embed only; the
+[options](#options), the cooldown and the uses are for calls. A tag that rules use can be deleted: those
+rules then answer nothing and the Auto responses page shows `Tag missing`. The delete dialog doesn't name them.
+
 ## Embeds
 
 A tag may have one embed: title, title link, color, description, up to 25 fields (name, value,
@@ -195,7 +201,8 @@ import with its summary (`tags import: 3 created, …`, `; dry run` for one).
 The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next start;
 [architecture.md](architecture.md#module-modes)):
 
-- **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered.
+- **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered. Auto responses
+  that answer with a tag send nothing.
 - **Shadow**: prefix calls are logged as `would answer tag` and get no reply (nor a deleted
   call), whatever `shadow` says, and pass on (a `github` reference in the same message may still be answered). `/tag` and
   `/tags` aren't registered, so the old bot's stay the live ones. The Tags page and its edits, the

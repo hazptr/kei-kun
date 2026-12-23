@@ -23,15 +23,18 @@ import {
   PathRoles,
   PathRule,
   PathRules,
+  PathTags,
   PathTest,
   PathTestImage,
   type ReaderState,
   type Rule,
   type RuleInput,
+  type TagRef,
+  TagStateReady,
   type Test,
 } from "@/api/gen/autoresp";
 import { searchParams } from "@/app/search";
-import type { MessageId } from "@/app/strings";
+import { type MessageId, t } from "@/app/strings";
 
 // The Auto responses section's requests and the client-side limits its form hints at; the server
 // is authoritative on both. Nothing here matches a pattern: a browser's regexes aren't the bot's.
@@ -53,11 +56,12 @@ export const importPage = `${listPath}/import`;
 
 /** Every query of the section. */
 export const sectionKey = ["autoresp"] as const;
-/** The query keys: every list (any search), the channels, the roles, the image reader and
+/** The query keys: every list (any search), the channels, the roles, the tags, the image reader and
  * one rule. */
 export const listKey = ["autoresp", "list"] as const;
 export const channelsKey = ["autoresp", "channels"] as const;
 export const rolesKey = ["autoresp", "roles"] as const;
+export const tagsKey = ["autoresp", "tags"] as const;
 export const readerKey = ["autoresp", "image-reader"] as const;
 export function ruleKey(id: number): readonly [string, string, number] {
   return ["autoresp", "rule", id];
@@ -71,6 +75,7 @@ export function rulesPath(q = ""): string {
 
 export const channelsPath = `${apiBase}${PathChannels}`;
 export const rolesPath = `${apiBase}${PathRoles}`;
+export const tagsPath = `${apiBase}${PathTags}`;
 export const readerPath = `${apiBase}${PathImageReader}`;
 export const testPath = `${apiBase}${PathTest}`;
 export const testImagePath = `${apiBase}${PathTestImage}`;
@@ -140,6 +145,7 @@ export const emptyRule: RuleInput = {
   pattern: "",
   ignoreCase: true,
   response: "",
+  tagId: null,
   onlyIn: [],
   notIn: [],
   notForRoles: [],
@@ -159,6 +165,7 @@ export function inputOf(r: Rule): RuleInput {
     pattern: r.pattern,
     ignoreCase: r.ignoreCase,
     response: r.response,
+    tagId: r.tagId,
     onlyIn: r.onlyIn,
     notIn: r.notIn,
     notForRoles: r.notForRoles,
@@ -176,6 +183,28 @@ export function chars(s: string): number {
   return [...s].length;
 }
 
+/** The tagId of a form set to answer with a tag that has none yet. */
+export const noTag = 0;
+
+/** A rule's answer as sent: a form keeps the text typed before it was set to a tag. */
+export function answerOf(
+  r: Pick<RuleInput, "response" | "tagId">,
+): Pick<RuleInput, "response" | "tagId"> {
+  return { response: r.tagId === null ? r.response : "", tagId: r.tagId };
+}
+
+/** A tag's name, or why it has none to show. */
+export function tagLabel(tag: Pick<TagRef, "name" | "state">): string {
+  return tag.state === TagStateReady ? tag.name : t(`autoresp.tag.${tag.state}`);
+}
+
+/** Whether `r` has an answer: a tag, or a text within its limit. */
+function answerOk(r: RuleInput): boolean {
+  return r.tagId === null
+    ? r.response.trim() !== "" && r.response.length <= MaxResponse
+    : r.tagId !== noTag;
+}
+
 /** Whether `r` may be sent: nothing blank or over its limit. */
 export function ruleOk(r: RuleInput): boolean {
   return (
@@ -183,8 +212,7 @@ export function ruleOk(r: RuleInput): boolean {
     chars(r.name.trim()) <= MaxName &&
     r.pattern.trim() !== "" &&
     chars(r.pattern) <= MaxPattern &&
-    r.response.trim() !== "" &&
-    r.response.length <= MaxResponse &&
+    answerOk(r) &&
     r.onlyIn.length <= MaxChannels &&
     r.notIn.length <= MaxChannels &&
     r.notForRoles.length <= MaxRoles &&

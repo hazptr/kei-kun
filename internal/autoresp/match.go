@@ -274,7 +274,7 @@ type rule struct {
 	matcher
 	id          int64
 	name        string
-	response    string
+	answer      answer
 	onlyIn      []snowflake.ID
 	notIn       []snowflake.ID
 	notFor      []snowflake.ID // roles
@@ -349,7 +349,7 @@ func build(rows []stored) *ruleset {
 			set.images++
 		}
 		set.rules = append(set.rules, &rule{
-			matcher: m, id: r.ID, name: r.Name, response: r.Response, onlyIn: r.OnlyIn, notIn: r.NotIn, notFor: r.NotForRoles,
+			matcher: m, id: r.ID, name: r.Name, answer: answer{text: r.Response, tag: r.TagID}, onlyIn: r.OnlyIn, notIn: r.NotIn, notFor: r.NotForRoles,
 			reply: r.Reply, deleteMatch: r.DeleteMessage, cooldown: r.Cooldown,
 			showExt: r.ShowExtension, imagesIn: r.ImagesIn, image: im,
 		})

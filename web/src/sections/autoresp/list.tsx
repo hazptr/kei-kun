@@ -1,8 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ban, Image, Plus, Upload } from "lucide-react";
+import { Ban, Image, Plus, Tag, Upload } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
-import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
+import {
+  type Rule,
+  type RuleRow,
+  type Rules,
+  type SetEnabled,
+  type TagRef,
+  TagStateMissing,
+  TagStateOff,
+} from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
 import { ListState } from "@/app/list";
@@ -25,6 +33,7 @@ import {
   ruleKey,
   rulePage,
   rulesPath,
+  tagLabel,
   typeLabel,
 } from "./model";
 
@@ -117,7 +126,7 @@ function useToggle() {
 }
 
 /** A rule in the list: its name (opening it), match type, a mark when it reads images, uses and switch (a badge for a viewer
- * who can't change it), its pattern, the response's start and the roles it is not for. */
+ * who can't change it), its pattern, the response's start or its tag, and the roles it is not for. */
 const RuleItem = memo(function RuleItem({
   r,
   enabled,
@@ -163,11 +172,26 @@ const RuleItem = memo(function RuleItem({
         )}
       </div>
       <p className="truncate font-mono text-sm">{r.pattern}</p>
-      <p className="truncate text-muted-foreground text-sm">{r.preview}</p>
+      {r.tag === null ? (
+        <p className="truncate text-muted-foreground text-sm">{r.preview}</p>
+      ) : (
+        <RuleTag tag={r.tag} />
+      )}
       {r.notForRoles.length > 0 && <NotForRoles ids={r.notForRoles} />}
     </li>
   );
 });
+
+/** The tag a rule answers with, or why it can't. */
+function RuleTag({ tag }: { readonly tag: TagRef }) {
+  const broken = tag.state === TagStateMissing || tag.state === TagStateOff;
+  return (
+    <Badge variant={broken ? "destructive" : "secondary"} className="max-w-full">
+      <Tag aria-hidden />
+      <span className="truncate">{tagLabel(tag)}</span>
+    </Badge>
+  );
+}
 
 /** The roles a rule is not for, by name. */
 function NotForRoles({ ids }: { readonly ids: readonly string[] }) {

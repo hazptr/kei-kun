@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -156,6 +157,7 @@ type env struct {
 	images *fakeReader // running
 	issues *extissues.Service
 	index  *extindex.Service // repoA and repoB, no NSFW
+	tags   *fakeTags         // ready, none
 	// envelope renders the section's error envelopes; English when nil.
 	envelope webapi.Printer
 }
@@ -171,6 +173,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	e := &env{
 		t: t, pool: testdb.Pool(t), rest: &discordtest.Rest{}, clk: newClock(), logs: &logBuf{},
 		images: &fakeReader{state: imagetext.StateRunning}, issues: extissues.New(),
+		tags: &fakeTags{state: tagtext.StateReady},
 	}
 	repos := extindex.DefaultSettings()
 	repos.Content = extindex.ContentHideNSFW
@@ -184,7 +187,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches,
 		Access:  accesstest.Live(t, doc, accesstest.Declaring(Name, Capabilities(), Scopes()), editor),
-		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Now: e.clk.now,
+		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Tags: e.tags, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err := e.m.refresh(t.Context()); err != nil {

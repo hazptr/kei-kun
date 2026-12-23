@@ -22,12 +22,15 @@ const (
 // filled are the texts of the placeholders every response may use.
 type filled struct {
 	user, mention, channel string
+	// name and avatar are what a tag's answer takes: the name not escaped, the avatar's link.
+	name, avatar string
 }
 
 // rendered is a response ready to send.
 type rendered struct {
-	text    string // "": nothing to send
-	mention bool   // it mentions the author through {mention}
+	text    string         // "" without an embed: nothing to send
+	embed   *discord.Embed // a tag's; nil: none
+	mention bool           // it mentions the author through {mention}
 	// noEmbeds: with a member's text in it, it holds a link the rule doesn't, so the message is sent
 	// with SUPPRESS_EMBEDS and a member can't make the bot post a preview of a page of their choice.
 	noEmbeds bool
@@ -107,6 +110,9 @@ func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 	return v, ok
 }
 
+// empty reports whether there is nothing to send.
+func (r *rendered) empty() bool { return r.text == "" && r.embed == nil }
+
 // under is r with lines below its text, the empty ones left out, which is cut to make room for them.
 func (r rendered) under(lines ...string) rendered {
 	var tail strings.Builder
@@ -115,7 +121,11 @@ func (r rendered) under(lines ...string) rendered {
 			tail.WriteString("\n" + l)
 		}
 	}
-	r.text = discordfmt.Cut(r.text, MaxResponse-discordfmt.Units(tail.String()), func(s string) string { return s }) + tail.String()
+	if r.text == "" { // an embed alone
+		r.text = strings.TrimPrefix(tail.String(), "\n")
+		return r
+	}
+	r.text = cut(r.text, MaxResponse-discordfmt.Units(tail.String())) + tail.String()
 	return r
 }
 
@@ -125,6 +135,9 @@ func (r *rendered) message(author, to snowflake.ID) discord.MessageCreate {
 	mc := discord.MessageCreate{Content: r.text, AllowedMentions: &discord.AllowedMentions{}}
 	if r.mention {
 		mc.AllowedMentions.Users = []snowflake.ID{author}
+	}
+	if r.embed != nil {
+		mc.Embeds = []discord.Embed{*r.embed}
 	}
 	if r.noEmbeds {
 		mc.Flags = discord.MessageFlagSuppressEmbeds

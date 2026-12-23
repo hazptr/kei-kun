@@ -97,6 +97,31 @@ describe("auto responses in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
   });
 
+  it("leaves no English around a tag", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    const off = { id: 9, name: "", state: "off" } as const;
+    const tag = { id: 7, name: "guide", state: "ready" } as const;
+    const { api } = rulesApi(
+      {
+        [`${base}/rules`]: rules([
+          row({ preview: "", tag }),
+          row({ id: 6, preview: "", tag: off }),
+        ]),
+        [`${base}/rules/5`]: rule({ response: "", tagId: 7, tag }),
+      },
+      () => ({ ...tested, response: "", embed: { title: "kei" } }),
+    );
+    const { user, router } = renderApp(api, { path: "/m/autoresp", sections: [section] });
+    await screen.findByText(pseudo("Tags off"));
+    expectNoEnglish(renderedTexts(), [...values, "guide"]);
+    await router.navigate("/m/autoresp/5");
+    await user.click(await screen.findByRole("button", { name: pseudo("Test") }));
+    await screen.findByText(pseudo("Matches"));
+    await user.click(screen.getByRole("button", { name: `${pseudo("Tag")} guide` }));
+    await screen.findByRole("option", { name: "rules" });
+    expectNoEnglish(renderedTexts(), [...values, "guide", "rules"]);
+  });
+
   it("leaves no English in the new rule form", async () => {
     render("/m/autoresp/new");
     await screen.findByRole("heading", { name: pseudo("New rule"), level: 1 });

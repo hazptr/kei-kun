@@ -10,6 +10,7 @@ import {
   ReaderStateRunning,
   type Roles,
   type RuleInput,
+  type TagRef,
 } from "@/api/gen/autoresp";
 import type { Channels } from "@/api/gen/pickers";
 import { useApi } from "@/app/api";
@@ -33,6 +34,7 @@ import {
   channelsPath,
   chars,
   matchTypes,
+  noTag,
   readerKey,
   readerLabel,
   readerPath,
@@ -40,6 +42,7 @@ import {
   rolesPath,
   typeLabel,
 } from "./model";
+import { TagField } from "./tag-field";
 
 // A rule's fields, each with the server's refusal under it.
 
@@ -48,11 +51,13 @@ interface FieldsProps {
   readonly id: string;
   readonly value: RuleInput;
   readonly errors: FieldErrors;
+  /** The saved rule's tag; null for none. */
+  readonly tag: TagRef | null;
   readonly onChange: (change: Partial<RuleInput>) => void;
 }
 
 /** Every field of a rule. */
-export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
+export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
   const at = (field: keyof RuleInput) => `${id}-${field}`;
   const text = (field: "name" | "pattern" | "response", count: number, max: number) => ({
     id: at(field),
@@ -119,20 +124,43 @@ export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
         value={value.ignoreCase}
         onChange={(ignoreCase) => onChange({ ignoreCase })}
       />
-      <Labelled
-        {...labelled("response")}
-        label={t("autoresp.response")}
-        aside={<Counter id={`${at("response")}-aside`} count={response} max={MaxResponse} />}
-      >
-        <Textarea
-          {...text("response", response, MaxResponse)}
-          className="min-h-32 font-mono"
-          onChange={(e) => onChange({ response: e.target.value })}
-        />
-        <p className="font-mono text-muted-foreground text-xs">
-          {t(regex ? "autoresp.regexPlaceholders" : "autoresp.placeholders")}
-        </p>
+      <Labelled id={`${id}-answer`} label={t("autoresp.answer")} errors={undefined}>
+        <NativeSelect
+          id={`${id}-answer`}
+          className="w-full sm:w-40"
+          value={value.tagId === null ? "text" : "tag"}
+          onChange={(e) =>
+            onChange({ tagId: e.target.value === "tag" ? (tag?.id ?? noTag) : null })
+          }
+        >
+          <NativeSelectOption value="text">{t("autoresp.answer.text")}</NativeSelectOption>
+          <NativeSelectOption value="tag">{t("autoresp.answer.tag")}</NativeSelectOption>
+        </NativeSelect>
       </Labelled>
+      {value.tagId === null ? (
+        <Labelled
+          {...labelled("response")}
+          label={t("autoresp.response")}
+          aside={<Counter id={`${at("response")}-aside`} count={response} max={MaxResponse} />}
+        >
+          <Textarea
+            {...text("response", response, MaxResponse)}
+            className="min-h-32 font-mono"
+            onChange={(e) => onChange({ response: e.target.value })}
+          />
+          <p className="font-mono text-muted-foreground text-xs">
+            {t(regex ? "autoresp.regexPlaceholders" : "autoresp.placeholders")}
+          </p>
+        </Labelled>
+      ) : (
+        <TagField
+          id={at("tagId")}
+          value={value.tagId}
+          stored={tag}
+          errors={errors.tagId}
+          onChange={(tagId) => onChange({ tagId })}
+        />
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <ChannelsField
           {...labelled("onlyIn")}

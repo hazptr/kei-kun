@@ -86,8 +86,10 @@ packages:
     type_mappings:
       <<: *types
       people.Person: people.Person
+      reply.Embed: reply.Embed
     frontmatter: |
       import type * as people from "./people";
+      import type * as reply from "./reply";
   - path: github.com/hazptr/kei-kun/internal/sticky
     include_files: [api.go]
     output_path: web/src/api/gen/sticky.ts

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import type { Deleted, EditRule, Rule, RuleInput } from "@/api/gen/autoresp";
+import type { Deleted, EditRule, Rule, RuleInput, TagRef } from "@/api/gen/autoresp";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
 import {
@@ -31,6 +31,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
 import { RuleFields } from "./fields";
 import {
+  answerOf,
   capManage,
   emptyRule,
   inputOf,
@@ -69,7 +70,7 @@ const updatedAt = (rule: Rule) => rule.updatedAt;
 
 /** The rule as sent. */
 function sentRule(rule: RuleInput): RuleInput {
-  return { ...rule, name: rule.name.trim(), cooldown: rule.cooldown.trim() };
+  return { ...rule, ...answerOf(rule), name: rule.name.trim(), cooldown: rule.cooldown.trim() };
 }
 
 /** A saved rule goes in the cache and the list opens. */
@@ -100,7 +101,7 @@ export function NewRulePage() {
   }
   return (
     <Page title={t("autoresp.new")}>
-      <RuleForm form={form} submitLabel={t("autoresp.create")} />
+      <RuleForm form={form} tag={null} submitLabel={t("autoresp.create")} />
     </Page>
   );
 }
@@ -154,6 +155,7 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
     <Page title={rule.name}>
       <RuleForm
         form={form}
+        tag={rule.tag}
         submitLabel={t("autoresp.save")}
         notice={
           <ConflictNotice
@@ -170,10 +172,13 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
 }
 
 /** The fields whose refusal a change may end besides its own: the match type decides whether a
- * pattern is one, and reading images what both may be. */
+ * pattern is one, reading images what both may be, and a tag that the response isn't used. */
 function judgedWith(c: Partial<RuleInput>): (keyof RuleInput)[] {
   if ("imagesIn" in c) {
     return ["matchType", "pattern"];
+  }
+  if ("tagId" in c) {
+    return ["response"];
   }
   return "matchType" in c ? ["pattern"] : [];
 }
@@ -182,10 +187,13 @@ function judgedWith(c: Partial<RuleInput>): (keyof RuleInput)[] {
  * above the buttons, as does `notice`. */
 function RuleForm<T>({
   form,
+  tag,
   submitLabel,
   notice,
 }: {
   readonly form: RecordForm<T, RuleInput>;
+  /** The saved rule's tag; null for none. */
+  readonly tag: TagRef | null;
   readonly submitLabel: string;
   readonly notice?: ReactNode;
 }) {
@@ -209,6 +217,7 @@ function RuleForm<T>({
           <RuleFields
             id={id}
             value={value}
+            tag={tag}
             errors={errors}
             onChange={(c) => form.change(c, judgedWith(c))}
           />

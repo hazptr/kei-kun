@@ -3,6 +3,7 @@ package reply
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -257,9 +258,14 @@ var linkPattern = regexp.MustCompile(`(?i)<?https?://[^\s<>]+>?`)
 
 // WrapLinks puts every link of s in <…>, so Discord shows no preview of it, while the message's
 // embeds stay (where SUPPRESS_EMBEDS would hide them); one already wrapped stays as it is.
-func WrapLinks(s string) string {
+func WrapLinks(s string) string { return WrapNewLinks(s, "") }
+
+// WrapNewLinks is WrapLinks for the links of s that template, the text s was made from, doesn't
+// hold.
+func WrapNewLinks(s, template string) string {
+	own := linkPattern.FindAllString(template, -1)
 	return linkPattern.ReplaceAllStringFunc(s, func(m string) string {
-		if strings.HasPrefix(m, "<") && strings.HasSuffix(m, ">") {
+		if strings.HasPrefix(m, "<") && strings.HasSuffix(m, ">") || slices.Contains(own, m) {
 			return m
 		}
 		return "<" + strings.TrimSuffix(strings.TrimPrefix(m, "<"), ">") + ">"

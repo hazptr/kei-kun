@@ -34,6 +34,7 @@ const (
 	fieldMatchType = "matchType"
 	fieldPattern   = "pattern"
 	fieldResponse  = "response"
+	fieldTag       = "tagId"
 	fieldOnlyIn    = "onlyIn"
 	fieldNotIn     = "notIn"
 	fieldImagesIn  = "imagesIn"
@@ -69,7 +70,7 @@ var (
 func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	f := fields{
 		Name: norm.NFC.String(strings.TrimSpace(plain(in.Name))), MatchType: in.MatchType, Pattern: plain(in.Pattern),
-		IgnoreCase: in.IgnoreCase, Response: cleanResponse(in.Response), Reply: in.Reply, DeleteMessage: in.DeleteMessage,
+		IgnoreCase: in.IgnoreCase, Reply: in.Reply, DeleteMessage: in.DeleteMessage,
 		Enabled: in.Enabled, ShowExtension: in.ShowExtension,
 	}
 	_, bad := cleanPattern(f.MatchType, f.Pattern, f.IgnoreCase)
@@ -84,10 +85,9 @@ func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	case strings.ContainsFunc(f.Name, unicode.IsControl):
 		bad.add(fieldName, msgNameChars())
 	}
-	if strings.TrimSpace(f.Response) == "" {
-		bad.add(fieldResponse, msgResponseEmpty())
-	}
-	bad.add(fieldResponse, responseLong(f.Response))
+	a, answerBad := cleanAnswer(in.Response, in.TagID)
+	f.Response, f.TagID = a.text, a.tag
+	bad = append(bad, answerBad...)
 	var msg core.Msg
 	f.OnlyIn, msg = cleanChannels(in.OnlyIn)
 	bad.add(fieldOnlyIn, msg)

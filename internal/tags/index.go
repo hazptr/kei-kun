@@ -33,6 +33,7 @@ type entry struct {
 type snapshot struct {
 	version int64
 	byName  map[string]*entry
+	byID    map[int64]*entry
 	names   []name // every name as stored with its tag, sorted by its key: autocomplete's order
 	// primaries are the tags, sorted by their primary name's key: /tags list's order
 	primaries []*entry
@@ -71,6 +72,15 @@ func (s *snapshot) lookup(name string) (*entry, bool) {
 		return nil, false
 	}
 	e, ok := s.byName[foldKey(name)]
+	return e, ok
+}
+
+// tag returns the tag with the ID id.
+func (s *snapshot) tag(id int64) (*entry, bool) {
+	if s == nil {
+		return nil, false
+	}
+	e, ok := s.byID[id]
 	return e, ok
 }
 
@@ -124,7 +134,7 @@ func (x *index) stale(ctx context.Context) (bool, error) {
 
 // build makes the snapshot of rows at version v.
 func build(v int64, rows []stored) *snapshot {
-	s := &snapshot{version: v, byName: make(map[string]*entry, 2*len(rows)), tags: len(rows)}
+	s := &snapshot{version: v, byName: make(map[string]*entry, 2*len(rows)), byID: make(map[int64]*entry, len(rows)), tags: len(rows)}
 	type named struct {
 		key, name string
 		tag       *entry
@@ -137,6 +147,7 @@ func build(v int64, rows []stored) *snapshot {
 			id: t.ID, name: t.Name, content: t.Content, embed: t.Embed, updated: t.UpdatedAt, review: t.Review,
 			roles: sortedRoles(t.AllowedRoles), deleteCall: t.DeleteCall,
 		}
+		s.byID[e.id] = e
 		names := append([]string{t.Name}, t.Aliases...)
 		for j, key := range t.Folds {
 			s.byName[key] = e

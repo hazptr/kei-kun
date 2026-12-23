@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -79,13 +81,19 @@ type shadowHost struct {
 
 func startShadowHost(t *testing.T, module string, mode core.Mode, set botSettings, setup func(c *bot.Client)) *shadowHost {
 	t.Helper()
+	return startModesHost(t, map[string]core.Mode{module: mode}, set, setup)
+}
+
+// startModesHost is startShadowHost with several modules built, each in its mode.
+func startModesHost(t *testing.T, modes map[string]core.Mode, set botSettings, setup func(c *bot.Client)) *shadowHost {
+	t.Helper()
 	cfg, err := LoadConfig(env(base()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	set.modes = allModes(core.ModeOff)
-	set.modes[module] = mode
+	maps.Copy(set.modes, modes)
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Locale: "en", Logs: core.LogChannels{Mod: shadowModLog}})}
 	s := &shadowHost{rest: &discordtest.Rest{}, logs: &messageLog{}, errs: &errorCounter{}}
 	s.client = discordtest.Client(s.rest)
@@ -275,6 +283,43 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 				t.Errorf("error records: %q", errs)
 			}
 		})
+	}
+}
+
+// TestAutorespTagThroughHost: a rule answers with a tag of the tags module main builds beside it, On
+// or in Shadow; without one, main gives it no tags.
+func TestAutorespTagThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			s := startModesHost(t, map[string]core.Mode{autoresp.Name: core.ModeOn, "tags": mode}, defaultSettings(), nil)
+			addTag(t, s, "guide", "See {user}'s guide")
+			var id int64
+			for _, m := range s.h.Modules() {
+				if tm, ok := m.(*tags.Module); ok {
+					id = tm.Source().Tags()[0].ID
+				}
+			}
+			addAutoResponse(t, s, autoresp.RuleInput{
+				Name: "help", MatchType: autoresp.MatchWord, Pattern: "help", TagID: &id, Cooldown: "10s", Enabled: true,
+			})
+			s.say(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "help me")
+			stopHost(t, s.h, s.posts)
+			if w := s.writes(); len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].Message.Content != "See someone's guide" {
+				t.Errorf("writes %+v, want the tag's text", w)
+			}
+			if errs := s.errs.errors(); len(errs) != 0 {
+				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
+	set := defaultSettings()
+	set.modes = allModes(core.ModeOff)
+	client := discordtest.Client(&discordtest.Rest{})
+	fb := testFeatureBuild(t, set, client, nil)
+	if _, _, _, src := tagsModule(fb, discordtest.GuildID, set, nil, client, nil, nil, nil, nil, slog.New(slog.DiscardHandler)); src != (tagtext.Off{}) {
+		t.Errorf("tags Off: source %#v", src)
 	}
 }
 

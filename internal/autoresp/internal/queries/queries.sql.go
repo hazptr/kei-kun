@@ -26,7 +26,7 @@ func (q *Queries) AddUse(ctx context.Context, db DBTX, arg AddUseParams) error {
 
 const allRules = `-- name: AllRules :many
 SELECT id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids, ignored_role_ids,
-       response_text, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
+       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
        show_extension, uses, created_by, created_at, updated_at, updated_by
 FROM autoresponses
 WHERE guild_id = $1
@@ -42,7 +42,8 @@ type AllRulesRow struct {
 	AllowChannelIds []int64
 	DenyChannelIds  []int64
 	IgnoredRoleIds  []int64
-	ResponseText    string
+	ResponseText    *string
+	ResponseTagID   *int64
 	Reply           bool
 	DeleteTrigger   bool
 	CooldownSeconds int32
@@ -76,6 +77,7 @@ func (q *Queries) AllRules(ctx context.Context, db DBTX, guildID int64) ([]AllRu
 			&i.DenyChannelIds,
 			&i.IgnoredRoleIds,
 			&i.ResponseText,
+			&i.ResponseTagID,
 			&i.Reply,
 			&i.DeleteTrigger,
 			&i.CooldownSeconds,
@@ -117,7 +119,7 @@ func (q *Queries) DeleteRule(ctx context.Context, db DBTX, arg DeleteRuleParams)
 
 const getRule = `-- name: GetRule :one
 SELECT id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids, ignored_role_ids,
-       response_text, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
+       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
        show_extension, uses, created_by, created_at, updated_at, updated_by
 FROM autoresponses
 WHERE guild_id = $1 AND id = $2
@@ -137,7 +139,8 @@ type GetRuleRow struct {
 	AllowChannelIds []int64
 	DenyChannelIds  []int64
 	IgnoredRoleIds  []int64
-	ResponseText    string
+	ResponseText    *string
+	ResponseTagID   *int64
 	Reply           bool
 	DeleteTrigger   bool
 	CooldownSeconds int32
@@ -164,6 +167,7 @@ func (q *Queries) GetRule(ctx context.Context, db DBTX, arg GetRuleParams) (GetR
 		&i.DenyChannelIds,
 		&i.IgnoredRoleIds,
 		&i.ResponseText,
+		&i.ResponseTagID,
 		&i.Reply,
 		&i.DeleteTrigger,
 		&i.CooldownSeconds,
@@ -182,10 +186,10 @@ func (q *Queries) GetRule(ctx context.Context, db DBTX, arg GetRuleParams) (GetR
 const insertRule = `-- name: InsertRule :one
 INSERT INTO autoresponses (guild_id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids,
                            ignored_role_ids, response_text, reply, delete_trigger, cooldown_seconds, enabled, created_by,
-                           image_channel_ids, show_extension)
+                           image_channel_ids, show_extension, response_tag_id)
 VALUES ($1, $2, $3, $4, $5, $11::bigint[], $12::bigint[],
         $13::bigint[], $6, $7, $8, $9, $10, $14::bigint,
-        $15::bigint[], $16)
+        $15::bigint[], $16, $17)
 RETURNING id
 `
 
@@ -195,7 +199,7 @@ type InsertRuleParams struct {
 	MatchType       string
 	Pattern         string
 	CaseInsensitive bool
-	ResponseText    string
+	ResponseText    *string
 	Reply           bool
 	DeleteTrigger   bool
 	CooldownSeconds int32
@@ -206,6 +210,7 @@ type InsertRuleParams struct {
 	CreatedBy       int64
 	ImageChannelIds []int64
 	ShowExtension   bool
+	ResponseTagID   *int64
 }
 
 func (q *Queries) InsertRule(ctx context.Context, db DBTX, arg InsertRuleParams) (int64, error) {
@@ -226,6 +231,7 @@ func (q *Queries) InsertRule(ctx context.Context, db DBTX, arg InsertRuleParams)
 		arg.CreatedBy,
 		arg.ImageChannelIds,
 		arg.ShowExtension,
+		arg.ResponseTagID,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -233,7 +239,7 @@ func (q *Queries) InsertRule(ctx context.Context, db DBTX, arg InsertRuleParams)
 }
 
 const listRules = `-- name: ListRules :many
-SELECT id, name, match_type, pattern, left(response_text, 400)::text AS response, ignored_role_ids, uses, enabled, updated_at,
+SELECT id, name, match_type, pattern, coalesce(left(response_text, 400), '')::text AS response, response_tag_id, ignored_role_ids, uses, enabled, updated_at,
        (cardinality(image_channel_ids) > 0)::boolean AS reads_images,
        array_position($2::text[], match_type)::int AS type_order
 FROM autoresponses
@@ -242,9 +248,10 @@ WHERE guild_id = $1
   AND ($5::text = ''
        OR strpos(lower(name), lower($5::text)) > 0
        OR strpos(lower(pattern), lower($5::text)) > 0
-       OR strpos(lower(response_text), lower($5::text)) > 0)
+       OR strpos(lower(response_text), lower($5::text)) > 0
+       OR response_tag_id = ANY($6::bigint[]))
 ORDER BY type_order, id
-LIMIT $6
+LIMIT $7
 `
 
 type ListRulesParams struct {
@@ -253,6 +260,7 @@ type ListRulesParams struct {
 	AfterType int64
 	AfterID   int64
 	Q         string
+	TagIds    []int64
 	Lim       int32
 }
 
@@ -262,6 +270,7 @@ type ListRulesRow struct {
 	MatchType      string
 	Pattern        string
 	Response       string
+	ResponseTagID  *int64
 	IgnoredRoleIds []int64
 	Uses           int64
 	Enabled        bool
@@ -272,7 +281,7 @@ type ListRulesRow struct {
 
 // The dashboard's list in match order: by match type (types is that order), then oldest first,
 // from (after_type, after_id) exclusive (0, 0 from the start); q matches a part of the name, the
-// pattern or the response without case ("" any). At most 200 rules a server, so the scan is small.
+// pattern or the response without case ("" any), tag_ids the tags whose name does. At most 200 rules a server, so the scan is small.
 func (q *Queries) ListRules(ctx context.Context, db DBTX, arg ListRulesParams) ([]ListRulesRow, error) {
 	rows, err := db.Query(ctx, listRules,
 		arg.GuildID,
@@ -280,6 +289,7 @@ func (q *Queries) ListRules(ctx context.Context, db DBTX, arg ListRulesParams) (
 		arg.AfterType,
 		arg.AfterID,
 		arg.Q,
+		arg.TagIds,
 		arg.Lim,
 	)
 	if err != nil {
@@ -295,6 +305,7 @@ func (q *Queries) ListRules(ctx context.Context, db DBTX, arg ListRulesParams) (
 			&i.MatchType,
 			&i.Pattern,
 			&i.Response,
+			&i.ResponseTagID,
 			&i.IgnoredRoleIds,
 			&i.Uses,
 			&i.Enabled,
@@ -318,7 +329,8 @@ SET name = $3, match_type = $4, pattern = $5, case_insensitive = $6,
     allow_channel_ids = $12::bigint[], deny_channel_ids = $13::bigint[],
     ignored_role_ids = $14::bigint[], response_text = $7, reply = $8, delete_trigger = $9, cooldown_seconds = $10, enabled = $11,
     image_channel_ids = $15::bigint[], show_extension = $16,
-    updated_by = $17::bigint, updated_at = now()
+    response_tag_id = $17,
+    updated_by = $18::bigint, updated_at = now()
 WHERE guild_id = $1 AND id = $2
 `
 
@@ -329,7 +341,7 @@ type UpdateRuleParams struct {
 	MatchType       string
 	Pattern         string
 	CaseInsensitive bool
-	ResponseText    string
+	ResponseText    *string
 	Reply           bool
 	DeleteTrigger   bool
 	CooldownSeconds int32
@@ -339,6 +351,7 @@ type UpdateRuleParams struct {
 	IgnoredRoleIds  []int64
 	ImageChannelIds []int64
 	ShowExtension   bool
+	ResponseTagID   *int64
 	UpdatedBy       int64
 }
 
@@ -360,6 +373,7 @@ func (q *Queries) UpdateRule(ctx context.Context, db DBTX, arg UpdateRuleParams)
 		arg.IgnoredRoleIds,
 		arg.ImageChannelIds,
 		arg.ShowExtension,
+		arg.ResponseTagID,
 		arg.UpdatedBy,
 	)
 	if err != nil {

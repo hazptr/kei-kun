@@ -9,6 +9,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/tagtext"
 )
 
 // The placeholders a body and its embed may use (ADR 0016); any other brace text is sent as
@@ -52,29 +53,26 @@ type rendered struct {
 // the arguments hold a link, the message's embeds are suppressed; with an embed of the tag's own,
 // which that would hide too, the arguments' links go in <…> instead, which shows no preview.
 func render(b Body, c caller) rendered {
-	link := strings.Contains(b.Content, phArgs) && reply.HasLink(c.args)
-	args := c.args
+	return renderFor(b, tagtext.Caller{
+		Name: c.name, Mention: "<@" + c.userID.String() + ">", Channel: "<#" + c.channelID.String() + ">", Avatar: c.avatar,
+	}, c.args)
+}
+
+// renderFor is render with the placeholders' texts given.
+func renderFor(b Body, c tagtext.Caller, typed string) rendered {
+	link := strings.Contains(b.Content, phArgs) && reply.HasLink(typed)
+	fill := func(args string) *strings.Replacer {
+		return strings.NewReplacer(phUser, discordfmt.Escape(c.Name), phMention, c.Mention, phChannel, c.Channel,
+			phArgs, args, phAvatar, c.Avatar)
+	}
+	args := typed
 	if link && b.Embed != nil {
 		args = reply.WrapLinks(args)
 	}
-	r := strings.NewReplacer(
-		phUser, discordfmt.Escape(c.name),
-		phMention, "<@"+c.userID.String()+">",
-		phChannel, "<#"+c.channelID.String()+">",
-		phArgs, args,
-		phAvatar, c.avatar,
-	)
-	// The embed's {args} take the arguments as typed: an embed's text never previews a link.
-	er := strings.NewReplacer(
-		phUser, discordfmt.Escape(c.name),
-		phMention, "<@"+c.userID.String()+">",
-		phChannel, "<#"+c.channelID.String()+">",
-		phArgs, c.args,
-		phAvatar, c.avatar,
-	)
 	return rendered{
-		text:     discordfmt.Cut(r.Replace(b.Content), maxMessage, func(s string) string { return s }),
-		embed:    reply.Render(b.Embed, er.Replace),
+		text: discordfmt.Cut(fill(args).Replace(b.Content), maxMessage, func(s string) string { return s }),
+		// The embed's {args} take the arguments as typed: an embed's text never previews a link.
+		embed:    reply.Render(b.Embed, fill(typed).Replace),
 		mention:  strings.Contains(b.Content, phMention),
 		noEmbeds: link && b.Embed == nil,
 	}
@@ -137,15 +135,4 @@ func lineStartMarkdown(text string) bool {
 		i++
 	}
 	return i > 0 && strings.HasPrefix(text[i:], ". ")
-}
-
-// avatarOf is the link of the avatar u shows in the server: their server avatar (m, with the
-// server's ID), else their own, else Discord's default.
-func avatarOf(u discord.User, m *discord.Member, guild snowflake.ID) string {
-	if m != nil && m.Avatar != nil {
-		mm := *m
-		mm.User, mm.GuildID = u, guild
-		return mm.EffectiveAvatarURL()
-	}
-	return u.EffectiveAvatarURL()
 }

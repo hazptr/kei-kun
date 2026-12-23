@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { EditRule } from "@/api/gen/autoresp";
+import type { EditRule, RuleRow } from "@/api/gen/autoresp";
 import { apiError, deferred, refetched, renderApp, settled } from "@/test/app";
 import {
   base,
@@ -163,6 +163,7 @@ describe("rule form", () => {
           pattern: "hello",
           ignoreCase: false,
           response: "Hi {user}",
+          tagId: null,
           onlyIn: [support],
           notIn: [general],
           notForRoles: [helpers],
@@ -352,6 +353,127 @@ describe("rule form", () => {
   });
 });
 
+describe("tags", () => {
+  const guide = { id: 7, name: "guide", state: "ready" } as const;
+  const stored = () => rule({ response: "", tagId: 7, tag: guide });
+
+  it("shows a rule's tag in the list, or why it can't answer", async () => {
+    const at = (id: number, tag: RuleRow["tag"]) => row({ id, name: `r${id}`, preview: "", tag });
+    const { api } = rulesApi({
+      [list]: rules([
+        at(1, guide),
+        at(2, { id: 9, name: "", state: "missing" }),
+        at(3, { id: 9, name: "", state: "off" }),
+        at(4, { id: 9, name: "", state: "loading" }),
+      ]),
+    });
+    render(api);
+    const link = await screen.findByRole("link", { name: "r1" });
+    expect(link.closest("li")?.textContent).toContain("guide");
+    for (const [name, label] of [
+      ["r2", "Tag missing"],
+      ["r3", "Tags off"],
+      ["r4", "Tags loading"],
+    ] as const) {
+      expect(screen.getByRole("link", { name }).closest("li")?.textContent).toContain(label);
+    }
+  });
+
+  it("sets a rule to a tag found by its name, and keeps the text until it is saved", async () => {
+    const { api, sent } = rulesApi({ [`${list}/5`]: rule(), [list]: rules([]) }, () => stored());
+    const { user } = render(api, "/m/autoresp/5");
+    const answer = await screen.findByRole("combobox", { name: "Answer" });
+    await user.selectOptions(answer, "Tag");
+    expect(screen.queryByRole("textbox", { name: "Response" })).toBeNull();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Test" })).toHaveProperty("disabled", true);
+    await user.selectOptions(answer, "Text");
+    expect(screen.getByRole("textbox", { name: "Response" })).toHaveProperty(
+      "value",
+      "See the guide",
+    );
+    await user.selectOptions(answer, "Tag");
+    await user.click(screen.getByRole("button", { name: "Tag Not set" }));
+    await user.type(screen.getByRole("combobox", { name: "Search tags" }), "GUI");
+    expect(
+      within(screen.getByRole("listbox", { name: "Tag" }))
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["guide"]);
+    await user.keyboard("{Enter}");
+    await user.click(save);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect((sent[0]?.body as EditRule | undefined)?.rule).toEqual(
+      input({ response: "", tagId: 7 }),
+    );
+  });
+
+  it("names the rule's own tag when the viewer may not pick it, or it is gone", async () => {
+    const gets: Record<string, unknown> = {
+      [`${list}/5`]: rule({
+        response: "",
+        tagId: 9,
+        tag: { id: 9, name: "inner", state: "ready" },
+      }),
+      [`${list}/6`]: rule({
+        id: 6,
+        response: "",
+        tagId: 10,
+        tag: { id: 10, name: "", state: "missing" },
+      }),
+    };
+    const { api } = rulesApi(gets);
+    const { router } = render(api, "/m/autoresp/5");
+    await screen.findByRole("button", { name: "Tag inner" });
+    await router.navigate("/m/autoresp/6");
+    await screen.findByRole("button", { name: "Tag Tag missing" });
+  });
+
+  it("says the tags are off", async () => {
+    const { api } = rulesApi({
+      [`${list}/5`]: rule(),
+      [`${base}/tags`]: { state: "off", tags: [] },
+    });
+    const { user } = render(api, "/m/autoresp/5");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Answer" }), "Tag");
+    await screen.findByText("Tags off");
+  });
+
+  it("shows a refused tag at the picker until another answer is chosen", async () => {
+    const { api } = rulesApi({ [`${list}/5`]: stored() }, () =>
+      refusal(["tagId", "Tag not available."]),
+    );
+    const { user } = render(api, "/m/autoresp/5");
+    await screen.findByRole("button", { name: "Tag guide" });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Tag not available.");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Answer" }), "Text");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Answer" }), "Tag");
+    expect(screen.queryByText("Tag not available.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Tag guide" })).toBeDefined();
+  });
+
+  it("tests the tag and previews its embed", async () => {
+    const answers = [
+      { ...tested, response: "", embed: { title: "Guide for kei", description: "Start here" } },
+      { ...tested, embed: { title: "Guide for kei" } },
+    ];
+    const { api, sent } = rulesApi({ [`${list}/5`]: stored() }, () => answers.shift());
+    const { user } = render(api, "/m/autoresp/5");
+    const button = await screen.findByRole("button", { name: "Test" });
+    await user.click(button);
+    const response = await screen.findByRole("region", { name: "Response" });
+    expect(within(response).getByRole("figure", { name: "Embed preview" }).textContent).toBe(
+      "Guide for keiStart here",
+    );
+    expect(response.textContent).not.toContain("Empty");
+    expect(sent[0]?.body).toEqual({ ...test, response: "", tagId: 7, message: "" });
+    await user.click(button);
+    await screen.findByText("See the guide for kei");
+  });
+});
+
 describe("images", () => {
   const readerPath = `${base}/image-reader`;
   const stored = () =>
@@ -449,7 +571,7 @@ describe("images", () => {
   it("says why an image wasn't read, and when it has no text", async () => {
     const answers: unknown[] = [
       apiError(409, "refused", "Image unreadable."),
-      { matches: false, captures: [], response: "", extension: "", lines: [] },
+      { matches: false, captures: [], response: "", embed: null, extension: "", lines: [] },
     ];
     const { api } = rulesApi({ [`${list}/5`]: stored() }, () => answers.shift());
     const { user } = render(api, "/m/autoresp/5");
@@ -511,8 +633,8 @@ describe("Test box", () => {
 
   it("says no match, and an empty response", async () => {
     const answers = [
-      { matches: false, captures: [], response: "", extension: "", lines: [] },
-      { matches: true, captures: [], response: "", extension: "", lines: [] },
+      { matches: false, captures: [], response: "", embed: null, extension: "", lines: [] },
+      { matches: true, captures: [], response: "", embed: null, extension: "", lines: [] },
     ];
     const { api } = rulesApi({ [`${list}/5`]: rule() }, () => answers.shift());
     const { user } = render(api, "/m/autoresp/5");

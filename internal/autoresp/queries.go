@@ -22,7 +22,8 @@ type fields struct {
 	MatchType     Match
 	Pattern       string
 	IgnoreCase    bool
-	Response      string
+	Response      string         // "" with a tag
+	TagID         int64          // the tag it answers with; 0: Response
 	OnlyIn, NotIn []snowflake.ID // ascending
 	NotForRoles   []snowflake.ID // ascending
 	Reply         bool
@@ -31,6 +32,30 @@ type fields struct {
 	Enabled       bool
 	ImagesIn      []snowflake.ID // ascending
 	ShowExtension bool
+}
+
+// text is the response as stored: null with a tag.
+func (f *fields) text() *string {
+	if f.TagID != 0 {
+		return nil
+	}
+	return &f.Response
+}
+
+// tag is the tag's ID as stored: null without one.
+func (f *fields) tag() *int64 {
+	if f.TagID == 0 {
+		return nil
+	}
+	return &f.TagID
+}
+
+// orZero is *v, the zero value for nil.
+func orZero[T any](v *T) T {
+	if v == nil {
+		return *new(T)
+	}
+	return *v
 }
 
 // stored is a rule as read.
@@ -46,7 +71,7 @@ func fromRow(r *queries.GetRuleRow) stored {
 	return stored{
 		fields: fields{
 			Name: r.Name, MatchType: Match(r.MatchType), Pattern: r.Pattern, IgnoreCase: r.CaseInsensitive,
-			Response: r.ResponseText, OnlyIn: fromIDs(r.AllowChannelIds), NotIn: fromIDs(r.DenyChannelIds),
+			Response: orZero(r.ResponseText), TagID: orZero(r.ResponseTagID), OnlyIn: fromIDs(r.AllowChannelIds), NotIn: fromIDs(r.DenyChannelIds),
 			NotForRoles: fromIDs(r.IgnoredRoleIds), Reply: r.Reply,
 			DeleteMessage: r.DeleteTrigger, Cooldown: time.Duration(r.CooldownSeconds) * time.Second, Enabled: r.Enabled,
 			ImagesIn: fromIDs(r.ImageChannelIds), ShowExtension: r.ShowExtension,
@@ -97,7 +122,7 @@ func nameErr(err error) error {
 func insertRule(ctx context.Context, q db.DBTX, guild snowflake.ID, f *fields, by snowflake.ID) (int64, error) {
 	id, err := queries.New().InsertRule(ctx, q, queries.InsertRuleParams{
 		GuildID: db.ID64(guild), Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern, CaseInsensitive: f.IgnoreCase,
-		AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response, Reply: f.Reply,
+		AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.text(), ResponseTagID: f.tag(), Reply: f.Reply,
 		DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled, CreatedBy: db.ID64(by),
 		ImageChannelIds: toIDs(f.ImagesIn), ShowExtension: f.ShowExtension,
 	})
@@ -112,7 +137,7 @@ func insertRule(ctx context.Context, q db.DBTX, guild snowflake.ID, f *fields, b
 func updateRule(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, f *fields, by snowflake.ID) (bool, error) {
 	n, err := queries.New().UpdateRule(ctx, q, queries.UpdateRuleParams{
 		GuildID: db.ID64(guild), ID: id, Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern,
-		CaseInsensitive: f.IgnoreCase, AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response,
+		CaseInsensitive: f.IgnoreCase, AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.text(), ResponseTagID: f.tag(),
 		Reply: f.Reply, DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled,
 		UpdatedBy: db.ID64(by), ImageChannelIds: toIDs(f.ImagesIn), ShowExtension: f.ShowExtension,
 	})
@@ -149,15 +174,15 @@ type ruleCursor struct {
 type listRow = queries.ListRulesRow
 
 // listRules reads up to limit rules in match order after after, holding match in their name,
-// pattern or response ("" any).
-func listRules(ctx context.Context, q db.DBTX, guild snowflake.ID, after ruleCursor, match string, limit int) ([]listRow, error) {
+// pattern or response ("" any), or answering with one of tags.
+func listRules(ctx context.Context, q db.DBTX, guild snowflake.ID, after ruleCursor, match string, tags []int64, limit int) ([]listRow, error) {
 	order := matchOrder()
 	types := make([]string, len(order))
 	for i, t := range order {
 		types[i] = string(t)
 	}
 	rows, err := queries.New().ListRules(ctx, q, queries.ListRulesParams{
-		GuildID: db.ID64(guild), Types: types, AfterType: after.Type, AfterID: after.ID, Q: match,
+		GuildID: db.ID64(guild), Types: types, AfterType: after.Type, AfterID: after.ID, Q: match, TagIds: tags,
 		Lim: int32(min(limit, MaxRules+1)), //nolint:gosec // bounded above
 	})
 	if err != nil {

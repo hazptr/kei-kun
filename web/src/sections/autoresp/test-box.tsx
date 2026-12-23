@@ -11,6 +11,7 @@ import {
 } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
+import { EmbedPreview } from "@/components/embed";
 import { type FieldErrors, fieldErrors } from "@/components/field-errors";
 import { Counter, Labelled, Problem } from "@/components/form";
 import { describedBy } from "@/components/problem-text";
@@ -19,7 +20,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ReaderStatus, useImageReader } from "./fields";
-import { captureKeys, chars, testImageBody, testImagePath, testPath } from "./model";
+import {
+  answerOf,
+  captureKeys,
+  chars,
+  noTag,
+  testImageBody,
+  testImagePath,
+  testPath,
+} from "./model";
 
 /** What a test was run on: the unsaved rule and the message in `body`, or `file` in its place. */
 interface Sample {
@@ -49,7 +58,7 @@ export function TestBox({
     matchType: rule.matchType,
     pattern: rule.pattern,
     ignoreCase: rule.ignoreCase,
-    response: rule.response,
+    ...answerOf(rule),
     showExtension: rule.showExtension,
     message: file === null ? message : "",
   };
@@ -133,7 +142,10 @@ export function TestBox({
           variant="outline"
           size="sm"
           disabled={
-            rule.pattern.trim() === "" || (file === null && n > MaxSample) || test.isPending
+            rule.pattern.trim() === "" ||
+            rule.tagId === noTag ||
+            (file === null && n > MaxSample) ||
+            test.isPending
           }
         >
           {test.isPending && <LoaderCircle aria-hidden className="animate-spin" />}
@@ -212,13 +224,15 @@ function Result({ result }: { readonly result: Tested }) {
       )}
       <section aria-label={t("autoresp.response")} className="flex flex-col gap-1.5">
         <h3 className="font-medium text-sm">{t("autoresp.response")}</h3>
-        {result.response === "" ? (
+        {result.response === "" && result.embed === null && (
           <p className="text-muted-foreground text-sm">{t("autoresp.empty")}</p>
-        ) : (
+        )}
+        {result.response !== "" && (
           <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm">
             {result.response}
           </pre>
         )}
+        {result.embed !== null && <EmbedPreview embed={result.embed} />}
       </section>
       {result.extension !== "" && (
         <section aria-label={t("autoresp.extension")} className="flex flex-col gap-1.5">

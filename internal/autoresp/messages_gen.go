@@ -8,6 +8,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
+// msgAnswerBoth: "Text or tag, not both."
+func msgAnswerBoth() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.answer_both",
+		Pattern: "Text or tag, not both.",
+	}
+}
+
 // msgAuditCreated: "auto response {name}: create"
 func msgAuditCreated(name string) core.Msg {
 	return core.Msg{
@@ -248,6 +256,22 @@ func msgHealthRuleInvalid() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.health.rule_invalid",
 		Pattern: "Pattern not valid: skipped. Edit or switch it off",
+	}
+}
+
+// msgHealthTagMissing: "Tag missing"
+func msgHealthTagMissing() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.tag_missing",
+		Pattern: "Tag missing",
+	}
+}
+
+// msgHealthTagsOff: "Tags off"
+func msgHealthTagsOff() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.tags_off",
+		Pattern: "Tags off",
 	}
 }
 
@@ -495,6 +519,30 @@ func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.section_title",
 		Pattern: "Auto responses",
+	}
+}
+
+// msgTagEmpty: "Tag empty."
+func msgTagEmpty() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.tag_empty",
+		Pattern: "Tag empty.",
+	}
+}
+
+// msgTagUnavailable: "Tag not available."
+func msgTagUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.tag_unavailable",
+		Pattern: "Tag not available.",
+	}
+}
+
+// msgTagsOff: "Tags off."
+func msgTagsOff() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.tags_off",
+		Pattern: "Tags off.",
 	}
 }
 

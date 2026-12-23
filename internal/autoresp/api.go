@@ -3,6 +3,7 @@ package autoresp
 import (
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/people"
@@ -37,6 +38,8 @@ const (
 	PathChannels = "/channels"
 	// PathRoles is GET: the roles a rule may be kept from (Roles).
 	PathRoles = "/roles"
+	// PathTags is GET: the tags the viewer may have a rule answer with (Tags).
+	PathTags = "/tags"
 	// PathImport imports Carl-bot's triggers (POST, multipart: ImportFile, ImportDryRun and
 	// ImportReplace parts), answered with ImportReport; under autoresp.import.
 	PathImport = "/import"
@@ -111,7 +114,9 @@ type RuleRow struct {
 	MatchType Match  `json:"matchType"`
 	Pattern   string `json:"pattern"`
 	// Preview is the response's first 200 characters on one line, ending in "…" when cut.
-	Preview     string         `json:"preview"`
+	Preview string `json:"preview"`
+	// Tag is the tag it answers with in place of a response; null without one.
+	Tag         *TagRef        `json:"tag" tstype:"TagRef | null,required"`
 	NotForRoles []snowflake.ID `json:"notForRoles"` // as Rule's
 	ReadsImages bool           `json:"readsImages"`
 	Uses        int64          `json:"uses"`
@@ -121,13 +126,15 @@ type RuleRow struct {
 
 // RuleInput is a rule's fields as the form sends them: POST /rules.
 type RuleInput struct {
-	Name       string         `json:"name"`
-	MatchType  Match          `json:"matchType"`
-	Pattern    string         `json:"pattern"`
-	IgnoreCase bool           `json:"ignoreCase"`
-	Response   string         `json:"response"`
-	OnlyIn     []snowflake.ID `json:"onlyIn"` // empty: every channel
-	NotIn      []snowflake.ID `json:"notIn"`  // wins over OnlyIn
+	Name       string `json:"name"`
+	MatchType  Match  `json:"matchType"`
+	Pattern    string `json:"pattern"`
+	IgnoreCase bool   `json:"ignoreCase"`
+	Response   string `json:"response"` // "" with TagID
+	// TagID is the tag it answers with in place of Response; null for none. Exactly one is set.
+	TagID  *int64         `json:"tagId" tstype:"number | null,required"`
+	OnlyIn []snowflake.ID `json:"onlyIn"` // empty: every channel
+	NotIn  []snowflake.ID `json:"notIn"`  // wins over OnlyIn
 	// NotForRoles are the roles whose holders the rule passes over; a later one may answer them.
 	NotForRoles []snowflake.ID `json:"notForRoles"`
 	// Reply answers as a reply to the message.
@@ -146,14 +153,17 @@ type RuleInput struct {
 
 // Rule is GET /rules/{id}, and the answer to every change but a delete: the rule in full.
 type Rule struct {
-	ID         int64          `json:"id"`
-	Name       string         `json:"name"`
-	MatchType  Match          `json:"matchType"`
-	Pattern    string         `json:"pattern"`
-	IgnoreCase bool           `json:"ignoreCase"`
-	Response   string         `json:"response"`
-	OnlyIn     []snowflake.ID `json:"onlyIn"`
-	NotIn      []snowflake.ID `json:"notIn"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	MatchType  Match  `json:"matchType"`
+	Pattern    string `json:"pattern"`
+	IgnoreCase bool   `json:"ignoreCase"`
+	Response   string `json:"response"`
+	TagID      *int64 `json:"tagId" tstype:"number | null,required"` // as RuleInput's
+	// Tag shows the tag TagID names; null without one.
+	Tag    *TagRef        `json:"tag" tstype:"TagRef | null,required"`
+	OnlyIn []snowflake.ID `json:"onlyIn"`
+	NotIn  []snowflake.ID `json:"notIn"`
 	// NotForRoles is ascending; a role deleted in Discord stays in it.
 	NotForRoles   []snowflake.ID `json:"notForRoles"`
 	Reply         bool           `json:"reply"`
@@ -198,6 +208,7 @@ type Test struct {
 	Pattern       string `json:"pattern"`
 	IgnoreCase    bool   `json:"ignoreCase"`
 	Response      string `json:"response"`
+	TagID         *int64 `json:"tagId" tstype:"number | null,required"` // as RuleInput's
 	ShowExtension bool   `json:"showExtension"`
 	Message       string `json:"message"`
 }
@@ -211,6 +222,8 @@ type Tested struct {
 	// Response is the response filled in, the viewer as the member and "#channel" as the channel;
 	// "" without a match, or when it would send nothing.
 	Response string `json:"response"`
+	// Embed is the tag's embed, filled in the same way; null without one.
+	Embed *discord.Embed `json:"embed" tstype:"reply.Embed | null,required"`
 	// Extension is the line about the extension under it, as markdown; "" for none.
 	Extension string `json:"extension"`
 	// Lines are what was read in the image, matched or not; empty for a message.
@@ -258,6 +271,36 @@ type Role struct {
 	Name     string       `json:"name"`
 	Color    int          `json:"color"` // 0: none
 	Position int          `json:"position"`
+}
+
+// TagState is whether a tag can answer.
+type TagState string
+
+// The tag states.
+const (
+	TagStateReady   TagState = "ready"
+	TagStateLoading TagState = "loading" // the tags aren't read yet
+	TagStateOff     TagState = "off"     // no tags module runs
+	TagStateMissing TagState = "missing" // deleted
+)
+
+// TagRef is the tag a rule answers with.
+type TagRef struct {
+	ID    int64    `json:"id"`
+	Name  string   `json:"name"` // "" unless ready
+	State TagState `json:"state"`
+}
+
+// Tags is GET /tags: the tags the viewer may use, by name.
+type Tags struct {
+	State TagState `json:"state"` // never missing
+	Tags  []Tag    `json:"tags"`
+}
+
+// Tag is one tag of Tags.
+type Tag struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // Action is what an import did with a trigger.

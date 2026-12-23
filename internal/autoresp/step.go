@@ -23,7 +23,8 @@ import (
 const (
 	queueWorkers = 2
 	// queueSize and queueBytes bound the waiting responses; past either one is dropped. An item
-	// holds a rendered message of at most 2000 UTF-16 units: ≤ ~7 KiB.
+	// holds a rendered message of at most 2000 UTF-16 units and a tag's embed of at most 6000 and
+	// its links: ≤ ~50 KiB, a text's ≤ ~7 KiB.
 	queueSize  = 100
 	queueBytes = 1 << 20
 	// sendTimeout bounds one response: the send, its one retry without the reference, the delete.
@@ -83,9 +84,10 @@ type asked struct {
 	fill                filled
 }
 
-func askedBy(ch snowflake.ID, dm *discord.Message) asked {
+func (m *Module) askedBy(ch snowflake.ID, dm *discord.Message) asked {
+	name := reply.ShownName(dm.Author, dm.Member)
 	return asked{id: dm.ID, channel: ch, author: dm.Author.ID, fill: filled{
-		user:    escapedName(reply.ShownName(dm.Author, dm.Member)),
+		user: escapedName(name), name: name, avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
 		mention: discord.UserMention(dm.Author.ID), channel: discord.ChannelMention(ch),
 	}}
 }
@@ -125,7 +127,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if m.exempt(dm.Author.ID, dm.Member) {
 		return core.Pass, nil
 	}
-	m.respondTo(ctx, askedBy(ch, dm), r, r.captures(&text), false, func(s *extissues.Snapshot) []string {
+	m.respondTo(ctx, m.askedBy(ch, dm), r, r.captures(&text), false, func(s *extissues.Snapshot) []string {
 		return s.Find(extmatch.SkipText(dm.Content))
 	})
 	if m.inShadow {
@@ -144,7 +146,7 @@ func (m *Module) readImage(set *ruleset, at place, dm *discord.Message) {
 	if !ok || m.exempt(dm.Author.ID, dm.Member) {
 		return
 	}
-	a := askedBy(at.channel, dm)
+	a := m.askedBy(at.channel, dm)
 	m.images.Submit(img, func(ctx context.Context, text imagetext.Text, err error) {
 		if err == nil { // else counted and logged there
 			m.onImage(ctx, a, at, text.Lines)
@@ -181,12 +183,20 @@ func lineTexts(lines []imagetext.Line) []string {
 }
 
 // respondTo queues r's response to a, whose text or image it matched with c, unless it is in its
-// cooldown, the channel is paused or there is nothing to send. names finds the extensions a names,
+// cooldown, the channel is paused or there is nothing to send, its tag gone included. names finds the extensions a names,
 // asked only when r shows one. In Shadow it logs what it would answer.
 func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, image bool, names func(*extissues.Snapshot) []string) {
 	attrs := []slog.Attr{slog.String("rule", r.name), slog.Uint64("channel", uint64(a.channel)), slog.Uint64("user", uint64(a.author))}
 	if image {
 		attrs = append(attrs, slog.String("source", "image"))
+	}
+	if id := r.answer.tag; id != 0 {
+		t, ok := m.tags.Tag(id)
+		if !ok {
+			m.log.LogAttrs(ctx, slog.LevelDebug, "auto response tag unavailable", append(attrs, slog.Int64("tag_id", id))...)
+			return
+		}
+		attrs = append(attrs, slog.String("tag", t.Name))
 	}
 	named := func() string {
 		if !r.showExt {
@@ -202,8 +212,8 @@ func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, im
 		m.log.LogAttrs(ctx, level, "would answer", all...)
 		return
 	}
-	out := render(r.response, a.fill, c)
-	if out.text == "" {
+	out := m.fill(r.answer, a.fill, c)
+	if out.empty() {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response empty", attrs...)
 		return
 	}

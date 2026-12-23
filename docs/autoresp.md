@@ -112,7 +112,7 @@ A message a rule answered gets no support hint, whether or not it has this line.
 
 ## Responses
 
-A response is a text of at most 2000 UTF-16 units. **Placeholders** are filled in one pass (text a
+A rule answers with a text or with a [tag](#tags), never both. A text has at most 2000 UTF-16 units. **Placeholders** are filled in one pass (text a
 placeholder brings in is never read again):
 
 | Placeholder | Becomes |
@@ -131,6 +131,28 @@ isn't sent.
 no one, wherever the text came from. A response with a member's text in it (`{user}` or a capture)
 that holds a link the rule's own text doesn't is sent without embeds, however the link was put
 together.
+
+### Tags
+
+With *Answer* set to **Tag**, the rule sends what the [tag](tags.md) shows the message's author when
+called without arguments: its text, its embed and its own placeholders ([tags.md](tags.md#options)),
+`{args}` empty. A regex's captures aren't filled in. The rule keeps the tag by its ID, so it follows a
+rename, and an edit of the tag counts from the next answer.
+
+- Everything else is the rule's: its channels, roles, cooldown, reply and *Delete message*. The tag's
+  allowed roles, cooldown and *Delete prefix call* play no part, and its uses don't count.
+- *Show extension* and `From the image` go under the tag's text, above its embed. The text is cut to
+  make room for them, the embed never.
+- Pings are as for a text. A link in the author's name shows no preview.
+- **Deleted tag, or the `tags` module Off**: the rule still takes the message, sends nothing, deletes
+  nothing and starts no cooldown. The list and health say `Tag missing` or `Tags off`. Pick another tag,
+  or switch the rule off to let later rules answer. Tags in Shadow, or with *Prefix: silent*, still
+  answer here.
+- An editor can pick the tags they may use on the Tags page: those without allowed roles or with one of
+  theirs, and all with `tags.manage`. A rule keeps the tag it has, whoever edits it, and shows its name
+  to everyone who can read the rules.
+
+### Options
 
 Each rule also has:
 
@@ -157,12 +179,13 @@ An image test takes a file of at most 8 MiB, 4 at a time.
 The Auto responses section, under `dashboard.use`, has four pages:
 
 - **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
-  pattern, the response's start, the roles they are not for, uses, a mark on those that read images
+  pattern, the response's start or its tag (red when it can't answer), the roles they are not for, uses, a mark on those that read images
   and a switch. The search looks in
-  names, patterns and responses.
+  names, patterns, responses and the tags' names.
 - **New rule** (`/m/autoresp/new`) and **a rule** (`/m/autoresp/<id>`): every field, and **Test**,
   which checks a sample message against the fields as they are, saved or not: whether it matches,
-  what each placeholder of a regex captured and the response. A browser's regexes differ from RE2,
+  what each placeholder of a regex captured and the response, a tag's embed included, as if you had
+  written the message. A browser's regexes differ from RE2,
   so the page always asks the bot. With **Image** it tests a picture instead, and also shows each line
   the bot read with how sure it was. The image isn't kept. Without a running reader the page says so,
   the image test is off, and *Read images in* only lets channels be taken out. The test looks at the
@@ -177,17 +200,18 @@ Without `autoresp.manage` the fields are read only, and the switches, Test and D
 
 | Route | What |
 |---|---|
-| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `notForRoles`, `readsImages`, `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
-| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `notForRoles` (role IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`), `enabled`, `imagesIn` (channel IDs) and `showExtension`. |
-| `GET /api/m/autoresp/rules/{id}` | The rule in full: those fields, `id`, `uses`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
+| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut; `""` with a tag), `tag` (`null`, or `{"id", "name", "state"}` with `state` `ready`, `loading`, `off` or `missing`), `notForRoles`, `readsImages`, `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
+| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response` (`""` with a tag), `tagId` (`null` with a text), `onlyIn` and `notIn` (channel IDs), `notForRoles` (role IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`), `enabled`, `imagesIn` (channel IDs) and `showExtension`. |
+| `GET /api/m/autoresp/rules/{id}` | The rule in full: those fields, `tag` (as a row's), `id`, `uses`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
 | `PATCH /api/m/autoresp/rules/{id}` | Replaces every field: `{"rule", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
 | `PATCH /api/m/autoresp/rules/{id}/enabled` | Switches the rule: `{"enabled", "baseUpdatedAt"}`. |
 | `DELETE /api/m/autoresp/rules/{id}` | Deletes the rule: `{"id", "name"}`. |
-| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "showExtension", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response", "extension", "lines"}`: `extension` is the line under the response (`""` for none), `lines` is empty. |
+| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "tagId", "showExtension", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response", "embed", "extension", "lines"}`: `embed` is the tag's, filled in (`null` for none), `extension` is the line under the response (`""` for none), `lines` is empty. |
 | `POST /api/m/autoresp/test-image` | The same on an image. Multipart: `rule` (the test's JSON, `message` unused) and `file` (at most 8 MiB). Answers as `test`, with `lines` the text read: `[{"text", "confidence"}]`. `autoresp.manage`. |
 | `GET /api/m/autoresp/image-reader` | `{"state"}`: `running`, `not_running` or `no_avx2`. |
 | `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
 | `GET /api/m/autoresp/roles` | The roles a rule may be kept from: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
+| `GET /api/m/autoresp/tags` | The tags the viewer may pick, by name: `{"state", "tags": [{"id", "name"}]}`, `state` as a row's. |
 | `POST /api/m/autoresp/import` | Multipart: `file` (at most 32 MiB), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "off"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "off"}`. `autoresp.import`. |
 
 Errors:
@@ -244,7 +268,7 @@ Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2
 | `{channel}`, `{channel(mention)}` | `{channel}` |
 | `{=():}`, `{override}` | dropped |
 
-*Read images in* and *Show extension* stay off.
+*Read images in* and *Show extension* stay off, and the answer is always a text.
 
 A category in a channel list becomes the channels it had in the export.
 
@@ -276,7 +300,7 @@ One transaction and one reload, under the checks and limits of a save:
 |---|---|
 | The name is free | **created** |
 | A rule of that name (in any case) with the same fields | **unchanged** |
-| A rule of that name with other fields | **conflict**, naming them. With *Replace differing rules* they are **replaced**; its uses stay. |
+| A rule of that name with other fields, or answering with a tag | **conflict**, naming them. With *Replace differing rules* they are **replaced**; its uses stay. |
 | Refused by a check, past 200 rules, or past the enabled regexes' instructions | **skipped** |
 
 Importing the same file twice changes nothing the second time. A rule edited or switched on since is a
@@ -307,6 +331,9 @@ start; [architecture.md](architecture.md#module-modes)):
   says `Rules not loaded: none answered yet` while it fails.
 - **A stored pattern that no longer compiles** (a new Go version could refuse one) skips its rule:
   Degraded, `Pattern not valid: skipped`, once per rule.
+- **A rule's tag is deleted or the `tags` module is Off**: an enabled rule makes health Degraded (`Tag
+  missing`, `Tags off`), by name ([Tags](#tags)). Until the tags are loaded after a start, such rules answer
+  nothing.
 - **Response queue**: 2 workers, 100 responses, 1 MiB; 15 s for the send, its retry and the delete. A
   response waiting over a minute is dropped. A dropped or failed one gives its cooldown back and
   leaves the message. Repeated transient failures pause a route for up to a minute: `send` holds the
@@ -334,5 +361,5 @@ NFC triples.
 
 ## Permissions
 
-View Channels, Send Messages, Send Messages in Threads, Read Message History (needed to reply), and
-Manage Messages (deleting the messages of rules set to delete them).
+View Channels, Send Messages, Send Messages in Threads, Embed Links (a tag's embed), Read Message History
+(needed to reply), and Manage Messages (deleting the messages of rules set to delete them).

@@ -185,10 +185,10 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	if !ok || !m.interactionUser(e.Member(), e.User()).may(t) {
 		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
 	}
-	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID(), avatar: avatarOf(e.User(), nil, m.guild)}
+	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID(), avatar: reply.AvatarURL(e.User(), nil, m.guild)}
 	if mem := e.Member(); mem != nil {
 		who.name = reply.ShownName(mem.User, &mem.Member)
-		who.avatar = avatarOf(mem.User, &mem.Member, m.guild)
+		who.avatar = reply.AvatarURL(mem.User, &mem.Member, m.guild)
 	}
 	r := render(t.body(), who)
 	s, now := m.settings.Current(), m.now()

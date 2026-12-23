@@ -68,14 +68,14 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	if err != nil {
 		return Tested{}, err
 	}
-	response := cleanResponse(req.Response)
 	pattern := plain(req.Pattern)
 	_, bad := cleanPattern(req.MatchType, pattern, req.IgnoreCase)
 	var mt imageMatcher
 	if len(bad) == 0 {
 		mt, bad = cleanImagePattern(req.MatchType, pattern)
 	}
-	bad.add(fieldResponse, responseLong(response))
+	a, answerBad := m.testAnswer(r, &req)
+	bad = append(bad, answerBad...)
 	if len(bad) > 0 {
 		return Tested{}, bad
 	}
@@ -97,7 +97,7 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 		if req.ShowExtension {
 			pkg = m.onScreen(text.Lines)
 		}
-		out = m.tested(r, response, mt.captures(&s), pkg)
+		out = m.tested(r, a, mt.captures(&s), pkg)
 	}
 	for _, l := range text.Lines {
 		out.Lines = append(out.Lines, ReadLine(l))

@@ -237,6 +237,15 @@ linters:
             - $gostd
             - github.com/hazptr/kei-kun/internal/extissues
             - github.com/hazptr/kei-kun/internal/extmatch
+        # The tags other features answer with are read through a shared interface (ADR 0023, amendment
+        # autoresp-tag): tags implements it, autoresp reads it; it imports no feature.
+        tagtext-no-features:
+          list-mode: strict
+          files: ["**/internal/tagtext/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/hazptr/kei-kun/internal/webapi
         # Filing is the github module's other half (ADR 0026): only that module and cmd/kei-kun use it.
         filing-from-github:
           list-mode: lax

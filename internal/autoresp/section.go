@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/pickers"
+	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -63,6 +64,7 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Get(all, PathImageReader, m.imageReader)
 	webapi.Get(all, PathChannels, m.channels)
 	webapi.Get(all, PathRoles, m.roles)
+	webapi.Get(all, PathTags, m.pickTags)
 	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTriggers),
 		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
 }
@@ -90,7 +92,7 @@ func (m *Module) listRules(r *http.Request) (Rules, error) {
 	var rows []listRow
 	if err := m.reader(ctx, func(dq db.DBTX) error {
 		var err error
-		rows, err = listRules(ctx, dq, m.guild, after, q, limit+1)
+		rows, err = listRules(ctx, dq, m.guild, after, q, m.tagsNamed(q), limit+1)
 		return err
 	}); err != nil {
 		return Rules{}, fmt.Errorf("auto response list: %w", err)
@@ -105,7 +107,7 @@ func (m *Module) listRules(r *http.Request) (Rules, error) {
 		row := &rows[i]
 		page.Items = append(page.Items, RuleRow{
 			ID: row.ID, Name: row.Name, MatchType: Match(row.MatchType), Pattern: row.Pattern,
-			Preview:     discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview),
+			Preview: discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview), Tag: m.tagRef(orZero(row.ResponseTagID)),
 			NotForRoles: fromIDs(row.IgnoredRoleIds), ReadsImages: row.ReadsImages, Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		})
 	}
@@ -145,6 +147,7 @@ func (m *Module) ruleView(ctx context.Context, id int64) (Rule, error) {
 	}
 	return Rule{
 		ID: s.ID, Name: s.Name, MatchType: s.MatchType, Pattern: s.Pattern, IgnoreCase: s.IgnoreCase, Response: s.Response,
+		TagID: s.tag(), Tag: m.tagRef(s.TagID),
 		OnlyIn: s.OnlyIn, NotIn: s.NotIn, NotForRoles: s.NotForRoles, Reply: s.Reply, DeleteMessage: s.DeleteMessage, Cooldown: duration.Format(s.Cooldown),
 		Enabled: s.Enabled, ImagesIn: s.ImagesIn, ShowExtension: s.ShowExtension, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
 		UpdatedBy: s.UpdatedBy, People: m.people.Resolve(ctx, ids, nil),
@@ -156,6 +159,9 @@ func (m *Module) createRule(r *http.Request, req RuleInput) (Rule, error) {
 	by, err := viewer(r)
 	if err != nil {
 		return Rule{}, err
+	}
+	if err = m.checkTag(r, 0, &req); err != nil {
+		return Rule{}, m.answer(r, err)
 	}
 	id, err := m.create(r.Context(), by, &req)
 	if err != nil {
@@ -169,6 +175,9 @@ func (m *Module) editRule(r *http.Request, req EditRule) (Rule, error) {
 	id, by, err := target(r)
 	if err != nil {
 		return Rule{}, err
+	}
+	if err := m.checkTag(r, id, &req.Rule); err != nil {
+		return Rule{}, m.answer(r, err)
 	}
 	if err := m.edit(r.Context(), by, id, &req.Rule, req.BaseUpdatedAt); err != nil {
 		return Rule{}, m.answer(r, err)
@@ -219,8 +228,8 @@ func (m *Module) changed(r *http.Request, id int64, summary func(name string) co
 // viewer as its author.
 func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	mt, bad := cleanPattern(req.MatchType, plain(req.Pattern), req.IgnoreCase)
-	response := cleanResponse(req.Response)
-	bad.add(fieldResponse, responseLong(response))
+	a, answerBad := m.testAnswer(r, &req)
+	bad = append(bad, answerBad...)
 	if utf8.RuneCountInString(req.Message) > MaxSample {
 		bad.add(fieldMessage, msgSampleLong(MaxSample))
 	}
@@ -235,14 +244,14 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	if req.ShowExtension {
 		pkg = only(m.issues.Current().Find(extmatch.SkipText(req.Message)))
 	}
-	return m.tested(r, response, mt.captures(&text), pkg), nil
+	return m.tested(r, a, mt.captures(&text), pkg), nil
 }
 
 // noMatch is a test's result without a match.
 func noMatch() Tested { return Tested{Captures: []Capture{}, Lines: []ReadLine{}} }
 
 // tested is the result of a match with the captures c naming the extension pkg ("" for none).
-func (m *Module) tested(r *http.Request, response string, c captures, pkg string) Tested {
+func (m *Module) tested(r *http.Request, a answer, c captures, pkg string) Tested {
 	out := noMatch()
 	out.Matches = true
 	for i := range c.groups() {
@@ -259,9 +268,14 @@ func (m *Module) tested(r *http.Request, response string, c captures, pkg string
 		v, took := c.value(i)
 		out.Captures = append(out.Captures, Capture{Keys: keys, Value: v, Took: took})
 	}
-	name := webapi.ViewerOf(r).Name
-	out.Response = render(response, filled{user: escapedName(name), mention: "@" + name, channel: "#channel"}, c).text
-	if out.Response != "" {
+	v := webapi.ViewerOf(r)
+	f := filled{user: escapedName(v.Name), name: v.Name, mention: "@" + v.Name, channel: "#channel"}
+	if mem, ok := m.caches.Member(m.guild, v.UserID); ok {
+		f.avatar = reply.AvatarURL(mem.User, &mem, m.guild)
+	}
+	sent := m.fill(a, f, c)
+	out.Response, out.Embed = sent.text, sent.embed
+	if !sent.empty() {
 		out.Extension = m.extensionLine(r.Context(), pkg)
 	}
 	return out

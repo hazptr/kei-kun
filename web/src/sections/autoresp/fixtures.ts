@@ -6,6 +6,7 @@ import type {
   RuleInput,
   RuleRow,
   Rules,
+  Tags,
   Test,
   Tested,
 } from "@/api/gen/autoresp";
@@ -32,6 +33,7 @@ export function row(over: Partial<RuleRow> = {}): RuleRow {
     matchType: "regex",
     pattern: "install (?P<app>\\w+)",
     preview: "See the guide",
+    tag: null,
     notForRoles: [],
     readsImages: false,
     uses: 1234,
@@ -62,6 +64,7 @@ export function rule(over: Partial<Rule> = {}): Rule {
   return {
     id: 5,
     ...input(),
+    tag: null,
     uses: 1234,
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: updated,
@@ -95,6 +98,7 @@ export const test: Test = {
   pattern: "install (?P<app>\\w+)",
   ignoreCase: true,
   response: "See the guide",
+  tagId: null,
   showExtension: false,
   message: "install kei",
 };
@@ -107,6 +111,7 @@ export const tested: Tested = {
     { keys: ["2"], value: "", took: false },
   ],
   response: "See the guide for kei",
+  embed: null,
   extension: "",
   lines: [],
 };
@@ -170,6 +175,14 @@ export function importApi(): { api: Api; forms: Record<string, string>[]; paths:
   return { api, forms, paths };
 }
 
+export const tags: Tags = {
+  state: "ready",
+  tags: [
+    { id: 7, name: "guide" },
+    { id: 8, name: "rules" },
+  ],
+};
+
 /** A 422 with `fields`, as the server sends one. */
 export function refusal(...fields: [string, string][]): ApiError {
   const list: FieldError[] = fields.map(([field, message]) => ({ field, code: "x", message }));
@@ -185,6 +198,7 @@ export const base = "/api/m/autoresp";
 const pickers: Record<string, unknown> = {
   [`${base}/channels`]: channels,
   [`${base}/roles`]: roles,
+  [`${base}/tags`]: tags,
   [`${base}/image-reader`]: { state: "running" } satisfies ImageReader,
 };
 

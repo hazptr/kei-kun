@@ -183,7 +183,7 @@ func differing(a, b *fields) []string {
 		{"match type", a.MatchType == b.MatchType},
 		{"pattern", a.Pattern == b.Pattern},
 		{"ignore case", a.IgnoreCase == b.IgnoreCase},
-		{"response", a.Response == b.Response},
+		{"response", a.Response == b.Response && a.TagID == b.TagID},
 		{"only in", slices.Equal(a.OnlyIn, b.OnlyIn)},
 		{"not in", slices.Equal(a.NotIn, b.NotIn)},
 		{"not for roles", slices.Equal(a.NotForRoles, b.NotForRoles)},

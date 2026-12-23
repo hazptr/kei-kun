@@ -28,16 +28,18 @@ import (
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/tagtext"
 )
 
 // Name is the module's name.
 const Name = "autoresp"
 
 // Permissions is what the module's own calls need: sending responses (View Channels, Send
-// Messages, Send Messages in Threads) as replies (Read Message History), and deleting the matched
+// Messages, Send Messages in Threads; Embed Links for a tag's embed) as replies (Read Message History), and deleting the matched
 // messages of rules set to (Manage Messages).
 const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
-	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory | discord.PermissionManageMessages
+	discord.PermissionSendMessagesInThreads | discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory |
+	discord.PermissionManageMessages
 
 const (
 	// reloadEvery is how often the rules job retries a failed load.
@@ -53,10 +55,11 @@ type discordREST interface {
 }
 
 // guildCache is what the module reads from the gateway caches (the client's Caches): the members
-// the exemption needs, a thread's parent, and the channels and roles the dashboard offers.
+// the exemption needs, a thread's parent, a tester's avatar, and the channels and roles the dashboard offers.
 type guildCache interface {
 	core.MemberCache
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 	pickerCache
 }
 
@@ -90,6 +93,7 @@ type Deps struct {
 	Images  imageService   // reads the text in images
 	Issues  issueSource    // which extension a text names, and its open issues
 	Index   extensionIndex // the extensions' versions
+	Tags    tagtext.Source // the tags a rule may answer with
 	// Global pauses the response queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
@@ -110,6 +114,7 @@ type Module struct {
 	images  imageService
 	issues  issueSource
 	index   extensionIndex
+	tags    tagtext.Source
 
 	rules   atomic.Pointer[ruleset] // nil until the first load
 	stale   atomic.Bool             // a write's reload failed: the job loads again
@@ -151,7 +156,7 @@ func New(d Deps) *Module {
 		pool:   pool,
 		reader: func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) },
 		guild:  d.GuildID, rest: d.REST, access: d.Access, caches: d.Caches, locales: d.Locales, people: d.People,
-		images: d.Images, issues: d.Issues, index: d.Index, testing: make(chan struct{}, maxImageTests),
+		images: d.Images, issues: d.Issues, index: d.Index, tags: d.Tags, testing: make(chan struct{}, maxImageTests),
 		writing: make(chan struct{}, 1), cool: reply.NewCooldowns[coolKey](maxCooldowns),
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, now: d.Now, log: log,
 	}
@@ -264,7 +269,7 @@ func (m *Module) Drain(ctx context.Context) error {
 
 // Health implements core.Reporter: how many of the rules run, the paused channels, the messages left
 // undeleted, the exemptions the cache missed and the queue; problems before the first load (tried
-// here when the job hasn't yet), after a failed reload, per enabled rule that is skipped, and while enabled rules read images no
+// here when the job hasn't yet), after a failed reload, per enabled rule that is skipped or whose tag is gone, and while enabled rules read images no
 // reader runs for.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
@@ -283,6 +288,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 			bad[i] = core.Problem{State: core.StateDegraded, Subject: core.Literal(name), Text: msgHealthRuleInvalid()}
 		}
 		h.AddAll(bad)
+		h.AddAll(m.untagged(set))
 		if set.images > 0 {
 			h.Figure(msgHealthImages(), core.Count(set.images))
 			switch m.images.State() {
@@ -305,4 +311,15 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	}
 	m.queue.Report(ctx, &h, msgHealthReplies())
 	return h
+}
+
+// untagged is a problem for each rule of set whose tag can't answer.
+func (m *Module) untagged(set *ruleset) []core.Problem {
+	var out []core.Problem
+	for _, r := range set.rules {
+		if msg, ok := m.tagProblem(r.answer.tag); ok {
+			out = append(out, core.Problem{State: core.StateDegraded, Subject: core.Literal(r.name), Text: msg})
+		}
+	}
+	return out
 }

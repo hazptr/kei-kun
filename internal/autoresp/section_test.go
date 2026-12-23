@@ -149,6 +149,7 @@ func TestSectionRoutes(t *testing.T) {
 		{"GET /image-reader", webapi.CapUse, webapi.KindRead},
 		{"GET /channels", webapi.CapUse, webapi.KindRead},
 		{"GET /roles", webapi.CapUse, webapi.KindRead},
+		{"GET /tags", webapi.CapUse, webapi.KindRead},
 		{"POST /import", CapImport, webapi.KindChange},
 	}
 	if s.Cap != webapi.CapUse || !slices.Equal(got, want) {
@@ -176,7 +177,7 @@ func TestDeclarations(t *testing.T) {
 	if len(s) != 1 || s[0].ID != "autoresp.exempt" || len(s[0].Default) != 0 || s[0].Editor != "access.manage" {
 		t.Errorf("scopes %+v", s)
 	}
-	want := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
+	want := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads | discord.PermissionEmbedLinks |
 		discord.PermissionReadMessageHistory | discord.PermissionManageMessages
 	if m := (&Module{}); m.Permissions() != want || m.Name() != "autoresp" {
 		t.Errorf("Permissions = %v, want %v", m.Permissions(), want)
