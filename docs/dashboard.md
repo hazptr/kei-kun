@@ -426,8 +426,8 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
 refresh keeps what the page has and says nothing, except on the overview: its verdict is then the error
 with the time of the last answer, never **All OK**, and what it last knew stays, dimmed. An answer that
-takes over 10 s has failed; one more than 30 s old with none on its way, as after a new version of the app,
-reads "Not updating". New problems at the top of the overview don't move what someone reads further down:
+takes over 16 s has failed; one more than 30 s old reads "Not updating" until the next arrives, as in a tab
+that was hidden or after a new version of the app. New problems at the top of the overview don't move what someone reads further down:
 the focused or selected line, or the first in view once scrolled, stays where it is. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
 
 **Lists newest first** (cases, messages, both audit tabs, access history, a member's cases, messages and

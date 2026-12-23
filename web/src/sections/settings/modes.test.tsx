@@ -123,7 +123,7 @@ describe("Modules page", () => {
     const [spam, tags, modlog] = await waitFor(() => featureRows());
     expect(within(spam as HTMLElement).getAllByText("Shadow").length).toBe(2); // badge and toggle
     expect(spam?.textContent).toContain("On at restart");
-    expect(spam?.textContent).toContain("Since");
+    expect(spam?.textContent).toContain("Changed");
     expect(
       within(spam as HTMLElement).getByRole("link", { name: "Settings: Anti-spam" }),
     ).toBeDefined();

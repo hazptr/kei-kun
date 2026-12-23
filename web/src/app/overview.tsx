@@ -21,8 +21,9 @@ import { ErrorState, errorText } from "./states";
 import { Steady } from "./steady";
 import { relativeTime, t } from "./strings";
 
-/** How long GET /api/status may take before it counts as failed. */
-export const statusTimeoutMs = 10_000;
+/** How long GET /api/status may take before it counts as failed: just over the server's own limit,
+ * so that a slow answer still arrives. */
+export const statusTimeoutMs = 16_000;
 
 /** The overview (ADR 0006): whether anything needs someone, then every module of GET /api/status. */
 export function OverviewPage() {
@@ -73,15 +74,14 @@ function Health({ noModerators }: { readonly noModerators: boolean }) {
       </div>
     );
   }
-  // An answer nothing follows is as old as a failed one: the browser is offline, or the tab no
-  // longer polls (a new version of the app).
-  const stopped =
-    status.fetchStatus === "paused" ||
-    (status.fetchStatus === "idle" && now - status.dataUpdatedAt > 3 * pollMs);
+  // An old answer says nothing about now, whether the next one is on its way or not: the browser is
+  // offline, the tab was hidden or no longer polls (a new version of the app), or the bot hangs.
+  const stopped = status.fetchStatus === "paused" || now - status.dataUpdatedAt > 3 * pollMs;
   const lost: Lost | undefined =
     status.isError || stopped
       ? {
-          text: status.isError ? errorText(status.error) : t("overview.notUpdating"),
+          text: status.isError ? errorText(status.error, false) : t("overview.notUpdating"),
+          requestId: status.error instanceof ApiError ? status.error.requestId : undefined,
           at: status.dataUpdatedAt,
           retry: () => void status.refetch(),
         }
@@ -92,6 +92,8 @@ function Health({ noModerators }: { readonly noModerators: boolean }) {
 /** Why the page no longer follows the bot, and when it last did. */
 interface Lost {
   readonly text: string;
+  /** Of the failed request; new with each poll, so it stays out of the announced text. */
+  readonly requestId: string | undefined;
   readonly at: number;
   readonly retry: () => void;
 }
@@ -338,6 +340,9 @@ function Verdict({ rows, lost, headRef }: VerdictProps) {
               {t("overview.lastUpdate", {
                 when: relativeTime(new Date(lost.at).toISOString(), now),
               })}
+              {lost.requestId !== undefined && (
+                <> · {t("overview.requestId", { id: lost.requestId })}</>
+              )}
             </p>
           )}
         </div>

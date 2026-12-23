@@ -13,7 +13,7 @@ import {
   status,
 } from "@/test/app";
 import { accessDoc } from "./access-fixtures";
-import type { Api } from "./api";
+import { type Api, ApiError } from "./api";
 import { formatUptime } from "./format";
 import { statusKey } from "./query";
 import type { Section } from "./sections";
@@ -352,6 +352,35 @@ describe("a status that stops coming", () => {
     });
     expect(await screen.findByText("Not updating")).toBeDefined();
     expect(screen.getByText("Last update: 2 minutes ago")).toBeDefined();
+  });
+
+  it("doesn't trust an old answer while the next is on its way", async () => {
+    const { queryClient, answer } = changing([tags]);
+    await screen.findByText("All OK");
+    answer.now = () => new Promise(() => undefined);
+    act(() => void queryClient.refetchQueries({ queryKey: statusKey }));
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(queryClient.getQueryState(statusKey)?.fetchStatus).toBe("fetching");
+    expect((await verdict()).textContent).toBe("Not updating");
+  });
+
+  it("announces a lasting error once, its request ID beside it", async () => {
+    const { queryClient, answer } = changing([tags]);
+    await screen.findByText("All OK");
+    for (const id of ["r1", "r2"]) {
+      answer.now = () =>
+        Promise.reject(
+          new ApiError(500, {
+            code: "internal",
+            message: "Internal error",
+            fields: [],
+            requestId: id,
+          }),
+        );
+      await refetched(queryClient, statusKey);
+      expect(await screen.findByText(new RegExp(`Request ID: ${id}$`))).toBeDefined();
+      expect((await verdict()).textContent).toBe("Internal error");
+    }
   });
 
   it("gives up on an answer that doesn't come", async () => {

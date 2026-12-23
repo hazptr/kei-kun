@@ -18,9 +18,10 @@ export function Loading({ className }: { readonly className?: string }) {
 /**
  * The text shown for a failure: the server's message as it is (with the request ID of an internal
  * error), the client's wording for a failure that never got the server's envelope, and a generic
- * line for anything else: an exception's own text is never shown.
+ * line for anything else: an exception's own text is never shown. withId false leaves the request ID
+ * to the caller.
  */
-export function errorText(err: unknown): string {
+export function errorText(err: unknown, withId = true): string {
   if (!(err instanceof ApiError)) {
     return t("error.generic");
   }
@@ -30,7 +31,7 @@ export function errorText(err: unknown): string {
   if (err.message === "") {
     return t("error.badResponse", { status: String(err.status) });
   }
-  if (err.requestId !== undefined) {
+  if (withId && err.requestId !== undefined) {
     return t("error.withId", { message: err.message, requestId: err.requestId });
   }
   return err.message;
