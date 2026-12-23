@@ -88,6 +88,11 @@ func (m loopless) Jobs() []core.Job {
 	})
 }
 
+// staffMember is staffID as Discord has them, the commands' caller and the dashboard's viewer.
+func staffMember() discord.Member {
+	return discord.Member{User: discord.User{ID: staffID, Username: callerName}, GuildID: discordtest.GuildID, RoleIDs: []snowflake.ID{staffRole}}
+}
+
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
 // cached for the staff rule and the mod log on.
 func newEnv(t *testing.T) testEnv {
@@ -150,6 +155,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: discordtest.GuildID,
 		RoleIDs: []snowflake.ID{botRole},
 	})
+	r.SetMember(staffMember())
 	log := slog.New(slog.DiscardHandler)
 	shared := o.shared
 	if shared == nil {

@@ -46,6 +46,7 @@ type unban struct {
 	created time.Time // by the database's clock, as cases' opening times
 	started bool      // the bot began lifting the ban
 	attempt int       // looks failed in a row
+	cause   failCause // the last one's; "" for none
 }
 
 // errUnbanChanged is a row that isn't as it was read: ended, or with another end.
@@ -58,6 +59,9 @@ func unbanFrom(r queries.ScheduledAction) (unban, error) {
 	}
 	if r.CaseID != nil {
 		u.caseID = *r.CaseID
+	}
+	if r.LastError != nil {
+		u.cause = failCause(*r.LastError)
 	}
 	if err := json.Unmarshal(r.Payload, &u.unbanPayload); err != nil {
 		return unban{}, fmt.Errorf("payload of scheduled unban %d: %w", r.ID, err)
@@ -186,8 +190,8 @@ func unbanLooked(ctx context.Context, q db.DBTX, u unban) error {
 
 // unbanFailed records a look that failed with cause, the next at retry, and returns how many did in
 // a row; false when u ended meanwhile.
-func unbanFailed(ctx context.Context, q db.DBTX, u unban, cause string, retry time.Time) (int, bool, error) {
-	n, err := queries.New().SetUnbanFailed(ctx, q, queries.SetUnbanFailedParams{ID: u.id, LastError: cause, Looked: u.wakeAt, RetryAt: retry})
+func unbanFailed(ctx context.Context, q db.DBTX, u unban, cause failCause, retry time.Time) (int, bool, error) {
+	n, err := queries.New().SetUnbanFailed(ctx, q, queries.SetUnbanFailedParams{ID: u.id, LastError: string(cause), Looked: u.wakeAt, RetryAt: retry})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -212,6 +216,34 @@ func wakeUnban(ctx context.Context, q db.DBTX, guild, target snowflake.ID, now t
 		return false, fmt.Errorf("wake scheduled unban of %d: %w", target, err)
 	}
 	return n > 0, nil
+}
+
+// unbanCursor is a place in the list of pending rows: the last row's end and ID.
+type unbanCursor struct {
+	RunAt time.Time `json:"runAt"`
+	ID    int64     `json:"id"`
+}
+
+// listUnbans are up to limit pending rows after a place, by their end; target's alone unless 0.
+func listUnbans(ctx context.Context, q db.DBTX, guild, target snowflake.ID, after unbanCursor, limit int) ([]unban, error) {
+	p := queries.ListUnbansParams{
+		GuildID: db.ID64(guild), AfterRunAt: after.RunAt, AfterID: after.ID, MaxRows: int32(limit), //nolint:gosec // at most webapi.MaxLimit + 1
+	}
+	if target != 0 {
+		id := db.ID64(target)
+		p.TargetID = &id
+	}
+	rows, err := queries.New().ListUnbans(ctx, q, p)
+	if err != nil {
+		return nil, fmt.Errorf("list scheduled unbans: %w", err)
+	}
+	out := make([]unban, len(rows))
+	for i := range rows {
+		if out[i], err = unbanFrom(rows[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // countUnbans is how many temporary bans are pending, and how many of them failed failingAfter

@@ -125,7 +125,7 @@ member actions on `mod.timeout`, `mod.kick` and `mod.ban` ([commands.md](command
 gets `Not allowed.` Answers are ephemeral: only the member who ran the command sees them, in their own
 language; the DMs, the mod log and Discord's audit log use the server's ([translating.md](translating.md)).
 
-The dashboard gives staff the same edit of a reason, warning and note ([dashboard.md](dashboard.md#moderation)).
+The dashboard gives staff the same edit of a reason and the same actions about a person ([dashboard.md](dashboard.md#moderation)).
 Both run one core per action (`Prepare…` and its `Run`, [architecture.md](architecture.md#moderation-actions)),
 so the refusals below, the case, the DM and the post are the same on both.
 
@@ -159,7 +159,7 @@ by the caller), the caller's fields, and a footer of `Case <number>` and the cal
 joined by ` · `. A warning's or timeout's DM goes out after the case is opened, so it carries
 the number: the case is opened with its DM `pending` (or `off`), and the DM's fate is recorded on it
 before the case is posted, so the post shows it from the start. A kick's, ban's, temporary ban's or softban's DM goes
-out before the action, since afterwards the member shares no server with the bot; it carries no case
+out before the action, since afterwards the member shares no server with the bot; it has 5 s, so that a slow one leaves the action its time, and carries no case
 number, and the case is opened with the DM's fate already known.
 
 Reasons in the history are shown on one line: runs of spaces and line breaks become one space before the

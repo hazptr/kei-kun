@@ -47,7 +47,7 @@
   "@cap_timeout": {
     "description": "Capability label (mod.timeout): the /timeout and /untimeout commands."
   },
-  "cap_timeout_help": "Time members out and lift timeouts with /timeout and /untimeout.",
+  "cap_timeout_help": "Time members out and lift timeouts with /timeout and /untimeout or on the dashboard.",
   "@cap_timeout_help": {
     "description": "Capability help (mod.timeout)."
   },
@@ -55,7 +55,7 @@
   "@cap_kick": {
     "description": "Capability label (mod.kick): the /kick command."
   },
-  "cap_kick_help": "Kick members with /kick.",
+  "cap_kick_help": "Kick members with /kick or on the dashboard.",
   "@cap_kick_help": {
     "description": "Capability help (mod.kick)."
   },
@@ -63,7 +63,7 @@
   "@cap_ban": {
     "description": "Capability label (mod.ban): the /ban, /tempban, /softban and /unban commands."
   },
-  "cap_ban_help": "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban.",
+  "cap_ban_help": "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban or on the dashboard.",
   "@cap_ban_help": {
     "description": "Capability help (mod.ban)."
   },

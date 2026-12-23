@@ -37,6 +37,42 @@ export const PathNote = "/members/{user}/note";
  */
 export const PathTempban = "/members/{user}/tempban";
 /**
+ * PathTimeout times a member out (POST Timeout, mod.timeout), another end for one timed out
+ * already: ActionResult.
+ */
+export const PathTimeout = "/members/{user}/timeout";
+/**
+ * PathUntimeout ends a member's timeout (POST Lift, mod.timeout): ActionResult.
+ */
+export const PathUntimeout = "/members/{user}/untimeout";
+/**
+ * PathKick kicks a member (POST Kick, mod.kick): ActionResult.
+ */
+export const PathKick = "/members/{user}/kick";
+/**
+ * PathBan bans anyone, in the server or not (POST Ban, mod.ban), for good when they are banned
+ * for a time: ActionResult.
+ */
+export const PathBan = "/members/{user}/ban";
+/**
+ * PathSoftban bans a member and lifts the ban at once, which deletes their messages (POST Ban,
+ * mod.ban): ActionResult.
+ */
+export const PathSoftban = "/members/{user}/softban";
+/**
+ * PathUnban lifts anyone's ban (POST Lift, mod.ban): ActionResult.
+ */
+export const PathUnban = "/members/{user}/unban";
+/**
+ * PathActiveTimeouts is who is timed out: ActiveTimeouts. member (a user ID) asks for one.
+ */
+export const PathActiveTimeouts = "/active/timeouts";
+/**
+ * PathActiveBans is the temporary bans the bot will lift: ActiveBans, the first to end first.
+ * member (a user ID) asks for one; before (the cursor) and limit.
+ */
+export const PathActiveBans = "/active/bans";
+/**
  * The actions about a person by the names their cases, their routes and Case.Actions use.
  */
 export const ActionWarn = "warn";
@@ -48,6 +84,30 @@ export const ActionNote = "note";
  * The actions about a person by the names their cases, their routes and Case.Actions use.
  */
 export const ActionTempban = "tempban";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionTimeout = "timeout";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionUntimeout = "untimeout";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionKick = "kick";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionBan = "ban";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionSoftban = "softban";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionUnban = "unban";
 /**
  * ActionReason is the case action editing its reason (Case.Actions).
  */
@@ -231,9 +291,50 @@ export interface Tempban {
   once?: string;
 }
 /**
- * MaxOnce is the longest Once of a Warn, a Note or a Tempban: a random ID its dialog gives every press, so that
- * one sent again after its answer was lost gets the first one's result, and asking for
- * anything else 409 refused. Absent, each request is an action of its own.
+ * Timeout is POST /members/{user}/timeout.
+ */
+export interface Timeout {
+  /**
+   * Duration is how long, as /timeout takes it ("10m", "1d12h"): one second to 27d23h59m.
+   */
+  duration: string;
+  reason?: string;
+  dm?: boolean; // DM the member; absent: yes
+  once?: string;
+}
+/**
+ * Kick is POST /members/{user}/kick.
+ */
+export interface Kick {
+  reason?: string;
+  dm?: boolean; // DM the member first; absent: yes
+  once?: string;
+}
+/**
+ * Ban is POST /members/{user}/ban and /members/{user}/softban.
+ */
+export interface Ban {
+  reason?: string;
+  /**
+   * DeleteMessages is how far back to delete their messages, as /ban and /softban take it, up to 7
+   * days; absent: none for a ban, one day for a softban.
+   */
+  deleteMessages?: string;
+  dm?: boolean; // DM a member first; absent: yes
+  once?: string;
+}
+/**
+ * Lift is POST /members/{user}/untimeout and /members/{user}/unban.
+ */
+export interface Lift {
+  reason?: string;
+  once?: string;
+}
+/**
+ * MaxOnce is the longest Once of an action about a person: a random ID its dialog gives every press,
+ * so that one sent again after its answer was lost gets the first one's result, a missing answer from
+ * Discord (discord_no_answer) included, and one asking for anything else 409 refused. After
+ * discord_failed it may be sent again. Absent, each request is an action of its own.
  */
 export const MaxOnce = 64;
 /**
@@ -252,6 +353,15 @@ export const ChangeEnd = "end_changed";
  * ChangePermanent: a ban made it permanent.
  */
 export const ChangePermanent = "was_temporary";
+/**
+ * ChangeNotLifted: a softban's ban couldn't be lifted, so its case is a ban.
+ */
+export const ChangeNotLifted = "not_lifted";
+/**
+ * ChangeLiftUnknown: Discord gave no clear answer to a softban's unban, so the ban, which is its
+ * case, may stand.
+ */
+export const ChangeLiftUnknown = "lift_unknown";
 /**
  * ActionResult is what an action about a person did.
  */
@@ -361,7 +471,7 @@ export interface Case {
   extra: { [key: string]: unknown };
   /**
    * Actions are what the viewer may do from the case: ActionReason, and the actions about its
-   * target (ActionWarn, ActionNote, ActionTempban).
+   * target (ActionWarn and the like).
    */
   actions: string[];
   /**
@@ -421,6 +531,60 @@ export interface ActiveChannel {
    */
   cause: string;
   canUnlock: boolean;
+}
+/**
+ * MaxTimeouts is how many timeouts one answer lists.
+ */
+export const MaxTimeouts = 200;
+/**
+ * ActiveTimeouts is GET /active/timeouts: at most MaxTimeouts, the first to end first.
+ */
+export interface ActiveTimeouts {
+  items: ActiveTimeout[];
+  total: number /* int */; // how many there are
+  /**
+   * People names each member and moderator, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * ActiveTimeout is a member's timeout, by whomever. Case, ModeratorID and Reason are those of the case
+ * that gave it its end; without one, null, null and "".
+ */
+export interface ActiveTimeout {
+  userId: string;
+  endsAt: string;
+  case: number | null;
+  moderatorId: string | null;
+  reason: string;
+  canLift: boolean;
+}
+/**
+ * ActiveBans is GET /active/bans: a webapi.Page of ActiveBan and the people its rows name.
+ */
+export interface ActiveBans {
+  items: ActiveBan[];
+  next: string; // the cursor of the following page (?before=); "" on the last
+  /**
+   * People names each member and moderator, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * ActiveBan is a temporary ban the bot will lift.
+ */
+export interface ActiveBan {
+  userId: string;
+  endsAt: string; // past: being lifted
+  case: number | null; // null until it is opened
+  moderatorId: string | null;
+  reason: string; // "" none
+  /**
+   * Cause is why the last check of the ban, or the last try to lift it, failed: permissions,
+   * rate_limited, no_answer or other; "" none.
+   */
+  cause: string;
+  canUnban: boolean;
 }
 /**
  * ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.

@@ -5,6 +5,7 @@ import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { MemberActions } from "./actions";
 import { ActivePage } from "./active";
+import { MemberActive } from "./active-people";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
 import { ChannelsPage } from "./channels";
@@ -35,7 +36,7 @@ function ModNav({ onNavigate }: SectionNavProps) {
 }
 
 /** The Moderation section (ADR 0013 §2): the case list, a case, what is active and the channels, for
- * all staff; the member page's Cases and Actions. */
+ * all staff; the member page's Active, Cases and Actions. */
 export const section: Section = {
   name: "mod",
   icon: Gavel,
@@ -47,6 +48,7 @@ export const section: Section = {
       place: "actions",
       component: MemberActions,
     },
+    { id: "active", title: "mod.active", place: "main", order: 5, component: MemberActive },
     { id: "cases", title: "member.cases", place: "main", order: 10, component: MemberCases },
   ],
   routes: [

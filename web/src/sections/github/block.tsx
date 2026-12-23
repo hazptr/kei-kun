@@ -5,6 +5,7 @@ import { type Block, type Blocks, MaxBlockReason, type NewBlock } from "@/api/ge
 import { useApi } from "@/app/api";
 import { When } from "@/app/list";
 import { type People, PersonName } from "@/app/people";
+import { pollEvery, sessionPollMs } from "@/app/query";
 import { ErrorState } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { Labelled, Problem } from "@/components/form";
@@ -46,6 +47,7 @@ export function BlockControl({ userId }: { readonly userId: string }) {
   const query = useQuery({
     queryKey: blockOfKey(userId),
     queryFn: ({ signal }) => api.get<Blocks>(blockOfPath(userId), signal),
+    refetchInterval: pollEvery(sessionPollMs),
   });
   if (query.data === undefined) {
     return query.isPending ? null : (

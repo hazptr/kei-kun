@@ -42,7 +42,18 @@ const c: Case = {
   reasonEditedAt: null,
   auditEntryId: null,
   extra: {},
-  actions: ["reason", "warn", "note", "tempban"],
+  actions: [
+    "reason",
+    "warn",
+    "note",
+    "timeout",
+    "untimeout",
+    "kick",
+    "ban",
+    "tempban",
+    "softban",
+    "unban",
+  ],
   people: {
     [ana]: { id: ana, name: "ana", avatar: "", left: false },
     "1100000000000000001": { id: "1100000000000000001", name: "Rowan", avatar: "", left: false },
@@ -64,31 +75,39 @@ function render(answer: unknown, shown = c) {
 }
 
 describe("a case's actions in en-XA", () => {
-  it.each(["Warn", "Note", "Tempban"])(
-    "leaves no English in the menu, %s and its result",
-    async (action) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true, now });
-      const { user } = render({
-        case: null,
-        dm: "failed",
-        problem: "case_not_recorded",
-        change: "end_changed",
-      });
-      await user.click(await screen.findByRole("button", { name: pseudo("Actions") }));
-      const item = await screen.findByRole("menuitem", { name: pseudo(action) });
-      expectNoEnglish(renderedTexts(), values);
-      await user.click(item);
-      const dialog = await screen.findByRole("alertdialog");
-      expectNoEnglish(renderedTexts(), values);
-      for (const box of within(dialog).getAllByRole("textbox")) {
-        await user.type(box, "1");
-      }
-      await user.click(within(dialog).getByRole("button", { name: pseudo(action) }));
-      await screen.findByRole("status");
-      expectNoEnglish(renderedTexts(), values);
-      vi.useRealTimers();
-    },
-  );
+  it.each([
+    ["Warn", "end_changed"],
+    ["Note", ""],
+    ["Timeout", ""],
+    ["Untimeout", ""],
+    ["Kick", ""],
+    ["Ban", "was_temporary"],
+    ["Tempban", "end_changed"],
+    ["Softban", "not_lifted"],
+    ["Softban", "lift_unknown"],
+    ["Unban", ""],
+  ])("leaves no English in the menu, %s and its result %s", async (action, change) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    const { user } = render({
+      case: null,
+      dm: "failed",
+      problem: "case_not_recorded",
+      change,
+    });
+    await user.click(await screen.findByRole("button", { name: pseudo("Actions") }));
+    const item = await screen.findByRole("menuitem", { name: pseudo(action) });
+    expectNoEnglish(renderedTexts(), values);
+    await user.click(item);
+    const dialog = await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+    for (const box of within(dialog).getAllByRole("textbox")) {
+      await user.type(box, "1");
+    }
+    await user.click(within(dialog).getByRole("button", { name: pseudo(action) }));
+    await screen.findByRole("status");
+    expectNoEnglish(renderedTexts(), values);
+    vi.useRealTimers();
+  });
 
   it("leaves no English in Edit reason", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now });

@@ -213,6 +213,47 @@ func (s *Service) ByID(ctx context.Context, q db.DBTX, id int64) (Case, bool, er
 	return getByID(ctx, q, id)
 }
 
+// ByIDs returns the cases with database IDs ids, by ID; one there is none for is left out.
+func (s *Service) ByIDs(ctx context.Context, q db.DBTX, ids []int64) (map[int64]Case, error) {
+	rows, err := queries.New().ListCasesByID(ctx, q, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get %d cases: %w", len(ids), err)
+	}
+	out := make(map[int64]Case, len(rows))
+	for i := range rows {
+		c, err := fromRow(rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out[c.ID] = c
+	}
+	return out, nil
+}
+
+// TimeoutsEnding returns, for each member of ends in the guild, the newest timeout case that gave
+// their timeout its end: within a second, since Discord keeps milliseconds. One without such a case is
+// left out.
+func (s *Service) TimeoutsEnding(ctx context.Context, q db.DBTX, guildID snowflake.ID, ends map[snowflake.ID]time.Time,
+) (map[snowflake.ID]Case, error) {
+	p := queries.ListTimeoutsEndingParams{GuildID: db.ID64(guildID)}
+	for id, end := range ends {
+		p.Targets, p.Ends = append(p.Targets, db.ID64(id)), append(p.Ends, end)
+	}
+	rows, err := queries.New().ListTimeoutsEnding(ctx, q, p)
+	if err != nil {
+		return nil, fmt.Errorf("timeouts of %d members: %w", len(ends), err)
+	}
+	out := make(map[snowflake.ID]Case, len(rows))
+	for i := range rows {
+		c, err := fromRow(rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out[c.TargetID] = c
+	}
+	return out, nil
+}
+
 // getByID returns the case with database ID id; false if there is none.
 func getByID(ctx context.Context, q db.DBTX, id int64) (Case, bool, error) {
 	row, err := queries.New().GetCaseByID(ctx, q, id)

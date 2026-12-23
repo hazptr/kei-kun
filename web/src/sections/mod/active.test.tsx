@@ -35,9 +35,10 @@ function setup(items: ActiveChannel[]) {
       ),
     get: <T,>(p: string) => {
       const answer: ActiveChannels = { items: state.items, people: history().people };
+      const empty = { items: [], next: "", total: 0, people: {} };
       return p === `${base}/active/channels`
         ? Promise.resolve(answer as T)
-        : Promise.reject(new Error(`unexpected ${p}`));
+        : Promise.resolve(empty as T);
     },
     send: <T,>(method: string, p: string, body?: unknown) => {
       sent.push([method, p, body]);

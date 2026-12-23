@@ -33,6 +33,26 @@ const (
 	// PathTempban bans anyone, in the server or not, for a time (POST Tempban, mod.ban):
 	// ActionResult.
 	PathTempban = "/members/{user}/tempban"
+	// PathTimeout times a member out (POST Timeout, mod.timeout), another end for one timed out
+	// already: ActionResult.
+	PathTimeout = "/members/{user}/timeout"
+	// PathUntimeout ends a member's timeout (POST Lift, mod.timeout): ActionResult.
+	PathUntimeout = "/members/{user}/untimeout"
+	// PathKick kicks a member (POST Kick, mod.kick): ActionResult.
+	PathKick = "/members/{user}/kick"
+	// PathBan bans anyone, in the server or not (POST Ban, mod.ban), for good when they are banned
+	// for a time: ActionResult.
+	PathBan = "/members/{user}/ban"
+	// PathSoftban bans a member and lifts the ban at once, which deletes their messages (POST Ban,
+	// mod.ban): ActionResult.
+	PathSoftban = "/members/{user}/softban"
+	// PathUnban lifts anyone's ban (POST Lift, mod.ban): ActionResult.
+	PathUnban = "/members/{user}/unban"
+	// PathActiveTimeouts is who is timed out: ActiveTimeouts. member (a user ID) asks for one.
+	PathActiveTimeouts = "/active/timeouts"
+	// PathActiveBans is the temporary bans the bot will lift: ActiveBans, the first to end first.
+	// member (a user ID) asks for one; before (the cursor) and limit.
+	PathActiveBans = "/active/bans"
 )
 
 // The actions about a person by the names their cases, their routes and Case.Actions use.
@@ -40,6 +60,13 @@ const (
 	ActionWarn    = "warn"
 	ActionNote    = "note"
 	ActionTempban = "tempban"
+
+	ActionTimeout   = "timeout"
+	ActionUntimeout = "untimeout"
+	ActionKick      = "kick"
+	ActionBan       = "ban"
+	ActionSoftban   = "softban"
+	ActionUnban     = "unban"
 )
 
 // ActionReason is the case action editing its reason (Case.Actions).
@@ -164,9 +191,42 @@ type Tempban struct {
 	Once           string `json:"once,omitempty"`
 }
 
-// MaxOnce is the longest Once of a Warn, a Note or a Tempban: a random ID its dialog gives every press, so that
-// one sent again after its answer was lost gets the first one's result, and asking for
-// anything else 409 refused. Absent, each request is an action of its own.
+// Timeout is POST /members/{user}/timeout.
+type Timeout struct {
+	// Duration is how long, as /timeout takes it ("10m", "1d12h"): one second to 27d23h59m.
+	Duration string `json:"duration"`
+	Reason   string `json:"reason,omitempty"`
+	DM       *bool  `json:"dm,omitempty"` // DM the member; absent: yes
+	Once     string `json:"once,omitempty"`
+}
+
+// Kick is POST /members/{user}/kick.
+type Kick struct {
+	Reason string `json:"reason,omitempty"`
+	DM     *bool  `json:"dm,omitempty"` // DM the member first; absent: yes
+	Once   string `json:"once,omitempty"`
+}
+
+// Ban is POST /members/{user}/ban and /members/{user}/softban.
+type Ban struct {
+	Reason string `json:"reason,omitempty"`
+	// DeleteMessages is how far back to delete their messages, as /ban and /softban take it, up to 7
+	// days; absent: none for a ban, one day for a softban.
+	DeleteMessages string `json:"deleteMessages,omitempty"`
+	DM             *bool  `json:"dm,omitempty"` // DM a member first; absent: yes
+	Once           string `json:"once,omitempty"`
+}
+
+// Lift is POST /members/{user}/untimeout and /members/{user}/unban.
+type Lift struct {
+	Reason string `json:"reason,omitempty"`
+	Once   string `json:"once,omitempty"`
+}
+
+// MaxOnce is the longest Once of an action about a person: a random ID its dialog gives every press,
+// so that one sent again after its answer was lost gets the first one's result, a missing answer from
+// Discord (discord_no_answer) included, and one asking for anything else 409 refused. After
+// discord_failed it may be sent again. Absent, each request is an action of its own.
 const MaxOnce = 64
 
 // The problems of an action that was done.
@@ -177,12 +237,17 @@ const (
 	ProblemDMNotRecorded = "dm_not_recorded"
 )
 
-// What an action did to a temporary ban that was there already.
+// What an action did beside, or instead of, what it says.
 const (
 	// ChangeEnd: a tempban moved its end.
 	ChangeEnd = "end_changed"
 	// ChangePermanent: a ban made it permanent.
 	ChangePermanent = "was_temporary"
+	// ChangeNotLifted: a softban's ban couldn't be lifted, so its case is a ban.
+	ChangeNotLifted = "not_lifted"
+	// ChangeLiftUnknown: Discord gave no clear answer to a softban's unban, so the ban, which is its
+	// case, may stand.
+	ChangeLiftUnknown = "lift_unknown"
 )
 
 // ActionResult is what an action about a person did.
@@ -259,7 +324,7 @@ type Case struct {
 	// Extra is what the acting feature recorded with the case (anti-spam: honeypot_message_id).
 	Extra map[string]any `json:"extra" tstype:"{ [key: string]: unknown }"`
 	// Actions are what the viewer may do from the case: ActionReason, and the actions about its
-	// target (ActionWarn, ActionNote, ActionTempban).
+	// target (ActionWarn and the like).
 	Actions []string `json:"actions"`
 	// People names the target, the moderator and the last reason editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
@@ -307,6 +372,49 @@ type ActiveChannel struct {
 	// no_answer; "" none.
 	Cause     string `json:"cause"`
 	CanUnlock bool   `json:"canUnlock"`
+}
+
+// MaxTimeouts is how many timeouts one answer lists.
+const MaxTimeouts = 200
+
+// ActiveTimeouts is GET /active/timeouts: at most MaxTimeouts, the first to end first.
+type ActiveTimeouts struct {
+	Items []ActiveTimeout `json:"items"`
+	Total int             `json:"total"` // how many there are
+	// People names each member and moderator, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// ActiveTimeout is a member's timeout, by whomever. Case, ModeratorID and Reason are those of the case
+// that gave it its end; without one, null, null and "".
+type ActiveTimeout struct {
+	UserID      snowflake.ID  `json:"userId"`
+	EndsAt      time.Time     `json:"endsAt"`
+	Case        *int          `json:"case" tstype:"number | null,required"`
+	ModeratorID *snowflake.ID `json:"moderatorId" tstype:"string | null,required"`
+	Reason      string        `json:"reason"`
+	CanLift     bool          `json:"canLift"`
+}
+
+// ActiveBans is GET /active/bans: a webapi.Page of ActiveBan and the people its rows name.
+type ActiveBans struct {
+	Items []ActiveBan `json:"items"`
+	Next  string      `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// People names each member and moderator, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// ActiveBan is a temporary ban the bot will lift.
+type ActiveBan struct {
+	UserID      snowflake.ID  `json:"userId"`
+	EndsAt      time.Time     `json:"endsAt"`                               // past: being lifted
+	Case        *int          `json:"case" tstype:"number | null,required"` // null until it is opened
+	ModeratorID *snowflake.ID `json:"moderatorId" tstype:"string | null,required"`
+	Reason      string        `json:"reason"` // "" none
+	// Cause is why the last check of the ban, or the last try to lift it, failed: permissions,
+	// rate_limited, no_answer or other; "" none.
+	Cause    string `json:"cause"`
+	CanUnban bool   `json:"canUnban"`
 }
 
 // ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.

@@ -190,11 +190,11 @@ func msgCapBan() core.Msg {
 	}
 }
 
-// msgCapBanHelp: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban."
+// msgCapBanHelp: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban or on the dashboard."
 func msgCapBanHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_ban_help",
-		Pattern: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban.",
+		Pattern: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban or on the dashboard.",
 	}
 }
 
@@ -270,11 +270,11 @@ func msgCapKick() core.Msg {
 	}
 }
 
-// msgCapKickHelp: "Kick members with /kick."
+// msgCapKickHelp: "Kick members with /kick or on the dashboard."
 func msgCapKickHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_kick_help",
-		Pattern: "Kick members with /kick.",
+		Pattern: "Kick members with /kick or on the dashboard.",
 	}
 }
 
@@ -302,11 +302,11 @@ func msgCapTimeout() core.Msg {
 	}
 }
 
-// msgCapTimeoutHelp: "Time members out and lift timeouts with /timeout and /untimeout."
+// msgCapTimeoutHelp: "Time members out and lift timeouts with /timeout and /untimeout or on the dashboard."
 func msgCapTimeoutHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_timeout_help",
-		Pattern: "Time members out and lift timeouts with /timeout and /untimeout.",
+		Pattern: "Time members out and lift timeouts with /timeout and /untimeout or on the dashboard.",
 	}
 }
 

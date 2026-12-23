@@ -1,5 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, ChevronDown, NotebookPen, Pencil, TriangleAlert } from "lucide-react";
+import {
+  Ban as BanIcon,
+  CalendarClock,
+  ChevronDown,
+  DoorOpen,
+  Eraser,
+  NotebookPen,
+  Pencil,
+  Timer,
+  TimerOff,
+  TriangleAlert,
+  Undo2,
+} from "lucide-react";
 import {
   type ComponentType,
   type FormEvent,
@@ -11,25 +23,43 @@ import {
 } from "react";
 import { Link } from "react-router";
 import {
+  ActionBan,
+  ActionKick,
   ActionNote,
   type ActionResult,
+  ActionSoftban,
   ActionTempban,
+  ActionTimeout,
+  ActionUnban,
+  ActionUntimeout,
   ActionWarn,
+  type Ban,
   type Case,
-  ChangeEnd,
+  ChangeLiftUnknown,
+  ChangeNotLifted,
+  CodeDiscordNoAnswer,
   type EditReason,
+  type Kick,
+  type Lift,
   MaxReason,
   type Note,
+  PathBan,
+  PathKick,
   PathNote,
+  PathSoftban,
   PathTempban,
+  PathTimeout,
+  PathUnban,
+  PathUntimeout,
   PathWarn,
   ProblemCaseNotRecorded,
   ProblemDMNotRecorded,
   type Tempban,
+  type Timeout,
   type Warn,
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
-import { useApi } from "@/app/api";
+import { ApiError, useApi } from "@/app/api";
 import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { onceId } from "@/app/once";
 import { PersonName, useNames } from "@/app/people";
@@ -53,10 +83,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  activeKey,
   capBan,
+  capKick,
+  capTimeout,
   capWarn,
   caseKey,
   casePath,
+  changeLabels,
   dmLabels,
   labelOf,
   memberActionPath,
@@ -68,7 +102,7 @@ import {
 // refuses in its command's words, shown in the dialog.
 
 /** What an action's dialog gets. */
-interface ActionDialogProps {
+export interface ActionDialogProps {
   readonly userId: string;
   readonly person: Person | undefined;
   /** What the focus returns to. */
@@ -79,23 +113,40 @@ interface ActionDialogProps {
 
 interface Action {
   readonly label: MessageId;
+  /** The capability it takes. */
+  readonly cap: string;
   readonly icon: ComponentType<{ "aria-hidden"?: boolean }>;
   readonly dialog: ComponentType<ActionDialogProps>;
 }
 
 /** The actions about a person by name, in the menu's order. A new one is its entry here. */
 const actions: ReadonlyMap<string, Action> = new Map([
-  [ActionWarn, { label: "mod.action.warn", icon: TriangleAlert, dialog: WarnDialog }],
-  [ActionNote, { label: "mod.action.note", icon: NotebookPen, dialog: NoteDialog }],
-  [ActionTempban, { label: "mod.action.tempban", icon: CalendarClock, dialog: TempbanDialog }],
+  [ActionWarn, { label: "mod.action.warn", cap: capWarn, icon: TriangleAlert, dialog: WarnDialog }],
+  [ActionNote, { label: "mod.action.note", cap: capWarn, icon: NotebookPen, dialog: NoteDialog }],
+  [
+    ActionTimeout,
+    { label: "mod.action.timeout", cap: capTimeout, icon: Timer, dialog: TimeoutDialog },
+  ],
+  [
+    ActionUntimeout,
+    { label: "mod.action.untimeout", cap: capTimeout, icon: TimerOff, dialog: UntimeoutDialog },
+  ],
+  [ActionKick, { label: "mod.action.kick", cap: capKick, icon: DoorOpen, dialog: KickDialog }],
+  [ActionBan, { label: "mod.action.ban", cap: capBan, icon: BanIcon, dialog: BanDialog }],
+  [
+    ActionTempban,
+    { label: "mod.action.tempban", cap: capBan, icon: CalendarClock, dialog: TempbanDialog },
+  ],
+  [
+    ActionSoftban,
+    { label: "mod.action.softban", cap: capBan, icon: Eraser, dialog: SoftbanDialog },
+  ],
+  [ActionUnban, { label: "mod.action.unban", cap: capBan, icon: Undo2, dialog: UnbanDialog }],
 ]);
 
 /** The member page's Actions. */
 export function MemberActions({ userId, can }: MemberPanelProps) {
-  const allowed = [
-    ...(can(capWarn) ? [ActionWarn, ActionNote] : []),
-    ...(can(capBan) ? [ActionTempban] : []),
-  ];
+  const allowed = [...actions].filter(([, { cap }]) => can(cap)).map(([name]) => name);
   return <ActionsMenu userId={userId} person={undefined} allowed={allowed} />;
 }
 
@@ -171,7 +222,7 @@ export function ActionsMenu({
 }
 
 /** What an action did: its case, what became of its DM, and what couldn't be recorded. */
-function Result({ result }: { readonly result: ActionResult }) {
+export function Result({ result }: { readonly result: ActionResult }) {
   return (
     <span role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
       {result.case !== null && (
@@ -179,8 +230,16 @@ function Result({ result }: { readonly result: ActionResult }) {
           {t("mod.case", { number: result.case })}
         </Link>
       )}
-      {result.change === ChangeEnd && (
-        <span className="text-muted-foreground">{t("mod.endChanged")}</span>
+      {result.change !== "" && (
+        <span
+          className={
+            result.change === ChangeNotLifted || result.change === ChangeLiftUnknown
+              ? "text-destructive"
+              : "text-muted-foreground"
+          }
+        >
+          {labelOf(changeLabels, result.change)}
+        </span>
       )}
       {result.dm !== "" && (
         <span className={result.dm === "failed" ? "text-destructive" : "text-muted-foreground"}>
@@ -225,20 +284,142 @@ function NoteDialog(props: ActionDialogProps) {
   );
 }
 
-/** Bans for a time; for someone banned so already it moves the end, which needs no DM. */
-function TempbanDialog(props: ActionDialogProps) {
+/** A dialog's field for a duration. */
+function DurationField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: MessageId;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}) {
+  return (
+    <Labelled id={id} label={t(label)} errors={undefined}>
+      <DurationInput
+        id={id}
+        value={value}
+        onChange={onChange}
+        invalid={false}
+        describedBy={undefined}
+      />
+    </Labelled>
+  );
+}
+
+/** Times a member out; for one timed out already it sets another end. */
+function TimeoutDialog(props: ActionDialogProps) {
   const [duration, setDuration] = useState("");
-  const [deletes, setDeletes] = useState("");
   const [dm, setDM] = useState(true);
   const id = useId();
   return (
     <ActionForm
       {...props}
-      path={memberActionPath(PathTempban, props.userId)}
-      title={t("mod.action.tempban")}
+      path={memberActionPath(PathTimeout, props.userId)}
+      title={t("mod.action.timeout")}
       label={t("mod.reason")}
-      body={(reason, once): Tempban => ({
-        duration: duration.trim(),
+      body={(reason, once): Timeout => ({ duration: duration.trim(), reason, dm, once })}
+      optional
+      ready={duration.trim() !== ""}
+      focus={`${id}-duration`}
+      lead={
+        <DurationField
+          id={`${id}-duration`}
+          label="mod.duration"
+          value={duration}
+          onChange={setDuration}
+        />
+      }
+    >
+      <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
+    </ActionForm>
+  );
+}
+
+export function UntimeoutDialog(props: ActionDialogProps) {
+  return <LiftDialog {...props} path={PathUntimeout} title="mod.action.untimeout" />;
+}
+
+export function UnbanDialog(props: ActionDialogProps) {
+  return <LiftDialog {...props} path={PathUnban} title="mod.action.unban" />;
+}
+
+/** Ends a timeout or a ban: a reason, and no DM. */
+function LiftDialog({
+  path,
+  title,
+  ...props
+}: ActionDialogProps & { readonly path: string; readonly title: MessageId }) {
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(path, props.userId)}
+      title={t(title)}
+      label={t("mod.reason")}
+      body={(reason, once): Lift => ({ reason, once })}
+      optional
+    />
+  );
+}
+
+function KickDialog(props: ActionDialogProps) {
+  const [dm, setDM] = useState(true);
+  const id = useId();
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(PathKick, props.userId)}
+      title={t("mod.action.kick")}
+      label={t("mod.reason")}
+      body={(reason, once): Kick => ({ reason, dm, once })}
+      optional
+      destructive
+    >
+      <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
+    </ActionForm>
+  );
+}
+
+function BanDialog(props: ActionDialogProps) {
+  return <BanForm {...props} path={PathBan} title="mod.action.ban" />;
+}
+
+function SoftbanDialog(props: ActionDialogProps) {
+  return <BanForm {...props} path={PathSoftban} title="mod.action.softban" deletes="1d" />;
+}
+
+/** Bans for a time; for someone banned so already it moves the end, which needs no DM. */
+function TempbanDialog(props: ActionDialogProps) {
+  return <BanForm {...props} path={PathTempban} title="mod.action.tempban" timed />;
+}
+
+/** A ban, with its duration when `timed`; `deletes` is the history it deletes at first. */
+function BanForm({
+  path,
+  title,
+  deletes: initial = "",
+  timed = false,
+  ...props
+}: ActionDialogProps & {
+  readonly path: string;
+  readonly title: MessageId;
+  readonly deletes?: string;
+  readonly timed?: boolean;
+}) {
+  const [duration, setDuration] = useState("");
+  const [deletes, setDeletes] = useState(initial);
+  const [dm, setDM] = useState(true);
+  const id = useId();
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(path, props.userId)}
+      title={t(title)}
+      label={t("mod.reason")}
+      body={(reason, once): Ban | Tempban => ({
+        ...(timed ? { duration: duration.trim() } : {}),
         reason,
         deleteMessages: deletes.trim(),
         dm,
@@ -246,29 +427,25 @@ function TempbanDialog(props: ActionDialogProps) {
       })}
       optional
       destructive
-      ready={duration.trim() !== ""}
-      focus={`${id}-duration`}
-      lead={
-        <Labelled id={`${id}-duration`} label={t("mod.duration")} errors={undefined}>
-          <DurationInput
+      ready={!timed || duration.trim() !== ""}
+      {...(timed && {
+        focus: `${id}-duration`,
+        lead: (
+          <DurationField
             id={`${id}-duration`}
+            label="mod.duration"
             value={duration}
             onChange={setDuration}
-            invalid={false}
-            describedBy={undefined}
           />
-        </Labelled>
-      }
+        ),
+      })}
     >
-      <Labelled id={`${id}-delete`} label={t("mod.deleteMessages")} errors={undefined}>
-        <DurationInput
-          id={`${id}-delete`}
-          value={deletes}
-          onChange={setDeletes}
-          invalid={false}
-          describedBy={undefined}
-        />
-      </Labelled>
+      <DurationField
+        id={`${id}-delete`}
+        label="mod.deleteMessages"
+        value={deletes}
+        onChange={setDeletes}
+      />
       <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
     </ActionForm>
   );
@@ -311,15 +488,19 @@ function ActionForm({
       reload();
       // The case the page shows may be the temporary ban this one changed.
       void queryClient.invalidateQueries({ queryKey: ["mod", "case"] });
+      void queryClient.invalidateQueries({ queryKey: activeKey });
     },
   });
+  // It may have been done, and sending it again gets the same answer: whoever has looked opens the
+  // dialog again.
+  const unknown = act.error instanceof ApiError && act.error.code === CodeDiscordNoAnswer;
   return (
     <TextDialog
       title={title}
       label={label}
       value={value}
       onChange={setValue}
-      ready={ready}
+      ready={ready && !unknown}
       submit={title}
       pending={act.isPending}
       error={act.error}
@@ -485,7 +666,7 @@ function TextDialog({
     <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <AlertDialogContent
         aria-describedby={undefined}
-        className="sm:max-w-md"
+        className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           const first = focus === undefined ? null : document.getElementById(focus);

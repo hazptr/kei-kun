@@ -4,6 +4,7 @@ import {
   type ActionResult,
   type Case,
   type Cases,
+  CodeDiscordFailed,
   CodeDiscordNoAnswer,
   CodeRefused,
   MaxReason,
@@ -75,6 +76,9 @@ function setup(
         return Promise.resolve({
           items: [{ id: ana, name: "ana", avatar: "", left: false }],
         } as T);
+      }
+      if (p.startsWith("/api/m/mod/active/")) {
+        return Promise.resolve({ items: [], next: "", total: 0, people: {} } as T);
       }
       const other = others.find((o) => p === `/api/m/mod/cases/${o.number}`);
       if (other !== undefined) {
@@ -173,7 +177,7 @@ describe("Actions", () => {
     [409, CodeRefused, "Protected member."],
     [403, CodeTimedOut, "You're timed out."],
     [503, "discord_unavailable", "Discord unavailable."],
-    [502, CodeDiscordNoAnswer, "No answer from Discord."],
+    [502, CodeDiscordFailed, "Kick failed: missing permissions."],
   ])(
     "keeps the dialog and its text on %i %s, and loads the cases again",
     async (status, code, message) => {
@@ -193,6 +197,85 @@ describe("Actions", () => {
       expect(sent[1]).toEqual(sent[0]); // the same ID: done once at most
     },
   );
+
+  it("doesn't send an action again that Discord gave no answer to", async () => {
+    const { user, sent, got } = setup(
+      `/members/${ana}`,
+      [apiError(502, CodeDiscordNoAnswer, "No answer from Discord."), result()],
+      { caps: ["mod.kick"] },
+    );
+    const dialog = await choose(user, "Kick");
+    const submit = within(dialog).getByRole("button", { name: "Kick" });
+    await user.click(submit);
+    expect(await within(dialog).findByText("No answer from Discord.")).toBeDefined();
+    await waitFor(() => expect(got.filter((p) => p === panel)).toHaveLength(2));
+    await user.type(within(dialog).getByRole("textbox"), "rude{Control>}{Enter}{/Control}");
+    expect(submit).toHaveProperty("disabled", true);
+    expect(sent).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // A new dialog is a decision of its own.
+    const again = await choose(user, "Kick");
+    await user.click(within(again).getByRole("button", { name: "Kick" }));
+    await screen.findByRole("status");
+    const ids = sent.map((s) => ((s as unknown[])[2] as { once: string }).once);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("sends a double click once", async () => {
+    const { user, sent } = setup(casePage, [result(), result()], {
+      c: fullCase({ actions: ["kick"] }),
+    });
+    const dialog = await choose(user, "Kick");
+    await user.dblClick(within(dialog).getByRole("button", { name: "Kick" }));
+    await screen.findByRole("status");
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each<[string, string, Record<string, string>, Record<string, unknown>, readonly string[]]>([
+    ["Timeout", "timeout", { Duration: " 10m " }, { duration: "10m", dm: true }, ["mod.timeout"]],
+    ["Untimeout", "untimeout", {}, {}, ["mod.timeout"]],
+    ["Kick", "kick", {}, { dm: true }, ["mod.kick"]],
+    ["Ban", "ban", { "Delete messages": "2h" }, { deleteMessages: "2h", dm: true }, ["mod.ban"]],
+    ["Softban", "softban", {}, { deleteMessages: "1d", dm: true }, ["mod.ban"]],
+    ["Unban", "unban", {}, {}, ["mod.ban"]],
+  ])("%s: its fields, the reason optional", async (label, path, fields, want, caps) => {
+    const { user, sent } = setup(`/members/${ana}`, [result({ dm: "" })], { caps: [...caps] });
+    const dialog = await choose(user, label);
+    for (const [name, value] of Object.entries(fields)) {
+      await user.type(within(dialog).getByRole("textbox", { name }), value);
+    }
+    expect(within(dialog).queryByRole("checkbox", { name: "DM" }) !== null).toBe("dm" in want);
+    await user.click(within(dialog).getByRole("button", { name: label }));
+    expect((await screen.findByRole("status")).textContent).toBe("Case 43");
+    expect(sent).toEqual([
+      ["POST", `/api/m/mod/members/${ana}/${path}`, { ...want, reason: "", once: anId }],
+    ]);
+  });
+
+  it.each([
+    [["mod.warn"], ["Warn", "Note"]],
+    [["mod.timeout"], ["Timeout", "Untimeout"]],
+    [["mod.kick"], ["Kick"]],
+    [["mod.ban"], ["Ban", "Tempban", "Softban", "Unban"]],
+  ])("offers with %s only %s", async (caps, labels) => {
+    const { user } = setup(`/members/${ana}`, [], { caps });
+    await user.click(await screen.findByRole("button", { name: "Actions" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(labels);
+  });
+
+  it.each([
+    ["was_temporary", "Case 43Was temporary"],
+    ["not_lifted", "Case 43Ban not lifted"],
+    ["lift_unknown", "Case 43Ban may not be lifted"],
+  ])("says that %s", async (change, text) => {
+    const { user } = setup(casePage, [result({ dm: "", change })], {
+      c: fullCase({ actions: ["softban"] }),
+    });
+    const dialog = await choose(user, "Softban");
+    await user.click(within(dialog).getByRole("button", { name: "Softban" }));
+    expect((await screen.findByRole("status")).textContent).toBe(text);
+  });
 
   it("gives each dialog an ID of its own", async () => {
     const { user, sent } = setup(casePage, [result(), result()]);

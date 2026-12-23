@@ -484,15 +484,20 @@ A ban, unban, kick or timeout made outside the bot, by a person or another bot, 
 untimeout, kick, ban, softban, tempban and unban. The *Actions* menu is on the member page and on a
 case; an action the viewer may not take isn't listed. *Edit reason* is on the case. A call without a
 clear answer is `502` `discord_no_answer`, and the page reads its lists again.
-A warning and a note, which a second press would repeat, carry their dialog's random ID and are done once
-per ID (kept in memory).
+Every one carries its dialog's random ID and is done once per ID (kept in memory); a call without a
+clear answer counts as done, so sending it again only repeats that answer. For another try the
+moderator opens the dialog anew.
 
 **The target** is always read from Discord (`GetMember`), never the cache, which a gateway gap can
 leave stale. *Unknown Member* means not in the server; any other failure refuses (`503`
 `discord_unavailable`). Unban needs no member.
 
-**The actor** is the session's member, refreshed within 30 s before every change (ADR 0018 §8); the
-capability, the hierarchy, `mod.protected` and "not for yourself" are checked on it. The refresh also
+**The actor** of an action about a person is read from Discord too (`GetMember` of the viewer), as a
+command's interaction brings its member: a session up to 30 s old would let someone whose role was just
+taken away still ban. The capability with its Discord permission, a timeout, the hierarchy,
+`mod.protected` and "not for yourself" are checked on that member; unreadable is `503`. For a channel
+action or a reason the actor is the session's member, refreshed within 30 s before every change (ADR
+0018 §8). The refresh also
 stores the member's timeout end: **while timed out, every change on the dashboard is refused** (`403`
 `timed_out`), as Discord refuses their commands.
 
@@ -500,8 +505,8 @@ stores the member's timeout end: **while timed out, every change on the dashboar
 
 | Route | What | Button |
 |---|---|---|
-| `GET /active/timeouts` | from the member cache, native ones included (ADR 0013 §9) | *Lift* |
-| `GET /active/bans` | pending unbans by `(run_at, id)`, keyset: member, case, end, last error | *Unban* |
+| `GET /active/timeouts` | from the member cache, native ones included (ADR 0013 §9), at most 200; the newest timeout case with that end | *Untimeout* |
+| `GET /active/bans` | pending unbans by `(run_at, id)`, keyset: member, case, end, the last failure's cause | *Unban* |
 | `GET /active/channels` | locks not ended, at most 500: end, state, lockdown, last error | *Unlock* |
 
 The buttons call the member and channel routes under their own capabilities. The member page gets an

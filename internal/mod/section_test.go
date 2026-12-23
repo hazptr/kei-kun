@@ -188,11 +188,15 @@ func TestSectionProvider(t *testing.T) {
 	want := []string{
 		"GET /cases read mod.cases.view", "GET /cases/{n} read mod.cases.view",
 		"PATCH /cases/{n}/reason change mod.cases.edit", "POST /members/{user}/warn change mod.warn",
-		"POST /members/{user}/note change mod.warn", "POST /members/{user}/tempban change mod.ban",
+		"POST /members/{user}/note change mod.warn", "POST /members/{user}/timeout change mod.timeout",
+		"POST /members/{user}/untimeout change mod.timeout", "POST /members/{user}/kick change mod.kick",
+		"POST /members/{user}/ban change mod.ban", "POST /members/{user}/tempban change mod.ban",
+		"POST /members/{user}/softban change mod.ban", "POST /members/{user}/unban change mod.ban",
 		"GET /channels read mod.cases.view", "GET /channel-actions read mod.cases.view",
 		"GET /channel-actions/{id} read mod.cases.view", "POST /channels/{channel}/purge/preview query mod.purge",
 		"POST /channels/{channel}/purge change mod.purge", "POST /channels/{channel}/slowmode change mod.channels",
 		"POST /channels/{channel}/lock change mod.channels", "POST /channels/{channel}/unlock change mod.channels",
+		"GET /active/timeouts read mod.cases.view", "GET /active/bans read mod.cases.view",
 		"GET /active/channels read mod.cases.view",
 	}
 	if !slices.Equal(got, want) {

@@ -10,15 +10,19 @@ import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { ChannelIcon } from "@/components/picker";
 import { Button } from "@/components/ui/button";
+import { Tempbans, Timeouts } from "./active-people";
 import { UnlockDialog } from "./channel-dialogs";
 import { LockBadge } from "./channels";
 import { activeChannelsKey, activeChannelsPath, causeText } from "./channels-model";
 
-/** /m/mod/active (ADR 0025 §10): what the bot will undo, so far the locked channels. */
+/** /m/mod/active (ADR 0025 §10): what ends by itself, the timeouts, the temporary bans and the locked
+ * channels. */
 export function ActivePage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8">
       <h1 className="font-semibold text-2xl">{t("mod.active")}</h1>
+      <Timeouts />
+      <Tempbans />
       <LockedChannels />
     </div>
   );

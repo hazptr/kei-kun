@@ -24,8 +24,9 @@ import (
 // capability is checked before either runs, by the host's gate and the route's Need, both through
 // the access service on the same declaration (Capabilities).
 
-// Actor is who acts, as the surface knows them at that moment: the interaction's member, or the
-// session's member refreshed within 30 s (ADR 0018 §8).
+// Actor is who acts, as the surface knows them at that moment: the interaction's member, or for an
+// action of the dashboard about a person the member Discord has then (actingMember). For its other
+// actions it is the session's member, refreshed within 30 s (ADR 0018 §8).
 type Actor struct {
 	Username string      // for Discord's audit log, "By <username>: …"
 	Member   core.Member // who, and the roles the hierarchy compares
@@ -49,6 +50,12 @@ type Options struct {
 	// DeleteMessages is how far back a ban deletes messages, as written; "" for the action's
 	// default.
 	DeleteMessages string
+}
+
+// trimmed is o without the space around its texts, which no Prepare counts.
+func (o Options) trimmed() Options {
+	o.Reason, o.Duration, o.DeleteMessages = strings.TrimSpace(o.Reason), strings.TrimSpace(o.Duration), strings.TrimSpace(o.DeleteMessages)
+	return o
 }
 
 // Prepared is an action whose checks passed; Run carries it out.

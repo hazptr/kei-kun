@@ -777,6 +777,65 @@ func (q *Queries) ListChannelLocks(ctx context.Context, db DBTX, arg ListChannel
 	return items, nil
 }
 
+const listUnbans = `-- name: ListUnbans :many
+SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at FROM scheduled_actions
+WHERE guild_id = $1 AND action = 'unban' AND state = 'pending'
+  AND ($2::bigint IS NULL OR target_id = $2::bigint)
+  AND (run_at, id) > ($3::timestamptz, $4::bigint)
+ORDER BY run_at, id
+LIMIT $5
+`
+
+type ListUnbansParams struct {
+	GuildID    int64
+	TargetID   *int64
+	AfterRunAt time.Time
+	AfterID    int64
+	MaxRows    int32
+}
+
+// The temporary bans that haven't ended, the first to end first, after a row of that order.
+func (q *Queries) ListUnbans(ctx context.Context, db DBTX, arg ListUnbansParams) ([]ScheduledAction, error) {
+	rows, err := db.Query(ctx, listUnbans,
+		arg.GuildID,
+		arg.TargetID,
+		arg.AfterRunAt,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScheduledAction
+	for rows.Next() {
+		var i ScheduledAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.CaseID,
+			&i.Action,
+			&i.TargetID,
+			&i.Payload,
+			&i.RunAt,
+			&i.CreatedAt,
+			&i.State,
+			&i.FinishedAt,
+			&i.Attempts,
+			&i.LastError,
+			&i.WakeAt,
+			&i.StartedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveLockEnd = `-- name: MoveLockEnd :execrows
 UPDATE mod_channel_locks SET ends_at = $1::timestamptz
 WHERE id = $2 AND state IN ('applying', 'active') AND lockdown_id IS NULL

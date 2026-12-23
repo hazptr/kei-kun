@@ -1,7 +1,13 @@
 import {
   type CaseRow,
   type Cases,
+  ChangeEnd,
+  ChangeLiftUnknown,
+  ChangeNotLifted,
+  ChangePermanent,
   MaxFilterIDs,
+  PathActiveBans,
+  PathActiveTimeouts,
   PathCase,
   PathCaseReason,
   PathCases,
@@ -19,7 +25,13 @@ export const apiBase = "/api/m/mod";
 /** The capability of Warn and Note (mod.CapWarn). */
 export const capWarn = "mod.warn";
 
-/** The capability of Tempban (mod.CapBan). */
+/** The capability of Timeout and Untimeout (mod.CapTimeout). */
+export const capTimeout = "mod.timeout";
+
+/** The capability of Kick (mod.CapKick). */
+export const capKick = "mod.kick";
+
+/** The capability of the bans and Unban (mod.CapBan). */
 export const capBan = "mod.ban";
 
 /** The actions a case may record (cases.Actions()), in the filter's order, with their labels. */
@@ -51,6 +63,14 @@ export const dmLabels: Readonly<Record<string, MessageId>> = {
   failed: "mod.dm.failed",
   off: "mod.dm.off",
   skipped: "mod.dm.skipped",
+};
+
+/** What an action did beside what it says (ActionResult.change). */
+export const changeLabels: Readonly<Record<string, MessageId>> = {
+  [ChangeEnd]: "mod.endChanged",
+  [ChangePermanent]: "mod.wasTemporary",
+  [ChangeNotLifted]: "mod.notLifted",
+  [ChangeLiftUnknown]: "mod.liftUnknown",
 };
 
 /** How a temporary ban ended (Ended.how). */
@@ -183,6 +203,18 @@ export function caseList(path: string): ListSource<CaseRow, Cases> {
 export function casesQuery(f: CaseFilters): string {
   const s = toParams(f, (d, end) => dayStart(d, end ? 1 : 0)).toString();
   return s === "" ? `${apiBase}${PathCases}` : `${apiBase}${PathCases}?${s}`;
+}
+
+/** What every list of what is active is under: the Active page's and the member page's. */
+export const activeKey = ["mod", "active"] as const;
+
+/** GET /active/timeouts's and /active/bans's paths, of one person when given. */
+export const timeoutsPath = (member?: string) => activePath(PathActiveTimeouts, member);
+export const bansPath = (member?: string) => activePath(PathActiveBans, member);
+
+function activePath(path: string, member: string | undefined): string {
+  const query = member === undefined ? "" : `?member=${encodeURIComponent(member)}`;
+  return `${apiBase}${path}${query}`;
 }
 
 /** GET /cases/{n}'s path. */

@@ -83,6 +83,9 @@ describe("member page in en-XA", () => {
           if (path.startsWith("/api/m/mod/cases")) {
             return Promise.resolve(cases as T);
           }
+          if (path.startsWith("/api/m/mod/active/")) {
+            return Promise.resolve({ items: [], next: "", total: 0, people: {} } as T);
+          }
           if (path.startsWith("/api/m/modlog/messages")) {
             return Promise.resolve({
               items: [],
@@ -100,6 +103,7 @@ describe("member page in en-XA", () => {
     await screen.findByRole("heading", { name: "ana", level: 1 });
     await screen.findByText(pseudo("Rejoin"));
     await screen.findAllByText(pseudo("No results."));
+    await screen.findByText(pseudo("Nothing active"));
     // Data shown as it comes: the server's section titles, names, IDs, the reason; relative
     // times are Intl's (English until ADR 0007's catalogs, as on every page).
     expectNoEnglish(renderedTexts(), [

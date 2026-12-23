@@ -407,3 +407,35 @@ func TestSearchRangeExact(t *testing.T) {
 		}
 	}
 }
+
+// TestTimeoutsEnding: each member's timeout case with the end asked for, a newer case with another end
+// or none aside; a member without one is left out.
+func TestTimeoutsEnding(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	all, _ := seedSearch(t, e)
+	end := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	timeout := func(guild, target snowflake.ID, end time.Time) int {
+		return e.create(t, cases.New{GuildID: guild, Action: "timeout", TargetID: target, ModeratorID: searchMod, ExpiresAt: &end}).Number
+	}
+	timeout(discordtest.GuildID, searchMember, end)
+	want := timeout(discordtest.GuildID, searchMember, end.Add(400*time.Millisecond))
+	timeout(discordtest.GuildID, searchMember, end.Add(-time.Hour)) // recorded late
+	timeout(discordtest.GuildID, searchOther, end.Add(2*time.Second))
+	timeout(otherGuild, searchMod, end)
+	got, err := e.svc.TimeoutsEnding(t.Context(), e.pool, discordtest.GuildID,
+		map[snowflake.ID]time.Time{searchMember: end, searchOther: end, searchMod: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[searchMember].Number != want {
+		t.Errorf("%+v, want case %d", got, want)
+	}
+	byID, err := e.svc.ByIDs(t.Context(), e.pool, []int64{all[0].ID, all[2].ID, 1 << 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byID) != 2 || byID[all[0].ID].Number != 1 || byID[all[2].ID].Reason != "100% sure_thing" {
+		t.Errorf("%+v, want cases 1 and 3", byID)
+	}
+}

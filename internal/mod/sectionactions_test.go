@@ -35,7 +35,7 @@ func staffViewer() webapi.Viewer {
 	return webapi.Viewer{
 		UserID: staffID, Name: "Nick", Username: "someone",
 		Member: core.Member{UserID: staffID, RoleIDs: []snowflake.ID{staffRole}, Permissions: botPermissions},
-		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapChannels, CapPurge, CapWarn},
+		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapChannels, CapKick, CapPurge, CapTimeout, CapWarn},
 	}
 }
 
@@ -118,8 +118,11 @@ func (e testEnv) traces(t *testing.T, source string) string {
 	fmt.Fprintf(&b, "%s target=%d moderator=%d dm=%s reason=%q edited=%d %v expires=%v\n", c.Action, c.TargetID, c.ModeratorID, c.DM,
 		c.Reason, c.ReasonEditedBy, c.ReasonEditedAt, c.ExpiresAt)
 	for _, call := range e.rest.Calls() {
-		if call.Method == discordtest.MethodAddBan {
-			fmt.Fprintf(&b, "ban %d span=%s reason=%q\n", call.UserID, call.DeleteSpan, call.Reason)
+		switch call.Method {
+		case discordtest.MethodAddBan, discordtest.MethodDeleteBan, discordtest.MethodRemoveMember:
+			fmt.Fprintf(&b, "%s %d span=%s reason=%q\n", call.Method, call.UserID, call.DeleteSpan, call.Reason)
+		case discordtest.MethodUpdateMember:
+			fmt.Fprintf(&b, "%s %d until=%v reason=%q\n", call.Method, call.UserID, call.Member.CommunicationDisabledUntil.Value, call.Reason)
 		}
 	}
 	const footer = `,"footer":{"text":"via dashboard"}`
@@ -181,13 +184,49 @@ func TestSameOnBothSurfaces(t *testing.T) {
 			route:  change{path: PathTempban, value: user, body: `{"duration":"1h","dm":false}`},
 			answer: `{"case":1,"dm":"off","problem":"","change":""}`, audit: "temporary ban: " + user + ", case 1",
 		},
+		{
+			name: "timeout", command: act("timeout", func(*actionArgs) {}),
+			route:  change{path: PathTimeout, value: user, body: `{"duration":"1h","reason":"spam"}`},
+			answer: `{"case":1,"dm":"sent","problem":"","change":""}`, audit: "timeout: " + user + ", case 1",
+		},
+		{
+			name: "timeout without DM", command: act("timeout", func(a *actionArgs) { a.reason, a.dm = nil, ptr(false) }),
+			route:  change{path: PathTimeout, value: user, body: `{"duration":"1h","dm":false}`},
+			answer: `{"case":1,"dm":"off","problem":"","change":""}`, audit: "timeout: " + user + ", case 1",
+		},
+		{
+			name: "untimeout", command: act("untimeout", func(*actionArgs) {}),
+			route:  change{path: PathUntimeout, value: user, body: `{"reason":"spam"}`},
+			answer: `{"case":1,"dm":"","problem":"","change":""}`, audit: "timeout removed: " + user + ", case 1",
+		},
+		{
+			name: "kick", command: act("kick", func(*actionArgs) {}),
+			route:  change{path: PathKick, value: user, body: `{"reason":"spam"}`},
+			answer: `{"case":1,"dm":"sent","problem":"","change":""}`, audit: "kick: " + user + ", case 1",
+		},
+		{
+			name: "ban", command: act("ban", func(a *actionArgs) { a.span = ptr("1h") }),
+			route:  change{path: PathBan, value: user, body: `{"reason":"spam","deleteMessages":"1h"}`},
+			answer: `{"case":1,"dm":"sent","problem":"","change":""}`, audit: "ban: " + user + ", case 1",
+		},
+		{
+			name: "softban", command: act("softban", func(*actionArgs) {}),
+			route:  change{path: PathSoftban, value: user, body: `{"reason":"spam"}`},
+			answer: `{"case":1,"dm":"sent","problem":"","change":""}`, audit: "softban: " + user + ", case 1",
+		},
+		{
+			name: "unban", command: act("unban", func(*actionArgs) {}),
+			route:  change{path: PathUnban, value: user, body: `{"reason":"spam"}`},
+			answer: `{"case":1,"dm":"","problem":"","change":""}`, audit: "unban: " + user + ", case 1",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			byCommand, byRoute := newEnv(t), newEnv(t)
+			byCommand.ready(tt.name)
 			ev, _ := tt.command(byCommand)
 			byCommand.host.OnEvent(ev)
-			byRoute.discordMember(memberID)
+			byRoute.ready(tt.name)
 			got := byRoute.send(t, tt.route)
 			if got.status != http.StatusOK || got.body != tt.answer || got.summary != tt.audit || got.err != nil {
 				t.Errorf("route: %+v, want %s, audit %q", got, tt.answer, tt.audit)
@@ -237,7 +276,7 @@ func TestRoutesRefuse(t *testing.T) {
 		send  change
 		want  string
 	}{
-		{"warn self", func(e testEnv) { e.discordMember(staffID) }, change{path: PathWarn, value: staffID.String(), body: `{"reason":"x"}`}, "409 refused: Not for yourself."},
+		{"warn self", nil, change{path: PathWarn, value: staffID.String(), body: `{"reason":"x"}`}, "409 refused: Not for yourself."},
 		{"warn bot", setBot, change{path: PathWarn, value: user, body: `{"reason":"x"}`}, "409 refused: Not for bots."},
 		{"warn owner", func(e testEnv) { e.discordMember(ownerID) }, change{path: PathWarn, value: ownerID.String(), body: `{"reason":"x"}`}, "409 refused: Not for the server owner."},
 		{"warn protected", func(e testEnv) { e.discordMember(memberID, staffRole) }, change{path: PathWarn, value: user, body: `{"reason":"x"}`}, "409 refused: Protected member."},
@@ -249,7 +288,7 @@ func TestRoutesRefuse(t *testing.T) {
 		{"once too long", nil, change{path: PathNote, value: user, body: `{"text":"x","once":"` + strings.Repeat("x", MaxOnce+1) + `"}`}, "400 bad_request: Bad request."},
 		{"note empty", nil, change{path: PathNote, value: user, body: `{"text":" "}`}, "409 refused: Note: empty."},
 		{"note too long", nil, change{path: PathNote, value: user, body: `{"text":"` + long + `"}`}, "409 refused: Note: over 512 characters."},
-		{"tempban self", func(e testEnv) { e.discordMember(staffID) }, change{path: PathTempban, value: staffID.String(), body: `{"duration":"1h"}`}, "409 refused: Not for yourself."},
+		{"tempban self", nil, change{path: PathTempban, value: staffID.String(), body: `{"duration":"1h"}`}, "409 refused: Not for yourself."},
 		{"tempban protected", func(e testEnv) { e.discordMember(memberID, staffRole) }, change{path: PathTempban, value: user, body: `{"duration":"1h"}`}, "409 refused: Protected member."},
 		{"tempban a higher role", func(e testEnv) { e.discordMember(memberID, midRole) }, change{path: PathTempban, value: user, body: `{"duration":"1h"}`}, "409 refused: Role not below yours."},
 		{"tempban without a duration", nil, change{path: PathTempban, value: user, body: `{}`}, "409 refused: Duration: invalid."},
@@ -311,7 +350,7 @@ func TestLookupTarget(t *testing.T) {
 			e.discordMember(memberID)
 			e.rest.SetUser(discord.User{ID: memberID})
 			if tt.err != nil {
-				e.rest.Fail(discordtest.MethodGetMember, tt.err)
+				e.rest.FailWhere(discordtest.MethodGetMember, tt.err, about(memberID))
 			}
 			opened := 0
 			for _, c := range []struct {
@@ -404,14 +443,9 @@ func TestRouteAfterwards(t *testing.T) {
 	})
 }
 
-// actOn sends memberID an action no route takes yet, from staffViewer.
-func actOn(t *testing.T, e testEnv, prepare prepareFunc, o Options) (res ActionResult, audit string, err error) {
-	t.Helper()
-	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(t.Context(), staffViewer()))
-	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/x", nil)
-	r.SetPathValue("user", memberID.String())
-	res, err = e.mod.actOn(r, prepare, o)
-	return res, summary(), err
+// about matches the calls about user.
+func about(user snowflake.ID) func(discordtest.Call) bool {
+	return func(c discordtest.Call) bool { return c.UserID == user }
 }
 
 // TestTargetNotInServer: someone not in the server is known by their account: a bot is refused as
@@ -433,13 +467,18 @@ func TestTargetNotInServer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			e.rest.Fail(discordtest.MethodGetMember, refusal(rest.JSONErrorCodeUnknownMember))
 			e.rest.SetUser(tt.user)
 			if tt.err != nil {
 				e.rest.Fail(discordtest.MethodGetUser, tt.err)
 			}
-			_, _, err := actOn(t, e, e.mod.PrepareBan, Options{})
-			checkRefused(t, err, tt.want)
+			got := e.send(t, change{path: PathBan, value: memberID.String(), body: `{}`})
+			if tt.want == "" {
+				if got.status != http.StatusOK {
+					t.Errorf("%+v, want them banned", got)
+				}
+			} else if msg := got.problem(t); msg != tt.want {
+				t.Errorf("%s, want %s", msg, tt.want)
+			}
 			if n, want := e.countCases(t), map[bool]int{true: 1}[tt.want == ""]; n != want {
 				t.Errorf("%d cases, want %d", n, want)
 			}
@@ -452,21 +491,6 @@ func TestTargetNotInServer(t *testing.T) {
 	}
 }
 
-// checkRefused fails unless err is the *webapi.Error want, "" for none.
-func checkRefused(t *testing.T, err error, want string) {
-	t.Helper()
-	if want == "" {
-		if err != nil {
-			t.Errorf("error %v", err)
-		}
-		return
-	}
-	var ae *webapi.Error
-	if !errors.As(err, &ae) || fmt.Sprintf("%d %v", ae.Status, ae) != want {
-		t.Errorf("%v, want %s", err, want)
-	}
-}
-
 // TestBanUnreadable: a ban that can't be looked up isn't tried: 503, no DM and nothing in the
 // audit trail.
 func TestBanUnreadable(t *testing.T) {
@@ -474,69 +498,259 @@ func TestBanUnreadable(t *testing.T) {
 	e := newEnv(t)
 	e.discordMember(memberID)
 	e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
-	_, audit, err := actOn(t, e, e.mod.PrepareBan, Options{})
-	checkRefused(t, err, "503 discord_unavailable: Discord unavailable.")
-	if m := methods(actionCalls(e)); audit != "" || !reflect.DeepEqual(m, []string{discordtest.MethodGetMember, discordtest.MethodGetBan}) {
-		t.Errorf("audit %q, calls %v; want the two reads", audit, m)
+	got := e.send(t, change{path: PathBan, value: memberID.String(), body: `{}`})
+	if msg := got.problem(t); msg != "503 discord_unavailable: Discord unavailable." {
+		t.Error(msg)
+	}
+	want := []string{discordtest.MethodGetMember, discordtest.MethodGetMember, discordtest.MethodGetBan}
+	if m := methods(actionCalls(e)); got.summary != "" || !reflect.DeepEqual(m, want) {
+		t.Errorf("audit %q, calls %v; want the three reads", got.summary, m)
 	}
 }
 
 // TestCarryOutDiscord: what a route answers when the action itself is a Discord call: a refusal by
-// Discord, no clear answer, and done without a case. No route takes such an action yet.
+// Discord, no clear answer, which never reads as failed, and done without a case.
 func TestCarryOutDiscord(t *testing.T) {
 	t.Parallel()
-	kick := func(t *testing.T, e testEnv, dm bool) (ActionResult, string, error) {
-		t.Helper()
-		e.discordMember(memberID)
-		return actOn(t, e, e.mod.PrepareKick, Options{Reason: "rude", NoDM: !dm})
-	}
 	const failed, unknown = "kick: %d, failed", "kick: %d, no answer from Discord"
+	quiet, loud := `{"reason":"rude","dm":false}`, `{"reason":"rude"}`
+	kick := change{path: PathKick, value: memberID.String(), body: quiet}
 	for _, tt := range []struct {
 		name  string
 		err   error
-		dm    bool
+		body  string
 		want  string
 		audit string
 	}{
-		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false, "502 discord_failed: Kick failed: missing permissions.", failed},
-		{"rate limited", discordError(http.StatusTooManyRequests, 0), true, "502 discord_failed: Kick failed. DM already sent.", failed},
-		{"server error", discordError(http.StatusBadGateway, 0), false, "502 discord_no_answer: No answer from Discord. Check before trying again.", unknown},
-		{"no connection", errors.New("connection reset"), true, "502 discord_no_answer: No answer from Discord. Check before trying again. DM already sent.", unknown},
+		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), quiet, "502 discord_failed: Kick failed: missing permissions.", failed},
+		{"rate limited", discordError(http.StatusTooManyRequests, 0), loud, "502 discord_failed: Kick failed. DM already sent.", failed},
+		{"server error", discordError(http.StatusBadGateway, 0), quiet, "502 discord_no_answer: No answer from Discord. Check before trying again.", unknown},
+		{"no connection", errors.New("connection reset"), loud, "502 discord_no_answer: No answer from Discord. Check before trying again. DM already sent.", unknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
+			e.discordMember(memberID)
 			e.rest.Fail(discordtest.MethodRemoveMember, tt.err)
-			_, audit, err := kick(t, e, tt.dm)
-			if want := fmt.Sprintf(tt.audit, memberID); audit != want {
-				t.Errorf("audit %q, want %q", audit, want)
+			kick := kick
+			kick.body = tt.body
+			got := e.send(t, kick)
+			if want := fmt.Sprintf(tt.audit, memberID); got.summary != want {
+				t.Errorf("audit %q, want %q", got.summary, want)
 			}
-			checkRefused(t, err, tt.want)
+			if msg := got.problem(t); msg != tt.want {
+				t.Errorf("%s, want %s", msg, tt.want)
+			}
 			if n := e.countCases(t); n != 0 {
 				t.Errorf("%d cases", n)
 			}
 		})
 	}
-	t.Run("done", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t)
-		res, audit, err := kick(t, e, false)
-		if err != nil || res.Case == nil || *res.Case != 1 || res.Problem != "" || audit != "kick: "+memberID.String()+", case 1" {
-			t.Errorf("%+v %q %v", res, audit, err)
-		}
-		for _, c := range e.rest.Calls() {
-			if c.Method == discordtest.MethodRemoveMember && c.Reason != "By someone: rude" {
-				t.Errorf("audit log reason %q", c.Reason)
-			}
-		}
-	})
 	t.Run("no case", func(t *testing.T) {
 		t.Parallel()
 		e := newEnvWith(t, envOpts{wrap: noCreate})
-		res, audit, err := kick(t, e, false)
-		if want := (ActionResult{DM: "off", Problem: ProblemCaseNotRecorded}); err != nil || !reflect.DeepEqual(res, want) ||
-			audit != "kick: "+memberID.String()+", case not recorded" {
-			t.Errorf("%+v %q %v", res, audit, err)
+		e.discordMember(memberID)
+		got := e.send(t, kick)
+		if got.body != `{"case":null,"dm":"off","problem":"case_not_recorded","change":""}` ||
+			got.summary != "kick: "+memberID.String()+", case not recorded" {
+			t.Errorf("%+v", got)
+		}
+	})
+}
+
+// TestSoftbanStuck: a softban whose ban couldn't be lifted, or may not be, says so, with its case a
+// ban, recorded or not.
+func TestSoftbanStuck(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		err  error
+		wrap func(caseStore) caseStore
+		want string
+	}{
+		{"refused", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), nil, `{"case":1,"dm":"sent","problem":"","change":"not_lifted"}`},
+		{"no answer", errors.New("connection reset"), nil, `{"case":1,"dm":"sent","problem":"","change":"lift_unknown"}`},
+		{"no case", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), noCreate, `{"case":null,"dm":"sent","problem":"case_not_recorded","change":"not_lifted"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnvWith(t, envOpts{wrap: tt.wrap})
+			e.discordMember(memberID)
+			e.rest.Fail(discordtest.MethodDeleteBan, tt.err)
+			got := e.send(t, change{path: PathSoftban, value: memberID.String(), body: `{}`})
+			if got.body != tt.want || !strings.HasPrefix(got.summary, "ban: ") {
+				t.Errorf("%+v, want %s", got, tt.want)
+			}
+			if tt.wrap == nil && e.getCase(t, 1).Action != cmdBan {
+				t.Errorf("case %+v, want a ban", e.getCase(t, 1))
+			}
+		})
+	}
+}
+
+// memberRoutes are the routes of the member actions, each with a body its command's happy path has.
+func memberRoutes() map[string]change {
+	user := memberID.String()
+	return map[string]change{
+		ActionTimeout:   {path: PathTimeout, value: user, body: `{"duration":"1h","reason":"spam"}`},
+		ActionUntimeout: {path: PathUntimeout, value: user, body: `{"reason":"spam"}`},
+		ActionKick:      {path: PathKick, value: user, body: `{"reason":"spam"}`},
+		ActionBan:       {path: PathBan, value: user, body: `{"reason":"spam"}`},
+		ActionTempban:   {path: PathTempban, value: user, body: `{"duration":"1h","reason":"spam"}`},
+		ActionSoftban:   {path: PathSoftban, value: user, body: `{"reason":"spam"}`},
+		ActionUnban:     {path: PathUnban, value: user, body: `{"reason":"spam"}`},
+	}
+}
+
+// ready is e with memberID as action needs them: timed out, banned, or a plain member with roles.
+func (e testEnv) ready(action string, roles ...snowflake.ID) {
+	m := discord.Member{User: discord.User{ID: memberID, Username: "target"}, GuildID: discordtest.GuildID, RoleIDs: roles}
+	switch action {
+	case ActionUntimeout:
+		m.CommunicationDisabledUntil = timedOut()
+	case ActionUnban:
+		e.rest.SetBanned(memberID)
+		e.rest.SetUser(m.User)
+		return
+	}
+	e.rest.SetMember(m)
+}
+
+// TestRoutesRefuseAsCommands: whom a command refuses its route refuses in the same words, for every
+// member action, and neither does anything.
+func TestRoutesRefuseAsCommands(t *testing.T) {
+	t.Parallel()
+	for action, route := range memberRoutes() {
+		if action == ActionUnban { // its user isn't a member: nothing about them to check
+			continue
+		}
+		for _, tt := range []struct {
+			name string
+			who  target
+		}{
+			{"self", target{id: staffID, member: true, roles: []snowflake.ID{staffRole}}},
+			{"bot", target{id: botID, member: true, bot: true}},
+			{"owner", target{id: ownerID, member: true}},
+			{"staff", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}},
+			{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}},
+			{"above the bot", target{id: memberID, member: true, roles: []snowflake.ID{highRole}}},
+			{"above the moderator", target{id: memberID, member: true, roles: []snowflake.ID{midRole}}},
+			{"not a member", target{id: memberID}},
+		} {
+			if tt.name == "not a member" && (action == ActionBan || action == ActionTempban) {
+				continue
+			}
+			t.Run(action+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+				byCommand, byRoute := newEnv(t), newEnv(t)
+				args := validArgs(action)
+				args.target = tt.who
+				ev, answers := actionCmd(byCommand.client, args, staffID, staffRole)
+				byCommand.host.OnEvent(ev)
+				msg, ok := one(t, answers).Data.(discord.MessageCreate)
+				if !ok || msg.Content == "" {
+					t.Fatalf("the command answered %+v", answers.All())
+				}
+				u := discord.User{ID: tt.who.id, Bot: tt.who.bot}
+				byRoute.rest.SetUser(u)
+				if tt.who.member {
+					m := discord.Member{User: u, RoleIDs: tt.who.roles}
+					if tt.who.id != staffID { // who acts isn't timed out
+						m.CommunicationDisabledUntil = args.timedOut
+					}
+					byRoute.rest.SetMember(m)
+				}
+				send := route
+				send.value = tt.who.id.String()
+				if got, want := byRoute.send(t, send).problem(t), "409 refused: "+msg.Content; got != want {
+					t.Errorf("%s, want %s", got, want)
+				}
+				for _, c := range byRoute.rest.Calls() {
+					if c.Method != discordtest.MethodGetMember && c.Method != discordtest.MethodGetUser {
+						t.Errorf("called %+v", c)
+					}
+				}
+				if n := byRoute.countCases(t); n != 0 {
+					t.Errorf("%d cases", n)
+				}
+			})
+		}
+	}
+}
+
+// TestActingMember: an action about a person is taken by the member Discord has at that moment, not
+// the session's: a role taken away since, the capability or its Discord permission with it, a timeout,
+// a departure or no answer stop it before the target is touched.
+func TestActingMember(t *testing.T) {
+	t.Parallel()
+	const down = "503 discord_unavailable: Discord unavailable."
+	acting := func(change func(m *discord.Member)) func(e testEnv) {
+		return func(e testEnv) {
+			m := staffMember()
+			change(&m)
+			e.rest.SetMember(m)
+		}
+	}
+	until := ptr(testNow().Add(time.Minute))
+	for _, tt := range []struct {
+		name  string
+		setup func(e testEnv)
+		want  string // %s: the capability's label; "" done
+	}{
+		{"as in the session", func(testEnv) {}, ""},
+		{"role removed", acting(func(m *discord.Member) { m.RoleIDs = nil }), "403 missing_capability: Needs %s."},
+		{"permission removed", acting(func(m *discord.Member) { m.RoleIDs = []snowflake.ID{bareMod} }), "403 missing_capability: Needs %s."},
+		{"timed out", acting(func(m *discord.Member) { m.CommunicationDisabledUntil = until }), "403 timed_out: You're timed out."},
+		{"timeout over", acting(func(m *discord.Member) { m.CommunicationDisabledUntil = ptr(testNow()) }), ""},
+		{"administrator with a timeout", acting(func(m *discord.Member) {
+			m.RoleIDs, m.CommunicationDisabledUntil = []snowflake.ID{adminRole}, until
+		}), ""},
+		{"screening", acting(func(m *discord.Member) { m.Pending = true }), "403 missing_capability: Needs %s."},
+		{"left", func(e testEnv) {
+			e.rest.FailWhere(discordtest.MethodGetMember, refusal(rest.JSONErrorCodeUnknownMember), about(staffID))
+		}, "403 missing_capability: Needs %s."},
+		{"no answer", func(e testEnv) {
+			e.rest.FailWhere(discordtest.MethodGetMember, errors.New("connection reset"), about(staffID))
+		}, down},
+	} {
+		for action, route := range memberRoutes() {
+			t.Run(tt.name+"/"+action, func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t)
+				e.ready(action)
+				tt.setup(e)
+				got := e.send(t, route)
+				if tt.want == "" {
+					if got.status != http.StatusOK || e.countCases(t) != 1 {
+						t.Errorf("%+v, want it done", got)
+					}
+					return
+				}
+				want := tt.want
+				if strings.Contains(want, "%s") {
+					label, _ := e.mod.access.Label(memberCap(action))
+					want = fmt.Sprintf(want, label.English())
+				}
+				if msg := got.problem(t); msg != want || got.summary != "" {
+					t.Errorf("%s, audit %q; want %s", msg, got.summary, want)
+				}
+				if m := methods(e.rest.Calls()); !slices.Equal(m, []string{discordtest.MethodGetMember}) || e.countCases(t) != 0 {
+					t.Errorf("calls %v, %d cases; want the acting member read alone", m, e.countCases(t))
+				}
+			})
+		}
+	}
+	t.Run("a lower role now", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		const between = snowflake.ID(1215000000000009000) // below staffRole, above bareMod
+		e.client.Caches.AddRole(discord.Role{ID: between, GuildID: discordtest.GuildID, Position: 5})
+		m := staffMember()
+		m.RoleIDs = []snowflake.ID{modRole, bareMod}
+		e.rest.SetMember(m)
+		e.discordMember(memberID, between)
+		if got := e.send(t, memberRoutes()[ActionBan]).problem(t); got != "409 refused: Role not below yours." {
+			t.Error(got)
 		}
 	})
 }
@@ -552,7 +766,9 @@ func TestCaseActions(t *testing.T) {
 		{[]core.CapID{CapCasesView}, []string{}},
 		{[]core.CapID{CapCasesEdit, CapCasesView}, []string{ActionReason}},
 		{[]core.CapID{CapCasesView, CapWarn}, []string{ActionWarn, ActionNote}},
-		{[]core.CapID{CapBan, CapCasesView}, []string{ActionTempban}},
+		{[]core.CapID{CapCasesView, CapTimeout}, []string{ActionTimeout, ActionUntimeout}},
+		{[]core.CapID{CapCasesView, CapKick}, []string{ActionKick}},
+		{[]core.CapID{CapBan, CapCasesView}, []string{ActionBan, ActionTempban, ActionSoftban, ActionUnban}},
 	} {
 		if got := caseActions(webapi.Viewer{Caps: tt.caps}); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%v: %v, want %v", tt.caps, got, tt.want)

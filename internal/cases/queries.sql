@@ -36,6 +36,22 @@ SELECT * FROM cases WHERE guild_id = sqlc.arg(guild_id) AND number = sqlc.arg(nu
 -- name: GetCaseByID :one
 SELECT * FROM cases WHERE id = sqlc.arg(id);
 
+-- name: ListCasesByID :many
+SELECT * FROM cases WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: ListTimeoutsEnding :many
+-- Each member's newest timeout ending within a second of the end beside them, read through
+-- cases_target_idx.
+SELECT c.* FROM generate_subscripts(sqlc.arg(targets)::bigint[], 1) AS t (i)
+CROSS JOIN LATERAL (
+    SELECT * FROM cases
+    WHERE guild_id = sqlc.arg(guild_id) AND target_id = (sqlc.arg(targets)::bigint[])[t.i] AND action = 'timeout'
+      AND expires_at BETWEEN (sqlc.arg(ends)::timestamptz[])[t.i] - interval '1 second'
+                         AND (sqlc.arg(ends)::timestamptz[])[t.i] + interval '1 second'
+    ORDER BY number DESC
+    LIMIT 1
+) c;
+
 -- name: ListTargetCases :many
 -- A page of a member's cases, newest first.
 SELECT * FROM cases

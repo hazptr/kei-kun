@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
-import type { ActiveChannels, ChannelAction } from "@/api/gen/mod";
+import type { ActiveBans, ActiveChannels, ActiveTimeouts, ChannelAction } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { fakeApi, me, renderApp } from "@/test/app";
@@ -24,6 +24,7 @@ vi.mock("@/app/strings", async (importOriginal) =>
 
 const now = Date.parse("2026-12-13T18:00:00Z");
 const at = "2026-12-12T12:01:00Z";
+const later = "2026-12-15T18:00:00Z";
 
 // Data shown as it comes.
 const values = [
@@ -42,6 +43,9 @@ const values = [
   "1m30s",
   relativeTime(at, now),
   fullTime(at),
+  relativeTime(later, now),
+  fullTime(later),
+  ...[0, 1, 2, 3, 4].map((i) => `${ana}${i}`), // members without a name
   fullTime("2026-12-12T10:00:00Z"),
   fullTime("2026-12-12T12:00:00Z"),
   "R", // avatars' initials: last, or they'd break up a time's AM
@@ -84,6 +88,29 @@ const active: ActiveChannels = {
   people: history().people,
 };
 
+const entry = (endsAt: string) => ({
+  userId: ana,
+  endsAt,
+  case: 7,
+  moderatorId: rowan,
+  reason: "spam",
+});
+const timeouts: ActiveTimeouts = {
+  items: [at, later].map((end, i) => ({ ...entry(end), userId: `${ana}${i}`, canLift: true })),
+  total: 300,
+  people: history().people,
+};
+const bans: ActiveBans = {
+  items: ["", "permissions", "rate_limited", "no_answer", "other"].map((cause, i) => ({
+    ...entry(i === 0 ? later : at),
+    userId: `${ana}${i}`,
+    cause,
+    canUnban: true,
+  })),
+  next: "",
+  people: history().people,
+};
+
 function render(search: string, answers: unknown[] = [], page = "channels") {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
   return renderApp(
@@ -96,9 +123,13 @@ function render(search: string, answers: unknown[] = [], page = "channels") {
         Promise.resolve(
           (p.endsWith("/active/channels")
             ? active
-            : p.endsWith("/channels")
-              ? { channels: listed }
-              : history(...rows)) as T,
+            : p.endsWith("/active/timeouts")
+              ? timeouts
+              : p.endsWith("/active/bans")
+                ? bans
+                : p.endsWith("/channels")
+                  ? { channels: listed }
+                  : history(...rows)) as T,
         ),
       send: <T,>() => Promise.resolve(answers.shift() as T),
     }),

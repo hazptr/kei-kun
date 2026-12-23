@@ -63,7 +63,7 @@ type memberAct struct {
 // timeout case ending then and DMs the member after it.
 func (m *Module) PrepareTimeout(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
 	return m.prepareAct(a, t, o, cmdTimeout, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
-		d, err := duration.Parse(strings.TrimSpace(o.Duration))
+		d, err := readDuration(o.Duration)
 		switch {
 		case err != nil:
 			return msgDurationInvalid()
@@ -227,7 +227,7 @@ func (m *Module) act(ctx context.Context, a memberAct) (Outcome, core.Msg, error
 	out := Outcome{Asked: a.action, Action: a.action, DM: a.initialDM()}
 	dm := cases.DMContent{Action: a.action, Server: a.server, Body: discordfmt.Escape(a.reason), Fields: a.fields}
 	if a.dm == dmBefore && out.DM == cases.DMPending {
-		out.DM = m.cases.SendDM(ctx, a.target.ID, cases.DMModerator, cases.DMEmbed(dm))
+		out.DM = m.dmFirst(ctx, a.target.ID, dm)
 	}
 	audit := discordfmt.Truncate(m.locales.ForServer().Text(logReason(a.actor.Username, a.reason)), maxAuditReason)
 	if out.Err = a.do(ctx, audit, &out); out.Err != nil {
@@ -260,6 +260,16 @@ func (m *Module) act(ctx context.Context, a memberAct) (Outcome, core.Msg, error
 	}
 	m.post(ctx, c)
 	return out, core.Msg{}, nil
+}
+
+// dmFirstTimeout bounds the DM before an action, so that one that hangs leaves the action its time.
+const dmFirstTimeout = 5 * time.Second
+
+// dmFirst sends user the DM before the action it tells of.
+func (m *Module) dmFirst(ctx context.Context, user snowflake.ID, dm cases.DMContent) cases.DM {
+	ctx, cancel := context.WithTimeout(ctx, dmFirstTimeout)
+	defer cancel()
+	return m.cases.SendDM(ctx, user, cases.DMModerator, cases.DMEmbed(dm))
 }
 
 // initialDM is the case's DM state before any DM is sent: none for an action that sends none,
@@ -321,13 +331,21 @@ func causeOf(err error) failCause {
 	}
 }
 
+// readDuration reads a duration as typed, at most as long as a command's option takes.
+func readDuration(s string) (time.Duration, error) {
+	if s = strings.TrimSpace(s); len(s) > maxDurationText {
+		return 0, fmt.Errorf("duration of %d bytes", len(s))
+	}
+	return duration.Parse(s) //nolint:wrapcheck // names the text
+}
+
 // deleteSpan reads how far back to delete messages: def for "", else whole seconds from lo to
 // duration.MaxBanDelete (Discord deletes whole seconds).
 func deleteSpan(s string, lo, def time.Duration) (time.Duration, core.Msg) {
 	if s == "" {
 		return def, core.Msg{}
 	}
-	d, err := duration.Parse(strings.TrimSpace(s))
+	d, err := readDuration(s)
 	switch {
 	case err != nil:
 		return 0, msgDeleteInvalid()

@@ -768,6 +768,39 @@ func TestSlowDM(t *testing.T) {
 	}
 }
 
+// TestDMFirstSlow: the DM before an action has a limit of its own, so that one that hangs leaves the
+// action its time, by command and on the dashboard.
+func TestDMFirstSlow(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range []string{ActionKick, ActionBan, ActionTempban, ActionSoftban} {
+		for _, surface := range []string{"command", "dashboard"} {
+			t.Run(cmd+"/"+surface, func(t *testing.T) {
+				t.Parallel()
+				sent := 0
+				e := newEnvWith(t, envOpts{wrap: func(s caseStore) caseStore {
+					return hookStore{caseStore: s, sendDM: func(ctx context.Context, _ snowflake.ID, _ cases.DMClass, _ discord.Embed) cases.DM {
+						sent++
+						if end, ok := ctx.Deadline(); !ok || time.Until(end) > dmFirstTimeout {
+							t.Errorf("the DM has until %v (%v), want at most %v", end, ok, dmFirstTimeout)
+						}
+						return cases.DMFailed
+					}}
+				}})
+				if surface == "command" {
+					ev, _ := actionCmd(e.client, validArgs(cmd), staffID, staffRole)
+					e.host.OnEvent(ev)
+				} else {
+					e.ready(cmd)
+					e.send(t, memberRoutes()[cmd])
+				}
+				if c := e.getCase(t, 1); sent != 1 || c.Action != cmd || c.DM != cases.DMFailed {
+					t.Errorf("%d DMs, case %+v; want the action done after the one that failed", sent, c)
+				}
+			})
+		}
+	}
+}
+
 // TestOutcomeMsg: an action's own answer goes before the general ones.
 func TestOutcomeMsg(t *testing.T) {
 	t.Parallel()

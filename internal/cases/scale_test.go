@@ -298,6 +298,7 @@ func scaleQueries(tb testing.TB, newest time.Time) []scaleQuery {
 		"moderator": generatedQuery(tb, "searchCasesByModerator"), "action": generatedQuery(tb, "searchCasesByAction"),
 		"text": generatedQuery(tb, "searchCasesByText"),
 	}
+	ending := generatedQuery(tb, "listTimeoutsEnding")
 	c := countScale(newest)
 	str := func(s string) *string { return &s }
 	staff, members := make([]int64, 0, scaleMods+1), make([]int64, 0, 700)
@@ -322,6 +323,7 @@ func scaleQueries(tb testing.TB, newest time.Time) []scaleQuery {
 		page("cursor 200 pages deep", "all", scaleFilter{before: scaleCases - 200*50}, numberKey, scaleLimit, pageBuffers),
 		page("member", "target", scaleFilter{targets: []int64{c.memberID}}, byTarget, c.member, pageBuffers),
 		page("700 members", "target", scaleFilter{targets: members}, byTarget, c.members700, 0),
+		{"timeouts of 200 members", ending, []any{members[:200], int64(scaleGuild), slices.Repeat([]time.Time{newest}, 200)}, byTarget, c.members700, 0},
 		page("moderator", "moderator", scaleFilter{mods: []int64{103}}, byMod, scaleLimit, pageBuffers),
 		page("21 moderators", "moderator", scaleFilter{mods: append(slices.Clone(staff), scaleBot)}, byMod, 21*scaleLimit, 0),
 		page("action", "action", scaleFilter{actions: []string{"kick"}}, byAction, scaleLimit, pageBuffers),

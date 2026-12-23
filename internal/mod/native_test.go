@@ -1009,3 +1009,57 @@ func TestNativePostLate(t *testing.T) {
 		t.Errorf("%d posts, want one", n)
 	}
 }
+
+// TestNativeSkipsDashboard: the audit log's entries of an action taken on the dashboard, by event and by
+// reading, open no case beside the action's own, nor a second post.
+func TestNativeSkipsDashboard(t *testing.T) {
+	t.Parallel()
+	kinds := map[string][]discord.AuditLogEvent{
+		ActionTimeout:   {discord.AuditLogEventMemberUpdate},
+		ActionUntimeout: {discord.AuditLogEventMemberUpdate},
+		ActionKick:      {discord.AuditLogEventMemberKick},
+		ActionBan:       {discord.AuditLogEventMemberBanAdd},
+		ActionTempban:   {discord.AuditLogEventMemberBanAdd},
+		ActionSoftban:   {discord.AuditLogEventMemberBanAdd, discord.AuditLogEventMemberBanRemove},
+		ActionUnban:     {discord.AuditLogEventMemberBanRemove},
+	}
+	for action, route := range memberRoutes() {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			e := started(t)
+			e.ready(action)
+			if got := e.send(t, route); got.status != http.StatusOK {
+				t.Fatalf("%+v", got)
+			}
+			by := func(who snowflake.ID, n int) (out []discord.AuditLogEntry) {
+				for i, kind := range kinds[action] {
+					a := entry(kind, memberID, who, e.clock.now(), n+i)
+					if kind == discord.AuditLogEventMemberUpdate {
+						end := "null"
+						if action == ActionTimeout {
+							end = fmt.Sprintf("%q", e.clock.now().Add(time.Hour).Format(time.RFC3339))
+						}
+						a.Changes = []discord.AuditLogChange{{Key: discord.AuditLogChangeKeyCommunicationDisabledUntil, NewValue: []byte(end)}}
+					}
+					out = append(out, a)
+				}
+				return out
+			}
+			for _, tt := range []struct {
+				who  snowflake.ID
+				want int
+			}{{discordtest.SelfID, 1}, {otherBot, 1 + len(kinds[action])}} { // the second shows the entries would count
+				entries := by(tt.who, 10*tt.want)
+				e.rest.AddAuditEntries(entries...)
+				for _, a := range entries {
+					e.event(a)
+				}
+				e.clock.add(nativeEvery)
+				e.read(t)
+				if n := e.countCases(t); n != tt.want {
+					t.Errorf("%d cases after entries by %d, want %d", n, tt.who, tt.want)
+				}
+			}
+		})
+	}
+}

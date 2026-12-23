@@ -18,11 +18,11 @@ const (
 	CapCasesVoid core.CapID = "mod.cases.void"
 	// CapWarn is /warn and /note, and the dashboard's.
 	CapWarn core.CapID = "mod.warn"
-	// CapTimeout is /timeout and /untimeout.
+	// CapTimeout is /timeout and /untimeout, and the dashboard's.
 	CapTimeout core.CapID = "mod.timeout"
-	// CapKick is /kick.
+	// CapKick is /kick, and the dashboard's.
 	CapKick core.CapID = "mod.kick"
-	// CapBan is /ban, /tempban, /softban and /unban, and the dashboard's temporary ban.
+	// CapBan is /ban, /tempban, /softban and /unban, and the dashboard's.
 	CapBan core.CapID = "mod.ban"
 	// CapPurge is /purge, Purge to here, their previews' button and the dashboard's Purge.
 	CapPurge core.CapID = "mod.purge"
@@ -39,6 +39,9 @@ type scopeChecker interface {
 	In(m core.Member, s core.ScopeID) bool
 	// Roles are the roles of the scope's groups.
 	Roles(s core.ScopeID) []snowflake.ID
+	// Can is whether m holds the capability, the Discord permission it requires included.
+	Can(m core.Member, c core.CapID) bool
+	Label(c core.CapID) (core.Msg, bool)
 }
 
 // Capabilities are the module's capabilities. Defaults follow ADR 0013 §4: cases for all Staff,

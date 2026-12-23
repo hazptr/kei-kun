@@ -416,7 +416,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 10 s | everything not named below; of a list newest first, its first page |
 | 10 s for each page loaded | tags, auto responses: every loaded page |
 | 60 s | channels (10 s while one is being locked or unlocked), roles, the emoji, the Access page's member check, Messages while a text is searched |
-| 30 s | `/api/me`, the settings groups |
+| 30 s | `/api/me`, the settings groups, the member page's GitHub issues, whether a member is blocked from filing |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
 | 3 s | the rewards while role syncs are due, stickies being posted |
 | 2 s | a restart under way, the purge of an open dialog while it runs |
@@ -769,10 +769,10 @@ its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take
 
 Without the Messages section the page's title is the person's name from the member search, else
 the ID. On wide screens the header spans the top, the timeline sits in the left column and the
-other panels in the right one; **Actions** (the Moderation section's, for holders of
-`mod.warn`) sits beside Check access; on phones the header comes first, then a tab per panel (arrow keys,
-Home and End move between them), only the open one loaded. Anti-spam hits and active timeouts
-aren't panels yet: their endpoints don't exist.
+other panels in the right one; **Actions** (the Moderation section's, for holders of a member
+action's capability) sits beside Check access; on phones the header comes first, then a tab per panel (arrow keys,
+Home and End move between them), only the open one loaded; a turned
+phone keeps the panel used last, with its open dialog. Anti-spam hits aren't a panel yet: their endpoint doesn't exist.
 
 The header and timeline read `GET /api/m/modlog/people/{id}` (`modlog.messages`): `person` (the member
 cache, else the person's newest recorded names, else `people`; `left` when not in the server),
@@ -825,12 +825,36 @@ it in the navigation (`/m/mod` opens it).
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
   or a path that isn't a number says "Not found".
-- **Actions**, on a member page and a case, lists what the viewer may do about the person: **Warn**
-  (Reason, DM) and **Note** (Text), both `mod.warn`, and **Tempban** (Duration, Reason, Delete messages, DM), `mod.ban`; it isn't there when there is nothing. Each opens a
-  dialog that stays open while the request runs and shows a refusal in the command's words (`Protected
-  member.`); done, the menu shows the case (a link) and the DM's fate beside it.
-- **Active** (`/m/mod/active`): the locked channels the viewer can see, newest first, each with its state
-  and end, who asked, when and why, what fails, and **Unlock** if the viewer may.
+- **Actions**, on a member page and a case, lists what the viewer may do about the person; it isn't
+  there when there is nothing:
+
+  | Action | Fields | Capability |
+  |---|---|---|
+  | **Warn** | Reason, DM | `mod.warn` |
+  | **Note** | Text | `mod.warn` |
+  | **Timeout** | Duration, Reason, DM | `mod.timeout` |
+  | **Untimeout** | Reason | `mod.timeout` |
+  | **Kick** | Reason, DM | `mod.kick` |
+  | **Ban** | Reason, Delete messages, DM | `mod.ban` |
+  | **Tempban** | Duration, Reason, Delete messages, DM | `mod.ban` |
+  | **Softban** | Reason, Delete messages (one day at first), DM | `mod.ban` |
+  | **Unban** | Reason | `mod.ban` |
+
+  Each opens a dialog that stays open while the request runs and shows a refusal in the command's
+  words (`Protected member.`). Done, the menu shows beside it the case (a link), the DM's fate and what
+  the action did besides (`End changed`, `Was temporary`, `Ban not lifted`). When Discord gave no clear
+  answer the dialog says so and can't be sent again: look, then open it anew.
+- **Active** (`/m/mod/active`), what ends by itself:
+  - **Timeouts**: everyone timed out, by whomever, the first to end first, at most 200 ("200 of 300").
+    The case, moderator and reason are there when a case gave the timeout its end. **Untimeout** if
+    the viewer may lift it.
+  - **Temporary bans**: the first to end first, with the case, moderator and reason, and why the last
+    check of the ban or the last try to lift it failed. **Unban** with `mod.ban`. One whose end has
+    come says "Ending".
+  - **Channels**: the locked channels the viewer can see, newest first, each with its state and end,
+    who asked, when and why, what fails, and **Unlock** if the viewer may.
+
+  The member page's **Active** panel has the person's own timeout and temporary ban.
 - **Channels** (`/m/mod/channels`): the channels the viewer can see, by category, each with its slowmode, its lock and
   what the viewer may do there ([channels.md](channels.md)); active threads open under "Threads: 2",
   and the search finds them too. **Slowmode** edits the delay. **Lock** takes how long (none: until unlocked) and a reason; in a locked channel it is
@@ -845,11 +869,19 @@ The API:
 | Route | What |
 |---|---|
 | `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId` (`null` when an audit log entry names nobody), `source`, `createdAt` (for an audit case its entry's time), `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) `dm` (`""` for an action that sends none) and `ended` (`{"how", "case"}`: how a temporary ban ended, `over`, `lifted`, `changed` or `permanent`, and the case that ended it, `null` without one; `null` while it lasts and for any other action). `people` names the page's members and moderators, as the member search does. |
-| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`, `tempban`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
+| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `softban`, `unban`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
 | `PATCH /api/m/mod/cases/{n}/reason` | `{"reason", "baseReason"}` (`mod.cases.edit`; the reason the edit started from): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one, `409` `conflict` when the reason [changed elsewhere](#changed-elsewhere). |
 | `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?, "once"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
 | `POST /api/m/mod/members/{user}/note` | `{"text", "once"?}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
 | `POST /api/m/mod/members/{user}/tempban` | `{"duration", "reason"?, "deleteMessages"?, "dm"?, "once"?}` (`mod.ban`; `dm` true by default): `/tempban`, about anyone. Answers an action result, or `502` when Discord refused or didn't answer. |
+| `POST /api/m/mod/members/{user}/timeout` | `{"duration", "reason"?, "dm"?, "once"?}` (`mod.timeout`; `dm` true by default): `/timeout`. Answers an action result, or `502` as above, as do the five below. |
+| `POST /api/m/mod/members/{user}/untimeout` | `{"reason"?, "once"?}` (`mod.timeout`): `/untimeout`. |
+| `POST /api/m/mod/members/{user}/kick` | `{"reason"?, "dm"?, "once"?}` (`mod.kick`; `dm` true by default): `/kick`. |
+| `POST /api/m/mod/members/{user}/ban` | `{"reason"?, "deleteMessages"?, "dm"?, "once"?}` (`mod.ban`; `dm` true by default): `/ban`, about anyone. |
+| `POST /api/m/mod/members/{user}/softban` | the same (`mod.ban`; `deleteMessages` `1d` by default): `/softban`. |
+| `POST /api/m/mod/members/{user}/unban` | `{"reason"?, "once"?}` (`mod.ban`): `/unban`, about anyone. |
+| `GET /api/m/mod/active/timeouts` | `{"items", "total", "people"}`: who is timed out by the member cache, the first to end first, at most 200 of `total`: `userId`, `endsAt`, `case`, `moderatorId`, `reason` (those of the newest timeout case with that end, to the second, else `null`, `null` and `""`) and `canLift`. `member` asks for one person. |
+| `GET /api/m/mod/active/bans` | `{"items", "next", "people"}`: the temporary bans that haven't ended, by `(end, id)`: `userId`, `endsAt`, `case` (`null` until it is opened), `moderatorId`, `reason`, `cause` (why the last check or unban failed: `permissions`, `rate_limited`, `no_answer`, `other`, else `""`) and `canUnban`. `member` asks for one person; `before`, `limit`. |
 | `GET /api/m/mod/channels` | `{"channels": [{"id", "name", "type", "parentId", "delay", "actions", "lock"}]}`: the channels, categories and active threads the viewer can see, by position; `delay` is the slowmode in seconds, `actions` what they may do there (`purge`, `slowmode`, `lock`, `unlock`), `lock` its lock (`{"state", "endsAt"}`, `state` being `applying`, `active` or `lifting`) or `null`. |
 | `POST /api/m/mod/channels/{id}/purge/preview` | `{"count"?, "member"?, "only"?, "contains"?, "before"?, "after"?}` (`mod.purge`; `only` is `bots`, `links` or `attachments`): `{"token", "count", "from", "to", "kept", "scanned"}`, `kept` being what ended the search early (`age`, `scan`, `""`). Deletes nothing. |
 | `POST /api/m/mod/channels/{id}/purge` | `{"token"}` (`mod.purge`): deletes the preview's messages, once, and answers the channel action; its `state` is `running` when that takes over 10 s. |
@@ -866,22 +898,29 @@ shown to the owner and Administrators only.
 
 An action runs the same checks and the same steps as its command
 ([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the
-viewer as its moderator. The person is read from Discord for each request, never from the bot's cache:
-one who isn't in the server is refused or taken as the command does, an ID no account has is `404`
-`not_found`, and while Discord can't answer the request is `503` `discord_unavailable` and nothing is
-done; the same goes for a ban that can't be looked up. A page closed halfway doesn't stop an action.
+viewer as its moderator. For an action about a person the viewer and the person are read from Discord
+for each request, never from the session or the bot's cache. The viewer's capability, Discord
+permission, roles and timeout count as they are then: without the capability, or gone from the server,
+it is `403` `missing_capability`, timed out `403` `timed_out`. A person who isn't in the server is
+refused or taken as the command does, an ID no account has is `404` `not_found`, and while Discord
+can't answer the request is `503` `discord_unavailable` and nothing is done; the same goes for a ban
+that can't be looked up. A page closed halfway doesn't stop an action.
 
-A warning, note or temporary ban whose answer got lost can be sent again: its dialog gives each press the same random
-ID (`once`, at most 64 characters), and the bot does one action per viewer and ID. The next request gets
-the first one's result, after waiting for it if it still runs; with another text or DM it is `409`
-`refused` (`Already done: case 44.`). A request that failed did nothing and doesn't count. The newest 256
-IDs are kept in memory: after a restart in between, a second press opens a second case and sends a
-second DM.
+An action about a person whose answer got lost can be sent again: its dialog gives each press the same
+random ID (`once`, at most 64 characters), and the bot does one action per viewer and ID. The next
+request gets the first one's result, after waiting for it if it still runs; with another text or DM it
+is `409` `refused` (`Already done: case 44.`). `discord_no_answer` is a result too, whatever the next
+request asks for: the action may have been done. After `discord_failed` a later request tries again,
+while those that waited get the same failure; any other failure did nothing and doesn't count. The
+newest 256 IDs are kept in memory, so a restart in between forgets them. A request without `once` is
+an action of its own.
 
 An action result is `{"case", "dm", "problem", "change"}`: the case's number (`null` if it couldn't be opened),
 the DM's fate (`sent`, `failed`, `off`, `skipped`, `""` for none) and what couldn't be recorded
-(`case_not_recorded`, `dm_not_recorded`, else `""`), and what it did instead of what it says
-(`end_changed`: a temporary ban whose end was moved, else `""`). An action that wasn't done is an error:
+(`case_not_recorded`, `dm_not_recorded`, else `""`), and what it did beside or instead of what it says:
+`end_changed` (a temporary ban whose end was moved), `was_temporary` (one a ban made permanent),
+`not_lifted` (a softban whose ban couldn't be lifted: its case is a ban) and `lift_unknown` (Discord
+gave the lift no clear answer), else `""`. An action that wasn't done is an error:
 
 | Error | Meaning |
 |---|---|

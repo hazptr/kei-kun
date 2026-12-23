@@ -86,6 +86,15 @@ WHERE id = sqlc.arg(id) AND state = 'pending' AND wake_at = sqlc.arg(looked);
 UPDATE scheduled_actions SET wake_at = least(sqlc.arg(now)::timestamptz, wake_at - interval '1 microsecond')
 WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND action = 'unban' AND state = 'pending';
 
+-- name: ListUnbans :many
+-- The temporary bans that haven't ended, the first to end first, after a row of that order.
+SELECT * FROM scheduled_actions
+WHERE guild_id = sqlc.arg(guild_id) AND action = 'unban' AND state = 'pending'
+  AND (sqlc.narg(target_id)::bigint IS NULL OR target_id = sqlc.narg(target_id)::bigint)
+  AND (run_at, id) > (sqlc.arg(after_run_at)::timestamptz, sqlc.arg(after_id)::bigint)
+ORDER BY run_at, id
+LIMIT sqlc.arg(max_rows);
+
 -- name: CountUnbans :one
 SELECT count(*)::bigint AS pending, (count(*) FILTER (WHERE attempts >= sqlc.arg(failing)::integer))::bigint AS failing
 FROM scheduled_actions

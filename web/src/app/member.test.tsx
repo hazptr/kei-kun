@@ -5,7 +5,12 @@ import type { Me, Members } from "@/api/gen/dashboard";
 import type { CaseRow, Cases } from "@/api/gen/mod";
 import type { MemberEvent, MessageEntry, Messages, Profile } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
-import { casesQuery, noFilters as noCaseFilters } from "@/sections/mod/model";
+import {
+  bansPath,
+  casesQuery,
+  noFilters as noCaseFilters,
+  timeoutsPath,
+} from "@/sections/mod/model";
 import { section as modSection } from "@/sections/mod/routes";
 import { messagesQuery, noFilters as noMessageFilters } from "@/sections/modlog/model";
 import { section as modlogSection } from "@/sections/modlog/routes";
@@ -144,6 +149,8 @@ function memberApi(answers: Record<string, unknown>, sections: Me["sections"] = 
 
 const all = {
   [profilePath]: profile(timeline),
+  [timeoutsPath(ana)]: { items: [], total: 0, people: {} },
+  [bansPath(ana)]: { items: [], next: "", people: {} },
   [casesPath]: cases,
   [messagesPath]: messages,
 };
@@ -336,7 +343,7 @@ describe("member page", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((t) => t.textContent),
-    ).toEqual(["Timeline", "Cases", "Messages"]);
+    ).toEqual(["Timeline", "Active", "Cases", "Messages"]);
     expect(within(tabs).getByRole("tab", { name: "Timeline" }).getAttribute("aria-selected")).toBe(
       "true",
     );

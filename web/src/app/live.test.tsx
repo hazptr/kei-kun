@@ -114,6 +114,8 @@ function answers(): Record<string, unknown> {
       people,
     },
     "/api/m/mod/channels": { channels: [] },
+    "/api/m/mod/active/timeouts": { items: [], total: 0, people: {} },
+    "/api/m/mod/active/bans": { items: [], next: "", people: {} },
     "/api/m/mod/active/channels": { items: [], people: {} },
     "/api/m/mod/channel-actions": { items: [], next: "", people: {} },
     "/api/m/modlog/messages": {
@@ -261,8 +263,10 @@ describe("a minute of each page", () => {
     [
       `/members/${ana}`,
       {
-        "/api/m/github/blocks": 6,
-        "/api/m/github/filings": 6,
+        "/api/m/github/blocks": 2,
+        "/api/m/github/filings": 2,
+        "/api/m/mod/active/timeouts": 6,
+        "/api/m/mod/active/bans": 6,
         "/api/m/mod/cases": 6,
         "/api/m/modlog/messages": 6,
         // The header and the history share it.
@@ -283,7 +287,14 @@ describe("a minute of each page", () => {
     ],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
-    ["/m/mod/active", { "/api/m/mod/active/channels": 6 }],
+    [
+      "/m/mod/active",
+      {
+        "/api/m/mod/active/timeouts": 6,
+        "/api/m/mod/active/bans": 6,
+        "/api/m/mod/active/channels": 6,
+      },
+    ],
     ["/m/mod/channels", { "/api/m/mod/channels": 1, "/api/m/mod/channel-actions": 6 }],
     ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
     ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
@@ -305,7 +316,7 @@ describe("a minute of each page", () => {
     ["/m/sticky/new", { "/api/m/sticky/channels": 1 }],
     ["/m/emoji", { "/api/m/emoji/emoji": 1 }],
     ["/m/github/issues", { "/api/m/github/filings": 6 }],
-    ["/m/github/issues/1042", { "/api/m/github/filings/1042": 6, "/api/m/github/blocks": 6 }],
+    ["/m/github/issues/1042", { "/api/m/github/filings/1042": 6, "/api/m/github/blocks": 2 }],
     [
       "/m/github/setup",
       {

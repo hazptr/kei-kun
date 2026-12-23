@@ -170,7 +170,7 @@ func (m *Module) lookFailed(parent context.Context, row unban, cause error) erro
 	defer cancel()
 	m.log.WarnContext(ctx, "look at temporary ban failed", slog.Int64("unban", row.id), slog.Uint64("user", uint64(row.target)),
 		slog.Int("attempt", row.attempt+1), slog.Any("err", cause))
-	n, ok, err := unbanFailed(ctx, m.db, row, cause.Error(), retryAt(m.now(), row.attempt, row.runAt))
+	n, ok, err := unbanFailed(ctx, m.db, row, unbanCause(cause), retryAt(m.now(), row.attempt, row.runAt))
 	if err != nil || !ok {
 		return err
 	}
@@ -183,6 +183,14 @@ func (m *Module) lookFailed(parent context.Context, row unban, cause error) erro
 		m.postLine(ctx, msgLogUnbanFailing(discordfmt.UserLine(row.target, ""), known, text, string(causeOf(cause))))
 	}
 	return nil
+}
+
+// unbanCause is why a look failed, as its row keeps it for the Active page: the log has the error.
+func unbanCause(err error) failCause {
+	if f := discorderr.Classify(err); f.Kind != discorderr.Other && !f.Definite() {
+		return causeNoAnswer
+	}
+	return channelCause(err)
 }
 
 // retryAt is when a row is looked at again whose look failed at now after failed earlier ones in a

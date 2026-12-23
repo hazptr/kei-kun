@@ -44,6 +44,8 @@ type caseStore interface {
 	Get(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int) (cases.Case, bool, error)
 	Search(ctx context.Context, q db.DBTX, guildID snowflake.ID, f cases.Filter) ([]cases.Case, error)
 	History(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, page, size int) (cases.Page, error)
+	ByIDs(ctx context.Context, q db.DBTX, ids []int64) (map[int64]cases.Case, error)
+	TimeoutsEnding(ctx context.Context, q db.DBTX, guildID snowflake.ID, ends map[snowflake.ID]time.Time) (map[snowflake.ID]cases.Case, error)
 	Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error)
 	CreateAudit(ctx context.Context, q db.DBTX, a cases.AuditAction) (cases.Case, bool, error)
 	UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e cases.ReasonEdit) (cases.Case, bool, error)
@@ -56,8 +58,8 @@ type caseStore interface {
 	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
-// discordREST is what the actions call on Discord, and the read of a dashboard action's target (the
-// client's Rest).
+// discordREST is what the actions call on Discord, and the read of who takes a dashboard action and
+// of its target (the client's Rest).
 type discordREST interface {
 	UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error)
 	RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
@@ -88,12 +90,13 @@ type locales interface {
 }
 
 // memberCache resolves a target for mod.protected (core.MemberFromCache) and answers the role
-// hierarchy, which needs the bot's own member, the channels' permissions, and the roles a lock is for
-// (the client's Caches).
+// hierarchy, which needs the bot's own member, the channels' permissions, the roles a lock is for and
+// who is timed out (the client's Caches).
 type memberCache interface {
 	core.RoleCache
 	channelCache
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
+	Members(guildID snowflake.ID) iter.Seq[discord.Member]
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -125,7 +128,7 @@ type Module struct {
 	locks   *banLocks
 	woken   chan struct{} // holds one token: the unban loop should look again
 	section Section
-	once    *onceStore // the dashboard's warnings and notes, by their dialog's ID
+	once    *onceStore // the dashboard's actions about a person, by their dialog's ID
 	now     func() time.Time
 	log     *slog.Logger
 

@@ -131,6 +131,17 @@ func (e testEnv) modLogPosts(t *testing.T) [][]discord.Embed {
 	return out
 }
 
+// calls is how often method was called.
+func (e testEnv) calls(method string) int {
+	n := 0
+	for _, m := range e.rest.Methods() {
+		if m == method {
+			n++
+		}
+	}
+	return n
+}
+
 // dms returns the messages sent to user's DM channel.
 func (e testEnv) dms(user snowflake.ID) []discord.MessageCreate {
 	var out []discord.MessageCreate

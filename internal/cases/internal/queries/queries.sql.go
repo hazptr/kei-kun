@@ -410,6 +410,50 @@ func (q *Queries) GetCaseByID(ctx context.Context, db DBTX, id int64) (Case, err
 	return i, err
 }
 
+const listCasesByID = `-- name: ListCasesByID :many
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) ListCasesByID(ctx context.Context, db DBTX, ids []int64) ([]Case, error) {
+	rows, err := db.Query(ctx, listCasesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTargetCases = `-- name: ListTargetCases :many
 SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
 WHERE guild_id = $1 AND target_id = $2
@@ -432,6 +476,66 @@ func (q *Queries) ListTargetCases(ctx context.Context, db DBTX, arg ListTargetCa
 		arg.PageOffset,
 		arg.PageSize,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTimeoutsEnding = `-- name: ListTimeoutsEnding :many
+SELECT c.id, c.guild_id, c.number, c.action, c.target_id, c.moderator_id, c.reason, c.source, c.created_at, c.expires_at, c.log_channel_id, c.log_message_id, c.log_extra, c.reason_edited_by, c.reason_edited_at, c.dm, c.active, c.audit_entry_id, c.extra FROM generate_subscripts($1::bigint[], 1) AS t (i)
+CROSS JOIN LATERAL (
+    SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+    WHERE guild_id = $2 AND target_id = ($1::bigint[])[t.i] AND action = 'timeout'
+      AND expires_at BETWEEN ($3::timestamptz[])[t.i] - interval '1 second'
+                         AND ($3::timestamptz[])[t.i] + interval '1 second'
+    ORDER BY number DESC
+    LIMIT 1
+) c
+`
+
+type ListTimeoutsEndingParams struct {
+	Targets []int64
+	GuildID int64
+	Ends    []time.Time
+}
+
+// Each member's newest timeout ending within a second of the end beside them, read through
+// cases_target_idx.
+func (q *Queries) ListTimeoutsEnding(ctx context.Context, db DBTX, arg ListTimeoutsEndingParams) ([]Case, error) {
+	rows, err := db.Query(ctx, listTimeoutsEnding, arg.Targets, arg.GuildID, arg.Ends)
 	if err != nil {
 		return nil, err
 	}
