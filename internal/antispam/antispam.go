@@ -331,7 +331,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 const actionOverhead = 512
 
 // deleteRefsCharge is a delete's share of its batch's refs array, whose capacity append keeps
-// at most twice its length: two pendingDelete structs (1552 B on 64-bit).
+// at most twice its length: two pendingDelete structs (1568 B on 64-bit).
 const deleteRefsCharge = 2 * int64(unsafe.Sizeof(pendingDelete{}))
 
 // sizeOf is the estimated bytes an action closing over parts holds.

@@ -46,7 +46,7 @@ func (noLeaves) LeaveGuild(snowflake.ID, ...rest.RequestOpt) error { return nil 
 // noMembers answers every member request with none.
 type noMembers struct{}
 
-func (noMembers) RequestMembersWithQuery(context.Context, snowflake.ID, string, int) ([]discord.Member, error) {
+func (noMembers) RequestMembersWithQuery(context.Context, snowflake.ID, bool, string, int) ([]discord.Member, error) {
 	return nil, nil
 }
 

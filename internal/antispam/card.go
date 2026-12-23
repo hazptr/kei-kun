@@ -71,7 +71,7 @@ func (c card) components() []discord.LayoutComponent {
 		Accessory: discord.ThumbnailComponent{Media: discord.UnfurledMediaItem{URL: picture}, Description: c.Alt},
 	}}
 	if c.Counter != "" {
-		parts = append(parts, discord.ActionRowComponent{Components: []discord.InteractiveComponent{discord.ButtonComponent{
+		parts = append(parts, discord.ActionRowComponent{Components: []discord.ActionRowSubComponent{discord.ButtonComponent{
 			Style: discord.ButtonStyleSecondary, Label: c.Counter, Emoji: &discord.ComponentEmoji{Name: "🍯"},
 			CustomID: cardCounterID, Disabled: true,
 		}}})

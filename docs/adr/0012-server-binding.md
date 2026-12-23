@@ -25,6 +25,8 @@ Today the server is bootstrap configuration:
 
 ### disgo v0.20.0 facts this relies on
 
+Some changed with v0.21.0: see [Amendments](#amendments).
+
 Checked against the module source:
 
 - `GUILD_CREATE` dispatches `GuildReady` for a guild READY listed, `GuildAvailable` for one back from
@@ -677,3 +679,6 @@ after production has started with 3a.
   built**: slice 6 `bind-unbind` is still to come, and the docs name `kei-kun unbind` as planned
   until it lands. It stays a CLI command (H2; a web route changing the served server stays
   rejected, H3). `rebind` was option H1, not chosen, and is not planned.
+
+- 2026-12-23, disgo v0.21.0: `DispatchEvent` calls the listeners outside the event manager's mutex, so
+  one may add a listener; `RequestMembersWithQuery` takes whether to ask for presences (`false` here).

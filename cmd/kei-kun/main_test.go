@@ -736,7 +736,7 @@ func TestShutdown(t *testing.T) {
 }
 
 // TestClientRateLimiter checks newClient installs the limiter, restlimit over disgo's: a Cloudflare
-// 429 without a bucket header, which disgo alone ignores, holds the client.
+// 429 without a bucket header holds the client.
 func TestClientRateLimiter(t *testing.T) {
 	t.Parallel()
 	var hits atomic.Int32

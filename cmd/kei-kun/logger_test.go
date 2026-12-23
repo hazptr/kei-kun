@@ -133,7 +133,6 @@ func TestLoggerRedacts(t *testing.T) {
 			limiter := newRateLimiter(log, rest.WithCleanupInterval(10*time.Millisecond))
 			client, err := newClient(cfg, bot.MemberChunkingFilterIncludeGuildIDs(testGuild), limiter, log,
 				bot.WithGatewayConfigOpts(
-					gateway.WithAutoReconnect(false),
 					// Plain frames for the fake; every transport logs what it sends the same way.
 					gateway.WithCompression(gateway.CompressionNone)),
 				bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
@@ -152,9 +151,6 @@ func TestLoggerRedacts(t *testing.T) {
 			}
 			// The interaction's bucket, not GET /gateway's from building the client.
 			buf.waitFor(t, "{interaction.token}/callback+interaction.token=")
-			// disgo's heartbeat goroutine sets the cancel func Close reads without a lock; seeing
-			// its log line through buf's mutex orders that write before Close (-race).
-			buf.waitFor(t, "sending heartbeat")
 			client.Close(ctx)
 
 			if sent := <-identified; !bytes.Contains(sent, []byte(token)) {

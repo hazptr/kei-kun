@@ -8,7 +8,7 @@ toolchain go1.27.5
 ignore ./web
 
 require (
-	github.com/disgoorg/disgo v0.20.0
+	github.com/disgoorg/disgo v0.21.0
 	github.com/disgoorg/omit v1.0.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/go-text/typesetting v0.3.3

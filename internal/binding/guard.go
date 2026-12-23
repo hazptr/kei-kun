@@ -45,7 +45,7 @@ type leaver interface {
 
 // chunker requests a server's members over the gateway (the client's MemberChunkingManager).
 type chunker interface {
-	RequestMembersWithQuery(ctx context.Context, guildID snowflake.ID, query string, limit int) ([]discord.Member, error)
+	RequestMembersWithQuery(ctx context.Context, guildID snowflake.ID, presences bool, query string, limit int) ([]discord.Member, error)
 }
 
 // guildCache is the servers the gateway caches know (the client's Caches).

@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,7 +66,7 @@ func route() http.Header {
 	}
 }
 
-// routeNoBucket is a route 429 without the bucket header disgo needs.
+// routeNoBucket is a route 429 without a bucket header.
 func routeNoBucket() http.Header {
 	return http.Header{"Content-Type": {"application/json"}, "Via": {"1.1 google"}}
 }
@@ -236,8 +237,9 @@ func endpoint(path string) *rest.CompiledEndpoint {
 // unlock429 hands l a 429 of shape h on path, as another caller's response would reach it.
 func unlock429(l *Limiter, path string, h http.Header) {
 	rs := &http.Response{StatusCode: http.StatusTooManyRequests, Header: h, Body: http.NoBody}
-	_ = l.Unlock(endpoint(path), rs) // only the recording is under test
-	_ = rs.Body.Close()              // http.NoBody
+	_ = l.inner.Wait(context.Background(), endpoint(path)) // the attempt held its bucket, which is free
+	_ = l.Unlock(endpoint(path), rs)                       // only the recording is under test
+	_ = rs.Body.Close()                                    // http.NoBody
 }
 
 // TestGlobal429 checks every global shape holds the refused call's retry until the reset, with
@@ -446,14 +448,14 @@ func TestSecondCaller(t *testing.T) {
 // bucket: where another caller's 429 can land while this one holds it.
 type hooked struct {
 	rest.RateLimiter
-	once      sync.Once
+	ran       atomic.Bool
 	afterWait func()
 }
 
 func (h *hooked) Wait(ctx context.Context, endpoint *rest.CompiledEndpoint) error {
 	err := h.RateLimiter.Wait(ctx, endpoint)
-	if err == nil {
-		h.once.Do(h.afterWait)
+	if err == nil && h.ran.CompareAndSwap(false, true) {
+		h.afterWait() // may Wait itself
 	}
 	return err
 }
@@ -541,8 +543,8 @@ func TestResetWhileHoldingBucket(t *testing.T) {
 	}
 }
 
-// TestRouteWithoutBucket checks route 429s without a bucket header record nothing (disgo
-// retries them back to back) and warn at most once a minute with the count since the last
+// TestRouteWithoutBucket checks route 429s without a bucket header set no global reset (disgo
+// holds the route) and warn at most once a minute with the count since the last
 // warning.
 func TestRouteWithoutBucket(t *testing.T) {
 	t.Parallel()
@@ -615,7 +617,6 @@ type closeKey struct{}
 type fakeInner struct {
 	mu     sync.Mutex
 	closed any // the value under closeKey of the context Close was given
-	resets int
 }
 
 func (*fakeInner) MaxRetries() int { return 7 }
@@ -626,18 +627,11 @@ func (f *fakeInner) Close(ctx context.Context) {
 	f.mu.Unlock()
 }
 
-func (f *fakeInner) Reset() {
-	f.mu.Lock()
-	f.resets++
-	f.mu.Unlock()
-}
-
 func (*fakeInner) Wait(context.Context, *rest.CompiledEndpoint) error { return nil }
 
 func (*fakeInner) Unlock(*rest.CompiledEndpoint, *http.Response) error { return nil }
 
-// TestDelegates checks MaxRetries, Close and Reset reach the inner limiter, and Reset clears
-// the pending reset.
+// TestDelegates checks MaxRetries and Close reach the inner limiter.
 func TestDelegates(t *testing.T) {
 	t.Parallel()
 	in := &fakeInner{}
@@ -649,16 +643,67 @@ func TestDelegates(t *testing.T) {
 	if in.closed != "close" {
 		t.Error("Close not delegated with its context")
 	}
-	unlock429(l, "/a", with(cloudflare(), "Retry-After", "60"))
-	if l.Until().IsZero() {
-		t.Fatal("no reset recorded")
+}
+
+// TestRetriesAfterOddWait checks a 429 whose Retry-After disgo can't read or trust is still retried
+// after this package's wait, the answer coming back as a success.
+func TestRetriesAfterOddWait(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		h    http.Header
+		want time.Duration
+	}{
+		{"cloudflare, none", cloudflare(), 5 * time.Second},
+		{"cloudflare, fractional", with(cloudflare(), "Retry-After", "1.5"), 1500 * time.Millisecond},
+		{"cloudflare, past the cap", with(cloudflare(), "Retry-After", "86400"), 10 * time.Minute},
+		{"global with bucket, past the cap", with(globalBucket(), "Retry-After", "86400"), 10 * time.Minute},
+		{"route without bucket", with(routeNoBucket(), "Retry-After", "3"), 3 * time.Second},
+		{"route without bucket, fractional", with(routeNoBucket(), "Retry-After", "1.2"), 2 * time.Second},
+		{"route without bucket or wait", routeNoBucket(), 5 * time.Second},
+		{"route with bucket, fractional", with(route(), "Retry-After", "0.3"), time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			inner := newInner(nil)
+			synctest.Test(t, func(t *testing.T) {
+				e := newEnv(t, inner)
+				e.srv.answer("/a", tt.h)
+				if err := e.do(t, "/a", time.Hour); err != nil {
+					t.Fatal(err)
+				}
+				hits := e.srv.hitTimes("/a")
+				if len(hits) != 2 {
+					t.Fatalf("%d requests, want 2", len(hits))
+				}
+				if gap := hits[1].Sub(hits[0]); gap != tt.want {
+					t.Errorf("retry after %v, want %v", gap, tt.want)
+				}
+			})
+		})
 	}
-	l.Reset()
-	if in.resets != 1 {
-		t.Errorf("%d inner resets, want 1", in.resets)
+}
+
+// TestInteractionBucketsDropped checks the bucket of an interaction whose answer had no rate limit
+// headers doesn't stay for good: each has its own.
+func TestInteractionBucketsDropped(t *testing.T) {
+	t.Parallel()
+	lg := &logs{}
+	inner := rest.NewRateLimiter(rest.WithCleanupInterval(time.Millisecond),
+		rest.WithRateLimiterLogger(slog.New(slog.NewJSONHandler(lg, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	l := New(inner, time.Now, slog.New(slog.DiscardHandler))
+	ep := rest.CreateInteractionResponse.Compile(nil, "1", "a-token")
+	if err := l.Wait(t.Context(), ep); err != nil {
+		t.Fatal(err)
 	}
-	if u := l.Until(); !u.IsZero() {
-		t.Errorf("reset %v after Reset", u)
+	if err := l.Unlock(ep, &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(lg.records(t, "cleaned up rate limit buckets")) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("bucket kept")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

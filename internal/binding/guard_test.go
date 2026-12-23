@@ -183,7 +183,7 @@ type fakeChunker struct {
 	release []chan struct{}
 }
 
-func (f *fakeChunker) RequestMembersWithQuery(ctx context.Context, id snowflake.ID, _ string, _ int) ([]discord.Member, error) {
+func (f *fakeChunker) RequestMembersWithQuery(ctx context.Context, id snowflake.ID, _ bool, _ string, _ int) ([]discord.Member, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, id)
 	f.ctxs = append(f.ctxs, ctx)

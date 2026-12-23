@@ -92,7 +92,7 @@ func pageID(id, ref string, n int) string {
 }
 
 // buttonRows lays buttons out in rows.
-func buttonRows(buttons ...discord.InteractiveComponent) []discord.LayoutComponent {
+func buttonRows(buttons ...discord.ActionRowSubComponent) []discord.LayoutComponent {
 	var rows []discord.LayoutComponent
 	for row := range slices.Chunk(buttons, rowButtons) {
 		rows = append(rows, discord.NewActionRow(row...))
@@ -136,7 +136,7 @@ func cardView(pr *i18n.Printer, sh *sheet, d *draft, note core.Msg) view {
 	}
 	steps := sh.steps(d)
 	next := -1
-	buttons := make([]discord.InteractiveComponent, 0, len(steps)+2)
+	buttons := make([]discord.ActionRowSubComponent, 0, len(steps)+2)
 	for i, st := range steps {
 		n, state := i+1, msgPageDone(i+1)
 		switch {
@@ -167,7 +167,7 @@ func dropButton(pr *i18n.Printer, d *draft) discord.ButtonComponent {
 // duplicatesView shows issues that may be about the same.
 func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) view {
 	lines := make([]string, len(found))
-	these := make([]discord.InteractiveComponent, len(found))
+	these := make([]discord.ActionRowSubComponent, len(found))
 	for i, f := range found {
 		link, title := issueLink(sh.target.name, f.Number), discordfmt.Inline(discordfmt.Cut(f.Title, maxShownTitle, asIs))
 		lines[i] = pr.Text(msgDuplicate(link, title))

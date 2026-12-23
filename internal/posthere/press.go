@@ -342,7 +342,7 @@ func mapButtons(rows []discord.LayoutComponent, f func(discord.ButtonComponent) 
 			out = append(out, l)
 			continue
 		}
-		kept := make([]discord.InteractiveComponent, 0, len(row.Components))
+		kept := make([]discord.ActionRowSubComponent, 0, len(row.Components))
 		for _, c := range row.Components {
 			if b, ok := c.(discord.ButtonComponent); ok {
 				if b, ok = f(b); !ok {

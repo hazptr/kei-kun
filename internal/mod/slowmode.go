@@ -107,7 +107,7 @@ func slowmodeOf(ch discord.GuildChannel) int {
 	}
 }
 
-// threadSlowmode is th's delay in seconds. disgo v0.20 keeps it but answers 0 from
+// threadSlowmode is th's delay in seconds. disgo keeps it but answers 0 from
 // GuildThread.RateLimitPerUser, so it is read from the thread's JSON, the only way out.
 func threadSlowmode(th discord.GuildThread) int {
 	var v struct {

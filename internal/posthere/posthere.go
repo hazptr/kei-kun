@@ -212,7 +212,7 @@ func (p *Poster) AddTo(rows []discord.LayoutComponent, i discord.Interaction, em
 	if len(rows) > 0 {
 		if row, ok := rows[len(rows)-1].(discord.ActionRowComponent); ok && len(row.Components) < maxRow && allButtons(row) {
 			out := append([]discord.LayoutComponent(nil), rows...)
-			out[len(out)-1] = discord.NewActionRow(append(append([]discord.InteractiveComponent(nil), row.Components...), b)...)
+			out[len(out)-1] = discord.NewActionRow(append(append([]discord.ActionRowSubComponent(nil), row.Components...), b)...)
 			return out
 		}
 	}

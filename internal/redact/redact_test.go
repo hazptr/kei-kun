@@ -190,6 +190,9 @@ func TestRESTInteractionToken(t *testing.T) {
 		case got <- r.URL.Path:
 		default:
 		}
+		// disgo drops only a bucket whose reset it knows.
+		w.Header().Set("X-RateLimit-Bucket", "b")
+		w.Header().Set("X-RateLimit-Reset-After", "0")
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)

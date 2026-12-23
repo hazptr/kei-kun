@@ -1,7 +1,6 @@
 // Package restlimit holds every Discord call of the process while Discord or Cloudflare has said
 // to stop ([ADR 0014] §3a). It wraps disgo's rate limiter, which records a global or Cloudflare
-// 429 only when the response carries X-RateLimit-Bucket; without one, disgo retries the refused
-// call back to back, and a backlog of calls heads for Cloudflare's invalid-request ban.
+// 429 only when Retry-After is a whole number, fails the call otherwise, and trusts any wait.
 //
 // [ADR 0014]: https://github.com/hazptr/kei-kun/blob/main/docs/adr/0014-action-queue.md
 package restlimit
@@ -65,14 +64,6 @@ func (l *Limiter) Close(ctx context.Context) {
 	l.inner.Close(ctx)
 }
 
-// Reset resets the inner limiter and clears the pending global reset.
-func (l *Limiter) Reset() {
-	l.mu.Lock()
-	l.until = time.Time{}
-	l.mu.Unlock()
-	l.inner.Reset()
-}
-
 // Until is the pending global reset, or the zero time once it has passed.
 func (l *Limiter) Until() time.Time {
 	l.mu.Lock()
@@ -124,12 +115,12 @@ func (l *Limiter) pause(ctx context.Context) error {
 	}
 }
 
-// Unlock records a global or Cloudflare 429 in rs, then hands rs to the inner limiter, which
-// releases endpoint's bucket.
+// Unlock records a global or Cloudflare 429 in rs, then releases endpoint's bucket through the
+// inner limiter, with what of rs concerns that bucket (forInner).
 func (l *Limiter) Unlock(endpoint *rest.CompiledEndpoint, rs *http.Response) (err error) {
 	// Deferred so that a panic while recording or logging still releases the bucket.
 	defer func() {
-		if uerr := l.inner.Unlock(endpoint, rs); uerr != nil {
+		if uerr := l.inner.Unlock(endpoint, forInner(endpoint, rs)); uerr != nil { //nolint:bodyclose // the REST client closes rs, whose body this shares
 			err = fmt.Errorf("rest bucket: %w", uerr)
 		}
 	}()
@@ -141,12 +132,56 @@ func (l *Limiter) Unlock(endpoint *rest.CompiledEndpoint, rs *http.Response) (er
 	return nil
 }
 
-// record reads a 429's headers. A global 429 (X-RateLimit-Global) or a Cloudflare one (no Via:
-// disgo's own test) sets the global reset with or without a bucket header; a route 429 is the
-// inner limiter's, unless it lacks the bucket header that limiter needs, which is only counted.
+// forInner is the response the inner limiter reads for endpoint's bucket:
+//   - none for a global or Cloudflare 429: the reset is this limiter's, within [minWait, maxWait];
+//   - a route 429 whose Retry-After isn't a whole number with one rounded up, as disgo would fail
+//     the call over it;
+//   - an interaction's response without a bucket header with one that ends at once: each
+//     interaction token has a bucket of its own, which disgo else never drops.
+func forInner(endpoint *rest.CompiledEndpoint, rs *http.Response) *http.Response {
+	if rs == nil {
+		return nil
+	}
+	if rs.StatusCode == http.StatusTooManyRequests {
+		if global, cloudflare := globalKind(rs.Header); global || cloudflare {
+			return nil
+		}
+		if _, err := strconv.Atoi(rs.Header.Get("Retry-After")); err == nil {
+			return rs
+		}
+		return withHeaders(rs, map[string]string{"Retry-After": strconv.Itoa(int(math.Ceil(waitOf(rs.Header).Seconds())))})
+	}
+	if rs.Header.Get("X-RateLimit-Bucket") == "" && strings.Contains(endpoint.Endpoint.Route, "{interaction.token}") {
+		return withHeaders(rs, map[string]string{
+			"X-RateLimit-Bucket": "none", "X-RateLimit-Remaining": "1", "X-RateLimit-Reset-After": "0",
+		})
+	}
+	return rs
+}
+
+// withHeaders is rs with the headers of set, rs itself unchanged.
+func withHeaders(rs *http.Response, set map[string]string) *http.Response {
+	out := *rs
+	out.Header = rs.Header.Clone()
+	if out.Header == nil {
+		out.Header = http.Header{}
+	}
+	for name, v := range set {
+		out.Header.Set(name, v)
+	}
+	return &out
+}
+
+// globalKind reports whether a 429 is Discord's global one (X-RateLimit-Global), and whether it is
+// Cloudflare's (no Via: disgo's own test).
+func globalKind(h http.Header) (global, cloudflare bool) {
+	return h.Get("X-RateLimit-Global") != "", h.Get("Via") == ""
+}
+
+// record reads a 429's headers. A global or Cloudflare one sets the global reset with or without
+// a bucket header; a route 429 is the inner limiter's, counted if it lacks the bucket header.
 func (l *Limiter) record(endpoint *rest.CompiledEndpoint, h http.Header) {
-	global := h.Get("X-RateLimit-Global") != ""
-	cloudflare := h.Get("Via") == ""
+	global, cloudflare := globalKind(h)
 	switch {
 	case global || cloudflare:
 		l.extend(endpoint, h, global, cloudflare)
@@ -250,7 +285,7 @@ var ErrNotSent = errors.New("not sent")
 
 // NoRetry wraps l for a client that must never wait on or retry a 429 (ADR 0022 §3): it shares
 // l's buckets and global reset, reports MaxRetries 1, so disgo returns the first 429 as a
-// *rest.Error, and marks a wait that didn't end in a send with ErrNotSent. Close and Reset do
+// *rest.Error, and marks a wait that didn't end in a send with ErrNotSent. Close does
 // nothing: l belongs to the client it was built for.
 func NoRetry(l rest.RateLimiter) rest.RateLimiter { return noRetry{l} }
 
@@ -258,7 +293,6 @@ type noRetry struct{ l rest.RateLimiter }
 
 func (noRetry) MaxRetries() int       { return 1 }
 func (noRetry) Close(context.Context) {}
-func (noRetry) Reset()                {}
 
 func (n noRetry) Wait(ctx context.Context, endpoint *rest.CompiledEndpoint) error {
 	if err := n.l.Wait(ctx, endpoint); err != nil {

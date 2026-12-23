@@ -101,8 +101,8 @@ func look(tb testing.TB, r discordtest.Response) shown {
 			tb.Fatalf("row %+v", row)
 		}
 		for _, c := range ar.Components {
-			if len(c.GetCustomID()) > 100 {
-				tb.Errorf("custom ID %q", c.GetCustomID())
+			if in, ok := c.(discord.InteractiveComponent); !ok || len(in.GetCustomID()) > 100 {
+				tb.Errorf("component %+v", c)
 			}
 			switch c := c.(type) {
 			case discord.ButtonComponent:

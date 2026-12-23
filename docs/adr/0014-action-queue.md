@@ -46,6 +46,8 @@ queue.
 
 ### disgo v0.20.0 facts this relies on
 
+Some changed with v0.21.0: see [the amendment](#disgo-v0210-2026-12-23).
+
 Checked against the module source (`rest/rest_client.go`, `rest/rest_rate_limiter.go`,
 `rest/request_config.go`, `rest/rest_client_config.go`):
 
@@ -3197,3 +3199,27 @@ routes are paused, and a drop's exact reason, are in the log.
 §6 gains a step within `logpost`'s: once the host has stopped, `shadowlog.Close` writes what still
 waits ([ADR 0031](0031-shadow-log.md)), in at most 1 of the 5 seconds, then `logpost` closes in what is
 left. The total stays 22 s.
+
+### disgo v0.21.0 (2026-12-23)
+
+What changed in the facts above, checked against the module source:
+
+- `Unlock` reads a 429 with or without `X-RateLimit-Bucket`, so a route 429 without one now holds its
+  route (G14 is done by disgo), and a global one sets disgo's own global reset. It still fails the
+  call when `Retry-After` isn't a whole number, now also without a bucket header: a Cloudflare block
+  page without `Retry-After` would end the call at once. It also trusts any wait, past §3a's 10 minutes.
+- `RateLimiter.Reset` is gone, and `restlimit`'s with it; nothing called it.
+- `Close` waits for the calls in flight, and a call after it fails with `rest.ErrRateLimiterClosed`
+  instead of blocking.
+- The limiter's cleanup keeps every bucket whose reset it never learned. An interaction's callback has
+  a bucket of its own per token, so one without rate limit headers would stay for good.
+- Listeners run outside the event manager's lock.
+
+So `restlimit.Unlock` changes what it hands on (§3a): nothing of a global or Cloudflare 429, whose
+reset is its own; a route 429's `Retry-After` rounded up to whole seconds when disgo couldn't read
+it; for an interaction's answer without a bucket header, one whose reset has passed.
+
+`GUILD_CREATE` now clears the server's channels, roles and emoji before it adds the event's; members
+stay, as before.
+
+A message has one more field (8 B), so a `pendingDelete` is 784 B and a delete's `refs` share 1568 B.

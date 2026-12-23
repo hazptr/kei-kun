@@ -381,7 +381,7 @@ func (g *Guard) requestMembers(ctx context.Context) {
 			close(r.done)
 			g.poke() // a request due meanwhile starts now
 		}()
-		if _, err := g.chunker.RequestMembersWithQuery(rctx, guild, "", 0); err != nil {
+		if _, err := g.chunker.RequestMembersWithQuery(rctx, guild, false, "", 0); err != nil {
 			g.log.WarnContext(rctx, "binding: request members failed", slog.Uint64("guild_id", uint64(guild)),
 				slog.Any("err", err))
 		}
