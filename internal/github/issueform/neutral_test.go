@@ -62,6 +62,12 @@ func TestAnswer(t *testing.T) {
 			"other pages of GitHub", "https://github.com/o/r/issues https://github.com/o/r/blob/main/a.go#L1 https://github.com/o/r/compare/a...b https://github.com/o/r/tree/main",
 			"https://github.com/o/r/issues https://github.com/o/r/blob/main/a.go#L1 https://github.com/o/r/compare/a...b https://github.com/o/r/tree/main",
 		},
+		{"dots in an issue address", "https://github.com/o/r/issues/1/../.. https://github.com/o/r/x/../y", "https://github.com/o/r/iss%75es/1/../.. https://github.com/o/r/x/../y"},
+		{
+			"issue address in another", "https://github.com/login?to=https://github.com/o/r/issues/1 https://e.com/https://github.com/o/r/issues/1",
+			"https://github.com/login?to=https://github.com/o/r/issues/·1 https://e.com/https://github.com/o/r/issues/1",
+		},
+		{"issue address in one that ended early", "https://github.com/a]https://e.com/https://github.com/o/r/issues/1", "https://github.com/a]https://e.com/https://github.com/o/r/issues/·1"},
 		{"written before", "https://github.com/o/r/iss%75es/1", "https://github.com/o/r/iss%75es/1"},
 		{"entities in an address", "https://github&#46;com/o/r/issues/1", "https://github.com/o/r/iss%75es/1"},
 
@@ -84,6 +90,9 @@ func TestAnswer(t *testing.T) {
 		{"open fence", "```sh\n@a", "```sh\n@a\n```"},
 		{"open fence of tildes", "~~~~\n```\na", "~~~~\n```\na\n~~~~"},
 		{"fence in a list", "- ```\n  @a\n\n@b", "- ```\n  @a\n\n@·b"},
+		{"empty items", "-\n1. - [ ] \n> *\n```\n-\n```\n- - -", "- ·\n1. - [ ]  ·\n> * ·\n```\n-\n```\n- - -"},
+		{"tabs before text", "-\ta\tb\n\t@a\n```\n\ta\n```", "-   a\tb\n    @·a\n```\n\ta\n```"},
+		{"indented fence", "  ```\n  a\n  ```", "```\n  a\n  ```"},
 		{"open comment", "a\n\n<!-- b\n@c", "a\n\n<·!-- b\n@·c"},
 		{"open comment, then a fence", "<!--\n```\n@c", "<·!--\n```\n@c\n```"},
 		{"comment", "<!-- #1 @a -->\nb", "<·!-- #·1 @·a -->\nb"},
@@ -95,6 +104,7 @@ func TestAnswer(t *testing.T) {
 		{"section in code", "```\n#\u00a0Steps\n```", "```\n#·\u00a0Steps\n```"},
 		{"section in disguise", "### **Steps**\nSteps\n---\n> St`eps`\n> ===", "###· **Steps**\nSteps\n·---\n> St`eps`\n> ·==="},
 		{"section after an image", "### ![x](https://e.com/a.png) Steps\n### ![Steps](https://e.com/a.png)", "###· ![x](https://e.com/a.png) Steps\n###· ![Steps](https://e.com/a.png)"},
+		{"section in part a link", "[St](https://e.com)eps\n---\n\n### \u3164Steps", "[St](https://e.com)eps\n·---\n\n###· \u3164Steps"},
 		{"own heading", "## Notes", "## Notes"},
 		{"mark", "`<!-- filing:00 -->`", "`<·!-- filing:00 -->`"},
 		{
@@ -231,7 +241,14 @@ func TestMixtures(t *testing.T) {
 		"@octocat", "#1", "GH-1", "&commat;octocat", "&#64;", "7fd1a60b01", "\\@", "x@y.zz", "mailto:a@octocat.com", "o/r", "/issues/1", "/pull/2", "/discussions\\/3",
 		"https://", "e.com/", "https://e.com/@octocat", "www.e.com/#1", "http://a_b.c/@octocat", "https://日本", "https://github.com/o/r/issues/1", "https://github.com/o/r/issues/o/r#1", "github.com/o/r/pull/2", "<https://e.com/@octocat>",
 		"[", "[a", "[INFO] ", "](", "](https://e.com)", "](https://e.com/@octocat)", "](https://github.com/o/r/issues/1)", ")", "]", "]: ", "[a]", "[^1]", "[^1]: ", "[^1]: a\n\n", "![", "(", "*", "**", "_", "~~", "~", "\"", "'", ";",
+		"- -\n\n   ", "math\t", "/../..", "https://github.com/search?q=", "search?q=", "[St](https://e.com)", "![](https://e.com/a.png)", "St", "eps",
 		"### Steps", "**Steps**", "Steps", "Steps\n---\n", "---\n", "===\n", "# ", "#", "![x](https://e.com/a.png)", "/close\n", "<!-- filing:",
+	}
+	// blocks are what decides where a fence is, which the pieces above seldom put together.
+	blocks := []string{
+		"- ", "- ", "-\n", "1. ", "1.\n", "> ", "> ", ">\n", ">", "* ", "+\n", "2)\n", "- [ ] ", "\n", "\n", "\n\n", " ", "  ", "   ", "    ", "\t", "  \n",
+		"```", "```\n", "````\n", "~~~\n", "```math\t\n", "```\n@octocat #1\n", "```\n  @octocat\n", "@octocat\n", "log\n", "a", "\\", "|-|\n", "<div>\n",
+		"Steps\n", "---\n", "# ", "[St](https://e.com)eps\n",
 	}
 	f := sections(t)
 	const parts = 8 // at a time
@@ -239,11 +256,12 @@ func TestMixtures(t *testing.T) {
 		t.Run(strconv.Itoa(part), func(t *testing.T) {
 			t.Parallel()
 			random := rand.New(rand.NewPCG(1, uint64(part))) // the same mixtures every time
-			for range count / parts {
+			for i := range count / parts {
+				from := [][]string{pieces, blocks}[i%2]
 				var answers [3]Answer
 				for i := range answers {
 					for range random.IntN(14) {
-						answers[i].Text += pieces[random.IntN(len(pieces))]
+						answers[i].Text += from[random.IntN(len(from))]
 					}
 				}
 				issue, err := f.Write(Report{Title: "x", Answers: answers[:]})

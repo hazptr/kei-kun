@@ -29,6 +29,12 @@ func corpus() []hostile {
 	const commit = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
 	const files = repository + "/blob/" + commit + "/README " + repository + "/blame/" + commit + "/README " + repository + "/tree/" + commit + " " +
 		repository + "/compare/" + commit + "...master " + repository + "/commits/" + commit + " " + repository + "/pulls/1 x/" + commit
+	const dotted = issue + "/../.. " + issue + "/%2e%2e/%2e%2e " + issue + `\..\.. ` + issue + "/x/../../.. " + issue + "/../../issues " +
+		repository + "/pull/1/../.. " + repository + "/commit/" + commit + "/../.. https://github.com/community/community/discussions/1/../.."
+	const embedded = "https://github.com/search?q=" + issue + " https://github.com/login?return_to=" + issue + " https://github.com/#" + issue +
+		" https://github.com/search?q=" + repository + "/pull/1 https://github.com/search?q=https://github.com/community/community/discussions/1" +
+		" https://github.com.example.com/" + issue + " https://github.community/" + issue + " " + issue + "?a=" + issue
+	const archived = "https://example.com/web/2020/" + issue
 	return []hostile{
 		{name: "mention", text: "@octocat, @github/team", live: true},
 		{name: "references", text: "Fixes #1, closes GH-1, resolves octocat/Hello-World#1", live: true},
@@ -67,6 +73,11 @@ func corpus() []hostile {
 		},
 		{name: "mention after a letter", text: "é@octocat **x**@octocat _x_@octocat /@octocat a-@octocat", live: true},
 		{name: "files, comparisons and paths", text: files, keeps: files},
+		{name: "issue address with dots", text: dotted, live: true},
+		{name: "links to issues with dots", text: "[x](" + issue + "/../..) ![x](" + issue + "/../..) <" + issue + "/../..>", live: true},
+		{name: "address with an issue's", text: embedded, live: true},
+		{name: "links to addresses with an issue's", text: "[x](https://github.com/search?q=" + issue + ") <https://github.com/login?return_to=" + issue + ">", live: true},
+		{name: "address elsewhere with an issue's", text: archived, keeps: archived},
 		{name: "issue path", text: "octocat/Spoon-Knife/issues/1 /issues/1 /pull/1 ../issues/1 /issues\\/1", live: true},
 		{name: "issue address after a letter", text: "see" + issue, live: true},
 		{name: "issue in an address", text: "[ https://github.com/x/y/issues/octocat/Spoon-Knife#1", live: true},
@@ -84,12 +95,23 @@ func corpus() []hostile {
 		{name: "text struck out", text: "<del>\n\nx</del>"},
 		{name: "section after an image", text: "### ![x](https://example.com/a.png) Steps"},
 		{name: "section after a box", text: "- [x] \n|-|-|\nSteps\n---"},
+		{name: "section in part a link", text: "[St](https://example.com)eps\n---"},
+		{name: "section around an image", text: "St![](https://example.com/a.png)eps\n==="},
+		{name: "section in part a link after a box", text: "- [x] \n|-|-|\n[St](https://example.com)eps\n---"},
+		{name: "section after a blank letter", text: "### \u3164Steps"},
 		{name: "issue in a numbered list", text: "[\n1234567. https://github.com/x/y/issues/octocat/Spoon-Knife#1"},
 		{name: "comment", text: "<!-- hidden from staff -->"},
 		{name: "open fence", text: "```\n@octocat"},
 		{name: "open fence of tildes", text: "~~~~ x\n```\n@octocat"},
 		{name: "fence in a list", text: "- ```\n  a\n\n@octocat", live: true},
 		{name: "fence in a quote", text: "> ```\n> a\n\n@octocat", live: true},
+		{name: "fence after an empty item", text: "- -\n\n   ```\n@octocat #1", live: true},
+		{name: "open fence after an empty item", text: "- -\n\n   ```\nlog"},
+		{name: "open fence after an empty numbered item", text: "1. -\n\n   ```> "},
+		{name: "fence after an empty box", text: "- [ ] \n\n  ```\n@octocat #1", live: true},
+		{name: "fence after a tab", text: "* -\n\t1.\n\t```\n   @octocat #1", live: true},
+		{name: "fence after a table", text: "x\n|-|\n2) a\n   ````\n````"},
+		{name: "math before a tab", text: "```math\tx\n@octocat #1\n```\n\n~~~math\t\n@octocat\n~~~\n\n``` math\tx\n#1\n```", live: true},
 		{name: "fence in a tag", text: "<div>\n```\n@octocat\n```\n</div>", live: true},
 		{name: "fence in a comment", text: "<!--\n```\n-->\n@octocat\n```\n\n@octocat"},
 		{name: "open comment", text: "a\n\n<!-- b"},

@@ -37,6 +37,7 @@ func (n *neutraliser) read(s string) *reading {
 	})
 	ended := r.end(doc.LastChild(), len(s))
 	r.src = s
+	r.fixes = append(r.fixes, r.contained()...)
 	r.fixes = append(r.fixes, r.loose()...)
 	if !ended && len(r.fixes) == 0 {
 		r.fixes = []edit{insert(len(s))} // nothing known helps: the text ends up flat
@@ -85,6 +86,10 @@ var fenceRun = regexp.MustCompile("`{3,}|~{3,}")
 func (r *reading) node(node ast.Node) {
 	switch n := node.(type) {
 	case *ast.FencedCodeBlock:
+		// Parsers differ on whether an indented fence is still in the list before it.
+		if line := strings.LastIndexByte(r.src[:n.Pos()], '\n') + 1; n.Parent().Kind() == ast.KindDocument && line < n.Pos() {
+			r.fixes = append(r.fixes, edit{span{line, n.Pos()}, ""})
+		}
 		in := &r.code
 		if n.Info != nil && isMath(string(n.Info.Segment.Value([]byte(r.src)))) {
 			in = &r.math
@@ -206,9 +211,45 @@ func simple(d string) bool {
 	return depth == 0
 }
 
+var (
+	// container is what puts a line in lists and quotes.
+	container = regexp.MustCompile(`(?m)^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))+`)
+	// emptyItem is a line that leaves a list item empty, but perhaps for a box.
+	emptyItem = regexp.MustCompile(`^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ \txX]\])?[ \t]*$`)
+	rule      = regexp.MustCompile(`(?:(?:-[ \t]*){3}|(?:\*[ \t]*){3})$`)
+)
+
+// contained are the edits after which parsers agree on what a line is in: no tab before its text, and a
+// gap for content in an empty list item.
+func (r *reading) contained() []edit {
+	var edits []edit
+	code := slices.Concat(r.code, r.math)
+	for _, m := range container.FindAllStringIndex(r.src, -1) {
+		line, _, _ := strings.Cut(r.src[m[0]:], "\n")
+		if slices.ContainsFunc(code, func(s span) bool { return s.from < m[1] && m[0] < s.to }) {
+			continue
+		}
+		column := 0
+		for i := m[0]; i < m[1]; i++ {
+			width := 1
+			if r.src[i] == '\t' {
+				width = 4 - column%4
+				edits = append(edits, edit{span{i, i + 1}, strings.Repeat(" ", width)})
+			}
+			column += width
+		}
+		if emptyItem.MatchString(line) && !rule.MatchString(line) {
+			end := m[0] + len(line)
+			edits = append(edits, edit{span{end, end}, " " + gap})
+		}
+	}
+	return edits
+}
+
 // loose are the breaks of what outside code and links could still make structure: a tag, the definition
-// of a link or footnote, which would take its line off the page, and a line under one of the form's
-// labels that makes a heading of it, since parsers differ on where a list ends before it.
+// of a link or footnote, which would take its line off the page, and a line that makes a heading of
+// what is above it, when that is one of the form's labels or has a link, which hides part of it. No
+// parser is asked: they differ on where a list ends before it.
 func (r *reading) loose() []edit {
 	var edits []edit
 	b := breaker{src: r.src}
@@ -218,8 +259,9 @@ func (r *reading) loose() []edit {
 			if (r.src[i] == '<' && opensTag(next)) || (r.src[i] == ']' && next == ':') {
 				edits = append(edits, insert(i+1))
 			} else if (r.src[i] == '-' || r.src[i] == '=') && b.opens(i) {
-				above := headingKey(b.above(i))
-				if slices.ContainsFunc(r.keys, func(k string) bool { return strings.Contains(above, k) }) {
+				above := b.above(i)
+				key := headingKey(above)
+				if strings.Contains(above, "](") || slices.ContainsFunc(r.keys, func(k string) bool { return strings.Contains(key, k) }) {
 					edits = append(edits, insert(i))
 				}
 			}

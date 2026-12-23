@@ -296,23 +296,29 @@ In this order:
    path) or a workflow's (`::set-output`, `##[`). So no answer can pose as another section.
 2. **Parse each answer and make it end in its section**: `github.com/yuin/goldmark` (new), for the three
    structures that may stay, fenced code, headings and links. It differs from GitHub's parser on the
-   rest, so nothing depends on that. An open fence is closed. No HTML stays: every tag and comment shows as
-   typed. Definitions of links and footnotes are broken: they reach into other sections. So is a heading
-   whose text is one of the form's labels under any markup. This repeats until nothing is left to do.
+   rest, so nothing depends on that. An open fence is closed. What parsers differ on about where one
+   stands is settled first: an empty list item gets a gap for content, tabs before a line's text become
+   spaces, and a fence outside lists and quotes loses its indentation. No HTML stays: every tag and
+   comment shows as typed. Definitions of links and footnotes are broken: they reach into other
+   sections. So is a heading whose text is one of the form's labels under any markup, and any underlined
+   one with a link in it. This repeats until nothing is left to do.
 3. **Outside fenced code and URLs**, break every character reference (after `&`, and after a following
    `#`), `@` before a name unless a letter or digit stands before it, `#` before a digit, `GH-1`,
    `/issues/1` and the like, and runs of 7 to 40 hexadecimal digits that don't follow a `/`. This also
    defuses `Fixes #1`. **Only a fenced block is code**: it is left alone, so logs stay intact. Code in
    backticks or by indentation gets the gaps too, since where it starts and ends is what parsers differ
    on most. Formulas aren't code: mentions work in a `math` block and in `` $`…`$ ``, which is broken.
-4. **URLs** stay only with `http` or `https`, a real host and no user information; anything else, such as
-   `https://@name` or a link to `/o/r/issues/1`, is text. So is one after an open `[`, where GitHub may
-   not link it; an issue's is written anew there too, with gaps. They stay byte for byte, since automation compares them, except those that lead to an
-   issue, pull request, discussion or commit on `github.com`; files, comparisons and lists make no
-   reference. For that test the destination is resolved (character references, backslashes,
-   percent-encoding, case, `www.`, `http`). It is then written plainly with one letter of the path
-   percent-encoded (`/iss%75es/1`): GitHub opens it but doesn't take it for a reference, and the host
-   stays `github.com`, which automation may be ignoring.
+4. **URLs** stay only with `http` or `https`, a real host and no user information; anything else, such
+   as `https://@name` or a link to `/o/r/issues/1`, is text. So is one after an open `[`, where GitHub
+   may not link it; an issue's is written anew there too, with gaps. They stay byte for byte, since
+   automation compares them, except those that lead to an issue, pull request, discussion or commit on
+   `github.com`; files and lists make no reference, and a comparison is only shortened
+   (`7fd1a60...main`), which is formatting. For that test the destination is resolved (character
+   references, backslashes, percent-encoding, case, `www.`, `http`). It is then written plainly with one
+   letter of the path percent-encoded (`/iss%75es/1`): GitHub opens it but doesn't take it for a
+   reference, and the host stays `github.com`, which automation may be ignoring. `..` stays in the path,
+   since GitHub's search for references doesn't resolve it. An address on `github.com` with an issue's
+   inside it (`/search?q=https://github.com/o/r/issues/1`) is text: GitHub shows the inner one instead.
 5. **Parse again**, each answer as written and then the whole body. If anything is left to break in an
    answer, or a label is no heading, everything is broken, code included.
 

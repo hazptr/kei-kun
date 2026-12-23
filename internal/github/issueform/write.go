@@ -279,10 +279,13 @@ var spaces = regexp.MustCompile(`(?m)^[ \t]+$`)
 
 // blank reports whether s shows nothing: spaces, and letters that are blank or not shown.
 func blank(s string) bool {
-	return !strings.ContainsFunc(clean(s), func(r rune) bool {
-		return !unicode.IsSpace(r) && r != '\u2800' &&
-			!unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
-	})
+	return !strings.ContainsFunc(clean(s), shows)
+}
+
+// shows reports whether r is anything but a space, or a letter that is blank or not shown.
+func shows(r rune) bool {
+	return !unicode.IsSpace(r) && r != '\u2800' &&
+		!unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // lines is s without empty lines around it; the first line keeps its indentation.

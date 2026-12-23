@@ -62,10 +62,11 @@ func start(s string, n int) string {
 	return s
 }
 
-// headingKey is s as headings are compared: letters and digits alone, whatever their case or width.
+// headingKey is s as headings are compared: the letters and digits it shows, whatever their case or
+// width.
 func headingKey(s string) string {
 	return strings.Map(func(r rune) rune {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		if (!unicode.IsLetter(r) && !unicode.IsDigit(r)) || !shows(r) {
 			return -1
 		}
 		return unicode.ToLower(r)
@@ -122,8 +123,8 @@ func (n *neutraliser) name(s string) string {
 
 // isMath reports whether a code block of info is math.
 func isMath(info string) bool {
-	word, _, _ := strings.Cut(strings.TrimSpace(info), " ")
-	return strings.EqualFold(word, "math")
+	words := strings.Fields(info)
+	return len(words) > 0 && strings.EqualFold(words[0], "math")
 }
 
 var (
@@ -238,7 +239,9 @@ func (b *breaker) address(i, to int) (edits []edit, end int, stays bool) {
 	open := strings.Contains(closedBrackets.ReplaceAllString(b.above(i), ""), "[")
 	where, anew := lookUp(b.src[i:end], false)
 	if where != reference {
-		return nil, end, where == elsewhere && !open
+		// To GitHub the address may have started before what ended the last one here.
+		run := b.src[strings.LastIndexAny(b.src[:i], " \t\n<")+1 : end]
+		return nil, end, where == elsewhere && !open && !embedding.MatchString(run)
 	}
 	if open {
 		b := breaker{src: anew, linkless: true}

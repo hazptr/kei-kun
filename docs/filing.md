@@ -146,11 +146,12 @@ zero-width space, which leaves the text looking as typed. What the form itself s
 | `` $`…`$ `` | code between dollar signs; `$…$`, `$$` and `math` blocks stay formulas |
 | an address of a web page, alone or as a link's | as typed; after an open `[` it is text |
 | an address on `github.com` of an issue, pull request, discussion or commit | anew, with a letter percent-encoded (`/iss%75es/1`): it opens, but leaves no backlink |
-| a link to anything but a web page, an address with a user in it | text |
+| a link to anything but a web page, an address with a user in it, one on `github.com` with an issue's inside | text |
 | `[name]: …`, `[^1]: …` | text: a definition takes its line off the page and may turn another section's words into a link |
 | a code block not ended | ended after the answer |
+| an empty list item, a tab before a line's text, an indented code fence | a zero-width space in it, spaces, no indentation: parsers differ on what they contain |
 | an HTML tag or comment | text, shown as typed |
-| a heading that reads as one of the form's, also with markup in it | text |
+| a heading that reads as one of the form's, also with markup in it; an underlined one with a link | text |
 | `# ` and one of the form's labels, a filing's mark: for scripts that search the source | broken, in code too |
 | a line that is a bot's `/command` or a workflow's `::command::`, `##[command]` | broken, in code too; a path isn't one |
 | control and invisible characters | dropped |

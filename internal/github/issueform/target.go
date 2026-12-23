@@ -27,9 +27,12 @@ var (
 	webAddress = regexp.MustCompile(`(?is)^https?:/*([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$`)
 	// plainAddress starts an address whose host GitHub links whole and nothing hides in.
 	plainAddress = regexp.MustCompile(`(?i)^(?:https?://|www\.)(?:[a-z0-9-]+\.)+[a-z]{2,}(?::[0-9]+)?(?:[/?#]|$)`)
-	port         = regexp.MustCompile(`:\d*$`)
-	entity       = regexp.MustCompile(`&#?\w+;`)
-	backslashed  = regexp.MustCompile(`\\([[:punct:]])`)
+	// embedding is an address in which GitHub may find that of an issue: its own, or one that starts
+	// like it, with an issue's in it.
+	embedding   = regexp.MustCompile(`(?i)https?://(?:www\.)?github\.com.*https?://.*/(?:issues|pull|discussions)/`)
+	port        = regexp.MustCompile(`:\d*$`)
+	entity      = regexp.MustCompile(`&#?\w+;`)
+	backslashed = regexp.MustCompile(`\\([[:punct:]])`)
 )
 
 // lookUp resolves address, as typed, and says where it leads; anew is a reference's address as it is
@@ -53,7 +56,7 @@ func lookUp(address string, escapes bool) (where target, anew string) {
 			return reference, "https://github.com" + path + encode(m[3], "?&=/%") + encode(m[4], "#&=/%")
 		}
 	}
-	if plainAddress.MatchString(address) {
+	if plainAddress.MatchString(address) && !embedding.MatchString(u) {
 		return elsewhere, ""
 	}
 	return unsafe, ""
@@ -76,8 +79,8 @@ func hostOf(authority string) string {
 }
 
 // referencePath is path, of github.com, with a letter of each word that makes it a reference
-// percent-encoded: GitHub opens it, but its search for references doesn't know it. ok is false for
-// any other path.
+// percent-encoded: GitHub opens it, but its search for references doesn't know it. That search doesn't
+// resolve "..", so it stays. ok is false for any other path.
 func referencePath(path string) (anew string, ok bool) {
 	if p, err := url.PathUnescape(path); err == nil {
 		path = p
@@ -86,8 +89,6 @@ func referencePath(path string) (anew string, ok bool) {
 	for p := range strings.SplitSeq(strings.ReplaceAll(path, `\`, "/"), "/") {
 		switch p {
 		case "", ".":
-		case "..":
-			parts = parts[:max(0, len(parts)-1)]
 		default:
 			parts = append(parts, p)
 		}
@@ -102,6 +103,9 @@ func referencePath(path string) (anew string, ok bool) {
 			continue
 		}
 		b.WriteString(encode(p, ""))
+	}
+	if strings.HasSuffix(path, "/") {
+		b.WriteByte('/')
 	}
 	return b.String(), ok
 }

@@ -51,9 +51,10 @@ var (
 	footnote = regexp.MustCompile(`\[\^[^\]\s]+\]:`)
 	formula  = regexp.MustCompile(`\$<code>.*</code>\$`)
 	// pageLink is an address a page may link or show, an email also without "mailto:", which cmark-gfm
-	// leaves out after a typed one; liveLink is one that is a reference.
-	pageLink  = regexp.MustCompile(`(?i)^(?:https?|ftp)://|^[\w.+-]*mailto:|^[^/:]+@[^/]+$`)
-	liveLink  = regexp.MustCompile(`(?i)^https?://(?:www\.)?github\.com/[^/]+/[^/]+/(?:issues|pull|discussions|commit)/[0-9a-f]`)
+	// leaves out after a typed one, and one typed without its scheme; liveLink is one that is a reference.
+	pageLink = regexp.MustCompile(`(?i)^(?:https?|ftp)://|^www\.|^[\w.+-]*mailto:|^[^/:]+@[^/]+$`)
+	liveLink = regexp.MustCompile(`(?i)^https?://(?:www\.)?github\.com(?:/[^/?#]+/[^/?#]+/(?:issues|pull|discussions|commit)/[0-9a-f]|` +
+		`.*https?://(?:www\.)?github\.com/[^/?#]+/[^/?#]+/(?:issues|pull|discussions)/\d)`)
 	addresses = regexp.MustCompile(`(?:href|src)="([^"]*)"`)
 	pageHead  = regexp.MustCompile(`(?s)<h[1-6]>(.*?)</h[1-6]>`)
 	altText   = regexp.MustCompile(`<img [^>]*alt="([^"]*)"[^>]*>`)
