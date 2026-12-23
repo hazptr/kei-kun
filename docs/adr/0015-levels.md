@@ -921,7 +921,8 @@ migration is.
    - **Migration `00054_levels_change_request.sql`** adds only `request`: the table came with the import.
    - **Reading the target**: `people.Find`, shared with the moderation actions, asks Discord, so a
      bot is refused and someone not in the server gets a row marked left and no sync. A join or
-     leave between that read and the write is corrected after it from the member events.
+     leave between that read and the write is corrected after it from the member events. The
+     sync goes by the locked row as well as the lookup, so someone who rejoined in between gets it.
 9. **L9 `levels-dashboard`**, after L4, L7, L8 and `member-page`: the leaderboard page and the member
    panel on L4's provider.
    *Done*: the leaderboard and member routes of §11 with their permission tests, the cursor's ranks
@@ -1107,11 +1108,14 @@ L5 and L6 may run beside L3 and L4.
   the change in one transaction that takes the `levels_flush` row before the member's, as the flush
   and the import do. §10's window (a batch out of the map and committing while `set` runs) and its
   put-back on failure are gone, and `add` and `remove` clamp against all the member has earned.
-  XP earned meanwhile waits in the buffer and lands on top. The cost is a flush per change, a few
+  XP earned meanwhile waits in the buffer and lands on top. Level-ups in what it saves are
+  announced by the flush job with its next, as a message of their own would use up the channel's
+  limit (§16). The cost is a flush per change, a few
   a day; if the buffer can't be saved the change is refused, nothing changed. Also:
   - **Made once**: a change carries a request (the interaction, or an ID the dialog makes up),
     unique per actor in `xp_changes`. One without an answer from the database is tried once more
-    and found if it had landed; the dashboard's retry likewise.
+    and found if it had landed; the dashboard's retry likewise, which also makes the
+    mod-log post if no try before had an answer (kept in memory).
   - **`set` from the dashboard carries the newest change it was made on** and is `409` when another
     came since: it would replace a change the moderator hasn't seen. XP the member earned since
     is no conflict. `add` and `remove` compose, and `/xp set` shows old and new at once.

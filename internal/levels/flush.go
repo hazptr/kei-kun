@@ -56,19 +56,24 @@ func (m *Module) release() { <-m.sem }
 
 // flush is the flush job's run. A failure is logged and kept for the next run, never returned:
 // the job keeps its interval. After a run that wrote everything it marks the pending leaves. Last
-// it announces once, both batches' level-ups merged (the channel limit would refuse a second
-// message), the settled batch's even when the buffer's write failed.
+// it announces once, the level-ups of both batches and of the saves before XP changes since the last
+// run merged (the channel limit would refuse a second message), the settled batch's even when the
+// buffer's write failed.
 func (m *Module) flush(ctx context.Context) error {
 	if !m.acquire(ctx) {
 		return nil
 	}
 	defer m.release()
 	_ = m.flushHeld(ctx) // logged and kept
+	ups := m.ups
+	m.ups = nil
+	m.announce(ctx, ups)
 	return nil
 }
 
 // flushHeld is flush with the flush state held (acquire): the job's, and an XP change's before it
-// reads the member's XP (change.go). It returns a failure besides.
+// reads the member's XP (change.go). It returns a failure besides, and leaves the level-ups in m.ups
+// for the job to announce: a message from a change would use up the channel's turn.
 func (m *Module) flushHeld(ctx context.Context) error {
 	ups, err := m.flushOnce(ctx)
 	switch {
@@ -82,7 +87,7 @@ func (m *Module) flushHeld(ctx context.Context) error {
 	default:
 		m.failed(ctx, err)
 	}
-	m.announce(ctx, ups)
+	m.ups = mergeUps(m.ups, ups)
 	return err
 }
 

@@ -719,25 +719,89 @@ func TestChangeLeft(t *testing.T) {
 }
 
 // TestChangeAnnounces: a change announces nothing, and doesn't make a later award announce the level
-// it gave; level-ups in the XP it saves first are announced.
+// it gave. The level-ups in the XP it saves first wait for the flush job, which announces them with
+// its own: a message at the change would cost the job's its turn in the channel.
 func TestChangeAnnounces(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	h := changeHarness(t, pool)
 	h.set.update(func(s *Settings) { s.Announce, s.Shadow = AnnounceHere, true })
+	flush := func() {
+		t.Helper()
+		if err := h.m.flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	h.change(t, edit(member1, XPSet, Cum(10)))
 	h.say(t, member1, chanA)
-	if err := h.m.flush(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	flush()
 	if n := h.m.wouldAnnounce.Load(); n != 0 {
 		t.Errorf("%d announced after a change", n)
 	}
 	putXP(t, pool, discordtest.GuildID, member2, Cum(3)-1, false)
+	putXP(t, pool, discordtest.GuildID, member3, Cum(3)-1, false)
 	h.say(t, member2, chanA)
-	h.change(t, edit(member2, XPAdd, 1))
-	if n := h.m.wouldAnnounce.Load(); n != 1 {
-		t.Errorf("%d announced, want member 2's own level-up", n)
+	h.change(t, edit(member1, XPAdd, 1))
+	if n := h.m.wouldAnnounce.Load(); n != 0 {
+		t.Errorf("%d announced by the change", n)
+	}
+	h.say(t, member3, chanA)
+	flush()
+	if n, dropped := h.m.wouldAnnounce.Load(), h.m.announceDropped.Load(); n != 2 || dropped != 0 {
+		t.Errorf("%d announced, %d dropped; want members 2 and 3", n, dropped)
+	}
+	flush()
+	if n, dropped := h.m.wouldAnnounce.Load(), h.m.announceDropped.Load(); n != 2 || dropped != 0 {
+		t.Errorf("%d announced, %d dropped after another flush; want each once", n, dropped)
+	}
+}
+
+// TestChangeRejoined: a member who left and rejoins between a change's lookup and the change gets
+// their role sync: the join found them below the rewards, the change makes them reach one.
+func TestChangeRejoined(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	h := changeHarness(t, pool)
+	addReward(t, pool, discordtest.GuildID, rLow, 5)
+	putXP(t, pool, discordtest.GuildID, member1, 100, true)
+	e := edit(member1, XPSet, Cum(10))
+	e.inServer, e.looked = false, h.m.mono()
+	h.cacheMember(member1)
+	if err := h.m.onJoin(t.Context(), &events.GuildMemberJoin{GenericGuildMember: &events.GenericGuildMember{
+		GuildID: discordtest.GuildID, Member: discord.Member{User: discord.User{ID: member1}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := storedSync(t, pool, discordtest.GuildID, member1); ok {
+		t.Fatal("the join queued a sync at 100 XP")
+	}
+	h.change(t, e)
+	if s, ok := storedSync(t, pool, discordtest.GuildID, member1); !ok || !isFull(s) {
+		t.Errorf("sync %+v (%v), want a full one", s, ok)
+	}
+}
+
+// TestChangeUnclear: a change that landed though neither try got an answer is posted when it is asked
+// for again, once; one that hadn't landed is made then and posted once too.
+func TestChangeUnclear(t *testing.T) {
+	t.Parallel()
+	for _, lands := range []bool{true, false} {
+		t.Run(fmt.Sprint("lands ", lands), func(t *testing.T) {
+			t.Parallel()
+			pool := testdb.Pool(t)
+			h := changeHarness(t, pool)
+			h.m.changes = &flakyChanges{changeDB: h.m.changes, n: 2, lands: lands}
+			e := edit(member1, XPAdd, 30)
+			if _, err := h.m.changeXP(t.Context(), e); err == nil || len(h.posts.all()) != 0 {
+				t.Fatalf("err %v, %d posts; want no answer and no post", err, len(h.posts.all()))
+			}
+			for range 2 {
+				h.change(t, e)
+				if xp, posts := xpOf(t, pool, member1), len(h.posts.all()); xp != 30 || posts != 1 {
+					t.Errorf("XP %d, %d posts; want 30, one", xp, posts)
+				}
+			}
+		})
 	}
 }
 

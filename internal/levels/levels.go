@@ -155,6 +155,11 @@ type Module struct {
 	seq       int64
 	seqLoaded bool
 	kept      *batch
+	// ups are the level-ups saved since the last announcement, for the flush job's next.
+	ups []levelUp
+	// unclear are the XP changes no try of which got an answer (at most maxUnclear): asked for
+	// again, one that turns out to have landed is still to be posted.
+	unclear map[xpRequest]struct{}
 	// failures counts the failed runs since the last warning, warned is its time (mono).
 	failures int
 	warned   time.Time
@@ -277,7 +282,7 @@ func newModule(d deps) *Module {
 		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
 		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.rest,
 		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
-		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
+		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1), unclear: map[xpRequest]struct{}{},
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
 		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),

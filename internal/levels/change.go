@@ -53,7 +53,17 @@ type xpEdited struct {
 	old, new int64
 	created  bool // the member had no row
 	again    bool // the request had made it before
+	present  bool // the row reads as in the server
 }
+
+// xpRequest is what asked for a change, unique per actor.
+type xpRequest struct {
+	actor   snowflake.ID
+	request string
+}
+
+// maxUnclear bounds Module.unclear; full, it starts over: the changes it forgets lose their post.
+const maxUnclear = 100
 
 // The answers of a change that made none. Any other error leaves unknown whether it was made.
 var (
@@ -126,10 +136,19 @@ func (m *Module) changeXP(ctx context.Context, e *xpEdit) (xpEdited, error) {
 		return xpEdited{}, fmt.Errorf("%w: %w", errXPUnsaved, err)
 	}
 	got, err := m.applyXP(ctx, e)
+	asked := xpRequest{actor: e.actor, request: e.request}
 	if err != nil {
+		if !refused(err) {
+			if len(m.unclear) >= maxUnclear {
+				clear(m.unclear)
+			}
+			m.unclear[asked] = struct{}{}
+		}
 		return xpEdited{}, err
 	}
-	if got.again {
+	_, unposted := m.unclear[asked]
+	delete(m.unclear, asked)
+	if got.again && !unposted {
 		return got, nil
 	}
 	if got.created {
@@ -153,13 +172,18 @@ func (m *Module) applyXP(ctx context.Context, e *xpEdit) (xpEdited, error) {
 		return m.changes.applyXP(qctx, e)
 	}
 	got, err := try()
-	if err == nil || errors.Is(err, errXPSame) || errors.Is(err, errXPStale) || errors.Is(err, errXPReused) {
+	if err == nil || refused(err) {
 		return got, err
 	}
 	m.log.WarnContext(ctx, "xp change tried again", slog.Any("err", err))
 	got, err = try()
 	got.again = false // the first try's own
 	return got, err
+}
+
+// refused reports whether err says that applyXP made no change.
+func refused(err error) bool {
+	return errors.Is(err, errXPSame) || errors.Is(err, errXPStale) || errors.Is(err, errXPReused)
 }
 
 // checkPresence corrects left_at of the row e created when the member joined or left since their
@@ -247,7 +271,7 @@ func (p pgChanges) applyIn(ctx context.Context, tx db.DBTX, e *xpEdit) (xpEdited
 	}
 	out := xpEdited{created: len(rows) == 0}
 	if !out.created {
-		out.old = rows[0].Xp
+		out.old, out.present = rows[0].Xp, rows[0].InServer
 	}
 	if out.new = e.changed(out.old); out.new == out.old {
 		return xpEdited{}, errXPSame
@@ -283,7 +307,8 @@ func (p pgChanges) write(ctx context.Context, tx db.DBTX, e *xpEdit, c xpEdited)
 	}); err != nil {
 		return fmt.Errorf("record xp change: %w", err)
 	}
-	if e.inServer && Level(c.old) != Level(c.new) {
+	// The row tells of a join since the lookup, whose own sync went by the XP before.
+	if (e.inServer || c.present) && Level(c.old) != Level(c.new) {
 		if err := q.ResyncMember(ctx, tx, queries.ResyncMemberParams{GuildID: g, UserID: user}); err != nil {
 			return fmt.Errorf("queue role sync: %w", err)
 		}

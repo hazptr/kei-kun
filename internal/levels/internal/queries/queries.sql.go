@@ -807,7 +807,7 @@ func (q *Queries) LockRewards(ctx context.Context, db DBTX, guildID int64) error
 }
 
 const lockXP = `-- name: LockXP :many
-SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
+SELECT user_id, xp, (left_at IS NULL)::boolean AS in_server FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
 ORDER BY user_id
 FOR UPDATE
 `
@@ -818,12 +818,13 @@ type LockXPParams struct {
 }
 
 type LockXPRow struct {
-	UserID int64
-	Xp     int64
+	UserID   int64
+	Xp       int64
+	InServer bool
 }
 
-// The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
-// order the flush writes in) until the transaction ends.
+// The stored XP of the members among user_ids who have a row and whether it reads as in the server,
+// the rows locked in user_id order (the order the flush writes in) until the transaction ends.
 func (q *Queries) LockXP(ctx context.Context, db DBTX, arg LockXPParams) ([]LockXPRow, error) {
 	rows, err := db.Query(ctx, lockXP, arg.GuildID, arg.UserIds)
 	if err != nil {
@@ -833,7 +834,7 @@ func (q *Queries) LockXP(ctx context.Context, db DBTX, arg LockXPParams) ([]Lock
 	var items []LockXPRow
 	for rows.Next() {
 		var i LockXPRow
-		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+		if err := rows.Scan(&i.UserID, &i.Xp, &i.InServer); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

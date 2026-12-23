@@ -273,9 +273,9 @@ SELECT count(*)::bigint FROM xp_changes WHERE guild_id = $1 AND via = 'import';
 SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]);
 
 -- name: LockXP :many
--- The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
--- order the flush writes in) until the transaction ends.
-SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[])
+-- The stored XP of the members among user_ids who have a row and whether it reads as in the server,
+-- the rows locked in user_id order (the order the flush writes in) until the transaction ends.
+SELECT user_id, xp, (left_at IS NULL)::boolean AS in_server FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[])
 ORDER BY user_id
 FOR UPDATE;
 

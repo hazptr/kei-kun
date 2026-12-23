@@ -125,7 +125,8 @@ reached level {level}!`, in the server's language, with the member's mention.
   member's XP after it; a member is announced when that XP less the batch's own award is at a lower
   level, once per flush at the level reached (crossing two levels in one flush is one line). Only
   the batch's delta counts, so XP set by another writer (`/xp`, the import) and full syncs
-  (`resync`) never announce. Level-ups found by the last flush at shutdown are not announced, nor
+  (`resync`) never announce. Level-ups in the XP that [`/xp`](#xp) saves first are announced with the
+  next flush's. Level-ups found by the last flush at shutdown are not announced, nor
   those of a failed batch that turns out to have landed (a courtesy, not owed); a failed batch the
   next run writes announces then.
 - **Where**: `here` posts in the channel of the member's last award in the flushed batch, a thread
