@@ -1,13 +1,13 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1 to L7) counts XP, gives reward roles, announces
+levels on a fixed curve. This version (slices L1 to L8) counts XP, gives reward roles, announces
 level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the dashboard: the
 chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
 reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
 announcements, the Rewards page, health and the notices of dropped XP; and it keeps track of
-members who leave and rejoin; and it imports Amari's XP from its leaderboard export. `/xp` and the
-dashboard's leaderboard and member panel come in later slices.
+members who leave and rejoin; it imports Amari's XP from its leaderboard export; and staff change a
+member's XP with `/xp` or on their page. The dashboard's leaderboard comes in a later slice.
 
 ## Earning XP
 
@@ -51,11 +51,11 @@ The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next st
 [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs: no XP is counted, no role changes, no announcements, no leave tracking;
-  the Rewards page is gone and `/rank` and `/leaderboard` aren't registered. Rows queued in
+  the section is gone and `/rank`, `/leaderboard` and `/xp` aren't registered. Rows queued in
   `level_role_syncs` wait for the next start that runs it.
 - **Shadow**: XP is counted and saved, leaves and rejoins are tracked, and role changes and
-  announcements are logged and counted, never made or sent, whatever `shadow` says. `/rank` and
-  `/leaderboard` aren't registered. The Rewards page works; its **Resync** queues rows that the
+  announcements are logged and counted, never made or sent, whatever `shadow` says. `/rank`,
+  `/leaderboard` and `/xp` aren't registered. The section works; its **Resync** queues rows that the
   shadow sync logs as `would sync roles`.
 - **On**: everything runs; role changes and announcements follow `shadow`.
 
@@ -376,7 +376,7 @@ rewards, Manage Roles required), Staff by default, `levels.import` (the Amari im
 owner and Administrators only; [access.md](access.md#catalog)), and the scope `levels.no_xp`.
 `levels.cards` (the cards' look, Staff by default) gates the [Level cards page](#dashboard),
 `levels.rewards` the [dashboard's](#dashboard) reward changes and resyncs, `levels.import` the
-Import page; no command uses `levels.xp` yet.
+Import page, `levels.xp` [`/xp`](#xp) and *Adjust XP*.
 
 ### /rank
 
@@ -444,6 +444,37 @@ are the buttons *Previous* and *Next*, each disabled when there is no page that 
   the image. A page reads at
   most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
   count the members above (the index near the top, at worst one pass over `xp` lower down).
+
+### /xp
+
+`/xp set|add|remove <member> <amount> <reason>`, for `levels.xp`: sets a member's XP, gives them XP or
+takes it. *Adjust XP* on the [member page](#dashboard) makes the same change. The answer, ephemeral,
+is what it did: `XP: 1,500 → 1,600 (level 5 → 5)`.
+
+- **Amount**: 0 to 1,000,000,000 to set, from 1 to add or remove. The result stays within 0 and
+  1,000,000,000: removing more than there is leaves 0. **Reason**: required, at most 512 characters.
+- **Whose**: any user but a bot, members who left included (by ID). They keep the change for
+  when they rejoin.
+- **What the member has earned counts.** A change first saves everything unsaved, then works on the
+  member's stored XP, so `set` is exact and `remove` takes from what they have now. XP they earn
+  while it runs is added on top. Changes, the import and saves follow each other, so two moderators
+  adding 100 at once give 200.
+- **Roles follow the level.** A change to another level queues a full [role sync](#role-rewards) in
+  the same transaction, up or down, which starts at once; one within the level queues none, nor does
+  one for a member who left (their rejoin syncs them). No level-up is announced.
+- **Recorded**: every change is a row of `xp_changes` (who, when, why, from what to what, and
+  whether by command or dashboard) and a post in the mod log (`logs.mod`): member, moderator, XP and
+  level before and after, reason; from the dashboard its footer says `via dashboard`, and the
+  [audit trail](dashboard.md#audit-trail) has it too.
+- **Made once**: a change whose commit got no answer is tried once more, and finds itself made if it
+  was. The dashboard sends a failed change again under the same ID, so a retry never counts twice.
+- **Refusals**, ephemeral: a bot, `Bots earn no XP.`; an amount or reason out of bounds; the XP being
+  that already, `XP: no change.`; the database down, `XP can't be saved right now. Nothing changed.`
+  When it failed while saving, and the second try too: `The database gave no answer. Check the
+  member's XP before trying again.`
+
+`/xp` isn't registered in Shadow. *Adjust XP* works there, as XP counts in Shadow: the row is
+written, its role sync only logged and its mod-log post not sent.
 
 ## Cards
 
@@ -514,10 +545,16 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   import* and *Allow incomplete export*; **Dry run**, which shows the report; **Import**, enabled
   after a dry run without refusals of the same file and choices, which asks first with the
   counts and sends the file again. Changing the file or a choice drops the report.
+- **The member page's Levels panel**: the member's level, rank (*Not ranked* for one who left or has
+  no stored XP), XP, messages and progress to the next level, for every viewer. Holders of
+  `levels.xp` also see the last 10 changes to their XP and **Adjust XP**: *Add*, *Remove* or *Set*,
+  an amount and a reason, as [`/xp`](#xp). Setting XP that someone else changed since the panel was
+  loaded is held back and shows their change; adding and removing go on top of it. Holders of
+  `levels.rewards` see **Resync roles**.
 
 Reading needs `dashboard.use`; adding, removing and resyncing need `levels.rewards`, which also
 requires Manage Roles: the permission a person needs to give roles by hand. The cards' look needs
-`levels.cards`, the import `levels.import`.
+`levels.cards`, the import `levels.import`, changing XP and reading its changes `levels.xp`.
 
 | Route | What |
 |---|---|
@@ -526,6 +563,8 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
+| `GET /api/m/levels/members/{user}` | `{"xp", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
+| `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |
 | `GET /api/m/levels/cards` | `{"accent", "background", "version", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), how often these two were saved, whether an image is uploaded, and a number that changes with it. |
 | `POST /api/m/levels/cards` | Saves `{"baseVersion", "accent", "background"}` and answers the look. `422` `validation` for `accent` (not `#RRGGBB`) or `background` (unknown, or `custom` with no image), `409` `conflict`, its `data` the look as it is now, when it isn't at `baseVersion` any more. Audited. |
 | `POST /api/m/levels/cards/image` | Uploads the custom background, body `multipart/form-data` with one `file`, and answers the look: a PNG or JPEG of at most 4 MiB, each side 200 to 8192 px and at most 4 megapixels (2²² pixels) in all. `422` `validation` for `file` when it isn't one, `409` `upload_running` while another is read, `413` `too_large`, `503` `timeout` past 30 s, decoding included. Audited. |
@@ -552,11 +591,10 @@ to them all now. The page's **Role syncs** box shows the outbox and whether sync
 `levels.rewards`, **Resync**, which asks first, naming how many members it would queue
 (`GET /resync`); two resyncs at once merge (one row per member). A resync of 50,000 members
 answers in well under a second; while syncs are due and not off the page asks again every 3 s, so
-the counts fall as `rolesync` works through them. The member page's **Levels** panel, shown to
-holders of `levels.rewards`, has **Resync roles** for that member, with the same confirmation
-(`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's
+the counts fall as `rolesync` works through them. The member page's **Resync roles** is for that
+member, with the same confirmation (`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's
 language: `reward: level 10 @Regular (<id>)`, `reward removed: @Regular (<id>)` (a deleted role by
-its ID alone), `resync: 412 members`, `resync: member <id>`, `level cards: #6d7cff, glow`,
+its ID alone), `resync: 412 members`, `resync: member <id>`, `XP of <id>: 1,500 → 1,600`, `level cards: #6d7cff, glow`,
 `level cards: background uploaded`, `level cards: background removed`.
 
 ## Health
@@ -596,7 +634,9 @@ and the function `levels_cum(level)`, the curve's total for a level, against whi
 that queue full syncs compare a member's XP. The rewards are `level_roles` (`00007_levels.sql`).
 Migration `00037_levels_changes.sql` adds `xp_changes (id, guild_id, user_id, actor_id, via, old_xp,
 new_xp, reason, at)`, every XP change staff or an import make (`via` `command`, `cli`, `dashboard`
-or `import`; today only the import writes it), indexed by `(guild_id, user_id, id DESC)`.
+or `import`; nothing writes `cli` yet), indexed by `(guild_id, user_id, id DESC)`. Migration
+`00054_levels_change_request.sql` adds its `request`, the interaction or dialog that asked, unique
+per actor (NULL for the import). Changes are kept.
 Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
 version, updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
 

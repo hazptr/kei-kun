@@ -42,7 +42,7 @@ const (
 // process's.
 var errSeqMismatch = errors.New("flush sequence mismatch")
 
-// acquire takes the flush state for the job's run or Drain; false if ctx ended first.
+// acquire takes the flush state for the job's run, an XP change or Drain; false if ctx ended first.
 func (m *Module) acquire(ctx context.Context) bool {
 	select {
 	case m.sem <- struct{}{}:
@@ -63,6 +63,13 @@ func (m *Module) flush(ctx context.Context) error {
 		return nil
 	}
 	defer m.release()
+	_ = m.flushHeld(ctx) // logged and kept
+	return nil
+}
+
+// flushHeld is flush with the flush state held (acquire): the job's, and an XP change's before it
+// reads the member's XP (change.go). It returns a failure besides.
+func (m *Module) flushHeld(ctx context.Context) error {
 	ups, err := m.flushOnce(ctx)
 	switch {
 	case err == nil:
@@ -76,7 +83,7 @@ func (m *Module) flush(ctx context.Context) error {
 		m.failed(ctx, err)
 	}
 	m.announce(ctx, ups)
-	return nil
+	return err
 }
 
 // flushOnce settles a kept batch, then writes the buffer's batch, and returns the level-ups of

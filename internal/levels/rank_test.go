@@ -33,7 +33,7 @@ const (
 	permSend = discord.PermissionSendMessages | discord.PermissionViewChannel
 )
 
-// rankCommand is the module as the host sees /rank and /leaderboard: its commands and the
+// rankCommand is the module as the host sees /rank, /leaderboard and /xp: its commands and the
 // leaderboard's buttons, no jobs or other handlers.
 type rankCommand struct{ m *Module }
 
@@ -52,14 +52,15 @@ type rankEnv struct {
 	host *host.Host
 }
 
-// newRankEnv mounts h's /rank on a host.
+// newRankEnv mounts h's commands on a host whose Staff is rStaff.
 func newRankEnv(t *testing.T, h *harness) *rankEnv {
 	t.Helper()
 	hst := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,
 		Intents: gateway.IntentGuilds, Inline: true,
-		Access: accesstest.New(t, accesstest.Roles(nil, nil)), Members: h.client.Caches,
-	}, slog.New(slog.DiscardHandler))
+		Access:  accesstest.New(t, accesstest.Roles([]snowflake.ID{rStaff}, nil), accesstest.Declaring("levels", Capabilities(), Scopes())),
+		Members: h.client.Caches,
+	}, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err := hst.Register(rankCommand{m: h.m}); err != nil {
 		t.Fatal(err)
 	}

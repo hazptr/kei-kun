@@ -130,7 +130,7 @@ func currentXP(ctx context.Context, tx db.DBTX, guild snowflake.ID, f *AmariFile
 	q, g := queries.New(), db.ID64(guild)
 	cur := make(map[snowflake.ID]int64, len(ids))
 	if lock {
-		got, err := q.LockImportCurrent(ctx, tx, queries.LockImportCurrentParams{GuildID: g, UserIds: ids})
+		got, err := q.LockXP(ctx, tx, queries.LockXPParams{GuildID: g, UserIds: ids})
 		if err != nil {
 			return nil, fmt.Errorf("lock members' xp: %w", err)
 		}

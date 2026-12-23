@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { Resynced, ResyncPreview, ResyncRequest, Rewards } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
-import type { MemberPanelProps } from "@/app/sections";
 import { errorText } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -123,9 +122,4 @@ function ResyncConfirm({
       </AlertDialogFooter>
     </AlertDialogContent>
   );
-}
-
-/** The member page's Levels panel (levels.rewards): Resync roles for the member. */
-export function MemberLevels({ userId }: MemberPanelProps) {
-  return <ResyncButton label="levels.resyncRoles" member={userId} />;
 }

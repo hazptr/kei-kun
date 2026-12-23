@@ -272,7 +272,7 @@ SELECT count(*)::bigint FROM xp_changes WHERE guild_id = $1 AND via = 'import';
 -- The stored XP of the members among user_ids who have a row (the import's dry run).
 SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]);
 
--- name: LockImportCurrent :many
+-- name: LockXP :many
 -- The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
 -- order the flush writes in) until the transaction ends.
 SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[])
@@ -294,6 +294,35 @@ INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason
 SELECT sqlc.arg(guild_id)::bigint, u.user_id, sqlc.narg(actor_id)::bigint, 'import',
        (sqlc.arg(old_xps)::bigint[])[u.n], (sqlc.arg(new_xps)::bigint[])[u.n], sqlc.arg(reason)::text
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n);
+
+-- name: ChangeByRequest :one
+-- The change an actor's request already made.
+SELECT user_id, old_xp, new_xp, reason FROM xp_changes
+WHERE guild_id = sqlc.arg(guild_id)::bigint AND actor_id = sqlc.arg(actor_id)::bigint AND request = sqlc.arg(request)::text;
+
+-- name: LatestChange :one
+-- The ID of the member's newest XP change, 0 without one.
+SELECT COALESCE(max(id), 0)::bigint AS id FROM xp_changes WHERE guild_id = $1 AND user_id = $2;
+
+-- name: SetXP :exec
+-- The member's XP set, their messages, last award and left_at kept; a new row reads as left when the
+-- member isn't in the server.
+INSERT INTO xp (guild_id, user_id, xp, left_at)
+VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(xp), CASE WHEN sqlc.arg(in_server)::boolean THEN NULL ELSE now() END)
+ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp;
+
+-- name: InsertChange :exec
+-- One member's XP change by staff.
+INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason, request)
+VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(actor_id)::bigint, sqlc.arg(via), sqlc.arg(old_xp), sqlc.arg(new_xp),
+        sqlc.arg(reason)::text, sqlc.arg(request)::text);
+
+-- name: MemberChanges :many
+-- The member's newest XP changes, newest first.
+SELECT id, actor_id, via, old_xp, new_xp, reason, at FROM xp_changes
+WHERE guild_id = $1 AND user_id = $2
+ORDER BY id DESC
+LIMIT sqlc.arg(n);
 
 -- name: CardLook :one
 -- The cards' look, without the image.

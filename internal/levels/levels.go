@@ -8,7 +8,8 @@
 // the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
 // /rank shows a member's level, XP and rank (slice L6), /leaderboard the members by XP (slice L7),
 // both as images (cards.go), and the dashboard's Levels section configures the reward roles
-// (slice L4) and the cards' look.
+// (slice L4) and the cards' look. Staff change a member's XP with /xp or on the member's page
+// (slice L8, change.go).
 package levels
 
 import (
@@ -114,10 +115,12 @@ type Module struct {
 	// while one upload is read and run.
 	imports    importDB
 	importBusy atomic.Bool
-	roleQueue  *actionq.Queue
-	syncWake   chan struct{}
-	syncMu     sync.Mutex
-	queued     map[snowflake.ID]struct{}
+	// changes writes staff's XP changes (change.go).
+	changes   changeDB
+	roleQueue *actionq.Queue
+	syncWake  chan struct{}
+	syncMu    sync.Mutex
+	queued    map[snowflake.ID]struct{}
 	// rewardSnap is the rewards rolesync last read, for health; would counts shadow's syncs;
 	// rolesChanged and rolesRefused count role calls done and refused since the start.
 	rewardSnap                 atomic.Pointer[[]reward]
@@ -143,7 +146,7 @@ type Module struct {
 	// posted from its period's timer; context.Background() until the job starts.
 	base atomic.Pointer[context.Context]
 
-	// sem is held by the flush job's run and by Drain, one at a time; the flush state below is
+	// sem is held by the flush job's run, an XP change (change.go) and Drain, one at a time; the flush state below is
 	// theirs.
 	sem chan struct{}
 	// seq is the last batch known landed, once loaded (seqLoaded); kept is a batch whose
@@ -215,6 +218,7 @@ type deps struct {
 	rank     rankDB
 	board    leaderboardDB
 	imports  importDB
+	changes  changeDB
 	cards    cardsDB
 	draw     cardDrawer
 	people   namer
@@ -259,7 +263,7 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 		settings: settings, shared: shared, access: acc, guild: guild, db: pgFlush{pool: pool, guild: guild},
 		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
-		imports: pgImport{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
+		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
 		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
@@ -275,7 +279,7 @@ func newModule(d deps) *Module {
 		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
-		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, syncWake: make(chan struct{}, 1),
+		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 		rankDB: d.rank, board: d.board, public: newPublicLimit(),
 		cards:  &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
@@ -299,7 +303,7 @@ func (m *Module) mono() time.Time { return m.start.Add(m.now().Sub(m.start)) }
 func (*Module) Name() string { return "levels" }
 
 // EnterShadow implements core.Shadowable: from here role changes and announcements are logged,
-// not made (the host registers neither /rank nor /leaderboard). Called once, before the host
+// not made (the host registers none of its commands). Called once, before the host
 // starts it.
 func (m *Module) EnterShadow() { m.inShadow = true }
 

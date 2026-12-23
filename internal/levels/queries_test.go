@@ -176,7 +176,7 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
 		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
-		board: pgBoard{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
+		changes: pgChanges{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
 		draw: h.draw, people: h.people, http: h.cdn, version: "test", caches: h.client.Caches,
 		rest: h.rest, self: h.client,
 		posts: h.posts, global: h.global,

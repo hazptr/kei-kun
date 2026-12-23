@@ -422,7 +422,7 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 			ls.Shadow, ls.Announce, ls.XPMin, ls.XPMax = false, levels.AnnounceHere, 1000, 1000
 			set.levels.src = core.Fixed(ls)
 			s := startShadowHost(t, "levels", mode, set, nil)
-			s.checkRegistered(t, "levels", mode, "rank", "leaderboard")
+			s.checkRegistered(t, "levels", mode, "rank", "leaderboard", "xp")
 			s.say(time.Now(), "hello")
 			done := func() bool {
 				if mode == core.ModeShadow {

@@ -9,13 +9,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -224,21 +222,14 @@ func (m *Module) lookupTarget(r *http.Request) (Target, error) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
-	mem, err := m.rest.GetMember(m.guild, id, rest.WithCtx(ctx))
+	u, mem, err := people.Find(ctx, m.rest, m.guild, id)
 	switch {
 	case err == nil:
-		return Target{ID: id, Bot: mem.User.Bot || mem.User.System, Member: mem}, nil
-	case discorderr.UnknownMember(err):
-		var u *discord.User
-		if u, err = m.rest.GetUser(id, rest.WithCtx(ctx)); err == nil {
-			return Target{ID: id, Bot: u.Bot || u.System}, nil
-		}
-	}
-	switch {
-	case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownUser:
+		return Target{ID: id, Bot: u.Bot || u.System, Member: mem}, nil
+	case errors.Is(err, people.ErrNoUser):
 		return Target{}, notFound
 	case r.Context().Err() != nil:
-		return Target{}, fmt.Errorf("target %d: %w", id, err)
+		return Target{}, fmt.Errorf("target: %w", err)
 	}
 	m.log.WarnContext(ctx, "read target", slog.Uint64("user", uint64(id)), slog.Any("err", err))
 	return Target{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}

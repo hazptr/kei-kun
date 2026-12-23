@@ -915,6 +915,13 @@ migration is.
    bots; the post in the server locale; the dashboard path giving the same row, sync and post as
    `/xp` (`via` `dashboard`), its permission test; Vitest for the dialog; screenshots.
    *Docs*: `levels.md`, `dashboard.md`.
+   *As built* (2026-12-23), with §10 as the amendment of that day changes it:
+   - **The member panel came with it** (L9's `GET /members/{id}`): the dialog shows the XP it
+     changes and sends the newest change it was opened on.
+   - **Migration `00054_levels_change_request.sql`** adds only `request`: the table came with the import.
+   - **Reading the target**: `people.Find`, shared with the moderation actions, asks Discord, so a
+     bot is refused and someone not in the server gets a row marked left and no sync. A join or
+     leave between that read and the write is corrected after it from the member events.
 9. **L9 `levels-dashboard`**, after L4, L7, L8 and `member-page`: the leaderboard page and the member
    panel on L4's provider.
    *Done*: the leaderboard and member routes of §11 with their permission tests, the cursor's ranks
@@ -1087,3 +1094,23 @@ L5 and L6 may run beside L3 and L4.
     within the request's 30 s (a small progressive JPEG can hold minutes of work), one at a time, stored only as a JPEG written anew at the cards' size. Darkened and put behind panels when
     drawn. The preview is drawn by the commands' renderer, one at a time, so an editor never holds
     both drawers.
+- 2026-12-23, slice `levels-xp` (L8): **a change saves the buffer first instead of taking the
+  member's unsaved XP out of it** (§10). `changeXP` holds the flush's lock, runs a flush, then makes
+  the change in one transaction that takes the `levels_flush` row before the member's, as the flush
+  and the import do. §10's window (a batch out of the map and committing while `set` runs) and its
+  put-back on failure are gone, and `add` and `remove` clamp against all the member has earned.
+  XP earned meanwhile waits in the buffer and lands on top. The cost is a flush per change, a few
+  a day; if the buffer can't be saved the change is refused, nothing changed. Also:
+  - **Made once**: a change carries a request (the interaction, or an ID the dialog makes up),
+    unique per actor in `xp_changes`. One without an answer from the database is tried once more
+    and found if it had landed; the dashboard's retry likewise.
+  - **`set` from the dashboard carries the newest change it was made on** and is `409` when another
+    came since: it would replace a change the moderator hasn't seen. XP the member earned since
+    is no conflict. `add` and `remove` compose, and `/xp set` shows old and new at once.
+  - **The reason is required**: the record is to say why. The database column stays nullable
+    for the import.
+  - **A change to the XP a member has already is refused** (`XP: no change.`) and not recorded.
+  - **Members who left** can be changed, by ID; no sync is queued, as their rejoin queues one.
+  - **One function, not `PrepareXP` and `Run`**: there is nothing to confirm between the two.
+  - **Who sees what** on the member page: level, rank, XP and messages are every viewer's, as
+    `/rank` shows them to everyone; the changes with their reasons need `levels.xp`.

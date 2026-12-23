@@ -31,6 +31,7 @@ import {
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
 import { useInstall, useRecordForm, useReread } from "@/app/form-base";
+import { onceId } from "@/app/once";
 import { PersonName, useNames } from "@/app/people";
 import type { MemberPanelProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
@@ -59,7 +60,6 @@ import {
   dmLabels,
   labelOf,
   memberActionPath,
-  onceId,
   reasonPath,
 } from "./model";
 

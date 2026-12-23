@@ -6,8 +6,8 @@ import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { CardsPage } from "./cards";
 import { ImportPage } from "./import";
-import { capCards, capImport, capRewards, cardsPage, importPage, rewardsPage } from "./model";
-import { MemberLevels } from "./resync";
+import { MemberPanel } from "./member";
+import { capCards, capImport, cardsPage, importPage, rewardsPage } from "./model";
 import { RewardsPage } from "./rewards";
 
 /**
@@ -51,7 +51,7 @@ function LevelsNav({ onNavigate }: SectionNavProps) {
 /**
  * The Levels section (ADR 0015 §11): the role rewards, for all staff; changes for levels.rewards;
  * the cards' look for levels.cards; the Amari import for levels.import;
- * the member page's Levels panel (Resync roles) for levels.rewards.
+ * the member page's Levels panel, with Adjust XP for levels.xp and Resync roles for levels.rewards.
  */
 export const section: Section = {
   name: "levels",
@@ -63,8 +63,7 @@ export const section: Section = {
       title: "levels.member",
       place: "side",
       order: 50,
-      cap: capRewards,
-      component: MemberLevels,
+      component: MemberPanel,
     },
   ],
   routes: [

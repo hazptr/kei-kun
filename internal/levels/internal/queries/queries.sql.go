@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"time"
 )
 
 const addXP = `-- name: AddXP :many
@@ -154,6 +155,37 @@ func (q *Queries) CardLook(ctx context.Context, db DBTX, guildID int64) (CardLoo
 	return i, err
 }
 
+const changeByRequest = `-- name: ChangeByRequest :one
+SELECT user_id, old_xp, new_xp, reason FROM xp_changes
+WHERE guild_id = $1::bigint AND actor_id = $2::bigint AND request = $3::text
+`
+
+type ChangeByRequestParams struct {
+	GuildID int64
+	ActorID int64
+	Request string
+}
+
+type ChangeByRequestRow struct {
+	UserID int64
+	OldXp  int64
+	NewXp  int64
+	Reason *string
+}
+
+// The change an actor's request already made.
+func (q *Queries) ChangeByRequest(ctx context.Context, db DBTX, arg ChangeByRequestParams) (ChangeByRequestRow, error) {
+	row := db.QueryRow(ctx, changeByRequest, arg.GuildID, arg.ActorID, arg.Request)
+	var i ChangeByRequestRow
+	err := row.Scan(
+		&i.UserID,
+		&i.OldXp,
+		&i.NewXp,
+		&i.Reason,
+	)
+	return i, err
+}
+
 const createFlushRow = `-- name: CreateFlushRow :exec
 INSERT INTO levels_flush (guild_id, seq) VALUES ($1, 0)
 ON CONFLICT DO NOTHING
@@ -297,6 +329,38 @@ func (q *Queries) ImportedCount(ctx context.Context, db DBTX, guildID int64) (in
 	return column_1, err
 }
 
+const insertChange = `-- name: InsertChange :exec
+INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason, request)
+VALUES ($1, $2, $3::bigint, $4, $5, $6,
+        $7::text, $8::text)
+`
+
+type InsertChangeParams struct {
+	GuildID int64
+	UserID  int64
+	ActorID int64
+	Via     string
+	OldXp   int64
+	NewXp   int64
+	Reason  string
+	Request string
+}
+
+// One member's XP change by staff.
+func (q *Queries) InsertChange(ctx context.Context, db DBTX, arg InsertChangeParams) error {
+	_, err := db.Exec(ctx, insertChange,
+		arg.GuildID,
+		arg.UserID,
+		arg.ActorID,
+		arg.Via,
+		arg.OldXp,
+		arg.NewXp,
+		arg.Reason,
+		arg.Request,
+	)
+	return err
+}
+
 const insertImportChanges = `-- name: InsertImportChanges :execrows
 INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason)
 SELECT $1::bigint, u.user_id, $2::bigint, 'import',
@@ -343,6 +407,23 @@ type InsertRewardParams struct {
 func (q *Queries) InsertReward(ctx context.Context, db DBTX, arg InsertRewardParams) error {
 	_, err := db.Exec(ctx, insertReward, arg.GuildID, arg.RoleID, arg.Level)
 	return err
+}
+
+const latestChange = `-- name: LatestChange :one
+SELECT COALESCE(max(id), 0)::bigint AS id FROM xp_changes WHERE guild_id = $1 AND user_id = $2
+`
+
+type LatestChangeParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+// The ID of the member's newest XP change, 0 without one.
+func (q *Queries) LatestChange(ctx context.Context, db DBTX, arg LatestChangeParams) (int64, error) {
+	row := db.QueryRow(ctx, latestChange, arg.GuildID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const leaderboardAfter = `-- name: LeaderboardAfter :many
@@ -611,44 +692,6 @@ func (q *Queries) LockFlushSeq(ctx context.Context, db DBTX, guildID int64) (int
 	return seq, err
 }
 
-const lockImportCurrent = `-- name: LockImportCurrent :many
-SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
-ORDER BY user_id
-FOR UPDATE
-`
-
-type LockImportCurrentParams struct {
-	GuildID int64
-	UserIds []int64
-}
-
-type LockImportCurrentRow struct {
-	UserID int64
-	Xp     int64
-}
-
-// The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
-// order the flush writes in) until the transaction ends.
-func (q *Queries) LockImportCurrent(ctx context.Context, db DBTX, arg LockImportCurrentParams) ([]LockImportCurrentRow, error) {
-	rows, err := db.Query(ctx, lockImportCurrent, arg.GuildID, arg.UserIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LockImportCurrentRow
-	for rows.Next() {
-		var i LockImportCurrentRow
-		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockRewards = `-- name: LockRewards :exec
 SELECT pg_advisory_xact_lock(hashtextextended('level_roles', $1::bigint))
 `
@@ -658,6 +701,44 @@ SELECT pg_advisory_xact_lock(hashtextextended('level_roles', $1::bigint))
 func (q *Queries) LockRewards(ctx context.Context, db DBTX, guildID int64) error {
 	_, err := db.Exec(ctx, lockRewards, guildID)
 	return err
+}
+
+const lockXP = `-- name: LockXP :many
+SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
+ORDER BY user_id
+FOR UPDATE
+`
+
+type LockXPParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+type LockXPRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
+// order the flush writes in) until the transaction ends.
+func (q *Queries) LockXP(ctx context.Context, db DBTX, arg LockXPParams) ([]LockXPRow, error) {
+	rows, err := db.Query(ctx, lockXP, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockXPRow
+	for rows.Next() {
+		var i LockXPRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markBack = `-- name: MarkBack :one
@@ -716,6 +797,58 @@ func (q *Queries) MarkLeft(ctx context.Context, db DBTX, arg MarkLeftParams) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const memberChanges = `-- name: MemberChanges :many
+SELECT id, actor_id, via, old_xp, new_xp, reason, at FROM xp_changes
+WHERE guild_id = $1 AND user_id = $2
+ORDER BY id DESC
+LIMIT $3
+`
+
+type MemberChangesParams struct {
+	GuildID int64
+	UserID  int64
+	N       int32
+}
+
+type MemberChangesRow struct {
+	ID      int64
+	ActorID *int64
+	Via     string
+	OldXp   int64
+	NewXp   int64
+	Reason  *string
+	At      time.Time
+}
+
+// The member's newest XP changes, newest first.
+func (q *Queries) MemberChanges(ctx context.Context, db DBTX, arg MemberChangesParams) ([]MemberChangesRow, error) {
+	rows, err := db.Query(ctx, memberChanges, arg.GuildID, arg.UserID, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MemberChangesRow
+	for rows.Next() {
+		var i MemberChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.Via,
+			&i.OldXp,
+			&i.NewXp,
+			&i.Reason,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const memberRank = `-- name: MemberRank :one
@@ -1061,6 +1194,31 @@ func (q *Queries) SaveCustomCardLook(ctx context.Context, db DBTX, arg SaveCusto
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setXP = `-- name: SetXP :exec
+INSERT INTO xp (guild_id, user_id, xp, left_at)
+VALUES ($1, $2, $3, CASE WHEN $4::boolean THEN NULL ELSE now() END)
+ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp
+`
+
+type SetXPParams struct {
+	GuildID  int64
+	UserID   int64
+	Xp       int64
+	InServer bool
+}
+
+// The member's XP set, their messages, last award and left_at kept; a new row reads as left when the
+// member isn't in the server.
+func (q *Queries) SetXP(ctx context.Context, db DBTX, arg SetXPParams) error {
+	_, err := db.Exec(ctx, setXP,
+		arg.GuildID,
+		arg.UserID,
+		arg.Xp,
+		arg.InServer,
+	)
+	return err
 }
 
 const syncOutbox = `-- name: SyncOutbox :one

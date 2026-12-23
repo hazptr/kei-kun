@@ -248,11 +248,161 @@
   "@not_allowed": {
     "description": "Answer to a /leaderboard page button pressed by anyone but the member who ran the command."
   },
+  "cmd_xp": "Change a member's XP",
+  "@cmd_xp": {
+    "description": "Command description of /xp."
+  },
+  "cmd_xp_set": "Set a member's XP",
+  "@cmd_xp_set": {
+    "description": "Description of /xp set."
+  },
+  "cmd_xp_add": "Give a member XP",
+  "@cmd_xp_add": {
+    "description": "Description of /xp add."
+  },
+  "cmd_xp_remove": "Take XP from a member",
+  "@cmd_xp_remove": {
+    "description": "Description of /xp remove."
+  },
+  "opt_xp_member": "Whose XP",
+  "@opt_xp_member": {
+    "description": "Option description of /xp: the member whose XP is changed."
+  },
+  "opt_amount": "How much XP",
+  "@opt_amount": {
+    "description": "Option description of /xp: the amount of XP."
+  },
+  "opt_reason": "Why, for the mod log",
+  "@opt_reason": {
+    "description": "Option description of /xp: the reason, posted to the mod log and kept."
+  },
+  "xp.changed": "XP: {old, number} → {new, number} (level {from, number} → {to, number})",
+  "@xp.changed": {
+    "description": "Answer of /xp: a member's XP and level before and after.",
+    "placeholders": {
+      "old": {
+        "type": "int"
+      },
+      "new": {
+        "type": "int"
+      },
+      "from": {
+        "type": "int"
+      },
+      "to": {
+        "type": "int"
+      }
+    }
+  },
+  "xp.same": "XP: no change.",
+  "@xp.same": {
+    "description": "Refusal of an XP change: the member has exactly that much XP already."
+  },
+  "xp.amount": "Amount must be {min, number} to {max, number}.",
+  "@xp.amount": {
+    "description": "Refusal of an XP change: the amount is out of range.",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "xp.no_reason": "Reason: empty.",
+  "@xp.no_reason": {
+    "description": "Refusal of an XP change without a reason."
+  },
+  "xp.long_reason": "Reason: over {max, number} characters.",
+  "@xp.long_reason": {
+    "description": "Refusal of an XP change: the reason is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "xp.bad_reason": "Reason: invalid character.",
+  "@xp.bad_reason": {
+    "description": "Refusal of an XP change: the reason holds a character that can't be stored."
+  },
+  "xp.unsaved": "XP can't be saved right now. Nothing changed.",
+  "@xp.unsaved": {
+    "description": "Refusal of an XP change: the database can't be written."
+  },
+  "xp.unknown": "The database gave no answer. Check the member's XP before trying again.",
+  "@xp.unknown": {
+    "description": "Answer of /xp when the database failed while saving: the change may or may not have been made."
+  },
+  "xp.stale": "Someone changed this member's XP.",
+  "@xp.stale": {
+    "description": "Refusal of setting XP on the dashboard: another staff member's change came in since the page was loaded; the page shows it."
+  },
+  "xp.reused": "Already changed. Open the dialog again.",
+  "@xp.reused": {
+    "description": "Refusal of an XP change on the dashboard: this dialog made another change before."
+  },
+  "xp.from_to": "{old, number} → {new, number}",
+  "@xp.from_to": {
+    "description": "Mod-log post of an XP change: the XP, or the level, before and after.",
+    "placeholders": {
+      "old": {
+        "type": "int"
+      },
+      "new": {
+        "type": "int"
+      }
+    }
+  },
+  "xp.log_title": "XP changed",
+  "@xp.log_title": {
+    "description": "Title of the mod-log post when staff change a member's XP."
+  },
+  "xp.log_member": "Member",
+  "@xp.log_member": {
+    "description": "Field name in the mod-log post of an XP change: whose XP."
+  },
+  "xp.log_moderator": "Moderator",
+  "@xp.log_moderator": {
+    "description": "Field name in the mod-log post of an XP change: who changed it."
+  },
+  "xp.log_xp": "XP",
+  "@xp.log_xp": {
+    "description": "Field name in the mod-log post of an XP change: the XP before and after."
+  },
+  "xp.log_level": "Level",
+  "@xp.log_level": {
+    "description": "Field name in the mod-log post of an XP change: the level before and after."
+  },
+  "xp.log_reason": "Reason",
+  "@xp.log_reason": {
+    "description": "Field name in the mod-log post of an XP change."
+  },
+  "xp.log_dashboard": "via dashboard",
+  "@xp.log_dashboard": {
+    "description": "Footer of the mod-log post of an XP change made on the dashboard."
+  },
+  "audit.xp": "XP of {member}: {old, number} → {new, number}",
+  "@audit.xp": {
+    "description": "Dashboard audit summary: staff changed a member's XP. member is the member's ID.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "old": {
+        "type": "int"
+      },
+      "new": {
+        "type": "int"
+      }
+    }
+  },
   "cap_xp": "Change XP",
   "@cap_xp": {
     "description": "Capability label (levels.xp): set, add or remove a member's XP."
   },
-  "cap_xp_help": "Set, add or remove a member's XP with /xp.",
+  "cap_xp_help": "Set, add or remove a member's XP with /xp or on their page.",
   "@cap_xp_help": {
     "description": "Capability help (levels.xp)."
   },

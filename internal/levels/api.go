@@ -1,7 +1,11 @@
 package levels
 
 import (
+	"time"
+
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // The Levels section's API (ADR 0015 §11): paths and wire types. tygo turns this file into
@@ -22,7 +26,105 @@ const (
 	// GET counts them through the same code (ResyncPreview), for the confirmation; ?member=<id>
 	// counts the one member.
 	PathResync = "/resync"
+	// PathMember is a member's XP, level and rank for the member page, and the last changes staff or an
+	// import made (GET: MemberLevels); 404 not_found for what isn't an ID.
+	PathMember = "/members/{user}"
+	// PathMemberXP changes the XP of member {user} as /xp does (POST: XPChange, answered with
+	// XPChanged): 404 not_found for an ID no account has, 409 conflict when someone changed it since
+	// XPChange.Base, 422 validation naming amount, reason or neither ("": a bot), 503
+	// discord_unavailable while Discord doesn't say who it is, and 503 xp_unsaved, nothing changed.
+	PathMemberXP = "/members/{user}/xp"
 )
+
+// CodeXPUnsaved is 503 of PathMemberXP: the XP earned lately couldn't be saved first, so nothing
+// changed.
+const CodeXPUnsaved = "xp_unsaved"
+
+// Limits of an XP change, shared with the dialog.
+const (
+	// MaxXPAmount is the most XP a change takes, the most a member may have (MaxXP, a test pins them
+	// equal). The least is 0 to set, 1 to add or remove.
+	MaxXPAmount = 1_000_000_000
+	// MaxXPReason is the most characters of a change's reason.
+	MaxXPReason = 512
+	// MaxXPOnce is the longest XPChange.Once.
+	MaxXPOnce = 64
+)
+
+// MemberLevels is GET /members/{user}: zeros for someone without XP.
+type MemberLevels struct {
+	// XP is all the member earned, the last seconds' included; Level what it reaches, Into the XP past
+	// that level and Need what the next one takes.
+	XP    int64 `json:"xp"`
+	Level int   `json:"level"`
+	Into  int64 `json:"into"`
+	Need  int64 `json:"need"`
+	// Rank is the place among the members in the server, by saved XP; 0 for none.
+	Rank int64 `json:"rank"`
+	// Messages counted; null when an import set the XP, as the count began only then.
+	Messages *int64 `json:"messages" tstype:"number | null,required"`
+	// Changes are the newest changes of their XP, newest first; absent without levels.xp.
+	Changes []XPChangeRow `json:"changes,omitzero" tstype:",optional"`
+	// People names who made them.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// MemberChanges is how many changes MemberLevels lists.
+const MemberChanges = 10
+
+// XPVia is how a change was made.
+type XPVia string
+
+// How a change is made.
+const (
+	XPViaCommand   XPVia = "command"
+	XPViaCLI       XPVia = "cli"
+	XPViaDashboard XPVia = "dashboard"
+	XPViaImport    XPVia = "import"
+)
+
+// XPChangeRow is one change of a member's XP by staff or an import.
+type XPChangeRow struct {
+	ID int64 `json:"id"`
+	// Actor is who made it; null for an import run without a name.
+	Actor  *snowflake.ID `json:"actor" tstype:"string | null,required"`
+	Via    XPVia         `json:"via"`
+	OldXP  int64         `json:"oldXp"`
+	NewXP  int64         `json:"newXp"`
+	Reason string        `json:"reason"` // "" for none
+	At     time.Time     `json:"at"`
+}
+
+// XPOp is what a change does with its amount.
+type XPOp string
+
+// The XP changes.
+const (
+	XPSet    XPOp = "set"
+	XPAdd    XPOp = "add"
+	XPRemove XPOp = "remove"
+)
+
+// XPChange is POST /members/{user}/xp.
+type XPChange struct {
+	Op     XPOp   `json:"op"`
+	Amount int64  `json:"amount"`
+	Reason string `json:"reason"`
+	// Once is a random ID of the dialog's, the same at each press: a change sent again after its
+	// answer was lost is answered as it was made, and made once.
+	Once string `json:"once"`
+	// Base is the ID of the member's newest change on the page (MemberLevels.Changes), 0 for none: 409 conflict when there is
+	// a newer one. Of a set alone; adding and removing go by whatever XP there is.
+	Base int64 `json:"base,omitempty"`
+}
+
+// XPChanged is what a change did.
+type XPChanged struct {
+	OldXP    int64 `json:"oldXp"`
+	NewXP    int64 `json:"newXp"`
+	OldLevel int   `json:"oldLevel"`
+	NewLevel int   `json:"newLevel"`
+}
 
 // Limits of the rewards, shared with the app's form.
 const (

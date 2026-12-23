@@ -32,8 +32,8 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider: every staff member may view the section (dashboard.use).
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
-// API implements webapi.Provider: the rewards under dashboard.use, their changes under
-// levels.rewards, the cards' look under levels.cards, the Amari import under levels.import.
+// API implements webapi.Provider: the rewards and a member's levels under dashboard.use, their changes under
+// levels.rewards, a member's XP under levels.xp, the cards' look under levels.cards, the Amari import under levels.import.
 func (m *Module) API(r *webapi.Router) {
 	all, w := r.Need(webapi.CapUse), r.Need(CapRewards)
 	webapi.Get(all, PathRewards, m.getRewards)
@@ -41,6 +41,8 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Delete(w, PathReward, m.removeReward)
 	webapi.Get(w, PathResync, m.resyncPreview)
 	webapi.Post(w, PathResync, m.resync)
+	webapi.Get(all, PathMember, m.getMember)
+	webapi.Post(r.Need(CapXP), PathMemberXP, m.adjustXP)
 	m.cardRoutes(r.Need(CapCards))
 	m.importRoutes(r.Need(CapImport))
 }

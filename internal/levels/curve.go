@@ -5,7 +5,7 @@ import "sort"
 // The curve (ADR 0015 §3): code, not a setting, since changing it would move every member's
 // level.
 const (
-	// MaxXP caps a member's XP everywhere it is written (the flush, later /xp and the import),
+	// MaxXP caps a member's XP everywhere it is written (the flush, staff's changes and the import),
 	// so Level is total and every value fits int64 arithmetic with room.
 	MaxXP int64 = 1_000_000_000
 	// MaxLevel is Level(MaxXP): Cum(838) = 996,664,825 ≤ MaxXP < Cum(839).

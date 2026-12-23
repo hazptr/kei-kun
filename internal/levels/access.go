@@ -7,10 +7,10 @@ import (
 )
 
 // The module's capabilities and scope (ADR 0018 §11, §13): the dashboard's reward and resync
-// routes need CapRewards, the cards' look CapCards, the Amari import's CapImport (section.go); /xp declares CapXP in its
-// Caps when it lands.
+// routes need CapRewards, the cards' look CapCards, the Amari import's CapImport (section.go), /xp and
+// the member page's Adjust XP CapXP.
 const (
-	// CapXP is /xp set, add and remove.
+	// CapXP is /xp set, add and remove, and Adjust XP on the member page.
 	CapXP core.CapID = "levels.xp"
 	// CapRewards adds and removes role rewards; Manage Roles is required besides the grant.
 	CapRewards core.CapID = "levels.rewards"

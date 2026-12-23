@@ -9,16 +9,23 @@ import {
   MapLevels,
   MaxImportFile,
   MaxRewardLevel,
+  MaxXPAmount,
   type Outbox,
   PathCardImage,
   PathCardPreview,
   PathCards,
   PathImport,
   PathImportDryRun,
+  PathMember,
+  PathMemberXP,
   PathResync,
   PathReward,
   PathRewards,
   type Rewards,
+  XPAdd,
+  type XPOp,
+  XPRemove,
+  XPSet,
 } from "@/api/gen/levels";
 
 // The levels section's requests and the client-side checks its form hints at; the server is
@@ -42,6 +49,37 @@ export const rewardsPath = `${apiBase}${PathRewards}`;
 /** DELETE /rewards/{role}'s path. */
 export function rewardPath(role: string): string {
   return `${apiBase}${PathReward.replace("{role}", encodeURIComponent(role))}`;
+}
+
+/** The capability that changes members' XP (levels.xp). */
+export const capXP = "levels.xp";
+
+/** The query key of a member's levels. */
+export function memberKey(id: string) {
+  return ["levels", "member", id] as const;
+}
+
+/** GET /members/{user}'s path. */
+export function memberLevelsPath(id: string): string {
+  return `${apiBase}${PathMember.replace("{user}", encodeURIComponent(id))}`;
+}
+
+/** POST /members/{user}/xp's path. */
+export function memberXPPath(id: string): string {
+  return `${apiBase}${PathMemberXP.replace("{user}", encodeURIComponent(id))}`;
+}
+
+/** The XP changes, in the order offered. */
+export const xpOps: readonly XPOp[] = [XPAdd, XPRemove, XPSet];
+
+/** The amount typed for a change: a whole number the change takes, else undefined. */
+export function amountOf(op: XPOp, s: string): number | undefined {
+  const v = s.trim();
+  if (!/^\d{1,10}$/.test(v)) {
+    return undefined;
+  }
+  const n = Number(v);
+  return n >= (op === XPSet ? 0 : 1) && n <= MaxXPAmount ? n : undefined;
 }
 
 /** The query key of the members a resync would queue (GET /resync). */

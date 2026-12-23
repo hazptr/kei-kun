@@ -96,6 +96,15 @@ func msgAuditRewardRemoved(role string) core.Msg {
 	}
 }
 
+// msgAuditXp: "XP of {member}: {old, number} → {new, number}"
+func msgAuditXp(member string, old, new int) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.xp",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "old", Value: old}, {Name: "new", Value: new}},
+		Pattern: "XP of {member}: {old, number} → {new, number}",
+	}
+}
+
 // msgBot: "Bots earn no XP."
 func msgBot() core.Msg {
 	return core.Msg{
@@ -160,11 +169,11 @@ func msgCapXp() core.Msg {
 	}
 }
 
-// msgCapXpHelp: "Set, add or remove a member's XP with /xp."
+// msgCapXpHelp: "Set, add or remove a member's XP with /xp or on their page."
 func msgCapXpHelp() core.Msg {
 	return core.Msg{
 		ID:      "levels.cap_xp_help",
-		Pattern: "Set, add or remove a member's XP with /xp.",
+		Pattern: "Set, add or remove a member's XP with /xp or on their page.",
 	}
 }
 
@@ -335,6 +344,38 @@ func msgCmdRank() core.Msg {
 	return core.Msg{
 		ID:      "levels.cmd_rank",
 		Pattern: "Show a member's level and rank",
+	}
+}
+
+// msgCmdXp: "Change a member's XP"
+func msgCmdXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_xp",
+		Pattern: "Change a member's XP",
+	}
+}
+
+// msgCmdXpAdd: "Give a member XP"
+func msgCmdXpAdd() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_xp_add",
+		Pattern: "Give a member XP",
+	}
+}
+
+// msgCmdXpRemove: "Take XP from a member"
+func msgCmdXpRemove() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_xp_remove",
+		Pattern: "Take XP from a member",
+	}
+}
+
+// msgCmdXpSet: "Set a member's XP"
+func msgCmdXpSet() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_xp_set",
+		Pattern: "Set a member's XP",
 	}
 }
 
@@ -692,6 +733,14 @@ func msgNotRecordedTitle(n int) core.Msg {
 	}
 }
 
+// msgOptAmount: "How much XP"
+func msgOptAmount() core.Msg {
+	return core.Msg{
+		ID:      "levels.opt_amount",
+		Pattern: "How much XP",
+	}
+}
+
 // msgOptMember: "Member to show (default: you)"
 func msgOptMember() core.Msg {
 	return core.Msg{
@@ -705,6 +754,22 @@ func msgOptPublic() core.Msg {
 	return core.Msg{
 		ID:      "levels.opt_public",
 		Pattern: "Post the answer in the channel",
+	}
+}
+
+// msgOptReason: "Why, for the mod log"
+func msgOptReason() core.Msg {
+	return core.Msg{
+		ID:      "levels.opt_reason",
+		Pattern: "Why, for the mod log",
+	}
+}
+
+// msgOptXpMember: "Whose XP"
+func msgOptXpMember() core.Msg {
+	return core.Msg{
+		ID:      "levels.opt_xp_member",
+		Pattern: "Whose XP",
 	}
 }
 
@@ -839,5 +904,153 @@ func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "levels.section.title",
 		Pattern: "Levels",
+	}
+}
+
+// msgXpAmount: "Amount must be {min, number} to {max, number}."
+func msgXpAmount(min, max int) core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.amount",
+		Args:    []core.Arg{{Name: "min", Value: min}, {Name: "max", Value: max}},
+		Pattern: "Amount must be {min, number} to {max, number}.",
+	}
+}
+
+// msgXpBadReason: "Reason: invalid character."
+func msgXpBadReason() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.bad_reason",
+		Pattern: "Reason: invalid character.",
+	}
+}
+
+// msgXpChanged: "XP: {old, number} → {new, number} (level {from, number} → {to, number})"
+func msgXpChanged(old, new, from, to int) core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.changed",
+		Args:    []core.Arg{{Name: "old", Value: old}, {Name: "new", Value: new}, {Name: "from", Value: from}, {Name: "to", Value: to}},
+		Pattern: "XP: {old, number} → {new, number} (level {from, number} → {to, number})",
+	}
+}
+
+// msgXpFromTo: "{old, number} → {new, number}"
+func msgXpFromTo(old, new int) core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.from_to",
+		Args:    []core.Arg{{Name: "old", Value: old}, {Name: "new", Value: new}},
+		Pattern: "{old, number} → {new, number}",
+	}
+}
+
+// msgXpLogDashboard: "via dashboard"
+func msgXpLogDashboard() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_dashboard",
+		Pattern: "via dashboard",
+	}
+}
+
+// msgXpLogLevel: "Level"
+func msgXpLogLevel() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_level",
+		Pattern: "Level",
+	}
+}
+
+// msgXpLogMember: "Member"
+func msgXpLogMember() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_member",
+		Pattern: "Member",
+	}
+}
+
+// msgXpLogModerator: "Moderator"
+func msgXpLogModerator() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_moderator",
+		Pattern: "Moderator",
+	}
+}
+
+// msgXpLogReason: "Reason"
+func msgXpLogReason() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_reason",
+		Pattern: "Reason",
+	}
+}
+
+// msgXpLogTitle: "XP changed"
+func msgXpLogTitle() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_title",
+		Pattern: "XP changed",
+	}
+}
+
+// msgXpLogXp: "XP"
+func msgXpLogXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.log_xp",
+		Pattern: "XP",
+	}
+}
+
+// msgXpLongReason: "Reason: over {max, number} characters."
+func msgXpLongReason(max int) core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.long_reason",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Reason: over {max, number} characters.",
+	}
+}
+
+// msgXpNoReason: "Reason: empty."
+func msgXpNoReason() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.no_reason",
+		Pattern: "Reason: empty.",
+	}
+}
+
+// msgXpReused: "Already changed. Open the dialog again."
+func msgXpReused() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.reused",
+		Pattern: "Already changed. Open the dialog again.",
+	}
+}
+
+// msgXpSame: "XP: no change."
+func msgXpSame() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.same",
+		Pattern: "XP: no change.",
+	}
+}
+
+// msgXpStale: "Someone changed this member's XP."
+func msgXpStale() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.stale",
+		Pattern: "Someone changed this member's XP.",
+	}
+}
+
+// msgXpUnknown: "The database gave no answer. Check the member's XP before trying again."
+func msgXpUnknown() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.unknown",
+		Pattern: "The database gave no answer. Check the member's XP before trying again.",
+	}
+}
+
+// msgXpUnsaved: "XP can't be saved right now. Nothing changed."
+func msgXpUnsaved() core.Msg {
+	return core.Msg{
+		ID:      "levels.xp.unsaved",
+		Pattern: "XP can't be saved right now. Nothing changed.",
 	}
 }

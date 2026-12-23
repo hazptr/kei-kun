@@ -107,7 +107,7 @@ type answerLocales interface {
 	Descriptions(m core.Msg) map[discord.Locale]string
 }
 
-// Commands implements core.Commander: /rank and /leaderboard, for everyone.
+// Commands implements core.Commander: /rank and /leaderboard, for everyone, and /xp under levels.xp.
 func (m *Module) Commands() []core.Command {
 	desc := func(msg core.Msg) (string, map[discord.Locale]string) {
 		return msg.English(), m.locales.Descriptions(msg)
@@ -126,7 +126,7 @@ func (m *Module) Commands() []core.Command {
 		},
 		Caps:  map[string]core.CapID{"/" + cmdRank: core.Public},
 		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdRank, m.slashRank) },
-	}, m.leaderboardCommand()}
+	}, m.leaderboardCommand(), m.xpCommand()}
 }
 
 // rankMember is whom a rank card is of.

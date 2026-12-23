@@ -16,14 +16,6 @@ import { type MessageId, t } from "@/app/strings";
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/mod";
 
-/** A new random ID for a dialog's requests (MaxOnce). Not crypto.randomUUID: a dashboard on http
- * has none. */
-export function onceId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
 /** The capability of Warn and Note (mod.CapWarn). */
 export const capWarn = "mod.warn";
 

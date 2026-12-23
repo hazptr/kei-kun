@@ -153,6 +153,7 @@ function answers(): Record<string, unknown> {
     "/api/m/levels/rewards": levels.rewards({ outbox: { due: 0, retrying: 0 } }),
     "/api/m/levels/cards": levels.cards(),
     "/api/m/levels/resync": { members: 12 },
+    [`/api/m/levels/members/${ana}`]: levels.memberLevels(),
   };
 }
 
@@ -167,6 +168,7 @@ const allCaps = [
   "levels.cards",
   "levels.import",
   "levels.rewards",
+  "levels.xp",
   "sticky.manage",
 ];
 
@@ -259,6 +261,7 @@ describe("a minute of each page", () => {
         // The header and the history share it.
         [`/api/m/modlog/people/${ana}`]: 6,
         "/api/m/modlog/channels": 1,
+        [`/api/m/levels/members/${ana}`]: 6,
       },
     ],
     ["/m/settings/modules", { "/api/modules": 6 }],

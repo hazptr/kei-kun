@@ -460,7 +460,7 @@ func TestResyncRoute(t *testing.T) {
 }
 
 // TestSectionCaps: the section is every staff member's (dashboard.use) to read; adding and
-// removing are levels.rewards, the cards' look levels.cards, the Amari import levels.import. The dashboard enforces both (ADR 0018 §8).
+// removing are levels.rewards, a member's XP levels.xp, the cards' look levels.cards, the Amari import levels.import. The dashboard enforces both (ADR 0018 §8).
 func TestSectionCaps(t *testing.T) {
 	t.Parallel()
 	s, err := webapi.Collect(newSectionHarness(t).m)
@@ -473,7 +473,7 @@ func TestSectionCaps(t *testing.T) {
 	}
 	want := []string{
 		"GET /rewards dashboard.use read", "POST /rewards levels.rewards change", "DELETE /rewards/{role} levels.rewards change",
-		"GET /resync levels.rewards read", "POST /resync levels.rewards change",
+		"GET /resync levels.rewards read", "POST /resync levels.rewards change", "GET /members/{user} dashboard.use read", "POST /members/{user}/xp levels.xp change",
 		"GET /cards levels.cards read", "POST /cards levels.cards change", "POST /cards/image levels.cards change",
 		"DELETE /cards/image levels.cards change", "GET /cards/preview levels.cards read",
 		"POST /import/dry-run levels.import query", "POST /import levels.import change",

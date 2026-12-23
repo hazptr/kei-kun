@@ -1,5 +1,13 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { Cards, ImportReport, Reward, RewardRole, Rewards } from "@/api/gen/levels";
+import type {
+  Cards,
+  ImportReport,
+  MemberLevels,
+  Reward,
+  RewardRole,
+  Rewards,
+  XPChangeRow,
+} from "@/api/gen/levels";
 
 // The levels tests' data: a server with rewards in every state and roles the viewer can and
 // can't add.
@@ -75,6 +83,40 @@ export function cards(over: Partial<Cards> = {}): Cards {
     version: 0,
     hasImage: false,
     imageRev: 0,
+    ...over,
+  };
+}
+
+/** Who made the changes. */
+export const rowan = "1188000000000000500";
+
+export function xpChange(over: Partial<XPChangeRow> = {}): XPChangeRow {
+  return {
+    id: 7,
+    actor: rowan,
+    via: "dashboard",
+    oldXp: 1000,
+    newXp: 1500,
+    reason: "Event prize",
+    at: "2026-12-20T10:00:00Z",
+    ...over,
+  };
+}
+
+/** A member at level 5, second in the server, with two changes. */
+export function memberLevels(over: Partial<MemberLevels> = {}): MemberLevels {
+  return {
+    xp: 1500,
+    level: 5,
+    into: 350,
+    need: 475,
+    rank: 2,
+    messages: 1234,
+    changes: [
+      xpChange(),
+      xpChange({ id: 3, actor: null, via: "import", oldXp: 0, newXp: 1000, reason: "" }),
+    ],
+    people: { [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false } },
     ...over,
   };
 }
