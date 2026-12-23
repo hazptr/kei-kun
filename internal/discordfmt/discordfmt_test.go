@@ -1,6 +1,7 @@
 package discordfmt
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -233,6 +234,14 @@ func TestSafeLink(t *testing.T) {
 		if got := SafeLink(tc.u, prefix, 200) != ""; got != tc.want {
 			t.Errorf("SafeLink(%q) linked %v, want %v", tc.u, got, tc.want)
 		}
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	t.Parallel()
+	got := Addresses("discord.gg/abc <https://PTB.Discord.com/invite/x> discord.js discord.gg discordapp.com/ y")
+	if want := []string{"discord.gg/abc", "Discord.com/invite/x", "discordapp.com/"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
 

@@ -4,8 +4,11 @@ import { type ComponentProps, useId } from "react";
 import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
+import { avatarUrl, defaultAvatarUrl } from "@/app/avatar";
+import { useNow } from "@/app/clock";
 import type { People } from "@/app/people";
 import { pollEvery, slowPollMs } from "@/app/query";
+import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { Markdown, type MentionNames, useMentionNames } from "@/components/discord-markdown";
 import { mentionedIds } from "@/components/discord-markdown-model";
@@ -19,6 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
+import { type Caller, fillEmbed, fillPlaceholders } from "./placeholders";
 
 // The tag forms' fields, and the allowed roles as badges.
 
@@ -78,6 +82,7 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
         onChange={(e) => onChange(e.target.value)}
         className="min-h-40 font-mono"
       />
+      <p className="font-mono text-muted-foreground text-xs">{t("tags.placeholders")}</p>
     </div>
   );
 }
@@ -126,12 +131,29 @@ function useTagNames(texts: readonly string[], people?: People): MentionNames {
   return people === undefined ? { roles } : { people, roles };
 }
 
-/** A tag's embed as Discord shows it. */
-export function TagEmbed({ embed, people }: { readonly embed: Embed; readonly people?: People }) {
-  return <EmbedPreview embed={embed} names={useTagNames(embedTexts(embed), people)} />;
+/** The viewer as the tag's placeholders show them. */
+function useCaller(): Caller {
+  const { user } = useSession().me;
+  const avatar = avatarUrl(user) || defaultAvatarUrl(user.id, "0");
+  return { id: user.id, name: user.name, avatar, now: useNow() };
 }
 
-/** The message a tag's body and embed make; nothing while both are blank. */
+/** A tag's embed as Discord shows it, the placeholders filled as for the viewer. `review`: the
+ * stored tag is flagged, and sends the later ones as written. */
+export function TagEmbed({
+  embed,
+  people,
+  review = false,
+}: {
+  readonly embed: Embed;
+  readonly people?: People;
+  readonly review?: boolean;
+}) {
+  const shown = fillEmbed(embed, useCaller(), !review);
+  return <EmbedPreview embed={shown} names={useTagNames(embedTexts(shown), people)} />;
+}
+
+/** The message a tag's body and embed make once saved; nothing while both are blank. */
 export function TagPreview({
   content,
   embed,
@@ -142,7 +164,8 @@ export function TagPreview({
   readonly people?: People;
 }) {
   const shown = embed === null ? null : trimEmbed(embed);
-  const names = useMentionNames([content], useTagNames([content], people));
+  const text = fillPlaceholders(content, useCaller(), true);
+  const names = useMentionNames([text], useTagNames([text], people));
   const labelId = useId();
   if (content.trim() === "" && shown === null) {
     return null;
@@ -154,7 +177,7 @@ export function TagPreview({
       </span>
       {content.trim() !== "" && (
         <div className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">
-          <Markdown text={content} names={names} />
+          <Markdown text={text} names={names} />
         </div>
       )}
       {shown !== null && <TagEmbed embed={shown} {...(people !== undefined && { people })} />}

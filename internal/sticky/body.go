@@ -51,7 +51,8 @@ func hash(s string) string {
 // embeds are the body's embeds as sent; empty for a text. No placeholder is filled: a sticky
 // answers nobody.
 func (b body) embeds() []discord.Embed {
-	e := reply.Render(b.Embed, func(s string) string { return s })
+	same := func(s string) string { return s }
+	e := reply.Render(b.Embed, same, same)
 	if e == nil {
 		return []discord.Embed{}
 	}

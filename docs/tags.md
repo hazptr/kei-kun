@@ -1,8 +1,8 @@
 # Tags
 
 Package `internal/tags` ([ADR 0016](adr/0016-tags.md)). A tag is a stored text a member posts by
-name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter, five
-placeholders, an optional [embed](#embeds) and two options: the roles allowed to use it, and
+name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter,
+[placeholders](#placeholders), an optional [embed](#embeds) and two options: the roles allowed to use it, and
 whether a prefix call is deleted. Holders of `tags.manage` change them with `/tags` or in the
 dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 
@@ -57,17 +57,42 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
   left (counted) until a delete gets through again. A call its author deleted first counts
   nothing.
 
-**Placeholders**, filled in one pass (text a placeholder brings in is never read again):
+## Placeholders
+
+Filled in one pass (text a placeholder brings in is never read again), the same for a prefix call,
+`/tag` and an [auto response](#in-auto-responses):
 
 | Placeholder | Becomes |
 |---|---|
 | `{user}` | The caller's shown name (nickname, global name, username), Markdown escaped |
 | `{mention}` | A mention of the caller, which pings them |
 | `{channel}` | A mention of the channel |
-| `{args}` | The text after the name, as typed (empty for `/tag`) |
+| `{args}` | The text after the name, as typed (empty for `/tag` and in an auto response) |
+| `{args:text}` | `{args}`, or `text` without arguments |
+| `{args_url}`, `{args_url:text}` | The same, encoded for a link: `https://example.org/search?q={args_url}` |
+| `{date}` | Today, shown by Discord in each reader's own time zone and language |
+| `{random:a\|b\|c}` | One of the choices, picked at each use. An empty choice is allowed (a tag left with nothing to send isn't sent). |
 | `{avatar}` | A link to the caller's avatar (their server avatar, else their own); for an embed's icons and images |
 
-Any other text in braces is sent as written; there is no TagScript.
+Any other text in braces is sent as written; there is no TagScript: no conditions, and no
+placeholder inside another. A default and the choices are one line without braces, white space
+around them dropped; `{random:…}` needs at least two choices.
+
+- **`{args_url}`** encodes everything but ASCII letters, digits, `-` and `.` (`_` and `~` too, which are
+  Markdown), so arguments can't leave the link, format text, mention or hide a link. At most 500 encoded
+  characters are used, whole characters only.
+- **`{args:text}`** shows arguments that hold a link with their `[` and `]` escaped, so `[text](link)`
+  can't hide where it leads, also when the body opens or closes the bracket. In an embed's link they
+  stay as typed; inside the body's own code the backslashes show. `{args}` shows them as typed
+  everywhere, `[text](link)` included.
+- **`{date}`** is Discord's timestamp. An embed's author and footer hold no Markdown, so it shows as
+  `<t:…:D>` there.
+- **Needs review**: a tag flagged for review reads only `{user}`, `{mention}`, `{channel}`, `{args}` and
+  `{avatar}`, and sends the others as written, until someone saves an edit. That keeps the meaning of
+  an [import](#import) written for another bot. Tags stored before the other placeholders existed were
+  flagged once if they held one.
+- **Rolling back**: a tag an older version saves with a later placeholder as text fills it in after the
+  next upgrade; after `goose down` and up again, a tag that used one sends it as text until edited.
 
 ## In auto responses
 
@@ -81,7 +106,7 @@ A tag may have one embed: title, title link, color, description, up to 25 fields
 inline), author (name, icon), footer (text, icon), image and thumbnail. With an embed the body may
 be empty. Discord's limits apply on save: title and author 256 characters, description 4,096,
 field name 256 and value 1,024, footer 2,048, all texts together 6,000. Each link is
-`http://`/`https://` or starts with `{avatar}` or `{args}`. Empty parts are dropped.
+`http://`/`https://` or starts with `{avatar}`, `{args}`, `{args:…}` or `{random:…}`. Empty parts are dropped.
 
 The placeholders fill the embed's texts and links as they fill the body. A text the placeholders
 make too long is cut to its limit and to what is left of the 6,000 total, filled in the order
@@ -102,7 +127,15 @@ mentions and ping no one.
 link, the message is sent with embeds suppressed, so a member can't make the bot post a preview
 of a page of their choice. Discord suppresses per message, so the body's own links show no
 preview in that message either. A tag with an embed would lose it that way, so there the
-arguments' links are put in `<…>` instead, which shows no preview.
+arguments' links are put in `<…>` instead, which shows no preview. The same goes for a link whose host
+the arguments write (`https://{args_url}`), and for an invite or another Discord address they bring
+in or complete (`discord.gg/abc`, `discord.gg/{args_url}`); one without a scheme beside an embed
+gets a zero-width space, so it doesn't link. A link that only takes them further on
+(`https://example.org/?q={args_url}`) keeps its preview.
+
+**Nothing to send**: a tag that comes out empty (a body of `{args}` alone, called without any) isn't
+sent, counts no use and starts no cooldown. `/tag` answers `Nothing to send.` privately, a prefix call
+gets no answer.
 
 **Length**: a body is at most 2,000 UTF-16 units when saved. If the placeholders make the text
 longer (a long `{args}`), it is cut to 2,000 with `…`.
@@ -154,7 +187,10 @@ The Tags section, under `dashboard.use`, has three pages:
   "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes call".
   *Export* downloads `tags.json`; *Import* (holders of `tags.import`) opens the import.
 - **New tag** (`/m/tags/new`): name, body, the embed (*Add embed*:
-  [the embed editor](dashboard.md#embeds)), a preview of the message as Discord shows it, allowed roles (the settings pages' role
+  [the embed editor](dashboard.md#embeds)), a
+  preview of the message as Discord shows it, the [placeholders](#placeholders) filled in as for the
+  viewer, without arguments: `{random:…}` shows its first choice, and `{channel}` and arguments without
+  a default stay as written, allowed roles (the settings pages' role
   picker; none reads Everyone) and Delete prefix call.
 - **Tag** (`/m/tags/<id>`): the whole tag with its embed's preview, the review notes of an
   imported tag, and its options. Holders of `tags.manage` can edit the body, embed and options,
@@ -234,7 +270,7 @@ migrate, so the bot must have started once. A tag the file names no owner for go
 The documented shape (`--format kei`, also what `/tags export` writes):
 
 ```json
-{"tags": [
+{"version": 2, "tags": [
   {"name": "guide", "content": "Read the guide: …", "aliases": ["howto"],
    "owner_id": "123456789012345678", "uses": 12, "created_at": "2024-03-01T10:00:00Z",
    "allowed_roles": ["234567890123456789"], "delete_call": true,
@@ -242,7 +278,9 @@ The documented shape (`--format kei`, also what `/tags export` writes):
 ]}
 ```
 
-Only `name` and `content` (or `embed`) are required; no `allowed_roles` is everyone, no
+`version` 2 says the file knows every [placeholder](#placeholders). Without it (an export from before
+them, a file for another bot), only the first five are read: a body with another is flagged "Needs
+review" and sends it as written. A file with it says itself what needs review, by `review_notes`. Only `name` and `content` (or `embed`) are required; no `allowed_roles` is everyone, no
 `delete_call` keeps calls, `embed` is the [embed](#embeds) under Discord's names, `review_notes`
 say why the body needs review. Unknown fields are refused.
 
@@ -281,7 +319,7 @@ lists them in the report (`translated: …`):
 | `role_wl` | Allowed roles (narrowed by `{require}`) |
 
 Carl's `{target}` means the member mentioned in the call; kei-kun has no such placeholder, so it
-becomes the caller (noted in the report). Everything else (conditions, `{random}`, `{range}`,
+becomes the caller (noted in the report). Everything else (conditions, `{random}` even where kei-kun has one, `{range}`,
 variables, `{c:…}` commands, `{strf}`, a `{require}` naming channels or roles the server lacks, …)
 stays as written: the report gives a one-line reason per block, and the tag is flagged "Needs
 review" with those reasons as its review notes. kei-kun runs no TagScript.
@@ -294,8 +332,8 @@ One transaction, under the same name and length rules as the commands:
 | Case | Result |
 |---|---|
 | The name is free | **created**, with its free aliases |
-| Stored under that name with the same body, embed and options | **unchanged**; missing aliases are added |
-| Stored with another body, embed or other options | **conflict** (`body differs`, `embed differs`, `options differ`), skipped. With `--replace` they are **replaced**. |
+| Stored under that name with the same body, embed, options and "Needs review" | **unchanged**; missing aliases are added |
+| Stored with one of them different | **conflict** (`body differs`, `embed differs`, `options differ`, `review differs`), skipped. With `--replace` the tag is **replaced** (`review differs` says when only the flag was). |
 | The name is another tag's alias | **conflict** |
 | Invalid (options included), named twice in the file, no owner (pass `--owner`), or past the tag limit | **skipped** |
 | An alias that is invalid (a control character, NUL included, or only dots) | **alias skipped**, the rest imports |
@@ -303,8 +341,8 @@ One transaction, under the same name and length rules as the commands:
 Running the same file twice changes nothing the second time. `--dry-run` runs the whole import and
 rolls it back, so the report shows what would happen.
 
-A body or embed with brace blocks other than the five placeholders is TagScript. It is stored as
-written, marked `(review: …)` in the report with the reasons (or `template syntax`), and flagged
+In a file without `version`, a body or embed with brace blocks other than the first five placeholders is
+TagScript. It is stored as written, marked `(review: …)` in the report with the reasons (or `template syntax`), and flagged
 "Needs review" until edited.
 
 The command prints a line per tag and alias, then a summary such as `tags import: 58 created, 0

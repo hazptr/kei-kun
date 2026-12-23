@@ -1,21 +1,22 @@
 package tags
 
 import (
-	"strings"
-
 	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // source is the tags as other features read them (tagtext.Source, ADR 0023 amendment
 // autoresp-tag), from the index.
-type source struct{ index *index }
+type source struct {
+	index    *index
+	renderer renderer
+}
 
 var _ tagtext.Source = source{}
 
 // Source is m's tags for other features, whatever m's mode and tags.shadow: those silence what the
 // module answers itself.
-func (m *Module) Source() tagtext.Source { return source{index: m.index} }
+func (m *Module) Source() tagtext.Source { return source{index: m.index, renderer: m.renderer} }
 
 // State implements tagtext.Source.
 func (s source) State() tagtext.State {
@@ -53,9 +54,8 @@ func (s source) Answer(id int64, c tagtext.Caller) (tagtext.Answer, bool) {
 	if !ok {
 		return tagtext.Answer{}, false
 	}
-	r := renderFor(t.body(), c, "")
-	template := strings.NewReplacer(phMention, c.Mention, phChannel, c.Channel, phArgs, "", phAvatar, c.Avatar)
-	return tagtext.Answer{Content: r.text, Embed: r.embed, Mentions: r.mention, Template: template.Replace(t.content)}, true
+	r := s.renderer.render(t, c, "")
+	return tagtext.Answer{Content: r.text, Embed: r.embed, Mentions: r.mention, Template: r.template}, true
 }
 
 // MayUse implements tagtext.Source, by the Tags page's rule.

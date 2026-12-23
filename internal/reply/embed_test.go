@@ -50,7 +50,7 @@ func TestLinkOK(t *testing.T) {
 
 func TestRender(t *testing.T) {
 	t.Parallel()
-	if Render(nil, strings.ToUpper) != nil {
+	if Render(nil, strings.ToUpper, strings.ToUpper) != nil {
 		t.Error("nil embed rendered")
 	}
 	fill := strings.NewReplacer("{user}", "Kei", "{avatar}", "https://cdn.example/a.png", "{args}", "two words").Replace
@@ -66,7 +66,7 @@ func TestRender(t *testing.T) {
 		Thumbnail: &EmbedImage{URL: "https://example.com/t.png"},
 	}
 	fillEmpty := func(s string) string { return strings.ReplaceAll(fill(s), "{empty}", "") }
-	got := Render(e, fillEmpty)
+	got := Render(e, fillEmpty, fillEmpty)
 	switch {
 	case got.Title != "Hi Kei" || got.Color != 0x123456:
 		t.Errorf("title %q color %x", got.Title, got.Color)
@@ -88,7 +88,7 @@ func TestRender(t *testing.T) {
 		t.Errorf("total %d, description cut %v", total, strings.HasSuffix(got.Description, "…"))
 	}
 	// Every part filled with nothing: no embed.
-	if Render(&Embed{Title: "{empty}", Fields: []EmbedField{{Name: "x", Value: "{empty}"}}}, fillEmpty) != nil {
+	if Render(&Embed{Title: "{empty}", Fields: []EmbedField{{Name: "x", Value: "{empty}"}}}, fillEmpty, fillEmpty) != nil {
 		t.Error("empty embed rendered")
 	}
 }
@@ -131,7 +131,8 @@ func TestRenderKeepsTheTotal(t *testing.T) {
 	}
 	for _, n := range []int{2000, 3000} {
 		args := strings.Repeat("x", n)
-		out := Render(e, func(s string) string { return strings.ReplaceAll(s, "{args}", args) })
+		fill := func(s string) string { return strings.ReplaceAll(s, "{args}", args) }
+		out := Render(e, fill, fill)
 		if out == nil || total(out) > MaxEmbedTotal {
 			t.Fatalf("args %d: total %d", n, total(out))
 		}

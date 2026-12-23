@@ -26,9 +26,9 @@ func TestRender(t *testing.T) {
 		{"{unknown} {USER} {{user}}", `{unknown} {USER} {\*Kei\* \_x\_}`, false},
 		{"{user}{user}", `\*Kei\* \_x\_\*Kei\* \_x\_`, false},
 	} {
-		got := render(Body{Content: c.body}, who)
+		got := renderBody(Body{Content: c.body}, who)
 		if got.text != c.want || got.mention != c.mention {
-			t.Errorf("render(Body{Content: %q}) = %+v, want %q mention %v", c.body, got, c.want, c.mention)
+			t.Errorf("renderBody(Body{Content: %q}) = %+v, want %q mention %v", c.body, got, c.want, c.mention)
 		}
 	}
 }
@@ -48,9 +48,9 @@ func TestRenderSuppressesEmbedsForLinksInArgs(t *testing.T) {
 		// Arguments the body doesn't use never reach the message.
 		{"no placeholder", "https://example.com", false},
 	} {
-		r := render(Body{Content: c.body}, caller{userID: memberID, channelID: chanA, args: c.args})
+		r := renderBody(Body{Content: c.body}, caller{userID: memberID, channelID: chanA, args: c.args})
 		if r.noEmbeds != c.want {
-			t.Errorf("render(Body{Content: %q}, args %q).noEmbeds = %v", c.body, c.args, r.noEmbeds)
+			t.Errorf("renderBody(Body{Content: %q}, args %q).noEmbeds = %v", c.body, c.args, r.noEmbeds)
 		}
 		want := discord.MessageFlags(0)
 		if c.want {
@@ -68,14 +68,14 @@ func TestRenderSuppressesEmbedsForLinksInArgs(t *testing.T) {
 func TestRenderCutsToTheMessageLimit(t *testing.T) {
 	t.Parallel()
 	body := strings.Repeat("a", 1990) + " {args}"
-	got := render(Body{Content: body}, caller{args: strings.Repeat("😀", 500)})
+	got := renderBody(Body{Content: body}, caller{args: strings.Repeat("😀", 500)})
 	if n := discordfmt.Units(got.text); n > maxMessage {
 		t.Fatalf("rendered %d units", n)
 	}
 	if !strings.HasSuffix(got.text, "…") || !strings.HasPrefix(got.text, strings.Repeat("a", 1990)) {
 		t.Errorf("cut text ends %q", got.text[len(got.text)-12:])
 	}
-	short := render(Body{Content: "{args}"}, caller{args: "x"})
+	short := renderBody(Body{Content: "{args}"}, caller{args: "x"})
 	if short.text != "x" {
 		t.Errorf("short = %q", short.text)
 	}

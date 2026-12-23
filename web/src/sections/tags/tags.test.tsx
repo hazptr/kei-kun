@@ -662,7 +662,7 @@ describe("tag embeds", () => {
     const { api, sent } = tagsApi({ [path]: shown }, (s) => tag({ ...(s.body as Partial<Tag>) }));
     const { user } = render(api, "/m/tags/5");
     const preview = await screen.findByRole("figure", { name: "Embed preview" });
-    expect(within(preview).getByText("Read them, {user}.")).toBeDefined();
+    expect(within(preview).getByText("Read them, Rowan.")).toBeDefined();
     expect(within(preview).getByText("staff")).toBeDefined();
     expect(screen.getByText("{random}: random choice")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Edit" }));
@@ -685,6 +685,35 @@ describe("tag embeds", () => {
         fields: [{ name: "Where", value: "#rules", inline: true }],
       },
     });
+  });
+});
+
+describe("tag placeholders", () => {
+  const path = `${base}/5`;
+
+  it("names them at the body and previews body and embed filled in", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole("textbox", { name: "Body" });
+    expect(screen.getByText(/\{date\}.*\{args_url\}.*\{random:a\|b\|c\}/)).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();
+    body.focus();
+    await user.paste("Hi {mention}, {args:**all**}: [find](https://e.org/?q={args_url:a b})");
+    const shown = screen.getByRole("region", { name: "Preview" });
+    expect(shown.textContent).toBe("PreviewHi @Rowan, all: find");
+    expect(within(shown).getByRole("link").getAttribute("href")).toBe("https://e.org/?q=a%20b");
+    await user.click(screen.getByRole("button", { name: "Add embed" }));
+    screen.getByRole("textbox", { name: "Title" }).focus();
+    await user.paste("{random:one|two}");
+    expect(screen.getByRole("figure", { name: "Embed preview" }).textContent).toBe("one");
+  });
+
+  it("shows a flagged tag as it is sent, and as it will be once saved", async () => {
+    const shown = tag({ embed: { title: "{user} {random:a|b}" }, review: true });
+    const { user } = render(tagsApi({ [path]: shown }).api, "/m/tags/5");
+    const preview = await screen.findByRole("figure", { name: "Embed preview" });
+    expect(preview.textContent).toBe("Rowan {random:a|b}");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("figure", { name: "Embed preview" }).textContent).toBe("Rowan a");
   });
 });
 

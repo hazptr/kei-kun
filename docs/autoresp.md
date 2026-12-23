@@ -135,8 +135,8 @@ together.
 ### Tags
 
 With *Answer* set to **Tag**, the rule sends what the [tag](tags.md) shows the message's author when
-called without arguments: its text, its embed and its own placeholders ([tags.md](tags.md#options)),
-`{args}` empty. A regex's captures aren't filled in. The rule keeps the tag by its ID, so it follows a
+called without arguments: its text, its embed and its own [placeholders](tags.md#placeholders),
+`{args}` empty or its default. A regex's captures aren't filled in. The rule keeps the tag by its ID, so it follows a
 rename, and an edit of the tag counts from the next answer.
 
 - Everything else is the rule's: its channels, roles, cooldown, reply and *Delete message*. The tag's

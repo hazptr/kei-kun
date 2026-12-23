@@ -419,6 +419,25 @@ func TestStepCooldown(t *testing.T) {
 	}
 }
 
+// TestStepEmpty: a tag that comes out empty claims its call and starts no cooldown.
+func TestStepEmpty(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("say", " {args}")
+	e.start()
+	if e.step(chanA, "!say") != core.Claim {
+		t.Error("the call passed")
+	}
+	e.step(chanA, "!say hi")
+	e.settle()
+	if got := e.sent(); len(got) != 1 {
+		t.Errorf("%d sent", len(got))
+	}
+	if tag, _ := e.tag(id); tag.Uses != 1 {
+		t.Errorf("uses %d", tag.Uses)
+	}
+}
+
 func TestStepMissingPermissionsPauses(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

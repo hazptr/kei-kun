@@ -75,7 +75,7 @@ type replyJob struct {
 
 // OnMessage implements core.Trigger: the prefix step (ADR 0016). A member's message starting
 // with the prefix and a tag's name claims the message and queues the tag's reply, keyed by
-// channel; in the channel's cooldown or pause it claims and sends nothing. A tag the author may
+// channel; in the channel's cooldown or pause, or with nothing to send, it claims and sends nothing. A tag the author may
 // not use (its allowed roles) is passed like an unknown name: no claim, no cooldown, no log line
 // at Info. It reads the settings, the index, the cooldowns and the gateway caches only: no
 // database, no Discord (ADR 0014 §1). In Shadow, and with tags.shadow on, it logs what it would
@@ -108,18 +108,22 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		m.shadowHit(ctx, t.name, e.ChannelID, dm.Author.ID)
 		return core.Pass, nil
 	}
-	now := m.now()
+	who := caller{
+		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args,
+		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
+	}
+	r, now := m.renderer.call(t, who), m.now()
+	if r.empty() {
+		m.log.DebugContext(ctx, "tag call empty", slog.String("tag", t.name), slog.Uint64("channel", uint64(e.ChannelID)))
+		return core.Claim, nil
+	}
 	if !m.cool.Allow(e.ChannelID, e.ChannelID, now, s.Cooldown) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
 			slog.Uint64("channel", uint64(e.ChannelID)))
 		return core.Claim, nil
 	}
-	who := caller{
-		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args,
-		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
-	}
 	j := &replyJob{
-		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.body(), who), caller: who, at: now,
+		channel: e.ChannelID, tagID: t.id, name: t.name, msg: r, caller: who, at: now,
 		cooldown: s.Cooldown,
 	}
 	if t.deleteCall {

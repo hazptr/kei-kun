@@ -63,9 +63,6 @@ func newIndex(guild snowflake.ID, read func(ctx context.Context, fn func(q db.DB
 // get returns the snapshot; nil before the first load.
 func (x *index) get() *snapshot { return x.cur.Load() }
 
-// body is t's text and embed.
-func (t *entry) body() Body { return Body{Content: t.content, Embed: t.embed} }
-
 // lookup returns the tag a typed name (folded with foldKey) belongs to.
 func (s *snapshot) lookup(name string) (*entry, bool) {
 	if s == nil {

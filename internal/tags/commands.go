@@ -173,7 +173,7 @@ func (m *Module) interactionUser(rm *discord.ResolvedMember, u discord.User) *us
 // slashTag answers /tag <name>: the tag in the channel when the member may send messages there
 // and the channel isn't cooling down (which this answer then starts), else ephemerally under
 // "Posted privately.". Either way the use is counted. A tag the member may not use answers as an
-// unknown name does, and starts no cooldown. The index answers, so it doesn't defer.
+// unknown name does, and starts no cooldown; one with nothing to send says so privately. The index answers, so it doesn't defer.
 func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	snap, err := m.snapshot()
 	if err != nil {
@@ -190,7 +190,10 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 		who.name = reply.ShownName(mem.User, &mem.Member)
 		who.avatar = reply.AvatarURL(mem.User, &mem.Member, m.guild)
 	}
-	r := render(t.body(), who)
+	r := m.renderer.call(t, who)
+	if r.empty() {
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNothing())), "answer /tag")
+	}
 	s, now := m.settings.Current(), m.now()
 	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.Allow(who.channelID, who.channelID, now, s.Cooldown)
 	mc := discord.MessageCreate{Content: r.text, Embeds: r.embeds(), AllowedMentions: allowedMentions(r, who)}

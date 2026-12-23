@@ -24,6 +24,8 @@ func TestUsesTemplates(t *testing.T) {
 		"{{user}}":                          false,
 		"{random:a,b}":                      true,
 		"hi {User}":                         true,
+		"{date}":                            true, // later than the first five
+		"{args:x}":                          true,
 	} {
 		if got := usesTemplates(Body{Content: content}); got != want {
 			t.Errorf("usesTemplates(Body{Content: %q}) = %v", content, got)
@@ -40,6 +42,9 @@ func TestReadFile(t *testing.T) {
 	}
 	if _, _, readErr := ReadFile([]byte(`{"tags":[{"name":"guide","content":"x","bogus":{}}]}`), FormatKei); readErr == nil {
 		t.Error("kei format took an unknown field")
+	}
+	if _, _, readErr := ReadFile([]byte(`{"version":3,"tags":[]}`), FormatKei); readErr == nil {
+		t.Error("kei format took an unknown version")
 	}
 	if _, _, readErr := ReadFile([]byte(`[]`), "yaml"); readErr == nil {
 		t.Error("unknown format read")
@@ -273,6 +278,44 @@ func TestImportRefusesBadAliases(t *testing.T) {
 	}
 	if got, _ := e.tag(tagIDByName(t, e, "cf")); !slices.Equal(got.Aliases, []string{"ok"}) {
 		t.Errorf("aliases %q", got.Aliases)
+	}
+}
+
+// TestImportReviewDiffers: the same body flagged for review on one side only is no "unchanged",
+// as the bot sends its placeholders as text or fills them by that flag.
+func TestImportReviewDiffers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	in := func(version int, o ImportOptions) string {
+		t.Helper()
+		f := &File{Version: version, Tags: []FileTag{{Name: "t", Content: "{date} {if(x):y}"}}}
+		o.Owner = ownerID
+		rep, err := Import(t.Context(), e.pool, discordtest.GuildID, f, o)
+		if err != nil || len(rep.Lines) != 1 {
+			t.Fatal(rep, err)
+		}
+		return strings.TrimSpace(lines(rep)[0] + " " + rep.Lines[0].Detail)
+	}
+	replace := ImportOptions{Replace: true}
+	for i, c := range []struct {
+		version int
+		o       ImportOptions
+		want    string
+		review  bool
+	}{
+		{0, ImportOptions{}, "created t (review)", true},
+		{0, replace, "unchanged t (review)", true},
+		{fileVersion, ImportOptions{}, "conflict t review differs", true},
+		{fileVersion, replace, "replaced t review differs", false},
+		{fileVersion, ImportOptions{}, "unchanged t", false},
+		{0, ImportOptions{}, "conflict t (review) review differs", false},
+	} {
+		if got := in(c.version, c.o); got != c.want {
+			t.Errorf("%d: %q, want %q", i, got, c.want)
+		}
+		if tg, _ := e.tag(tagIDByName(t, e, "t")); tg.Review != c.review {
+			t.Errorf("%d: review %v", i, tg.Review)
+		}
 	}
 }
 

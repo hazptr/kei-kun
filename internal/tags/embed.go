@@ -39,8 +39,11 @@ func cleanBody(b Body) (Body, core.Msg) {
 	return b, core.Msg{}
 }
 
-// cleanEmbed is reply.CleanEmbed for a tag, whose links may start with {avatar} or {args}.
-func cleanEmbed(e *Embed) (*Embed, core.Msg) { return reply.CleanEmbed(e, phAvatar, phArgs) }
+// cleanEmbed is reply.CleanEmbed for a tag, whose links may start with a placeholder
+// that can fill in a whole link.
+func cleanEmbed(e *Embed) (*Embed, core.Msg) {
+	return reply.CleanEmbed(e, phAvatar, phArgs, openArgs, openRandom)
+}
 
 // equalEmbed reports whether a and b are the same embed (both cleaned; nil is none).
 func equalEmbed(a, b *Embed) bool {

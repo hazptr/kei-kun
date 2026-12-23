@@ -511,6 +511,14 @@ func msgNotFound(name core.Quoted) core.Msg {
 	}
 }
 
+// msgNothing: "Nothing to send."
+func msgNothing() core.Msg {
+	return core.Msg{
+		ID:      "tags.nothing",
+		Pattern: "Nothing to send.",
+	}
+}
+
 // msgOptAlias: "The new alias"
 func msgOptAlias() core.Msg {
 	return core.Msg{

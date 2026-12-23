@@ -154,7 +154,9 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
                   {tag.content}
                 </pre>
               )}
-              {tag.embed !== null && <TagEmbed embed={tag.embed} people={people} />}
+              {tag.embed !== null && (
+                <TagEmbed embed={tag.embed} people={people} review={tag.review} />
+              )}
             </div>
           )}
         </Row>

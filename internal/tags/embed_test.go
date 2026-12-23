@@ -75,7 +75,7 @@ func TestCleanBody(t *testing.T) {
 func TestRenderEmbed(t *testing.T) {
 	t.Parallel()
 	who := caller{userID: memberID, name: "*Kei*", channelID: chanA, args: "x https://example.org/y", avatar: "https://cdn.example/a.png"}
-	r := render(Body{Content: "{mention} {args}", Embed: sample()}, who)
+	r := renderBody(Body{Content: "{mention} {args}", Embed: sample()}, who)
 	// With an embed of its own, the arguments' links are wrapped instead of suppressing embeds.
 	if r.noEmbeds || r.text != "<@"+memberID.String()+"> x <https://example.org/y>" {
 		t.Errorf("text %q noEmbeds %v", r.text, r.noEmbeds)
@@ -97,7 +97,7 @@ func TestRenderEmbed(t *testing.T) {
 	if got := r.embeds(); len(got) != 1 {
 		t.Errorf("embeds %+v", got)
 	}
-	if got := render(Body{Content: "x"}, who); got.embed != nil || got.embeds() != nil {
+	if got := renderBody(Body{Content: "x"}, who); got.embed != nil || got.embeds() != nil {
 		t.Errorf("no embed rendered %+v", got.embed)
 	}
 }

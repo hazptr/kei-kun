@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -26,8 +25,16 @@ import (
 // File is the import shape (docs/tags.md#import), which /tags export writes too, so an export
 // imports back unchanged.
 type File struct {
-	Tags []FileTag `json:"tags"`
+	// Version is fileVersion in an export. In a file without one, only the first five placeholders
+	// are read as such: a body with a later one is flagged for review, so text written before it
+	// existed, or for another bot, is still sent as written.
+	// A file of fileVersion names every body that needs review itself (FileTag.ReviewNotes).
+	Version int       `json:"version,omitempty"`
+	Tags    []FileTag `json:"tags"`
 }
+
+// fileVersion is the File version whose bodies know every placeholder (placeholders.go).
+const fileVersion = 2
 
 // FileTag is one tag of a File. Content may be empty with an Embed. OwnerID 0 takes the import's
 // owner; Uses 0 and CreatedAt nil start fresh; no AllowedRoles is everyone, DeleteCall false keeps
@@ -62,6 +69,9 @@ func ReadFile(data []byte, format string) (File, []string, error) {
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&f); err != nil {
 			return File{}, nil, fmt.Errorf("read tags file: %w", err)
+		}
+		if f.Version < 0 || f.Version > fileVersion {
+			return File{}, nil, fmt.Errorf("read tags file: unknown version %d", f.Version)
 		}
 		return f, nil, nil
 	case FormatCarl:
@@ -125,13 +135,16 @@ func fromCarl(e *carltags.Embed) *Embed {
 
 // exportJSON is rows as a File, by primary name, indented, with <, > and & as written.
 func exportJSON(rows []stored) ([]byte, error) {
-	f := File{Tags: make([]FileTag, len(rows))}
+	f := File{Version: fileVersion, Tags: make([]FileTag, len(rows))}
 	for i := range rows {
 		t := &rows[i]
 		created := t.CreatedAt
 		f.Tags[i] = FileTag{
 			Name: t.Name, Content: t.Content, Embed: t.Embed, Aliases: t.Aliases, OwnerID: t.OwnerID, Uses: t.Uses,
 			CreatedAt: &created, AllowedRoles: t.AllowedRoles, DeleteCall: t.DeleteCall, ReviewNotes: t.ReviewNotes,
+		}
+		if t.Review && len(t.ReviewNotes) == 0 { // flagged before the notes existed
+			f.Tags[i].ReviewNotes = []string{noteTemplates}
 		}
 	}
 	slices.SortFunc(f.Tags, func(a, b FileTag) int { return cmp.Compare(a.Name, b.Name) })
@@ -148,21 +161,18 @@ func exportJSON(rows []stored) ([]byte, error) {
 // templateBlock is text in braces on one line.
 var templateBlock = regexp.MustCompile(`\{[^{}\n]+\}`)
 
-// placeholders removes the placeholders from a body.
-var placeholders = strings.NewReplacer(phUser, "", phMention, "", phChannel, "", phArgs, "", phAvatar, "") //nolint:gochecknoglobals // never written
-
 // noteTemplates is the review note of a body with template syntax and no other note.
 const noteTemplates = "template syntax"
 
-// usesTemplates reports whether b's text or embed holds a brace block once the placeholders are
-// taken out (so a block around one, "{if({args}):…}", counts): the old bot's TagScript, which is
-// stored as written and flagged for review.
+// usesTemplates reports whether b's text or embed holds a brace block once the first five
+// placeholders are taken out (so a block around one, "{if({args}):…}", counts): the old bot's
+// TagScript, or a later placeholder, which is stored as written and flagged for review.
 func usesTemplates(b Body) bool {
-	if templateBlock.MatchString(placeholders.Replace(b.Content)) {
+	if templateBlock.MatchString(withoutFirst(b.Content)) {
 		return true
 	}
 	for _, s := range b.Embed.Texts() {
-		if templateBlock.MatchString(placeholders.Replace(s)) {
+		if templateBlock.MatchString(withoutFirst(s)) {
 			return true
 		}
 	}
@@ -170,12 +180,13 @@ func usesTemplates(b Body) bool {
 }
 
 // reviewNotes are why ft's body b needs review: the file's notes, or noteTemplates when b uses
-// template syntax and the file names none; none when it doesn't need it.
-func reviewNotes(ft *FileTag, b Body) []string {
+// template syntax and the file, of an older version, names none; none when it doesn't need it. A
+// file of fileVersion says itself what needs review, so an export imports back as it was.
+func reviewNotes(ft *FileTag, b Body, version int) []string {
 	if len(ft.ReviewNotes) > 0 {
 		return slices.Clone(ft.ReviewNotes)
 	}
-	if usesTemplates(b) {
+	if version < fileVersion && usesTemplates(b) {
 		return []string{noteTemplates}
 	}
 	return nil
@@ -184,7 +195,7 @@ func reviewNotes(ft *FileTag, b Body) []string {
 // ImportOptions change what Import does.
 type ImportOptions struct {
 	DryRun  bool         // write nothing: the report says what would happen
-	Replace bool         // a tag whose body, embed or options differ gets the file's
+	Replace bool         // a tag whose body, embed, options or review flag differ gets the file's
 	Owner   snowflake.ID // the owner of tags the file names none for
 }
 
@@ -203,7 +214,7 @@ const (
 type ReportLine struct {
 	Action string
 	Name   string
-	Detail string // why, for a conflict or a skip
+	Detail string // why, for a conflict or a skip; reviewDiffers for a replacement of the flag alone
 	Review bool   // the body needs review (TagScript kept as written): flagged
 	// Translated names what the adapter turned into kei-kun's features; Notes why the body
 	// needs review.
@@ -232,9 +243,9 @@ var errDryRun = errors.New("dry run")
 
 // Import writes f's tags for guild in one transaction (rolled back for a dry run), by the
 // store's rules: a tag whose primary name is free is created with the aliases that are free; a
-// tag stored under that primary name with the same body and options is left alone, its missing
-// aliases added; one with another body or other options is a conflict, or replaced (body and
-// options) with Replace; a name that is another
+// tag stored under that primary name with the same body, options and review flag is left alone,
+// its missing aliases added; one that differs in one of them is a conflict, or replaced with
+// Replace; a name that is another
 // tag's alias is a conflict. So a second run of the same file writes nothing. A body with
 // TagScript is stored as written with review set. It holds the server's tag lock (lockState),
 // so the tag limit holds against the bot's changes. Anything written moves the tag version, so
@@ -266,14 +277,15 @@ func Import(ctx context.Context, pool *pgxpool.Pool, guild snowflake.ID, f *File
 // importer is one import's state: what is stored (by the fold of each name), what the file
 // named so far, and what it wrote.
 type importer struct {
-	q      db.DBTX
-	guild  snowflake.ID
-	o      ImportOptions
-	owners map[string]*stored // a stored name's fold: its tag
-	seen   map[string]bool    // folds of the file's names so far
-	count  int                // tags stored
-	wrote  bool
-	rep    *Report
+	q       db.DBTX
+	guild   snowflake.ID
+	o       ImportOptions
+	owners  map[string]*stored // a stored name's fold: its tag
+	seen    map[string]bool    // folds of the file's names so far
+	count   int                // tags stored
+	version int                // the file's (File.Version)
+	wrote   bool
+	rep     *Report
 }
 
 // importTx is Import's work on q; wrote reports whether it changed anything.
@@ -282,7 +294,7 @@ func importTx(ctx context.Context, q db.DBTX, guild snowflake.ID, f *File, o Imp
 	if err != nil {
 		return false, err
 	}
-	im := &importer{q: q, guild: guild, o: o, owners: map[string]*stored{}, seen: map[string]bool{}, count: len(existing), rep: rep}
+	im := &importer{version: f.Version, q: q, guild: guild, o: o, owners: map[string]*stored{}, seen: map[string]bool{}, count: len(existing), rep: rep}
 	for i := range existing {
 		for _, fold := range existing[i].Folds {
 			im.owners[fold] = &existing[i]
@@ -306,7 +318,7 @@ func (im *importer) tag(ctx context.Context, ft *FileTag) error {
 		body, refusal = cleanBody(Body{Content: ft.Content, Embed: ft.Embed})
 	}
 	if !refused(refusal) {
-		line.Notes = reviewNotes(ft, body)
+		line.Notes = reviewNotes(ft, body, im.version)
 		line.Review = len(line.Notes) > 0
 	}
 	var opts Options
@@ -385,19 +397,26 @@ func (im *importer) store(ctx context.Context, ft *FileTag, name string, b Body,
 	line *ReportLine,
 ) (int64, error) {
 	cur, ok := im.owners[folds[0]]
+	diff := ""
+	if ok {
+		diff = differs(cur, b, opts, line.Review)
+	}
 	switch {
 	case ok && cur.Folds[0] != folds[0]:
 		line.Action, line.Detail = ActConflict, "an alias of "+cur.Name
-	case ok && cur.Content == b.Content && equalEmbed(cur.Embed, b.Embed) && cur.equal(opts):
+	case ok && diff == "":
 		line.Action = ActUnchanged
 		return cur.ID, nil
 	case ok && !im.o.Replace:
-		line.Action, line.Detail = ActConflict, differs(cur, b)
+		line.Action, line.Detail = ActConflict, diff
 	case ok:
 		if _, err := updateTag(ctx, im.q, im.guild, cur.ID, b, opts, 0, line.Review, line.Notes); err != nil {
 			return 0, err
 		}
 		line.Action, im.wrote = ActReplaced, true
+		if diff == reviewDiffers {
+			line.Detail = diff
+		}
 		return cur.ID, nil
 	default:
 		id, err := createImported(ctx, im.q, im.guild, ft, name, b, opts, im.o, im.count, line)
@@ -412,16 +431,23 @@ func (im *importer) store(ctx context.Context, ft *FileTag, name string, b Body,
 	return 0, nil
 }
 
-// differs says what of a stored tag differs from the file's body b: the body, else the embed,
-// else the options.
-func differs(cur *stored, b Body) string {
+// reviewDiffers: the same tag, flagged for review in one place only.
+const reviewDiffers = "review differs"
+
+// differs says what of a stored tag differs from the file's body b, options opts and review flag:
+// the first of the body, the embed, the options and the flag that does; "" when none do.
+func differs(cur *stored, b Body, opts Options, review bool) string {
 	switch {
 	case cur.Content != b.Content:
 		return "body differs"
 	case !equalEmbed(cur.Embed, b.Embed):
 		return "embed differs"
+	case !cur.equal(opts):
+		return "options differ"
+	case cur.Review != review:
+		return reviewDiffers
 	}
-	return "options differ"
+	return ""
 }
 
 // createImported creates ft as name with content and options opts, unless it has no owner or

@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { fillEmbed, fillPlaceholders } from "./placeholders";
+
+const who = { id: "1", name: "*Ann*", avatar: "https://cdn.example/a.png", now: 1797156000500 };
+
+describe("the preview's placeholders", () => {
+  it.each([
+    ["{user} {mention} {avatar}", "\\*Ann\\* <@1> https://cdn.example/a.png"],
+    ["{channel} {args} {args_url}", "{channel} {args} {args_url}"],
+    ["{date}", "<t:1797156000:D>"],
+    ["{args: all of you }", "all of you"],
+    ["{args_url:a_b c/ü}", "a%5Fb%20c%2F%C3%BC"],
+    ["{random: a |b}", "a"],
+    // As written: one choice, a placeholder inside another, another bot's.
+    ["{random:a,b} {random:a} {if({args}==x):y}", "{random:a,b} {random:a} {if({args}==x):y}"],
+    ["{args:{date}}", "{args:<t:1797156000:D>}"],
+    ["{User} {date:x}", "{User} {date:x}"],
+  ])("fills %j", (text, want) => {
+    expect(fillPlaceholders(text, who, true)).toBe(want);
+  });
+
+  it("fills only the first ones for a tag that needs review", () => {
+    expect(fillPlaceholders("{user} {date} {args:x} {random:a|b}", who, false)).toBe(
+      "\\*Ann\\* {date} {args:x} {random:a|b}",
+    );
+  });
+
+  it("fills every text and link of an embed", () => {
+    const text = "{args:x}";
+    expect(
+      fillEmbed(
+        {
+          title: text,
+          description: text,
+          url: text,
+          color: 1,
+          fields: [{ name: text, value: text, inline: true }],
+          author: { name: text, icon_url: text },
+          footer: { text, icon_url: text },
+          image: { url: text },
+          thumbnail: { url: text },
+        },
+        who,
+        true,
+      ),
+    ).toEqual({
+      title: "x",
+      description: "x",
+      url: "x",
+      color: 1,
+      fields: [{ name: "x", value: "x", inline: true }],
+      author: { name: "x", icon_url: "x" },
+      footer: { text: "x", icon_url: "x" },
+      image: { url: "x" },
+      thumbnail: { url: "x" },
+    });
+  });
+});

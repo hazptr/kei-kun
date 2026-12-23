@@ -238,6 +238,13 @@ func Defuse(s string) string {
 // a server template.
 var bareInvite = regexp.MustCompile(`(?i)(discord(?:app)?)\.((?:gg|gift|new|com)/)`)
 
+// bareAddress is bareInvite to the address's end.
+var bareAddress = regexp.MustCompile(bareInvite.String() + `[^\s<>]*`)
+
+// Addresses are the Discord addresses in s, from "discord" on, a scheme or subdomain before it or
+// not: the ones Discord may show a card for, an invite's most of all.
+func Addresses(s string) []string { return bareAddress.FindAllString(s, -1) }
+
 // Inline is text from outside the bot (a title from GitHub, a repository name) for the middle of
 // a line: one line by the text rule (Plain: no line breaks, so no heading or forged line, no
 // bidirectional overrides or other invisible characters), defused (Defuse), and Discord's

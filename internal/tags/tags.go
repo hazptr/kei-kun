@@ -1,6 +1,6 @@
 // Package tags is the tags module (ADR 0016): stored texts a member posts by name, as "!name"
 // in a message (the chain step) or with /tag, with aliases, an owner, a uses counter and the
-// placeholders {user}, {mention}, {channel} and {args}; /tags manages them, and the dashboard's
+// placeholders of placeholders.go; /tags manages them, and the dashboard's
 // Tags section does the same through the same cores. Every tag is kept in memory, so a message
 // costs no database read.
 package tags
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -72,6 +73,7 @@ type Deps struct {
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
 	Now    func() time.Time
+	Pick   func(n int) int // {random:…}'s choice: a number in [0, n); nil is random
 	Log    *slog.Logger
 }
 
@@ -92,6 +94,7 @@ type Module struct {
 	deletes  reply.Throttle                 // the "tag call not deleted" warnings
 	queue    *actionq.Queue                 // the prefix replies, off the chain, keyed by channel
 	size     func(any) int64
+	renderer renderer
 	now      func() time.Time
 	log      *slog.Logger
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
@@ -120,11 +123,16 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", "tags"))
 	pool := d.Pool
 	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
+	pick := d.Pick
+	if pick == nil {
+		pick = rand.IntN
+	}
 	return &Module{
 		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
 		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
 		cool: reply.NewCooldowns[snowflake.ID](maxChannels), queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
-		now: d.Now, log: log,
+		renderer: renderer{now: d.Now, pick: pick},
+		now:      d.Now, log: log,
 	}
 }
 

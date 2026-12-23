@@ -12,16 +12,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/tagtext"
 )
 
-// The placeholders a body and its embed may use (ADR 0016); any other brace text is sent as
-// written.
-const (
-	phUser    = "{user}"
-	phMention = "{mention}"
-	phChannel = "{channel}"
-	phArgs    = "{args}"
-	phAvatar  = "{avatar}" // amendment tags-carl: the caller's avatar link
-)
-
 // maxMessage is Discord's message content limit in UTF-16 units.
 const maxMessage = 2000
 
@@ -37,46 +27,56 @@ type caller struct {
 // rendered is a tag's message: its text and embed, whether it mentions the caller, and whether
 // its links must not embed.
 type rendered struct {
-	text    string
-	embed   *discord.Embed // nil: none
-	mention bool
-	// noEmbeds is set when {args} brought in a link: the message is sent with
+	text     string
+	template string         // the text with {user} left in, not cut (tagtext.Answer)
+	embed    *discord.Embed // nil: none
+	mention  bool
+	// noEmbeds is set when the arguments brought in a link or an invite: the message is sent with
 	// SUPPRESS_EMBEDS, so a caller can't make the bot post a preview of a page of their choice.
 	// Discord's flag is per message, so the body's own links don't embed either then.
 	noEmbeds bool
 }
 
-// render fills b's placeholders for c, in one pass (text a placeholder brings in is never read
-// again): {user} the caller's shown name, escaped; {mention} their mention; {channel} the
-// channel's; {args} the arguments as typed; {avatar} the caller's avatar link. The text is cut to
-// Discord's 2000 units, the embed's parts to theirs (reply.Render). When the text uses {args} and
-// the arguments hold a link, the message's embeds are suppressed; with an embed of the tag's own,
-// which that would hide too, the arguments' links go in <…> instead, which shows no preview.
-func render(b Body, c caller) rendered {
-	return renderFor(b, tagtext.Caller{
+// call renders t for the member who called it. The text is cut to Discord's 2000 units, the embed's
+// parts to theirs (reply.Render). When the arguments bring a link into the text, write a link's
+// host or make a Discord address, the message's embeds are suppressed; with an embed of the tag's
+// own, that would hide too, the link goes in <…> instead, which shows no preview, and a Discord
+// address without a scheme is broken up.
+func (rd renderer) call(t *entry, c caller) rendered {
+	return rd.render(t, tagtext.Caller{
 		Name: c.name, Mention: "<@" + c.userID.String() + ">", Channel: "<#" + c.channelID.String() + ">", Avatar: c.avatar,
 	}, c.args)
 }
 
-// renderFor is render with the placeholders' texts given.
-func renderFor(b Body, c tagtext.Caller, typed string) rendered {
-	link := strings.Contains(b.Content, phArgs) && reply.HasLink(typed)
-	fill := func(args string) *strings.Replacer {
-		return strings.NewReplacer(phUser, discordfmt.Escape(c.Name), phMention, c.Mention, phChannel, c.Channel,
-			phArgs, args, phAvatar, c.Avatar)
+// render is call with the caller's texts given.
+func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
+	link := linksArgs(t.content, typed, t.review)
+	host := !t.review && typed != "" && argsInHost.MatchString(t.content)
+	f := &filler{renderer: rd, who: c, typed: typed, args: typed, asWritten: t.review}
+	if link && t.embed != nil {
+		f.args = reply.WrapLinks(typed)
 	}
-	args := typed
-	if link && b.Embed != nil {
-		args = reply.WrapLinks(args)
+	text, template := f.fill(t.content)
+	var made []string // Discord addresses
+	if typed != "" {
+		made = newAddresses(text, t.content)
 	}
+	if t.embed != nil && (host || len(made) > 0) {
+		text = breakAddresses(reply.WrapNewLinks(text, t.content), made)
+	}
+	// The embed's {args} take the arguments as typed: an embed's text never previews a link.
+	f.args = typed
 	return rendered{
-		text: discordfmt.Cut(fill(args).Replace(b.Content), maxMessage, func(s string) string { return s }),
-		// The embed's {args} take the arguments as typed: an embed's text never previews a link.
-		embed:    reply.Render(b.Embed, fill(typed).Replace),
-		mention:  strings.Contains(b.Content, phMention),
-		noEmbeds: link && b.Embed == nil,
+		text:     discordfmt.Cut(text, maxMessage, func(s string) string { return s }),
+		template: template,
+		embed:    reply.Render(t.embed, f.text, f.linkText),
+		mention:  strings.Contains(t.content, phMention),
+		noEmbeds: (link || host || len(made) > 0) && t.embed == nil,
 	}
 }
+
+// empty reports whether there is nothing to send: a body of {args} alone, called without any.
+func (r rendered) empty() bool { return strings.TrimSpace(r.text) == "" && r.embed == nil }
 
 // embeds is r's embed as a message's embeds: none, or the one.
 func (r rendered) embeds() []discord.Embed {

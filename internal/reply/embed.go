@@ -137,14 +137,14 @@ func sentLink(s string) bool {
 
 // Render is e (nil: none) as sent: its texts filled by fill and cut to Discord's limits, each to
 // its own and to what is left of the 6,000 total, in the order title, author, footer, fields,
-// description (fields stop once the total is spent), its links filled by fill and dropped when they make no
+// description (fields stop once the total is spent), its links filled by fillLink and dropped when they make no
 // link Discord takes, a field or part filled with nothing left out; nil when nothing is left
 // (Discord refuses an empty embed).
-func Render(e *Embed, fill func(string) string) *discord.Embed {
+func Render(e *Embed, fill, fillLink func(string) string) *discord.Embed {
 	if e == nil {
 		return nil
 	}
-	f := &filler{fill: fill, left: MaxEmbedTotal}
+	f := &filler{fill: fill, fillLink: fillLink, left: MaxEmbedTotal}
 	out := &discord.Embed{Title: f.cut(e.Title, MaxEmbedTitle), URL: f.link(e.URL), Color: e.Color}
 	out.Author = f.author(e.Author)
 	out.Footer = f.footer(e.Footer)
@@ -161,8 +161,9 @@ func Render(e *Embed, fill func(string) string) *discord.Embed {
 // total (MaxEmbedTotal): each text is cut to its own limit or what is left, whichever is less,
 // in the order Render fills them (title, author, footer, fields, description).
 type filler struct {
-	fill func(string) string
-	left int
+	fill     func(string) string
+	fillLink func(string) string
+	left     int
 }
 
 // cut is s filled and cut to n units or what is left of the total; "" once nothing is.
@@ -181,7 +182,7 @@ func (f *filler) link(s string) string {
 	if s == "" {
 		return ""
 	}
-	if out := f.fill(s); sentLink(out) {
+	if out := f.fillLink(s); sentLink(out) {
 		return out
 	}
 	return ""

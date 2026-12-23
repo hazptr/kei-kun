@@ -616,6 +616,8 @@ const messages = {
   "tags.aliases": "Aliases",
   "tags.body": "Body",
   "tags.preview": "Preview",
+  "tags.placeholders":
+    "{user} {mention} {channel} {avatar} {date} {args} {args:text} {args_url} {args_url:text} {random:a|b|c}",
   "tags.owner": "Owner",
   "tags.uses": "Uses",
   "tags.usesCount": "Uses: {count}",

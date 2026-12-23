@@ -66,6 +66,10 @@
       }
     }
   },
+  "nothing": "Nothing to send.",
+  "@nothing": {
+    "description": "Private answer to /tag: the tag came out empty, as one of {args} alone does."
+  },
   "not_found": "No tag: {name}.",
   "@not_found": {
     "description": "Answer: no tag answers to the name typed.",

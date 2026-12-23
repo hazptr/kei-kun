@@ -223,6 +223,23 @@ func TestSlashTag(t *testing.T) {
 	}
 }
 
+// TestSlashTagEmpty: a tag that comes out empty says so privately and starts no cooldown.
+func TestSlashTagEmpty(t *testing.T) {
+	t.Parallel()
+	e := newCmdEnv(t)
+	id := e.create("say", "{args}")
+	e.create("cf", "Cloudflare")
+	if got := private(t, e.tagCmd("say", memberID, permsSend, chanA)); got != english(msgNothing()) {
+		t.Errorf("answer %q", got)
+	}
+	if tag, _ := e.tag(id); tag.Uses != 0 {
+		t.Errorf("uses %d", tag.Uses)
+	}
+	if _, eph := message(t, only(t, e.tagCmd("cf", memberID, permsSend, chanA))); eph {
+		t.Error("the empty tag started the cooldown")
+	}
+}
+
 func TestPrivatelyFitsAMessage(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Catalog(t).Printer()
