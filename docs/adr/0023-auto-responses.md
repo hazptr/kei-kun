@@ -46,7 +46,7 @@ the member-text check, the shown name, the link check) moves to a shared non-fea
 | match type | `exact`, `starts_with`, `word`, `contains`, `regex` |
 | pattern | 1 to 500 characters |
 | ignore case | default on |
-| response | text, at most 2,000 UTF-16 units |
+| response | text, at most 2,000 UTF-16 units, or a tag (amendment `autoresp-tag`) |
 | only in / not in channels | at most 25 each; a thread counts as its parent; not-in wins |
 | not for roles | at most 25, never `@everyone` |
 | reply | answer as a reply to the message (default on), without pinging its author |
@@ -149,3 +149,28 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
     (every role and channel an entry may name, since a deny list that misses one is wider),
     `Server.ChannelID` and `Server.Expand` (a category's channels). `Server.Roles`, which the tags
     import uses, matches a role name also without invisible characters (U+200E and the like).
+- 2026-12-23, `autoresp-tag` (the maintainer: the server's wording for common problems already exists as
+  tags with embeds, and a copy drifts apart): **a rule answers with text or with a tag**, exactly one,
+  checked by the server and by the table.
+  - **The tag by its ID** (`response_tag_id`, migration `00048`; `response_text` is null then), so a rename
+    changes nothing. No foreign key: `autoresp` doesn't write `tags`' tables or depend on them. A tag ID is
+    never used twice.
+  - **Read through a shared package**, `internal/tagtext`: the types and the interface `Source` (is there a
+    tags module, a tag's name, its answer, who may see it). `tags` implements it on its index in memory, `main`
+    hands it to `autoresp`, and `tagtext.Off` while `tags` isn't built. Neither feature imports the other.
+    Read at every answer, so an edit, a rename or a delete counts at once and nothing is copied. A tag's
+    text has one renderer, `tags`' own.
+  - **The answer** is what the tag shows the rule's member when called without arguments: `{args}` is
+    empty, `{avatar}` theirs, and a regex's captures are not placeholders. The tag's allowed roles, *Delete
+    prefix call*, cooldown and uses are the call's and play no part.
+  - **No tag, no answer**: `tags` Off, or the tag deleted: the rule claims and sends nothing, as with an
+    empty result, and starts no cooldown. The list and health (Degraded, by rule) say `Tags off` or `Tag
+    missing`. A tag may be deleted while rules use it. `tags` in Shadow, or silent (`tags.shadow`),
+    still lends its texts: whether a rule answers is `autoresp`'s mode.
+  - **Lines go in the content**, above the embed, and take their room from the content only. A link that
+    the member's name brings into the content goes in `<…>` when there is an embed, which
+    `SUPPRESS_EMBEDS` would hide; without one the message is sent with embeds suppressed, as for text.
+  - **Who may pick a tag**: whoever may use it (its allowed roles, or `tags.manage`), as on the Tags page:
+    the picker, a save and *Test* know no other. A rule keeps the tag it has whoever edits it, and shows its
+    name to all staff, as it posts the text anyway.
+  - The module also needs Embed Links.
