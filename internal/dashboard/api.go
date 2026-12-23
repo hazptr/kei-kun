@@ -25,6 +25,8 @@ const (
 	PathBinding = "/api/binding"
 	// PathMembers is the member search (ADR 0013 §3): ?q=, 1 to 100 characters.
 	PathMembers = "/api/members"
+	// PathEmoji is the server's emoji the bot can use, for the text fields (EmojiChoices).
+	PathEmoji = "/api/emoji"
 	// PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
 	// §5), under settings.view.
 	PathModules = "/api/modules"
@@ -103,6 +105,18 @@ type Brand struct {
 // who left (q of three characters or more). Not paginated.
 type Members struct {
 	Items []people.Person `json:"items"`
+}
+
+// EmojiChoices is GET /api/emoji: the server's emoji the bot can use, by name.
+type EmojiChoices struct {
+	Emoji []EmojiChoice `json:"emoji"`
+}
+
+// EmojiChoice is one of the server's emoji.
+type EmojiChoice struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Animated bool         `json:"animated"`
 }
 
 // Status is GET /api/status: what /status shows.

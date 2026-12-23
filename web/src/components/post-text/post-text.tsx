@@ -1,0 +1,295 @@
+import { Smile } from "lucide-react";
+import {
+  type ChangeEvent,
+  type CompositionEvent,
+  type KeyboardEvent,
+  type Ref,
+  type SyntheticEvent,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { charRect, replaceText } from "./caret";
+import { emojiNamed, rememberEmoji, useEmoji } from "./emoji";
+import { EmojiButton } from "./emoji-button";
+import { type Option, SuggestionList, useSuggestions } from "./suggestions";
+import {
+  type Finished,
+  findFinished,
+  findTrigger,
+  opens,
+  type Trigger,
+  type TriggerKind,
+} from "./triggers";
+
+// The text field of everything the bot posts: a text area or an input with an emoji button, and one
+// list at the caret for whatever a typed character asks for. The focus stays in the field, and every
+// insertion goes through the browser's undo.
+
+/** What a field's text may hold, so what is offered for it. */
+export interface Offers {
+  /** "all": the server's emoji too; "standard" where Discord shows those as text. */
+  readonly emoji?: "all" | "standard";
+}
+
+type FieldElement = HTMLTextAreaElement & HTMLInputElement;
+
+export interface PostTextProps {
+  readonly id: string;
+  readonly value: string;
+  readonly onChange: (v: string) => void;
+  readonly offers: Offers;
+  readonly multiline?: boolean;
+  readonly ref?: Ref<HTMLElement>;
+  readonly maxLength?: number;
+  readonly className?: string;
+  readonly "aria-invalid"?: boolean;
+  readonly "aria-describedby"?: string | undefined;
+}
+
+const bare =
+  "border-0 bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 dark:bg-transparent dark:aria-invalid:ring-0";
+
+export function PostText({
+  id,
+  value,
+  onChange,
+  offers,
+  multiline = true,
+  ref,
+  className,
+  ...rest
+}: PostTextProps) {
+  const field = useRef<FieldElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const kinds: TriggerKind[] = offers.emoji === undefined ? [] : ["emoji"];
+  // The trigger the caret stands behind while its list may show, and the option the keys are on.
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const [active, setActive] = useState(0);
+  const [finished, setFinished] = useState<Finished | null>(null);
+  const [needEmoji, setNeedEmoji] = useState(false);
+  // A list closed by hand stays closed for its trigger.
+  const closedAt = useRef<number | null>(null);
+  // Between a composition's start and end nothing opens and nothing is chosen (see typing).
+  const composing = useRef(false);
+  const virtualKeyboard = useRef(false);
+  // Before its first focus a browser puts the caret of a field anywhere; the end is meant then.
+  const touched = useRef(false);
+
+  useImperativeHandle(ref, () => field.current as HTMLElement, []);
+
+  const emoji = useEmoji(needEmoji, offers.emoji === "all");
+  const suggestions = useSuggestions(trigger, emoji);
+  const options = suggestions?.options ?? [];
+  const open = options.length > 0;
+  const current = Math.min(active, options.length - 1);
+  const optionId = (i: number) => `${listId}-${i}`;
+
+  const show = (next: Trigger | null) => {
+    if (next?.from !== trigger?.from || next?.query !== trigger?.query) {
+      setActive(0);
+    }
+    setTrigger(next);
+  };
+  const close = () => {
+    closedAt.current = trigger?.from ?? null;
+    show(null);
+  };
+
+  /** Reads what the caret stands behind after something was typed. */
+  const typing = (el: HTMLTextAreaElement | HTMLInputElement, inputType: string) => {
+    const caret = el.selectionStart ?? 0;
+    // Undoing an insertion brings its trigger back: not to be filled in again.
+    if (composing.current || inputType.startsWith("history") || caret !== el.selectionEnd) {
+      show(null);
+      return;
+    }
+    const next = findTrigger(el.value, caret, kinds);
+    if (next?.from !== closedAt.current) {
+      closedAt.current = null;
+    }
+    if (next?.kind === "emoji") {
+      setNeedEmoji(true);
+    }
+    show(next !== null && opens(next) && closedAt.current === null ? next : null);
+    if (offers.emoji !== undefined && inputType.startsWith("insert")) {
+      const done = findFinished(el.value, caret);
+      if (done !== null) {
+        setNeedEmoji(true);
+        setFinished(done);
+      }
+    }
+  };
+
+  // A finished :name: becomes its emoji, once the names are in. As a task of its own: React puts a
+  // field's old text back when it changes within an effect.
+  useEffect(() => {
+    if (finished === null || !emoji.settled) {
+      return;
+    }
+    const task = window.setTimeout(() => {
+      setFinished(null);
+      const el = field.current;
+      const found = emojiNamed(
+        [emoji.server, ...Object.values(emoji.standard ?? {})],
+        finished.name,
+      );
+      if (
+        el === null ||
+        found === undefined ||
+        document.activeElement !== el ||
+        el.value.slice(finished.from, finished.to) !== `:${finished.name}:`
+      ) {
+        return;
+      }
+      const caret = el.selectionStart ?? finished.to;
+      if (replaceText(el, finished.from, finished.to, found.text)) {
+        const moved = caret - (finished.to - finished.from) + found.text.length;
+        el.setSelectionRange(moved, moved); // where they typed on, meanwhile
+        rememberEmoji(found.text);
+      }
+    });
+    return () => window.clearTimeout(task);
+  }, [finished, emoji]);
+
+  const choose = (option: Option | undefined) => {
+    const el = field.current;
+    if (el === null || trigger === null || option === undefined) {
+      return;
+    }
+    show(null);
+    if (replaceText(el, trigger.from, trigger.to, option.insert)) {
+      rememberEmoji(option.insert);
+    }
+  };
+
+  /** Puts `text` at the caret, over what is selected. */
+  const insert = (text: string) => {
+    const el = field.current;
+    if (el !== null) {
+      const end = el.value.length;
+      replaceText(
+        el,
+        touched.current ? (el.selectionStart ?? end) : end,
+        touched.current ? (el.selectionEnd ?? end) : end,
+        text,
+      );
+      rememberEmoji(text);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    virtualKeyboard.current = e.key === "Unidentified";
+    if (!open || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+      return;
+    }
+    const last = options.length - 1;
+    const keys: Record<string, () => void> = {
+      ArrowDown: () => setActive(current >= last ? 0 : current + 1),
+      ArrowUp: () => setActive(current <= 0 ? last : current - 1),
+      Enter: () => choose(options[current]),
+      Tab: () => choose(options[current]),
+    };
+    const action = keys[e.key];
+    if (action !== undefined) {
+      e.preventDefault();
+      action();
+    }
+  };
+
+  const control = {
+    ...rest,
+    id,
+    ref: field,
+    value,
+    className: cn(bare, multiline ? "min-h-16" : "h-9 max-md:h-11", className),
+    "aria-autocomplete": "list",
+    ...(open && {
+      // Only while the list is there: a text area is a text box otherwise.
+      role: "combobox",
+      "aria-expanded": true,
+      "aria-controls": listId,
+      "aria-activedescendant": optionId(current),
+    }),
+    onChange: (e: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      onChange(e.currentTarget.value);
+      typing(e.currentTarget, (e.nativeEvent as InputEvent).inputType ?? "");
+    },
+    onCompositionStart: () => {
+      // Android's keyboards compose every word, and their keys have no name: there it is just typing.
+      composing.current = !virtualKeyboard.current;
+      if (composing.current) {
+        show(null);
+      }
+    },
+    onCompositionEnd: (e: CompositionEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      if (composing.current) {
+        composing.current = false;
+        typing(e.currentTarget, "insertCompositionText");
+      }
+    },
+    onKeyDown,
+    onFocus: () => {
+      touched.current = true;
+    },
+    onBlur: () => show(null),
+    // The caret moved: away from the trigger, the list goes.
+    onSelect: (e: SyntheticEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      const el = e.currentTarget;
+      if (
+        trigger !== null &&
+        (el.selectionStart !== trigger.to || el.selectionEnd !== trigger.to)
+      ) {
+        show(null);
+      }
+    },
+  } as const;
+
+  return (
+    <div
+      ref={shell}
+      data-slot="post-text"
+      className={cn(
+        "flex min-w-0 rounded-md border border-input shadow-xs transition-[color,box-shadow] dark:bg-input/30",
+        "has-[:focus-visible]:border-ring has-[[data-slot]:focus-visible]:ring-3 has-[[data-slot]:focus-visible]:ring-ring/50",
+        "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40",
+        multiline ? "flex-col" : "items-center",
+      )}
+    >
+      {multiline ? <Textarea {...control} /> : <Input {...control} autoComplete="off" />}
+      <div className="flex shrink-0 justify-end gap-0.5 p-0.5">
+        {offers.emoji !== undefined && (
+          <EmojiButton withServer={offers.emoji === "all"} onPick={insert}>
+            <Button type="button" variant="ghost" size="icon-sm" className={fieldButton}>
+              <Smile aria-hidden />
+            </Button>
+          </EmojiButton>
+        )}
+      </div>
+      <SuggestionList
+        id={listId}
+        optionId={optionId}
+        suggestions={open ? suggestions : null}
+        active={current}
+        inside={shell}
+        anchor={() =>
+          field.current === null || trigger === null
+            ? new DOMRect()
+            : charRect(field.current, trigger.from)
+        }
+        onActive={setActive}
+        onChoose={(i) => choose(options[i])}
+        onClose={close}
+      />
+    </div>
+  );
+}
+
+const fieldButton = "text-muted-foreground max-md:size-11 pointer-coarse:size-11";

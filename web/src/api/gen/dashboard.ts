@@ -38,6 +38,10 @@ export const PathBinding = "/api/binding";
  */
 export const PathMembers = "/api/members";
 /**
+ * PathEmoji is the server's emoji the bot can use, for the text fields (EmojiChoices).
+ */
+export const PathEmoji = "/api/emoji";
+/**
  * PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
  * §5), under settings.view.
  */
@@ -133,6 +137,20 @@ export interface Brand {
  */
 export interface Members {
   items: people.Person[];
+}
+/**
+ * EmojiChoices is GET /api/emoji: the server's emoji the bot can use, by name.
+ */
+export interface EmojiChoices {
+  emoji: EmojiChoice[];
+}
+/**
+ * EmojiChoice is one of the server's emoji.
+ */
+export interface EmojiChoice {
+  id: string;
+  name: string;
+  animated: boolean;
 }
 /**
  * Status is GET /api/status: what /status shows.

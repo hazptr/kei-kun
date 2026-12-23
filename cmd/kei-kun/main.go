@@ -501,7 +501,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		pages = append(pages, antispam.NewPage(spam), shadow, sapi)
 		deps := dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
-			Read:       read,
+			Read: read, Emoji: client.Rest,
 			BindingLog: bindingLogView{binding.NewStore(pool)},
 			// The access check reads the member and the guild over REST; acc decides what they hold.
 			Access:    dashboard.NewAccess(client.Rest, guild),

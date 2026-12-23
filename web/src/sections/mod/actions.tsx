@@ -67,6 +67,7 @@ import type { MemberPanelProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import { ChangedBy, Check, ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
+import { PostText } from "@/components/post-text/post-text";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -81,7 +82,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Textarea } from "@/components/ui/textarea";
 import {
   activeKey,
   capBan,
@@ -94,6 +94,7 @@ import {
   dmLabels,
   labelOf,
   memberActionPath,
+  reasonOffers,
   reasonPath,
 } from "./model";
 
@@ -652,7 +653,7 @@ function TextDialog({
   readonly onClose: () => void;
 } & TextOptions) {
   const id = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLElement>(null);
   const text = value.trim();
   const count = [...text].length;
   const ready = allowed && (optional || count > 0) && count <= MaxReason && !pending;
@@ -689,13 +690,14 @@ function TextDialog({
             aside={<Counter id={`${id}-aside`} count={count} max={MaxReason} />}
             errors={undefined}
           >
-            <Textarea
+            <PostText
               id={id}
+              offers={reasonOffers}
               ref={field}
               aria-describedby={`${id}-aside`}
               aria-invalid={count > MaxReason}
               value={value}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={onChange}
               className="max-h-[40vh] min-h-24"
             />
           </Labelled>

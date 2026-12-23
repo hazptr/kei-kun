@@ -190,6 +190,13 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   the app with `renderApp(fakeApi({...}))` from `src/test/app.tsx`.
 - **Live pages:** every query polls ([ADR 0029](adr/0029-live-dashboard.md) §1); see
   [Polling](#polling).
+- **Text the bot posts:** its field is `PostText` (`src/components/post-text/post-text.tsx`), whose
+  `offers` say what may be put in ([dashboard.md](dashboard.md#text-fields)); names, patterns, links
+  and numbers are plain inputs. What a typed character opens is a row of `triggers.ts`, what it lists a case
+  in `suggestions.tsx`; text goes in through `replaceText` (`caret.ts`) alone, which keeps the undo.
+- **Standard emoji:** `src/components/post-text/emoji-data.ts` is generated and committed: Discord's names
+  from the package `emojibase-data` (MIT), a chunk loaded with the first emoji list. To update it, set
+  the version and its checksum in `scripts/emoji-data.mjs` and run `scripts/web-pnpm run emoji-data`.
 - **Untranslated text:** until ADR 0007's `i18n-web`, `src/test/pseudo.ts` is the `en-XA` check
   for the app, a port of `internal/i18n`'s: `vi.mock("@/app/strings", …)` with its `pseudoStrings`
   makes `t()` render `en-XA`, and `expectNoEnglish(renderedTexts(), values)` reports what

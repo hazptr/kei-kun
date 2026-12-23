@@ -178,6 +178,20 @@ describe("blocking", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  it("offers the standard emoji in the reason, and doesn't ask for the server's", async () => {
+    const { api, calls } = githubApi({ [one]: filing(), [blockOfUrl]: blocks() });
+    const { user } = render(api, `${issues}/1042`);
+    await user.click(await button("Block"));
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Block from filing?" }));
+    const reason = dialog.getByRole<HTMLInputElement>("textbox", { name: "Reason (optional)" });
+    await user.type(reason, ":thumbsd");
+    await screen.findByRole("option", { name: ":thumbsdown:" });
+    await user.keyboard("{Enter}");
+    expect(reason.value).toBe("👎");
+    expect(screen.getByRole("alertdialog")).toBeDefined(); // Enter sent nothing
+    expect(calls).not.toContain("/api/emoji");
+  });
+
   it("shows the block and lifts it", async () => {
     const gets: Record<string, unknown> = { [one]: filing(), [blockOfUrl]: blocks(block()) };
     const { api, sent } = githubApi(gets, () => ({}));

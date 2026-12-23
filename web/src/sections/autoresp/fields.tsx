@@ -26,9 +26,9 @@ import {
   type PickerKind,
   rolesKind,
 } from "@/components/picker";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
 import {
   channelsKey,
   channelsPath,
@@ -55,6 +55,8 @@ interface FieldsProps {
   readonly tag: TagRef | null;
   readonly onChange: (change: Partial<RuleInput>) => void;
 }
+
+const offers: Offers = { emoji: "all" };
 
 /** Every field of a rule. */
 export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
@@ -143,10 +145,11 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
           label={t("autoresp.response")}
           aside={<Counter id={`${at("response")}-aside`} count={response} max={MaxResponse} />}
         >
-          <Textarea
+          <PostText
             {...text("response", response, MaxResponse)}
+            offers={offers}
             className="min-h-32 font-mono"
-            onChange={(e) => onChange({ response: e.target.value })}
+            onChange={(v) => onChange({ response: v })}
           />
           <p className="font-mono text-muted-foreground text-xs">
             {t(regex ? "autoresp.regexPlaceholders" : "autoresp.placeholders")}

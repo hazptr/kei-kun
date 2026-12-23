@@ -124,6 +124,8 @@ type Deps struct {
 	People directory
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
+	// Emoji is required: lists the server's emoji for /api/emoji (the client's Rest).
+	Emoji emojiREST
 	// Locales is required: it picks the printer of each request, which renders its error
 	// envelope, plain-text page and section titles, and the server's, which renders the
 	// dashboard's own audit summaries (i18n.NewLocales).
@@ -153,6 +155,8 @@ func (deps Deps) check() error {
 		return errors.New("no self user source")
 	case deps.People == nil:
 		return errors.New("no people resolver")
+	case deps.Emoji == nil:
+		return errors.New("no emoji source")
 	case deps.Locales == nil:
 		return errors.New("no locales")
 	}
@@ -223,6 +227,8 @@ type Dashboard struct {
 	// people and departed serve the member search; unset on the setup variant.
 	people   directory
 	departed departed
+	// emojis is the server's emoji, for /api/emoji; nil on the setup variant.
+	emojis *emojiList
 	// selfCache and selfREST give the bot's own user (self); selfTimeout bounds the one fetch
 	// (tests shorten it).
 	selfCache   selfCache
@@ -312,6 +318,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.page = deps.AccessPage
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
+	d.emojis = newEmojiList(deps.Emoji, deps.GuildID, d.now, deps.Log)
 	d.gate = d.signedIn
 	api, err := d.mountAPI(d.ownRoutes(), providers, d.notFound)
 	if err != nil {

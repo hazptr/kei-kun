@@ -122,6 +122,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)); `dashboard.audit`. |
 | `/api/binding` | The binding log, a list; `dashboard.setup`, the owner and Administrators by default. |
 | `/api/members` | The member search (below); `dashboard.use`. |
+| `/api/emoji` | The server's emoji the bot can use, by name, for the [text fields](#text-fields): `emoji` (each `id`, `name`, `animated`), those available and not limited to roles the bot lacks; `dashboard.use`. Listed over Discord's REST API at most once a minute for everyone together, as the bot caches no emoji ([ADR 0022](adr/0022-emoji.md)); a failure answers with the last list, or `503` `discord_unavailable` without one. Works with the Emoji module Off. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
@@ -426,7 +427,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 3 s | the rewards while role syncs are due, stickies being posted |
 | 2 s | a restart under way, the purge of an open dialog while it runs |
 | 5 minutes | the bot's name and avatar (every 5 s until known) |
-| never | searches, previews, the members a resync would queue, people's names |
+| never | searches, previews, the members a resync would queue, people's names, a text field's emoji |
 
 A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
 refresh keeps what the page has and says nothing, except on the overview: its verdict is then the error
@@ -1027,6 +1028,23 @@ The `tags` module's section, "Tags", under `dashboard.use`: the list with search
 a tag's page, where holders of `tags.manage` edit the body, embed and options, add and remove aliases
 and delete it, and the import (dry run, then import) for holders of `tags.import`. Pages, API and errors:
 [tags.md](tags.md#dashboard).
+
+### Text fields
+
+Every field whose text the bot posts is one component (`web/src/components/post-text/`): the text of
+tags, auto responses and stickies, an embed's texts, moderation reasons, and the reason and closing
+comment of GitHub filings. What is put in is what is stored, so a limit counts it whole, and one Ctrl+Z
+takes it back.
+
+- **Emoji button**: a search over what this browser used last, the server's emoji and the standard ones
+  in Discord's groups; on a phone a sheet. The pick replaces the selection, and the focus returns to the text.
+- **`:` and two characters** list up to ten emoji at the caret: the one of that name, then names starting
+  with it, then names holding it, the server's first in each. Up and Down choose, Enter or Tab puts it in,
+  Escape closes the list for that word. A finished `:name:` becomes its emoji by itself. Never within a
+  word, a time, a link, code or a `<:name:id>`, nor while an input method composes (a phone's keyboard,
+  which composes every word, aside).
+- **The server's emoji** are offered where Discord shows them: not in an embed's author and footer, nor in
+  reasons and GitHub's texts, which are plain. When they can't be read, the standard ones still work.
 
 ### Embeds
 

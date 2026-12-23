@@ -12,13 +12,15 @@ import { embedTexts, trimEmbed } from "@/components/embed-model";
 import type { FieldErrors } from "@/components/field-errors";
 import { Check, Counter, describe, Labelled } from "@/components/form";
 import { channelsKind, listStatus, SinglePicker } from "@/components/picker";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { ProblemText } from "@/components/problem-text";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { channelsKey, channelsPath, channelTypes, type Draft, kinds } from "./model";
 
 // A sticky's fields, each with the server's refusal under it.
+
+const offers: Offers = { emoji: "all" };
 
 /** The channels the viewer may see; asked only once `enabled`. */
 function useChannels(enabled = true) {
@@ -117,13 +119,14 @@ export function StickyFields({
             <Counter id={`${at("content")}-aside`} count={value.content.length} max={MaxContent} />
           }
         >
-          <Textarea
+          <PostText
             id={at("content")}
+            offers={offers}
             className="min-h-40 font-mono"
             value={value.content}
             aria-invalid={over || errors.content !== undefined}
             aria-describedby={describe(at("content"), errors.content)}
-            onChange={(e) => onChange({ content: e.target.value })}
+            onChange={(content) => onChange({ content })}
           />
         </Labelled>
       ) : (

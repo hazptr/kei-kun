@@ -1,0 +1,92 @@
+// What a text just typed asks the suggestion list for: the character that opens it, and what was
+// typed after it. One table for every kind, so a field differs only in the kinds it offers.
+
+export type TriggerKind = "emoji";
+
+/** A trigger with the text after it, up to the caret. */
+export interface Trigger {
+  readonly kind: TriggerKind;
+  /** Where its character stands. */
+  readonly from: number;
+  /** The caret. */
+  readonly to: number;
+  readonly query: string;
+}
+
+interface Rule {
+  /** The trigger at the end of the text before the caret; group 1 is what was typed after it. */
+  readonly at: RegExp;
+  /** The list opens with this many characters after it. */
+  readonly least: number;
+}
+
+const rules: Readonly<Record<TriggerKind, Rule>> = {
+  // Not after a word (12:30), another colon, a "<" (<:name:id>) or a "\" (sent as written).
+  emoji: { at: /(?<![\p{L}\p{N}_:<\\]):([\w+-]{0,32})$/u, least: 2 },
+};
+
+/** The text a trigger may stand in, before the caret: longer than any query. */
+const reach = 80;
+
+/**
+ * Where nothing is suggested: code (a block, a span, or one still open on its line), links, and what
+ * Discord writes in <…>, finished or not.
+ */
+const literal =
+  /```[\s\S]*?(?:```|(?![\s\S]))|(`+)[\s\S]*?[^`]\1(?!`)|`[^\n]*|https?:\/\/[^\s<]+|<(?:a?:|@[!&]?|#|t:|\/)[^\s<>]*>?/gi;
+
+function inLiteral(text: string, i: number): boolean {
+  for (const m of text.matchAll(literal)) {
+    if (m.index > i) {
+      return false;
+    }
+    if (i < m.index + m[0].length) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The trigger of one of `kinds` the caret stands behind in `text`, the nearest one; null for none. */
+export function findTrigger(
+  text: string,
+  caret: number,
+  kinds: readonly TriggerKind[],
+): Trigger | null {
+  const start = Math.max(0, caret - reach);
+  const before = text.slice(start, caret);
+  let found: Trigger | null = null;
+  for (const kind of kinds) {
+    const m = rules[kind].at.exec(before);
+    if (m === null) {
+      continue;
+    }
+    const from = start + m.index;
+    if (from >= (found?.from ?? 0) && !inLiteral(text, from)) {
+      found = { kind, from, to: caret, query: m[1] ?? "" };
+    }
+  }
+  return found;
+}
+
+/** Whether enough was typed for the list. */
+export function opens(t: Trigger): boolean {
+  return t.query.length >= rules[t.kind].least;
+}
+
+/** An emoji's name between colons. */
+export interface Finished {
+  readonly from: number;
+  readonly to: number;
+  readonly name: string;
+}
+
+/** The `:name:` the caret stands right behind; null for none. */
+export function findFinished(text: string, caret: number): Finished | null {
+  const start = Math.max(0, caret - reach);
+  const m = /(?<![\p{L}\p{N}_:<\\]):([\w+-]{1,32}):$/u.exec(text.slice(start, caret));
+  if (m === null || inLiteral(text, start + m.index)) {
+    return null;
+  }
+  return { from: start + m.index, to: caret, name: m[1] ?? "" };
+}

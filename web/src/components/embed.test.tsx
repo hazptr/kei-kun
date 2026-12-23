@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Embed } from "@/api/gen/reply";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { fakeApi, me, renderApp, settled } from "@/test/app";
 import type { MentionNames } from "./discord-markdown";
 import { EmbedEditor, EmbedPreview } from "./embed";
 
@@ -17,6 +17,9 @@ function page(Page: ComponentType) {
     me: () => Promise.resolve(me({ sections: [{ name: "x", title: "X", cap: "dashboard.use" }] })),
     get: <T,>(path: string) => {
       asked.push(path);
+      if (path === "/api/emoji") {
+        return Promise.resolve({ emoji: [{ id: "1", name: "smug_cat", animated: false }] } as T);
+      }
       return Promise.resolve({
         items: [{ id: ana, name: "ana", avatar: "", left: false }],
       } as T);
@@ -178,5 +181,30 @@ describe("embed editor", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Field name" }));
     await user.click(screen.getByRole("button", { name: "Remove field 1" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add field" }));
+  });
+
+  it("offers the server's emoji but in the author and the footer, and none in links", async () => {
+    const all = { title: "t", url: "https://example.org", author: { name: "a" } };
+    const { user } = editor({ ...all, footer: { text: "f" }, fields: [{ name: "n", value: "v" }] });
+    const shows = async (name: string) => {
+      const field = screen.getByLabelText(name);
+      await user.clear(field);
+      await user.type(field, ":smug");
+      await settled();
+      const found = screen.queryByRole("option", { name: ":smug_cat:" }) !== null;
+      await user.clear(field);
+      return found;
+    };
+    await part("Footer");
+    await user.type(screen.getByRole("textbox", { name: "Title" }), " :smug");
+    await screen.findByRole("option", { name: ":smug_cat:" }); // the emoji are in
+    for (const name of ["Title", "Description", "Field name", "Field value"]) {
+      expect([name, await shows(name)]).toEqual([name, true]);
+    }
+    for (const name of ["Author", "Footer", "Title link", "Author icon link"]) {
+      expect([name, await shows(name)]).toEqual([name, false]);
+    }
+    // One button for each text, none for a link.
+    expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);
   });
 });

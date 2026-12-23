@@ -20,7 +20,7 @@ type ownRoute struct {
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3, ADR 0018 §1), each with its Cap:
 // /api/me and sign-out for any live session, /api/status, /api/audit, /api/binding,
-// /api/members (ADR 0013 §3), /api/restart and, with a modules view (Deps.Modules), /api/modules
+// /api/members (ADR 0013 §3), /api/emoji, /api/restart and, with a modules view (Deps.Modules), /api/modules
 // (ADR 0020 §4, §5) under their capabilities, the Access page's (Deps.AccessPage), and the public
 // routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
@@ -33,6 +33,7 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 		read(PathAudit, CapAudit, d.auditList),
 		read(PathBinding, CapSetup, d.bindingList),
 		read(PathMembers, CapUse, d.members),
+		read(PathEmoji, CapUse, d.emoji),
 		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapSetup, Serve: d.restartNow}},
 		{
 			e:       webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Cap: webapi.SessionOnly, Serve: d.logout},

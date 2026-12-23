@@ -16,11 +16,11 @@ import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
 import { Counter } from "@/components/form";
 import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
 import { type Caller, fillEmbed, fillPlaceholders } from "./placeholders";
 
@@ -67,6 +67,8 @@ export function NameField({
   );
 }
 
+const offers: Offers = { emoji: "all" };
+
 /** A tag's body: its label, the text area and its length in UTF-16 code units. */
 export function BodyField({ id, label, value, onChange }: FieldProps) {
   const n = contentLength(value);
@@ -78,12 +80,13 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
         </label>
         <Counter id={`${id}-count`} count={n} max={MaxContent} />
       </div>
-      <Textarea
+      <PostText
         id={id}
+        offers={offers}
         aria-describedby={`${id}-count`}
         aria-invalid={n > MaxContent}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         className="min-h-40 font-mono"
       />
       <p className="font-mono text-muted-foreground text-xs">{t("tags.placeholders")}</p>

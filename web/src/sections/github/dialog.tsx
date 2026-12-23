@@ -9,6 +9,7 @@ import {
 } from "react";
 import { t } from "@/app/strings";
 import { Counter, Labelled, Problem } from "@/components/form";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -17,7 +18,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 
 // The dialogs of staff's actions on a filing and its member.
 
@@ -90,6 +90,9 @@ export function fits(text: string, max: number): boolean {
   return [...text.trim()].length <= max;
 }
 
+// GitHub knows no server emoji.
+const offers: Offers = { emoji: "standard" };
+
 /** An optional text of at most `max` characters. */
 export function TextField({
   label,
@@ -110,12 +113,13 @@ export function TextField({
       aside={<Counter id={`${id}-aside`} count={[...value.trim()].length} max={max} />}
       errors={undefined}
     >
-      <Textarea
+      <PostText
         id={id}
+        offers={offers}
         aria-describedby={`${id}-aside`}
         aria-invalid={!fits(value, max)}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         className="max-h-[40vh] min-h-24"
       />
     </Labelled>

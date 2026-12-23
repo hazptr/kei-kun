@@ -34,3 +34,17 @@ globalThis.ResizeObserver ??= class {
   unobserve(): void {}
   disconnect(): void {}
 };
+
+// jsdom has no editing commands; a text field's insertions are this one. No undo here.
+document.execCommand = (command, _ui, text = "") => {
+  const el = document.activeElement;
+  if (
+    command !== "insertText" ||
+    !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)
+  ) {
+    return false;
+  }
+  el.setRangeText(text, el.selectionStart ?? 0, el.selectionEnd ?? 0, "end");
+  el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  return true;
+};

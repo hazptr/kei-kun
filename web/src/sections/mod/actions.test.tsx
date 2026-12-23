@@ -110,6 +110,19 @@ function result(over: Partial<ActionResult> = {}): ActionResult {
 }
 
 describe("Actions", () => {
+  it("offers the standard emoji alone in a reason, and Escape closes their list first", async () => {
+    const { user, got } = setup(`/members/${ana}`, []);
+    const dialog = await choose(user, "Warn");
+    await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), ":thumbs");
+    await screen.findByRole("option", { name: ":thumbsup:" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("alertdialog", { name: "Warn" })).toBe(dialog);
+    expect(got).not.toContain("/api/emoji");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("warns from the member page: DM on, the case linked, the list loaded again", async () => {
     const { user, sent, got } = setup(`/members/${ana}`, [result()]);
     const dialog = await choose(user, "Warn");

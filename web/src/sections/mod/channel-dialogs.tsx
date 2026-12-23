@@ -32,6 +32,7 @@ import { pollEvery } from "@/app/query";
 import { t } from "@/app/strings";
 import { ConflictNotice, Labelled, Problem } from "@/components/form";
 import { ChannelIcon } from "@/components/picker";
+import { PostText } from "@/components/post-text/post-text";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -62,6 +63,7 @@ import {
   unfinished,
   unlockPath,
 } from "./channels-model";
+import { reasonOffers } from "./model";
 
 // The Channels page's dialogs (ADR 0025 §10): a channel's slowmode, and a purge, which shows what it
 // would delete before its Delete. The server refuses in its command's words, shown in the dialog.
@@ -214,12 +216,13 @@ export function LockFields({
         />
       </Labelled>
       <Labelled id={`${id}-reason`} label={t("mod.reason")} errors={undefined}>
-        <Input
+        <PostText
           id={`${id}-reason`}
-          autoComplete="off"
+          offers={reasonOffers}
+          multiline={false}
           maxLength={MaxReason}
           value={fields.reason}
-          onChange={(e) => onChange({ reason: e.target.value })}
+          onChange={(reason) => onChange({ reason })}
         />
       </Labelled>
     </fieldset>

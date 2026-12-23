@@ -15,9 +15,14 @@ import {
 import { dayStart, isId, validDay } from "@/app/list";
 import type { ListSource } from "@/app/list-data";
 import { type MessageId, t } from "@/app/strings";
+import type { Offers } from "@/components/post-text/post-text";
 
 // The case list's filters (ADR 0013 §5, §14) as they are in the page's URL, and the requests
 // they make.
+
+/** What a reason may hold: a log shows it escaped and Discord's audit log as it is, so one of the
+ * server's emoji or a mention would read as its text. */
+export const reasonOffers: Offers = { emoji: "standard" };
 
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/mod";

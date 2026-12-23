@@ -15,10 +15,10 @@ import {
 } from "@/api/gen/reply";
 import { t } from "@/app/strings";
 import { Counter } from "@/components/form";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Markdown, type MentionNames, useMentionNames } from "./discord-markdown";
 import { titleRules } from "./discord-markdown-model";
@@ -44,12 +44,27 @@ interface TextProps {
   readonly max?: number;
   readonly multiline?: boolean;
   readonly missing?: boolean;
+  /** What may go in besides text; none: a plain input. */
+  readonly offers?: Offers;
   readonly onChange: (v: string) => void;
 }
 
+// Discord reads an embed's title and field names for emoji, its author and footer not at all.
+const richText: Offers = { emoji: "all" };
+const plainOffers: Offers = { emoji: "standard" };
+
 /** One of the embed's texts or links: its label, the input and, with a limit, its length, which
  * gives way to Required while the text is `missing`. */
-function Text({ id, label, value, max, multiline = false, missing = false, onChange }: TextProps) {
+function Text({
+  id,
+  label,
+  value,
+  max,
+  multiline = false,
+  missing = false,
+  offers,
+  onChange,
+}: TextProps) {
   const v = value ?? "";
   const over = max !== undefined && v.length > max;
   const control = {
@@ -72,11 +87,13 @@ function Text({ id, label, value, max, multiline = false, missing = false, onCha
           max !== undefined && <Counter id={`${id}-count`} count={v.length} max={max} />
         )}
       </div>
-      {multiline ? (
-        <Textarea
+      {offers !== undefined ? (
+        <PostText
           {...control}
-          className="min-h-24 font-mono"
-          onChange={(e) => onChange(e.target.value)}
+          offers={offers}
+          multiline={multiline}
+          className={multiline ? "min-h-24 font-mono" : ""}
+          onChange={onChange}
         />
       ) : (
         <Input {...control} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
@@ -225,6 +242,7 @@ function FieldsEditor({
             value={f.name}
             max={MaxEmbedFieldName}
             missing={f.name.trim() === "" && f.value.trim() !== ""}
+            offers={richText}
             onChange={(name) => setField(i, { name })}
           />
           <Text
@@ -234,6 +252,7 @@ function FieldsEditor({
             max={MaxEmbedFieldValue}
             missing={f.value.trim() === "" && f.name.trim() !== ""}
             multiline
+            offers={richText}
             onChange={(v) => setField(i, { value: v })}
           />
           <div className="flex items-center justify-between gap-2">
@@ -328,6 +347,7 @@ export function EmbedEditor({
         value={value.title}
         max={MaxEmbedTitle}
         missing={missing.has("title")}
+        offers={richText}
         onChange={(title) => set({ title })}
       />
       <Text
@@ -342,6 +362,7 @@ export function EmbedEditor({
         value={value.description}
         max={MaxEmbedDescription}
         multiline
+        offers={richText}
         onChange={(description) => set({ description })}
       />
       <div className="flex flex-col gap-1">
@@ -356,6 +377,7 @@ export function EmbedEditor({
               value={value.author?.name}
               max={MaxEmbedAuthor}
               missing={missing.has("author")}
+              offers={plainOffers}
               onChange={(name) => set({ author: { ...value.author, name } })}
             />
             <Text
@@ -393,6 +415,7 @@ export function EmbedEditor({
               value={value.footer?.text}
               max={MaxEmbedFooter}
               missing={missing.has("footer")}
+              offers={plainOffers}
               onChange={(text) => set({ footer: { ...value.footer, text } })}
             />
             <Text
