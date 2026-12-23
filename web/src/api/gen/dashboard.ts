@@ -141,6 +141,9 @@ export interface Status {
   version: string;
   startedAt: string;
   gateway: GatewayStatus;
+  /**
+   * Modules are the feature modules in the modules group\'s order, then the core services.
+   */
   modules: ModuleStatus[];
 }
 /**

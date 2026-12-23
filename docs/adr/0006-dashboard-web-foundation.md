@@ -1253,6 +1253,10 @@ the audit wrapper on state-changing routes.
     dashboard's. Every rendered `Msg` is escaped once. Bounds: a field is cut at whole lines to 1,024
     characters, ending `and N more`; at most 15 problem fields and 6,000 characters in all, what
     doesn't fit counted in the footer, `and N more modules`; the lists always fit.
+    *As built* (`overview-page`): the details keep figures in one column and queues and events in the
+    other, so a queue that fills moves no figure; a page that no longer asks (a new version of the app, no
+    network) says *Not updating* like a failed fetch; the focused or selected line, or the first in view
+    once scrolled, stays where it is when something above it changes (`web/src/app/steady.tsx`).
   - **Left to ADR 0017's slice 2**: the module health banner on settings pages, with these problems.
   - `health-typed` is *done* with: API goldens of every value; `/status` goldens all well, with
     problems, and with 25 modules failing at the longest texts; `dashboard.md`, `operations.md`.

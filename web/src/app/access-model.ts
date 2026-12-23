@@ -213,6 +213,12 @@ export function pickableRoles(access: Access, everyone: boolean): Role[] {
   return access.roles.filter((r) => everyone || r.id !== access.everyone);
 }
 
+/** Whether the Moderators group has no roles: its capabilities reach only the owner and
+ * Administrators (ADR 0018 §13). */
+export function moderatorsEmpty(access: Access): boolean {
+  return access.groups.find((g) => g.id === GroupModerators)?.roles.length === 0;
+}
+
 /** A group's name by ID; the ID for one the document doesn't hold. */
 export function groupName(access: Access, id: string): string {
   return access.groups.find((g) => g.id === id)?.name ?? id;

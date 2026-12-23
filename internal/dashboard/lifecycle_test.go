@@ -19,23 +19,24 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// startHost runs d on a real host (Inline) and waits until its serve job listens or fails.
-func startHost(tb testing.TB, d *dashboard.Dashboard) (*host.Host, net.Addr, error) {
+// startHost runs d on a real host (Inline) and waits until its serve job listens, on the address
+// returned, or fails: nil.
+func startHost(tb testing.TB, d *dashboard.Dashboard) (*host.Host, net.Addr) {
 	tb.Helper()
 	h := host.New(host.Config{Inline: true}, slog.New(slog.DiscardHandler))
 	if err := h.Register(d); err != nil {
 		tb.Fatal(err)
 	}
+	changed := dashboard.Changed(d)
 	if err := h.Start(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(tb.Context(), 10*time.Second)
-	defer cancel()
-	addr, err := dashboard.WaitState(ctx, d)
-	if ctx.Err() != nil {
+	select {
+	case <-changed:
+	case <-time.After(10 * time.Second):
 		tb.Fatal("serve job neither listened nor failed")
 	}
-	return h, addr, err
+	return h, dashboard.Addr(d)
 }
 
 func get(ctx context.Context, c *http.Client, url string) (int, string, error) {
@@ -70,9 +71,9 @@ func TestServeAndShutdown(t *testing.T) {
 	}}
 	d, _ := newDashboard(t, options{}, slow)
 	dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))
-	h, addr, err := startHost(t, d)
-	if err != nil {
-		t.Fatal(err)
+	h, addr := startHost(t, d)
+	if addr == nil {
+		t.Fatal("not serving")
 	}
 	base := "http://" + addr.String()
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
@@ -119,9 +120,9 @@ func TestShutdownBudget(t *testing.T) {
 	d, _ := newDashboard(t, options{}, stuck)
 	dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))
 	dashboard.SetShutdownTimeout(d, 50*time.Millisecond)
-	h, addr, err := startHost(t, d)
-	if err != nil {
-		t.Fatal(err)
+	h, addr := startHost(t, d)
+	if addr == nil {
+		t.Fatal("not serving")
 	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	inFlight := make(chan result, 1)
@@ -182,8 +183,8 @@ func TestPortInUse(t *testing.T) {
 	}
 	defer func() { _ = taken.Close() }()
 	d, _ := newDashboard(t, options{listen: taken.Addr().String()})
-	h, addr, err := startHost(t, d)
-	if err == nil {
+	h, addr := startHost(t, d)
+	if addr != nil {
 		t.Fatalf("listening on %v, a taken port", addr)
 	}
 	for _, row := range h.Health(t.Context()) {
@@ -207,9 +208,9 @@ func TestConcurrentRequests(t *testing.T) {
 	t.Parallel()
 	d, _ := newDashboard(t, options{}, things())
 	dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))
-	h, addr, err := startHost(t, d)
-	if err != nil {
-		t.Fatal(err)
+	h, addr := startHost(t, d)
+	if addr == nil {
+		t.Fatal("not serving")
 	}
 	client := &http.Client{}
 	var wg sync.WaitGroup

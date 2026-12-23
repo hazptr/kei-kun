@@ -107,10 +107,11 @@ type Members struct {
 
 // Status is GET /api/status: what /status shows.
 type Status struct {
-	Version   string         `json:"version"`
-	StartedAt time.Time      `json:"startedAt"`
-	Gateway   GatewayStatus  `json:"gateway"`
-	Modules   []ModuleStatus `json:"modules"`
+	Version   string        `json:"version"`
+	StartedAt time.Time     `json:"startedAt"`
+	Gateway   GatewayStatus `json:"gateway"`
+	// Modules are the feature modules in the modules group\'s order, then the core services.
+	Modules []ModuleStatus `json:"modules"`
 }
 
 // GatewayStatus is the gateway's connection.

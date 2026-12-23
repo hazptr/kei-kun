@@ -369,9 +369,9 @@ func TestSetupModeJobsAndHealth(t *testing.T) {
 	if !slices.Equal(names, []string{"serve", "self"}) {
 		t.Errorf("jobs = %v", names)
 	}
-	h, _, err := startHost(t, d)
-	if err != nil {
-		t.Fatal(err)
+	h, addr := startHost(t, d)
+	if addr == nil {
+		t.Fatal("not serving")
 	}
 	row := healthRow(t, h)
 	if len(row.Health.Problems) != 0 || len(row.Health.Groups) != 0 {
@@ -405,9 +405,9 @@ func TestSetupHandoff(t *testing.T) {
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
 	setup := newSetup(t, "", setupDeps(t, &bindingState{known: true}, cache.NewSelfUserCache(), nil))
-	sh, addr, err := startHost(t, setup)
-	if err != nil {
-		t.Fatalf("setup serving on %v, %v", addr, err)
+	sh, addr := startHost(t, setup)
+	if addr == nil {
+		t.Fatal("setup not serving")
 	}
 	listen := addr.String() // the setup server holds it until the handover
 	base := "http://" + listen
@@ -415,21 +415,21 @@ func TestSetupHandoff(t *testing.T) {
 		!strings.Contains(body, `"bound":false`) {
 		t.Fatalf("setup: %d %s %v", status, body, getErr)
 	}
-	if err = shutdownHost(t, sh); err != nil {
+	if err := shutdownHost(t, sh); err != nil {
 		t.Fatal(err)
 	}
 	waitRefused(t, listen)
 
 	full := fullOn(t, listen)
-	fh, addr, err := startHost(t, full)
-	if err != nil || addr.String() != listen {
-		t.Fatalf("full serving on %v, %v", addr, err)
+	fh, addr := startHost(t, full)
+	if addr == nil || addr.String() != listen {
+		t.Fatalf("full serving on %v", addr)
 	}
 	if status, body, getErr := get(t.Context(), client, base+dashboard.PathSetup); getErr != nil || status != 200 ||
 		body != `{"known":true,"bound":true,"publicBot":false,"inServer":true}` {
 		t.Errorf("full: %d %s %v", status, body, getErr)
 	}
-	if err = shutdownHost(t, fh); err != nil {
+	if err := shutdownHost(t, fh); err != nil {
 		t.Error(err)
 	}
 }
@@ -444,8 +444,8 @@ func TestSetupHandoffPortBusy(t *testing.T) {
 	}
 	listen := ln.Addr().String()
 	full := fullOn(t, listen)
-	h, _, err := startHost(t, full)
-	if err == nil {
+	h, addr := startHost(t, full)
+	if addr != nil {
 		t.Fatal("listened on a taken address")
 	}
 	if row := healthRow(t, h); row.State != core.StateDegraded || !strings.Contains(healthtest.Problems(&row.Health), "Not reachable") {
@@ -456,7 +456,7 @@ func TestSetupHandoffPortBusy(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	addr, err := dashboard.WaitServing(ctx, full)
+	addr, err = dashboard.WaitServing(ctx, full)
 	if err != nil || addr.String() != listen {
 		t.Fatalf("serving on %v, %v", addr, err)
 	}

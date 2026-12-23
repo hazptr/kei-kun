@@ -51,7 +51,7 @@ export function CopyLinkButton({ url, titleId }: CopyLinkButtonProps) {
           {t("overview.copyLink")}
         </span>
       </Button>
-      <span aria-live="polite" className="text-muted-foreground text-xs">
+      <span aria-live="polite" className="text-muted-foreground text-xs empty:-ml-2">
         {copy === "copied"
           ? t("overview.copied")
           : copy === "failed"

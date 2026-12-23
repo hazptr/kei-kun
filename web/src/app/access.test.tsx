@@ -347,14 +347,6 @@ describe("access elsewhere", () => {
     expect(link.getAttribute("href")).toBe("/access?check=1188000000000000472");
   });
 
-  it("shows the empty Moderators notice on the Overview, linking to Access", async () => {
-    const doc = accessDoc();
-    doc.groups = doc.groups.map((g) => (g.id === "moderators" ? { ...g, roles: [] } : g));
-    renderAccess(doc, {}, "/");
-    expect(await screen.findByText("Moderators has no roles")).toBeDefined();
-    expect(screen.getByRole("link", { name: "Open Access" }).getAttribute("href")).toBe("/access");
-  });
-
   it("shows no notice while Moderators has roles", async () => {
     renderAccess(accessDoc(), {}, "/");
     await screen.findByText("v1.2.3");

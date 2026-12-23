@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
@@ -646,4 +647,20 @@ func TestSeedEnvByBinding(t *testing.T) {
 func withModlog(d modlog.Settings, f func(*modlog.Settings)) modlog.Settings {
 	f(&d)
 	return d
+}
+
+// TestFilingInvalidIsDegraded: with filing's settings invalid github runs without it and says so,
+// Degraded: Down would make the container unhealthy and have it restarted for nothing.
+func TestFilingInvalidIsDegraded(t *testing.T) {
+	t.Parallel()
+	set := defaultSettings()
+	set.filing = group[filing.Settings]{problems: []core.FieldError{core.ErrText("filing.forms", "x")}}
+	rows, _ := health(t, set, testdb.Pool(t))
+	h := rows["github"]
+	if got := h.Worst(); got != core.StateDegraded {
+		t.Errorf("github is %v, want Degraded: %+v", got, h.Problems)
+	}
+	if got := fixes(h); !slices.Contains(got, "filing.forms") {
+		t.Errorf("fixes = %v, want filing.forms", got)
+	}
 }

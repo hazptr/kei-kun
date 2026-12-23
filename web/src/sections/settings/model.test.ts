@@ -121,7 +121,8 @@ describe("relativeTime", () => {
   it.each([
     ["2026-12-10T12:00:00Z", "2 days ago"],
     ["2026-12-11T12:00:00Z", "yesterday"],
-    ["2026-12-12T11:59:30Z", "this minute"],
+    ["2026-12-12T11:59:30Z", "just now"],
+    ["2026-12-12T12:00:30Z", "now"],
     ["bad", ""],
   ])("%s -> %s", (iso, want) => {
     expect(relativeTime(iso, now)).toBe(want);

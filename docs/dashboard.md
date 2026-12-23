@@ -332,20 +332,26 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
-- **Overview** (`/api/status`): a banner per running module with problems, Down first ("Log posts ·
-  Degraded"): each problem with what it is about and its next try, relative to now, then where to
-  fix them: **Grant permissions** (the invite link, in a new tab; **Add to server** when the bot
-  isn't in it) with a copy button ("Copied" next to it; no button where the browser has no clipboard,
-  as on plain `http` off localhost), and a link to the settings group ("Extensions settings") for
-  viewers with `settings.view`. The invite link is never shown as text. For a bot already in the
-  server, authorizing the link again may not update its role (untested,
-  [ADR 0009](adr/0009-required-permissions.md)); a permission that still shows missing is granted by
-  editing the bot's role in *Server Settings → Roles*. Then a banner per module in Shadow ("Anti-spam ·
-  Shadow") and per running module with silent switches ("Tags · Prefix: silent"); an Off module raises
-  none and counts in no total. Below the banners: the gateway's state and heartbeat, uptime and start
-  time, modules OK out of the total, the version; then each module's row: state (an Off module shows
-  "Off" alone, greyed), its mode badge in Shadow, silent switches, figures, queues ("Replies: Idle", or
-  what waits, the oldest and the size, then the counters above zero) and the host's non-zero counters.
+- **Overview** (`/api/status`, for viewers with `dashboard.health`; others read "No health access"),
+  top to bottom:
+  - *Title line*: the gateway and its latency, the uptime, the version.
+  - *Verdict*: **All OK**, or **N problems** with a row per running module that isn't OK, Down first, then
+    what the invite link fixes, then the rest: each problem with what it is about and its next try,
+    and where to fix it. **Grant permissions** opens the invite link in a new tab (**Add to server** when
+    the bot isn't in it), with a copy button ("Copied" next to it; no button where the browser has no
+    clipboard, as on plain `http` off localhost); **GitHub settings** opens the settings group at the
+    setting, for viewers with `settings.view`; else **Details** opens the module's details below. The
+    invite link is never shown as text. For a bot already in the server, authorizing the link again
+    may not update its role (untested, [ADR 0009](adr/0009-required-permissions.md)); a permission that
+    still shows missing is granted by editing the bot's role in *Server Settings → Roles*. A gateway
+    that isn't connected and a Moderators group without roles are rows here too.
+  - *Features*: every feature module in the order of the Modules page, whatever its state: **Off** or
+    **Shadow**, its state when not OK, its silent switches ("Prefix: silent"), its headline figures and what
+    its queues dropped or failed. The row opens the module's own page, else its settings, else the
+    Modules page; the button on its right opens the details.
+  - *Services*: the core services, "10 / 11 OK"; closed at first on a phone.
+  - *Details*: the problems, the figures, the queues ("Replies: Idle", or what waits, the oldest and
+    the size) and what the host counted. Counters show above zero only.
 - **Header search**: the member search in the header (**/** focuses it) opens the
   [member page](#member-page) of the person picked: a name in the server, a person who left, or
   a pasted ID.
@@ -418,8 +424,11 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | never | searches, previews, the members a resync would queue, people's names |
 
 A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
-refresh keeps what the page has and says nothing, except on the overview, which shows the error under
-it. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
+refresh keeps what the page has and says nothing, except on the overview: its verdict is then the error
+with the time of the last answer, never **All OK**, and what it last knew stays, dimmed. An answer that
+takes over 10 s has failed; one more than 30 s old with none on its way, as after a new version of the app,
+reads "Not updating". New problems at the top of the overview don't move what someone reads further down:
+the focused or selected line, or the first in view once scrolled, stays where it is. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
 
 **Lists newest first** (cases, messages, both audit tabs, access history, a member's cases, messages and
 history) never move what someone reads. A row on screen changes in place: an edited reason, a new name.
@@ -1105,4 +1114,4 @@ Before a dashboard release, against a test server and a real application, once t
    sign-in on its own.
 6. With the bot removed from the test server: the sign-in screen shows "Bot not in the server";
    Add to server adds it and the screen turns into the sign-in on its own. Remove a permission
-   from the bot's role: the overview's banner names it.
+   from the bot's role: the overview names it.

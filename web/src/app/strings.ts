@@ -61,22 +61,27 @@ const messages = {
 
   "overview.title": "Overview",
   "overview.gateway": "Gateway",
-  "overview.heartbeat": "Heartbeat: {ms} ms",
-  "overview.uptime": "Uptime",
+  "overview.latency": "{ms} ms",
+  "overview.up": "Up",
   "overview.uptime.days": "{days}d {hours}h",
   "overview.uptime.hours": "{hours}h {minutes}m",
   "overview.uptime.minutes": "{minutes}m",
-  "overview.started": "Started: {when}",
-  "overview.modules": "Modules",
-  "overview.modulesOk": "{ok} / {total} OK",
-  "overview.modulesNotOk": "Degraded: {degraded} · Down: {down}",
   "overview.version": "Version",
   "overview.noModules": "No modules",
-  "overview.shadowBanner": "{module} · Shadow",
-  "overview.silentBanner": "{module} · {labels}",
-  "overview.problemBanner": "{module} · {state}",
-  "overview.label": "{name}:",
-  "overview.field": "{name}: {value}",
+  "overview.noHealth": "No health access",
+  "overview.allOk": "All OK",
+  "overview.problem": "1 problem",
+  "overview.problems": "{count} problems",
+  "overview.problemList": "Problems",
+  "overview.notUpdating": "Not updating",
+  "overview.lastUpdate": "Last update: {when}",
+  "overview.features": "Features",
+  "overview.services": "Services",
+  "overview.servicesOk": "{ok} / {total} OK",
+  "overview.details": "Details",
+  "overview.queue": "Queue",
+  "overview.queues": "Queues",
+  "overview.events": "Events",
   "overview.grant": "Grant permissions",
   "overview.copyLink": "Copy link",
   "overview.copied": "Copied",
@@ -962,6 +967,8 @@ const messages = {
   "module.down": "Down",
   "module.unknown": "Unknown",
 
+  "time.justNow": "just now",
+
   "gateway.connected": "Connected",
   "gateway.notConnected": "Not connected",
   "gateway.connecting": "Connecting",
@@ -969,12 +976,13 @@ const messages = {
   "gateway.disconnected": "Disconnected",
   "gateway.unknown": "Unknown",
 
-  "health.retry": "Retry: {when}",
+  "health.retry": "{text}, next try {when}",
   "health.settings": "{title} settings",
 
   "queue.idle": "Idle",
   "queue.waiting": "{count} / {max}",
   "queue.oldest": "Oldest",
+  "queue.size": "Size",
 
   "counter.handled": "Handled",
   "counter.errors": "Errors",
@@ -1027,7 +1035,8 @@ const relativeUnits: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000],
 ];
 
-/** A time relative to `now` (ms) for a placeholder: "2 days ago", "yesterday", "now"; "" when
+/** A time relative to `now` (ms) for a placeholder: "2 days ago", "yesterday", "just now", "now" for
+ * one just ahead; "" when
  * `iso` doesn't parse. */
 export function relativeTime(iso: string, now: number): string {
   const at = Date.parse(iso);
@@ -1040,7 +1049,7 @@ export function relativeTime(iso: string, now: number): string {
       return relativeFormat.format(Math.round(diff / ms), unit);
     }
   }
-  return relativeFormat.format(0, "minute");
+  return diff > 0 ? relativeFormat.format(0, "second") : t("time.justNow");
 }
 
 /** The sign-in outcomes: the callback's `?signin=` values (ADR 0006 §6) and a revoked session. */

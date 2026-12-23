@@ -33,22 +33,18 @@ func FetchSelf(ctx context.Context, d *Dashboard) error { return d.fetchSelf(ctx
 // Handler is the server's handler, middleware included.
 func Handler(d *Dashboard) http.Handler { return d.handler }
 
-// WaitState waits until the serve job has an address (serving) or an error (not serving), or
-// ctx ends.
-func WaitState(ctx context.Context, d *Dashboard) (net.Addr, error) {
-	for {
-		d.mu.Lock()
-		addr, err, changed := d.addr, d.lastErr, d.changed
-		d.mu.Unlock()
-		if addr != nil || err != nil {
-			return addr, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-changed:
-		}
-	}
+// Changed is closed once the serve job next listens or fails.
+func Changed(d *Dashboard) <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.changed
+}
+
+// Addr is the address served on; nil while not serving.
+func Addr(d *Dashboard) net.Addr {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.addr
 }
 
 // Sections are the mounted sections' names, in order.

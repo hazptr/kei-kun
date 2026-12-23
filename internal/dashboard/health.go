@@ -1,7 +1,9 @@
 package dashboard
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -14,7 +16,7 @@ import (
 // with every problem and figure for every viewer.
 func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 	p := d.locales.ForRequest(r)
-	rows := d.health.Health(r.Context())
+	rows := d.inModulesOrder(d.health.Health(r.Context()))
 	out := Status{
 		Version: d.version, StartedAt: d.started,
 		Gateway: GatewayStatus{State: d.gateway.Status().String(), LatencyMs: d.gateway.Latency().Milliseconds()},
@@ -24,6 +26,28 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 		out.Modules[i] = d.moduleStatus(p, &rows[i])
 	}
 	return writeJSON(w, out)
+}
+
+// inModulesOrder is rows with the feature modules first, in the modules group's order, as the
+// Modules page lists them; the core services follow in the report's.
+func (d *Dashboard) inModulesOrder(rows []core.ModuleHealth) []core.ModuleHealth {
+	if d.modes == nil {
+		return rows
+	}
+	mods, _ := d.modes.Modules()
+	at := make(map[string]int, len(mods))
+	for i := range mods {
+		at[mods[i].Name] = i
+	}
+	place := func(row *core.ModuleHealth) int {
+		if i, ok := at[row.Module]; ok {
+			return i
+		}
+		return len(mods)
+	}
+	out := slices.Clone(rows)
+	slices.SortStableFunc(out, func(a, b core.ModuleHealth) int { return cmp.Compare(place(&a), place(&b)) })
+	return out
 }
 
 func (d *Dashboard) moduleStatus(p *i18n.Printer, row *core.ModuleHealth) ModuleStatus {

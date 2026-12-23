@@ -90,7 +90,7 @@ The required set, for reference:
 
 Permission integer: `10189004729494`. The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The
-Overview's permissions banner checks only the modules that run.
+Overview's *Permissions* row checks only the modules that run.
 
 The bot also needs to see the honeypot channel and every channel it watches, to send messages, attach
 files and read message history in the honeypot channel (the [honeypot notice](antispam.md#honeypot-notice)),

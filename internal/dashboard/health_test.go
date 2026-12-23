@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -123,6 +124,35 @@ func TestStatusRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, filepath.Join("testdata", "status.golden"), v.String()+"\n")
+}
+
+// TestStatusOrder: the feature modules come in the modules group's order, then the services in the
+// report's.
+func TestStatusOrder(t *testing.T) {
+	t.Parallel()
+	d, _ := newDashboard(t, options{over: func(deps *dashboard.Deps) {
+		deps.Health = healthRows{
+			{Module: "binding"},
+			{Module: "levels", Mode: core.ModeOff},
+			{Module: "access"},
+			{Module: "tags", Mode: core.ModeOn},
+			{Module: "antispam", Mode: core.ModeShadow},
+			{Module: "router"},
+		}
+		withModes(t, deps)
+	}})
+	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann"}))
+	var st dashboard.Status
+	if err := json.Unmarshal(do(t, d, http.MethodGet, dashboard.PathStatus, nil).Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(st.Modules))
+	for i := range st.Modules {
+		got[i] = st.Modules[i].Module
+	}
+	if want := []string{"antispam", "tags", "levels", "binding", "access", "router"}; !slices.Equal(got, want) {
+		t.Errorf("modules = %v, want %v", got, want)
+	}
 }
 
 // TestStatusRoutePseudo: what the dashboard adds to a report comes from the catalog.

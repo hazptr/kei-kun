@@ -255,7 +255,6 @@ type Dashboard struct {
 
 	mu              sync.Mutex
 	addr            net.Addr  // while serving
-	lastErr         error     // why it isn't serving, if it failed
 	auditFailedAt   time.Time // the last failed audit write
 	discordFailedAt time.Time // the last access check Discord failed
 	// headerFailedAt is the last unusable client address header from a trusted peer;
@@ -462,11 +461,11 @@ func (d *Dashboard) noteProblem(at *time.Time) {
 	d.mu.Unlock()
 }
 
-// setServing records the serving state and wakes whoever waits for a change.
-func (d *Dashboard) setServing(addr net.Addr, err error) {
+// setServing records the address served on, nil for none, and wakes whoever waits for a change.
+func (d *Dashboard) setServing(addr net.Addr) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.addr, d.lastErr = addr, err
+	d.addr = addr
 	close(d.changed)
 	d.changed = make(chan struct{})
 }

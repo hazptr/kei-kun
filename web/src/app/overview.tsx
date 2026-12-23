@@ -1,352 +1,407 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CircleAlert, Clock, Eye, Server, Tag } from "lucide-react";
-import { type ReactNode, useId } from "react";
-import type {
-  HealthGroup,
-  HealthQueue,
-  HealthValue,
-  HostStats,
-  ModuleStatus,
-  Status,
-} from "@/api/gen/dashboard";
-import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CircleAlert, CircleCheck, RotateCw, TriangleAlert } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
+import { CapHealth, type ModuleStatus, type Status } from "@/api/gen/dashboard";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { ModeratorsNotice } from "./access";
-import { CapUse, useAccess } from "./access-model";
-import { useApi } from "./api";
+import { CapUse, moderatorsEmpty, useAccess } from "./access-model";
+import { ApiError, CodeNetwork, useApi } from "./api";
 import { useNow } from "./clock";
-import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleStateLabel } from "./format";
-import { Dot, ModeBadge, StateBadge, silentLabels } from "./health";
-import { Problems, Value, valueText } from "./problems";
-import { statusKey } from "./query";
+import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
+import { Dot, StateBadge } from "./health";
+import { FeaturesCard, ServicesCard, toggleId } from "./overview-modules";
+import { Fixes, ProblemList } from "./problems";
+import { pollMs, statusKey } from "./query";
 import { useSession } from "./session";
-import { ErrorState } from "./states";
-import { type MessageId, t } from "./strings";
+import { ErrorState, errorText } from "./states";
+import { Steady } from "./steady";
+import { relativeTime, t } from "./strings";
 
-/** The overview: GET /api/status, as /status shows it. */
+/** How long GET /api/status may take before it counts as failed. */
+export const statusTimeoutMs = 10_000;
+
+/** The overview (ADR 0006): whether anything needs someone, then every module of GET /api/status. */
 export function OverviewPage() {
+  const { me } = useSession();
+  // The access document, for the empty Moderators group; a failure shows nothing here.
+  const access = useAccess(me.caps.includes(CapUse));
+  const noModerators = access.data !== undefined && moderatorsEmpty(access.data);
+  if (!me.caps.includes(CapHealth)) {
+    return (
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 md:gap-6">
+        <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
+        {noModerators && <Verdict rows={[moderatorsRow()]} />}
+        <p className="text-muted-foreground text-sm">{t("overview.noHealth")}</p>
+      </div>
+    );
+  }
+  return <Health noModerators={noModerators} />;
+}
+
+function Health({ noModerators }: { readonly noModerators: boolean }) {
   const api = useApi();
+  const now = useNow();
   const status = useQuery({
     queryKey: statusKey,
-    queryFn: ({ signal }) => api.status(signal),
+    queryFn: async ({ signal }) => {
+      const timeout = AbortSignal.timeout(statusTimeoutMs);
+      try {
+        return await api.status(AbortSignal.any([signal, timeout]));
+      } catch (err) {
+        throw timeout.aborted
+          ? new ApiError(0, { code: CodeNetwork, message: "", fields: [] })
+          : err;
+      }
+    },
   });
-  const { me } = useSession();
-  // The access document, for the empty Moderators notice; a failure shows nothing here.
-  const access = useAccess(me.caps.includes(CapUse));
-  return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
-      {access.data !== undefined && <ModeratorsNotice access={access.data} link />}
-      {status.data !== undefined ? (
-        <StatusView status={status.data} />
-      ) : status.isPending ? (
-        <StatusSkeleton />
-      ) : (
-        <ErrorState error={status.error} onRetry={() => void status.refetch()} />
-      )}
-      {status.data !== undefined && status.isError && <ErrorState error={status.error} />}
-    </div>
-  );
-}
-
-function StatusView({ status }: { readonly status: Status }) {
-  const now = useNow();
-  // An Off module runs nothing: it counts in no total and raises no banner.
-  const running = status.modules.filter((m) => m.mode !== "off");
-  const shadow = running.filter((m) => m.mode === "shadow");
-  const silent = running.filter((m) => m.silent.length > 0);
-  const down = running.filter((m) => m.state === "down");
-  const degraded = running.filter((m) => m.state === "degraded");
-  const failing = [...down, ...degraded];
-  const ok = running.filter((m) => m.state === "ok").length;
-  const { latencyMs, state } = status.gateway;
-  return (
-    <>
-      {failing.map((m, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order
-        <ProblemBanner key={`problems-${i}-${m.module}`} module={m} />
-      ))}
-      {shadow.map((m, i) => (
-        <Alert
-          // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
-          key={`shadow-${i}-${m.module}`}
-          role="status"
-          className="border-amber-500/40 bg-amber-500/10"
-        >
-          <Eye aria-hidden className="text-amber-700 dark:text-amber-400" />
-          <AlertTitle>{t("overview.shadowBanner", { module: m.label })}</AlertTitle>
-        </Alert>
-      ))}
-      {silent.map((m, i) => (
-        <Alert
-          // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
-          key={`silent-${i}-${m.module}`}
-          role="status"
-          className="border-amber-500/40 bg-amber-500/10"
-        >
-          <Eye aria-hidden className="text-amber-700 dark:text-amber-400" />
-          <AlertTitle>
-            {t("overview.silentBanner", { module: m.label, labels: silentLabels(m.silent) })}
-          </AlertTitle>
-        </Alert>
-      ))}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={<Activity aria-hidden />}
-          label={t("overview.gateway")}
-          value={
-            <span className="flex items-center gap-2">
-              <Dot tone={gatewayTone(state)} />
-              {gatewayLabel(state)}
-            </span>
-          }
-          {...(latencyMs > 0 ? { sub: t("overview.heartbeat", { ms: latencyMs }) } : {})}
-        />
-        <StatCard
-          icon={<Clock aria-hidden />}
-          label={t("overview.uptime")}
-          value={formatUptime(status.startedAt, now)}
-          sub={t("overview.started", { when: formatStarted(status.startedAt) })}
-        />
-        <StatCard
-          icon={<Server aria-hidden />}
-          label={t("overview.modules")}
-          value={t("overview.modulesOk", { ok, total: running.length })}
-          {...(failing.length > 0
-            ? {
-                sub: t("overview.modulesNotOk", {
-                  degraded: degraded.length,
-                  down: down.length,
-                }),
-              }
-            : {})}
-        />
-        <StatCard icon={<Tag aria-hidden />} label={t("overview.version")} value={status.version} />
+  if (status.data === undefined) {
+    return (
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 md:gap-6">
+        <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
+        {status.isPending && status.fetchStatus !== "paused" ? (
+          <StatusSkeleton />
+        ) : (
+          <ErrorState
+            error={status.error ?? undefined}
+            onRetry={() => void status.refetch({ cancelRefetch: true })}
+          />
+        )}
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>{t("overview.modules")}</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {status.modules.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("overview.noModules")}</p>
-          ) : (
-            <ul aria-label={t("overview.modules")} className="divide-y">
-              {status.modules.map((m, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
-                <ModuleRow key={`${i}-${m.module}`} module={m} />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-    </>
-  );
-}
-
-interface StatCardProps {
-  readonly icon: ReactNode;
-  readonly label: string;
-  readonly value: ReactNode;
-  readonly sub?: string;
-}
-
-function StatCard({ icon, label, value, sub }: StatCardProps) {
-  return (
-    <Card size="sm">
-      <CardContent className="flex flex-col gap-1">
-        <h2 className="flex items-center gap-2 text-muted-foreground text-sm [&_svg]:size-4">
-          {icon}
-          {label}
-        </h2>
-        <div className="font-semibold text-2xl">{value}</div>
-        {sub !== undefined && <div className="text-muted-foreground text-xs">{sub}</div>}
-      </CardContent>
-    </Card>
-  );
-}
-
-const counters: readonly (readonly [keyof HostStats, MessageId])[] = [
-  ["handled", "counter.handled"],
-  ["errors", "counter.errors"],
-  ["panics", "counter.panics"],
-  ["queued", "counter.queued"],
-  ["queuedBytes", "counter.queuedBytes"],
-  ["dropped", "counter.dropped"],
-  ["droppedProtected", "counter.droppedProtected"],
-  ["discarded", "counter.discarded"],
-  ["jobRestarts", "counter.jobRestarts"],
-];
-
-/** An estimated size with one decimal, in KiB under 1 MiB so one small event doesn't read as
- * 0.0 MiB. */
-function sizeText(bytes: number): string {
-  const oneDecimal = (v: number) =>
-    v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const kib = bytes / 1024;
-  if (kib < 1023.95) {
-    return t("counter.kib", { value: oneDecimal(kib) });
+    );
   }
-  return t("counter.mib", { value: oneDecimal(bytes / 1048576) });
+  // An answer nothing follows is as old as a failed one: the browser is offline, or the tab no
+  // longer polls (a new version of the app).
+  const stopped =
+    status.fetchStatus === "paused" ||
+    (status.fetchStatus === "idle" && now - status.dataUpdatedAt > 3 * pollMs);
+  const lost: Lost | undefined =
+    status.isError || stopped
+      ? {
+          text: status.isError ? errorText(status.error) : t("overview.notUpdating"),
+          at: status.dataUpdatedAt,
+          retry: () => void status.refetch(),
+        }
+      : undefined;
+  return <StatusView status={status.data} lost={lost} noModerators={noModerators} />;
 }
 
-/** A module's row: its state (or Off alone), its mode, silent switches, figures, queues and
- * counters; its problems are a banner above. */
-function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
-  const shown = counters.filter(([k]) => m.host[k] !== 0);
-  const off = m.mode === "off";
-  return (
-    <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className={cn("font-medium text-sm", off && "text-muted-foreground")}>{m.label}</h3>
-        <span className="flex items-center gap-1.5">
-          <ModeBadge mode={m.mode} />
-          {!off && <StateBadge state={m.state} />}
-        </span>
-      </div>
-      {!off && m.silent.length > 0 && (
-        <p className="text-amber-700 text-xs dark:text-amber-400">{silentLabels(m.silent)}</p>
-      )}
-      {m.groups.map((g, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: titles can repeat; the list is the server's order
-        <Figures key={`g-${i}`} group={g} />
-      ))}
-      {m.queues.map((q, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: labels can repeat; the list is the server's order
-        <Queue key={`q-${i}`} queue={q} />
-      ))}
-      {shown.length > 0 && (
-        <FigureLine>
-          {shown.map(([k, label]) => (
-            <Figure
-              key={k}
-              label={t(label)}
-              value={{
-                text: k === "queuedBytes" ? sizeText(m.host[k]) : m.host[k].toLocaleString(),
-              }}
-            />
-          ))}
-        </FigureLine>
-      )}
-    </li>
-  );
+/** Why the page no longer follows the bot, and when it last did. */
+interface Lost {
+  readonly text: string;
+  readonly at: number;
+  readonly retry: () => void;
 }
 
-function FigureLine({ children }: { readonly children: ReactNode }) {
-  return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
-      {children}
-    </p>
-  );
+interface StatusViewProps {
+  readonly status: Status;
+  readonly lost: Lost | undefined;
+  readonly noModerators: boolean;
 }
 
-/** A labelled value. It wraps rather than overflow: a value may be long. */
-function Figure({ label, value: v }: { readonly label: string; readonly value: HealthValue }) {
+function StatusView({ status, lost, noModerators }: StatusViewProps) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [servicesOpen, setServicesOpen] = useState(!useIsMobile());
+  // The module whose details a problem's button asked for, until they are in view.
+  const [target, setTarget] = useState<string | null>(null);
+  const verdict = useRef<HTMLHeadingElement>(null);
   const now = useNow();
+
+  useEffect(() => {
+    if (target !== null) {
+      const toggle = document.getElementById(toggleId(target));
+      toggle?.focus({ preventScroll: true });
+      toggle?.closest("li")?.scrollIntoView?.({ block: "start" });
+      setTarget(null);
+    }
+  }, [target]);
+
+  const toggle = (module: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(module)) {
+        next.add(module);
+      }
+      return next;
+    });
+  const details = (m: ModuleStatus) => {
+    setOpen((was) => new Set(was).add(m.module));
+    if (m.mode === "") {
+      setServicesOpen(true);
+    }
+    setTarget(m.module);
+  };
+
+  const features = status.modules.filter((m) => m.mode !== "");
+  const services = status.modules.filter((m) => m.mode === "");
+  const { state, latencyMs } = status.gateway;
+  const dim = lost !== undefined && "opacity-60";
   return (
-    <span
-      className="min-w-0 wrap-anywhere"
-      {...(v.at !== undefined ? { title: formatStarted(v.at) } : {})}
-    >
-      {v.url !== undefined && v.url !== "" ? (
-        <>
-          {t("overview.label", { name: label })} <Value value={v} />
-        </>
-      ) : (
-        t("overview.field", { name: label, value: valueText(v, now) })
-      )}
+    <Steady home={verdict} className="mx-auto flex max-w-6xl flex-col gap-4 md:gap-6">
+      <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:justify-between">
+        <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-4 text-muted-foreground text-sm tabular-nums",
+            dim,
+          )}
+        >
+          <span className="flex items-center gap-1.5">
+            <Dot tone={gatewayTone(state)} />
+            <Fact
+              label={t("overview.gateway")}
+              value={
+                state === "Ready" && latencyMs > 0
+                  ? t("overview.latency", { ms: latencyMs })
+                  : gatewayLabel(state)
+              }
+            />
+          </span>
+          <span title={formatStarted(status.startedAt)}>
+            <Fact
+              label={t("overview.up")}
+              value={formatUptime(status.startedAt, lost?.at ?? now)}
+            />
+          </span>
+          <Fact label={t("overview.version")} value={status.version} />
+        </div>
+      </div>
+      <Verdict rows={verdictRows(status, noModerators, details)} lost={lost} headRef={verdict} />
+      <div
+        className={cn(
+          "grid items-start gap-4 md:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]",
+          dim,
+        )}
+      >
+        <FeaturesCard modules={features} open={open} onToggle={toggle} />
+        {services.length > 0 && (
+          <ServicesCard
+            modules={services}
+            open={open}
+            onToggle={toggle}
+            shown={servicesOpen}
+            onShown={setServicesOpen}
+          />
+        )}
+      </div>
+    </Steady>
+  );
+}
+
+function Fact({ label, value }: { readonly label: string; readonly value: string }) {
+  return (
+    <span className="wrap-anywhere">
+      {label} <span className="font-medium text-foreground">{value}</span>
     </span>
   );
 }
 
-/** A block of figures, after its title and a badge when it isn't OK. */
-function Figures({ group: g }: { readonly group: HealthGroup }) {
-  return (
-    <FigureLine>
-      {g.title !== null && (
-        <span className="min-w-0 wrap-anywhere font-medium">
-          <Value value={g.title} />
-        </span>
-      )}
-      {g.state !== "ok" && <StateBadge state={g.state} />}
-      {g.figures.map((f, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: labels can repeat; the list is the server's order
-        <Figure key={i} label={f.label} value={f.value} />
-      ))}
-    </FigureLine>
-  );
+/** What needs someone: a module that isn't OK, or the page's own. */
+interface VerdictRow {
+  readonly key: string;
+  readonly label: string;
+  /** "degraded" or "down"; "" for what no health covers: no badge. */
+  readonly state: string;
+  readonly problems: ModuleStatus["problems"];
+  /** Shown where the viewer has no fix. */
+  readonly otherwise?: ReactNode;
 }
 
-const queueCounters: readonly (readonly [
-  "dropped" | "droppedProtected" | "failed" | "expired",
-  MessageId,
-])[] = [
-  ["dropped", "counter.dropped"],
-  ["droppedProtected", "counter.droppedProtected"],
-  ["failed", "counter.failed"],
-  ["expired", "counter.expired"],
+const said = (state: string, text: string): ModuleStatus["problems"] => [
+  { state, subject: null, text, retry: null, fix: null },
 ];
 
-/** A queue of side effects: what waits, or Idle, then its counters above zero. */
-function Queue({ queue: q }: { readonly queue: HealthQueue }) {
-  const waiting =
-    q.waiting === 0
-      ? t("queue.idle")
-      : q.max === 0
-        ? q.waiting.toLocaleString()
-        : t("queue.waiting", { count: q.waiting, max: q.max });
+/** The notice for a Moderators group without roles (ADR 0018 §13). */
+const moderatorsRow = (): VerdictRow => ({
+  key: " moderators",
+  label: t("access.title"),
+  state: "",
+  problems: said("degraded", t("access.moderatorsEmpty")),
+  otherwise: (
+    <Button asChild variant="outline" size="sm">
+      <Link to="/access">{t("access.openAccess")}</Link>
+    </Button>
+  ),
+});
+
+/** Down first, then what an invite link fixes, then the rest, each in the report's order. */
+function rank(row: VerdictRow): number {
+  if (row.state === "down") {
+    return 0;
+  }
+  return row.problems.some((p) => p.fix !== null && p.fix.invite !== "") ? 1 : 2;
+}
+
+/** The rows of what needs someone; a module that is Off runs nothing and has none. */
+function verdictRows(
+  { gateway, modules }: Status,
+  noModerators: boolean,
+  onDetails: (m: ModuleStatus) => void,
+): VerdictRow[] {
+  const rows: VerdictRow[] = [];
+  if (gateway.state !== "Ready") {
+    const state = gatewayTone(gateway.state) === "bad" ? "down" : "degraded";
+    rows.push({
+      key: " gateway",
+      label: t("overview.gateway"),
+      state,
+      problems: said(state, gatewayLabel(gateway.state)),
+    });
+  }
+  for (const m of modules) {
+    if (m.mode !== "off" && m.state !== "ok") {
+      rows.push({
+        key: m.module,
+        label: m.label,
+        state: m.state,
+        problems: m.problems,
+        otherwise: (
+          <Button variant="outline" size="sm" onClick={() => onDetails(m)}>
+            {t("overview.details")} <span className="sr-only">{m.label}</span>
+          </Button>
+        ),
+      });
+    }
+  }
+  if (noModerators) {
+    rows.push(moderatorsRow());
+  }
+  return rows.sort((a, b) => rank(a) - rank(b));
+}
+
+interface VerdictProps {
+  readonly rows: readonly VerdictRow[];
+  readonly lost?: Lost | undefined;
+  readonly headRef?: RefObject<HTMLHeadingElement | null>;
+}
+
+const cardTone = {
+  ok: "",
+  warn: "ring-amber-500/40",
+  bad: "ring-red-500/40",
+} as const;
+const headTone = {
+  ok: "",
+  warn: "bg-amber-500/10",
+  bad: "bg-red-500/10",
+} as const;
+
+/** The page's answer, of the same height whatever it is: why the page no longer knows, All OK, or
+ * what is wrong and where to fix it. */
+function Verdict({ rows, lost, headRef }: VerdictProps) {
+  const now = useNow();
+  const down = lost !== undefined || rows.some((r) => r.state === "down");
+  const tone = down ? "bad" : rows.length > 0 ? "warn" : "ok";
+  const count = rows.reduce((n, r) => n + r.problems.length, 0);
+  const text =
+    lost?.text ??
+    (count === 0
+      ? t("overview.allOk")
+      : count === 1
+        ? t("overview.problem")
+        : t("overview.problems", { count }));
   return (
-    <FigureLine>
-      <Figure label={q.label} value={{ text: waiting }} />
-      {q.oldestAt !== null && (
-        <Figure label={t("queue.oldest")} value={{ text: "", at: q.oldestAt }} />
+    <Card className={cn("gap-0 py-0", cardTone[tone])}>
+      <div
+        className={cn(
+          "flex min-h-14 items-center gap-3 px-4 py-1.5",
+          headTone[tone],
+          rows.length > 0 && "border-b",
+        )}
+      >
+        {lost !== undefined ? (
+          <CircleAlert aria-hidden className="size-5 shrink-0 text-red-600 dark:text-red-400" />
+        ) : (
+          count === 0 && (
+            <CircleCheck
+              aria-hidden
+              className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400"
+            />
+          )
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h2
+            ref={headRef}
+            tabIndex={-1}
+            className="wrap-anywhere font-medium text-base leading-6 outline-none"
+          >
+            <span role="status">{text}</span>
+          </h2>
+          {lost !== undefined && (
+            <p
+              className="text-muted-foreground text-xs"
+              title={formatStarted(new Date(lost.at).toISOString())}
+            >
+              {t("overview.lastUpdate", {
+                when: relativeTime(new Date(lost.at).toISOString(), now),
+              })}
+            </p>
+          )}
+        </div>
+        {lost !== undefined && (
+          <Button variant="outline" size="sm" onClick={lost.retry}>
+            <RotateCw aria-hidden />
+            {t("state.retry")}
+          </Button>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <ul
+          aria-label={t("overview.problemList")}
+          className={cn("divide-y", lost !== undefined && "opacity-60")}
+        >
+          {rows.map((r) => (
+            <ProblemRow key={r.key} row={r} />
+          ))}
+        </ul>
       )}
-      {q.bytes > 0 && (
-        <Figure label={t("counter.queuedBytes")} value={{ text: sizeText(q.bytes) }} />
-      )}
-      {queueCounters.map(
-        ([k, label]) =>
-          q[k] > 0 && <Figure key={k} label={t(label)} value={{ text: q[k].toLocaleString() }} />,
-      )}
-    </FigureLine>
+    </Card>
   );
 }
 
-/** A running module's problems and where to fix them. */
-function ProblemBanner({ module: m }: { readonly module: ModuleStatus }) {
+function ProblemRow({ row: r }: { readonly row: VerdictRow }) {
   const titleId = useId();
-  const down = m.state === "down";
+  const down = moduleTone(r.state) === "bad" && r.state !== "";
+  const Icon = down ? CircleAlert : TriangleAlert;
   return (
-    <Alert
-      role="status"
-      variant={down ? "destructive" : "default"}
-      className={down ? "border-destructive/40" : "border-amber-500/40 bg-amber-500/10"}
-    >
-      <CircleAlert aria-hidden className={down ? "" : "text-amber-700 dark:text-amber-400"} />
-      <AlertTitle id={titleId}>
-        {t("overview.problemBanner", { module: m.label, state: moduleStateLabel(m.state) })}
-      </AlertTitle>
-      <div className="col-start-2">
-        <Problems problems={m.problems} titleId={titleId} />
+    <li className="flex gap-3 px-4 py-3">
+      <Icon
+        aria-hidden
+        className={cn(
+          "mt-0.5 size-5 shrink-0",
+          down ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400",
+        )}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <h3 id={titleId} className="font-medium text-sm">
+              {r.label}
+            </h3>
+            {r.state !== "" && <StateBadge state={r.state} />}
+          </div>
+          <ProblemList problems={r.problems} />
+        </div>
+        <div className="shrink-0 empty:hidden">
+          <Fixes problems={r.problems} titleId={titleId} otherwise={r.otherwise} />
+        </div>
       </div>
-    </Alert>
+    </li>
   );
 }
 
 function StatusSkeleton() {
   return (
-    <div role="status" className="flex flex-col gap-4">
+    <div role="status" className="flex flex-col gap-4 md:gap-6">
       <span className="sr-only">{t("state.loading")}</span>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {["a", "b", "c", "d"].map((k) => (
-          <Skeleton key={k} className="h-24 rounded-xl" />
-        ))}
+      <Skeleton className="h-14 rounded-xl" />
+      <div className="grid items-start gap-4 md:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+        <Skeleton className="h-96 rounded-xl" />
+        <Skeleton className="h-14 rounded-xl lg:h-96" />
       </div>
-      <Skeleton className="h-64 rounded-xl" />
     </div>
   );
 }

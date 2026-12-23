@@ -18,13 +18,6 @@ const toneBadge: Record<Tone, string> = {
   bad: "bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-400",
 };
 
-/** Detail text in a health state's colour. */
-export const toneText: Record<Tone, string> = {
-  ok: "text-muted-foreground",
-  warn: "text-amber-700 dark:text-amber-400",
-  bad: "text-red-700 dark:text-red-400",
-};
-
 export function Dot({ tone }: { readonly tone: Tone }) {
   return <span aria-hidden className={cn("inline-block size-2 rounded-full", toneDot[tone])} />;
 }

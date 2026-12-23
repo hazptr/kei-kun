@@ -96,6 +96,27 @@ function errorText(el: HTMLElement): string | undefined {
   return id === undefined ? undefined : (document.getElementById(id)?.textContent ?? undefined);
 }
 
+describe("a link to a setting", () => {
+  it("focuses its control", async () => {
+    render(settingsApi([kindsGroup()]), "/m/settings/antispam#honeypot_channel");
+    await heading("Anti-spam");
+    expect(document.activeElement?.id).toBe("setting-honeypot_channel");
+  });
+
+  it("focuses its label where it can't be changed", async () => {
+    const g = withField(kindsGroup(), "honeypot_channel", { readOnly: true });
+    render(settingsApi([g]), "/m/settings/antispam#honeypot_channel");
+    await heading("Anti-spam");
+    expect(document.activeElement?.id).toBe("setting-honeypot_channel-label");
+  });
+
+  it("is ignored for a setting the group doesn't have", async () => {
+    render(settingsApi([kindsGroup()]), "/m/settings/antispam#gone");
+    await heading("Anti-spam");
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("settings nav", () => {
   it("lists a page per group under Settings and opens the first from /m/settings", async () => {
     const two = [kindsGroup(), recordsGroup()];

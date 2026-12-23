@@ -1,10 +1,40 @@
-import { screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModuleStatus } from "@/api/gen/dashboard";
-import { fakeApi, host, me, moduleRow, problem, renderApp, status } from "@/test/app";
-import { ApiError } from "./api";
+import { act, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Me, ModuleStatus, Status } from "@/api/gen/dashboard";
+import {
+  apiError,
+  fakeApi,
+  host,
+  me,
+  moduleRow,
+  problem,
+  refetched,
+  renderApp,
+  status,
+} from "@/test/app";
+import { accessDoc } from "./access-fixtures";
+import type { Api } from "./api";
 import { formatUptime } from "./format";
+import { statusKey } from "./query";
+import type { Section } from "./sections";
 
+const now = "2026-12-12T16:45:00Z";
+const newTab = "(opens in a new tab)";
+const invite = "https://discord.com/oauth2/authorize?client_id=1&permissions=8&guild_id=2";
+const text = (value: string) => ({ text: value });
+const figure = (
+  label: string,
+  value: ModuleStatus["groups"][number]["figures"][number]["value"],
+) => ({
+  label,
+  value,
+  headline: false,
+});
+const headline = (label: string, value: Parameters<typeof figure>[1]) => ({
+  ...figure(label, value),
+  headline: true,
+});
+const group = (...figures: ReturnType<typeof figure>[]) => ({ title: null, state: "ok", figures });
 const queue = {
   waiting: 0,
   max: 1000,
@@ -15,216 +45,554 @@ const queue = {
   failed: 0,
   expired: 0,
 };
+const settingFix = (name: string, key: string, title: string) => ({
+  invite: "",
+  join: false,
+  group: name,
+  key,
+  title,
+});
+const inviteFix = { invite, join: false, group: "", key: "", title: "" };
 
-const text = (value: string) => ({ text: value });
-
-const modules: ModuleStatus[] = [
-  moduleRow({
-    module: "antispam",
-    label: "Anti-spam",
-    mode: "shadow",
-    groups: [
-      {
-        title: null,
-        state: "ok",
-        figures: [
-          { label: "Cases", value: text("4"), headline: true },
-          { label: "Last case", value: { text: "", at: "2026-12-12T16:35:00Z" }, headline: false },
-        ],
-      },
-      {
-        title: { text: "owner/repo", url: "https://github.com/owner/repo" },
-        state: "degraded",
-        figures: [{ label: "Read", value: { text: "3 / 8", n: 3, of: 8 }, headline: false }],
-      },
-    ],
-    queues: [
-      { ...queue, label: "Actions" },
-      {
-        ...queue,
-        label: "Images",
-        waiting: 612,
-        max: 1000,
-        bytes: 2458,
-        oldestAt: "2026-12-12T16:43:00Z",
-        dropped: 7,
-        failed: 2,
-      },
-    ],
-    host: { ...host, handled: 9412 },
-  }),
-  moduleRow({
-    module: "modlog",
-    label: "Mod log",
-    mode: "on",
-    state: "degraded",
-    problems: [problem({ text: "Queue full" })],
-    host: {
-      ...host,
-      handled: 3,
-      errors: 2,
-      queuedBytes: 3 * 1048576 + 104858,
-      droppedProtected: 4,
-    },
-  }),
-  moduleRow({
-    module: "tags",
-    label: "Tags",
-    mode: "on",
-    state: "down",
-    problems: [problem({ state: "down", text: "Invalid settings" })],
-  }),
+const settingsSection = { name: "settings", title: "Settings", cap: "settings.view" };
+const sections: Section[] = [
+  { name: "settings", routes: [{ path: ":group", element: <p>Group page</p> }] },
+  { name: "tags", routes: [{ index: true, element: <p>Tags page</p> }] },
 ];
+/** A viewer with the settings and the tags pages. */
+const editor = () =>
+  me({
+    caps: ["dashboard.health", "dashboard.use", "settings.view"],
+    sections: [settingsSection, { name: "tags", title: "Tags", cap: "dashboard.use" }],
+  });
 
-function rows() {
-  return within(screen.getByRole("list", { name: "Modules" })).getAllByRole("listitem");
+/** The overview over `modules`, for `viewer`. */
+function show(modules: ModuleStatus[], over: Partial<Status> = {}, viewer: Me = me()) {
+  return renderApp(
+    fakeApi({
+      me: () => Promise.resolve(viewer),
+      status: () => Promise.resolve(status({ modules, ...over })),
+    }),
+    { sections },
+  );
 }
 
-describe("overview", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+const verdict = async () => (await screen.findAllByRole("heading", { level: 2 }))[0] as HTMLElement;
+const items = (name: string) =>
+  [...screen.getByRole("list", { name, hidden: true }).children] as HTMLElement[];
+const problems = () => items("Problems");
+const heading = (row: HTMLElement | undefined) =>
+  within(row as HTMLElement).getByRole("heading", { level: 3, hidden: true }).textContent;
+/** A feature's details button. */
+const toggle = (module: string) =>
+  within(screen.getByRole("list", { name: "Features" })).queryByRole("button", {
+    name: `Details ${module}`,
   });
 
-  it("shows each module's state, figures, queues and counters", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T16:45:00Z") });
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }));
-    await screen.findByRole("list", { name: "Modules" });
-    const [spam, log, tags] = rows();
-    expect(within(spam as HTMLElement).getByText("OK")).toBeDefined();
-    expect(within(spam as HTMLElement).getByText("Shadow")).toBeDefined();
-    expect(spam?.textContent).toContain("Cases: 4");
-    expect(spam?.textContent).toContain("Last case: 10 minutes ago");
-    expect(
-      within(spam as HTMLElement)
-        .getByRole("link", { name: "owner/repo (opens in a new tab)" })
-        .getAttribute("href"),
-    ).toBe("https://github.com/owner/repo");
-    expect(spam?.textContent).toContain("Read: 3 / 8");
-    expect(spam?.textContent).toContain("Actions: Idle");
-    expect(spam?.textContent).toContain(
-      `Images: 612 / ${(1000).toLocaleString()}Oldest: 2 minutes agoQueued size: ${(2.4).toLocaleString()} KiBDropped: 7Failed: 2`,
-    );
-    expect(spam?.textContent).not.toContain("Expired");
-    expect(spam?.textContent).toContain(`Handled: ${(9412).toLocaleString()}`);
-    expect(spam?.textContent).not.toContain("Errors");
-    expect(within(log as HTMLElement).getByText("Degraded")).toBeDefined();
-    expect(log?.textContent).toContain("Errors: 2");
-    expect(log?.textContent).toContain(`Queued size: ${(3.1).toLocaleString()} MiB`);
-    expect(log?.textContent).toContain("Dropped protected: 4");
-    expect(within(tags as HTMLElement).getByText("Down")).toBeDefined();
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse(now) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const down = moduleRow({
+  module: "levels",
+  label: "Levels",
+  mode: "on",
+  group: "levels",
+  state: "down",
+  problems: [
+    problem({
+      state: "down",
+      text: "Announcement channel must be a text channel",
+      fix: settingFix("levels", "announce_channel", "Levels"),
+    }),
+  ],
+});
+const busy = moduleRow({
+  module: "antispam",
+  label: "Anti-spam",
+  mode: "on",
+  group: "antispam",
+  state: "degraded",
+  problems: [problem({ subject: text("Actions"), text: "612 waiting" })],
+  queues: [{ ...queue, label: "Actions", waiting: 612 }],
+});
+const github = moduleRow({
+  module: "github",
+  label: "GitHub",
+  mode: "on",
+  group: "github",
+  state: "degraded",
+  problems: [
+    problem({
+      subject: { text: "example-org/app", url: "https://github.com/example-org/app" },
+      text: "HTTP 404",
+      retry: "2026-12-12T16:57:00Z",
+      fix: settingFix("github", "repositories", "GitHub"),
+    }),
+    problem({
+      subject: text("example-org/plugins"),
+      text: "HTTP 500",
+      retry: "2026-12-12T16:44:00Z",
+      fix: settingFix("github", "repositories", "GitHub"),
+    }),
+  ],
+});
+const permissions = moduleRow({
+  module: "permissions",
+  label: "Permissions",
+  state: "degraded",
+  problems: [problem({ subject: text("Missing"), text: "Kick Members", fix: inviteFix })],
+});
+
+describe("the verdict", () => {
+  it("is All OK with nothing wrong, an Off module left out", async () => {
+    show([
+      moduleRow({ module: "tags", label: "Tags", mode: "on" }),
+      moduleRow({ ...down, mode: "off" }),
+      moduleRow({ module: "access" }),
+    ]);
+    expect((await verdict()).textContent).toBe("All OK");
+    expect(screen.queryByRole("list", { name: "Problems" })).toBeNull();
+    expect(screen.queryByText("Down")).toBeNull();
   });
 
-  it("shows a small queue's bytes in KiB", async () => {
-    const small: ModuleStatus[] = [
-      moduleRow({ module: "a", host: { ...host, queued: 1, queuedBytes: 2458 } }),
-      moduleRow({ module: "b", host: { ...host, queued: 1, queuedBytes: 300 } }),
-      moduleRow({ module: "c", host: { ...host, queued: 9, queuedBytes: 1048575 } }),
-    ];
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: small })) }));
-    await screen.findByRole("list", { name: "Modules" });
-    const [a, b, c] = rows();
-    expect(a?.textContent).toContain(`Queued size: ${(2.4).toLocaleString()} KiB`);
-    expect(b?.textContent).toContain(`Queued size: ${(0.3).toLocaleString()} KiB`);
-    expect(c?.textContent).toContain(
-      `Queued size: ${(1).toLocaleString(undefined, { minimumFractionDigits: 1 })} MiB`,
-    );
-  });
-
-  it("raises banners for problems, worst first, Shadow and silent switches", async () => {
-    const withSilent: ModuleStatus[] = [
-      ...modules,
-      moduleRow({
-        module: "levels",
-        label: "Levels",
-        mode: "on",
-        silent: [{ key: "levels.shadow", label: "Roles and announcements: silent" }],
-      }),
-    ];
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: withSilent })) }));
-    await screen.findByRole("list", { name: "Modules" });
-    const banners = screen.getAllByRole("status");
-    expect(banners.map((b) => b.textContent)).toEqual([
-      "Tags · DownInvalid settings",
-      "Mod log · DegradedQueue full",
-      "Anti-spam · Shadow",
-      "Levels · Roles and announcements: silent",
+  it("counts problems, Down first, then invite fixes, then the report's order", async () => {
+    show([busy, github, down, permissions]);
+    expect((await verdict()).textContent).toBe("5 problems");
+    expect(problems().map(heading)).toEqual(["Levels", "Permissions", "Anti-spam", "GitHub"]);
+    const lines = (row: HTMLElement | undefined) =>
+      within(row as HTMLElement)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent);
+    const [levels, perms, , gh] = problems();
+    expect(levels?.textContent).toContain("Down");
+    expect(lines(levels)).toEqual(["Announcement channel must be a text channel"]);
+    expect(lines(perms)).toEqual(["Missing: Kick Members"]);
+    expect(lines(gh)).toEqual([
+      `example-org/app ${newTab}: HTTP 404, next try in 12 minutes`,
+      "example-org/plugins: HTTP 500, next try now",
     ]);
   });
 
-  it("shows an Off module as Off alone, in no count or banner", async () => {
-    const off: ModuleStatus[] = [
-      moduleRow({ module: "a", mode: "on" }),
-      moduleRow({
-        module: "b",
-        mode: "off",
-        state: "down",
-        problems: [problem({ state: "down" })],
-        silent: [{ key: "b.x", label: "X: silent" }],
-      }),
-      moduleRow({ module: "core" }),
-    ];
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: off })) }));
-    await screen.findByRole("list", { name: "Modules" });
-    expect(screen.queryAllByRole("status")).toEqual([]);
-    const [, b] = rows();
-    expect(within(b as HTMLElement).getByText("Off")).toBeDefined();
-    expect(b?.textContent).not.toContain("Down");
-    expect(b?.textContent).not.toContain("silent");
-    expect(screen.getByText("2 / 2 OK")).toBeDefined();
+  it("says 1 problem for one", async () => {
+    show([permissions]);
+    expect((await verdict()).textContent).toBe("1 problem");
   });
 
-  it("shows the gateway, uptime, module count and version", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T16:45:00Z") });
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }));
-    await screen.findByText("Connected");
-    expect(screen.getByText("Heartbeat: 42 ms")).toBeDefined();
+  it("links each settings group once, at the setting", async () => {
+    show([busy, github, down], {}, editor());
+    await verdict();
+    const links = screen.getAllByRole("link", { name: / settings$/ });
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Levels settings", "/m/settings/levels#announce_channel"],
+      ["GitHub settings", "/m/settings/github#repositories"],
+    ]);
+  });
+
+  it("links the Access page for its problems", async () => {
+    const access = moduleRow({
+      module: "access",
+      label: "Access",
+      state: "degraded",
+      problems: [problem({ fix: settingFix("access", "grants", "Access") })],
+    });
+    show([access], {}, editor());
+    const link = await screen.findByRole("link", { name: "Access settings" });
+    expect(link.getAttribute("href")).toBe("/access");
+  });
+
+  it("opens the details where the viewer has no settings or there is no fix", async () => {
+    const { user } = show([busy, down]);
+    await verdict();
+    expect(screen.queryByRole("link", { name: / settings$/ })).toBeNull();
+    const [, spam] = problems();
+    await user.click(
+      within(spam as HTMLElement).getByRole("button", { name: "Details Anti-spam" }),
+    );
+    const row = items("Features")[0] as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Details Anti-spam" });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    expect(row.textContent).toContain("612 / 1,000");
+  });
+
+  it("opens the services for a service's details", async () => {
+    const posts = moduleRow({
+      module: "logpost",
+      label: "Log posts",
+      state: "degraded",
+      problems: [problem()],
+    });
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    const { user } = show([posts]);
+    await verdict();
+    const services = screen.getByRole("button", { name: "Services 0 / 1 OK" });
+    expect(services.getAttribute("aria-expanded")).toBe("false");
+    const [row] = problems();
+    await user.click(within(row as HTMLElement).getByRole("button", { name: "Details Log posts" }));
+    expect(services.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement?.id).toBe("details-of-logpost");
+  });
+
+  it("grants permissions by the invite link and copies it", async () => {
+    const { user } = show([permissions]);
+    const grant = await screen.findByRole("link", {
+      name: `Grant permissions ${newTab} Permissions`,
+    });
+    expect(grant.getAttribute("href")).toBe(invite);
+    expect(grant.getAttribute("target")).toBe("_blank");
+    expect(grant.getAttribute("rel")).toBe("noopener noreferrer");
+    await user.click(screen.getByRole("button", { name: "Copy link Permissions" }));
+    expect(await navigator.clipboard.readText()).toBe(invite);
+    expect((await screen.findByText("Copied")).getAttribute("aria-live")).toBe("polite");
+    expect(document.body.textContent).not.toContain("discord.com");
+  });
+
+  it("says when the copy fails", async () => {
+    const { user } = show([permissions]);
+    const copy = await screen.findByRole("button", { name: /^Copy link/ });
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    await user.click(copy);
+    expect(await screen.findByText("Copy failed")).toBeDefined();
+  });
+
+  it("has no copy button without a clipboard", async () => {
+    show([permissions]);
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    expect(await screen.findByRole("link", { name: /^Grant permissions/ })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
+  });
+
+  it("adds the bot to the server when it isn't in it", async () => {
+    const out = [problem({ text: "Not in the server", fix: { ...inviteFix, join: true } })];
+    show([{ ...permissions, problems: out }]);
+    expect(await screen.findByRole("link", { name: /^Add to server/ })).toBeDefined();
+    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+  });
+
+  it.each([
+    ["Disconnected", "Disconnected", "Down"],
+    ["Resuming", "Resuming", "Degraded"],
+    ["Sleeping", "Unknown", "Degraded"],
+  ])("has a row for a gateway that is %s", async (state, label, badge) => {
+    show([], { gateway: { state, latencyMs: 0 } });
+    expect((await verdict()).textContent).toBe("1 problem");
+    const [row] = problems();
+    expect(heading(row)).toBe("Gateway");
+    expect(row?.textContent).toContain(label);
+    expect(row?.textContent).toContain(badge);
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+  });
+
+  it("has a row for a Moderators group without roles", async () => {
+    const doc = accessDoc();
+    doc.groups = doc.groups.map((g) => (g.id === "moderators" ? { ...g, roles: [] } : g));
+    const get = <T,>() => Promise.resolve(doc as T);
+    renderApp(fakeApi({ get }));
+    expect(await screen.findByText("1 problem")).toBeDefined();
+    expect(problems()[0]?.textContent).toContain("Moderators has no roles");
+    expect(screen.getByRole("link", { name: "Open Access" }).getAttribute("href")).toBe("/access");
+  });
+});
+
+describe("a status that stops coming", () => {
+  /** The overview, whose next answers a test sets. */
+  function changing(first: ModuleStatus[]) {
+    const answer = { now: () => Promise.resolve(status({ modules: first })) };
+    const view = renderApp(fakeApi({ status: () => answer.now() }), { sections });
+    return { ...view, answer };
+  }
+  const tags = moduleRow({
+    module: "tags",
+    label: "Tags",
+    mode: "on",
+    groups: [group(figure("Prefix", text("?")))],
+  });
+
+  it("is the error with the last answer's time, never All OK, over the same rows", async () => {
+    const { queryClient, answer, user } = changing([tags]);
+    await screen.findByText("All OK");
+    answer.now = () => Promise.reject(apiError(500, "internal", "Internal error"));
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    await refetched(queryClient, statusKey);
+    expect((await verdict()).textContent).toBe("Internal error");
+    expect(screen.queryByText("All OK")).toBeNull();
+    expect(screen.getByText("Last update: 5 minutes ago")).toBeDefined();
+    expect(items("Features").map(heading)).toEqual(["Tags"]);
+    // The uptime is the last answer's.
     expect(screen.getByText("3d 4h")).toBeDefined();
-    expect(screen.getByText("1 / 3 OK")).toBeDefined();
-    expect(screen.getByText("Degraded: 1 · Down: 1")).toBeDefined();
-    expect(screen.getByText("v1.2.3")).toBeDefined();
+
+    answer.now = () => Promise.resolve(status({ modules: [tags] }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("All OK")).toBeDefined();
+    expect(screen.queryByText(/^Last update/)).toBeNull();
+    // The button that had the focus is gone.
+    expect(document.activeElement).toBe(await verdict());
   });
 
-  it("labels a gateway state it doesn't know as Unknown", async () => {
-    const gateway = { state: "Sleeping", latencyMs: 0 };
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ gateway })) }));
-    expect(await screen.findByText("Unknown")).toBeDefined();
+  it("keeps the problems it knew", async () => {
+    const { queryClient, answer } = changing([permissions]);
+    await screen.findByText("1 problem");
+    answer.now = () => Promise.reject(apiError(0, "network", ""));
+    await refetched(queryClient, statusKey);
+    expect((await verdict()).textContent).toBe("Server unreachable");
+    expect(problems().map(heading)).toEqual(["Permissions"]);
   });
 
-  it("names a gateway that isn't connected", async () => {
-    const gateway = { state: "Disconnected", latencyMs: 0 };
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ gateway })) }));
-    expect(await screen.findByText("Disconnected")).toBeDefined();
-    expect(screen.queryByText(/Heartbeat/)).toBeNull();
+  it("says so once answers are overdue", async () => {
+    const { queryClient } = changing([tags]);
+    await screen.findByText("All OK");
+    queryClient.setQueryData(statusKey, status({ modules: [tags] }), {
+      updatedAt: Date.parse(now) - 120_000,
+    });
+    expect(await screen.findByText("Not updating")).toBeDefined();
+    expect(screen.getByText("Last update: 2 minutes ago")).toBeDefined();
   });
 
-  it("says when there are no modules", async () => {
-    renderApp(fakeApi());
-    expect(await screen.findByText("No modules")).toBeDefined();
+  it("gives up on an answer that doesn't come", async () => {
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    const hang: Api["status"] = (signal) =>
+      new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    renderApp(fakeApi({ status: hang }));
+    await screen.findByRole("status");
+    act(() => timeout.abort());
+    expect(await screen.findByText("Server unreachable")).toBeDefined();
   });
 
-  it("shows loading until the status arrives", async () => {
-    renderApp(fakeApi({ status: () => new Promise(() => undefined) }));
-    await screen.findByRole("heading", { name: "Overview" });
-    expect(screen.getByRole("status").textContent).toBe("Loading");
-  });
-
-  it("shows the server's message on failure and retries", async () => {
+  it("shows loading until the first, and an error with Retry without one", async () => {
+    let fail: (err: unknown) => void = () => undefined;
     const statusFn = vi
       .fn()
-      .mockRejectedValueOnce(
-        new ApiError(500, {
-          code: "internal",
-          message: "Internal error",
-          fields: [],
-          requestId: "r-9",
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = reject;
         }),
       )
       .mockResolvedValue(status());
     const { user } = renderApp(fakeApi({ status: statusFn }));
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(screen.getByRole("status").textContent).toBe("Loading");
+    fail(apiError(500, "internal", "Internal error"));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Internal error Request ID: r-9");
+    expect(alert.textContent).toContain("Internal error");
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No modules")).toBeDefined();
+  });
+});
+
+describe("the title line", () => {
+  it("has the gateway's latency, the uptime and the version", async () => {
+    show([]);
+    const line = (await screen.findByText("Gateway")).closest("div");
+    expect(line?.textContent).toBe("Gateway 42 msUp 3d 4hVersion v1.2.3");
+  });
+
+  it("says Connected before the first heartbeat", async () => {
+    show([], { gateway: { state: "Ready", latencyMs: 0 } });
+    expect(await screen.findByText("Connected")).toBeDefined();
+  });
+});
+
+describe("the features", () => {
+  it("link to the section, else the settings group, else the Modules page", async () => {
+    show(
+      [
+        moduleRow({ module: "tags", label: "Tags", mode: "on", group: "tags" }),
+        moduleRow({ module: "antispam", label: "Anti-spam", mode: "on", group: "antispam" }),
+        moduleRow({ module: "extlookup", label: "Extension lookup", mode: "on" }),
+        moduleRow({ module: "extensions", label: "Extensions", group: "extensions" }),
+        moduleRow({ module: "router", label: "Interactions" }),
+      ],
+      {},
+      editor(),
+    );
+    await verdict();
+    const href = (row: HTMLElement) => row.querySelector("a")?.getAttribute("href");
+    expect(items("Features").map(href)).toEqual([
+      "/m/tags",
+      "/m/settings/antispam",
+      "/m/settings/modules",
+    ]);
+    expect(items("Services").map(href)).toEqual(["/m/settings/extensions", undefined]);
+  });
+
+  it("link nowhere for a viewer without the pages", async () => {
+    show([
+      moduleRow({ module: "tags", label: "Tags", mode: "on", group: "tags" }),
+      moduleRow({ module: "extlookup", label: "Extension lookup", mode: "on" }),
+    ]);
+    await verdict();
+    expect(within(screen.getByRole("list", { name: "Features" })).queryByRole("link")).toBeNull();
+  });
+
+  it("show mode, state, silent switches, headlines and what the queues lost", async () => {
+    show([
+      moduleRow({
+        module: "antispam",
+        label: "Anti-spam",
+        mode: "shadow",
+        silent: [{ key: "antispam.x", label: "Notice: silent" }],
+        groups: [
+          group(
+            headline("Cases", text("4")),
+            headline("Last", { text: "", at: "2026-12-12T16:44:40Z" }),
+            figure("Tracked", text("0")),
+          ),
+        ],
+        queues: [
+          { ...queue, label: "Actions", dropped: 3, failed: 1 },
+          { ...queue, label: "Images", dropped: 4 },
+        ],
+      }),
+      moduleRow({ ...busy, mode: "off", silent: [{ key: "a.b", label: "X: silent" }] }),
+    ]);
+    await verdict();
+    const [spam, off] = items("Features");
+    expect(spam?.textContent).toBe(
+      "Anti-spamShadowOKNotice: silentCases 4Last just nowDropped 7Failed 1Details",
+    );
+    expect(off?.textContent).toBe("Anti-spamOff");
+  });
+
+  it("show no losses at zero and no details with nothing more to say", async () => {
+    show([
+      moduleRow({
+        module: "emoji",
+        label: "Emoji",
+        mode: "on",
+        groups: [group(headline("Static", text("4")))],
+      }),
+    ]);
+    await verdict();
+    expect(items("Features")[0]?.textContent).toBe("EmojiOKStatic 4");
+    expect(toggle("Emoji")).toBeNull();
+  });
+});
+
+describe("the details", () => {
+  const full = moduleRow({
+    module: "github",
+    label: "GitHub",
+    mode: "on",
+    problems: [problem({ text: "Token rejected" })],
+    state: "degraded",
+    groups: [
+      group(
+        headline("Items", text("22,396")),
+        headline("Rate limit", { text: "3,120 / 5,000", n: 3120, of: 5000 }),
+        headline("Notice", { text: "Posted", url: "https://discord.com/channels/1/2/3" }),
+        figure("Resets", { text: "", at: "2026-12-12T17:07:00Z" }),
+      ),
+      {
+        title: { text: "example-org/app", url: "https://github.com/example-org/app" },
+        state: "degraded",
+        figures: [figure("Error", text("HTTP 404"))],
+      },
+    ],
+    queues: [
+      { ...queue, label: "Role changes" },
+      {
+        ...queue,
+        label: "Announcements",
+        waiting: 612,
+        bytes: 2458,
+        oldestAt: "2026-12-12T16:43:00Z",
+        dropped: 7,
+        droppedProtected: 2,
+      },
+      { ...queue, label: "Posts", waiting: 5, max: 0 },
+    ],
+    host: { ...host, handled: 0, errors: 2, queuedBytes: 3 * 1048576 + 104858 },
+  });
+  const lines = (row: HTMLElement) =>
+    [...row.querySelectorAll("dl > div")].map(
+      (d) => `${d.querySelector("dt")?.textContent}: ${d.querySelector("dd")?.textContent}`,
+    );
+
+  it("are lines of figures, queues and events", async () => {
+    const { user } = show([full]);
+    await verdict();
+    await user.click(toggle("GitHub") as HTMLElement);
+    const row = items("Features")[0] as HTMLElement;
+    expect(lines(row)).toEqual([
+      "Rate limit: 3,120 / 5,000",
+      `Notice: Posted ${newTab}`,
+      "Resets: in 22 minutes",
+      "Error: HTTP 404",
+      "Role changes: Idle",
+      "Announcements: 612 / 1,000",
+      "Oldest: 2 minutes ago",
+      "Size: 2.4 KiB",
+      "Dropped: 7",
+      "Dropped protected: 2",
+      "Posts: 5",
+      "Handled: 0",
+      "Errors: 2",
+      "Queued size: 3.1 MiB",
+    ]);
+    expect(
+      within(row)
+        .getAllByRole("heading", { level: 4 })
+        .map((h) => h.textContent),
+    ).toEqual([`example-org/app ${newTab}Degraded`, "Queues", "Events"]);
+    expect(within(row).getByText("Token rejected")).toBeDefined();
+  });
+
+  it("stay open, and the focus stays, while answers come in", async () => {
+    let modules = [full];
+    const { user, queryClient } = renderApp(
+      fakeApi({ status: () => Promise.resolve(status({ modules })) }),
+    );
+    await verdict();
+    await user.click(toggle("GitHub") as HTMLElement);
+    modules = [{ ...full, host: { ...full.host, handled: 12 } }, down];
+    await refetched(queryClient, statusKey);
+    expect(problems()).toHaveLength(2);
+    expect(toggle("GitHub")?.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Handled").parentElement?.textContent).toBe("Handled12");
+    expect(document.activeElement).toBe(toggle("GitHub"));
+  });
+});
+
+describe("the services", () => {
+  const services = [moduleRow({ module: "access", label: "Access" }), permissions];
+
+  it("are counted and open on a wide screen", async () => {
+    show(services);
+    await verdict();
+    const head = screen.getByRole("button", { name: "Services 1 / 2 OK" });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("list", { name: "Services" })).toBeDefined();
+  });
+
+  it("are closed at first on a phone, and stay as they were put", async () => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    const { user, queryClient } = show(services);
+    await verdict();
+    expect(screen.queryByRole("list", { name: "Services" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Services 1 / 2 OK" }));
+    await refetched(queryClient, statusKey);
+    expect(screen.getByRole("list", { name: "Services" })).toBeDefined();
+  });
+});
+
+describe("a viewer without health", () => {
+  it("isn't told All OK, and asks nothing", async () => {
+    const statusFn = vi.fn();
+    renderApp(
+      fakeApi({ me: () => Promise.resolve(me({ caps: ["dashboard.use"] })), status: statusFn }),
+    );
+    expect(await screen.findByText("No health access")).toBeDefined();
+    expect(screen.queryByText("All OK")).toBeNull();
+    expect(statusFn).not.toHaveBeenCalled();
   });
 });
 
@@ -243,165 +611,5 @@ describe("formatUptime", () => {
 
   it("is empty for an unreadable time", () => {
     expect(formatUptime("x", 0)).toBe("");
-  });
-});
-
-describe("overview fixes", () => {
-  const invite =
-    "https://discord.com/oauth2/authorize?client_id=1&scope=bot+applications.commands&permissions=8&guild_id=2&disable_guild_select=true";
-  const newTab = "(opens in a new tab)";
-  const grantFix = { invite, join: false, group: "", key: "", title: "" };
-  const permissions = moduleRow({
-    module: "permissions",
-    label: "Permissions",
-    state: "degraded",
-    problems: [problem({ text: "Missing: Kick Members, Ban Members", fix: grantFix })],
-  });
-  const commands = moduleRow({
-    module: "cmdsync",
-    label: "Slash commands",
-    state: "degraded",
-    problems: [problem({ text: "Commands not registered", fix: grantFix })],
-  });
-  const show = (...rows: ModuleStatus[]) =>
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: rows })) }));
-
-  function banner(title: string): HTMLElement {
-    return screen
-      .getByText(title, { selector: "[data-slot=alert-title]" })
-      .closest("[data-slot=alert]") as HTMLElement;
-  }
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  it("links the invite and copies it", async () => {
-    const { user } = show(permissions);
-    await screen.findByText("Missing: Kick Members, Ban Members");
-    const b = banner("Permissions · Degraded");
-    const grant = within(b).getByRole("link", {
-      name: `Grant permissions ${newTab} Permissions · Degraded`,
-    });
-    expect(grant.getAttribute("href")).toBe(invite);
-    expect(grant.getAttribute("target")).toBe("_blank");
-    expect(grant.getAttribute("rel")).toBe("noopener noreferrer");
-
-    await user.click(within(b).getByRole("button", { name: "Copy link Permissions · Degraded" }));
-    expect(await navigator.clipboard.readText()).toBe(invite);
-    const said = await within(b).findByText("Copied");
-    expect(said.getAttribute("aria-live")).toBe("polite");
-    expect(screen.getAllByText("Copied")).toHaveLength(1);
-    expect(document.body.textContent).not.toContain("discord.com");
-  });
-
-  it("says when the copy fails", async () => {
-    const { user } = show(permissions);
-    await screen.findByText("Permissions · Degraded");
-    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
-    await user.click(screen.getByRole("button", { name: /^Copy link/ }));
-    expect(await screen.findByText("Copy failed")).toBeDefined();
-  });
-
-  it("has no copy button without a clipboard", async () => {
-    show(permissions);
-    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-    await screen.findByText("Permissions · Degraded");
-    expect(screen.getByRole("link", { name: /^Grant permissions/ })).toBeDefined();
-    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
-  });
-
-  it("adds the bot to the server when it isn't in it", async () => {
-    show(
-      moduleRow({
-        module: "permissions",
-        label: "Permissions",
-        state: "down",
-        problems: [
-          problem({ state: "down", text: "Not in the server", fix: { ...grantFix, join: true } }),
-        ],
-      }),
-    );
-    expect(await screen.findByRole("link", { name: /^Add to server/ })).toBeDefined();
-    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
-  });
-
-  it("gives two banners' controls distinct names", async () => {
-    show(permissions, commands);
-    await screen.findByText("Permissions · Degraded");
-    const names = [/^Grant permissions .* Permissions/, /^Grant permissions .* Slash commands/];
-    for (const name of names) {
-      expect(screen.getByRole("link", { name })).toBeDefined();
-    }
-    expect(screen.getAllByRole("button", { name: /^Copy link/ })).toHaveLength(2);
-  });
-
-  it("shows no fix for a problem without one", async () => {
-    show(moduleRow({ module: "x", label: "X", state: "degraded", problems: [problem()] }));
-    await screen.findByText("X · Degraded");
-    expect(within(banner("X · Degraded")).queryByRole("link")).toBeNull();
-    expect(within(banner("X · Degraded")).queryByRole("button")).toBeNull();
-  });
-
-  const setting = (group: string, key: string, title: string) => ({
-    invite: "",
-    join: false,
-    group,
-    key,
-    title,
-  });
-  const extensions = moduleRow({
-    module: "extensions",
-    label: "Extension index",
-    state: "degraded",
-    problems: [
-      problem({
-        subject: { text: "Main", url: "https://example.com/index.json" },
-        text: "HTTP 404",
-        retry: "2026-12-12T16:50:00Z",
-        fix: setting("extensions", "repositories", "Extensions"),
-      }),
-      problem({
-        subject: text("Beta"),
-        text: "HTTP 500",
-        fix: setting("extensions", "repositories", "Extensions"),
-      }),
-      problem({ text: "Invalid", fix: setting("access", "groups", "Access") }),
-    ],
-  });
-  const settingsSection = { name: "settings", title: "Settings", cap: "settings.view" };
-
-  it("names what a problem is about, its next try and the settings that fix it, once", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T16:45:00Z") });
-    renderApp(
-      fakeApi({
-        me: () =>
-          Promise.resolve(
-            me({ caps: ["dashboard.use", "settings.view"], sections: [settingsSection] }),
-          ),
-        status: () => Promise.resolve(status({ modules: [extensions] })),
-      }),
-    );
-    await screen.findByText("Extension index · Degraded");
-    const b = banner("Extension index · Degraded");
-    expect(
-      within(b)
-        .getAllByRole("listitem")
-        .map((li) => li.textContent),
-    ).toEqual([`Main ${newTab}: HTTP 404 · Retry: in 5 minutes`, "Beta: HTTP 500", "Invalid"]);
-    const links = within(b)
-      .getAllByRole("link")
-      .map((l) => [l.textContent, l.getAttribute("href")]);
-    expect(links.slice(1)).toEqual([
-      ["Extensions settings", "/m/settings/extensions"],
-      ["Access settings", "/access"],
-    ]);
-  });
-
-  it("links no settings for a viewer without them", async () => {
-    show(extensions);
-    await screen.findByText("Extension index · Degraded");
-    expect(screen.queryByRole("link", { name: /settings$/ })).toBeNull();
   });
 });

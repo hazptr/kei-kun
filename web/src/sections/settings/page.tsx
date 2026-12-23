@@ -42,6 +42,7 @@ import {
   formValue,
   groupFromData,
   groupPath,
+  ids,
   mapProblems,
   type Problems,
   type RowsChange,
@@ -208,6 +209,28 @@ function useLeaveGuard(dirty: boolean) {
   return blocker;
 }
 
+/** Brings the setting the address names (/m/settings/levels#announce_channel) into view and gives it
+ * the focus, once per visit. */
+function useLinkedSetting() {
+  const { hash, key: visit } = useLocation();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: following the same link again is a new visit
+  useEffect(() => {
+    const key = hash.slice(1);
+    if (key === "") {
+      return;
+    }
+    const label = document.getElementById(ids.label(key));
+    const input = document.getElementById(ids.input(key));
+    label?.scrollIntoView?.({ block: "center" });
+    if (input !== null && !input.matches(":disabled")) {
+      input.focus({ preventScroll: true });
+    } else if (label !== null) {
+      label.tabIndex = -1;
+      label.focus({ preventScroll: true });
+    }
+  }, [hash, visit]);
+}
+
 /** What a preview gets: the form's value of one of the group's settings, unsaved changes included. */
 export interface PreviewProps {
   readonly setting: (key: string) => FormValue;
@@ -337,6 +360,8 @@ function GroupForm({ current }: { readonly current: Group }) {
     );
     (first ?? summaryRef.current)?.focus();
   }, [focusError]);
+
+  useLinkedSetting();
 
   const fieldValue = (f: Field): FormValue => {
     if (draft !== null && Object.hasOwn(draft.values, f.key)) {

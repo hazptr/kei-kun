@@ -42,17 +42,17 @@ func (d *Dashboard) newServer(ctx context.Context) *http.Server {
 func (d *Dashboard) serve(ctx context.Context) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", d.cfg.Listen)
 	if err != nil {
-		d.setServing(nil, err)
+		d.setServing(nil)
 		return fmt.Errorf("listen: %w", err)
 	}
 	srv := d.newServer(ctx)
-	d.setServing(ln.Addr(), nil)
+	d.setServing(ln.Addr())
 	d.log.InfoContext(ctx, "serving", slog.String("addr", ln.Addr().String()), slog.String("base_url", d.cfg.BaseURL))
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }() // ends when srv is shut down or closed below; waited for
 	select {
 	case err := <-done:
-		d.setServing(nil, err)
+		d.setServing(nil)
 		if closeErr := srv.Close(); closeErr != nil { // connections Serve accepted before failing
 			d.log.WarnContext(ctx, "close server", slog.Any("err", closeErr))
 		}
@@ -70,6 +70,6 @@ func (d *Dashboard) serve(ctx context.Context) error {
 	if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		d.log.WarnContext(ctx, "serve", slog.Any("err", err))
 	}
-	d.setServing(nil, nil)
+	d.setServing(nil)
 	return nil
 }

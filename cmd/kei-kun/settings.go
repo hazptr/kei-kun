@@ -268,9 +268,9 @@ func fix[T core.Settings](spec settings.Spec[T], key string) string {
 }
 
 // qualify names each problem's field by group and key, a group-level one by the group;
-// references in the message stay keys of the group. Its problems only ever reach the CLI's and
-// the logs' English (Error) and the health detail, never a printer: a qualified key is no
-// setting an editor could name.
+// references in the message stay keys of the group. The CLI and the logs show the problems as they
+// are; health takes the group and the key apart again, to render the setting's label and link it
+// (settings.HealthProblems).
 func qualify(group string, problems []core.FieldError) []core.FieldError {
 	out := make([]core.FieldError, len(problems))
 	for i, p := range problems {

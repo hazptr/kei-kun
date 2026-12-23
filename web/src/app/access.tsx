@@ -1,9 +1,9 @@
 import { CircleAlert, RotateCw, Trash2, TriangleAlert, Users } from "lucide-react";
 import { useId, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { Access, Group } from "@/api/gen/accessapi";
 import { ListPicker } from "@/components/picker";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +25,7 @@ import {
   GroupModerators,
   GroupStaff,
   groupIdPattern,
+  moderatorsEmpty,
   pickableRoles,
   sameSet,
   useAccess,
@@ -133,38 +134,21 @@ function Notices({ access }: { readonly access: Access }) {
           </AlertDescription>
         </Alert>
       )}
-      <ModeratorsNotice access={access} link={false} />
+      <ModeratorsNotice access={access} />
       {!access.manage && <p className="text-muted-foreground text-sm">{t("access.readOnly")}</p>}
     </>
   );
 }
 
-/** The notice for a Moderators group without roles (ADR 0018 §13); on the Overview, a link. */
-export function ModeratorsNotice({
-  access,
-  link,
-}: {
-  readonly access: Access;
-  readonly link: boolean;
-}) {
-  const mods = access.groups.find((g) => g.id === GroupModerators);
-  if (mods === undefined || mods.roles.length > 0) {
-    return null;
-  }
-  return (
+/** The notice for a Moderators group without roles (ADR 0018 §13). */
+function ModeratorsNotice({ access }: { readonly access: Access }) {
+  return moderatorsEmpty(access) ? (
     <Alert>
       <TriangleAlert aria-hidden />
       <AlertTitle>{t("access.moderatorsEmpty")}</AlertTitle>
       <AlertDescription>{t("access.moderatorsEmptyDetail")}</AlertDescription>
-      {link && (
-        <AlertAction>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/access">{t("access.openAccess")}</Link>
-          </Button>
-        </AlertAction>
-      )}
     </Alert>
-  );
+  ) : null;
 }
 
 function GroupsCard({ access }: { readonly access: Access }) {
