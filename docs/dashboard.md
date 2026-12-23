@@ -1050,6 +1050,11 @@ takes it back.
   anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
   pings, which the list says. Not in reasons, GitHub's texts, or an embed's title, field names, author and
   footer, where Discord shows the code.
+- **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
+  becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)
+  selected. A tag's and an auto response's sets are in `web/src/components/fill-ins.ts`, a regex's groups
+  among them; an embed's links have theirs too; a sticky fills none. What reads like a placeholder but isn't
+  one there is named under the field: "Sent as written: {usr}".
 
 ### Embeds
 

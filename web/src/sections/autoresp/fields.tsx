@@ -18,6 +18,7 @@ import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import type { FieldErrors } from "@/components/field-errors";
+import { responseFills } from "@/components/fill-ins";
 import { Check, Counter, describe, Labelled } from "@/components/form";
 import {
   channelsKind,
@@ -26,7 +27,7 @@ import {
   type PickerKind,
   rolesKind,
 } from "@/components/picker";
-import { type Offers, PostText } from "@/components/post-text/post-text";
+import { PostText } from "@/components/post-text/post-text";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -57,11 +58,11 @@ interface FieldsProps {
 }
 
 /** What a response may hold; it pings no role. */
-const offers: Offers = {
+const offers = {
   emoji: "all",
   roles: { key: rolesKey, path: rolesPath },
   channels: { key: channelsKey, path: channelsPath },
-};
+} as const;
 
 /** Every field of a rule. */
 export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
@@ -152,13 +153,10 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
         >
           <PostText
             {...text("response", response, MaxResponse)}
-            offers={offers}
+            offers={{ ...offers, fills: responseFills(regex ? value.pattern : null) }}
             className="min-h-32 font-mono"
             onChange={(v) => onChange({ response: v })}
           />
-          <p className="font-mono text-muted-foreground text-xs">
-            {t(regex ? "autoresp.regexPlaceholders" : "autoresp.placeholders")}
-          </p>
         </Labelled>
       ) : (
         <TagField

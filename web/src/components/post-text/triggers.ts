@@ -1,14 +1,14 @@
 // What a text just typed asks the suggestion list for: the character that opens it, and what was
 // typed after it. One table for every kind, so a field differs only in the kinds it offers.
 
-export type TriggerKind = "emoji" | "role" | "channel";
+export type TriggerKind = "emoji" | "role" | "channel" | "fill";
 
 /** A trigger with the text after it, up to the caret. */
 export interface Trigger {
   readonly kind: TriggerKind;
   /** Where its character stands. */
   readonly from: number;
-  /** The caret. */
+  /** The caret, or where what is selected ends. */
   readonly to: number;
   readonly query: string;
 }
@@ -18,6 +18,8 @@ interface Rule {
   readonly at: RegExp;
   /** The list opens with this many characters after it. */
   readonly least: number;
+  /** In a link too: the bot fills those in. */
+  readonly inLinks?: true;
 }
 
 const rules: Readonly<Record<TriggerKind, Rule>> = {
@@ -34,6 +36,7 @@ const rules: Readonly<Record<TriggerKind, Rule>> = {
     at: /(?<![\p{L}\p{N}_#<&\\/])#((?!\d+$)[\p{L}\p{N}][\p{L}\p{N}\p{Pd}_]{0,40}|)$/u,
     least: 1,
   },
+  fill: { at: /\{([\p{L}\p{N}_]{0,32})$/u, least: 0, inLinks: true },
 };
 
 /** The text a trigger may stand in, before the caret: longer than any query. */
@@ -46,13 +49,14 @@ const reach = 80;
 const literal =
   /```[\s\S]*?(?:```|(?![\s\S]))|(`+)[\s\S]*?[^`]\1(?!`)|`[^\n]*|https?:\/\/[^\s<]+|<(?:a?:|@[!&]?|#|t:|\/)[^\s<>]*>?/gi;
 
-function inLiteral(text: string, i: number): boolean {
+/** Whether the character at `i` stands in one of those; `code`: only code counts. */
+function inLiteral(text: string, i: number, code = false): boolean {
   for (const m of text.matchAll(literal)) {
     if (m.index > i) {
       return false;
     }
     if (i < m.index + m[0].length) {
-      return true;
+      return !code || m[0].startsWith("`");
     }
   }
   return false;
@@ -73,7 +77,7 @@ export function findTrigger(
       continue;
     }
     const from = start + m.index;
-    if (from >= (found?.from ?? 0) && !inLiteral(text, from)) {
+    if (from >= (found?.from ?? 0) && !inLiteral(text, from, rules[kind].inLinks)) {
       found = { kind, from, to: caret, query: m[1] ?? "" };
     }
   }

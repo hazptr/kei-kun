@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
 import type { ImportReport, Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
@@ -731,10 +731,71 @@ describe("tag embeds", () => {
 describe("tag placeholders", () => {
   const path = `${base}/5`;
 
-  it("names them at the body and previews body and embed filled in", async () => {
+  /** The list's options, as they read. */
+  const options = () => screen.getAllByRole("option").map((o) => o.textContent);
+
+  it("explains them all behind the button, and leaves the part to write selected", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    await user.type(body, "Hi !");
+    act(() => body.setSelectionRange(3, 3));
+    const [button] = screen.getAllByRole("button", { name: "Placeholders" });
+    await user.click(button as HTMLElement);
+    await screen.findByRole("listbox", { name: "Placeholders" });
+    const shown = options();
+    expect(shown).toHaveLength(10);
+    expect(shown[0]).toBe("{user}Rowanthe member's name");
+    expect(shown[1]).toBe("{mention}@Rowanpings the member");
+    expect(shown[2]).toBe("{channel}the channel");
+    const today = new Date().toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+    expect(shown[4]).toBe(`{date}${today}today's date`);
+    await user.click(button as HTMLElement);
+    expect(screen.queryByRole("option")).toBeNull();
+    await user.click(button as HTMLElement);
+    await user.keyboard("{ArrowUp}{Enter}");
+    expect(body.value).toBe("Hi {random:a|b|c}!");
+    expect(document.activeElement).toBe(body);
+    await user.keyboard("x|y");
+    expect(body.value).toBe("Hi {random:x|y}!");
+  });
+
+  it("lists them behind a brace, closed once, and in an embed's links", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    await user.type(body, "{{");
+    expect(await screen.findAllByRole("option")).toHaveLength(10);
+    await user.keyboard("}");
+    expect(screen.queryByRole("option")).toBeNull();
+    act(() => body.setSelectionRange(1, 1));
+    await user.keyboard("da");
+    expect(options()).toHaveLength(1);
+    await user.keyboard("{Tab}");
+    expect(body.value).toBe("{date}");
+    await user.click(screen.getByRole("button", { name: "Add embed" }));
+    const link = screen.getByRole<HTMLInputElement>("textbox", { name: "Title link" });
+    await user.type(link, "https://e.org/?q={{args_u");
+    expect(options()).toHaveLength(2);
+    await user.keyboard("{Enter}");
+    expect(link.value).toBe("https://e.org/?q={args_url}");
+  });
+
+  it("says what is sent as written", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
     const body = await screen.findByRole("textbox", { name: "Body" });
-    expect(screen.getByText(/\{date\}.*\{args_url\}.*\{random:a\|b\|c\}/)).toBeDefined();
+    await user.type(body, "{{user} {{usr}");
+    const note = screen.getByText("Sent as written: {usr}");
+    expect(body.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
+    await user.type(body, "{Backspace}");
+    expect(screen.queryByText(/^Sent as written/)).toBeNull();
+  });
+
+  it("previews body and embed filled in", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole("textbox", { name: "Body" });
     expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();
     body.focus();
     await user.paste("Hi {mention}, {args:**all**}: [find](https://e.org/?q={args_url:a b})");

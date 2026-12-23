@@ -105,6 +105,23 @@ describe("the channel trigger", () => {
   });
 });
 
+describe("the placeholder trigger", () => {
+  const at = (text: string) => opened(text, ["fill"]);
+
+  it("opens on the brace alone, within a word and a link", () => {
+    expect(at("hi {|")).toBe("{");
+    expect(at("a{us|er}")).toBe("{us");
+    expect(at("https://example.com/?q={ar|")).toBe("{ar");
+  });
+
+  it.each(["{user}|", "{args:|", "{a b|", "`{us|`", "```js\nx = {|\n```"])(
+    "stays closed in %s",
+    (text) => {
+      expect(at(text)).toBeNull();
+    },
+  );
+});
+
 it("finds the nearest of several triggers", () => {
   const kinds = ["emoji", "role", "channel"] as const;
   expect(opened("@mod :sm|", kinds)).toBe(":sm");

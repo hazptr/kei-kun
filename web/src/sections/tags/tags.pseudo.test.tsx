@@ -4,6 +4,7 @@ import type { Person } from "@/api/gen/people";
 import type { ImportReport, Roles, Tag, Tags } from "@/api/gen/tags";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
+import { tagFills } from "@/components/fill-ins";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { section } from "./routes";
@@ -151,6 +152,13 @@ describe("tags section in en-XA", () => {
     await user.paste("Pins|| two pins");
     await screen.findByRole("button", { name: pseudo("Spoiler") });
     expectNoEnglish(renderedTexts(), values);
+    await user.click(screen.getAllByRole("button", { name: pseudo("Placeholders") })[0] as Element);
+    await screen.findByRole("listbox", { name: pseudo("Placeholders") });
+    const abouts = tagFills.map((f) => f.about());
+    expectNoEnglish(abouts);
+    for (const about of abouts) {
+      screen.getByText(about);
+    }
   });
 
   it("leaves no English in the import report", async () => {

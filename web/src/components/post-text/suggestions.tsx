@@ -1,5 +1,8 @@
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { t } from "@/app/strings";
+import { Markdown } from "@/components/discord-markdown";
+import { titleRules } from "@/components/discord-markdown-model";
+import { type FillIn, useCaller } from "@/components/fill-ins";
 import { ChannelIcon, RoleDot, type RoleOption } from "@/components/picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { type Emoji, searchEmoji, type useEmoji } from "./emoji";
@@ -14,8 +17,12 @@ export interface Option {
   readonly key: string;
   /** What choosing it puts in the trigger's place. */
   readonly insert: string;
-  readonly marker: ReactNode;
+  /** The part of `insert` selected once it is in. */
+  readonly select?: string | undefined;
+  readonly marker?: ReactNode;
   readonly label: string;
+  /** The placeholder it is, explained beneath. */
+  readonly fill?: FillIn;
 }
 
 export interface Suggestions {
@@ -30,6 +37,7 @@ export interface Sources {
   readonly emoji: ReturnType<typeof useEmoji>;
   readonly roles: readonly RoleOption[] | undefined;
   readonly channels: readonly ChannelName[] | undefined;
+  readonly fills: readonly FillIn[];
 }
 
 /** At most how many are listed. */
@@ -38,7 +46,7 @@ const maxOptions = 10;
 /** What the list holds for `trigger`; null while nothing is to be shown. */
 export function suggestions(
   trigger: Trigger | null,
-  { emoji, roles, channels }: Sources,
+  { emoji, roles, channels, fills }: Sources,
 ): Suggestions | null {
   switch (trigger?.kind) {
     case "emoji": {
@@ -79,12 +87,42 @@ export function suggestions(
           label: item.name,
         })),
       };
+    case "fill":
+      return {
+        label: t("post.fills"),
+        // All of them: the list is where they are explained.
+        options: searchNames(fills, fillName, trigger.query, fills.length).map(({ item }) => ({
+          key: item.insert,
+          insert: item.insert,
+          select: item.theirs,
+          label: item.insert,
+          fill: item,
+        })),
+      };
     default:
       return null;
   }
 }
 
+const fillName = (f: FillIn) => [f.insert.slice(1, -1)];
 const nameOf = (x: { readonly name: string }) => [x.name];
+
+const sampleRules = { ...titleRules, mentions: true, links: false };
+
+/** What a preview shows for the placeholder `fill`; nothing where it can't know. */
+function Sample({ fill }: { readonly fill: FillIn }) {
+  const who = useCaller();
+  const text = fill.value?.(fill.insert, who);
+  if (text === undefined) {
+    return null;
+  }
+  const people = { [who.id]: { id: who.id, name: who.name, avatar: "", left: false } };
+  return (
+    <span className="min-w-0 truncate text-xs">
+      <Markdown text={text} rules={sampleRules} names={{ people }} />
+    </span>
+  );
+}
 
 /** An emoji alone, named by what stands beside it. */
 export function EmojiMark({
@@ -182,7 +220,17 @@ export function SuggestionList({
                 className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm max-md:min-h-11 pointer-coarse:min-h-11 aria-selected:bg-muted"
               >
                 {o.marker}
-                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                {o.fill === undefined ? (
+                  <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                ) : (
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex min-w-0 items-baseline justify-between gap-3">
+                      <span className="shrink-0 font-mono">{o.label}</span>
+                      <Sample fill={o.fill} />
+                    </span>
+                    <span className="truncate text-muted-foreground text-xs">{o.fill.about()}</span>
+                  </span>
+                )}
               </div>
             ))}
           </div>

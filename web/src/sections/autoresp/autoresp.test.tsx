@@ -353,6 +353,30 @@ describe("rule form", () => {
   });
 });
 
+describe("placeholders", () => {
+  it("offers a response its own, and a regex's groups", async () => {
+    const { api } = rulesApi({});
+    const { user } = render(api, "/m/autoresp/new");
+    const response = await screen.findByRole("textbox", { name: "Response" });
+    const inserts = async () => {
+      await user.click(screen.getByRole("button", { name: "Placeholders" }));
+      const found = within(await screen.findByRole("listbox", { name: "Placeholders" }))
+        .getAllByRole("option")
+        .map((o) => o.textContent?.replace(/\}.*/, "}") ?? "");
+      await user.keyboard("{Escape}");
+      return found;
+    };
+    expect(await inserts()).toEqual(["{user}", "{mention}", "{channel}"]);
+    await user.type(response, "{{1}");
+    screen.getByText("Sent as written: {1}");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Match type" }), "Regex");
+    await user.click(screen.getByRole("textbox", { name: "Pattern" }));
+    await user.paste("(?P<app>\\w+) down");
+    expect(await inserts()).toEqual(["{user}", "{mention}", "{channel}", "{0}", "{1}", "{app}"]);
+    expect(screen.queryByText(/^Sent as written/)).toBeNull();
+  });
+});
+
 describe("tags", () => {
   const guide = { id: 7, name: "guide", state: "ready" } as const;
   const stored = () => rule({ response: "", tagId: 7, tag: guide });

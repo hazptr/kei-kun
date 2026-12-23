@@ -4,16 +4,14 @@ import { type ComponentProps, useId } from "react";
 import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { avatarUrl, defaultAvatarUrl } from "@/app/avatar";
-import { useNow } from "@/app/clock";
 import type { People } from "@/app/people";
 import { pollEvery, slowPollMs } from "@/app/query";
-import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { Markdown, type MentionNames, useMentionNames } from "@/components/discord-markdown";
 import { mentionedIds } from "@/components/discord-markdown-model";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
+import { tagFills, useCaller } from "@/components/fill-ins";
 import { Counter } from "@/components/form";
 import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
 import { useChannelNames } from "@/components/post-text/mentions";
@@ -24,7 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useMentionLists } from "@/sections/settings/mention-lists";
 import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
-import { type Caller, fillEmbed, fillPlaceholders } from "./placeholders";
+import { fillEmbed, fillPlaceholders } from "./placeholders";
 
 // The tag forms' fields, and the allowed roles as badges.
 
@@ -71,7 +69,11 @@ export function NameField({
 
 /** What a tag's texts may hold; a tag pings no role it mentions. */
 function useOffers(): Offers {
-  return { emoji: "all", ...useMentionLists({ roles: { key: rolesKey, path: rolesPath } }) };
+  return {
+    emoji: "all",
+    fills: tagFills,
+    ...useMentionLists({ roles: { key: rolesKey, path: rolesPath } }),
+  };
 }
 
 /** A tag's body: its label, the text area and its length in UTF-16 code units. */
@@ -94,7 +96,6 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
         onChange={onChange}
         className="min-h-40 font-mono"
       />
-      <p className="font-mono text-muted-foreground text-xs">{t("tags.placeholders")}</p>
     </div>
   );
 }
@@ -145,13 +146,6 @@ function useTagNames(texts: readonly string[], people?: People): MentionNames {
   const roles = useTagRoles(ids.roles.length > 0).data?.roles;
   const channels = useChannelNames(useMentionLists({}).channels, ids.channels.length > 0);
   return { roles, channels, ...(people !== undefined && { people }) };
-}
-
-/** The viewer as the tag's placeholders show them. */
-function useCaller(): Caller {
-  const { user } = useSession().me;
-  const avatar = avatarUrl(user) || defaultAvatarUrl(user.id, "0");
-  return { id: user.id, name: user.name, avatar, now: useNow() };
 }
 
 /** A tag's embed as Discord shows it, the placeholders filled as for the viewer. `review`: the

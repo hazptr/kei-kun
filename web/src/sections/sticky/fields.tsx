@@ -22,10 +22,11 @@ import { channelsKey, channelsPath, channelTypes, type Draft, kinds } from "./mo
 
 // A sticky's fields, each with the server's refusal under it.
 
-/** What a sticky's text may hold; it pings nobody. */
+/** What a sticky's text may hold; it pings nobody and fills nothing in. */
 function useOffers(): Offers {
   return {
     emoji: "all",
+    fills: [],
     ...useMentionLists({ channels: { key: channelsKey, path: channelsPath } }),
   };
 }

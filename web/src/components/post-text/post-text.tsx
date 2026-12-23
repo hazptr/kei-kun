@@ -1,4 +1,4 @@
-import { Smile } from "lucide-react";
+import { Braces, Smile } from "lucide-react";
 import {
   type ChangeEvent,
   type CompositionEvent,
@@ -11,6 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { t } from "@/app/strings";
+import { type FillIn, sentAsWritten } from "@/components/fill-ins";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,6 +39,8 @@ import {
 export interface Offers extends MentionLists {
   /** "all": the server's emoji too; "standard" where Discord shows those as text. */
   readonly emoji?: "all" | "standard";
+  /** The placeholders the bot fills in it, [] none; undefined where a text in braces means nothing. */
+  readonly fills?: readonly FillIn[];
 }
 
 type FieldElement = HTMLTextAreaElement & HTMLInputElement;
@@ -65,6 +69,7 @@ export function PostText({
   multiline = true,
   ref,
   className,
+  "aria-describedby": describedBy,
   ...rest
 }: PostTextProps) {
   const field = useRef<FieldElement>(null);
@@ -74,6 +79,7 @@ export function PostText({
     ...(offers.emoji === undefined ? [] : (["emoji"] as const)),
     ...(offers.roles === undefined ? [] : (["role"] as const)),
     ...(offers.channels === undefined ? [] : (["channel"] as const)),
+    ...(offers.fills === undefined ? [] : (["fill"] as const)),
   ];
   // The trigger the caret stands behind while its list may show, and the option the keys are on.
   const [trigger, setTrigger] = useState<Trigger | null>(null);
@@ -94,7 +100,13 @@ export function PostText({
   const emoji = useEmoji(needed.has("emoji"), offers.emoji === "all");
   const roles = useRoleNames(offers.roles, needed.has("role"));
   const channels = useChannelNames(offers.channels, needed.has("channel"));
-  const suggestions = suggestionsFor(trigger, { emoji, roles, channels });
+  const suggestions = suggestionsFor(trigger, {
+    emoji,
+    roles,
+    channels,
+    fills: offers.fills ?? [],
+  });
+  const written = offers.fills === undefined ? [] : sentAsWritten(value, offers.fills);
   const options = suggestions?.options ?? [];
   const open = options.length > 0;
   const current = Math.min(active, options.length - 1);
@@ -178,24 +190,51 @@ export function PostText({
       return;
     }
     show(null);
-    if (replaceText(el, trigger.from, trigger.to, option.insert) && trigger.kind === "emoji") {
+    // A brace already closed is closed once.
+    const closed = trigger.kind === "fill" && el.value[trigger.to] === "}" ? 1 : 0;
+    if (!replaceText(el, trigger.from, trigger.to + closed, option.insert)) {
+      return;
+    }
+    if (option.select !== undefined) {
+      const from = trigger.from + option.insert.indexOf(option.select);
+      el.setSelectionRange(from, from + option.select.length);
+    }
+    if (trigger.kind === "emoji") {
       rememberEmoji(option.insert);
     }
   };
 
-  /** Puts `text` at the caret, over what is selected. */
+  /** Where a button puts something in: over what is selected, or at the caret. */
+  const selection = (el: FieldElement): readonly [number, number] => {
+    const end = el.value.length;
+    return touched.current ? [el.selectionStart ?? end, el.selectionEnd ?? end] : [end, end];
+  };
+
+  /** Puts the emoji `text` there. */
   const insert = (text: string) => {
     const el = field.current;
     if (el !== null) {
-      const end = el.value.length;
-      replaceText(
-        el,
-        touched.current ? (el.selectionStart ?? end) : end,
-        touched.current ? (el.selectionEnd ?? end) : end,
-        text,
-      );
+      replaceText(el, ...selection(el), text);
       rememberEmoji(text);
     }
+  };
+
+  /** Opens the list of every placeholder there, or closes it. */
+  const showFills = () => {
+    const el = field.current;
+    if (el === null) {
+      return;
+    }
+    if (open && trigger?.kind === "fill") {
+      show(null);
+      return;
+    }
+    const [from, to] = selection(el);
+    el.focus();
+    el.setSelectionRange(from, to);
+    // Behind a brace typed before, the list is that one's.
+    const typed = from === to ? findTrigger(el.value, to, ["fill"]) : null;
+    show(typed ?? { kind: "fill", from, to, query: "" });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -223,6 +262,9 @@ export function PostText({
     ref: field,
     value,
     className: cn(bare, multiline ? "min-h-16" : "h-9 max-md:h-11", className),
+    "aria-describedby":
+      [describedBy, written.length > 0 && `${listId}-written`].filter(Boolean).join(" ") ||
+      undefined,
     "aria-autocomplete": "list",
     ...(open && {
       // Only while the list is there: a text area is a text box otherwise.
@@ -258,51 +300,82 @@ export function PostText({
       const el = e.currentTarget;
       if (
         trigger !== null &&
-        (el.selectionStart !== trigger.to || el.selectionEnd !== trigger.to)
+        (el.selectionEnd !== trigger.to ||
+          (el.selectionStart !== trigger.to && el.selectionStart !== trigger.from))
       ) {
         show(null);
       }
     },
   } as const;
 
+  const hasFills = offers.fills !== undefined && offers.fills.length > 0;
   return (
-    <div
-      ref={shell}
-      data-slot="post-text"
-      className={cn(
-        "flex min-w-0 rounded-md border border-input shadow-xs transition-[color,box-shadow] dark:bg-input/30",
-        "has-[:focus-visible]:border-ring has-[[data-slot]:focus-visible]:ring-3 has-[[data-slot]:focus-visible]:ring-ring/50",
-        "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40",
-        multiline ? "flex-col" : "items-center",
-      )}
-    >
-      {multiline ? <Textarea {...control} /> : <Input {...control} autoComplete="off" />}
-      <div className="flex shrink-0 justify-end gap-0.5 p-0.5">
-        {offers.emoji !== undefined && (
-          <EmojiButton withServer={offers.emoji === "all"} onPick={insert}>
-            <Button type="button" variant="ghost" size="icon-sm" className={fieldButton}>
-              <Smile aria-hidden />
-            </Button>
-          </EmojiButton>
+    <>
+      <div
+        ref={shell}
+        data-slot="post-text"
+        className={cn(
+          "flex min-w-0 rounded-md border border-input shadow-xs transition-[color,box-shadow] dark:bg-input/30",
+          "has-[:focus-visible]:border-ring has-[[data-slot]:focus-visible]:ring-3 has-[[data-slot]:focus-visible]:ring-ring/50",
+          "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40",
+          multiline ? "flex-col" : "items-center",
         )}
+      >
+        {multiline ? <Textarea {...control} /> : <Input {...control} autoComplete="off" />}
+        {(offers.emoji !== undefined || hasFills) && (
+          <div className="flex shrink-0 justify-end gap-0.5 p-0.5">
+            {hasFills && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={fieldButton}
+                aria-label={t("post.fills")}
+                aria-haspopup="listbox"
+                aria-expanded={open && trigger?.kind === "fill"}
+                onMouseDown={(e) => e.preventDefault()} // the focus stays in the text
+                onClick={showFills}
+              >
+                <Braces aria-hidden />
+              </Button>
+            )}
+            {offers.emoji !== undefined && (
+              <EmojiButton withServer={offers.emoji === "all"} onPick={insert}>
+                <Button type="button" variant="ghost" size="icon-sm" className={fieldButton}>
+                  <Smile aria-hidden />
+                </Button>
+              </EmojiButton>
+            )}
+          </div>
+        )}
+        <SuggestionList
+          id={listId}
+          optionId={optionId}
+          suggestions={open ? suggestions : null}
+          active={current}
+          inside={shell}
+          anchor={() =>
+            field.current === null || trigger === null
+              ? new DOMRect()
+              : charRect(field.current, trigger.from)
+          }
+          onActive={setActive}
+          onChoose={(i) => choose(options[i])}
+          onClose={close}
+        />
       </div>
-      <SuggestionList
-        id={listId}
-        optionId={optionId}
-        suggestions={open ? suggestions : null}
-        active={current}
-        inside={shell}
-        anchor={() =>
-          field.current === null || trigger === null
-            ? new DOMRect()
-            : charRect(field.current, trigger.from)
-        }
-        onActive={setActive}
-        onChoose={(i) => choose(options[i])}
-        onClose={close}
-      />
-    </div>
+      {written.length > 0 && (
+        <p id={`${listId}-written`} className="break-words text-muted-foreground text-xs">
+          {t("post.asWritten", { list: named(written) })}
+        </p>
+      )}
+    </>
   );
+}
+
+/** The first five of `texts`. */
+function named(texts: readonly string[]): string {
+  return [...texts.slice(0, 5), ...(texts.length > 5 ? ["…"] : [])].join(" ");
 }
 
 const fieldButton = "text-muted-foreground max-md:size-11 pointer-coarse:size-11";

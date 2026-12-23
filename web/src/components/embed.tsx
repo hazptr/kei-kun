@@ -44,17 +44,18 @@ interface TextProps {
   readonly max?: number;
   readonly multiline?: boolean;
   readonly missing?: boolean;
-  /** What may go in besides text; none: a plain input. */
-  readonly offers?: Offers;
+  readonly offers: Offers;
   readonly onChange: (v: string) => void;
 }
 
 /** What an embed's parts take of what its message's text does: its description and field values all,
- * its title and field names no mentions (Discord shows their code), its author and footer characters only. */
+ * its title and field names no mentions (Discord shows their code), its author and footer characters only,
+ * its links placeholders alone. */
 function partOffers(text: Offers) {
   const { roles: _, channels: __, ...title } = text;
-  const plain: Offers = { ...title, emoji: "standard" };
-  return { text, title, plain };
+  const { emoji: ___, ...link } = title;
+  const plain: Offers = { ...link, emoji: "standard" };
+  return { text, title, plain, link };
 }
 
 /** One of the embed's texts or links: its label, the input and, with a limit, its length, which
@@ -91,17 +92,13 @@ function Text({
           max !== undefined && <Counter id={`${id}-count`} count={v.length} max={max} />
         )}
       </div>
-      {offers !== undefined ? (
-        <PostText
-          {...control}
-          offers={offers}
-          multiline={multiline}
-          className={multiline ? "min-h-24 font-mono" : ""}
-          onChange={onChange}
-        />
-      ) : (
-        <Input {...control} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
-      )}
+      <PostText
+        {...control}
+        offers={offers}
+        multiline={multiline}
+        className={multiline ? "min-h-24 font-mono" : ""}
+        onChange={onChange}
+      />
     </div>
   );
 }
@@ -363,6 +360,7 @@ export function EmbedEditor({
         id={`${id}-url`}
         label={t("embed.url")}
         value={value.url}
+        offers={offers.link}
         onChange={(url) => set({ url })}
       />
       <Text
@@ -393,6 +391,7 @@ export function EmbedEditor({
               id={`${id}-author-icon`}
               label={t("embed.authorIcon")}
               value={value.author?.icon_url}
+              offers={offers.link}
               onChange={(icon_url) => set({ author: { name: "", ...value.author, icon_url } })}
             />
           </div>
@@ -411,12 +410,14 @@ export function EmbedEditor({
               id={`${id}-image`}
               label={t("embed.image")}
               value={value.image?.url}
+              offers={offers.link}
               onChange={(url) => set({ image: { url } })}
             />
             <Text
               id={`${id}-thumbnail`}
               label={t("embed.thumbnail")}
               value={value.thumbnail?.url}
+              offers={offers.link}
               onChange={(url) => set({ thumbnail: { url } })}
             />
           </div>
@@ -436,6 +437,7 @@ export function EmbedEditor({
               id={`${id}-footer-icon`}
               label={t("embed.footerIcon")}
               value={value.footer?.icon_url}
+              offers={offers.link}
               onChange={(icon_url) => set({ footer: { text: "", ...value.footer, icon_url } })}
             />
           </div>

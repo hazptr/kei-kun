@@ -72,6 +72,18 @@ describe("sticky list", () => {
 });
 
 describe("sticky form", () => {
+  it("fills nothing in, and says so of a text in braces", async () => {
+    const { user } = render(stickyApi({}).api, "/m/sticky/new");
+    await user.click(await screen.findByRole("radio", { name: "Text" }));
+    const text = screen.getByRole("textbox", { name: "Text" });
+    await user.type(text, "{{");
+    await settled();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Placeholders" })).toBeNull();
+    await user.type(text, "user}");
+    screen.getByText("Sent as written: {user}");
+  });
+
   it("opens on an embed and creates it in a text or announcement channel", async () => {
     const { api, sent } = stickyApi({ [list]: stickies() }, () => sticky());
     const { user, router } = render(api, "/m/sticky/new");
