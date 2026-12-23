@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
@@ -324,6 +325,68 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 		if held > scaleCatalogHeap {
 			t.Errorf("matcher, %s, holds %.1f MiB, more than %.0f MiB", name, mib(held), mib(scaleCatalogHeap))
 		}
+	}
+}
+
+// scaleFixedHeap bounds what the fixed issues add to the map on one repository of 22 000 items with 20
+// closings a day, and scaleFixedBudget their build.
+const (
+	scaleFixedHeap   = 1 << 20
+	scaleFixedBudget = time.Second
+)
+
+// TestScaleCatalogFixed: the heap the fixed issues of 30 days add to the map, every one naming an extension
+// of its own that came out since, its title at GitHub's longest; and the time their build takes.
+func TestScaleCatalogFixed(t *testing.T) { //nolint:paralleltest // measures the heap: a parallel test's allocations would count
+	testdb.Scale(t)
+	const items, perDay = 22_000, 20
+	pool := testdb.Pool(t)
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	testdb.Seed(t, pool, "github_repos", []string{"guild_id", "repo", "repo_id", "full_name", "state", "checked_at", "since"},
+		1, func(int) []any { return []any{int64(testGuild), appRepo, int64(1), appRepo, "ok", now, now} })
+	cat := &fakeCatalog{exts: scaleCatalog()[:8000], listed: map[string][]extindex.Listing{}} // one-word names
+	for _, e := range cat.exts {
+		cat.listed[e.Pkg] = []extindex.Listing{{URL: extRepo, Version: strings.Repeat("9", 100), At: now}}
+	}
+	cols := []string{"guild_id", "repo", "number", "is_pr", "title", "state", "state_reason", "created_at", "updated_at", "closed_at"}
+	testdb.Seed(t, pool, "github_items", cols, items, func(i int) []any {
+		closed := now.Add(-time.Hour - time.Duration(i)*24*time.Hour/perDay)
+		title := cat.exts[i%8000].Names[0] + " " + strings.Repeat("😀", 240)
+		return []any{int64(testGuild), appRepo, int32(items - i), false, title, "closed", "completed", closed, closed, closed}
+	})
+	if _, err := pool.Exec(t.Context(), "VACUUM ANALYZE github_items"); err != nil {
+		t.Fatal(err)
+	}
+	s := DefaultSettings()
+	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
+	s.Hints, s.HintFixedDays = HintsOn, 0
+	set := &liveSettings{}
+	set.set(s)
+	m := New(set, pool, testGuild, nil, "tok", cat, extissues.New(), Discord{}, nil, func() time.Time { return now },
+		slog.New(slog.DiscardHandler))
+	build := func(days int) (uint64, time.Duration) {
+		s.HintFixedDays = days
+		set.set(s)
+		start := time.Now()
+		if err := m.catalogRun(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		took := time.Since(start)
+		return heapAfterGC(), took
+	}
+	without, _ := build(0)
+	with, took := build(maxHintFixedDays)
+	held, n := int64(with)-int64(without), 0
+	for _, e := range cat.exts {
+		x, _ := m.issues.Current().Extension(e.Pkg)
+		n += len(x.Fixed)
+	}
+	t.Logf("%d fixed issues: built in %v, %.2f MiB", n, took, mib(held))
+	if n < maxHintFixedDays*perDay-1 {
+		t.Errorf("%d fixed issues, want %d", n, maxHintFixedDays*perDay-1)
+	}
+	if held > scaleFixedHeap || took > scaleFixedBudget {
+		t.Errorf("held %.2f MiB in %v; budgets %.0f MiB, %v", mib(held), took, mib(scaleFixedHeap), scaleFixedBudget)
 	}
 }
 

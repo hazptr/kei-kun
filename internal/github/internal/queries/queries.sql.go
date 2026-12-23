@@ -749,6 +749,63 @@ func (q *Queries) FixPage(ctx context.Context, db DBTX, arg FixPageParams) ([]Fi
 	return items, nil
 }
 
+const fixedIssues = `-- name: FixedIssues :many
+SELECT number, title, form_value, labels, closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'closed' AND state_reason = 'completed' AND NOT is_pr
+  AND closed_at > $3::timestamptz AND updated_at > $3::timestamptz
+ORDER BY closed_at DESC, number DESC
+LIMIT $4
+`
+
+type FixedIssuesParams struct {
+	GuildID int64
+	Repo    string
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+type FixedIssuesRow struct {
+	Number    int32
+	Title     string
+	FormValue string
+	Labels    []string
+	ClosedAt  *time.Time
+}
+
+// The issues (not pull requests) of repo closed as completed after cutoff, the newest closing first, at
+// most max_rows. An issue is updated when it is closed: updated_at only lets the index narrow them.
+func (q *Queries) FixedIssues(ctx context.Context, db DBTX, arg FixedIssuesParams) ([]FixedIssuesRow, error) {
+	rows, err := db.Query(ctx, fixedIssues,
+		arg.GuildID,
+		arg.Repo,
+		arg.Cutoff,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FixedIssuesRow
+	for rows.Next() {
+		var i FixedIssuesRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.FormValue,
+			&i.Labels,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getItem = `-- name: GetItem :one
 SELECT r.full_name, i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason, i.merged, i.draft,
        i.author, i.labels, i.comments, i.created_at, i.updated_at, i.closed_at

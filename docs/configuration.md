@@ -424,6 +424,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `hint_wait_member` | `10s` | `0s` to `1h` | After a hint, how long that member gets none, across channels; `0s` no limit. The three waits hold at once for hints already given; [limits](github.md#support-hints). |
 | `github` `hint_wait_member_extension` | `6h` | `0s` to `1w` | How long until the same member gets another hint about the same extension; `0s` no limit. |
 | `github` `hint_wait_channel_extension` | `2m` | `0s` to `1d` | How long until a channel gets another hint about the same extension, whoever asks; threads don't count; `0s` no limit. |
+| `github` `hint_fixed_days` | `7` | `0` to `30` | How many days after its closing a hint still shows a fixed issue, once its extension has a new version, with the version to be on; `0` never ([github.md](github.md#fixed-issues)). |
 | `github` `fixed` | `off` | `off`, `trial`, `on` | [Fixed replies](github.md#fixed-replies): say so where an issue came up once its fix is published; `trial` (shown as Shadow: *Fixed replies: Shadow*; and `on` while the module runs in Shadow) logs and lists them without posting. |
 | `github` `fixed_channels` | empty | at most 25 text, announcement or forum channels; required while `fixed` is `trial` or `on` | Where fixed replies are given; threads under them count too. |
 | `github` `fixed_ping` | `true` | | Ping who asked, within 14 days, except members in `github.fixed_no_ping` (Staff by default, [access](access.md)). |

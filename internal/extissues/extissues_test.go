@@ -84,6 +84,59 @@ func TestSnapshotTop(t *testing.T) {
 	}
 }
 
+// The newest 3 fixed issues are kept by closing beside the open ones, under the packages that have a
+// version alone. Of packages that share a name none is listed unless all have the same version.
+func TestSnapshotFixed(t *testing.T) {
+	t.Parallel()
+	const twin = "example.twin"
+	s := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{
+		{Pkg: scans, Names: []string{"Example Scans"}}, {Pkg: reader, Names: []string{"Other Reader"}}, {Pkg: twin, Names: []string{"example scans"}},
+	}, nil), true)
+	fixed := func(n int, title string, closed time.Time, versions map[string]string) bool {
+		return s.AddFixed(&extissues.Issue{Key: "example-org/app", Repo: "Example-Org/App", Number: n, Title: title, Closed: closed},
+			s.Named(title, ""), versions)
+	}
+	add(s, 1, "Other Reader open", "", at(1))
+	both := map[string]string{reader: "1.6.9", scans: "1.6.2", twin: "1.6.2"}
+	for _, tt := range []struct {
+		n        int
+		title    string
+		closed   time.Time
+		versions map[string]string
+		listed   bool
+	}{
+		{2, "Other Reader", at(5), both, true},
+		{3, "Other Reader, Example Scans", at(2), both, true},
+		{4, "Other Reader", at(9), both, true},
+		{5, "Other Reader", at(3), both, true},
+		{6, "Other Reader, Example Scans", at(4), map[string]string{scans: "1.6.2"}, false},
+		{7, "Example Scans", at(9), map[string]string{scans: "1.6.2", twin: "1.6.3"}, false},
+		{8, "Nothing named", at(9), both, false},
+	} {
+		if got := fixed(tt.n, tt.title, tt.closed, tt.versions); got != tt.listed {
+			t.Errorf("AddFixed(#%d) = %v, want %v", tt.n, got, tt.listed)
+		}
+	}
+	for pkg, want := range map[string]string{reader: "1.6.9 #4 #2 #5", scans: "1.6.2 #3", twin: "1.6.2 #3"} {
+		e, _ := s.Extension(pkg)
+		got := e.Version
+		for _, i := range e.Fixed {
+			got += fmt.Sprintf(" #%d", i.Number)
+		}
+		if got != want {
+			t.Errorf("%s = %q, want %q", pkg, got, want)
+		}
+	}
+	e, _ := s.Extension(reader)
+	want := extissues.Issue{
+		Key: "example-org/app", Repo: "Example-Org/App", Number: 4, Title: "Other Reader",
+		URL: "https://github.com/Example-Org/App/issues/4", Closed: at(9),
+	}
+	if e.Fixed[0] != want || text(s, reader) != "Other Reader 1: #1" {
+		t.Errorf("fixed = %+v, open %q; want %+v and only #1 open", e.Fixed[0], text(s, reader), want)
+	}
+}
+
 // Titles and names are kept to one rune past what is shown, so the reader's cut still shows.
 func TestSnapshotCuts(t *testing.T) {
 	t.Parallel()

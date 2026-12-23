@@ -3,7 +3,10 @@ package extindex
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,12 +125,125 @@ func TestListed(t *testing.T) {
 		FROM extindex_packages p WHERE pkg = 'org.example.alpha'`, other)
 	pkgs := []string{"org.example.alpha", "org.example.beta", "org.example.none"}
 	got, err := h.m.Listed(h.ctx, h.m.pool, pkgs)
-	if err != nil || len(got) != 1 || !slices.Equal(got["org.example.alpha"], []Listing{{testURL, 6}, {other, 3}}) &&
-		!slices.Equal(got["org.example.alpha"], []Listing{{other, 3}, {testURL, 6}}) {
+	in := make([]string, 0, 2)
+	for _, l := range got["org.example.alpha"] {
+		in = append(in, fmt.Sprintf("%s %d %s", l.URL, l.Code, l.Version))
+	}
+	slices.Sort(in)
+	version := h.packages(testURL)["org.example.alpha"].Version // the copied row's too
+	if want := []string{other + " 3 " + version, testURL + " 6 " + version}; err != nil || len(got) != 1 || version == "" || !slices.Equal(in, want) {
 		t.Errorf("Listed = %v, %v; want alpha at 6 and 3", got, err)
 	}
 	if got, err = h.m.Listed(h.ctx, h.m.pool, nil); err != nil || len(got) != 0 {
 		t.Errorf("Listed of none = %v, %v", got, err)
+	}
+}
+
+// TestListedAt: a listing says when its version came out: between the check before it and the one that
+// found it. Nothing for one listed since the seed, and only a version never listed before counts: not a
+// rollback, its undoing, a package listed again as it was, or a change of anything else.
+func TestListedAt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	current := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	alpha := func(code int64, name string) []byte {
+		return v2Body("Repo", tpkg{id: "alpha", name: name, code: code}, tpkg{id: "beta", name: "Beta", code: 1})
+	}
+	none := v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1})
+	listing := func(pkg string) Listing {
+		t.Helper()
+		got, err := h.m.Listed(h.ctx, h.m.pool, []string{pkg})
+		if err != nil || len(got[pkg]) != 1 {
+			t.Fatalf("Listed(%s) = %v, %v", pkg, got, err)
+		}
+		return got[pkg][0]
+	}
+	// serve publishes body, the index last known to be current at current.
+	serve := func(body []byte) {
+		t.Helper()
+		current = current.Add(time.Hour)
+		h.exec(`UPDATE extindex_feeds SET current_at = $1`, current)
+		h.serve(testURL, body)
+		h.due()
+		h.due() // a downgrade is held for one poll
+	}
+	h.serve(testURL, alpha(5, "Alpha"))
+	h.poll(0)
+	if l := listing("org.example.alpha"); !l.At.IsZero() {
+		t.Errorf("since the seed = %+v, want no time", l)
+	}
+	serve(alpha(6, "Alpha"))
+	out := listing("org.example.alpha")
+	if !out.Since.Equal(current) || !out.At.After(out.Since) {
+		t.Errorf("updated = %+v, want since %v", out, current)
+	}
+	serve(alpha(6, "Alpha Two"))
+	if l := listing("org.example.alpha"); l != out {
+		t.Errorf("renamed = %+v, want %+v", l, out)
+	}
+	serve(alpha(5, "Alpha"))
+	if l := listing("org.example.alpha"); l.Code != 5 || !l.At.IsZero() || !l.Since.IsZero() {
+		t.Errorf("rolled back = %+v, want no time", l)
+	}
+	serve(alpha(6, "Alpha"))
+	if l := listing("org.example.alpha"); l != out {
+		t.Errorf("restored = %+v, want %+v", l, out)
+	}
+	serve(none)
+	serve(alpha(6, "Alpha"))
+	if l := listing("org.example.alpha"); l != out {
+		t.Errorf("listed again = %+v, want %+v", l, out)
+	}
+	serve(alpha(7, "Alpha"))
+	if l := listing("org.example.alpha"); !l.Since.Equal(current) || !l.At.After(out.At) {
+		t.Errorf("updated again = %+v, want since %v", l, current)
+	}
+	serve(v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}, tpkg{id: "gamma", name: "Gamma", code: 1}))
+	if l := listing("org.example.gamma"); !l.Since.Equal(current) || l.At.IsZero() {
+		t.Errorf("new = %+v, want since %v", l, current)
+	}
+}
+
+// TestTopAtMigration: what is stored gets its time from version_at and its span from the change set of
+// that poll, when it is still logged; a seeded or rolled back package gets none.
+func TestTopAtMigration(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("../db/migrations/*_extindex_top_at.sql")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("migration files = %v, %v", files, err)
+	}
+	src, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(string(src), "-- +goose Down")
+	if !ok {
+		t.Fatal("no Down")
+	}
+	h := newHarness(t)
+	h.serve(testURL, v2Body("Repo", pkgAlpha5(), tpkg{id: "beta", name: "Beta", code: 2}, tpkg{id: "delta", name: "Delta", code: 2}, tpkg{id: "gamma", name: "Gamma", code: 2}))
+	h.poll(0)
+	h.exec(down)
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.alpha'`, at)
+	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.beta'`, at.Add(-time.Hour))
+	h.exec(`UPDATE extindex_packages SET version_at = $1, top_code = 9 WHERE pkg = 'org.example.gamma'`, at)
+	for _, d := range []time.Duration{2 * time.Second, time.Hour} {
+		h.exec(`INSERT INTO extindex_changes (guild_id, url, created_at, since, diff) VALUES ($1, $2, $3, $4, '{}')`,
+			testGuild, testURL, at.Add(d), at.Add(d-5*time.Minute))
+	}
+	h.exec(up)
+	got, err := h.m.Listed(h.ctx, h.m.pool, []string{"org.example.alpha", "org.example.beta", "org.example.gamma", "org.example.delta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pkg, want := range map[string][2]time.Time{
+		"org.example.alpha": {at, at.Add(2*time.Second - 5*time.Minute)}, "org.example.beta": {at.Add(-time.Hour)},
+		"org.example.gamma": {}, "org.example.delta": {},
+	} {
+		if l := got[pkg]; len(l) != 1 || !l[0].At.Equal(want[0]) || !l[0].Since.Equal(want[1]) {
+			t.Errorf("%s = %+v, want %v", pkg, l, want)
+		}
 	}
 }
 

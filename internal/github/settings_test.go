@@ -185,6 +185,10 @@ func TestSettingsValidate(t *testing.T) {
 		{"negative hint_wait_member_extension", func(s *Settings) { s.HintWaitMemberPkg = -1 }, "hint_wait_member_extension"},
 		{"hint_wait_channel_extension over 1d", func(s *Settings) { s.HintWaitChannelPkg = 24*time.Hour + time.Second }, "hint_wait_channel_extension"},
 		{"negative hint_wait_channel_extension", func(s *Settings) { s.HintWaitChannelPkg = -1 }, "hint_wait_channel_extension"},
+		{"no fixed issues in hints", func(s *Settings) { s.HintFixedDays = 0 }, ""},
+		{"fixed issues for 30 days", func(s *Settings) { s.HintFixedDays = 30 }, ""},
+		{"hint_fixed_days over 30", func(s *Settings) { s.HintFixedDays = 31 }, "hint_fixed_days"},
+		{"negative hint_fixed_days", func(s *Settings) { s.HintFixedDays = -1 }, "hint_fixed_days"},
 		{"ten repositories", func(s *Settings) {
 			for i := range 8 {
 				add(Repository{Repo: "example-org/r" + string(rune('a'+i)), Match: MatchOn})(s)

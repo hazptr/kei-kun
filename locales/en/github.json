@@ -216,6 +216,28 @@
       }
     }
   },
+  "hint_fixed_only": "Recently fixed: {names}",
+  "@hint_fixed_only": {
+    "description": "Support hint: title when none of its issues is open, above up to 3 issues closed lately: one extension's name, or two (hint_both).",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hint_fixed": "**Recently fixed**",
+  "@hint_fixed": {
+    "description": "Support hint: heading, in bold, between the open issues and those closed lately; keep the markdown as it is."
+  },
+  "hint_version": "Make sure you're on {extension} or newer.",
+  "@hint_version": {
+    "description": "Support hint: below the recently fixed issues, once per extension: its name and the version out now, in bold (fixed_extension). The member's problem may be another one, so it doesn't say this fixes it.",
+    "placeholders": {
+      "extension": {
+        "type": "String"
+      }
+    }
+  },
   "dismiss": "Dismiss",
   "@dismiss": {
     "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)."
@@ -462,6 +484,14 @@
   "settings.hint_wait_channel_extension.help": "Quiet time per channel and extension, threads aside.",
   "@settings.hint_wait_channel_extension.help": {
     "description": "Settings form: help under \"Same extension, same channel\"."
+  },
+  "settings.hint_fixed_days.label": "Recently fixed issues",
+  "@settings.hint_fixed_days.label": {
+    "description": "Settings form: label of how many days back support hints also show issues that were fixed and whose extension came out since."
+  },
+  "settings.hint_fixed_days.help": "Days back, 0 to 30; 0: off.",
+  "@settings.hint_fixed_days.help": {
+    "description": "Settings form: help under \"Recently fixed issues\"."
   },
   "settings.fixed.label": "Fixed replies",
   "@settings.fixed.label": {

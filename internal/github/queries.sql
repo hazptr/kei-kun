@@ -183,6 +183,16 @@ WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND NOT is_pr AND number > 
 ORDER BY number
 LIMIT sqlc.arg(max_rows);
 
+-- name: FixedIssues :many
+-- The issues (not pull requests) of repo closed as completed after cutoff, the newest closing first, at
+-- most max_rows. An issue is updated when it is closed: updated_at only lets the index narrow them.
+SELECT number, title, form_value, labels, closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'closed' AND state_reason = 'completed' AND NOT is_pr
+  AND closed_at > sqlc.arg(cutoff)::timestamptz AND updated_at > sqlc.arg(cutoff)::timestamptz
+ORDER BY closed_at DESC, number DESC
+LIMIT sqlc.arg(max_rows);
+
 -- name: HintThread :one
 -- What a thread's stored hint limits decide on (ADR 0011 §9): whether it was dismissed, the
 -- extensions hinted in it, and how many hints it got.

@@ -30,7 +30,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
 `form_fields` and `skip_labels`), `references`, `reference_scope` and `reference_channels`, `search`, `embed_image`, `hints`,
-`hint_channels`, `hint_ignore`, `hint_wait_member`, `hint_wait_member_extension`, `hint_wait_channel_extension`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`hint_channels`, `hint_ignore`, `hint_wait_member`, `hint_wait_member_extension`, `hint_wait_channel_extension`, `hint_fixed_days`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
 with `settings.github` (the settings page shows each as a read-only line, the reference limit's
@@ -326,13 +326,13 @@ waits it out. The state is in memory: after a restart the first request finds ou
 ## Catalog
 
 The `catalog` job (`catalog.go`, ADR 0011 §8) builds the snapshot support hints and `/ext` read: the
-extensions of the server's extension repositories, and for each its display name and the open issues
-that name it. It publishes it to `internal/extissues`, a shared service in memory that imports no
+extensions of the server's extension repositories, and for each its display name, the open issues
+that name it and the recently [fixed](#fixed-issues) ones. It publishes it to `internal/extissues`, a shared service in memory that imports no
 feature ([ADR 0017](adr/0017-extension-index-service.md)). Like `sync`, it runs only with a token.
 
 **The catalog** is the extension index, `extindex.Service` ([extensions.md](extensions.md#catalog)),
 a shared service `main` passes to `github.New` through the module's own `Catalog` interface
-(`Extensions`, `Configured`): every listed package once, its names merged across repositories,
+(`Extensions`, `Configured`, `Listed`): every listed package once, its names merged across repositories,
 bounded while it is read. The repositories are the `extensions` group's (Settings → Extensions);
 the module reads no announcement setting and no other feature's table. The matcher is `extmatch.New` over it
 with `hint_ignore`'s names (word boundaries, the joined form, the 4-character minimum, ignored and
@@ -374,7 +374,7 @@ fails the run, and the host restarts the job with its backoff).
   extensions, names and cut) or `hint_ignore` differs from the published map's; otherwise it is
   reused. A change in the extension repositories shows at the next read.
 - **From the published matcher**, without reading the catalog: when the `match` `on` repositories,
-  their rows' use, their names, whether their backfill listed a page or their `skip_labels` changed
+  their rows' use, their names, whether their backfill listed a page, their `skip_labels` or `hint_fixed_days` changed
   (the labels are stored: nothing is fetched); and when an item
   write changed an open issue (one that is open or was: the sync job's upsert counts them, a live
   lookup's too, a resync's deletion and rows dropped with their repository count as such), no sooner
@@ -386,8 +386,8 @@ and never take a lock, read the database or call GitHub. A failing build (the da
 the deadline) keeps the published map and the reason to rebuild.
 
 **Readers** (`extissues.Service`) take `Current`, one snapshot for all their calls: `Find` (the packages
-a text names), `Screen` (those the lines read in an image name), `Extension` (a package's name, count
-and up to 3 issues) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
+a text names), `Screen` (those the lines read in an image name), `Extension` (a package's name, count,
+up to 3 open issues, up to 3 fixed ones and their version) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
 them so. `/ext` uses
 `OpenIssues(pkg)`, the count and up to 3 issues, `ok` false when there is nothing to count: nothing
 published (no token, the module Off, no build since the start), no repository with `match` `on` whose
@@ -398,6 +398,26 @@ are those a hint picks for a message naming that extension (`TestOpenIssuesAsHin
 while the job publishes without a lock (`TestOpenIssuesDuringRebuild`, under `-race`). Measured
 (`TestScaleCatalog`): on a snapshot of 17 714 extensions over 10 × 50 000 open issues, one call takes at
 most 30 µs.
+
+### Fixed issues
+
+The map also lists recently fixed issues (`mapFixed`) for hints, while `hints` isn't `off` and `hint_fixed_days` isn't 0: the
+issues, not pull requests, of the same repositories closed as completed in the last `hint_fixed_days` days, matched as open ones
+are, `skip_labels` included. Closed as not planned or as a duplicate never counts. At most the 1000 newest closings
+of a repository are read. An issue is listed under an extension only when the version listed now came out after
+the closing: the version is the one people can install, not the one with the fix. When a version came out is
+`Listed`'s `At` and `Since` ([extensions.md](extensions.md#calls)), ordered as for [fixed replies](#fixed-replies):
+seen after the closing, and either not listed yet at a check after it, or seen an hour or more after it, or found by
+two checks at most three polls (15 minutes if longer) apart. No line for:
+
+- an extension without a new version since the bot first read its repository: when it came out isn't known;
+- a removed one, and one rolled back to an older version;
+- one that several repositories list, unless all list the same version and each since the closing;
+- one that shares its name with another the issue names, unless both have the same version.
+
+Per extension the map keeps the version and the newest 3 closings. Closed by hand counts as completed: only fixed
+replies ask GitHub what closed an issue. A new version or a changed label shows at the next catalog read, at most
+10 minutes later, and so does an issue's end after `hint_fixed_days`.
 
 ## Replies
 
@@ -460,7 +480,10 @@ counts the items), the repository as author line, then up to 10 lines `[#123](ur
 <title>`. When the issues are about two extensions the title holds both names (`Open issues with Example
 Scans and Other Reader`) and each line starts with the name of its own, or both: `Other Reader:
 [owner/name#123](url) <title>`. Two extensions of one name show it once, in the title only. An extension
-none of the issues is about isn't named. Then one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
+none of the issues is about isn't named. [Fixed issues](#fixed-issues) follow the open ones, in the same 3 lines, under
+`**Recently fixed**`; after them `Make sure you're on **Example Scans 1.6.33** or newer.`, once per extension. The title
+names only the extensions with open issues; without any it is `Recently fixed: Example Scans`. The hint never says that
+it is the same problem. Then one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
 member the hint answers; the thread's ID, `0` outside a thread): at most 55 characters, 16 for the
 prefix and two snowflakes of at most 19 digits ([Dismiss](#dismiss)).
 
@@ -481,6 +504,7 @@ at most, as does a character outside the BMP):
 | Search line's title | 80 runes, then escaped, then to its line's share of the description: the 4096 units left, less a line break each, shared equally among the lines still to come. A line whose number and state alone take its share ends the list, so any state word in any catalog fits |
 | Hint line's title | 100 runes, then escaped |
 | Extension name, hint | 60 runes, then escaped; in the title also to its share of the 256 units |
+| Extension version, hint | 30 runes, then escaped |
 
 The worst cases, checked in `TestWorstCase` with every text (repository included) at its cut and at
 four times it, made of characters that grow (`*`, `\`, `😀`, `@here`, `<@&1>`, `a://`, `e` with a
@@ -492,6 +516,7 @@ largest of each column:
 | 3 references | 256 | 641 | 256 | 3453 |
 | Search list, 10 lines | 21 | 4019 | 256 | 4296 |
 | Hint, 3 lines | 254 | 2816 | none | 3070 |
+| Hint, 3 lines, 2 of them fixed | 254 | 3262 | none | 3516 |
 
 `TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
 
@@ -601,8 +626,8 @@ and hints don't make it Degraded.
 ## Support hints
 
 In `hint_channels` (text and forum channels) and the threads under them, a member who names one or
-two extensions that have open issues gets a reply pointing at them ([The hint](#replies)): `Open issues
-with Example Scans` and up to 3 links. `hints` on (or in Shadow, below), a token, at least
+two extensions that have open or recently fixed issues gets a reply pointing at them ([The hint](#replies)): `Open issues
+with Example Scans` and up to 3 links, and for fixed ones the version to be on. `hints` on (or in Shadow, below), a token, at least
 one repository and a published snapshot ([Catalog](#catalog)) are needed. Only members' text is read,
 as for references: default messages and replies, not from bots, webhooks or the system.
 
@@ -614,8 +639,9 @@ text; for the first message of a forum post (its ID is the thread's), the post's
 thread started from a text-channel message has no such starter, so its messages are read alone.
 
 **Which extensions**: the snapshot's matcher finds the extensions the text names. None, or three
-or more (a list, not a report), gets no hint. Their open issues come from the snapshot: each issue once,
-newest updated first across the extensions, at most 3 in all. None gets no hint.
+or more (a list, not a report), gets no hint. Their issues come from the snapshot, each once: the open ones,
+newest updated first across the extensions, then the [fixed ones](#fixed-issues), newest closing first, at most 3 in all. None gets no hint.
+What follows holds for both kinds alike.
 
 **Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
 message already points at an issue: any reference to a configured repository (the references'
@@ -715,7 +741,7 @@ under them.
 
 **Who waits** (`mentions.go`): a member's message naming an issue, by reference or by a link to an issue of a
 configured repository outside code, quotes and spoilers, whether or not another step answered the message.
-At most 3 a message and 10 a member in 10 minutes. A hint posted in a thread counts as well and pings nobody;
+At most 3 a message and 10 a member in 10 minutes. The open issues of a hint posted in a thread count as well and ping nobody;
 *Dismiss* takes that back. The chain step only queues the mention on the reply queue. The queue drops what
 waits over a minute, so a long global rate limit loses mentions. The channel is stored in `github_mentions` and
 the messages with whom they ask for in `github_asks`, never the text, for 30 days after the last mention or as long as the issue's row; at most

@@ -1,5 +1,5 @@
-// Package extissues shares which extension a text names and that extension's open issues (ADR
-// 0011 §8, ADR 0017, ADR 0028): one immutable Snapshot in memory, swapped whole. The GitHub
+// Package extissues shares which extension a text names and that extension's open and
+// recently fixed issues (ADR 0011 §8, ADR 0017, ADR 0028): one immutable Snapshot in memory, swapped whole. The GitHub
 // module builds and publishes it; its hints, /ext and other features read it. No table, no
 // settings, no feature imported.
 package extissues
@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// MaxTop is the newest open issues kept per extension.
+	// MaxTop is the newest open issues, and the newest fixed ones, kept per extension.
 	MaxTop = 3
 	// MaxTitle is the most runes of an issue's title a reader shows. A snapshot keeps one more,
 	// so the reader's cut still shows.
@@ -25,14 +25,15 @@ const (
 	MaxName = 60
 )
 
-// Issue is one open issue that names an extension.
+// Issue is one issue that names an extension.
 type Issue struct {
 	Key     string // the repository as the publisher's settings name it
 	Repo    string // owner/name, as shown
 	Number  int
 	Title   string
 	URL     string
-	Updated time.Time
+	Updated time.Time // of an open issue
+	Closed  time.Time // of a fixed one
 }
 
 // Issues is a count of open issues and the newest few.
@@ -45,6 +46,10 @@ type Issues struct {
 type Extension struct {
 	Name   string // its display name, the first the catalog kept
 	Issues Issues
+	// Fixed are the newest issues closed as completed before Version, the one listed now, came out: at
+	// most MaxTop, newest closing first. Version is "" without any.
+	Fixed   []Issue
+	Version string
 }
 
 // Catalog is the extensions a snapshot is about: the matcher over their names and each one's
@@ -72,8 +77,8 @@ func NewCatalog(exts []extmatch.Extension, ignore []string) *Catalog {
 // Len is how many extensions c holds.
 func (c *Catalog) Len() int { return len(c.exts) }
 
-// Snapshot is a catalog and the open issues that name each of its extensions. It is built with
-// NewSnapshot and Add, then immutable: published, it is read without a lock. The zero value
+// Snapshot is a catalog and the open and recently fixed issues that name each of its extensions. It is
+// built with NewSnapshot, Add and AddFixed, then immutable: published, it is read without a lock. The zero value
 // holds nothing.
 type Snapshot struct {
 	catalog *Catalog
@@ -81,20 +86,23 @@ type Snapshot struct {
 	indexed bool
 }
 
-// entry is one extension's name and open issues. An issue naming several extensions is shared
+// entry is one extension's name, open and fixed issues. An issue naming several extensions is shared
 // between their entries.
 type entry struct {
 	name  string
 	count int
 	top   []*kept
+
+	fixed   []*kept
+	version string // with fixed: the one listed now
 }
 
 // kept is an issue as a snapshot stores it: its link is built when read.
 type kept struct {
 	key, repo string // shared by the repository's issues
 	number    int
-	title     string // at most MaxTitle+1 runes
-	updated   time.Time
+	title     string    // at most MaxTitle+1 runes
+	at        time.Time // updated; closed for a fixed one
 }
 
 // NewSnapshot returns a snapshot of c with no issues yet. indexed says whether there is an issue
@@ -110,14 +118,7 @@ func NewSnapshot(c *Catalog, indexed bool) *Snapshot {
 // Add lists it, an open issue (its URL isn't read), under every extension its title or formValue
 // names; false when they name none. Only before s is published.
 func (s *Snapshot) Add(it *Issue, formValue string) bool {
-	pkgs := s.Find(it.Title)
-	if formValue != "" {
-		for _, p := range s.Find(formValue) {
-			if !slices.Contains(pkgs, p) {
-				pkgs = append(pkgs, p)
-			}
-		}
-	}
+	pkgs := s.Named(it.Title, formValue)
 	var k *kept // made once it enters a top
 	for _, p := range pkgs {
 		e := s.byPkg[p] // the matcher names only held extensions
@@ -127,11 +128,61 @@ func (s *Snapshot) Add(it *Issue, formValue string) bool {
 			continue
 		}
 		if k == nil {
-			k = &kept{key: it.Key, repo: it.Repo, number: it.Number, title: keep(it.Title, MaxTitle), updated: it.Updated}
+			k = newKept(it, it.Updated)
 		}
 		e.top = insertTop(e.top, at, k)
 	}
 	return len(pkgs) > 0
+}
+
+// Named are the packages an issue's title or formValue names, each once.
+func (s *Snapshot) Named(title, formValue string) []string {
+	pkgs := s.Find(title)
+	if formValue != "" {
+		for _, p := range s.Find(formValue) {
+			if !slices.Contains(pkgs, p) {
+				pkgs = append(pkgs, p)
+			}
+		}
+	}
+	return pkgs
+}
+
+// AddFixed lists it, a fixed issue, under those of pkgs, the packages it names (Named), that versions has:
+// the version of each listed now, which came out after the issue was closed. One that shares its
+// name with another of pkgs at another version, or without one, is left out: a reader couldn't
+// tell which is meant. False when none is left. Only before s is published.
+func (s *Snapshot) AddFixed(it *Issue, pkgs []string, versions map[string]string) bool {
+	var k *kept
+	for _, p := range pkgs {
+		e, v := s.byPkg[p], versions[p]
+		if v == "" || slices.ContainsFunc(pkgs, func(o string) bool {
+			return versions[o] != v && extmatch.Normalize(s.byPkg[o].name) == extmatch.Normalize(e.name)
+		}) {
+			continue
+		}
+		if k == nil {
+			k = newKept(it, it.Closed)
+		}
+		e.version = v
+		if at := topIndex(e.fixed, it.Closed); at < MaxTop {
+			e.fixed = insertTop(e.fixed, at, k)
+		}
+	}
+	return k != nil
+}
+
+// newKept is it as stored, dated at.
+func newKept(it *Issue, at time.Time) *kept {
+	return &kept{key: it.Key, repo: it.Repo, number: it.Number, title: keep(it.Title, MaxTitle), at: at}
+}
+
+// issue is k as read, but for its date.
+func (k *kept) issue() Issue {
+	return Issue{
+		Key: k.key, Repo: k.repo, Number: k.number, Title: k.title,
+		URL: "https://github.com/" + k.repo + "/issues/" + strconv.Itoa(k.number),
+	}
 }
 
 // Len is how many extensions s holds.
@@ -162,12 +213,17 @@ func (s *Snapshot) Extension(pkg string) (Extension, bool) {
 	if !ok {
 		return Extension{}, false
 	}
-	out := Extension{Name: e.name, Issues: Issues{Count: e.count, Top: make([]Issue, len(e.top))}}
+	out := Extension{
+		Name: e.name, Issues: Issues{Count: e.count, Top: make([]Issue, len(e.top))},
+		Fixed: make([]Issue, len(e.fixed)), Version: e.version,
+	}
 	for i, k := range e.top {
-		out.Issues.Top[i] = Issue{
-			Key: k.key, Repo: k.repo, Number: k.number, Title: k.title, Updated: k.updated,
-			URL: "https://github.com/" + k.repo + "/issues/" + strconv.Itoa(k.number),
-		}
+		out.Issues.Top[i] = k.issue()
+		out.Issues.Top[i].Updated = k.at
+	}
+	for i, k := range e.fixed {
+		out.Fixed[i] = k.issue()
+		out.Fixed[i].Closed = k.at
 	}
 	return out, true
 }
@@ -202,11 +258,11 @@ func (s *Service) OpenIssues(pkg string) (Issues, bool) {
 	return e.Issues, ok
 }
 
-// topIndex is where an issue updated at updated goes in top, newest first: after those updated
-// at the same time or later, so a tie keeps the issue met first.
-func topIndex(top []*kept, updated time.Time) int {
+// topIndex is where an issue dated at goes in top, newest first: after those of the same date
+// or later, so a tie keeps the issue met first.
+func topIndex(top []*kept, at time.Time) int {
 	for i, t := range top {
-		if updated.After(t.updated) {
+		if at.After(t.at) {
 			return i
 		}
 	}

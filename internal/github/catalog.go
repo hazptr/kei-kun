@@ -42,10 +42,12 @@ const (
 	catalogBudget = time.Minute      // one run's deadline: a hung read becomes the host's backoff
 	// openPage is the open issues read per query while the map is built.
 	openPage = 1000
+	// maxFixedIssues is the most fixed issues read of one repository, the newest closings.
+	maxFixedIssues = 1000
 )
 
 // catalogBuild is one build of the catalog job: the snapshot it published (extissues), of the
-// open issues of match repositories, and what the next run compares with.
+// open and recently fixed issues of match repositories, and what the next run compares with.
 type catalogBuild struct {
 	exts     *extissues.Catalog
 	snapshot *extissues.Snapshot
@@ -56,25 +58,25 @@ type catalogBuild struct {
 	sum    [sha256.Size]byte
 	ignore string
 	read   time.Time
-	// key is the match repositories the issues were read from (catalogKey); built is when, took
+	// key is what the issues were read by (catalogKey); built is when, took
 	// how long the build took.
 	key   string
 	built time.Time
 	took  time.Duration
 }
 
-// matchRepo is a repository whose open issues the map indexes: match on and its rows in use.
+// matchRepo is a repository whose issues the map indexes: match on and its rows in use.
 type matchRepo struct {
 	key, name string // the configured key; the display name (GitHub's full_name once checked)
 	indexed   bool   // its backfill listed a page
-	// skip are its skip_labels, folded: an open issue with one is left out of the map.
+	// skip are its skip_labels, folded: an issue with one is left out of the map.
 	skip []string
 }
 
 // catalogRun is one run of the catalog job (every catalogTick), under catalogBudget. The map is
 // rebuilt, the catalog read again, when none was built yet, catalogEvery has passed since the
 // last read, or hint_ignore changed; it is rebuilt from the published matcher when the match
-// repositories changed (their rows' use, names, backfill started, skip_labels), or when an item write
+// repositories changed (their rows' use, names, backfill started, skip_labels) or hint_fixed_days did, or when an item write
 // changed an open issue and the floor (catalogFloor, or 3× the last build's time) has passed
 // since the last build. Only the database's and the catalog's errors are returned; the
 // published map stays meanwhile.
@@ -87,7 +89,7 @@ func (m *Module) catalogRun(ctx context.Context) error {
 		return err
 	}
 	repos := matchRepos(configured(&s), rows)
-	key := catalogKey(repos)
+	key := catalogKey(repos, s.fixedDays())
 	cur := m.catalog.Load()
 	now := m.now()
 	read := cur == nil || now.Sub(cur.read) >= catalogEvery || cur.ignore != s.HintIgnore
@@ -130,9 +132,10 @@ func matchRepos(confs []Repository, rows []repoRow) []matchRepo {
 }
 
 // catalogKey is the match repositories a map's issues are read from, with their names,
-// progress and skipped labels.
-func catalogKey(repos []matchRepo) string {
+// progress and skipped labels, and how many days back fixed ones are.
+func catalogKey(repos []matchRepo, fixedDays int) string {
 	var b strings.Builder
+	b.WriteString(strconv.Itoa(fixedDays) + "\x01")
 	for _, r := range repos {
 		b.WriteString(r.key + "\x00" + r.name + "\x00" + strconv.FormatBool(r.indexed) + "\x00" + strings.Join(r.skip, labelSep) + "\x01")
 	}
@@ -158,7 +161,8 @@ func catalogSum(exts []extmatch.Extension, cut bool) [sha256.Size]byte {
 
 // buildCatalog builds a map: with read, the catalog read and, unless it and hint_ignore are
 // those of cur, new extissues.Catalog; otherwise cur's. Then every open issue of repos, read in
-// pages, is listed under each extension its title or form value names, but those with a skipped label.
+// pages, is listed under each extension its title or form value names, but those with a skipped label;
+// then the fixed ones (mapFixed).
 func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool, repos []matchRepo, s *Settings) (
 	*catalogBuild, error,
 ) {
@@ -188,8 +192,12 @@ func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool,
 			issues += n
 		}
 	}
+	fixed, err := m.mapFixed(ctx, c.snapshot, repos, s.fixedDays())
+	if err != nil {
+		return nil, err
+	}
 	c.took = m.now().Sub(start)
-	m.log.DebugContext(ctx, "catalog built", slog.Int("extensions", c.exts.Len()), slog.Int("issues", issues),
+	m.log.DebugContext(ctx, "catalog built", slog.Int("extensions", c.exts.Len()), slog.Int("issues", issues), slog.Int("fixed", fixed),
 		slog.Bool("read", read), slog.Duration("took", c.took))
 	return c, nil
 }
@@ -217,6 +225,72 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 		}
 		after = page[len(page)-1].Number
 	}
+}
+
+// namedIssue is a fixed issue and the packages it names.
+type namedIssue struct {
+	issue extissues.Issue
+	pkgs  []string
+}
+
+// mapFixed lists in s the issues of repos closed as completed in the last days whose extension came out
+// since, but those with a skipped label; n counts them. What is listed now is read once.
+func (m *Module) mapFixed(ctx context.Context, s *extissues.Snapshot, repos []matchRepo, days int) (n int, err error) {
+	if days == 0 || s.Len() == 0 {
+		return 0, nil
+	}
+	cutoff := m.now().AddDate(0, 0, -days)
+	var issues []namedIssue
+	var pkgs []string
+	for _, r := range repos {
+		named, ferr := m.fixedOf(ctx, s, r, cutoff)
+		if ferr != nil {
+			return 0, ferr
+		}
+		for i := range named {
+			pkgs = append(pkgs, named[i].pkgs...)
+		}
+		issues = append(issues, named...)
+	}
+	slices.Sort(pkgs)
+	listed, err := m.catalogSrc.Listed(ctx, m.pool, slices.Compact(pkgs))
+	if err != nil {
+		return 0, fmt.Errorf("catalog: %w", err)
+	}
+	span := longestSpan(m.catalogSrc.Interval())
+	for i := range issues {
+		f := &issues[i]
+		versions := make(map[string]string, len(f.pkgs))
+		for _, p := range f.pkgs {
+			if v, ok := newerVersion(listed[p], f.issue.Closed, span); ok {
+				versions[p] = v
+			}
+		}
+		if s.AddFixed(&f.issue, f.pkgs, versions) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// fixedOf are r's issues closed as completed after cutoff that name an extension of s, but those with a
+// skipped label.
+func (m *Module) fixedOf(ctx context.Context, s *extissues.Snapshot, r matchRepo, cutoff time.Time) ([]namedIssue, error) {
+	rows, err := fixedIssues(ctx, m.pool, m.guild, r.key, cutoff, maxFixedIssues)
+	if err != nil {
+		return nil, err
+	}
+	var out []namedIssue
+	for i := range rows {
+		it := &rows[i]
+		if r.skipped(it.Labels) {
+			continue
+		}
+		if pkgs := s.Named(it.Title, it.FormValue); len(pkgs) > 0 {
+			out = append(out, namedIssue{extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Closed: it.Closed}, pkgs})
+		}
+	}
+	return out, nil
 }
 
 // catalogHealth is the catalog's part of health: while hints run (on or trial), a problem for

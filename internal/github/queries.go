@@ -290,6 +290,31 @@ func openIssuesAfter(ctx context.Context, q queries.DBTX, guild snowflake.ID, re
 	return out, nil
 }
 
+// fixedIssue is an issue closed as completed, as the catalog job maps it.
+type fixedIssue struct {
+	Number    int
+	Title     string
+	FormValue string
+	Labels    []string
+	Closed    time.Time
+}
+
+// fixedIssues are repo's issues closed as completed after cutoff, the newest closing first, at most limit.
+func fixedIssues(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, cutoff time.Time, limit int) ([]fixedIssue, error) {
+	rows, err := queries.New().FixedIssues(ctx, q, queries.FixedIssuesParams{
+		GuildID: db.ID64(guild), Repo: repo, Cutoff: cutoff, MaxRows: clamp32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list fixed issues of %s: %w", repo, err)
+	}
+	out := make([]fixedIssue, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		out[i] = fixedIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Labels: r.Labels, Closed: *r.ClosedAt}
+	}
+	return out, nil
+}
+
 // deleteItem deletes item number of repo: an open resync's confirmation found it gone.
 func deleteItem(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, number int) error {
 	err := queries.New().DeleteItem(ctx, q, queries.DeleteItemParams{GuildID: db.ID64(guild), Repo: repo, Number: clamp32(number)})

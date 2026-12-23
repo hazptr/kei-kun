@@ -1087,3 +1087,18 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   The limits per thread don't change. The maps hold 10,000 entries each; a new one in a full map drops the
   1,000 oldest, at the cost of an early repeat, rather than refuse the hint. Hints are `Low` in the reply
   queue (ADR 0014): at most half of it, so they can't crowd out references.
+- 2026-12-23, `fixed-hints`: **hints also name recently fixed issues, with the version to be on.** Many issues are
+  closed the day they are reported, and members keep asking because their app has the old version. §8's map also
+  lists the issues closed as completed in the last `hint_fixed_days` days (7, 0 to 30, 0 is off), matched as open ones
+  are, once the extension has a version that came out after the closing. §9's 3 lines hold the open issues
+  first, then the fixed ones under *Recently fixed*, and close with `Make sure you're on **Example Scans 1.6.33** or
+  newer.`: the version listed now, which is the one people can install. It never says that it is the same problem.
+  - "After the closing" is ADR 0027 §1's order without its rows, which exist only for issues a channel waits for while
+    `fixed` is on. `extindex_packages` keeps the span in which the newest version came out (`top_at`, `top_since`).
+    `version_at` can't tell: it also moves when an index is rolled back, restored, or lists a package again.
+  - What closed an issue isn't asked, so one closed by hand counts. A wrong line costs a member an update.
+  - In doubt there is no line: a version listed since the bot first read the repository, several repositories with
+    different versions, two extensions of one name with different versions.
+  - Limits, *Dismiss*, the exempt scope, `hint_ignore`, `skip_labels` and Shadow hold for both kinds. A thread doesn't
+    wait for a fixed issue (ADR 0027 §2): its version is out.
+  - `/ext` and the auto responses' line still show open issues only.

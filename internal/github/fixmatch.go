@@ -59,7 +59,7 @@ func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, listed ma
 		}
 	}
 	v := &setView{
-		set: set, publish: len(counts) > 0, maxSpan: max(spanPolls*interval, minSpan), rebuild: counts[extindex.Updated] > maxSet,
+		set: set, publish: len(counts) > 0, maxSpan: longestSpan(interval), rebuild: counts[extindex.Updated] > maxSet,
 		out: map[string]fixPackage{}, gone: map[string]fixPackage{},
 		back: map[string]fixPackage{}, several: map[string]bool{},
 	}
@@ -126,12 +126,41 @@ func (f *fix) waitsFrom() time.Time {
 	return f.closed
 }
 
+// longestSpan is the longest a publish starting before a closing may span, polls being interval apart.
+func longestSpan(interval time.Duration) time.Duration { return max(spanPolls*interval, minSpan) }
+
+// holds reports whether what came out between since (zero: unknown) and at, seen after the closing, can
+// have the closed issue's change, and whether it surely came later: it starts after the closing, or was
+// seen long after it. What starts before the closing and spans over maxSpan may be older.
+func holds(closed, since, at time.Time, maxSpan time.Duration) (can, later bool) {
+	later = since.After(closed) || !at.Before(closed.Add(tieAfter))
+	return later || !since.IsZero() && at.Sub(since) <= maxSpan, later
+}
+
+// newerVersion is the version listed now by in, a package's listings, when it came out after closed; false
+// for one that didn't or may not have, and for repositories that list different versions.
+func newerVersion(in []extindex.Listing, closed time.Time, maxSpan time.Duration) (string, bool) {
+	for i := range in {
+		l := &in[i]
+		if l.Code != in[0].Code || l.Version != in[0].Version || !l.At.After(closed) {
+			return "", false
+		}
+		if can, _ := holds(closed, l.Since, l.At, maxSpan); !can {
+			return "", false
+		}
+	}
+	if len(in) == 0 {
+		return "", false
+	}
+	return in[0].Version, true
+}
+
 // check moves f, waiting, past the set: published when the set ties it. The decision's time is the
 // caller's.
 func (v *setView) check(f *fix) {
 	f.after = v.set.ID
-	later := v.set.Since.After(f.closed) || !v.set.At.Before(f.closed.Add(tieAfter))
-	if !later && (v.set.Since.IsZero() || v.set.At.Sub(v.set.Since) > v.maxSpan) {
+	can, later := holds(f.closed, v.set.Since, v.set.At, v.maxSpan)
+	if !can {
 		return // it may hold anything since long before the closing
 	}
 	passed := slices.Contains(f.passed, v.set.URL)

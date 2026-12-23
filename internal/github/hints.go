@@ -54,32 +54,48 @@ func hintText(content, threadName string) string {
 	return text
 }
 
-// hintIssue is an open issue a hint shows, with the named extensions it is listed under: their
-// packages and, in the same order, their display names.
+// hintIssue is an issue a hint shows, with the named extensions it is listed under: their
+// packages and, in the same order, their display names and, for a fixed issue, their versions.
 type hintIssue struct {
-	issue extissues.Issue
-	pkgs  []string
-	names []string
+	issue    extissues.Issue
+	pkgs     []string
+	names    []string
+	versions []string // nil for an open issue
 }
 
-// pickIssues are the open issues s lists under pkgs (§9 step 3), each once, newest updated
-// first (a tie keeps the order of pkgs, then of each extension's top), at most maxHintIssues.
-// Pure.
+// fixed reports whether h is a fixed issue, not an open one.
+func (h *hintIssue) fixed() bool { return h.versions != nil }
+
+// pickIssues are the issues s lists under pkgs (§9 step 3), each once: the open ones, newest updated
+// first, then the fixed ones, newest closing first (a tie keeps the order of pkgs, then of each
+// extension's top), at most maxHintIssues in all. Pure.
 func pickIssues(s *extissues.Snapshot, pkgs []string) []hintIssue {
-	var out []hintIssue
+	open, fixed := make([]hintIssue, 0, 2*maxHintIssues), make([]hintIssue, 0, 2*maxHintIssues)
 	for _, p := range pkgs {
 		e, _ := s.Extension(p) // one it doesn't hold has no issues
-		for _, it := range e.Issues.Top {
-			i := slices.IndexFunc(out, func(h hintIssue) bool { return h.issue.Key == it.Key && h.issue.Number == it.Number })
-			if i < 0 {
-				i = len(out)
-				out = append(out, hintIssue{issue: it})
-			}
-			out[i].pkgs, out[i].names = append(out[i].pkgs, p), append(out[i].names, e.Name)
+		for i := range e.Issues.Top {
+			h := listIssue(&open, &e.Issues.Top[i])
+			h.pkgs, h.names = append(h.pkgs, p), append(h.names, e.Name)
+		}
+		for i := range e.Fixed {
+			h := listIssue(&fixed, &e.Fixed[i])
+			h.pkgs, h.names, h.versions = append(h.pkgs, p), append(h.names, e.Name), append(h.versions, e.Version)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b hintIssue) int { return b.issue.Updated.Compare(a.issue.Updated) })
+	slices.SortStableFunc(open, func(a, b hintIssue) int { return b.issue.Updated.Compare(a.issue.Updated) })
+	slices.SortStableFunc(fixed, func(a, b hintIssue) int { return b.issue.Closed.Compare(a.issue.Closed) })
+	out := slices.Concat(open, fixed)
 	return out[:min(len(out), maxHintIssues)]
+}
+
+// listIssue is it's entry in list, added when it has none.
+func listIssue(list *[]hintIssue, it *extissues.Issue) *hintIssue {
+	i := slices.IndexFunc(*list, func(h hintIssue) bool { return h.issue.Key == it.Key && h.issue.Number == it.Number })
+	if i < 0 {
+		i = len(*list)
+		*list = append(*list, hintIssue{issue: *it})
+	}
+	return &(*list)[i]
 }
 
 // hintedPkgs are the extensions issues show at least one issue for, in order of first

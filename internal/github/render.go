@@ -84,14 +84,16 @@ func SearchReply(repo string, items []Item, total int) discord.MessageCreate {
 	return message(newRenderer(core.Msg.English).list(repo, items, total))
 }
 
-// HintIssue is an open issue a hint shows and the names of the extensions it is about: one, or
-// two when the message named both.
+// HintIssue is an issue a hint shows and the names of the extensions it is about: one, or
+// two when the message named both. For a fixed issue Versions are the ones to be on, in the same order;
+// an open one has none.
 type HintIssue struct {
 	Issue      extissues.Issue
 	Extensions []string
+	Versions   []string
 }
 
-// HintReply is a support hint (§9): up to 3 open issues, as a reply to replyTo by author that
+// HintReply is a support hint (§9): up to 3 issues, open ones before fixed ones, as a reply to replyTo by author that
 // pings nobody, with the Dismiss button for author in thread (0 outside a thread).
 func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue) discord.MessageCreate {
 	m := reply(replyTo, []discord.Embed{newRenderer(core.Msg.English).hint(issues)})
@@ -206,33 +208,78 @@ func (r *renderer) listLines(items []Item) []string {
 	return lines
 }
 
-// hint is the hint's embed: the extensions the issues are about as title, then a line per issue,
+// hint is the hint's embed: the extensions the open issues are about as title, then a line per issue,
 // at most 3: `[owner/name#123](url) <title>`, titles cut to 100 runes. With two extensions that
-// don't share a name, each line starts with the name of its own.
+// don't share a name, each line starts with the name of its own. The fixed issues follow under a heading
+// of their own, or make the title when there is no open one; after them a line per extension says which
+// version to be on.
 func (r *renderer) hint(issues []HintIssue) discord.Embed {
 	issues = issues[:min(len(issues), maxHintIssues)]
+	fixed := slices.IndexFunc(issues, func(h HintIssue) bool { return len(h.Versions) > 0 })
+	if fixed < 0 {
+		fixed = len(issues)
+	}
+	named := len(extensionNames(issues)) > 1
+	lines := make([]string, 0, 2*len(issues)+3)
+	for i := range issues {
+		if i == fixed && i > 0 {
+			lines = append(lines, "", r.text(msgHintFixed()))
+		}
+		lines = append(lines, r.hintLine(&issues[i], named))
+	}
+	lines = append(lines, r.versionLines(issues[fixed:])...)
+	title := r.hintTitle(msgHint, extensionNames(issues[:fixed]))
+	if fixed == 0 {
+		title = r.hintTitle(msgHintFixedOnly, extensionNames(issues))
+	}
+	return discord.Embed{Title: title, Description: strings.Join(lines, "\n"), Color: discordfmt.ColorBlue}
+}
+
+// extensionNames are the names of the extensions issues are about, each once.
+func extensionNames(issues []HintIssue) []string {
 	var all []string
 	for i := range issues {
 		all = append(all, issues[i].Extensions...)
 	}
-	all = distinctNames(all)
-	room := maxEmbedTitle - discordfmt.Units(r.text(msgHint(r.names(all, func(string) string { return "" }))))
-	title := r.text(msgHint(r.names(all, func(n string) string {
-		return discordfmt.Cut(discordfmt.Defuse(shownName(n)), room/len(all), discordfmt.EscapeInline)
+	return distinctNames(all)
+}
+
+// hintTitle is title with names, each cut to its share of the room; "" without names.
+func (r *renderer) hintTitle(title func(names string) core.Msg, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	room := maxEmbedTitle - discordfmt.Units(r.text(title(r.names(names, func(string) string { return "" }))))
+	return r.text(title(r.names(names, func(n string) string {
+		return discordfmt.Cut(discordfmt.Defuse(shownName(n)), room/len(names), discordfmt.EscapeInline)
 	})))
-	lines := make([]string, len(issues))
-	for i := range issues {
-		is := &issues[i].Issue
-		ref := r.text(msgRepoNumber(short(is.Repo, maxRepo), is.Number))
-		lines[i] = r.text(msgTitle(r.linked(ref, is.URL), short(is.Title, maxHintTitle)))
-		if len(all) > 1 {
-			// Escape, not EscapeInline: the name starts its line.
-			lines[i] = r.text(msgHintAbout(r.names(distinctNames(issues[i].Extensions), func(n string) string {
-				return discordfmt.Escape(discordfmt.Defuse(shownName(n)))
-			}), lines[i]))
+}
+
+// hintLine is an issue's line, with named after the names of its extensions.
+func (r *renderer) hintLine(h *HintIssue, named bool) string {
+	ref := r.text(msgRepoNumber(short(h.Issue.Repo, maxRepo), h.Issue.Number))
+	line := r.text(msgTitle(r.linked(ref, h.Issue.URL), short(h.Issue.Title, maxHintTitle)))
+	if !named {
+		return line
+	}
+	// Escape, not EscapeInline: the name starts its line.
+	return r.text(msgHintAbout(r.names(distinctNames(h.Extensions), func(n string) string {
+		return discordfmt.Escape(discordfmt.Defuse(shownName(n)))
+	}), line))
+}
+
+// versionLines are the versions to be on, a line per extension of the fixed issues.
+func (r *renderer) versionLines(fixed []HintIssue) []string {
+	var names, lines []string
+	for i := range fixed {
+		for j, n := range fixed[i].Extensions {
+			if all := distinctNames(append(names, n)); len(all) > len(names) {
+				names = all
+				lines = append(lines, r.text(msgHintVersion(r.text(msgFixedExtension(short(n, maxHintName), short(fixed[i].Versions[j], maxVersion))))))
+			}
 		}
 	}
-	return discord.Embed{Title: title, Description: strings.Join(lines, "\n"), Color: discordfmt.ColorBlue}
+	return lines
 }
 
 // names are one or two extensions' names, each through esc, as one text.

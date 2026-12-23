@@ -40,11 +40,14 @@ WHERE guild_id = $1 AND url = $2;
 -- name: StorePackages :exec
 -- Packages stored as listed, given as a JSON array of objects. version_at is the poll time of a
 -- changed code or a re-add and stays otherwise; a new row takes the given one (NULL on the seed).
--- top_code only rises.
+-- top_code only rises; top_at is the database's clock when it does (NULL on the seed), top_since the
+-- feed's current_at, read before UpdateFeed moves it.
 INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
-                              source_ids, updated_at, version_at, name_key, keys, search)
+                              source_ids, updated_at, version_at, top_at, top_since, name_key, keys, search)
 SELECT sqlc.arg(guild_id), sqlc.arg(url), p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
        p.lib, p.sources, p.source_ids, sqlc.arg(at)::timestamptz, sqlc.narg(version_at)::timestamptz,
+       CASE WHEN sqlc.narg(version_at)::timestamptz IS NOT NULL THEN now() END,
+       (SELECT f.current_at FROM extindex_feeds f WHERE f.guild_id = sqlc.arg(guild_id) AND f.url = sqlc.arg(url)),
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset(sqlc.arg(packages)::jsonb)
     AS p (pkg text, name text, code bigint, version text, langs text[], content text, apk text, icon text,
@@ -70,6 +73,8 @@ ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
         THEN EXCLUDED.updated_at
         ELSE e.version_at
     END,
+    top_at = CASE WHEN EXCLUDED.code > e.top_code THEN EXCLUDED.top_at ELSE e.top_at END,
+    top_since = CASE WHEN EXCLUDED.code > e.top_code THEN EXCLUDED.top_since ELSE e.top_since END,
     removed_at = NULL;
 
 -- name: MarkRemoved :exec
@@ -196,8 +201,8 @@ SELECT greatest(
 )::bigint;
 
 -- name: Listed :many
--- Where the packages pkgs are listed, with their version codes.
-SELECT url, pkg, code
+-- Where the packages pkgs are listed, with their versions.
+SELECT url, pkg, code, version, top_code, top_at, top_since
 FROM extindex_packages
 WHERE guild_id = $1 AND pkg = ANY(sqlc.arg(pkgs)::text[]) AND removed_at IS NULL
 ORDER BY pkg, url;

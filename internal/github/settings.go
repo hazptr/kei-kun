@@ -30,6 +30,7 @@ const (
 	keyHintWaitMember    = "hint_wait_member"
 	keyHintWaitMemberPkg = "hint_wait_member_extension"
 	keyHintWaitChanPkg   = "hint_wait_channel_extension"
+	keyHintFixedDays     = "hint_fixed_days"
 	keyEmbedImage        = "embed_image"
 	keyFixed             = "fixed"
 	keyFixedChannels     = "fixed_channels"
@@ -59,6 +60,7 @@ const (
 	maxHintWaitMember     = time.Hour
 	maxHintWaitMemberPkg  = 7 * 24 * time.Hour
 	maxHintWaitChannelPkg = 24 * time.Hour
+	maxHintFixedDays      = 30
 )
 
 // labelSep separates form_fields' and skip_labels' labels; ignoreSep separates hint_ignore's names.
@@ -122,6 +124,7 @@ type Settings struct {
 	HintWaitMember     time.Duration
 	HintWaitMemberPkg  time.Duration
 	HintWaitChannelPkg time.Duration
+	HintFixedDays      int // how long hints show a fixed issue after its closing; 0: never
 	Fixed              FixedMode
 	FixedChannels      []snowflake.ID
 	FixedPing          bool // ping the asker
@@ -152,6 +155,14 @@ func (r *Repository) SkippedLabels() []string {
 // IgnoreNames are HintIgnore's names, trimmed, empty ones dropped.
 func (s *Settings) IgnoreNames() []string { return splitTrim(s.HintIgnore, ignoreSep) }
 
+// fixedDays is how many days back the hints' fixed issues are read: 0 without hints.
+func (s *Settings) fixedDays() int {
+	if s.Hints == HintsOff {
+		return 0
+	}
+	return s.HintFixedDays
+}
+
 // referencesIn reports whether references are answered in ch, a thread's parent being parent (0
 // for none): anywhere with reference_scope all, else in reference_channels and the threads under
 // them. The one rule for the replies, /issue search's show and health.
@@ -165,6 +176,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		ReferenceScope: ReferencesSelected, Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true,
 		HintWaitMember: 10 * time.Second, HintWaitMemberPkg: 6 * time.Hour, HintWaitChannelPkg: 2 * time.Minute,
+		HintFixedDays: 7,
 	}
 }
 
@@ -212,6 +224,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Duration(keyHintWaitMember, func(s *Settings) *time.Duration { return &s.HintWaitMember }, settings.Opts{Section: hints}),
 			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints}),
 			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints}),
+			settings.Int(keyHintFixedDays, func(s *Settings) *int { return &s.HintFixedDays }, settings.Opts{Section: hints}),
 			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
 				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
 			}, settings.Opts{Section: fixed, Silent: true}),
@@ -252,6 +265,9 @@ func (s Settings) Validate() error {
 		if w.wait < 0 || w.wait > w.max {
 			errs = append(errs, core.ErrBetween(w.key, 0, w.max))
 		}
+	}
+	if s.HintFixedDays < 0 || s.HintFixedDays > maxHintFixedDays {
+		errs = append(errs, core.ErrBetween(keyHintFixedDays, 0, maxHintFixedDays))
 	}
 	return errors.Join(errs...)
 }

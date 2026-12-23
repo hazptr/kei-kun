@@ -475,6 +475,32 @@ func msgHintBoth(first, second string) core.Msg {
 	}
 }
 
+// msgHintFixed: "**Recently fixed**"
+func msgHintFixed() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_fixed",
+		Pattern: "**Recently fixed**",
+	}
+}
+
+// msgHintFixedOnly: "Recently fixed: {names}"
+func msgHintFixedOnly(names string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_fixed_only",
+		Args:    []core.Arg{{Name: "names", Value: names}},
+		Pattern: "Recently fixed: {names}",
+	}
+}
+
+// msgHintVersion: "Make sure you're on {extension} or newer."
+func msgHintVersion(extension string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_version",
+		Args:    []core.Arg{{Name: "extension", Value: extension}},
+		Pattern: "Make sure you're on {extension} or newer.",
+	}
+}
+
 // msgLabelSep: ", "
 func msgLabelSep() core.Msg {
 	return core.Msg{

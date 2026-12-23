@@ -365,6 +365,65 @@ func TestHintNames(t *testing.T) {
 	}
 }
 
+// TestHintFixed: the fixed issues follow the open ones under their own heading, or give the title
+// alone; the version to be on closes the hint, once per extension.
+func TestHintFixed(t *testing.T) {
+	t.Parallel()
+	open := func(n int, names ...string) HintIssue {
+		return HintIssue{Issue: extissues.Issue{Repo: "r/r", Number: n, Title: "T"}, Extensions: names}
+	}
+	fixed := func(n int, version string, names ...string) HintIssue {
+		h := open(n, names...)
+		for range names {
+			h.Versions = append(h.Versions, version)
+		}
+		return h
+	}
+	for _, tt := range []struct {
+		name        string
+		issues      []HintIssue
+		title, body string
+	}{
+		{
+			"fixed alone",
+			[]HintIssue{fixed(1, "1.6.33", "Example Scans"), fixed(2, "1.6.33", "Example Scans")},
+			"Recently fixed: Example Scans", "r/r#1 T\nr/r#2 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
+		},
+		{
+			"open and fixed",
+			[]HintIssue{open(1, "Example Scans"), fixed(2, "1.6.33", "Example Scans")},
+			"Open issues with Example Scans", "r/r#1 T\n\n**Recently fixed**\nr/r#2 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
+		},
+		{
+			"open with one, fixed with another",
+			[]HintIssue{open(1, "Example Scans"), fixed(2, "1.6.9", "Other Reader")},
+			"Open issues with Example Scans",
+			"Example Scans: r/r#1 T\n\n**Recently fixed**\nOther Reader: r/r#2 T\nMake sure you're on **Other Reader 1.6.9** or newer.",
+		},
+		{
+			"fixed with two",
+			[]HintIssue{fixed(1, "1.6.9", "Other Reader"), fixed(2, "1.6.9", "Example Scans", "Other Reader")},
+			"Recently fixed: Other Reader and Example Scans",
+			"Other Reader: r/r#1 T\nExample Scans and Other Reader: r/r#2 T\nMake sure you're on **Other Reader 1.6.9** or newer.\n" +
+				"Make sure you're on **Example Scans 1.6.9** or newer.",
+		},
+		{
+			"fourth cut",
+			[]HintIssue{open(1, "A"), open(2, "A"), open(3, "A"), fixed(4, "1.6.9", "A")},
+			"Open issues with A", "r/r#1 T\nr/r#2 T\nr/r#3 T",
+		},
+		{
+			"markdown",
+			[]HintIssue{fixed(1, "1.*6", "*Star*")},
+			`Recently fixed: \*Star\*`, "r/r#1 T\nMake sure you're on **\\*Star\\* 1.\\*6** or newer.",
+		},
+	} {
+		if e := HintReply(1, 2, 0, tt.issues).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
+			t.Errorf("%s: title %q, body %q; want %q, %q", tt.name, e.Title, e.Description, tt.title, tt.body)
+		}
+	}
+}
+
 func TestLink(t *testing.T) {
 	t.Parallel()
 	long := githubURL + strings.Repeat("a", maxURL-len(githubURL))
@@ -514,7 +573,14 @@ func TestWorstCase(t *testing.T) {
 			}
 		}
 		hint := HintReply(1, maxSnowflake, maxSnowflake, issues)
-		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint} {
+		for i := range issues[1:] { // one open, two fixed: the heading and a version line each besides
+			issues[1+i].Versions = []string{long(100), long(100)}
+		}
+		fixed := HintReply(1, maxSnowflake, maxSnowflake, issues)
+		if n := strings.Count(fixed.Embeds[0].Description, "Make sure"); n != 2 {
+			t.Errorf("%s: %d version lines, want 2", name, n)
+		}
+		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint, "hint with fixed": &fixed} {
 			s := checkLimits(t, name+" "+what, m)
 			t.Logf("%s %s: %d embeds, title %d/%d, description %d/%d, author %d/%d, total %d/%d",
 				name, what, s.embeds, s.title, limitTitle, s.description, limitDescription, s.author, limitAuthor, s.total, limitEmbedsTotal)

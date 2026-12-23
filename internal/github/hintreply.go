@@ -217,7 +217,7 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	}
 	shown := make([]HintIssue, len(issues))
 	for i := range issues {
-		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names}
+		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names, Versions: issues[i].versions}
 	}
 	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown))
 	if err != nil {

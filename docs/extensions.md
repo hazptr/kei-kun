@@ -88,7 +88,7 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 | Table | Holds |
 |---|---|
 | `extindex_feeds` | one row per repository: validators, body hash, state, seed (`seeded_at`, the database's clock), check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
-| `extindex_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages; `name_key`, `keys` and `search`, the names [`/ext`](#ext) matches, written with the package |
+| `extindex_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages; `top_at` and `top_since`, when the highest code so far (`top_code`) was first listed and when the index was last known to be current before that; `name_key`, `keys` and `search`, the names [`/ext`](#ext) matches, written with the package |
 | `extindex_changes` | the [change log](#change-log): one row per changed index, its changes as JSON, `created_at` from the database's clock; deleted with its repository and after 7 days |
 | `extindex_state` | per server, the highest change log ID the purge has deleted (`purged_through`) |
 
@@ -124,7 +124,7 @@ What features read, each taking a `db.DBTX` where a caller may want its own tran
 | `Filter()` | the display filter (`content`, `languages`); safe extensions only while the group is invalid |
 | `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID; each with `Since`, when the index was last known to be current before it |
 | `HeadAt(t)` | the change log's head as it was at `t`: a cursor from then |
-| `Listed(packages)` | which repositories list each of the packages given, with its version code there |
+| `Listed(packages)` | which repositories list each of the packages given, with its version there, when that version was first listed (`At`) and when the index was last known to be current before that (`Since`); no `At` for one listed since the seed or below an earlier version |
 | `Interval()` | how often a repository is polled; 0 while the group is invalid |
 | `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
 | `Extensions()` | the [catalog](#catalog) |
