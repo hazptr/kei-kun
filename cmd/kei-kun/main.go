@@ -274,7 +274,7 @@ func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []co
 	var gh *github.Module
 	ghMod, ghBuilt := fb.feature("github", set.github.problems, func(out discordOut) core.Module {
 		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global}
+		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global, Self: botSelf{client}}
 		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out), time.Now, log)
 		return gh
 	})

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,7 +93,12 @@ type Discord struct {
 	REST   discordREST
 	Caches guildCache
 	Global actionq.GlobalLimit
+	// Self is the bot, whose permissions references in every channel check first; nil never checks.
+	Self identity
 }
+
+// identity is the bot's own user ID.
+type identity interface{ ID() snowflake.ID }
 
 // refJob is a reply to queue: the references of message in channel, admitted at at.
 type refJob struct {
@@ -124,15 +128,17 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 }
 
 // onReferences is the references' part of the chain step (§6): it finds the references of a
-// member's message in a reference channel (or a thread under one, its parent from the channel
-// cache only), applies the limits and queues the reply; in Shadow it logs the would-be reply
+// member's message in a channel they are answered in (referenceChannel; with reference_scope all
+// also one the bot may reply in), applies the limits and queues the reply; in Shadow it logs the would-be reply
 // instead (its limits taken, as a sent reply's would be) and queues nothing. Its one database read, which
 // repositories have rows in use, runs on ctx (bounded by OnMessage) and only for a message with
 // a reference of a configured repository the in-memory limits would admit.
 func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Message) error {
 	e := msg.Event
 	author := e.Message.Author
-	if !m.referencing(s) || !memberText(&e.Message) || !m.referenceChannel(s, e.ChannelID) {
+	// Most messages have no "#": they end here, with nothing built for them.
+	if !m.referencing(s) || !memberText(&e.Message) || !strings.Contains(e.Message.Content, "#") ||
+		!m.referenceChannel(s, e.ChannelID) {
 		return nil
 	}
 	confs := configured(s)
@@ -143,6 +149,9 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 	now := m.now()
 	staff := m.limitExempt(e.GuildID, author.ID, e.Message.Member)
 	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, staff, now, &m.replies) {
+		return nil
+	}
+	if s.ReferenceScope == ReferencesAll && !m.mayReply(e.ChannelID) {
 		return nil
 	}
 	inUse, err := m.reposInUse(ctx)
@@ -181,24 +190,61 @@ func memberText(msg *discord.Message) bool {
 		!msg.Author.Bot && !msg.Author.System && msg.WebhookID == nil
 }
 
-// referencing reports whether references run: on, with channels, repositories and a token
+// referencing reports whether references run: on, with repositories and a token
 // (without one every feature answers as if the index were empty, §3).
 func (m *Module) referencing(s *Settings) bool {
-	return s.References && len(s.ReferenceChannels) > 0 && len(s.Repositories) > 0 && m.token != ""
+	return s.References && len(s.Repositories) > 0 && m.token != ""
 }
 
-// referenceChannel reports whether ch is one of reference_channels or a thread under one, its
+// referenceChannel reports whether references are answered in ch (referencesIn), a thread's
 // parent from the channel cache: an uncached thread counts as an unlisted channel, with no
 // REST call (§6).
 func (m *Module) referenceChannel(s *Settings, ch snowflake.ID) bool {
-	if slices.Contains(s.ReferenceChannels, ch) {
+	if s.referencesIn(ch, 0) {
 		return true
 	}
 	if m.discord.Caches == nil {
 		return false
 	}
 	th, ok := m.discord.Caches.GuildThread(ch)
-	return ok && th.ParentID() != nil && slices.Contains(s.ReferenceChannels, *th.ParentID())
+	return ok && th.ParentID() != nil && s.referencesIn(ch, *th.ParentID())
+}
+
+// mayReply reports whether the bot may reply in ch by the cached permissions, a thread's being its
+// parent's. With every channel in scope one it may only read is nothing to report, so it is passed
+// over instead of paused after a refusal. True when the caches can't tell: Discord then decides.
+func (m *Module) mayReply(ch snowflake.ID) bool {
+	c := m.discord.Caches
+	if c == nil || m.discord.Self == nil {
+		return true
+	}
+	at, ok := c.Channel(ch)
+	if !ok {
+		return true
+	}
+	need := Permissions.Remove(discord.PermissionSendMessagesInThreads)
+	if th, isThread := at.(discord.GuildThread); isThread {
+		need = Permissions.Remove(discord.PermissionSendMessages)
+		if th.ThreadMetadata.Locked {
+			need = need.Add(discord.PermissionManageThreads)
+		}
+		if th.ParentID() == nil {
+			return true
+		}
+		if at, ok = c.Channel(*th.ParentID()); !ok {
+			return true
+		}
+	}
+	switch at.Type() {
+	case discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice:
+		need = need.Add(discord.PermissionConnect) // denying it denies the channel's chat too
+	default:
+	}
+	me, err := core.CachedMember(c, m.guild, m.discord.Self.ID())
+	if err != nil {
+		return true
+	}
+	return c.MemberPermissionsInChannel(at, me).Has(need)
 }
 
 // limitExempt reports whether the author is in github.reference_limit_exempt, from the caches; a

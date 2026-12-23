@@ -1067,3 +1067,12 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   reference reply, and these replies may ping who asked. §9: a hint in a thread makes the thread wait for its
   issues, until *Dismiss*. §11: the section gains the page *Fixes*, and the tables `github_mentions` and
   `github_fixes`, dropped with a repository's rows.
+- 2026-12-23, `refs-all`: **references can run in every channel.** §2's "No every channel" ends: the
+  setting `reference_scope` is `selected` (the default, as before) or `all`, for a server where staff
+  want every channel, later ones included, without listing them. With `all`, `reference_channels` is
+  kept, not read and not required; `/issue search`'s `show` follows it (§7). §6's limits don't change.
+  A channel the bot may not reply in is passed over from the cached permissions, before any request,
+  and a refusal the cache didn't foresee pauses the channel without degrading health: nobody picked it.
+  `hint_channels` and `fixed_channels` stay lists. Health's *Rate limit* is now *Calls left*.
+  What `hints` and `fixed` store as `trial` reads Shadow everywhere people see it (*Hints: Shadow*,
+  *Fixed replies: Shadow*), as a module's mode does (ADR 0020, 0027); the stored value stays.

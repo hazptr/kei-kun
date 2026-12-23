@@ -3,6 +3,7 @@ package github
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 const (
 	keyRepositories      = "repositories"
 	keyReferences        = "references"
+	keyReferenceScope    = "reference_scope"
 	keyReferenceChannels = "reference_channels"
 	keyHints             = "hints"
 	keyHintChannels      = "hint_channels"
@@ -66,6 +68,15 @@ const (
 	MatchOff MatchMode = "off"
 )
 
+// ReferenceScope is where references are answered.
+type ReferenceScope string
+
+// The reference scopes: selected is reference_channels and the threads under them.
+const (
+	ReferencesSelected ReferenceScope = "selected"
+	ReferencesAll      ReferenceScope = "all"
+)
+
 // HintMode is the support hints' mode.
 type HintMode string
 
@@ -91,7 +102,8 @@ const (
 type Settings struct {
 	Repositories      []Repository
 	References        bool
-	ReferenceChannels []snowflake.ID
+	ReferenceScope    ReferenceScope
+	ReferenceChannels []snowflake.ID // kept but not read with ReferencesAll
 	Search            bool
 	EmbedImage        bool // GitHub's card image on the compact embed
 	Hints             HintMode
@@ -127,9 +139,19 @@ func (r *Repository) SkippedLabels() []string {
 // IgnoreNames are HintIgnore's names, trimmed, empty ones dropped.
 func (s *Settings) IgnoreNames() []string { return splitTrim(s.HintIgnore, ignoreSep) }
 
+// referencesIn reports whether references are answered in ch, a thread's parent being parent (0
+// for none): anywhere with reference_scope all, else in reference_channels and the threads under
+// them. The one rule for the replies, /issue search's show and health.
+func (s *Settings) referencesIn(ch, parent snowflake.ID) bool {
+	return s.ReferenceScope == ReferencesAll || slices.Contains(s.ReferenceChannels, ch) ||
+		(parent != 0 && slices.Contains(s.ReferenceChannels, parent))
+}
+
 // DefaultSettings are the defaults: no repositories, so nothing is requested.
 func DefaultSettings() Settings {
-	return Settings{Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true}
+	return Settings{
+		ReferenceScope: ReferencesSelected, Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true,
+	}
 }
 
 // SettingsSpec describes the module's settings group. Its scopes show as lines closing their
@@ -154,6 +176,9 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: repos, MaxItems: maxRepositories,
 			}),
 			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
+			settings.Enum(keyReferenceScope, func(s *Settings) *ReferenceScope { return &s.ReferenceScope }, []settings.Choice{
+				{Value: string(ReferencesAll)}, {Value: string(ReferencesSelected)},
+			}, settings.Opts{Section: refs}),
 			settings.Channels(keyReferenceChannels, func(s *Settings) *[]snowflake.ID { return &s.ReferenceChannels }, settings.Opts{
 				Section:      refs,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
@@ -192,7 +217,8 @@ func SettingsSpec() settings.Spec[Settings] {
 func (s Settings) Validate() error {
 	errs := s.validateRepositories()
 	// "on" names a bool's true value: the message reads "when References is on".
-	errs = append(errs, checkChannels(keyReferenceChannels, s.ReferenceChannels, s.References, keyReferences, "on")...)
+	listed := s.References && s.ReferenceScope != ReferencesAll
+	errs = append(errs, checkChannels(keyReferenceChannels, s.ReferenceChannels, listed, keyReferences, "on")...)
 	errs = append(errs, checkChannels(keyHintChannels, s.HintChannels, s.Hints != HintsOff, keyHints, string(s.Hints))...)
 	errs = append(errs, checkChannels(keyFixedChannels, s.FixedChannels, s.Fixed != FixedOff, keyFixed, string(s.Fixed))...)
 	if n := len(s.IgnoreNames()); n > maxIgnoreNames {

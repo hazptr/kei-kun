@@ -157,6 +157,10 @@ func TestSettingsValidate(t *testing.T) {
 		{"skip_labels same ignoring case", func(s *Settings) { repo(s).SkipLabels = "Question|QUESTION" }, r2 + fieldSkipLabels},
 		{"references without channels", func(s *Settings) { s.References = true }, keyReferenceChannels},
 		{"references with channels", func(s *Settings) { s.References, s.ReferenceChannels = true, ids(1) }, ""},
+		{"references everywhere without channels", func(s *Settings) { s.References, s.ReferenceScope = true, ReferencesAll }, ""},
+		{"26 reference channels, references everywhere", func(s *Settings) {
+			s.References, s.ReferenceScope, s.ReferenceChannels = true, ReferencesAll, ids(26)
+		}, keyReferenceChannels},
 		{"reference channels while off", func(s *Settings) { s.ReferenceChannels = ids(1) }, ""},
 		{"25 reference channels", func(s *Settings) { s.ReferenceChannels = ids(25) }, ""},
 		{"26 reference channels", func(s *Settings) { s.ReferenceChannels = ids(26) }, keyReferenceChannels},

@@ -21,14 +21,14 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 - **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, `filing-send` not at all, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
-  counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as `trial`. `/issue` and the
+  counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as in their own Shadow. `/issue` and the
   *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
-- **On**: everything runs; hints and fixed replies follow `hints` and `fixed` (`trial` stays silent).
+- **On**: everything runs; hints and fixed replies follow `hints` and `fixed`, whose own Shadow (stored as `trial`) stays silent.
 
 ## Settings and token
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
-`form_fields` and `skip_labels`), `references` and `reference_channels`, `search`, `embed_image`, `hints`,
+`form_fields` and `skip_labels`), `references`, `reference_scope` and `reference_channels`, `search`, `embed_image`, `hints`,
 `hint_channels`, `hint_ignore`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
@@ -37,7 +37,7 @@ under References, the hints' under Hints, the pings' under Fixed replies; member
 to it). `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
-(`hints` `trial` counts as on).
+(`hints` in Shadow counts as on).
 
 The token comes from `GITHUB_TOKEN` or `GITHUB_TOKEN_FILE` (a regular file of at most 4 KiB, read
 once at start, trimmed), printable ASCII only, never a setting and never logged; both set is an
@@ -261,11 +261,11 @@ below).
 **Purge**: hint and dismissal rows older than 90 days are deleted once a day.
 
 **Health**, with repositories and a token: *Items* of all repositories, the oldest *Last sync* (in
-memory) and *Rate limit* with *Limit resets* once a response reported it; *Lookups given up* once one
+memory) and *Calls left* with *Limit resets* once a response reported it; *Lookups given up* once one
 was, and *Extensions used* while the catalog is cut ([Catalog](#catalog)). Then a group per
 repository, named by its `full_name` (its key when renamed): *Items*, *Last sync*, the *Backfill page*
 while it runs or *Backfill* `Capped`, and a failure's *Error*, *Failures in a row* and *Next try*.
-Degraded, `GitHub token rejected` first, while the token is rejected; while `hints` is `on` or `trial`
+Degraded, `GitHub token rejected` first, while the token is rejected; while `hints` is on or in Shadow
 and hints have nothing to match, one problem leading to the page that fixes it:
 
 - the `extensions` settings invalid: `Hints: Extension settings not valid`;
@@ -496,7 +496,8 @@ largest of each column:
 
 ## References
 
-In `reference_channels` and the threads under them, a member's message naming an issue or pull
+In `reference_channels` and the threads under them, or with `reference_scope` `all` in every channel,
+thread and forum post (ones made later included; the list is kept, not read), a member's message naming an issue or pull
 request of a configured repository gets a reply with its compact embed ([Replies](#replies)).
 `references` on, a token and at least one repository are needed; without a token nothing is
 answered. Only members' text is read: default messages and replies, not from bots, webhooks or the
@@ -537,7 +538,7 @@ new pause replaces the one ending soonest).
 earlier step claimed, and always passes: a reference annotates a message, it doesn't answer it. It
 never waits on Discord or GitHub ([ADR 0014](adr/0014-action-queue.md) §1): a thread's parent comes
 from the channel cache only (an uncached thread counts as an unlisted channel, with no REST call);
-its one database read, which repositories have rows in use, runs under `db.Bound` and only once the
+a message without a `#` ends there, before anything is built for it; its one database read, which repositories have rows in use, runs under `db.Bound` and only once the
 in-memory limits (the channel's slot, the member's cap, the per-reference entries, a pause) would
 admit the message. It takes the limits and queues the reply.
 
@@ -582,7 +583,12 @@ counted in the queue's *Failed*.
 **Missing permissions**: a reply refused with `50001` or `50013` pauses replies in that channel (a
 thread on its own) for 1 h, logged at warn (`replies paused: missing permissions`, `channel`,
 `code`), once per refusal; health is Degraded with `Missing permissions` per paused channel
-while references are on and the channel is still listed. `/issue search`'s
+while references are on and the channel is still listed.
+With `reference_scope` `all` nobody picked the channel, so its pause is logged but is no health
+problem (unless hints or fixed replies list it), and the step first checks the bot's permissions in
+the channel from the cache (a thread's from its parent, with Manage Threads in a locked one; Connect
+in a voice channel): where it may not reply, a reference is passed over, with no request, limit or
+log line. What the cache can't tell, Discord's answer and the pause decide. `/issue search`'s
 `show` is the interaction's response and isn't paused. The module declares View Channels, Send
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 
@@ -594,7 +600,7 @@ and hints don't make it Degraded.
 
 In `hint_channels` (text and forum channels) and the threads under them, a member who names one or
 two extensions that have open issues gets a reply pointing at them ([The hint](#replies)): `Open issues
-with Example Scans` and up to 3 links. `hints` `on` (or `trial`, below), a token, at least
+with Example Scans` and up to 3 links. `hints` on (or in Shadow, below), a token, at least
 one repository and a published snapshot ([Catalog](#catalog)) are needed. Only members' text is read,
 as for references: default messages and replies, not from bots, webhooks or the system.
 
@@ -653,16 +659,16 @@ once more without `message_reference` when the member's message is gone, the cha
 thread it then stores one row per extension shown with the message that went out, on the queue's
 bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) and stores nothing.
 
-**`trial`** (and hints `on` while the module runs in Shadow) does everything but the post and the
+**Shadow** (the value `trial`, and hints `on` while the module runs in Shadow) does everything but the post and the
 stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
 later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
 (*Would hint*: the issues, with a link to the channel, newest first). Nothing is queued.
 
-**Health**, while `hints` is `on` or `trial`: the group *Hints* with *Sent* and *Dismissed* (hints
-`Dismiss` deleted) since the start; in `trial` (or in Shadow) *Would hint*; the queue *Replies*;
-Degraded while hints have nothing to match ([Index](#index)). On with `hints`
-`trial`, the row's silent switches name it (*Hints: trial*); in Shadow the row shows the mode
+**Health**, while `hints` is on or in Shadow: the group *Hints* with *Sent* and *Dismissed* (hints
+`Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
+Degraded while hints have nothing to match ([Index](#index)). While hints
+alone are in Shadow, the row's silent switches name it (*Hints: Shadow*); a module in Shadow shows the mode
 instead.
 
 ### Dismiss
@@ -697,7 +703,7 @@ nobody. A custom ID naming another thread than the message's is an error and cha
 ## Fixed replies
 
 When an issue that came up in a channel is done and its extension is published, the bot says so there, once
-([ADR 0027](adr/0027-fixed-replies.md)). `fixed` is `off`, `trial` or `on`, for `fixed_channels` and the threads
+([ADR 0027](adr/0027-fixed-replies.md)). `fixed` is `off`, `trial` (Shadow) or `on`, for `fixed_channels` and the threads
 under them.
 
 **Who waits** (`mentions.go`): a member's message naming an issue, by reference or by a link to an issue of a
@@ -748,7 +754,7 @@ whenever the member cache is filled anew, nothing is sent until 95 % of the memb
 | missing permissions; the channel pauses for an hour | `no_permission` |
 | another refusal | `failed` |
 | rate limit, server error, timeout | tried again each run, `expired` after 24 hours |
-| `trial`, or the module in Shadow: logged `would reply fixed` | `trial` |
+| Shadow, its own or the module's: logged `would reply fixed` | `trial` |
 
 The message's nonce is stored before the send, so one sent but not recorded isn't posted twice, unless the bot
 stays down longer than Discord remembers nonces (a few minutes). Turning `fixed` off deletes what is stored.
@@ -756,7 +762,7 @@ stays down longer than Discord remembers nonces (a few minutes). Turning `fixed`
 **Dashboard**: *GitHub → Fixes*, `GET /api/m/github/fixes` (`settings.view`): the closings, newest first, with their
 state, extensions and channels (one the viewer can't see as its ID); filters `status`, `before`, `limit`.
 
-**Health**, unless `off`: *Fixes waiting* and *Sent* (*Would announce* in trial or Shadow). Degraded without extension
+**Health**, unless `off`: *Fixes waiting* and *Sent* (*Would announce* in Shadow). Degraded without extension
 repositories, without a repository with `match` on, from a repository's third failed query in a row while it has closings to ask about, and for a channel
 without permissions.
 
@@ -794,8 +800,8 @@ text, a stale choice or one of a repository removed from the settings included: 
 repository.`
 
 **`show`** posts the answer as the interaction's response (the bot needs no permission for it, so the
-missing-permissions pause of references doesn't apply) when `references` is on, the channel is one of
-`reference_channels` or a thread under one (a thread's parent from the interaction; a channel's
+missing-permissions pause of references doesn't apply) when `references` is on and answered in the
+channel: any with `reference_scope` `all`, else one of `reference_channels` or a thread under one (a thread's parent from the interaction; a channel's
 category doesn't count), the member may post there (Send Messages, or Send Messages in Threads in a
 thread, from the member's channel permissions in the interaction; Administrator counts), the answer
 shows an item, and the channel is under its reply limit: one reply per 10 s per channel, a thread its

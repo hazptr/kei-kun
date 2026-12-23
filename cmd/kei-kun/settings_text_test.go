@@ -273,7 +273,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
 		"Default channel must be set when Routes is unset.",
-		"Hint channels must be set when Hints is Trial.",
+		"Hint channels must be set when Hints is Shadow.",
 		"Forms 1: Form must be an issue form as owner/name/file.yml.",
 		`Prefix must not contain " ".`,
 		"Most XP must be at least 15.",

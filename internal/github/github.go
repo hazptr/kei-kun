@@ -321,7 +321,7 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 
 // repliesHealth adds the hints' figures (sent and dismissed since the start), what was only logged
 // (in Shadow the reference replies, in trial or Shadow the last would-be hints), a problem per
-// paused channel where references or hints run, and the reply queue.
+// paused channel picked for references, hints or fixed replies, and the reply queue.
 func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health) {
 	if s.Hints != HintsOff {
 		h.Groups = append(h.Groups, core.Group{Title: msgHealthHints(), Figures: []core.Figure{
@@ -345,8 +345,9 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 	}
 	var paused []core.Problem
 	for _, ch := range m.limits.pausedChannels(now) {
-		// A channel where neither runs any more has nothing to fix.
-		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) || m.listedForFixed(s, ch) {
+		// A channel where none runs any more has nothing to fix, nor one nobody picked: with
+		// reference_scope all, a channel closed to the bot is no problem of the references'.
+		if (s.References && s.ReferenceScope != ReferencesAll && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) || m.listedForFixed(s, ch) {
 			paused = append(paused, core.Problem{
 				State: core.StateDegraded, Subject: core.ChannelID(ch), Text: core.MsgHealthMissingPermissions(),
 			})

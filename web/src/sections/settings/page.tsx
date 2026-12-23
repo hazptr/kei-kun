@@ -281,6 +281,12 @@ const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "antispam.honeypot_notice": HoneypotCard,
 };
 
+/** Settings another one leaves unused, by "<group>.<key>": hidden while it does, unless they hold a
+ * change or a problem. */
+const unused: Readonly<Record<string, (setting: PreviewProps["setting"]) => boolean>> = {
+  "github.reference_channels": (setting) => setting("reference_scope") === "all",
+};
+
 /** A save's outcome to report: a new revision, or none when nothing changed. */
 interface Saved {
   readonly version: number;
@@ -480,6 +486,16 @@ export function GroupForm({
     return f === undefined ? null : fieldValue(f);
   };
 
+  const hidden = (f: Field): boolean =>
+    unused[`${group.name}.${f.key}`]?.(setting) === true &&
+    (draft === null ||
+      !(
+        Object.hasOwn(draft.values, f.key) ||
+        draft.reset.includes(f.key) ||
+        Object.hasOwn(draft.elsewhere, f.key)
+      )) &&
+    !shown.at.has(f.key);
+
   const touch = (update: (p: Problems) => Problems) => {
     setSaved(null);
     setProblems((p) => update(p ?? stored));
@@ -660,6 +676,9 @@ export function GroupForm({
           </CardHeader>
           <CardContent className="gap-6">
             {s.fields.map((f) => {
+              if (hidden(f)) {
+                return null;
+              }
               const Preview = previews[`${group.name}.${f.key}`];
               return (
                 <Fragment key={f.key}>

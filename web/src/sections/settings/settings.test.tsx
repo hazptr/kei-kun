@@ -117,6 +117,81 @@ describe("a link to a setting", () => {
   });
 });
 
+describe("a setting another one leaves unused", () => {
+  const scope = { selected: "Selected", all: "All channels" };
+  const github = (value: keyof typeof scope, version = 6) =>
+    group({
+      name: "github",
+      module: "github",
+      title: "GitHub",
+      version,
+      sections: [
+        {
+          title: "References",
+          scopes: [],
+          fields: [
+            field({
+              key: "reference_scope",
+              kind: "enum",
+              label: "Answer in",
+              value,
+              default: "selected",
+              choices: Object.entries(scope).map(([v, label]) => ({ value: v, label })),
+            }),
+            field({
+              key: "reference_channels",
+              kind: "channels",
+              label: "Reference channels",
+              value: ["201"],
+              default: [],
+              optional: true,
+              channelTypes: [0],
+            }),
+          ],
+        },
+      ],
+    });
+  const picker = () => screen.queryByRole("group", { name: "Reference channels" });
+
+  it("is hidden while it is, and its value kept", async () => {
+    const api = settingsApi([github("selected")], () => Promise.resolve(github("all", 7)));
+    const { user } = render(api, "/m/settings/github");
+    await heading("GitHub");
+    expect(picker()).not.toBeNull();
+    const choice = screen.getByRole("combobox", { name: "Answer in" });
+    await user.selectOptions(choice, "all");
+    expect(picker()).toBeNull();
+    await user.selectOptions(choice, "selected");
+    expect(picker()).not.toBeNull();
+    await user.selectOptions(choice, "all");
+    await user.click(saveButton());
+    await waitFor(() => expect(api.sent).toHaveLength(1));
+    expect(api.sent[0]).toEqual({ baseVersion: 6, values: { reference_scope: "all" }, reset: [] });
+    expect(await screen.findAllByText("Saved: revision 7")).not.toHaveLength(0);
+    expect(picker()).toBeNull();
+  });
+
+  it("stays in view with an unsaved change", async () => {
+    const { user } = render(settingsApi([github("selected")]), "/m/settings/github");
+    await heading("GitHub");
+    const channelsField = picker() as HTMLElement;
+    await user.click(await within(channelsField).findByRole("button", { name: "Remove honeypot" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Answer in" }), "all");
+    expect(picker()).not.toBeNull();
+  });
+
+  it("stays in view with a problem", async () => {
+    const g = {
+      ...github("all"),
+      problems: [{ field: "reference_channels", code: "x", message: "At most 25." }],
+    };
+    render(settingsApi([g]), "/m/settings/github");
+    await heading("GitHub");
+    expect(picker()).not.toBeNull();
+    expect(screen.getByText("At most 25.")).toBeDefined();
+  });
+});
+
 describe("settings nav", () => {
   it("lists a page per group under Settings and opens the first from /m/settings", async () => {
     const two = [kindsGroup(), recordsGroup()];

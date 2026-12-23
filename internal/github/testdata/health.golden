@@ -106,7 +106,7 @@ silent github.hints
   fix: github/repositories
 * Items: 0
 * Last sync: never
-* Rate limit: 4210/5000
+* Calls left: 4210/5000
 Limit resets: 2026-12-12T13:02:00Z
 [example-org/new] degraded
   Items: 0

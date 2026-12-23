@@ -516,7 +516,7 @@ describe("the details", () => {
     groups: [
       group(
         headline("Items", text("22,396")),
-        headline("Rate limit", { text: "3,120 / 5,000", n: 3120, of: 5000 }),
+        headline("Calls left", { text: "3,120 / 5,000", n: 3120, of: 5000 }),
         headline("Notice", { text: "Posted", url: "https://discord.com/channels/1/2/3" }),
         figure("Resets", { text: "", at: "2026-12-12T17:07:00Z" }),
       ),
@@ -552,7 +552,7 @@ describe("the details", () => {
     await user.click(toggle("GitHub") as HTMLElement);
     const row = items("Features")[0] as HTMLElement;
     expect(lines(row)).toEqual([
-      "Rate limit: 3,120 / 5,000",
+      "Calls left: 3,120 / 5,000",
       `Notice: Posted ${newTab}`,
       "Resets: in 22 minutes",
       "Error: HTTP 404",

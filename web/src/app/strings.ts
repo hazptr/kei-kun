@@ -856,7 +856,7 @@ const messages = {
   "github.fix.several": "In several repositories",
   "github.fix.withdrawn": "Withdrawn",
   "github.told.sent": "Sent",
-  "github.told.trial": "Trial",
+  "github.told.trial": "Shadow",
   "github.told.gone": "Gone",
   "github.told.locked": "Locked",
   "github.told.noPermission": "Missing permissions",

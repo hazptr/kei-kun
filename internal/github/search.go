@@ -204,24 +204,19 @@ func memberPermissions(mem *discord.ResolvedMember) discord.Permissions {
 	return mem.Permissions
 }
 
-// canShow reports whether a public answer may go out in ch: references on, ch one of
-// reference_channels or a thread under one (its parent from the interaction), the member allowed
+// canShow reports whether a public answer may go out in ch: references on and
+// answered in ch (referencesIn, a thread's parent from the interaction), the member allowed
 // to send messages there (perms, their permissions in ch: Send Messages, or Send Messages in
 // Threads in a thread), and ch under its reply limit, which this answer then counts against.
 func (m *Module) canShow(s *Settings, ch discord.InteractionChannel, perms discord.Permissions, now time.Time) bool {
 	if !s.References || !core.CanPostIn(ch, perms) {
 		return false
 	}
-	listed := ch.ID()
+	var parent snowflake.ID
 	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && core.IsThread(gc.Type()) && gc.ParentID() != nil {
-		listed = *gc.ParentID()
+		parent = *gc.ParentID()
 	}
-	for _, id := range s.ReferenceChannels {
-		if id == listed {
-			return m.replies.allow(ch.ID(), now)
-		}
-	}
-	return false
+	return s.referencesIn(ch.ID(), parent) && m.replies.allow(ch.ID(), now)
 }
 
 // autocomplete offers repositories for repo and items for query, up to 25 each; none while

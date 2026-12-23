@@ -359,6 +359,22 @@
   "@settings.references.help": {
     "description": "Settings form: help under the references toggle. The references show the syntax; keep them."
   },
+  "settings.reference_scope.label": "Answer in",
+  "@settings.reference_scope.label": {
+    "description": "Settings form: label of where references are answered: every channel, or the ones picked below."
+  },
+  "settings.reference_scope.help": "Threads and forum posts included.",
+  "@settings.reference_scope.help": {
+    "description": "Settings form: help under where references are answered: threads and forum posts count, whichever is chosen."
+  },
+  "settings.reference_scope.all": "All channels",
+  "@settings.reference_scope.all": {
+    "description": "Settings form: reference scope choice: every channel, thread and forum post."
+  },
+  "settings.reference_scope.selected": "Selected",
+  "@settings.reference_scope.selected": {
+    "description": "Settings form: reference scope choice: only the reference channels."
+  },
   "settings.reference_channels.label": "Reference channels",
   "@settings.reference_channels.label": {
     "description": "Settings form: label of the channels where references are answered."
@@ -395,17 +411,17 @@
   "@settings.hints.off": {
     "description": "Settings form: hints choice: off."
   },
-  "settings.hints.trial": "Trial",
+  "settings.hints.trial": "Shadow",
   "@settings.hints.trial": {
-    "description": "Settings form: hints choice: trial, which checks and logs would-be hints without posting them."
+    "description": "Settings form: hints choice: Shadow, which checks and logs would-be hints without posting them."
   },
   "settings.hints.on": "On",
   "@settings.hints.on": {
     "description": "Settings form: hints choice: on."
   },
-  "settings.hints.silent": "Hints: trial",
+  "settings.hints.silent": "Hints: Shadow",
   "@settings.hints.silent": {
-    "description": "Health and the Modules page: the support hints run in trial while the module is on: would-be hints are logged, none is posted."
+    "description": "Health and the Modules page: the support hints run in Shadow while the module is on: would-be hints are logged, none is posted."
   },
   "settings.hint_channels.label": "Hint channels",
   "@settings.hint_channels.label": {
@@ -435,17 +451,17 @@
   "@settings.fixed.off": {
     "description": "Settings form: fixed replies choice: off."
   },
-  "settings.fixed.trial": "Trial",
+  "settings.fixed.trial": "Shadow",
   "@settings.fixed.trial": {
-    "description": "Settings form: fixed replies choice: trial, which logs and lists would-be replies without posting them."
+    "description": "Settings form: fixed replies choice: Shadow, which logs and lists would-be replies without posting them."
   },
   "settings.fixed.on": "On",
   "@settings.fixed.on": {
     "description": "Settings form: fixed replies choice: on."
   },
-  "settings.fixed.silent": "Fixed replies: trial",
+  "settings.fixed.silent": "Fixed replies: Shadow",
   "@settings.fixed.silent": {
-    "description": "Health and the Modules page: the fixed replies run in trial while the module is on: would-be replies are logged, none is posted."
+    "description": "Health and the Modules page: the fixed replies run in Shadow while the module is on: would-be replies are logged, none is posted."
   },
   "settings.fixed_channels.label": "Fixed reply channels",
   "@settings.fixed_channels.label": {
@@ -557,7 +573,7 @@
   },
   "health.would_fixed": "Would announce",
   "@health.would_fixed": {
-    "description": "Health figure in shadow mode or trial: how many fixed replies the bot would have sent."
+    "description": "Health figure in Shadow: how many fixed replies the bot would have sent."
   },
   "health.fixed_no_match": "No repository to match. Turn on Match",
   "@health.fixed_no_match": {
@@ -579,7 +595,7 @@
   "@health.synced": {
     "description": "Health figure: when the bot last read a repository's changes."
   },
-  "health.rate": "Rate limit",
+  "health.rate": "Calls left",
   "@health.rate": {
     "description": "Health figure: calls to GitHub left of those allowed an hour (4,998 of 5,000)."
   },

@@ -563,6 +563,12 @@ func TestSearchShow(t *testing.T) {
 	e.clk.add(showEvery)
 	private("no matches", e.search(opts{query: "qqqq", show: true}))
 	public("no matches took no slot", e.search(opts{query: "crash", show: true}))
+	s.ReferenceScope, s.ReferenceChannels = ReferencesAll, nil
+	e.set.set(s)
+	other := channelJSON(otherChannel, discord.ChannelTypeGuildText, 0)
+	private("every channel, member without Send Messages", e.search(opts{query: "crash", show: true, channel: other, perms: &noSend}))
+	public("every channel", e.search(opts{query: "crash", show: true, channel: other}))
+	private("every channel, within 10 s", e.search(opts{query: "crash", show: true, channel: other}))
 }
 
 // TestSearchOff: search off, no token or no repository answers Off. and offers no choice.

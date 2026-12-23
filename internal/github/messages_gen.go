@@ -310,11 +310,11 @@ func msgHealthNoneYet() core.Msg {
 	}
 }
 
-// msgHealthRate: "Rate limit"
+// msgHealthRate: "Calls left"
 func msgHealthRate() core.Msg {
 	return core.Msg{
 		ID:      "github.health.rate",
-		Pattern: "Rate limit",
+		Pattern: "Calls left",
 	}
 }
 

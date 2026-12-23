@@ -788,7 +788,7 @@ func TestReposHealth(t *testing.T) {
 			if g := groupText(&got.Groups[len(got.Groups)-1]); g != tt.group {
 				t.Errorf("group = %q, want %q", g, tt.group)
 			}
-			if tt.rate != nil && (healthtest.Figure(&got, "Rate limit") != "4210/5000" || healthtest.Figure(&got, "Limit resets") != "2026-12-12T12:12:00Z") {
+			if tt.rate != nil && (healthtest.Figure(&got, "Calls left") != "4210/5000" || healthtest.Figure(&got, "Limit resets") != "2026-12-12T12:12:00Z") {
 				t.Errorf("rate = %s", healthtest.Text(&got))
 			}
 		})

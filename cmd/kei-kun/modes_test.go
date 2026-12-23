@@ -534,8 +534,8 @@ func TestSilentLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"tags.shadow": "Prefix: silent", "levels.shadow": "Roles and announcements: silent", "github.hints": "Hints: trial",
-		"github.fixed": "Fixed replies: trial",
+		"tags.shadow": "Prefix: silent", "levels.shadow": "Roles and announcements: silent", "github.hints": "Hints: Shadow",
+		"github.fixed": "Fixed replies: Shadow",
 	}
 	if got := slices.Sorted(maps.Keys(text.silent)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
 		t.Errorf("inner switches %q, want %q", got, slices.Sorted(maps.Keys(want)))
