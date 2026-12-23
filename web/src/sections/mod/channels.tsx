@@ -13,7 +13,8 @@ import {
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
-import { type Chip, FilterBar, ListState, useList, When } from "@/app/list";
+import { type Chip, FilterBar, ListState, When } from "@/app/list";
+import { useList } from "@/app/list-data";
 import {
   MemberPicker,
   memberPath,
@@ -21,7 +22,7 @@ import {
   type People,
   PersonName,
   useNames,
-  usePeopleCache,
+  usePagePeople,
 } from "@/app/people";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { SearchBox } from "@/app/search";
@@ -34,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { PurgeDialog, SlowmodeDialog, useAction } from "./channel-dialogs";
+import { PurgeDialog, SlowmodeDialog } from "./channel-dialogs";
 import {
   type ChannelFilters,
   type ChannelNode,
@@ -265,15 +266,14 @@ function History({
   const isMobile = useIsMobile();
   const canRead = useSession().me.caps.includes(capMessages);
   const path = historyQuery(filters);
-  const query = useList<ChannelAction, ChannelActions>([...historyKey, path], path);
-  const pages = query.data?.pages;
-  const pagePeople = useMemo<People>(
-    () => Object.assign({}, ...(pages ?? []).map((p) => p.people)) as Record<string, Person>,
-    [pages],
-  );
-  usePeopleCache(pagePeople);
+  const list = useList<ChannelAction, ChannelActions>({
+    key: [...historyKey, path],
+    path,
+    id: (a) => Number(a.id),
+  });
+  const pagePeople = usePagePeople(list.pages);
   const people: People = {
-    ...useNames(filters.moderators, pagePeople, query.isSuccess),
+    ...useNames(filters.moderators, pagePeople, list.pages !== undefined),
     ...pagePeople,
   };
   const kind = useMemo(
@@ -311,7 +311,7 @@ function History({
         onClear={() => onChange({ ...filters, channels: [], moderators: [], actions: [] })}
         form={<HistoryFilters filters={filters} kind={kind} people={people} onChange={onChange} />}
       />
-      <ListState query={query}>
+      <ListState list={list}>
         {(items) => <Rows items={items} people={people} canRead={canRead} />}
       </ListState>
     </section>
@@ -461,8 +461,12 @@ function Details({
   );
 }
 
-const TableRow = memo(function TableRow({ action, moderator, member, canRead }: HistoryRowProps) {
-  const a = useAction(action);
+const TableRow = memo(function TableRow({
+  action: a,
+  moderator,
+  member,
+  canRead,
+}: HistoryRowProps) {
   return (
     <tr className="border-b align-top last:border-b-0">
       <td className="px-4 py-3">
@@ -515,8 +519,7 @@ function HistoryTable(p: HistoryRowsProps) {
   );
 }
 
-const Card = memo(function Card({ action, moderator, member, canRead }: HistoryRowProps) {
-  const a = useAction(action);
+const Card = memo(function Card({ action: a, moderator, member, canRead }: HistoryRowProps) {
   return (
     <li className="flex flex-col gap-1 px-4 py-3 text-sm">
       <div className="flex items-center gap-2">

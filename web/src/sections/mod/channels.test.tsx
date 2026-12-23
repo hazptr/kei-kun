@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Channel, type ChannelAction, CodeRefused } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
+import { pollMs } from "@/app/query";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
 import { armMs } from "./channel-dialogs";
 import {
@@ -14,7 +15,7 @@ import {
   preview,
   purgeOf,
 } from "./channels-fixtures";
-import { channelTree, delayText, historyKey } from "./channels-model";
+import { channelTree, delayText } from "./channels-model";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
@@ -274,6 +275,33 @@ describe("Purge", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("can't be edited while the preview loads, and shows what was asked", async () => {
+    let answer: (p: unknown) => void = () => {};
+    const view = setup({ answers: [new Promise((resolve) => (answer = resolve))] });
+    const dialog = await openDialog(view, "Purge general");
+    const count = dialog.getByRole("textbox", { name: "Count" });
+    await view.user.type(count, "340");
+    await view.user.click(dialog.getByRole("button", { name: "Preview" }));
+    const contains = dialog.getByRole("textbox", { name: "Contains" });
+    await view.user.type(contains, "spam");
+    expect(contains).toHaveProperty("value", "");
+    for (const field of [
+      ...dialog.getAllByRole("textbox"),
+      dialog.getByRole("combobox", { name: "Only" }),
+      dialog.getByRole("button", { name: "Member Add" }),
+    ]) {
+      expect(field.matches(":disabled")).toBe(true);
+    }
+    // Whatever the form says by then, the preview is of the request.
+    fireEvent.change(contains, { target: { value: "spam" } });
+    answer(preview());
+    await dialog.findByText("Messages: 340");
+    expect(dialog.queryByText("spam")).toBeNull();
+    expect(view.sent).toEqual([
+      ["POST", `${base}/channels/${general}/purge/preview`, { count: 340 }],
+    ]);
+  });
+
   it("keeps its preview through a refetch, though the channel is gone", async () => {
     const view = setup({ answers: [preview()] });
     const dialog = await previewed(view);
@@ -320,7 +348,12 @@ describe("Purge", () => {
 
   it("follows one still running until it ends", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const running = action({ state: "running", finishedAt: null, purge: purgeOf({ deleted: 0 }) });
+    const running = action({
+      state: "running",
+      createdAt: new Date().toISOString(),
+      finishedAt: null,
+      purge: purgeOf({ deleted: 0 }),
+    });
     const view = setup({ answers: [preview(), running], rows: [running] });
     view.state.one = running;
     const dialog = await previewed(view);
@@ -405,15 +438,19 @@ describe("History", () => {
     expect(router.state.location.search).toBe("");
   });
 
-  it("follows a running row", async () => {
+  it("shows how the running ones ended", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const running = action({ state: "running", finishedAt: null });
-    const view = setup({ rows: [running] });
-    view.state.one = running;
-    expect(await screen.findByText("Running")).toBeDefined();
-    view.state.one = action();
-    await vi.advanceTimersByTimeAsync(4100);
-    expect(await screen.findByText("Done")).toBeDefined();
-    expect(view.queryClient.getQueriesData({ queryKey: historyKey })).toHaveLength(1);
+    const running = ["9", "8"].map((id) =>
+      action({ id, state: "running", createdAt: new Date().toISOString(), finishedAt: null }),
+    );
+    const view = setup({ rows: [...running, action()] });
+    expect(await screen.findAllByText("Running")).toHaveLength(2);
+    view.state.rows = [action({ id: "9" }), ...running.slice(1), action()];
+    await act(() => vi.advanceTimersByTimeAsync(pollMs + 100));
+    expect(screen.getAllByText("Running")).toHaveLength(1);
+    expect(screen.getAllByText("Done")).toHaveLength(2);
+    view.state.rows = [action({ id: "9" }), action({ id: "8", state: "failed", cause: "busy" })];
+    await act(() => vi.advanceTimersByTimeAsync(pollMs));
+    expect(screen.getByText("Failed: busy")).toBeDefined();
   });
 });

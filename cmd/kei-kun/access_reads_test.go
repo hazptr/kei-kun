@@ -58,7 +58,6 @@ func accessReadExceptions() []string {
 		"mod/place.go:visibilityOf: RoleIDs",
 		"mod/place.go:visibilityOf: discord.Permission",
 		"mod/purge.go:purgePermission: discord.Permission",
-		"mod/purge.go:purgeRefusal: discord.Permission",
 		"mod/slowmode.go:slowmodePermission: discord.Permission",
 		"levels/roles.go:botTop: RoleIDs",
 		"emoji/add.go:botMay: discord.Permission",

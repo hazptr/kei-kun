@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as autoresp from "@/sections/autoresp/fixtures";
+import { action } from "@/sections/mod/channels-fixtures";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { channels } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
@@ -67,6 +68,12 @@ const lists: Record<string, Case> = {
     path: "/m/mod/cases",
     endpoint: "/api/m/mod/cases",
     row: caseRow,
+    page: plain,
+  },
+  "channel actions": {
+    path: "/m/mod/channels",
+    endpoint: "/api/m/mod/channel-actions",
+    row: ({ n, text }) => action({ id: String(n), channelName: text, channelId: String(n) }),
     page: plain,
   },
   messages: {
@@ -158,6 +165,7 @@ async function open(name: string, count: number) {
   const calls: string[] = [];
   const answers: Record<string, unknown> = {
     "/api/access": accessDoc(),
+    "/api/m/mod/channels": { channels: [] },
     "/api/m/modlog/channels": { channels: [] },
     "/api/m/settings/groups": { groups: [] },
     "/api/m/settings/guild/channels": { channels },

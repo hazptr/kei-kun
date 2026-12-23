@@ -83,10 +83,12 @@ func (m *Module) begin(ctx context.Context, a Actor, p place, action string, d a
 	return row, nil
 }
 
-// finish records row's result and posts it. A row that couldn't be ended stays running, and the next
-// start ends it.
-func (m *Module) finish(ctx context.Context, row channelAction, moderator string) {
-	if err := finishAction(ctx, m.db, row, m.now()); err != nil {
+// finish records row's result, posts it and returns the row with its end. One that couldn't be ended
+// stays running in the database, and the next start ends it.
+func (m *Module) finish(ctx context.Context, row channelAction, moderator string) channelAction {
+	at := m.now()
+	row.finishedAt = &at
+	if err := finishAction(ctx, m.db, row, at); err != nil {
 		m.log.ErrorContext(ctx, "record channel action", slog.Int64("id", row.id), slog.String("action", row.action),
 			slog.String("state", row.state), slog.Any("err", err))
 	}
@@ -94,6 +96,7 @@ func (m *Module) finish(ctx context.Context, row channelAction, moderator string
 		slog.Uint64("channel", uint64(row.channel)), slog.Uint64("by", uint64(row.moderator)), slog.String("state", row.state),
 		slog.String("cause", row.details.Cause))
 	m.postAction(ctx, row, moderator)
+	return row
 }
 
 // postAction posts row's result in the mod log, in the server's language; moderator is their
@@ -148,7 +151,7 @@ func (row channelAction) result() core.Msg {
 		return msgLogFailed(d.Cause)
 	case d.Purge != nil && d.Unclear:
 		return msgLogUnconfirmed(d.Purge.Deleted, d.Purge.Asked)
-	case d.Purge != nil && row.state == StatePartial:
+	case d.Purge != nil && (row.state == StatePartial || d.Purge.Deleted < d.Purge.Asked):
 		return msgLogPartial(d.Purge.Deleted, d.Purge.Asked, d.Cause)
 	case d.Purge != nil:
 		return msgLogDeleted(d.Purge.Deleted)
@@ -173,6 +176,8 @@ const (
 	causeArchived       failCause = "archived"
 	causeStopped        failCause = "stopped" // out of time or shutting down, between two calls
 	causeBusy           failCause = "busy"    // never started
+	causeLogChannel     failCause = "log_channel"
+	causePins           failCause = "pins" // they couldn't be read
 )
 
 // channelCause is why Discord refused a call about a channel.

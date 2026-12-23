@@ -326,12 +326,12 @@ func msgCaseNotFound(number string) core.Msg {
 	}
 }
 
-// msgChannelFailed: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}."
+// msgChannelFailed: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}."
 func msgChannelFailed(action, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.channel_failed",
 		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "cause", Value: cause}},
-		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
 	}
 }
 
@@ -658,12 +658,12 @@ func msgLogDeleted(deleted int) core.Msg {
 	}
 }
 
-// msgLogFailed: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}"
+// msgLogFailed: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} log_channel {Failed: log channel} pins {Failed: pins unreadable} other {Failed}}"
 func msgLogFailed(cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.failed",
 		Args:    []core.Arg{{Name: "cause", Value: cause}},
-		Pattern: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}",
+		Pattern: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} log_channel {Failed: log channel} pins {Failed: pins unreadable} other {Failed}}",
 	}
 }
 
@@ -707,12 +707,12 @@ func msgLogOnly() core.Msg {
 	}
 }
 
-// msgLogPartial: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}"
+// msgLogPartial: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}"
 func msgLogPartial(deleted, asked int, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.partial",
 		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}, {Name: "cause", Value: cause}},
-		Pattern: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}",
+		Pattern: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}",
 	}
 }
 
@@ -1180,12 +1180,12 @@ func msgPurgeOver(max int) core.Msg {
 	}
 }
 
-// msgPurgePartial: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}."
+// msgPurgePartial: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}."
 func msgPurgePartial(deleted, asked int, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.purge.partial",
 		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}, {Name: "cause", Value: cause}},
-		Pattern: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+		Pattern: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
 	}
 }
 

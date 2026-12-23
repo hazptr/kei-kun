@@ -408,7 +408,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 30 s | `/api/me`, the settings groups |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
 | 3 s | the rewards while role syncs are due, stickies being posted |
-| 2 s | a restart under way, a purge still running |
+| 2 s | a restart under way, the purge of an open dialog while it runs |
 | 5 minutes | the bot's name and avatar (every 5 s until known) |
 | never | searches, previews, the members a resync would queue, people's names |
 

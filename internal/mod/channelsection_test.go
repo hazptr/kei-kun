@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -57,10 +60,11 @@ func TestListChannels(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	const staff = `thread<101 0 purge+slowmode
-thread-shut<102 0 
-private<101 0 purge+slowmode
-thread-silent<116 0 purge
+	const staff = `thread<101 9 purge+slowmode
+thread-shut<102 9 
+private<101 9 purge+slowmode
+thread-silent<116 9 purge
+thread-log<050 9 slowmode
 general 7 purge+slowmode
 no-manage 7 
 forum 7 slowmode
@@ -72,11 +76,12 @@ bot-shut 7 purge+slowmode
 no-threads 7 purge+slowmode
 stage 7 purge+slowmode
 media 7 slowmode
+bot-blind 7 purge+slowmode
 mod-log 7 slowmode`
 	if got := list(nil); got != staff {
 		t.Errorf("staff:\n%s", got)
 	}
-	if got := list(ownerViewer()); !strings.Contains(got, "no-view 7 purge+slowmode") || !strings.Contains(got, "private-shut<116 0 purge+slowmode") ||
+	if got := list(ownerViewer()); !strings.Contains(got, "no-view 7 purge+slowmode") || !strings.Contains(got, "private-shut<116 9 purge+slowmode") ||
 		!strings.Contains(got, "thread-hidden<103") || strings.Contains(got, "orphan") || strings.Contains(got, "elsewhere") {
 		t.Errorf("owner:\n%s", got)
 	}
@@ -144,6 +149,54 @@ func TestPurgeRouteRunning(t *testing.T) {
 	if a = decode[ChannelAction](t, e.send(t, change{path: PathChannelAction, value: a.ID})); a.State != StateDone || a.Purge.Deleted != 2 {
 		t.Errorf("then %+v", a)
 	}
+}
+
+// TestActionAnswer: an action Discord took answers with its result, though its row can't be read again
+// and its channel is gone.
+func TestActionAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		path string
+		body func(e testEnv) string
+	}{
+		{PathSlowmode, func(testEnv) string { return `{"delay":"30s"}` }},
+		{PathPurge, func(e testEnv) string {
+			p := decode[PurgePreview](t, e.send(t, change{path: PathPurgePreview, value: general.String(), body: `{"count":2}`}))
+			return fmt.Sprintf(`{"token":%q}`, p.Token)
+		}},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			t.Parallel()
+			var e testEnv
+			gone := func(r discordREST) discordREST {
+				return goneREST{discordREST: r, gone: func() { e.client.Caches.RemoveChannel(general) }}
+			}
+			e = newChannelEnv(t, envOpts{rest: gone})
+			e.fill(general, 2)
+			body := tt.body(e)
+			e.mod.section.Read = func(context.Context, func(db.DBTX) error) error { return errors.New("connection refused") }
+			a := decode[ChannelAction](t, e.send(t, change{path: tt.path, value: general.String(), body: body}))
+			if a.State != StateDone || a.FinishedAt == nil || a.ChannelName != "general" || a.ID == "" || a.ID == "0" {
+				t.Errorf("action %+v", a)
+			}
+		})
+	}
+}
+
+// goneREST calls gone once Discord took an action.
+type goneREST struct {
+	discordREST
+	gone func()
+}
+
+func (g goneREST) UpdateChannel(ch snowflake.ID, u discord.ChannelUpdate, opts ...rest.RequestOpt) (discord.Channel, error) {
+	defer g.gone()
+	return g.discordREST.UpdateChannel(ch, u, opts...)
+}
+
+func (g goneREST) BulkDeleteMessages(ch snowflake.ID, ids []snowflake.ID, opts ...rest.RequestOpt) error {
+	defer g.gone()
+	return g.discordREST.BulkDeleteMessages(ch, ids, opts...)
 }
 
 // TestSlowmodeRoute: the delay set, its row and its trail; a refusal of Discord, and no answer.

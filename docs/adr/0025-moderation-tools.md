@@ -243,7 +243,12 @@ says `Older than 14 days: kept.` or `Scanned: 1,000.` when one of those ended th
 **Confirming.** More than 50 messages, every *Purge to here* and every purge from the dashboard are
 shown first: `Delete 340 messages, 14:02 to 15:10?` The IDs wait in memory (50 previews, 10 minutes,
 once, for the member who made them). The press checks the capability and the channel again. After a
-restart or too late: `Expired.`
+restart or too late: `Expired.` A message edited after the preview is deleted all the same.
+
+**When its turn comes**, up to 12 minutes after the preview, the purge looks again before the first
+chunk: at the moderator's and the bot's permissions, from the cache, and at the channel's pins, from
+Discord. Messages pinned meanwhile are dropped, so asked and deleted differ. Anything refused, or pins
+that can't be read: nothing is deleted, the row is `failed` with its cause.
 
 **Deleting** (`Run`) is one queue item: chunks of 100, the last two evened out so none is a single
 message; a lone message uses the single delete. It stops at the first failure. `Purge: 340 deleted.`,
@@ -251,7 +256,7 @@ message; a lone message uses the single delete. It stops at the first failure. `
 `200 of 340 confirmed.` The row records asked, deleted, scanned, filters, and first and last message
 ID. A full queue refuses it: `Busy. Nothing done.`, row `failed`.
 
-**Refused in the log channels** (`shared.log_*`): `Log channel.`
+**Refused in the log channels** (`shared.log_*`) and their threads: `Log channel.`
 
 The message log posts each bulk delete as today: a purge of 500 is five transcripts. The mod log has
 the purge's own post.

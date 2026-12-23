@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -48,6 +47,8 @@ const (
 	elsewhere     = snowflake.ID(1215000000000000120) // another server's
 	stage         = snowflake.ID(1215000000000000121)
 	media         = snowflake.ID(1215000000000000122)
+	botBlind      = snowflake.ID(1215000000000000123) // the bot lacks Read Message History
+	threadLog     = snowflake.ID(1215000000000000124) // of modLog
 	missingParent = snowflake.ID(1215000000000000199)
 )
 
@@ -61,7 +62,8 @@ func channelJSON(id snowflake.ID) string {
 			id, kind, discordtest.GuildID, name, id%100, overwrites)
 	}
 	th := func(kind int, name string, parent snowflake.ID, archived bool) string {
-		return fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":%q,"parent_id":"%d","thread_metadata":{"archived":%t}}`,
+		return fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":%q,"parent_id":"%d","rate_limit_per_user":9,
+			"thread_metadata":{"archived":%t}}`,
 			id, kind, discordtest.GuildID, name, parent, archived)
 	}
 	manage := discord.PermissionManageMessages | discord.PermissionManageChannels
@@ -88,6 +90,10 @@ func channelJSON(id snowflake.ID) string {
 		return ch(4, "category", "[]")
 	case botShut:
 		return ch(0, "bot-shut", deny(botRole, manage))
+	case botBlind:
+		return ch(0, "bot-blind", deny(botRole, discord.PermissionReadMessageHistory))
+	case threadLog:
+		return th(11, "thread-log", modLog, false)
 	case noThreads:
 		return ch(0, "no-threads", deny(staffRole, discord.PermissionManageThreads))
 	case modLog:
@@ -114,7 +120,7 @@ func channelJSON(id snowflake.ID) string {
 }
 
 // newChannelEnv is newEnvWith and the test channels, cached but threadOld: the cache holds no
-// archived thread. @everyone has Connect.
+// archived thread. So are staff and the owner. @everyone has Connect.
 func newChannelEnv(t *testing.T, o envOpts) testEnv {
 	t.Helper()
 	e := newEnvWith(t, o)
@@ -122,19 +128,41 @@ func newChannelEnv(t *testing.T, o envOpts) testEnv {
 		discord.PermissionViewChannel})
 	for _, id := range []snowflake.ID{
 		general, noManage, noView, forum, media, news, voice, stage, voiceShut, category, botShut, noThreads, modLog, thread, threadShut,
-		threadHidden, threadSilent, private, privateShut, threadOrphan, elsewhere,
+		threadHidden, threadSilent, private, privateShut, threadOrphan, elsewhere, botBlind, threadLog,
 	} {
-		var c discord.UnmarshalChannel
-		if err := json.Unmarshal([]byte(channelJSON(id)), &c); err != nil {
-			t.Fatal(err)
-		}
-		ch, ok := c.Channel.(discord.GuildChannel)
-		if !ok {
-			t.Fatalf("%d is no server channel", id)
-		}
-		e.client.Caches.AddChannel(ch)
+		e.cacheChannel(channelJSON(id))
+	}
+	for user, roles := range map[snowflake.ID][]snowflake.ID{staffID: {staffRole}, ownerID: nil} {
+		e.client.Caches.AddMember(discord.Member{User: discord.User{ID: user}, GuildID: discordtest.GuildID, RoleIDs: roles})
 	}
 	return e
+}
+
+// cacheChannel caches a channel, as Discord sends it.
+func (e testEnv) cacheChannel(data string) {
+	var c discord.UnmarshalChannel
+	if err := json.Unmarshal([]byte(data), &c); err != nil {
+		panic(err) //nolint:forbidigo // a broken test fixture
+	}
+	ch, ok := c.Channel.(discord.GuildChannel)
+	if !ok {
+		panic("no server channel: " + data) //nolint:forbidigo // a broken test fixture
+	}
+	e.client.Caches.AddChannel(ch)
+}
+
+// place is the cached channel id as a place.
+func (e testEnv) place(t *testing.T, id snowflake.ID) place {
+	t.Helper()
+	ch, ok := e.mod.channel(id)
+	if !ok {
+		t.Fatalf("channel %d not cached", id)
+	}
+	p, err := e.mod.placeOf(ch, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // interactionAt is a command's or a press's envelope: sent at at, in ch.
@@ -487,9 +515,21 @@ func TestPurgeEnds(t *testing.T) {
 	t.Run("a forum post keeps its opening message", func(t *testing.T) {
 		t.Parallel()
 		e := newChannelEnv(t, envOpts{})
-		e.rest.SetMessage(discord.Message{ID: thread, ChannelID: thread})
-		if got := e.purgeIn(t, thread, purgeArgs{count: 5}); !strings.HasPrefix(got, "No messages.") {
-			t.Errorf("answer %q", got)
+		post := ago(time.Hour) // of its age, or the 14 days would keep the message
+		e.cacheChannel(strings.Replace(channelJSON(thread), thread.String(), post.String(), 1))
+		reply := ago(time.Minute)
+		for _, id := range []snowflake.ID{post, reply} {
+			e.rest.SetMessage(discord.Message{ID: id, ChannelID: post})
+		}
+		p := e.place(t, post)
+		mem, err := core.MemberFromCache(e.client.Caches, discordtest.GuildID, ownerID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 5
+		plan, r, err := e.mod.preparePurge(t.Context(), Actor{Member: mem}, p, purgeOptions{Count: &n})
+		if err != nil || refused(r) || !slices.Equal(plan.ids, []snowflake.ID{reply}) {
+			t.Errorf("picked %v, want only the reply %d (%v %v)", plan.ids, reply, r, err)
 		}
 	})
 }
@@ -803,6 +843,8 @@ func TestPlaces(t *testing.T) {
 		{"news", news, staffID, staff, false, none, "No slowmode here."},
 		{"category", category, staffID, staff, false, "No messages here.", "No slowmode here."},
 		{"log channel", modLog, ownerID, owner, false, "Log channel.", none},
+		{"thread of a log channel", threadLog, ownerID, owner, true, "Log channel.", none},
+		{"the bot without the history", botBlind, staffID, staff, false, "Bot lacks Read Message History here.", none},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -956,28 +998,204 @@ func TestPurgeQueued(t *testing.T) {
 	}
 }
 
-// TestPurgeWaitedTooLong: a purge that comes up after more than two minutes in the queue does
-// nothing: what it picked may have grown too old for a bulk delete.
-func TestPurgeWaitedTooLong(t *testing.T) {
+// liveShared is a shared settings group a test changes.
+type liveShared struct{ v atomic.Pointer[core.Shared] }
+
+func (l *liveShared) Current() core.Shared { return *l.v.Load() }
+
+func (l *liveShared) set(logs core.LogChannels) { l.v.Store(&core.Shared{Logs: logs}) }
+
+// TestPurgeRechecked: what a purge finds when its turn comes. Pinned meanwhile: kept. Waited too long
+// (what it picked may have grown too old for a bulk delete), no longer allowed, or the pins can't be
+// read: nothing deleted, and the row says why.
+func TestPurgeRechecked(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name         string
+		change       func(e testEnv, c *clock, s *liveShared, ids []snowflake.ID)
+		state, cause string
+		kept         int // of ids, one of them kept though the purge ran
+		result       string
+	}{
+		{"nothing changed", func(testEnv, *clock, *liveShared, []snowflake.ID) {}, StateDone, "", -1, "3 deleted"},
+		{"waited two minutes", func(_ testEnv, c *clock, _ *liveShared, _ []snowflake.ID) { c.add(maxQueued) }, StateDone, "", -1, "3 deleted"},
+		{
+			"waited longer", func(_ testEnv, c *clock, _ *liveShared, _ []snowflake.ID) { c.add(maxQueued + 1) },
+			StateFailed, "busy", 0, "Failed: busy",
+		},
+		{
+			"one pinned", func(e testEnv, _ *clock, _ *liveShared, ids []snowflake.ID) { e.rest.Pin(ids[1], testNow()) },
+			StateDone, "", 1, "2 of 3 deleted",
+		},
+		{
+			"pins without an answer", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.rest.Fail(discordtest.MethodGetChannelPins, errors.New("connection reset"))
+			}, StateFailed, "pins", 0, "Failed: pins unreadable",
+		},
+		{
+			"pins refused", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.rest.Fail(discordtest.MethodGetChannelPins, refusal(rest.JSONErrorCodeMissingAccess))
+			}, StateFailed, "permissions", 0, "Failed: missing permissions",
+		},
+		{
+			"the moderator's role taken", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.client.Caches.AddMember(discord.Member{User: discord.User{ID: staffID}, GuildID: discordtest.GuildID})
+			}, StateFailed, "permissions", 0, "Failed: missing permissions",
+		},
+		{
+			"the moderator gone", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.client.Caches.RemoveMember(discordtest.GuildID, staffID)
+			}, StateFailed, "permissions", 0, "Failed: missing permissions",
+		},
+		{
+			"denied in the channel", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.cacheChannel(strings.ReplaceAll(channelJSON(noManage), noManage.String(), general.String()))
+			}, StateFailed, "permissions", 0, "Failed: missing permissions",
+		},
+		{
+			"the bot without the history", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+				e.cacheChannel(strings.ReplaceAll(channelJSON(botBlind), botBlind.String(), general.String()))
+			}, StateFailed, "permissions", 0, "Failed: missing permissions",
+		},
+		{
+			"channel deleted", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) { e.client.Caches.RemoveChannel(general) },
+			StateFailed, "unknown_channel", 0, "Failed: channel deleted",
+		},
+		{
+			"a log channel now", func(_ testEnv, _ *clock, s *liveShared, _ []snowflake.ID) {
+				s.set(core.LogChannels{Mod: modLog, Messages: general})
+			}, StateFailed, "log_channel", 0, "Failed: log channel",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gate, c, shared := newGate(), newClock(), &liveShared{}
+			shared.set(core.LogChannels{Mod: modLog})
+			e := newChannelEnv(t, envOpts{rest: gate.wrap, wait: time.Nanosecond, now: c.now, shared: shared})
+			e.fill(general, 2)
+			ids := make([]snowflake.ID, 3)
+			for i := range ids {
+				ids[i] = ago(time.Duration(i+1) * time.Minute)
+				e.rest.SetMessage(discord.Message{ID: ids[i], ChannelID: general, Author: discord.User{ID: 9}})
+			}
+			e.purgeIn(t, general, purgeArgs{count: 2})
+			<-gate.entered
+			if got := e.purgeIn(t, general, purgeArgs{count: 3, member: 9}); got != "Queued." {
+				t.Fatalf("answer %q", got)
+			}
+			tt.change(e, c, shared, ids)
+			close(gate.release)
+			<-e.mod.queue.Settled()
+			want := ids
+			switch {
+			case tt.state == StateFailed:
+				want = nil
+			case tt.kept >= 0:
+				want = slices.Delete(slices.Clone(ids), tt.kept, tt.kept+1)
+			}
+			if got := slices.Concat(e.deleted()[1:]...); !slices.Equal(got, want) {
+				t.Errorf("deleted %v, want %v", got, want)
+			}
+			r := e.actionRows(t)[0]
+			if r.state != tt.state || r.details.Cause != tt.cause || r.details.Unclear || r.details.Purge.Asked != 3 || r.details.Purge.Deleted != len(want) {
+				t.Errorf("row %+v %+v", r, r.details.Purge)
+			}
+			if posts := e.modPosts(t); !strings.HasSuffix(posts[len(posts)-1], "Result: "+tt.result) {
+				t.Errorf("posts %q, want %q", posts, tt.result)
+			}
+		})
+	}
+}
+
+// TestPurgePinned: a message pinned after its preview stays, and the answer says how many are gone.
+func TestPurgePinned(t *testing.T) {
 	t.Parallel()
 	e := newChannelEnv(t, envOpts{})
-	ids := e.fill(general, 2)
-	ch, _ := e.mod.channel(general)
-	p, err := e.mod.placeOf(ch, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := Actor{Username: "someone", Member: core.Member{UserID: staffID}, Via: "bot"}
-	row, err := e.mod.begin(t.Context(), a, p, ActionPurge, actionDetails{Purge: &purgeRecord{Asked: 2, Oldest: ids[1], Newest: ids[0]}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row = e.mod.purge(t.Context(), a, row, ids, maxQueued+1)
-	if row.state != StateFailed || row.details.Cause != "busy" || len(e.deleted()) != 0 {
-		t.Errorf("row %+v, deleted %v", row, e.deleted())
-	}
-	if got := e.mod.locales.ForServer().Text(purgeOutcome(row).Answer()); got != "Busy. Nothing done." {
+	ids := e.fill(general, 51)
+	e.purgeIn(t, general, purgeArgs{count: 51})
+	e.rest.Pin(ids[7], testNow())
+	if got := e.press(t, general, e.lastButton(t)); got != "Purge: 50 of 51 deleted." {
 		t.Errorf("answer %q", got)
+	}
+	if got := slices.Concat(e.deleted()...); !slices.Equal(got, slices.Delete(slices.Clone(ids), 7, 8)) {
+		t.Errorf("deleted %v", got)
+	}
+}
+
+// TestPins: every page of them, though disgo cuts the time between two pages to whole seconds.
+func TestPins(t *testing.T) {
+	t.Parallel()
+	e := newChannelEnv(t, envOpts{})
+	ids := e.fill(general, 120)
+	for i, id := range ids {
+		e.rest.Pin(id, testNow().Add(-time.Duration(i)*300*time.Millisecond))
+	}
+	pins, err := e.mod.pins(t.Context(), general)
+	if err != nil || len(pins) != len(ids) {
+		t.Errorf("%d pins, want %d (%v)", len(pins), len(ids), err)
+	}
+	for _, id := range ids { // more in one second than a page holds
+		e.rest.Pin(id, testNow())
+	}
+	if pins, err = e.mod.pins(t.Context(), general); err == nil {
+		t.Errorf("%d pins and no error, though the pages don't go on", len(pins))
+	}
+}
+
+// TestPurgeGlobalLimit: no purge starts while a global rate limit is pending.
+func TestPurgeGlobalLimit(t *testing.T) {
+	t.Parallel()
+	e := newChannelEnv(t, envOpts{global: fixedLimit{testNow().Add(time.Hour)}, wait: time.Nanosecond})
+	e.fill(general, 2)
+	if got := e.purgeIn(t, general, purgeArgs{count: 2}); got != "Queued." {
+		t.Fatalf("answer %q", got)
+	}
+	if err := e.mod.Drain(t.Context()); err == nil || len(e.deleted()) != 0 {
+		t.Errorf("drained with %v, deleted %v", err, e.deleted())
+	}
+}
+
+// TestPurgeReason: every delete names the moderator in Discord's audit log.
+func TestPurgeReason(t *testing.T) {
+	t.Parallel()
+	e := newChannelEnv(t, envOpts{})
+	e.fill(general, 3)
+	e.purgeIn(t, general, purgeArgs{count: 2})
+	e.purgeIn(t, general, purgeArgs{count: 1})
+	got := map[string]string{}
+	for _, c := range e.rest.Calls() {
+		if c.Method == discordtest.MethodDeleteMessage || c.Method == discordtest.MethodBulkDeleteMessages {
+			got[c.Method] = c.Reason
+		}
+	}
+	want := map[string]string{discordtest.MethodBulkDeleteMessages: "By someone", discordtest.MethodDeleteMessage: "By someone"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reasons %v, want %v", got, want)
+	}
+}
+
+// TestLogChannels: none of them can be purged, nor their threads.
+func TestLogChannels(t *testing.T) {
+	t.Parallel()
+	for name, logs := range map[string]core.LogChannels{
+		"messages":       {Messages: general},
+		"members":        {Members: general},
+		"member updates": {MemberUpdates: general},
+		"mod":            {Mod: general},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newChannelEnv(t, envOpts{shared: core.Fixed(core.Shared{Logs: logs})})
+			for _, ch := range []snowflake.ID{general, thread} {
+				e.fill(ch, 1)
+				if got := e.purgeIn(t, ch, purgeArgs{count: 1}); got != "Log channel." {
+					t.Errorf("%d: answer %q", ch, got)
+				}
+			}
+			if d := e.deleted(); len(d) != 0 {
+				t.Errorf("deleted %v", d)
+			}
+		})
 	}
 }
 
@@ -1070,6 +1288,18 @@ func TestDrain(t *testing.T) {
 	})
 }
 
+// job is what the module's job name runs.
+func (e testEnv) job(t *testing.T, name string) func(context.Context) error {
+	t.Helper()
+	for _, j := range e.mod.Jobs() {
+		if j.Name == name {
+			return j.Run
+		}
+	}
+	t.Fatalf("no job %s", name)
+	return nil
+}
+
 // TestInterrupted: at start the purges and slowmodes an earlier run left running are interrupted and
 // posted, once; this run's own and finished ones stay.
 func TestInterrupted(t *testing.T) {
@@ -1090,7 +1320,7 @@ func TestInterrupted(t *testing.T) {
 	second := add(ActionSlowmode, testNow().Add(-time.Second), actionDetails{Delay: &delay})
 	own := add(ActionPurge, testNow(), purge)
 	for range 2 {
-		if err := e.mod.interrupt(t.Context()); err != nil {
+		if err := e.job(t, "interrupted")(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1227,7 +1457,7 @@ func TestPurgeMargin(t *testing.T) {
 	if spent := previewAge + maxQueued + purgeTimeout; spent >= ageMargin {
 		t.Errorf("%s from preview to the last chunk, margin %s", spent, ageMargin)
 	}
-	if math.MaxInt64 < maxScan || purgeWait >= purgeCommandTimeout {
+	if purgeWait >= purgeCommandTimeout {
 		t.Error("the answer outlives its command")
 	}
 }

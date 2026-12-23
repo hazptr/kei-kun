@@ -4,6 +4,7 @@
 package discordtest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ const (
 	// MethodGetMessage reads one message; MethodGetMessages a channel's newest.
 	MethodGetMessage  = "GetMessage"
 	MethodGetMessages = "GetMessages"
+	// MethodGetChannelPins reads a page of a channel's pins.
+	MethodGetChannelPins = "GetChannelPins"
 	// MethodUpdateChannel changes a channel or thread.
 	MethodUpdateChannel = "UpdateChannel"
 	// MethodSetGuildCommands replaces an application's commands in a guild.
@@ -126,6 +129,7 @@ type Rest struct {
 	guilds  map[snowflake.ID]discord.RestGuild
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
 	msgs    map[snowflake.ID]discord.Message
+	pins    map[snowflake.ID]time.Time // when, by message
 	emojis  map[snowflake.ID][]discord.Emoji
 	creates []discord.EmojiCreate
 	writes  []EmojiWrite
@@ -155,6 +159,19 @@ func (r *Rest) setMessageLocked(m discord.Message) {
 		r.msgs = make(map[snowflake.ID]discord.Message)
 	}
 	r.msgs[m.ID] = m
+}
+
+// Pin pins the message id, one the fake holds, as someone would at at.
+func (r *Rest) Pin(id snowflake.ID, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pins == nil {
+		r.pins = map[snowflake.ID]time.Time{}
+	}
+	r.pins[id] = at
+	m := r.msgs[id]
+	m.Pinned = true
+	r.msgs[id] = m
 }
 
 // RemoveMessage makes the fake forget the message id, as a delete nobody recorded would (one by
@@ -597,6 +614,30 @@ func (r *Rest) BulkDeletes() []BulkDeleteCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.bulks)
+}
+
+// GetChannelPins returns the channel's pins (Pin) from before before, which disgo sends as whole
+// seconds, the newest pin first.
+func (r *Rest) GetChannelPins(channelID snowflake.ID, before time.Time, limit int, opts ...rest.RequestOpt) (*discord.ChannelPins, error) {
+	if err := r.record(Call{Method: MethodGetChannelPins, ChannelID: channelID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := &discord.ChannelPins{}
+	for id, at := range r.pins {
+		m, ok := r.msgs[id]
+		if ok && m.ChannelID == channelID && (before.IsZero() || at.Before(before.Truncate(time.Second))) {
+			out.Items = append(out.Items, discord.MessagePin{PinnedAt: at, Message: m})
+		}
+	}
+	slices.SortFunc(out.Items, func(a, b discord.MessagePin) int {
+		return cmp.Or(b.PinnedAt.Compare(a.PinnedAt), compareIDs(a.Message.ID, b.Message.ID))
+	})
+	if out.HasMore = len(out.Items) > limit; out.HasMore {
+		out.Items = out.Items[:limit]
+	}
+	return out, nil
 }
 
 // UpdateChannel records the change (ChannelUpdates) and returns no channel: nothing reads it.

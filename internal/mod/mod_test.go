@@ -101,7 +101,8 @@ type envOpts struct {
 	now     func() time.Time
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
-	wait    time.Duration // how long a purge waits for its result, purgeWait when 0
+	shared  core.Source[core.Shared] // the settings; the mod log alone when nil
+	wait    time.Duration            // how long a purge waits for its result, purgeWait when 0
 }
 
 // twoLocales answer the member with one printer and write what the server reads with another.
@@ -141,7 +142,10 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		RoleIDs: []snowflake.ID{botRole},
 	})
 	log := slog.New(slog.DiscardHandler)
-	shared := core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})
+	shared := o.shared
+	if shared == nil {
+		shared = core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})
+	}
 	posts := logpost.New(r, time.Now, log)
 	svc := cases.NewService(pool, shared, posts, r, time.Now, log)
 	acc := testAccess(t)

@@ -52,6 +52,7 @@ import {
   purgePath,
   slowmodePath,
   stateOf,
+  unfinished,
 } from "./channels-model";
 
 // The Channels page's dialogs (ADR 0025 §10): a channel's slowmode, and a purge, which shows what it
@@ -231,7 +232,7 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
           </>
         }
       >
-        <Preview preview={preview.data} fields={fields} />
+        <Preview preview={preview.data} fields={preview.variables} />
         {purge.isError && <Problem error={purge.error} />}
       </Dialog>
     );
@@ -249,7 +250,11 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
         </>
       }
     >
-      <PurgeForm fields={fields} onChange={(c) => setFields((f) => ({ ...f, ...c }))} />
+      <PurgeForm
+        fields={fields}
+        disabled={pending}
+        onChange={(c) => setFields((f) => ({ ...f, ...c }))}
+      />
       {preview.isError && <Problem error={preview.error} />}
     </Dialog>
   );
@@ -290,9 +295,11 @@ function DeleteButton({ disabled, onClick }: ButtonProps) {
 
 function PurgeForm({
   fields,
+  disabled,
   onChange,
 }: {
   readonly fields: PurgeFields;
+  readonly disabled: boolean;
   readonly onChange: (change: Partial<PurgeFields>) => void;
 }) {
   const id = useId();
@@ -311,7 +318,7 @@ function PurgeForm({
     </Labelled>
   );
   return (
-    <>
+    <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
       <div className="grid grid-cols-2 gap-4">
         <Labelled
           id={`${id}-count`}
@@ -359,7 +366,7 @@ function PurgeForm({
       {text("contains", t("mod.contains"))}
       {text("after", t("mod.after"), t("mod.messageLink"))}
       {text("before", t("mod.before"), t("mod.messageLink"))}
-    </>
+    </fieldset>
   );
 }
 
@@ -407,17 +414,16 @@ function Fact({ label, value }: { readonly label: string; readonly value: string
 export const runningPollMs = 2000;
 
 /** The action as it is now: one still running is read until it ends. */
-export function useAction(action: ChannelAction): ChannelAction {
+function useAction(action: ChannelAction): ChannelAction {
   const api = useApi();
-  const running = action.state === StateRunning;
   const { data } = useQuery({
     queryKey: actionKey(action.id),
     queryFn: ({ signal }) => api.get<ChannelAction>(actionPath(action.id), signal),
     initialData: action,
-    enabled: (q) => running && q.state.data?.state === StateRunning,
+    enabled: (q) => unfinished(q.state.data ?? action),
     refetchInterval: pollEvery(runningPollMs),
   });
-  return running ? data : action;
+  return data;
 }
 
 /** What became of a purge, followed until it ends. */

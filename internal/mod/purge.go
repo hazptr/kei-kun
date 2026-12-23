@@ -31,9 +31,12 @@ const (
 	// bulkLimit is the most messages of one bulk delete.
 	bulkLimit = 100
 	// bulkAge is how old a message Discord deletes in bulk may be; ageMargin is taken off it for the
-	// time from collecting to the last chunk (previewAge, maxQueued, purgeTimeout).
+	// time from collecting to the last chunk (previewAge, maxQueued, purgeTimeout). The search itself
+	// may take a minute of it more: at worst Discord refuses a chunk, and the purge ends partial.
 	bulkAge   = 14 * 24 * time.Hour
 	ageMargin = 15 * time.Minute
+	// pinPage is Discord's largest page of pins.
+	pinPage = 50
 	// askAbove is how many messages a command deletes without its preview.
 	askAbove = 50
 )
@@ -124,13 +127,19 @@ func (m *Module) purgeRefusal(a Actor, p place) (core.Msg, error) {
 	if r := m.purgeKindRefusal(p); refused(r) {
 		return r, nil
 	}
-	return m.placeRefusal(a, p, purgePermission, purgePermission|discord.PermissionReadMessageHistory)
+	return m.placeRefusal(a, p, purgePermission, botPurgePermission)
 }
 
-// purgePermission is what a purge takes in its channel.
-const purgePermission = discord.PermissionManageMessages
+const (
+	// purgePermission is what a purge takes in its channel.
+	purgePermission = discord.PermissionManageMessages
+	// botPurgePermission is what the bot needs there: without Read Message History, Discord answers
+	// that there are no messages, and no pins.
+	botPurgePermission = purgePermission | discord.PermissionReadMessageHistory
+)
 
-// purgeKindRefusal is why nobody can purge p: it holds no messages, or is a log channel.
+// purgeKindRefusal is why nobody can purge p: it holds no messages, or is a log channel or a thread
+// of one.
 func (m *Module) purgeKindRefusal(p place) core.Msg {
 	switch p.ch.Type() {
 	case discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice,
@@ -138,11 +147,18 @@ func (m *Module) purgeKindRefusal(p place) core.Msg {
 	default:
 		return msgNoMessagesHere()
 	}
-	logs := m.shared.Current().Logs
-	if slices.Contains([]snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod}, p.ch.ID()) {
+	if m.inLogs(p) {
 		return msgNotLogChannel()
 	}
 	return core.Msg{}
+}
+
+// inLogs reports whether p is a log channel, or a thread of one.
+func (m *Module) inLogs(p place) bool {
+	logs := m.shared.Current().Logs
+	return slices.ContainsFunc([]snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod}, func(id snowflake.ID) bool {
+		return id != 0 && (id == p.ch.ID() || id == p.perms.ID())
+	})
 }
 
 // purgeQueryOf reads o. Its Before and After must be messages of p: a wrong ID would move the bound
@@ -362,7 +378,7 @@ func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan)
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key: row.channel, Name: ActionPurge, Size: int64(len(plan.ids))*8 + 1<<10,
 		Run: func(ctx context.Context) error {
-			result <- m.purge(ctx, a, row, plan.ids, m.now().Sub(queued))
+			result <- m.purge(ctx, a, p, row, plan.ids, m.now().Sub(queued))
 			return nil // recorded and logged with its row
 		},
 		Drop: func() int { close(dropped); return 1 },
@@ -372,7 +388,7 @@ func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan)
 		row.state, row.details.Cause = StateFailed, string(causeBusy)
 		bctx, cancel := bookkeeping(ctx)
 		defer cancel()
-		m.finish(bctx, row, a.Username)
+		_ = m.finish(bctx, row, a.Username)
 		return Outcome{}, msgBusy(), nil
 	default:
 	}
@@ -386,21 +402,129 @@ func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan)
 	return purgeOutcome(row), core.Msg{}, nil
 }
 
-// purge deletes ids, newest first, records what came of it and returns row as it is then. One that
-// waited longer than maxQueued does nothing.
-func (m *Module) purge(ctx context.Context, a Actor, row channelAction, ids []snowflake.ID, waited time.Duration) channelAction {
+// purge deletes ids, newest first, but those pinned by now, records what came of it and returns row
+// as it is then. One that waited longer than maxQueued, that a or the bot may no longer do, or whose
+// pins can't be read does nothing.
+func (m *Module) purge(ctx context.Context, a Actor, p place, row channelAction, ids []snowflake.ID, waited time.Duration) channelAction {
 	record := *row.details.Purge
 	row.details.Purge, row.state = &record, StateDone
-	if waited > maxQueued {
-		row.state, row.details.Cause = StateFailed, string(causeBusy)
-	} else if err := m.deleteChunks(ctx, a, row.channel, ids, &record.Deleted); err != nil {
+	ids, err := m.recheck(ctx, a, p, ids, waited)
+	if err == nil {
+		err = m.deleteChunks(ctx, a, row.channel, ids, &record.Deleted)
+	}
+	if err != nil {
 		m.log.WarnContext(ctx, "purge stopped", slog.Int64("id", row.id), slog.Any("err", err))
 		row.state, row.details.Cause, row.details.Unclear = purgeEnd(err, record.Deleted)
 	}
 	bctx, cancel := m.queue.Bookkeeping(ctx)
 	defer cancel()
-	m.finish(bctx, row, a.Username)
-	return row
+	return m.finish(bctx, row, a.Username)
+}
+
+// notStartedError is why a queued purge deleted nothing when its turn came.
+type notStartedError struct {
+	cause failCause
+	err   error // nil when cause says it all
+}
+
+func (e *notStartedError) Error() string {
+	if e.err == nil {
+		return string(e.cause)
+	}
+	return string(e.cause) + ": " + e.err.Error()
+}
+
+func (e *notStartedError) Unwrap() error { return e.err }
+
+// recheck is what a queued purge of ids still deletes when its turn comes: the preview and the queue
+// may have taken minutes, so the wait, the permissions and the pins are looked at again. Its error is
+// a *notStartedError: nothing may be deleted.
+func (m *Module) recheck(ctx context.Context, a Actor, p place, ids []snowflake.ID, waited time.Duration) ([]snowflake.ID, error) {
+	if waited > maxQueued {
+		return nil, &notStartedError{cause: causeBusy}
+	}
+	if err := m.stillAllowed(a.Member.UserID, p); err != nil {
+		return nil, err
+	}
+	pins, err := m.pins(ctx, p.ch.ID())
+	switch {
+	case err == nil:
+		return slices.DeleteFunc(slices.Clone(ids), func(id snowflake.ID) bool { return pins[id] }), nil
+	case ctx.Err() != nil:
+		return nil, &notStartedError{cause: causeStopped, err: err}
+	}
+	cause := channelCause(err)
+	if cause == causeOther {
+		cause = causePins
+	}
+	return nil, &notStartedError{cause: cause, err: err}
+}
+
+// stillAllowed is purgeRefusal for user and the bot as the cache has them now, p's channel and its
+// overwrites too; its error is a *notStartedError. An archived thread, which the cache doesn't hold,
+// stays as p has it.
+func (m *Module) stillAllowed(user snowflake.ID, p place) error {
+	ch, ok := p.ch, true
+	if !core.IsThread(ch.Type()) {
+		ch, ok = m.channel(ch.ID())
+	}
+	if !ok {
+		return &notStartedError{cause: causeUnknownChannel}
+	}
+	p, err := m.placeOf(ch, p.inside)
+	if err != nil {
+		return &notStartedError{cause: causeUnknownChannel, err: err}
+	}
+	if m.inLogs(p) {
+		return &notStartedError{cause: causeLogChannel}
+	}
+	mem, ok := m.caches.Member(m.guild, user)
+	if !ok {
+		return &notStartedError{cause: causePermissions, err: fmt.Errorf("moderator %d not cached", user)}
+	}
+	who, err := core.MemberFromCache(m.caches, m.guild, user, &mem)
+	if err != nil {
+		return &notStartedError{cause: causeOther, err: err}
+	}
+	if missing := m.actorLacks(who, p, purgePermission); missing != 0 {
+		return &notStartedError{cause: causePermissions, err: fmt.Errorf("moderator lacks %s", permissionList(missing))}
+	}
+	missing, err := m.botLacks(p, botPurgePermission)
+	if err != nil {
+		return &notStartedError{cause: causeOther, err: err}
+	}
+	if missing != 0 {
+		return &notStartedError{cause: causePermissions, err: fmt.Errorf("bot lacks %s", permissionList(missing))}
+	}
+	return nil
+}
+
+// pins are the IDs of channel's pinned messages, all of them or an error.
+func (m *Module) pins(ctx context.Context, channel snowflake.ID) (map[snowflake.ID]bool, error) {
+	out := map[snowflake.ID]bool{}
+	var before time.Time
+	for {
+		page, err := m.rest.GetChannelPins(channel, before, pinPage, rest.WithCtx(ctx))
+		if err != nil {
+			return nil, fmt.Errorf("read pins: %w", err)
+		}
+		for i := range page.Items {
+			out[page.Items[i].Message.ID] = true
+		}
+		if !page.HasMore {
+			return out, nil
+		}
+		if len(page.Items) == 0 {
+			return nil, errors.New("read pins: an empty page with more to come")
+		}
+		// disgo sends whole seconds: rounded up, so that the other pins of the last one's second come
+		// again rather than never.
+		next := page.Items[len(page.Items)-1].PinnedAt.Truncate(time.Second).Add(time.Second)
+		if !before.IsZero() && !next.Before(before) {
+			return nil, errors.New("read pins: the pages don't go on")
+		}
+		before = next
+	}
 }
 
 // stoppedError is a purge out of time, or shut down, between two chunks: nothing is in doubt.
@@ -414,6 +538,9 @@ func purgeEnd(err error, deleted int) (state, cause string, unclear bool) {
 	state = StatePartial
 	if deleted == 0 {
 		state = StateFailed
+	}
+	if notStarted := (*notStartedError)(nil); errors.As(err, &notStarted) {
+		return StateFailed, string(notStarted.cause), false
 	}
 	if stopped := (*stoppedError)(nil); errors.As(err, &stopped) {
 		return state, string(causeStopped), false
@@ -464,11 +591,10 @@ func chunks(ids []snowflake.ID) [][]snowflake.ID {
 	return out
 }
 
-// purgeOutcome is row as an Outcome: the action was taken on, and its row, which the answer reads,
-// says how it went.
+// purgeOutcome is row as an Outcome: the action was taken on, and its row says how it went.
 func purgeOutcome(row channelAction) Outcome {
 	d := row.details.Purge
-	out := Outcome{Asked: ActionPurge, Action: ActionPurge, Done: true, Row: row.id}
+	out := Outcome{Asked: ActionPurge, Action: ActionPurge, Done: true, Row: row}
 	out.Audit = msgAuditPurge(channelText(row.channel), d.Deleted, d.Asked)
 	switch {
 	case row.state == StateRunning:
@@ -479,7 +605,7 @@ func purgeOutcome(row channelAction) Outcome {
 		out.Msg = msgBusy()
 	case row.state == StateFailed:
 		out.Msg = msgChannelFailed(ActionPurge, row.details.Cause)
-	case row.state == StatePartial:
+	case row.state == StatePartial || d.Deleted < d.Asked: // done, but for messages pinned since
 		out.Msg = msgPurgePartial(d.Deleted, d.Asked, row.details.Cause)
 	default:
 		out.Msg = msgPurgeDone(d.Deleted, d.Kept, d.Scanned)

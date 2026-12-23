@@ -85,6 +85,8 @@ const causeLabels: Readonly<Record<string, MessageId>> = {
   archived: "mod.cause.archived",
   stopped: "mod.cause.stopped",
   busy: "mod.cause.busy",
+  log_channel: "mod.cause.log_channel",
+  pins: "mod.cause.pins",
 };
 
 /** An action's state, and whether it needs a look. One Discord didn't answer never reads as failed. */
@@ -97,6 +99,15 @@ export function stateOf(a: ChannelAction): { readonly text: string; readonly bad
   return Object.hasOwn(causeLabels, a.cause)
     ? { text: t("mod.stateCause", { state, cause: labelOf(causeLabels, a.cause) }), bad }
     : { text: state, bad };
+}
+
+/** How long after its start an action may still end: two minutes in the queue and two at work. One
+ * running past that lost its result, and only the bot's next start ends it. */
+const runningMaxMs = 5 * 60_000;
+
+/** Whether an action's result is still to come. */
+export function unfinished(a: ChannelAction): boolean {
+  return a.state === StateRunning && Date.now() - Date.parse(a.createdAt) < runningMaxMs;
 }
 
 /** How many of a purge's messages are gone: a running one's, or one the bot was stopped in, isn't

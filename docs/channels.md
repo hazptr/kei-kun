@@ -45,8 +45,8 @@ Filters combine, and look in forwarded messages too. `before` and `after` must b
 channel, else it is refused.
 
 **Never deleted**: pinned messages, a forum post's opening message, notices Discord doesn't let anyone
-delete, messages older than 14 days, and anything sent after the command. The log channels can't be
-purged (`Log channel.`). Without `count`, more than 500 matches are refused (`Over 500 messages.`).
+delete, messages older than 14 days, and anything sent after the command. The log channels and their
+threads can't be purged (`Log channel.`). Without `count`, more than 500 matches are refused (`Over 500 messages.`).
 
 A search reads 1000 messages at most. When it ends there, or at 14 days, before the count or `after`,
 the answer says so: `Scanned: 1000.`, `Older than 14 days: kept.`
@@ -54,7 +54,8 @@ the answer says so: `Scanned: 1000.`, `Older than 14 days: kept.`
 ### Preview
 
 More than 50 messages, every *Purge to here* and every purge from the dashboard are shown first: how many,
-and the times of the oldest and the newest. **Delete** then deletes exactly those messages. A preview
+and the times of the oldest and the newest. **Delete** then deletes exactly those messages, one edited meanwhile too, but
+none pinned meanwhile. A preview
 works once, for 10 minutes, for the moderator it was shown to and in its channel; otherwise `Expired.`
 At most 50 are kept, in memory: a new one past that drops the oldest, and a restart drops all.
 
@@ -63,16 +64,24 @@ At most 50 are kept, in memory: a new one past that drops the oldest, and a rest
 Purges run on a queue, one at a time per channel, four at once, newest messages first, at most 100 per
 request. A message someone else deleted meanwhile is no failure.
 
+When its turn comes, the moderator's and the bot's permissions are checked again and the channel's pins
+read again. Messages pinned since they were picked are kept: the answer, the row and the post say how many
+of those picked are gone. If the permissions or the pins say no, or the pins can't be read, nothing is
+deleted and the row fails with its cause.
+
 | Answer | |
 |---|---|
 | `Purge: 340 deleted.` | All of them |
+| `Purge: 339 of 340 deleted.` | One was pinned meanwhile |
 | `Purge: 200 of 340 deleted: missing permissions.` | It stopped at the first failure |
 | `Purge: 200 of 340 confirmed. No answer from Discord.` | It stopped as Discord gave no clear answer: up to 100 more may be gone |
-| `Purge failed: missing permissions.` | Nothing deleted |
+| `Purge failed: missing permissions.` | Nothing deleted. Also `pins unreadable`, `log channel`, `channel deleted`, `rate limited` |
 | `Queued.` | Not over after 10 seconds; the result is in the mod log and the history |
 | `Busy. Nothing done.` | 64 purges wait already, or this one waited for 2 minutes |
 
-A purge gets 2 minutes. The message log posts the deleted messages as for any bulk delete, one
+A purge gets 2 minutes. The messages are picked down to 14 days less 15 minutes, of which the preview, the
+queue and the deleting take 14 at most; the search itself may take one more. Should a message grow too old
+all the same, Discord refuses its request and the purge ends partial. The message log posts the deleted messages as for any bulk delete, one
 transcript per request.
 
 ## Slowmode

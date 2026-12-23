@@ -122,7 +122,8 @@ func (m *Module) setSlowmode(r *http.Request, req Slowmode) (ChannelAction, erro
 	return m.actInChannel(r, func(a Actor, p place) (Prepared, core.Msg, error) { return m.prepareSlowmode(a, p, req.Delay) })
 }
 
-// actInChannel runs the action prepare makes in {channel}, and answers with its row.
+// actInChannel runs the action prepare makes in {channel}, and answers with its row, as the action
+// holds it: once Discord took it, no failed read may make it an error.
 func (m *Module) actInChannel(r *http.Request, prepare func(a Actor, p place) (Prepared, core.Msg, error)) (ChannelAction, error) {
 	a, err := viewerActor(r)
 	if err != nil {
@@ -137,7 +138,7 @@ func (m *Module) actInChannel(r *http.Request, prepare func(a Actor, p place) (P
 	if err != nil {
 		return ChannelAction{}, err
 	}
-	return m.actionView(r, out.Row)
+	return m.wireAction(out.Row), nil
 }
 
 // getChannelAction answers GET /channel-actions/{id}.

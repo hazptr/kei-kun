@@ -271,7 +271,7 @@ describe("a minute of each page", () => {
     ],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
-    ["/m/mod/channels", { "/api/m/mod/channels": 1 }],
+    ["/m/mod/channels", { "/api/m/mod/channels": 1, "/api/m/mod/channel-actions": 6 }],
     ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
     ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
     ["/m/tags", { "/api/m/tags/tags": 6 }],

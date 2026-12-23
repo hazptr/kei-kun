@@ -2,6 +2,7 @@ package mod
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"time"
@@ -93,6 +94,8 @@ func slowmodeUpdate(t discord.ChannelType, n int) discord.ChannelUpdate {
 // slowmodeOf is ch's delay in seconds; 0 for none, or a channel without slowmode.
 func slowmodeOf(ch discord.GuildChannel) int {
 	switch c := ch.(type) {
+	case discord.GuildThread:
+		return threadSlowmode(c)
 	case discord.GuildForumChannel:
 		return c.RateLimitPerUser
 	case discord.GuildMediaChannel:
@@ -104,6 +107,19 @@ func slowmodeOf(ch discord.GuildChannel) int {
 	}
 }
 
+// threadSlowmode is th's delay in seconds. disgo v0.20 keeps it but answers 0 from
+// GuildThread.RateLimitPerUser, so it is read from the thread's JSON, the only way out.
+func threadSlowmode(th discord.GuildThread) int {
+	var v struct {
+		RateLimitPerUser int `json:"rate_limit_per_user"`
+	}
+	data, err := json.Marshal(th)
+	if err != nil || json.Unmarshal(data, &v) != nil {
+		return 0 // can't happen: it is disgo's own JSON
+	}
+	return v.RateLimitPerUser
+}
+
 // runSlowmode records the slowmode, sets it and records how that went.
 func (m *Module) runSlowmode(ctx context.Context, a Actor, p place, n int) (Outcome, core.Msg, error) {
 	row, err := m.begin(ctx, a, p, ActionSlowmode, actionDetails{Delay: &n})
@@ -112,7 +128,7 @@ func (m *Module) runSlowmode(ctx context.Context, a Actor, p place, n int) (Outc
 	}
 	_, err = m.rest.UpdateChannel(row.channel, slowmodeUpdate(p.ch.Type(), n), rest.WithCtx(ctx), m.auditReason(a))
 	delay, id := seconds(n), channelText(row.channel)
-	out := Outcome{Asked: ActionSlowmode, Action: ActionSlowmode, Row: row.id, Err: err}
+	out := Outcome{Asked: ActionSlowmode, Action: ActionSlowmode, Err: err}
 	switch {
 	case err == nil:
 		row.state, out.Done = StateDone, true
@@ -132,6 +148,6 @@ func (m *Module) runSlowmode(ctx context.Context, a Actor, p place, n int) (Outc
 	}
 	ctx, cancel := bookkeeping(ctx)
 	defer cancel()
-	m.finish(ctx, row, a.Username)
+	out.Row = m.finish(ctx, row, a.Username)
 	return out, core.Msg{}, nil
 }

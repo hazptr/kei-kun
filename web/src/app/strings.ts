@@ -446,6 +446,8 @@ const messages = {
   "mod.cause.archived": "archived",
   "mod.cause.stopped": "stopped",
   "mod.cause.busy": "busy",
+  "mod.cause.log_channel": "log channel",
+  "mod.cause.pins": "pins unreadable",
 
   "form.count": "{count} / {max}",
   "form.changedElsewhere": "Changed elsewhere",

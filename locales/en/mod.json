@@ -457,9 +457,9 @@
     "description": "Reply to a purge that deleted every message it picked. kept is age when messages older than 14 days, which Discord doesn't delete in bulk, ended the search, scan when the limit of messages searched did, empty otherwise; scanned is how many were searched.",
     "placeholders": { "deleted": { "type": "int" }, "kept": { "type": "String" }, "scanned": { "type": "int" } }
   },
-  "purge.partial": "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+  "purge.partial": "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
   "@purge.partial": {
-    "description": "Reply to a purge that stopped halfway. cause is why Discord refused, empty when it is none of those.",
+    "description": "Reply to a purge that stopped halfway, or left messages pinned since they were picked. cause is why it stopped, empty when it is none of those.",
     "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" }, "cause": { "type": "String" } }
   },
   "purge.unconfirmed": "Purge: {deleted, number} of {asked, number} confirmed. No answer from Discord.",
@@ -570,9 +570,9 @@
   "@slowmode.archived": {
     "description": "Refusal: the thread is archived, so its slowmode can't be set."
   },
-  "channel_failed": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+  "channel_failed": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
   "@channel_failed": {
-    "description": "Reply to a channel action Discord refused: nothing was done. cause is why Discord refused, empty when it is none of those.",
+    "description": "Reply to a channel action Discord refused, or a purge that could no longer start: nothing was done. cause is why, empty when it is none of those.",
     "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" } }
   },
   "log.title": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}",
@@ -618,9 +618,9 @@
     "description": "The mod log's post about a purge that deleted every message it picked.",
     "placeholders": { "deleted": { "type": "int" } }
   },
-  "log.partial": "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}",
+  "log.partial": "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}",
   "@log.partial": {
-    "description": "The mod log's post about a purge that stopped halfway. cause is why Discord refused, empty when it is none of those.",
+    "description": "The mod log's post about a purge that stopped halfway, or left messages pinned since they were picked. cause is why it stopped, empty when it is none of those.",
     "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" }, "cause": { "type": "String" } }
   },
   "log.unconfirmed": "{deleted, number} of {asked, number} confirmed, no answer from Discord",
@@ -642,7 +642,7 @@
     "description": "The mod log's post about a slowmode Discord gave no clear answer to: it may have been set.",
     "placeholders": { "delay": { "type": "Duration", "format": "value" } }
   },
-  "log.failed": "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}",
+  "log.failed": "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} log_channel {Failed: log channel} pins {Failed: pins unreadable} other {Failed}}",
   "@log.failed": {
     "description": "The mod log's post about a channel action that did nothing. cause is why, empty when it is none of those.",
     "placeholders": { "cause": { "type": "String" } }

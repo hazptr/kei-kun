@@ -114,14 +114,23 @@ func (m *Module) placeRefusal(a Actor, p place, perm, botPerm discord.Permission
 	if missing := m.actorLacks(a.Member, p, perm); missing != 0 {
 		return msgMissingHere(permissionList(missing)), nil
 	}
-	bot, err := core.CachedMember(m.caches, m.guild, m.self.ID())
+	missing, err := m.botLacks(p, botPerm)
 	if err != nil {
-		return core.Msg{}, fmt.Errorf("bot: %w", err)
+		return core.Msg{}, err
 	}
-	if missing := m.lacks(p, bot, botPerm); missing != 0 {
+	if missing != 0 {
 		return msgBotLacksHere(permissionList(missing)), nil
 	}
 	return core.Msg{}, nil
+}
+
+// botLacks are the permissions the bot lacks for perm in p.
+func (m *Module) botLacks(p place, perm discord.Permissions) (discord.Permissions, error) {
+	bot, err := core.CachedMember(m.caches, m.guild, m.self.ID())
+	if err != nil {
+		return 0, fmt.Errorf("bot: %w", err)
+	}
+	return m.lacks(p, bot, perm), nil
 }
 
 // permissionList names p for a refusal, by Discord's own names.
