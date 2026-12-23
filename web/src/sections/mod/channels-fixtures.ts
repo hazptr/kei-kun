@@ -9,7 +9,16 @@ export const rowan = "1100000000000000001";
 export const ana = "1188000000000000472";
 
 function channel(id: string, name: string, over: Partial<Channel> = {}): Channel {
-  return { id, name, type: 0, parentId: null, delay: 0, actions: ["purge", "slowmode"], ...over };
+  return {
+    id,
+    name,
+    type: 0,
+    parentId: null,
+    delay: 0,
+    actions: ["purge", "slowmode"],
+    lock: null,
+    ...over,
+  };
 }
 
 export function channels(over: Partial<Channel> = {}): Channel[] {
@@ -46,6 +55,10 @@ export function action(over: Partial<ChannelAction> = {}): ChannelAction {
     source: "dashboard",
     state: "done",
     cause: "",
+    reason: "",
+    endsAt: null,
+    endChanged: false,
+    kept: 0,
     unclear: false,
     createdAt: "2026-12-12T12:01:00Z",
     finishedAt: "2026-12-12T12:01:05Z",

@@ -20,8 +20,8 @@ import (
 )
 
 // What staff do to a channel (ADR 0025 §4): each action's row is running before anything changes on
-// Discord and gets its result once, with a post in the mod log. Purges run on the module's queue,
-// one at a time in a channel.
+// Discord and gets its result once, with a post in the mod log. Purges and the work of
+// locks run on the module's queue, one at a time in a channel.
 
 // The queue's bounds (ADR 0025 §4).
 const (
@@ -43,8 +43,8 @@ func queueConfig(global actionq.GlobalLimit) actionq.Config {
 	}
 }
 
-// Drain implements core.Drainer: the queued purges run within ctx. One dropped keeps its row
-// running, for the next start to end.
+// Drain implements core.Drainer: the queued purges and locks run within ctx. A purge dropped keeps
+// its row running, for the next start to end; a lock is taken up again by it.
 func (m *Module) Drain(ctx context.Context) error {
 	if err := m.queue.Drain(ctx); err != nil {
 		return fmt.Errorf("channel actions: %w", err)
@@ -68,14 +68,9 @@ func (m *Module) interrupt(ctx context.Context) error {
 
 // begin records a's action on p as running. An error means nothing may be done.
 func (m *Module) begin(ctx context.Context, a Actor, p place, action string, d actionDetails) (channelAction, error) {
-	d.Name = p.ch.Name()
-	if p.perms.ID() != p.ch.ID() {
-		d.Parent, d.Private = p.perms.ID(), p.private()
-	}
-	row := channelAction{
-		channel: p.ch.ID(), action: action, moderator: a.Member.UserID, source: a.Via, state: StateRunning,
-		details: d, createdAt: m.now(),
-	}
+	at := placeDetails(p)
+	d.Name, d.Parent, d.Private = at.Name, at.Parent, at.Private
+	row := newAction(a, p.ch.ID(), action, d, m.now())
 	var err error
 	if row.id, err = insertAction(ctx, m.db, m.guild, row); err != nil {
 		return channelAction{}, fmt.Errorf("%s in %d: %w", action, row.channel, err)
@@ -112,6 +107,12 @@ func (m *Module) postAction(ctx context.Context, row channelAction, moderator st
 	}
 	raw(msgLogChannel(), "<#"+row.channel.String()+">")
 	raw(msgLogModerator(), discordfmt.UserLine(row.moderator, moderator))
+	if row.reason != "" {
+		raw(msgLogReasonField(), discordfmt.Escape(row.reason))
+	}
+	if row.endsAt != nil {
+		raw(msgLogUntil(), endsText(*row.endsAt))
+	}
 	if r := row.details.Purge; r != nil {
 		if r.Filters.Member != 0 {
 			raw(msgLogMember(), discordfmt.UserLine(r.Filters.Member, ""))
@@ -143,6 +144,10 @@ func (row channelAction) color() int {
 
 // result is what came of row, in the mod log.
 func (row channelAction) result() core.Msg {
+	switch row.action {
+	case ActionLock, ActionUnlock:
+		return row.lockResult()
+	}
 	d := row.details
 	switch {
 	case row.state == StateInterrupted && !d.Unclear:
@@ -166,6 +171,23 @@ func (row channelAction) result() core.Msg {
 	}
 }
 
+// lockResult is result for a lock or unlock.
+func (row channelAction) lockResult() core.Msg {
+	d := row.details
+	switch {
+	case d.Cause == string(causeReplaced), d.Cause == string(causeAlreadyLocked):
+		return msgLogLock(d.Cause, 0)
+	case row.state == StateFailed:
+		return msgLogFailed(d.Cause)
+	case d.EndChanged:
+		return msgLogLock("end_changed", 0)
+	case row.action == ActionUnlock:
+		return msgLogLock("unlocked", d.Kept)
+	default:
+		return msgLogLock("locked", d.Kept)
+	}
+}
+
 // seconds is n seconds.
 func seconds(n int) time.Duration { return time.Duration(n) * time.Second }
 
@@ -178,6 +200,9 @@ const (
 	causeBusy           failCause = "busy"    // never started
 	causeLogChannel     failCause = "log_channel"
 	causePins           failCause = "pins" // they couldn't be read
+	causeNoAnswer       failCause = "no_answer"
+	causeAlreadyLocked  failCause = "already"  // nobody a lock is for could write
+	causeReplaced       failCause = "replaced" // a later lock or unlock took its place
 )
 
 // channelCause is why Discord refused a call about a channel.

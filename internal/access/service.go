@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 )
@@ -157,6 +158,26 @@ func (s *Service) In(m core.Member, scope core.ScopeID) bool {
 	}
 	snap := s.current()
 	return snap.memberGroups(&m)&snap.scopes[i] != 0
+}
+
+// Roles are the roles of the groups assigned to scope, sorted, for a feature that acts on roles
+// rather than a member; none for an undeclared scope (logged once). @everyone is never one: a
+// record that would make it one doesn't apply. The owner and Administrators, who count as Staff without a role of it, aren't told.
+func (s *Service) Roles(scope core.ScopeID) []snowflake.ID {
+	i, declared := s.cat.scopeIdx[scope]
+	if !declared {
+		s.undeclared("scope", string(scope))
+		return nil
+	}
+	snap := s.current()
+	var out []snowflake.ID
+	for id, r := range snap.roles {
+		if r.groups&snap.scopes[i] != 0 {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // ScopeDeclared reports whether scope is a declared scope.

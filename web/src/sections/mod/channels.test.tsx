@@ -27,14 +27,16 @@ function setup({
   answers = [],
   caps = [],
   path = page,
+  list = channels(),
 }: {
   rows?: ChannelAction[];
   answers?: readonly unknown[];
   caps?: string[];
   path?: string;
+  list?: readonly Channel[];
 } = {}) {
   const state = {
-    channels: channels() as readonly Channel[],
+    channels: list,
     rows,
     one: undefined as ChannelAction | undefined,
   };
@@ -209,6 +211,90 @@ describe("Slowmode", () => {
     const dialog = await openDialog(view, "Slowmode general");
     await view.user.type(dialog.getByRole("textbox", { name: "Delay" }), "9{Enter}");
     expect(await dialog.findByText("Slowmode: 0 to 6h, whole seconds.")).toBeDefined();
+  });
+});
+
+describe("Lock", () => {
+  const lock = { state: "active", endsAt: null };
+  const locked = channels({ lock, actions: ["purge", "slowmode", "lock", "unlock"] });
+  const open = channels({ actions: ["purge", "slowmode", "lock"] });
+  const done = (over: Partial<ChannelAction> = {}) =>
+    action({ action: "lock", purge: null, ...over });
+
+  it("locks for a while, with a reason, and shows it", async () => {
+    const view = setup({ answers: [done()], list: open });
+    const dialog = await openDialog(view, "Lock general");
+    expect(screen.queryByRole("button", { name: "Unlock general" })).toBeNull();
+    await view.user.type(dialog.getByRole("textbox", { name: "For" }), " 2h ");
+    await view.user.type(dialog.getByRole("textbox", { name: "Reason" }), "raid");
+    const endsAt = "2026-12-12T14:01:00Z";
+    view.state.channels = channels({ lock: { state: "active", endsAt } });
+    await view.user.click(dialog.getByRole("button", { name: "Lock" }));
+    expect(await screen.findByText(`Locked: Until ${fullTime(endsAt)}`)).toBeDefined();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(view.sent).toEqual([
+      ["POST", `${base}/channels/${general}/lock`, { for: "2h", reason: "raid" }],
+    ]);
+  });
+
+  it("without a time or reason sends neither, and says when it was locked already", async () => {
+    const view = setup({ answers: [done({ state: "failed", cause: "already" })], list: open });
+    const dialog = await openDialog(view, "Lock general");
+    await view.user.click(dialog.getByRole("button", { name: "Lock" }));
+    expect((await dialog.findByText("Failed: already locked")).className).not.toContain(
+      "text-destructive",
+    );
+    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, {}]]);
+  });
+
+  it("changes the end of a lock, keeping what is typed through a refetch", async () => {
+    const view = setup({ answers: [done({ endChanged: true })], list: locked });
+    const dialog = await openDialog(view, "Lock end of general");
+    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "1d");
+    await refetched(view.queryClient);
+    expect(dialog.getByRole("textbox", { name: "For" })).toHaveProperty("value", "1d");
+    await view.user.click(dialog.getByRole("button", { name: "Lock end" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, { for: "1d" }]]);
+  });
+
+  it("follows an unlock until it ends, and says what others had changed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const running = done({
+      action: "unlock",
+      state: "running",
+      cause: "no_answer",
+      createdAt: new Date().toISOString(),
+      finishedAt: null,
+    });
+    const view = setup({ answers: [running], list: locked });
+    view.state.one = running;
+    const dialog = await openDialog(view, "Unlock general");
+    await view.user.click(dialog.getByRole("button", { name: "Unlock" }));
+    expect(await dialog.findByText("Running: no answer from Discord")).toBeDefined();
+    view.state.one = done({ action: "unlock", kept: 2 });
+    view.state.channels = open;
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await dialog.findByText("Changed since: 2, kept")).toBeDefined();
+    expect(dialog.getByText("Done")).toBeDefined();
+    await waitFor(() => expect(screen.queryByText("Locked")).toBeNull());
+    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/unlock`, {}]]);
+  });
+
+  it("stays open with the refusal", async () => {
+    const view = setup({ answers: [apiError(409, CodeRefused, "For: 1m to 4w.")], list: open });
+    const dialog = await openDialog(view, "Lock general");
+    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "soon{Enter}");
+    expect(await dialog.findByText("For: 1m to 4w.")).toBeDefined();
+  });
+
+  it("is read again soon while it is being made or taken back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = setup({ list: channels({ lock: { state: "lifting", endsAt: null } }) });
+    expect(await screen.findByText("Unlocking")).toBeDefined();
+    view.state.channels = channels();
+    await act(() => vi.advanceTimersByTimeAsync(pollMs + 100));
+    expect(screen.queryByText("Unlocking")).toBeNull();
   });
 });
 
@@ -414,6 +500,33 @@ describe("History", () => {
     expect(link.getAttribute("href")).toBe(
       `/m/modlog/messages?channel=${general}&from=${day}&to=${day}`,
     );
+  });
+
+  it("says a lock's end and reason, and what it replaced", async () => {
+    const endsAt = "2026-12-12T14:01:00Z";
+    const lock = (over: Partial<ChannelAction>) => action({ action: "lock", purge: null, ...over });
+    setup({
+      rows: [
+        lock({ id: "9", action: "unlock", kept: 1 }),
+        lock({ id: "8", endChanged: true }),
+        lock({ id: "7", endsAt, reason: "raid" }),
+        lock({ id: "6", state: "interrupted", cause: "replaced" }),
+      ],
+    });
+    const table = await screen.findByRole("table");
+    const cells = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => {
+        const c = within(r).getAllByRole("cell");
+        return [c[0], c[3], c[4]].map((x) => x?.textContent);
+      });
+    expect(cells).toEqual([
+      ["Unlock", "Changed since: 1, kept", "Done"],
+      ["Lock", "End changedUntil unlocked", "Done"],
+      ["Lock", `Until ${fullTime(endsAt)}raid`, "Done"],
+      ["Lock", "Until unlocked", "Interrupted: replaced"],
+    ]);
   });
 
   it("links no messages for a viewer who can't read them", async () => {

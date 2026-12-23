@@ -75,9 +75,9 @@
   "@scope_protected_help": {
     "description": "Scope help (mod.protected)."
   },
-  "off_note": "Temporary bans don't end while off.",
+  "off_note": "Temporary bans and locks don't end while off.",
   "@off_note": {
-    "description": "Note under the module's mode control on the dashboard when Off is chosen: a temporary ban whose end comes while the module is off stays until it is on again."
+    "description": "Note under the module's mode control on the dashboard when Off is chosen: a temporary ban or a channel's lock whose end comes while the module is off stays until it is on again."
   },
   "acted": "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
   "@acted": {
@@ -436,9 +436,9 @@
   },
   "cap_channels": "Manage channels",
   "@cap_channels": {
-    "description": "Capability label (mod.channels): set a channel's slowmode."
+    "description": "Capability label (mod.channels): set a channel's slowmode, lock and unlock it."
   },
-  "cap_channels_help": "Set slowmode with /slowmode or on the Channels page.",
+  "cap_channels_help": "Set slowmode, lock and unlock channels with /slowmode, /lock and /unlock or on the Channels page.",
   "@cap_channels_help": {
     "description": "Capability help (mod.channels)."
   },
@@ -542,7 +542,7 @@
   },
   "queued": "Queued.",
   "@queued": {
-    "description": "Reply to a purge still waiting or running after 10 seconds: its result is posted to the mod log."
+    "description": "Reply to a purge, or a channel's lock or unlock, still waiting or running after 10 seconds: its result is posted to the mod log."
   },
   "expired": "Expired.",
   "@expired": {
@@ -568,14 +568,14 @@
   },
   "slowmode.archived": "Archived.",
   "@slowmode.archived": {
-    "description": "Refusal: the thread is archived, so its slowmode can't be set."
+    "description": "Refusal: the thread is archived, so its slowmode can't be set, nor can it be locked."
   },
-  "channel_failed": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
+  "channel_failed": "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
   "@channel_failed": {
     "description": "Reply to a channel action Discord refused, or a purge that could no longer start: nothing was done. cause is why, empty when it is none of those.",
     "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" } }
   },
-  "log.title": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}",
+  "log.title": "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}}",
   "@log.title": {
     "description": "Title of the mod log's post about what staff did to a channel.",
     "placeholders": { "action": { "type": "String" } }
@@ -751,13 +751,140 @@
   "@health.tempbans": {
     "description": "Health figure: how many temporary bans the bot still has to end."
   },
-  "health.purges": "Purges",
-  "@health.purges": {
-    "description": "Health queue: the purges waiting and running."
+  "health.actions": "Purges and locks",
+  "@health.actions": {
+    "description": "Health queue: the purges, and the channels being locked or unlocked, waiting and running."
+  },
+  "health.locks": "Locked channels",
+  "@health.locks": {
+    "description": "Health figure: how many channels the bot keeps locked."
+  },
+  "health.lock_failing": "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying",
+  "@health.lock_failing": {
+    "description": "Health problem: channels whose locking has failed three times or more in a row.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "health.unlock_failing": "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying",
+  "@health.unlock_failing": {
+    "description": "Health problem: channels whose unlocking has failed three times or more in a row.",
+    "placeholders": { "n": { "type": "int" } }
   },
   "health.unban_failing": "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why",
   "@health.unban_failing": {
     "description": "Health problem: temporary bans whose end has failed three times or more; the bot keeps trying.",
     "placeholders": { "n": { "type": "int" } }
+  },
+  "scope_lock_exempt": "Write in locked channels",
+  "@scope_lock_exempt": {
+    "description": "Scope label (mod.lock_exempt): roles that keep writing in a channel the bot locked."
+  },
+  "scope_lock_exempt_help": "They keep writing in a locked channel if they could before.",
+  "@scope_lock_exempt_help": {
+    "description": "Scope help (mod.lock_exempt)."
+  },
+  "lock.done": "Locked.{kept, plural, =0 {} other { # changed since: kept.}}",
+  "@lock.done": {
+    "description": "Reply to /lock: the channel is locked. kept is how many permissions someone else changed while it was being locked, which stay as they are.",
+    "placeholders": { "kept": { "type": "int" } }
+  },
+  "lock.already": "Already locked.",
+  "@lock.already": {
+    "description": "Reply to /lock: nobody but staff could write in the channel, so nothing was changed."
+  },
+  "lock.end_changed": "Lock end changed.",
+  "@lock.end_changed": {
+    "description": "Reply to /lock in a locked channel: the lock has another end now, or none."
+  },
+  "lock.failing": "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again.",
+  "@lock.failing": {
+    "description": "Reply to /lock or /unlock: it didn't work and the bot keeps trying. cause is why, empty when it is none of those.",
+    "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" } }
+  },
+  "lock.replaced": "Replaced by a later action.",
+  "@lock.replaced": {
+    "description": "Reply to /lock or /unlock: before it was done someone asked for the opposite."
+  },
+  "lock.lockdown": "Lockdown running.",
+  "@lock.lockdown": {
+    "description": "Refusal: the channel is locked by a lockdown of the server, which has its own end."
+  },
+  "lock.none_here": "No lock here.",
+  "@lock.none_here": {
+    "description": "Refusal: the channel is of a kind that can't be locked (a category)."
+  },
+  "lock.range": "For: {low} to {high}.",
+  "@lock.range": {
+    "description": "Refusal: how long /lock is for isn't a duration or is out of range.",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
+  },
+  "lock.ended_reason": "Lock ended",
+  "@lock.ended_reason": {
+    "description": "Reason in Discord's audit log of the bot's unlocking a channel at the end of its lock, in the server's language."
+  },
+  "unlock.done": "Unlocked.{kept, plural, =0 {} other { # changed since: kept.}}",
+  "@unlock.done": {
+    "description": "Reply to /unlock: the channel is as it was before the lock. kept is how many permissions someone else changed while it was locked, which stay as they are.",
+    "placeholders": { "kept": { "type": "int" } }
+  },
+  "unlock.none": "No lock.",
+  "@unlock.none": {
+    "description": "Refusal: the bot didn't lock the channel."
+  },
+  "unlock.running": "Unlocking.",
+  "@unlock.running": {
+    "description": "Refusal: the channel is being unlocked already; the bot tries again at once."
+  },
+  "notice.locked": "Locked.",
+  "@notice.locked": {
+    "description": "Message the bot posts in a channel it locked, in the server's language."
+  },
+  "notice.locked_until": "Locked until {time}.",
+  "@notice.locked_until": {
+    "description": "Message the bot posts in a channel it locked for a time, in the server's language. time is Discord's date-time markup.",
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "notice.unlocked": "Unlocked.",
+  "@notice.unlocked": {
+    "description": "Message the bot posts in a channel it unlocked, in the server's language."
+  },
+  "log.reason_field": "Reason",
+  "@log.reason_field": {
+    "description": "Field name in the mod log's post about what staff did to a channel: why."
+  },
+  "log.until": "Until",
+  "@log.until": {
+    "description": "Field name in the mod log's post about a channel's lock: when it ends."
+  },
+  "log.lock": "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
+  "@log.lock": {
+    "description": "The mod log's post about a channel's lock or unlock: what came of it. kept is how many permissions someone else changed meanwhile, which stay as they are.",
+    "placeholders": { "outcome": { "type": "String" }, "kept": { "type": "int" } }
+  },
+  "audit.lock": "{action, select, lock {lock} other {unlock}}: channel {channel}, {state}",
+  "@audit.lock": {
+    "description": "The dashboard's audit trail: a channel (its ID) locked or unlocked, and the action's state as stored when the request was answered (running, done, partial, failed, interrupted).",
+    "placeholders": { "action": { "type": "String" }, "channel": { "type": "String" }, "state": { "type": "String" } }
+  },
+  "cmd_lock": "Lock a channel: only staff can write",
+  "@cmd_lock": {
+    "description": "Discord command description of /lock.",
+    "x-discord": "description"
+  },
+  "cmd_unlock": "Unlock a channel the bot locked",
+  "@cmd_unlock": {
+    "description": "Discord command description of /unlock.",
+    "x-discord": "description"
+  },
+  "opt_lock_for": "For how long, {low} to {high} (default: until unlocked)",
+  "@opt_lock_for": {
+    "description": "Discord option description: how long /lock is for.",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } },
+    "example": { "low": "1m", "high": "4w" },
+    "x-discord": "description"
+  },
+  "opt_lock_channel": "The channel (default: this one)",
+  "@opt_lock_channel": {
+    "description": "Discord option description: the channel to lock or unlock.",
+    "x-discord": "description"
   }
 }

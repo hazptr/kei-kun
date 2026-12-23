@@ -28,6 +28,8 @@ const (
 	cmdUnban     = "unban"
 	cmdPurge     = ActionPurge
 	cmdSlowmode  = ActionSlowmode
+	cmdLock      = ActionLock
+	cmdUnlock    = ActionUnlock
 	// cmdPurgeHere is the message command's name in English: its path and its key.
 	cmdPurgeHere = "Purge to here"
 
@@ -47,6 +49,7 @@ const (
 	optAfter          = "after"
 	optDelay          = "delay"
 	optChannel        = "channel"
+	optFor            = "for"
 )
 
 // failCause is why Discord refused a member action, as the answer names it: a key of

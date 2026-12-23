@@ -75,11 +75,15 @@ func (e testEnv) restarted() testEnv {
 	return e
 }
 
-// unbanless is the module without its unban loop, whose steps the tests take one by one.
-type unbanless struct{ *Module }
+// loopless is the module without the loops whose steps the tests take one by one: that of the unbans,
+// and with lockless that of the locks.
+type loopless struct {
+	*Module
+	lockless bool
+}
 
-func (m unbanless) Jobs() []core.Job {
-	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool { return j.Name == "unban" })
+func (m loopless) Jobs() []core.Job {
+	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool { return j.Name == "unban" || m.lockless && j.Name == "locks" })
 }
 
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
@@ -102,7 +106,9 @@ type envOpts struct {
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
 	shared  core.Source[core.Shared] // the settings; the mod log alone when nil
-	wait    time.Duration            // how long a purge waits for its result, answerWait's when 0
+	wait    time.Duration            // how long a purge or lock waits for its result, the module's own when 0
+	// lockless: the locks' work isn't done but by the test.
+	lockless bool
 }
 
 // twoLocales answer the member with one printer and write what the server reads with another.
@@ -185,7 +191,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.wait != 0 {
 		m.purgeWait = o.wait
 	}
-	if err := h.Register(unbanless{m}); err != nil {
+	if err := h.Register(loopless{Module: m, lockless: o.lockless}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -288,11 +294,11 @@ func TestCommands(t *testing.T) {
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
 	}
-	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode"}
+	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v", names, want)
 	}
-	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2, 6, 2} {
+	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2, 6, 2, 3, 1} {
 		if len(cmds[i].Create.Options) != n {
 			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
@@ -434,6 +440,8 @@ func TestGates(t *testing.T) {
 			return pressIn(c, general, "/mod/purge/x", testNow(), u, r...)
 		}, []string{"Expired.", "Expired.", "Expired.", "Expired.", "Missing: Manage Messages.", refused, failed}},
 		{"slowmode", inChannel("slowmode", `{"type":3,"name":"delay","value":"30s"}`), action("Manage Channels", false)},
+		{"lock", inChannel("lock", ""), action("Manage Channels", false)},
+		{"unlock", inChannel("unlock", ""), action("Manage Channels", false)},
 	}
 	// One database and host for every caller: cases are read or added, never edited.
 	e := newChannelEnv(t, envOpts{})
@@ -690,7 +698,7 @@ func testAccess(tb testing.TB) *accesstest.Access {
 // TestDeclarations pins the module's IDs, defaults and gates: grants are stored by ID.
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
-	var got []string
+	got := make([]string, 0, len(Capabilities()))
 	for _, c := range Capabilities() {
 		got = append(got, fmt.Sprintf("%s %v perm=%d req=%t danger=%t sens=%t", c.ID, c.Default, c.Permission, c.Required,
 			c.Dangerous, c.Sensitive))
@@ -709,9 +717,12 @@ func TestDeclarations(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities\n got %v\nwant %v", got, want)
 	}
-	if sc := Scopes(); len(sc) != 1 || sc[0].ID != "mod.protected" || fmt.Sprint(sc[0].Default) != "[staff]" ||
-		sc[0].Editor != "access.manage" {
-		t.Errorf("scopes %+v", sc)
+	got = nil
+	for _, s := range Scopes() {
+		got = append(got, fmt.Sprintf("%s %v %s", s.ID, s.Default, s.Editor))
+	}
+	if want = []string{"mod.protected [staff] access.manage", "mod.lock_exempt [staff] access.manage"}; !slices.Equal(got, want) {
+		t.Errorf("scopes %q", got)
 	}
 	m := &Module{locales: testLocales(t)}
 	caps := map[string]core.CapID{}
@@ -719,8 +730,8 @@ func TestDeclarations(t *testing.T) {
 		maps.Copy(caps, c.Caps)
 	}
 	if got := fmt.Sprint(caps); got != "map[/ban:mod.ban /case:mod.cases.view /history:mod.cases.view /kick:mod.kick "+
-		"/note:mod.warn /purge:mod.purge /reason:mod.cases.edit /slowmode:mod.channels /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
-		"/untimeout:mod.timeout /warn:mod.warn]" {
+		"/lock:mod.channels /note:mod.warn /purge:mod.purge /reason:mod.cases.edit /slowmode:mod.channels /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
+		"/unlock:mod.channels /untimeout:mod.timeout /warn:mod.warn]" {
 		t.Errorf("Caps %s", got)
 	}
 	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view /purge/{token}:mod.purge]" {

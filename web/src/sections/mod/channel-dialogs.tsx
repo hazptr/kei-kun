@@ -12,13 +12,17 @@ import {
   type Channel,
   type ChannelAction,
   type Channels,
+  type Lock,
   MaxContains,
   MaxPurge,
+  MaxReason,
   type PurgeConfirm,
   type PurgeFilter,
   type PurgePreview,
   type Slowmode,
+  StateDone,
   StateRunning,
+  type Unlock,
 } from "@/api/gen/mod";
 import { useApi } from "@/app/api";
 import { useInstall, useRecordForm } from "@/app/form-base";
@@ -42,23 +46,27 @@ import { cn } from "@/lib/utils";
 import {
   actionKey,
   actionPath,
+  activeChannelsKey,
   channelsKey,
   delayText,
   deletedText,
+  hasLock,
   historyKey,
   labelOfOnly,
+  lockPath,
   onlyLabels,
   previewPath,
   purgePath,
   slowmodePath,
   stateOf,
   unfinished,
+  unlockPath,
 } from "./channels-model";
 
 // The Channels page's dialogs (ADR 0025 §10): a channel's slowmode, and a purge, which shows what it
 // would delete before its Delete. The server refuses in its command's words, shown in the dialog.
 
-interface ChannelDialogProps {
+export interface ChannelDialogProps {
   /** The channel as it is now, or as it was last seen. */
   readonly channel: Channel;
   /** The channel is no longer listed. */
@@ -137,6 +145,147 @@ export function SlowmodeDialog({ channel, gone, trigger, onClose }: ChannelDialo
       </Labelled>
       {form.problem !== null && <Problem error={form.problem} />}
     </Dialog>
+  );
+}
+
+/** Locking or unlocking a channel: the request, and what became of it when that isn't simply done. */
+function useLocking<T>(path: string, onClose: () => void) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const reload = () => {
+    for (const queryKey of [channelsKey, activeChannelsKey, historyKey]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
+  const change = useMutation({
+    mutationFn: (body: T) => api.send<ChannelAction>("POST", path, body),
+    // After a failure too: the channel is no longer as it was shown.
+    onSettled: reload,
+    onSuccess: (a) => a.state === StateDone && a.kept === 0 && onClose(),
+  });
+  return { change, reload };
+}
+
+/** Locks a channel, for a while or until it is unlocked; or gives the lock it has another end. */
+export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
+  const id = useId();
+  const [fields, setFields] = useState({ for: "", reason: "" });
+  const { change, reload } = useLocking<Lock>(lockPath(channel.id), onClose);
+  // As it was opened: the lock appears in the channel while the request runs.
+  const [title] = useState(() => t(hasLock(channel) ? "mod.lockEnd" : "mod.lock"));
+  const frame = { title, channel, pending: change.isPending, trigger, onClose };
+  if (change.data !== undefined) {
+    return (
+      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+        <LockResult action={change.data} onEnd={reload} />
+      </Dialog>
+    );
+  }
+  const send = () => {
+    const time = fields.for.trim();
+    const reason = fields.reason.trim();
+    change.mutate({ ...(time !== "" && { for: time }), ...(reason !== "" && { reason }) });
+  };
+  return (
+    <Dialog
+      {...frame}
+      onSubmit={() => !change.isPending && send()}
+      footer={
+        <>
+          <Cancel pending={change.isPending} />
+          <Button type="submit" disabled={change.isPending}>
+            {title}
+          </Button>
+        </>
+      }
+    >
+      <fieldset
+        disabled={change.isPending}
+        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+      >
+        <Labelled
+          id={`${id}-for`}
+          label={t("mod.for")}
+          aside={<Aside id={`${id}-for`} text={t("mod.lockRange")} />}
+          errors={undefined}
+        >
+          <Input
+            id={`${id}-for`}
+            aria-describedby={`${id}-for-aside`}
+            autoComplete="off"
+            placeholder={t("mod.untilUnlocked")}
+            maxLength={20}
+            value={fields.for}
+            onChange={(e) => setFields((f) => ({ ...f, for: e.target.value }))}
+          />
+        </Labelled>
+        <Labelled id={`${id}-reason`} label={t("mod.reason")} errors={undefined}>
+          <Input
+            id={`${id}-reason`}
+            autoComplete="off"
+            maxLength={MaxReason}
+            value={fields.reason}
+            onChange={(e) => setFields((f) => ({ ...f, reason: e.target.value }))}
+          />
+        </Labelled>
+      </fieldset>
+      {change.isError && <Problem error={change.error} />}
+    </Dialog>
+  );
+}
+
+/** What unlocking takes: a channel of the page's list, or a locked one of the Active page's. */
+interface UnlockDialogProps extends Omit<ChannelDialogProps, "channel" | "gone"> {
+  readonly channel: Pick<Channel, "id" | "name" | "type">;
+}
+
+/** Unlocks a channel. */
+export function UnlockDialog({ channel, trigger, onClose }: UnlockDialogProps) {
+  const { change, reload } = useLocking<Unlock>(unlockPath(channel.id), onClose);
+  const frame = { title: t("mod.unlock"), channel, pending: change.isPending, trigger, onClose };
+  if (change.data !== undefined) {
+    return (
+      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+        <LockResult action={change.data} onEnd={reload} />
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog
+      {...frame}
+      onSubmit={() => !change.isPending && change.mutate({})}
+      footer={
+        <>
+          <Cancel pending={change.isPending} />
+          <Button type="submit" disabled={change.isPending}>
+            {t("mod.unlock")}
+          </Button>
+        </>
+      }
+    >
+      {change.isError && <Problem error={change.error} />}
+    </Dialog>
+  );
+}
+
+/** What became of a lock or unlock, followed until it ends. */
+function LockResult({
+  action,
+  onEnd,
+}: {
+  readonly action: ChannelAction;
+  readonly onEnd: () => void;
+}) {
+  const now = useAction(action);
+  useEnded(action, now, onEnd);
+  const state = stateOf(now);
+  return (
+    <div role="status" className="flex flex-col gap-1 text-sm">
+      <span className={cn(state.bad ? "text-destructive" : "text-muted-foreground")}>
+        {state.text}
+      </span>
+      {now.kept > 0 && <span>{t("mod.lockKept", { count: now.kept })}</span>}
+    </div>
   );
 }
 
@@ -426,6 +575,17 @@ function useAction(action: ChannelAction): ChannelAction {
   return data;
 }
 
+/** Calls onEnd when an action that was running has ended. */
+function useEnded(action: ChannelAction, now: ChannelAction, onEnd: () => void) {
+  const ended = action.state === StateRunning && now.state !== StateRunning;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it ends
+  useEffect(() => {
+    if (ended) {
+      onEnd();
+    }
+  }, [ended]);
+}
+
 /** What became of a purge, followed until it ends. */
 function PurgeResult({
   action,
@@ -436,13 +596,7 @@ function PurgeResult({
 }) {
   const now = useAction(action);
   const state = stateOf(now);
-  const ended = action.state === StateRunning && now.state !== StateRunning;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it ends
-  useEffect(() => {
-    if (ended) {
-      onEnd();
-    }
-  }, [ended]);
+  useEnded(action, now, onEnd);
   return (
     <div role="status" className="flex flex-col gap-1 text-sm">
       {now.purge !== null && (
@@ -471,6 +625,17 @@ function Cancel({ pending }: { readonly pending: boolean }) {
   );
 }
 
+interface DialogProps {
+  readonly title: string;
+  readonly channel: Pick<Channel, "name" | "type">;
+  readonly pending: boolean;
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+  readonly onSubmit?: () => void;
+  readonly footer: ReactNode;
+  readonly children: ReactNode;
+}
+
 /** A dialog about a channel. It stays open while a request runs and when it fails. */
 function Dialog({
   title,
@@ -481,16 +646,7 @@ function Dialog({
   onSubmit,
   footer,
   children,
-}: {
-  readonly title: string;
-  readonly channel: Channel;
-  readonly pending: boolean;
-  readonly trigger: RefObject<HTMLButtonElement | null>;
-  readonly onClose: () => void;
-  readonly onSubmit?: () => void;
-  readonly footer: ReactNode;
-  readonly children: ReactNode;
-}) {
+}: DialogProps) {
   const send = (e: FormEvent) => {
     e.preventDefault();
     onSubmit?.();

@@ -82,6 +82,22 @@ export const PathPurge = "/channels/{channel}/purge";
  */
 export const PathSlowmode = "/channels/{channel}/slowmode";
 /**
+ * PathLock takes writing in a channel from all but staff (POST Lock, mod.channels): the
+ * ChannelAction, StateRunning when it isn't over after some 10 seconds, or when it failed (Cause)
+ * and is tried again. In a channel the bot locked it changes the lock's end.
+ */
+export const PathLock = "/channels/{channel}/lock";
+/**
+ * PathUnlock puts a channel the bot locked back (POST Unlock, mod.channels): the ChannelAction, as
+ * PathLock's; 409 refused when it has no lock, or is being unlocked already, which is tried again
+ * at once. It takes archived threads and deleted channels too, those whose lock the viewer sees.
+ */
+export const PathUnlock = "/channels/{channel}/unlock";
+/**
+ * PathActiveChannels is the channels' locks that haven't ended: ActiveChannels.
+ */
+export const PathActiveChannels = "/active/channels";
+/**
  * The channel actions, as Channel.Actions and ChannelAction.Action name them.
  */
 export const ActionPurge = "purge";
@@ -89,6 +105,26 @@ export const ActionPurge = "purge";
  * The channel actions, as Channel.Actions and ChannelAction.Action name them.
  */
 export const ActionSlowmode = "slowmode";
+/**
+ * The channel actions, as Channel.Actions and ChannelAction.Action name them.
+ */
+export const ActionLock = "lock";
+/**
+ * The channel actions, as Channel.Actions and ChannelAction.Action name them.
+ */
+export const ActionUnlock = "unlock";
+/**
+ * The states of a channel's lock.
+ */
+export const LockApplying = "applying"; // being made
+/**
+ * The states of a channel's lock.
+ */
+export const LockActive = "active";
+/**
+ * The states of a channel's lock.
+ */
+export const LockLifting = "lifting"; // being taken back
 /**
  * The states of a channel action.
  */
@@ -336,7 +372,43 @@ export interface Channel {
   type: number /* int */; // Discord's channel type
   parentId: string | null; // its category, a thread's channel; null for none
   delay: number /* int */; // the slowmode, in seconds; 0 none
-  actions: string[]; // ActionPurge and ActionSlowmode, those the viewer may take in it
+  actions: string[]; // the channel actions the viewer may take in it; ActionUnlock only with a Lock
+  lock: ChannelLock | null; // null for none
+}
+/**
+ * ChannelLock is a channel's lock that hasn't ended.
+ */
+export interface ChannelLock {
+  state: string; // a Lock constant
+  endsAt: string | null; // null for none
+}
+/**
+ * ActiveChannels is GET /active/channels: at most 500, the newest first.
+ */
+export interface ActiveChannels {
+  items: ActiveChannel[];
+  /**
+   * People names each moderator, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * ActiveChannel is a locked channel, and who asked for the lock, or for the unlock under way.
+ */
+export interface ActiveChannel {
+  channelId: string;
+  channelName: string; // its name now, or then for one gone or archived
+  type: number /* int */; // Discord's channel type
+  lock: ChannelLock;
+  moderatorId: string;
+  reason: string; // "" none
+  lockedAt: string;
+  /**
+   * Cause is why the last attempt to make the lock or take it back failed, as ChannelAction's, or
+   * no_answer; "" none.
+   */
+  cause: string;
+  canUnlock: boolean;
 }
 /**
  * ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.
@@ -358,11 +430,13 @@ export interface ChannelAction {
   channelName: string; // its name now, or then for one gone
   action: string;
   moderatorId: string;
-  source: string; // bot or dashboard
+  source: string; // bot, dashboard, or expiry for a lock's end
+  reason: string; // a lock's; "" none
   state: string;
   /**
    * Cause is why it stopped or failed: permissions, rate_limited, unknown_channel, archived, stopped,
-   * busy or other; "" none.
+   * busy, log_channel, pins, already (nothing to lock), replaced (by a later lock or unlock) or other;
+   * for a lock still running also no_answer; "" none.
    */
   cause: string;
   /**
@@ -373,6 +447,9 @@ export interface ChannelAction {
   finishedAt: string | null; // null while running
   delay: number | null; // a slowmode's, in seconds; null for another action
   purge: Purge | null; // null for another action
+  endsAt: string | null; // a lock's end; null for none
+  endChanged: boolean; // a lock that only gave the one there its end
+  kept: number /* int */; // permissions a lock or unlock left as someone else changed them
 }
 /**
  * Purge is what a purge was asked, and what it did.
@@ -423,4 +500,16 @@ export interface PurgeConfirm {
  */
 export interface Slowmode {
   delay: string; // "0" (off) to "6h", whole seconds
+}
+/**
+ * Lock is POST /channels/{channel}/lock.
+ */
+export interface Lock {
+  for?: string; // how long, "1m" to "4w"; absent: until it is unlocked
+  reason?: string;
+}
+/**
+ * Unlock is POST /channels/{channel}/unlock.
+ */
+export interface Unlock {
 }

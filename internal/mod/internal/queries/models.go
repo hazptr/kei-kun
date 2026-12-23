@@ -23,6 +23,22 @@ type ModChannelAction struct {
 	FinishedAt  *time.Time
 }
 
+type ModChannelLock struct {
+	ID          int64
+	GuildID     int64
+	ChannelID   int64
+	State       string
+	Plan        []byte
+	ActionID    int64
+	LockdownID  *int64
+	EndsAt      *time.Time
+	Attempts    int32
+	LastError   *string
+	NextTryAt   time.Time
+	UnsureUntil *time.Time
+	CreatedAt   time.Time
+}
+
 type ScheduledAction struct {
 	ID         int64
 	GuildID    int64

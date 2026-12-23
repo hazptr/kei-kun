@@ -48,6 +48,10 @@ const (
 	MethodGetChannelPins = "GetChannelPins"
 	// MethodUpdateChannel changes a channel or thread.
 	MethodUpdateChannel = "UpdateChannel"
+
+	MethodGetChannel                = "GetChannel"
+	MethodUpdatePermissionOverwrite = "UpdatePermissionOverwrite"
+	MethodDeletePermissionOverwrite = "DeletePermissionOverwrite"
 	// MethodSetGuildCommands replaces an application's commands in a guild.
 	MethodSetGuildCommands = "SetGuildCommands"
 	// MethodCreateDMChannel opens a DM channel with a user.
@@ -67,10 +71,11 @@ const (
 
 // Call is one recorded REST call. Only the fields the method takes are set.
 type Call struct {
-	Method     string
-	GuildID    snowflake.ID
-	ChannelID  snowflake.ID
-	MessageID  snowflake.ID
+	Method    string
+	GuildID   snowflake.ID
+	ChannelID snowflake.ID
+	MessageID snowflake.ID
+	// UserID is the user, or the role or member a permission overwrite is for.
 	UserID     snowflake.ID
 	DeleteSpan time.Duration
 	// Reason is the decoded audit log reason (rest.WithReason); "" if none.
@@ -116,6 +121,7 @@ type Rest struct {
 	calls   []Call
 	bulks   []BulkDeleteCall
 	chans   []discord.ChannelUpdate // UpdateChannel's, in order
+	held    map[snowflake.ID]*heldChannel
 	edits   []discord.MessageUpdate
 	updates []MessageEdit
 	roles   []RoleChange
@@ -640,12 +646,36 @@ func (r *Rest) GetChannelPins(channelID snowflake.ID, before time.Time, limit in
 	return out, nil
 }
 
-// UpdateChannel records the change (ChannelUpdates) and returns no channel: nothing reads it.
+// UpdateChannel records the change (ChannelUpdates) and returns no channel: nothing reads it. Of a
+// thread it holds (SetChannel) it sets locked and archived, and refuses any change of one that stays
+// archived, as Discord does. With any channel held, one that isn't doesn't exist.
 func (r *Rest) UpdateChannel(channelID snowflake.ID, update discord.ChannelUpdate, opts ...rest.RequestOpt) (discord.Channel, error) {
 	r.mu.Lock()
 	r.chans = append(r.chans, update)
 	r.mu.Unlock()
-	return nil, r.record(Call{Method: MethodUpdateChannel, ChannelID: channelID}, opts)
+	if err := r.record(Call{Method: MethodUpdateChannel, ChannelID: channelID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, held := r.held[channelID]
+	u, ok := update.(discord.GuildThreadUpdate)
+	switch {
+	case r.held != nil && !held:
+		return nil, ErrUnknownChannel
+	case !held, !ok:
+		return nil, nil //nolint:nilnil // documented above
+	}
+	if h.archived && (u.Archived == nil || *u.Archived) {
+		return nil, badRequest(rest.JSONErrorCodeOperationOnArchivedThread, "Thread is archived")
+	}
+	if u.Archived != nil {
+		h.archived = *u.Archived
+	}
+	if u.Locked != nil {
+		h.locked = *u.Locked
+	}
+	return nil, nil //nolint:nilnil // documented above
 }
 
 // ChannelUpdates are the changes of the UpdateChannel calls so far, in order.

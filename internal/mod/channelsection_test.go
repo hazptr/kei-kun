@@ -60,24 +60,24 @@ func TestListChannels(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	const staff = `thread<101 9 purge+slowmode
+	const staff = `thread<101 9 purge+slowmode+lock
 thread-shut<102 9 
-private<101 9 purge+slowmode
+private<101 9 purge+slowmode+lock
 thread-silent<116 9 purge
-thread-log<050 9 slowmode
-general 7 purge+slowmode
+thread-log<050 9 slowmode+lock
+general 7 purge+slowmode+lock
 no-manage 7 
-forum 7 slowmode
-news 7 purge
-voice 7 purge+slowmode
+forum 7 slowmode+lock
+news 7 purge+lock
+voice 7 purge+slowmode+lock
 voice-shut 7 
 category 0 
-bot-shut 7 purge+slowmode
-no-threads 7 purge+slowmode
-stage 7 purge+slowmode
-media 7 slowmode
-bot-blind 7 purge+slowmode
-mod-log 7 slowmode`
+bot-shut 7 purge+slowmode+lock
+no-threads 7 purge+slowmode+lock
+stage 7 purge+slowmode+lock
+media 7 slowmode+lock
+bot-blind 7 purge+slowmode+lock
+mod-log 7 slowmode+lock`
 	if got := list(nil); got != staff {
 		t.Errorf("staff:\n%s", got)
 	}
@@ -87,7 +87,7 @@ mod-log 7 slowmode`
 	}
 	v := staffViewer()
 	v.Caps = []core.CapID{CapCasesView}
-	if got := list(&v); strings.Contains(got, "purge") || strings.Contains(got, "slowmode") {
+	if got := list(&v); strings.Contains(got, "purge") || strings.Contains(got, "slowmode") || strings.Contains(got, "lock") {
 		t.Errorf("without the capabilities:\n%s", got)
 	}
 }

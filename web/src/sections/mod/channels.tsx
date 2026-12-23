@@ -1,14 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Timer, Trash2 } from "lucide-react";
+import { ChevronRight, Lock, LockOpen, type LucideIcon, Timer, Trash2 } from "lucide-react";
 import { type ComponentType, memo, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
+  ActionLock,
   ActionPurge,
   ActionSlowmode,
+  ActionUnlock,
   type Channel,
   type ChannelAction,
   type ChannelActions,
+  type ChannelLock,
   type Channels,
+  LockActive,
   MaxFilterIDs,
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
@@ -24,18 +28,24 @@ import {
   useNames,
   usePagePeople,
 } from "@/app/people";
-import { pollEvery, slowPollMs } from "@/app/query";
+import { pollEvery, pollMs, slowPollMs } from "@/app/query";
 import { SearchBox } from "@/app/search";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
-import { t } from "@/app/strings";
+import { type MessageId, t } from "@/app/strings";
 import { ChannelIcon, channelsKind, ListPicker, listStatus } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { PurgeDialog, SlowmodeDialog } from "./channel-dialogs";
+import {
+  type ChannelDialogProps,
+  LockDialog,
+  PurgeDialog,
+  SlowmodeDialog,
+  UnlockDialog,
+} from "./channel-dialogs";
 import {
   type ChannelFilters,
   type ChannelNode,
@@ -48,11 +58,14 @@ import {
   channelTree,
   delayText,
   deletedText,
+  hasLock,
   historyKey,
   historyQuery,
   labelOfOnly,
+  lockState,
   purgedMessagesPath,
   stateOf,
+  untilText,
 } from "./channels-model";
 import { labelOf } from "./model";
 
@@ -60,6 +73,7 @@ import { labelOf } from "./model";
 // what staff did to them.
 
 const noChannels: readonly Channel[] = [];
+const moving = (c: Channel) => c.lock !== null && c.lock.state !== LockActive;
 
 /** /m/mod/channels: the search, the channels and the history. */
 export function ChannelsPage() {
@@ -69,7 +83,10 @@ export function ChannelsPage() {
   const query = useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
-    refetchInterval: pollEvery(slowPollMs),
+    // Soon again while a lock is being made or taken back.
+    refetchInterval: pollEvery((data: Channels) =>
+      data.channels.some(moving) ? pollMs : slowPollMs,
+    ),
   });
   const channels = query.data?.channels ?? noChannels;
   const apply = (next: ChannelFilters, replace = false) =>
@@ -97,16 +114,42 @@ export function ChannelsPage() {
 }
 
 /** What may be done to a channel, in the row's order. A new one is its entry here. */
-const actions = [
+const actions: readonly {
+  readonly name: string;
+  readonly label: (c: Channel) => MessageId;
+  readonly of: (c: Channel) => MessageId;
+  readonly icon: LucideIcon;
+  readonly dialog: ComponentType<ChannelDialogProps>;
+}[] = [
   {
     name: ActionSlowmode,
-    label: "mod.slowmode",
-    of: "mod.slowmodeOf",
+    label: () => "mod.slowmode",
+    of: () => "mod.slowmodeOf",
     icon: Timer,
     dialog: SlowmodeDialog,
   },
-  { name: ActionPurge, label: "mod.purge", of: "mod.purgeOf", icon: Trash2, dialog: PurgeDialog },
-] as const;
+  {
+    name: ActionLock,
+    label: (c) => (hasLock(c) ? "mod.lockEnd" : "mod.lock"),
+    of: (c) => (hasLock(c) ? "mod.lockEndOf" : "mod.lockOf"),
+    icon: Lock,
+    dialog: LockDialog,
+  },
+  {
+    name: ActionUnlock,
+    label: () => "mod.unlock",
+    of: () => "mod.unlockOf",
+    icon: LockOpen,
+    dialog: UnlockDialog,
+  },
+  {
+    name: ActionPurge,
+    label: () => "mod.purge",
+    of: () => "mod.purgeOf",
+    icon: Trash2,
+    dialog: PurgeDialog,
+  },
+];
 
 type OpenAction = (action: string, channel: Channel, button: HTMLButtonElement) => void;
 
@@ -229,6 +272,7 @@ function Row({
             {t("mod.slowmodeIs", { delay: delayText(channel.delay) })}
           </Badge>
         )}
+        {channel.lock !== null && <LockBadge lock={channel.lock} />}
         {children}
       </span>
       {actions
@@ -239,15 +283,25 @@ function Row({
             type="button"
             variant="outline"
             size="sm"
-            aria-label={t(of, { name: channel.name })}
+            aria-label={t(of(channel), { name: channel.name })}
             className="max-sm:size-9 max-sm:px-0"
             onClick={(e) => onOpen(name, channel, e.currentTarget)}
           >
             <Icon aria-hidden />
-            <span className="max-sm:hidden">{t(label)}</span>
+            <span className="max-sm:hidden">{t(label(channel))}</span>
           </Button>
         ))}
     </div>
+  );
+}
+
+/** A lock's state, and when it ends if it does. */
+export function LockBadge({ lock }: { readonly lock: ChannelLock }) {
+  const state = lockState(lock);
+  return (
+    <Badge variant="secondary" className="h-auto min-h-5 max-w-full shrink whitespace-normal">
+      {lock.endsAt === null ? state : t("mod.stateCause", { state, cause: untilText(lock.endsAt) })}
+    </Badge>
   );
 }
 
@@ -430,6 +484,9 @@ function Details({
   readonly member: Person | undefined;
   readonly canRead: boolean;
 }) {
+  if (a.action === ActionLock || a.action === ActionUnlock) {
+    return <LockDetails action={a} />;
+  }
   if (a.purge === null) {
     return a.delay !== null && <span>{a.delay === 0 ? t("mod.off") : delayText(a.delay)}</span>;
   }
@@ -457,6 +514,25 @@ function Details({
           {l}
         </span>
       ))}
+    </span>
+  );
+}
+
+/** A lock's end and reason, and what of the channel's permissions someone else had changed. */
+function LockDetails({ action: a }: { readonly action: ChannelAction }) {
+  const lines = [
+    ...(a.endChanged ? [t("mod.endChanged")] : []),
+    ...(a.action === ActionLock ? [untilText(a.endsAt)] : []),
+    ...(a.kept > 0 ? [t("mod.lockKept", { count: a.kept })] : []),
+  ];
+  return (
+    <span className="flex min-w-0 flex-col">
+      {lines.map((l) => (
+        <span key={l}>{l}</span>
+      ))}
+      {a.reason !== "" && (
+        <span className="break-words text-muted-foreground text-xs">{a.reason}</span>
+      )}
     </span>
   );
 }

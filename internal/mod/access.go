@@ -2,6 +2,7 @@ package mod
 
 import (
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 )
@@ -25,15 +26,19 @@ const (
 	CapBan core.CapID = "mod.ban"
 	// CapPurge is /purge, Purge to here, their previews' button and the dashboard's Purge.
 	CapPurge core.CapID = "mod.purge"
-	// CapChannels is /slowmode and the dashboard's.
+	// CapChannels is /slowmode, /lock and /unlock, and the dashboard's.
 	CapChannels core.CapID = "mod.channels"
 	// ScopeProtected can't be the target of the mod commands.
 	ScopeProtected core.ScopeID = "mod.protected"
+	// ScopeLockExempt keeps writing in the channels the bot locked.
+	ScopeLockExempt core.ScopeID = "mod.lock_exempt"
 )
 
 // scopeChecker is what the module asks the access service (access.Service).
 type scopeChecker interface {
 	In(m core.Member, s core.ScopeID) bool
+	// Roles are the roles of the scope's groups.
+	Roles(s core.ScopeID) []snowflake.ID
 }
 
 // Capabilities are the module's capabilities. Defaults follow ADR 0013 §4: cases for all Staff,
@@ -71,13 +76,20 @@ func Capabilities() []core.Capability {
 	}
 }
 
-// Scopes are the module's scopes: mod.protected, Staff by default, edited only with
-// access.manage (it decides who the mod commands can reach).
+// Scopes are the module's scopes, Staff by default and edited only with access.manage:
+// mod.protected, which decides who the mod commands can reach, and mod.lock_exempt, who writes in a
+// locked channel.
 func Scopes() []core.Scope {
-	return []core.Scope{{
-		ID: ScopeProtected, Label: msgScopeProtected(), Help: msgScopeProtectedHelp(),
-		Default: []core.GroupID{core.GroupStaff}, Editor: "access.manage",
-	}}
+	return []core.Scope{
+		{
+			ID: ScopeProtected, Label: msgScopeProtected(), Help: msgScopeProtectedHelp(),
+			Default: []core.GroupID{core.GroupStaff}, Editor: "access.manage",
+		},
+		{
+			ID: ScopeLockExempt, Label: msgScopeLockExempt(), Help: msgScopeLockExemptHelp(),
+			Default: []core.GroupID{core.GroupStaff}, Editor: "access.manage",
+		},
+	}
 }
 
 // Capabilities implements core.Capable.
@@ -87,5 +99,5 @@ func (*Module) Capabilities() []core.Capability { return Capabilities() }
 func (*Module) Scopes() []core.Scope { return Scopes() }
 
 // OffNote is the note the module's mode control shows under Off: the module Off runs nothing, so
-// temporary bans end at the next start with it On.
+// temporary bans and locks end at the next start with it On.
 func OffNote() core.Msg { return msgOffNote() }

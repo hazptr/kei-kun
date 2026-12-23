@@ -24,7 +24,9 @@ type channelAction struct {
 	action     string
 	moderator  snowflake.ID
 	source     string
+	reason     string // a lock's; "" for none
 	state      string
+	endsAt     *time.Time // a lock's end; nil for none
 	details    actionDetails
 	createdAt  time.Time
 	finishedAt *time.Time
@@ -39,6 +41,10 @@ type actionDetails struct {
 	Unclear bool         `json:"unclear,omitempty"` // Discord gave no clear answer: more may have happened
 	Delay   *int         `json:"delay,omitempty"`   // a slowmode's delay, in seconds
 	Purge   *purgeRecord `json:"purge,omitempty"`
+	// Kept is how many permissions a lock or unlock left as someone else changed them.
+	Kept int `json:"kept,omitempty"`
+	// EndChanged: a lock that only gave the one there another end.
+	EndChanged bool `json:"endChanged,omitempty"`
 }
 
 // purgeRecord is what a purge was asked, and what it did.
@@ -60,7 +66,7 @@ func insertAction(ctx context.Context, q db.DBTX, guild snowflake.ID, a channelA
 	}
 	id, err := queries.New().InsertChannelAction(ctx, q, queries.InsertChannelActionParams{
 		GuildID: db.ID64(guild), ChannelID: db.ID64(a.channel), Action: a.action, ModeratorID: db.ID64(a.moderator),
-		Source: a.source, Details: details, CreatedAt: a.createdAt,
+		Source: a.source, Reason: a.reason, EndsAt: a.endsAt, Details: details, CreatedAt: a.createdAt,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("insert channel action: %w", err)
@@ -163,7 +169,10 @@ func actionsOf(rows []queries.ModChannelAction) ([]channelAction, error) {
 func actionOf(r queries.ModChannelAction) (channelAction, error) {
 	a := channelAction{
 		id: r.ID, action: r.Action, moderator: db.FromDB(r.ModeratorID), source: r.Source, state: r.State,
-		createdAt: r.CreatedAt, finishedAt: r.FinishedAt,
+		endsAt: r.EndsAt, createdAt: r.CreatedAt, finishedAt: r.FinishedAt,
+	}
+	if r.Reason != nil {
+		a.reason = *r.Reason
 	}
 	if r.ChannelID != nil {
 		a.channel = db.FromDB(*r.ChannelID)

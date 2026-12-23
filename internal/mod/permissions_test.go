@@ -13,7 +13,9 @@ func TestPermissions(t *testing.T) {
 	const want = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
 		discord.PermissionViewAuditLog |
 		discord.PermissionViewChannel | discord.PermissionReadMessageHistory | discord.PermissionManageMessages |
-		discord.PermissionManageChannels | discord.PermissionManageThreads
+		discord.PermissionManageChannels | discord.PermissionManageThreads | discord.PermissionManageRoles |
+		discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
+		discord.PermissionCreatePublicThreads | discord.PermissionCreatePrivateThreads
 	if Permissions != want {
 		t.Errorf("Permissions = %d, want %d", Permissions, want)
 	}

@@ -1,12 +1,21 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
-import type { ChannelAction } from "@/api/gen/mod";
+import type { ActiveChannels, ChannelAction } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { armMs } from "./channel-dialogs";
-import { action, ana, channels, general, history, preview, purgeOf } from "./channels-fixtures";
+import {
+  action,
+  ana,
+  channels,
+  general,
+  history,
+  preview,
+  purgeOf,
+  rowan,
+} from "./channels-fixtures";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -46,12 +55,36 @@ const rows: ChannelAction[] = [
   action({ id: "8", state: "interrupted" }),
   action({ id: "7", action: "slowmode", purge: null, delay: 0 }),
   action({ id: "6", action: "slowmode", purge: null, delay: 90 }),
+  action({ id: "5a", action: "lock", purge: null, reason: "spam", endsAt: at }),
+  action({ id: "5b", action: "lock", purge: null, endChanged: true }),
+  action({ id: "5c", action: "unlock", purge: null, kept: 2, state: "failed", cause: "no_answer" }),
+  action({ id: "5d", action: "lock", purge: null, state: "failed", cause: "already" }),
+  action({ id: "5e", action: "lock", purge: null, state: "interrupted", cause: "replaced" }),
   ...["permissions", "rate_limited", "unknown_channel", "archived", "stopped", "busy"].map(
     (cause, i) => action({ id: String(i), state: i % 2 === 0 ? "failed" : "partial", cause }),
   ),
 ];
 
-function render(search: string, answers: unknown[] = []) {
+const listed = channels({
+  actions: ["slowmode", "purge", "lock", "unlock"],
+  lock: { state: "active", endsAt: at },
+});
+const active: ActiveChannels = {
+  items: ["applying", "active", "lifting"].map((state, i) => ({
+    channelId: `${general}${i}`,
+    channelName: "general",
+    type: 0,
+    lock: { state, endsAt: i === 1 ? at : null },
+    moderatorId: rowan,
+    reason: "spam",
+    lockedAt: at,
+    cause: ["", "no_answer", "other"][i] ?? "",
+    canUnlock: true,
+  })),
+  people: history().people,
+};
+
+function render(search: string, answers: unknown[] = [], page = "channels") {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
   return renderApp(
     fakeApi({
@@ -61,11 +94,15 @@ function render(search: string, answers: unknown[] = []) {
         ),
       get: <T,>(p: string) =>
         Promise.resolve(
-          (p.endsWith("/channels") ? { channels: channels() } : history(...rows)) as T,
+          (p.endsWith("/active/channels")
+            ? active
+            : p.endsWith("/channels")
+              ? { channels: listed }
+              : history(...rows)) as T,
         ),
       send: <T,>() => Promise.resolve(answers.shift() as T),
     }),
-    { path: `/m/mod/channels${search}`, sections: [section] },
+    { path: `/m/mod/${page}${search}`, sections: [section] },
   );
 }
 
@@ -90,6 +127,30 @@ describe("the Channels page in en-XA", () => {
       await screen.findByRole("button", { name: pseudo("Slowmode {name}", { name: "general" }) }),
     );
     await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in Lock end, its result, and Unlock", async () => {
+    const { user } = render("", [action({ action: "lock", purge: null, kept: 1 })]);
+    await user.click(
+      await screen.findByRole("button", {
+        name: pseudo("Lock end of {name}", { name: "general" }),
+      }),
+    );
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expectNoEnglish(renderedTexts(), values);
+    await user.click(dialog.getByRole("button", { name: pseudo("Lock end") }));
+    await user.click(await dialog.findByRole("button", { name: pseudo("Close") }));
+    await user.click(
+      screen.getByRole("button", { name: pseudo("Unlock {name}", { name: "general" }) }),
+    );
+    await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in Active", async () => {
+    render("", [], "active");
+    await screen.findAllByText("general");
     expectNoEnglish(renderedTexts(), values);
   });
 

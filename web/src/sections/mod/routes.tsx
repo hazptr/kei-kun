@@ -4,6 +4,7 @@ import type { Section, SectionNavProps } from "@/app/sections";
 import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { MemberActions } from "./actions";
+import { ActivePage } from "./active";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
 import { ChannelsPage } from "./channels";
@@ -11,10 +12,11 @@ import { MemberCases } from "./member";
 
 const entries = [
   { to: "/m/mod/cases", label: "mod.cases" },
+  { to: "/m/mod/active", label: "mod.active" },
   { to: "/m/mod/channels", label: "mod.channels" },
 ] as const;
 
-/** The Moderation section's entries under its own (Active comes with its page). */
+/** The Moderation section's entries under its own. */
 function ModNav({ onNavigate }: SectionNavProps) {
   const { pathname } = useLocation();
   return (
@@ -32,8 +34,8 @@ function ModNav({ onNavigate }: SectionNavProps) {
   );
 }
 
-/** The Moderation section (ADR 0013 §2): the case list, a case and the channels, for all staff; the member page's Cases
- * and Actions. */
+/** The Moderation section (ADR 0013 §2): the case list, a case, what is active and the channels, for
+ * all staff; the member page's Cases and Actions. */
 export const section: Section = {
   name: "mod",
   icon: Gavel,
@@ -51,6 +53,7 @@ export const section: Section = {
     { index: true, element: <Navigate to="cases" replace /> },
     { path: "cases", element: <CasesPage /> },
     { path: "cases/:n", element: <CasePage /> },
+    { path: "active", element: <ActivePage /> },
     { path: "channels", element: <ChannelsPage /> },
   ],
 };

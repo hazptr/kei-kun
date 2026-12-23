@@ -65,12 +65,31 @@ const (
 	PathPurge = "/channels/{channel}/purge"
 	// PathSlowmode sets a channel's slowmode (POST Slowmode, mod.channels): the ChannelAction.
 	PathSlowmode = "/channels/{channel}/slowmode"
+	// PathLock takes writing in a channel from all but staff (POST Lock, mod.channels): the
+	// ChannelAction, StateRunning when it isn't over after some 10 seconds, or when it failed (Cause)
+	// and is tried again. In a channel the bot locked it changes the lock's end.
+	PathLock = "/channels/{channel}/lock"
+	// PathUnlock puts a channel the bot locked back (POST Unlock, mod.channels): the ChannelAction, as
+	// PathLock's; 409 refused when it has no lock, or is being unlocked already, which is tried again
+	// at once. It takes archived threads and deleted channels too, those whose lock the viewer sees.
+	PathUnlock = "/channels/{channel}/unlock"
+	// PathActiveChannels is the channels' locks that haven't ended: ActiveChannels.
+	PathActiveChannels = "/active/channels"
 )
 
 // The channel actions, as Channel.Actions and ChannelAction.Action name them.
 const (
 	ActionPurge    = "purge"
 	ActionSlowmode = "slowmode"
+	ActionLock     = "lock"
+	ActionUnlock   = "unlock"
+)
+
+// The states of a channel's lock.
+const (
+	LockApplying = "applying" // being made
+	LockActive   = "active"
+	LockLifting  = "lifting" // being taken back
 )
 
 // The states of a channel action.
@@ -251,10 +270,39 @@ type Channels struct {
 type Channel struct {
 	ID       snowflake.ID  `json:"id"`
 	Name     string        `json:"name"`
-	Type     int           `json:"type"`                                     // Discord's channel type
-	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"` // its category, a thread's channel; null for none
-	Delay    int           `json:"delay"`                                    // the slowmode, in seconds; 0 none
-	Actions  []string      `json:"actions"`                                  // ActionPurge and ActionSlowmode, those the viewer may take in it
+	Type     int           `json:"type"`                                      // Discord's channel type
+	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`  // its category, a thread's channel; null for none
+	Delay    int           `json:"delay"`                                     // the slowmode, in seconds; 0 none
+	Actions  []string      `json:"actions"`                                   // the channel actions the viewer may take in it; ActionUnlock only with a Lock
+	Lock     *ChannelLock  `json:"lock" tstype:"ChannelLock | null,required"` // null for none
+}
+
+// ChannelLock is a channel's lock that hasn't ended.
+type ChannelLock struct {
+	State  string     `json:"state"`                                  // a Lock constant
+	EndsAt *time.Time `json:"endsAt" tstype:"string | null,required"` // null for none
+}
+
+// ActiveChannels is GET /active/channels: at most 500, the newest first.
+type ActiveChannels struct {
+	Items []ActiveChannel `json:"items"`
+	// People names each moderator, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// ActiveChannel is a locked channel, and who asked for the lock, or for the unlock under way.
+type ActiveChannel struct {
+	ChannelID   snowflake.ID `json:"channelId"`
+	ChannelName string       `json:"channelName"` // its name now, or then for one gone or archived
+	Type        int          `json:"type"`        // Discord's channel type
+	Lock        ChannelLock  `json:"lock"`
+	ModeratorID snowflake.ID `json:"moderatorId"`
+	Reason      string       `json:"reason"` // "" none
+	LockedAt    time.Time    `json:"lockedAt"`
+	// Cause is why the last attempt to make the lock or take it back failed, as ChannelAction's, or
+	// no_answer; "" none.
+	Cause     string `json:"cause"`
+	CanUnlock bool   `json:"canUnlock"`
 }
 
 // ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.
@@ -272,10 +320,12 @@ type ChannelAction struct {
 	ChannelName string        `json:"channelName"`                               // its name now, or then for one gone
 	Action      string        `json:"action"`
 	ModeratorID snowflake.ID  `json:"moderatorId"`
-	Source      string        `json:"source"` // bot or dashboard
+	Source      string        `json:"source"` // bot, dashboard, or expiry for a lock's end
+	Reason      string        `json:"reason"` // a lock's; "" none
 	State       string        `json:"state"`
 	// Cause is why it stopped or failed: permissions, rate_limited, unknown_channel, archived, stopped,
-	// busy or other; "" none.
+	// busy, log_channel, pins, already (nothing to lock), replaced (by a later lock or unlock) or other;
+	// for a lock still running also no_answer; "" none.
 	Cause string `json:"cause"`
 	// Unclear: Discord gave no clear answer, so more may have happened than the row says.
 	Unclear    bool       `json:"unclear"`
@@ -283,6 +333,9 @@ type ChannelAction struct {
 	FinishedAt *time.Time `json:"finishedAt" tstype:"string | null,required"` // null while running
 	Delay      *int       `json:"delay" tstype:"number | null,required"`      // a slowmode's, in seconds; null for another action
 	Purge      *Purge     `json:"purge" tstype:"Purge | null,required"`       // null for another action
+	EndsAt     *time.Time `json:"endsAt" tstype:"string | null,required"`     // a lock's end; null for none
+	EndChanged bool       `json:"endChanged"`                                 // a lock that only gave the one there its end
+	Kept       int        `json:"kept"`                                       // permissions a lock or unlock left as someone else changed them
 }
 
 // Purge is what a purge was asked, and what it did.
@@ -327,3 +380,12 @@ type PurgeConfirm struct {
 type Slowmode struct {
 	Delay string `json:"delay"` // "0" (off) to "6h", whole seconds
 }
+
+// Lock is POST /channels/{channel}/lock.
+type Lock struct {
+	For    string `json:"for,omitempty"` // how long, "1m" to "4w"; absent: until it is unlocked
+	Reason string `json:"reason,omitempty"`
+}
+
+// Unlock is POST /channels/{channel}/unlock.
+type Unlock struct{}

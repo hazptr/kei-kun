@@ -1,0 +1,285 @@
+package mod
+
+import (
+	"slices"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+)
+
+// What locking a channel changes, and how that is put back (ADR 0025 §7). Pure: the channel as
+// Discord sent it goes in, the next change comes out. Every permission is looked at on its own and
+// changed only from the state the plan expects, so both directions can be repeated from any point
+// and what someone else changed meanwhile stays.
+
+// lockPermissions are the four permissions a lock takes.
+const lockPermissions = discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
+	discord.PermissionCreatePublicThreads | discord.PermissionCreatePrivateThreads
+
+// lockPlan is what a lock changes, in the order it does.
+type lockPlan struct {
+	// Thread: the thread's own locked flag, off before, and nothing else.
+	Thread     bool              `json:"thread,omitempty"`
+	Overwrites []overwriteChange `json:"overwrites,omitempty"`
+}
+
+// empty reports whether there is nothing to lock.
+func (p lockPlan) empty() bool { return !p.Thread && len(p.Overwrites) == 0 }
+
+// Whose overwrite a change is, in the order a lock makes them: those who keep writing come before
+// @everyone loses it.
+const (
+	stepExempt   = 1
+	stepBot      = 2
+	stepEveryone = 3
+	stepOthers   = 4
+)
+
+// overwriteChange is what a lock changes in one overwrite: the permissions that differ between
+// Before and Set, and nothing else of it.
+type overwriteChange struct {
+	ID      snowflake.ID  `json:"id"`
+	Step    int           `json:"step"`
+	Existed bool          `json:"existed,omitempty"` // the channel had the overwrite
+	Before  overwriteBits `json:"before"`
+	Set     overwriteBits `json:"set"`
+}
+
+// overwriteBits are an overwrite's allowed and denied permissions; one in neither is neutral.
+type overwriteBits struct {
+	Allow discord.Permissions `json:"allow,omitempty"`
+	Deny  discord.Permissions `json:"deny,omitempty"`
+}
+
+// of is b's part in p.
+func (b overwriteBits) of(p discord.Permissions) overwriteBits {
+	return overwriteBits{Allow: b.Allow & p, Deny: b.Deny & p}
+}
+
+// with is b with to's state for the permissions in p.
+func (b overwriteBits) with(p discord.Permissions, to overwriteBits) overwriteBits {
+	return overwriteBits{Allow: b.Allow&^p | to.Allow&p, Deny: b.Deny&^p | to.Deny&p}
+}
+
+// changed are the permissions c changes.
+func (c overwriteChange) changed() discord.Permissions {
+	return (c.Before.Allow ^ c.Set.Allow) | (c.Before.Deny ^ c.Set.Deny)
+}
+
+// member reports whether the overwrite is a member's, the bot's; the others are roles'.
+func (c overwriteChange) member() bool { return c.Step == stepBot }
+
+// overwriteKey names an overwrite in a channel.
+type overwriteKey struct {
+	id     snowflake.ID
+	member bool
+}
+
+// overwritesOf are ch's overwrites.
+func overwritesOf(ch discord.GuildChannel) map[overwriteKey]overwriteBits {
+	out := map[overwriteKey]overwriteBits{}
+	for _, o := range ch.PermissionOverwrites() {
+		switch o := o.(type) {
+		case discord.RolePermissionOverwrite:
+			out[overwriteKey{id: o.RoleID}] = overwriteBits{Allow: o.Allow, Deny: o.Deny}
+		case discord.MemberPermissionOverwrite:
+			out[overwriteKey{id: o.UserID, member: true}] = overwriteBits{Allow: o.Allow, Deny: o.Deny}
+		}
+	}
+	return out
+}
+
+// lockScene is what planning a lock looks at.
+type lockScene struct {
+	everyone snowflake.ID // @everyone, whose ID is the server's
+	bot      snowflake.ID
+	botRoles []snowflake.ID
+	exempt   []snowflake.ID // the roles that keep writing
+	// roles are the server's, with their server-wide permissions, @everyone among them.
+	roles map[snowflake.ID]discord.Role
+	// overwrites are the channel's.
+	overwrites map[overwriteKey]overwriteBits
+}
+
+// permissions are a member's in the channel, by their roles besides @everyone, and by their own
+// overwrite when they have an ID.
+func (s lockScene) permissions(member snowflake.ID, roles ...snowflake.ID) discord.Permissions {
+	p := s.roles[s.everyone].Permissions
+	var byRole overwriteBits
+	for _, r := range roles {
+		p |= s.roles[r].Permissions
+		o := s.overwrites[overwriteKey{id: r}]
+		byRole.Allow |= o.Allow
+		byRole.Deny |= o.Deny
+	}
+	if p.Has(discord.PermissionAdministrator) {
+		return discord.PermissionsAll
+	}
+	layers := []overwriteBits{s.overwrites[overwriteKey{id: s.everyone}], byRole}
+	if member != 0 {
+		layers = append(layers, s.overwrites[overwriteKey{id: member, member: true}])
+	}
+	for _, o := range layers {
+		p = p&^o.Deny | o.Allow
+	}
+	return p
+}
+
+// administrator reports whether role, alone or with @everyone, passes every overwrite.
+func (s lockScene) administrator(role snowflake.ID) bool {
+	return (s.roles[role].Permissions | s.roles[s.everyone].Permissions).Has(discord.PermissionAdministrator)
+}
+
+// botsOwn reports whether role is the one Discord gave the bot, which nobody else has.
+func (s lockScene) botsOwn(role snowflake.ID) bool {
+	tags := s.roles[role].Tags
+	return tags != nil && tags.BotID != nil && *tags.BotID == s.bot
+}
+
+// open reports whether anyone a lock is for could write in the channel. Seeing it and writing in it
+// may come from two roles, or seeing it from an overwrite of one's own, so each is looked for
+// alone: a lock too many, when no one has both, is put back like any other.
+func (s lockScene) open() bool {
+	var sees, writes bool
+	for id := range s.roles {
+		if slices.Contains(s.exempt, id) || s.administrator(id) || s.botsOwn(id) {
+			continue
+		}
+		var p discord.Permissions
+		if id == s.everyone {
+			p = s.permissions(0)
+		} else {
+			p = s.permissions(0, id)
+		}
+		sees = sees || p.Has(discord.PermissionViewChannel)
+		writes = writes || p&lockPermissions != 0
+	}
+	for k, o := range s.overwrites {
+		sees = sees || k.member && k.id != s.bot && o.Allow.Has(discord.PermissionViewChannel)
+	}
+	return sees && writes
+}
+
+// plan is what locking the channel changes; empty when nobody it is for could write.
+func (s lockScene) plan() lockPlan {
+	if !s.open() {
+		return lockPlan{}
+	}
+	var p lockPlan
+	add := func(step int, id snowflake.ID, set func(before overwriteBits) (discord.Permissions, overwriteBits)) {
+		c := overwriteChange{ID: id, Step: step}
+		var before overwriteBits
+		before, c.Existed = s.overwrites[overwriteKey{id: id, member: c.member()}]
+		mask, to := set(before)
+		if mask != 0 {
+			c.Before, c.Set = before.of(mask), to.of(mask)
+			p.Overwrites = append(p.Overwrites, c)
+		}
+	}
+	// allowed is had, those of it not allowed by the overwrite itself yet.
+	allowed := func(had discord.Permissions) func(overwriteBits) (discord.Permissions, overwriteBits) {
+		return func(before overwriteBits) (discord.Permissions, overwriteBits) {
+			mask := had & lockPermissions &^ before.Allow
+			return mask, overwriteBits{Allow: mask}
+		}
+	}
+	for _, id := range s.exempt {
+		if _, ok := s.roles[id]; ok && id != s.everyone && !s.administrator(id) {
+			add(stepExempt, id, allowed(s.permissions(0, id)))
+		}
+	}
+	if had := s.permissions(s.bot, s.botRoles...); !had.Has(discord.PermissionAdministrator) {
+		add(stepBot, s.bot, allowed(had))
+	}
+	add(stepEveryone, s.everyone, func(before overwriteBits) (discord.Permissions, overwriteBits) {
+		mask := lockPermissions &^ before.Deny
+		return mask, overwriteBits{Deny: mask}
+	})
+	var others []snowflake.ID
+	for k := range s.overwrites {
+		if !k.member && k.id != s.everyone && !slices.Contains(s.exempt, k.id) {
+			others = append(others, k.id)
+		}
+	}
+	slices.Sort(others)
+	for _, id := range others {
+		add(stepOthers, id, func(before overwriteBits) (discord.Permissions, overwriteBits) {
+			return before.Allow & lockPermissions, overwriteBits{}
+		})
+	}
+	return p
+}
+
+// overwriteWrite is one change of a channel's overwrites on Discord: delete it, or give it bits.
+type overwriteWrite struct {
+	index  int // of the plan's change
+	key    overwriteKey
+	remove bool
+	to     overwriteBits // the whole overwrite
+}
+
+// next is the first change of p the channel, whose overwrites are have, still needs: to lock it, or
+// lift to put it back. Without one it is done, and kept is how many permissions someone else
+// changed, which stay as they are.
+func (p lockPlan) next(have map[overwriteKey]overwriteBits, lift bool) (w overwriteWrite, more bool, kept int) {
+	for _, i := range p.order(lift) {
+		c := p.Overwrites[i]
+		key := overwriteKey{id: c.ID, member: c.member()}
+		now, exists := have[key]
+		if lift && !exists && c.Existed {
+			continue // the role, or the overwrite, was deleted: it isn't made anew
+		}
+		to, changed, others := c.step(now, lift)
+		kept += others
+		remove := lift && exists && !c.Existed && to == overwriteBits{}
+		if changed || remove {
+			return overwriteWrite{index: i, key: key, remove: remove, to: to}, true, 0
+		}
+	}
+	return overwriteWrite{}, false, kept
+}
+
+// without is p but for its change at index i.
+func (p lockPlan) without(i int) lockPlan {
+	p.Overwrites = slices.Delete(slices.Clone(p.Overwrites), i, i+1)
+	return p
+}
+
+// order are the indexes of p's changes in the order they are made. Lifting goes back from the last
+// step to the first, but for the bot's own, which is last, so staff and the bot write throughout.
+func (p lockPlan) order(lift bool) []int {
+	out := make([]int, 0, len(p.Overwrites))
+	steps := []int{stepExempt, stepBot, stepEveryone, stepOthers}
+	if lift {
+		steps = []int{stepOthers, stepEveryone, stepExempt, stepBot}
+	}
+	for _, step := range steps {
+		for i := range p.Overwrites {
+			if p.Overwrites[i].Step == step {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
+// step is the overwrite now with c made, or with lift taken back: each permission of c still in the
+// state it leaves gets the other. changed is whether that is anything, kept how many are in neither.
+func (c overwriteChange) step(now overwriteBits, lift bool) (to overwriteBits, changed bool, kept int) {
+	from, set := c.Before, c.Set
+	if lift {
+		from, set = set, from
+	}
+	to = now
+	for mask := c.changed(); mask != 0; mask &= mask - 1 {
+		bit := mask & -mask
+		switch now.of(bit) {
+		case from.of(bit):
+			to, changed = to.with(bit, set), true
+		case set.of(bit):
+		default:
+			kept++
+		}
+	}
+	return to, changed, kept
+}

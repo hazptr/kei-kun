@@ -26,8 +26,8 @@ func TestPermissionNames(t *testing.T) {
 		{"Discord's names", discord.PermissionViewChannel | discord.PermissionViewAuditLog, []string{"View Channels", "View Audit Log"}},
 		{
 			"outside the table, after it",
-			discord.PermissionManageRoles | discord.PermissionCreateInstantInvite | discord.PermissionSendMessages,
-			[]string{"Send Messages", "Create Instant Invite", "Manage Roles"},
+			discord.PermissionManageWebhooks | discord.PermissionCreateInstantInvite | discord.PermissionSendMessages,
+			[]string{"Send Messages", "Create Instant Invite", "Manage Webhooks"},
 		},
 	}
 	for _, tt := range tests {
@@ -41,7 +41,7 @@ func TestPermissionNames(t *testing.T) {
 	if got := core.PermissionName(discord.PermissionModerateMembers); got != "Moderate Members" {
 		t.Errorf("PermissionName = %q", got)
 	}
-	if got := core.PermissionName(discord.PermissionManageRoles); got != "Manage Roles" {
+	if got := core.PermissionName(discord.PermissionManageWebhooks); got != "Manage Webhooks" {
 		t.Errorf("PermissionName outside the table = %q", got)
 	}
 }

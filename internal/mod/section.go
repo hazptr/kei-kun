@@ -69,7 +69,11 @@ func (m *Module) API(r *webapi.Router) {
 	purge := r.Need(CapPurge)
 	webapi.Query(purge, PathPurgePreview, m.previewPurge)
 	webapi.Post(purge, PathPurge, m.purgeChannel)
-	webapi.Post(r.Need(CapChannels), PathSlowmode, m.setSlowmode)
+	channels := r.Need(CapChannels)
+	webapi.Post(channels, PathSlowmode, m.setSlowmode)
+	webapi.Post(channels, PathLock, m.lockChannel)
+	webapi.Post(channels, PathUnlock, m.unlockChannel)
+	webapi.Get(view, PathActiveChannels, m.listActiveChannels)
 }
 
 // caseCursor is the case list's position: the last case's number.

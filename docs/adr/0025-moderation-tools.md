@@ -285,6 +285,7 @@ CREATE TABLE mod_channel_locks (
     attempts     INTEGER     NOT NULL DEFAULT 0,
     last_error   TEXT,
     next_try_at  TIMESTAMPTZ NOT NULL,
+    unsure_until TIMESTAMPTZ, -- until when a change without a clear answer may still land
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX mod_channel_locks_one_idx ON mod_channel_locks (guild_id, channel_id) WHERE state <> 'ended';
@@ -339,9 +340,15 @@ archived meanwhile is opened again by the unlock.
   `failed` (`Lock failed: missing permissions.`). A `lockdown` row is only finished by §8.
 - **Only a refusal rolls back.** A rate limit, a server error or no answer stays `applying` and is
   tried again after 1, 2, 4 … 60 minutes. A failed lift backs off the same way, without end. Health
-  shows `Lock failing: <n>`, `Unlock failing: <n>`.
+  shows how many keep failing.
 - An item still at work when the state turns finishes its changes; its own transition then fails and
   the next item, after it on the same channel, does the opposite.
+
+- **A change without a clear answer may still land later**, even after the opposite one. So `active` and
+  `ended` also need a read at least a minute after it (`unsure_until`); a start sets that on every
+  `applying` and `lifting` lock with a plan, as the bot may have stopped during a write.
+- A lock with permissions changed by someone meanwhile is `partial`; an unlock with some is `done`: it
+  left nothing undone. A lock with nothing to change is `failed`, cause `already`.
 
 **The feeder** is the only code that queues lock work: at a command's signal, when an item finishes,
 at start and every minute. It takes `applying` and `lifting` locks whose `next_try_at` has passed,

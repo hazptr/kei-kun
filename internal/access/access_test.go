@@ -232,6 +232,28 @@ func TestIn(t *testing.T) {
 	}
 }
 
+// TestRoles: a scope's roles are those of all its groups, each once and in order; none when a scope
+// is without a group, isn't declared, or while the document is invalid.
+func TestRoles(t *testing.T) {
+	t.Parallel()
+	doc := baseDoc()
+	doc.Groups = []Group{{ID: "more", Name: "More", Roles: roles(helpRole, staffRole, 1)}, {ID: "all", Name: "All", Roles: roles(guild)}}
+	doc.Scopes = []ScopeRecord{{Scope: string(scopeExem), Groups: []string{"more", "staff"}}, {Scope: string(scopeNone), Groups: []string{"all"}}}
+	s := newService(t, doc)
+	want := roles(1, staffRole, modRole, helpRole, goneRole) // moderators are staff
+	if got := s.Roles(scopeExem); !slices.Equal(got, want) {
+		t.Errorf("roles %v, want %v", got, want)
+	}
+	for _, scope := range []core.ScopeID{scopeNone, "test.nothing"} {
+		if got := s.Roles(scope); len(got) != 0 {
+			t.Errorf("%s: %v, want none", scope, got)
+		}
+	}
+	if got := New(testCatalog(t), nil, []core.FieldError{core.ErrText("staff_roles", "broken")}, slog.New(slog.DiscardHandler)).Roles(scopeExem); len(got) != 0 {
+		t.Errorf("invalid document: %v", got)
+	}
+}
+
 // TestInvalidDocument: a document failing Validate, or none stored validly, leaves the owner and
 // Administrators only, hand grants ignored too; scopes resolve through that Staff; health Down.
 func TestInvalidDocument(t *testing.T) {

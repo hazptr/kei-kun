@@ -1,0 +1,254 @@
+package mod
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/mod/internal/queries"
+)
+
+// The channels' locks (mod_channel_locks, ADR 0025 §7).
+
+// The states of a lock; an ended one is history.
+const (
+	lockApplying = LockApplying
+	lockActive   = LockActive
+	lockLifting  = LockLifting
+	lockEnded    = "ended"
+)
+
+// channelLock is a lock that hasn't ended.
+type channelLock struct {
+	id      int64
+	channel snowflake.ID
+	state   string
+	plan    *lockPlan // what it changes; nil until the channel was read
+	action  channelAction
+	// lockdown: it is part of one.
+	lockdown  bool
+	endsAt    *time.Time
+	attempts  int       // failed in a row
+	lastError failCause // the last one's; "" for none
+	unsure    time.Time // until then a change without an answer may still be carried out; zero for none
+	createdAt time.Time
+}
+
+// errLockChanged is a lock that isn't as it was read.
+var errLockChanged = errors.New("channel lock changed meanwhile")
+
+func lockOf(l queries.ModChannelLock, a queries.ModChannelAction) (channelLock, error) {
+	out := channelLock{
+		id: l.ID, channel: db.FromDB(l.ChannelID), state: l.State, lockdown: l.LockdownID != nil, endsAt: l.EndsAt,
+		attempts: int(l.Attempts), createdAt: l.CreatedAt,
+	}
+	if l.LastError != nil {
+		out.lastError = failCause(*l.LastError)
+	}
+	if l.UnsureUntil != nil {
+		out.unsure = *l.UnsureUntil
+	}
+	if l.Plan != nil {
+		if err := json.Unmarshal(l.Plan, &out.plan); err != nil {
+			return channelLock{}, fmt.Errorf("plan of channel lock %d: %w", l.ID, err)
+		}
+	}
+	var err error
+	out.action, err = actionOf(a)
+	return out, err
+}
+
+// getLock is channel's lock; false without one that hasn't ended.
+func getLock(ctx context.Context, q db.DBTX, guild, channel snowflake.ID) (l channelLock, ok bool, err error) {
+	row, err := queries.New().GetChannelLock(ctx, q, queries.GetChannelLockParams{GuildID: db.ID64(guild), ChannelID: db.ID64(channel)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return channelLock{}, false, nil
+	}
+	if err != nil {
+		return channelLock{}, false, fmt.Errorf("get lock of channel %d: %w", channel, err)
+	}
+	l, err = lockOf(row.ModChannelLock, row.ModChannelAction)
+	return l, err == nil, err
+}
+
+// listLocks are the locks that haven't ended, the newest first, at most limit.
+func listLocks(ctx context.Context, q db.DBTX, guild snowflake.ID, limit int) ([]channelLock, error) {
+	rows, err := queries.New().ListChannelLocks(ctx, q, queries.ListChannelLocksParams{
+		GuildID: db.ID64(guild), MaxRows: int32(limit), //nolint:gosec // maxLocks
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list channel locks: %w", err)
+	}
+	out := make([]channelLock, len(rows))
+	for i := range rows {
+		if out[i], err = lockOf(rows[i].ModChannelLock, rows[i].ModChannelAction); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// changedLock is a change of one lock: errLockChanged when it found none to change.
+func changedLock(what string, id, n int64, err error) error {
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s channel lock %d: %w", what, id, err)
+	case n == 0:
+		return fmt.Errorf("%s channel lock %d: %w", what, id, errLockChanged)
+	default:
+		return nil
+	}
+}
+
+// insertLock starts a lock of a's channel; errLockChanged when it has one.
+func insertLock(ctx context.Context, q db.DBTX, guild snowflake.ID, a channelAction, now time.Time) error {
+	n, err := queries.New().InsertChannelLock(ctx, q, queries.InsertChannelLockParams{
+		GuildID: db.ID64(guild), ChannelID: db.ID64(a.channel), ActionID: a.id, EndsAt: a.endsAt, Now: now,
+	})
+	return changedLock("insert", 0, n, err)
+}
+
+// moveLockEnd gives l, which is or will be active, a's end.
+func moveLockEnd(ctx context.Context, q db.DBTX, l channelLock, a channelAction) error {
+	n, err := queries.New().MoveLockEnd(ctx, q, queries.MoveLockEndParams{ID: l.id, EndsAt: a.endsAt})
+	return changedLock("move the end of", l.id, n, err)
+}
+
+// relock turns l, being lifted, back: a asks for it.
+func relock(ctx context.Context, q db.DBTX, l channelLock, a channelAction, now time.Time) error {
+	n, err := queries.New().RelockChannel(ctx, q, queries.RelockChannelParams{
+		ID: l.id, ActionID: a.id, EndsAt: a.endsAt, Now: now, Replaced: l.action.id,
+	})
+	return changedLock("relock", l.id, n, err)
+}
+
+// unlock turns l, applying or active, to lifting: a asks for it.
+func unlock(ctx context.Context, q db.DBTX, l channelLock, a channelAction, now time.Time) error {
+	n, err := queries.New().UnlockChannel(ctx, q, queries.UnlockChannelParams{
+		ID: l.id, ActionID: a.id, Now: now, Replaced: l.action.id,
+	})
+	return changedLock("unlock", l.id, n, err)
+}
+
+// retryUnlock makes l, being lifted, due now.
+func retryUnlock(ctx context.Context, q db.DBTX, l channelLock, now time.Time) error {
+	n, err := queries.New().RetryUnlock(ctx, q, queries.RetryUnlockParams{ID: l.id, Now: now})
+	return changedLock("retry", l.id, n, err)
+}
+
+// replaceAction ends the action id, which another takes the place of; false when it was over.
+func replaceAction(ctx context.Context, q db.DBTX, id int64, at time.Time) (a channelAction, ok bool, err error) {
+	row, err := queries.New().InterruptChannelAction(ctx, q, queries.InterruptChannelActionParams{
+		ID: id, FinishedAt: at, Cause: string(causeReplaced),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return channelAction{}, false, nil
+	}
+	if err != nil {
+		return channelAction{}, false, fmt.Errorf("replace channel action %d: %w", id, err)
+	}
+	a, err = actionOf(row)
+	return a, err == nil, err
+}
+
+// endDueLocks turns the active locks whose end has come to lifting, each with an unlock by bot.
+func endDueLocks(ctx context.Context, q db.DBTX, guild, bot snowflake.ID, now time.Time) error {
+	if _, err := queries.New().EndDueLocks(ctx, q, queries.EndDueLocksParams{GuildID: db.ID64(guild), Bot: db.ID64(bot), Now: now}); err != nil {
+		return fmt.Errorf("end due channel locks: %w", err)
+	}
+	return nil
+}
+
+// dueLocks are the channels to work on at now, at most limit, but for the busy ones.
+func dueLocks(ctx context.Context, q db.DBTX, guild snowflake.ID, busy []snowflake.ID, limit int, now time.Time) ([]snowflake.ID, error) {
+	skip := ids64(busy)
+	if skip == nil {
+		skip = []int64{} // NULL would match nothing
+	}
+	rows, err := queries.New().DueLocks(ctx, q, queries.DueLocksParams{
+		GuildID: db.ID64(guild), Now: now, Busy: skip, MaxRows: int32(limit), //nolint:gosec // lockItems at most
+	})
+	if err != nil {
+		return nil, fmt.Errorf("due channel locks: %w", err)
+	}
+	out := make([]snowflake.ID, len(rows))
+	for i, id := range rows {
+		out[i] = db.FromDB(id)
+	}
+	return out, nil
+}
+
+// setLockPlan stores what l will change, before the first change; errLockChanged when it is no
+// longer applying.
+func setLockPlan(ctx context.Context, q db.DBTX, l channelLock, p lockPlan) error {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return fmt.Errorf("plan of channel lock %d: %w", l.id, err)
+	}
+	n, err := queries.New().SetLockPlan(ctx, q, queries.SetLockPlanParams{ID: l.id, Plan: data})
+	return changedLock("plan", l.id, n, err)
+}
+
+// setLockState turns l from the state it was worked on in to to. It returns the action the lock is
+// for and its end as they are then, which a later command may have changed.
+func setLockState(ctx context.Context, q db.DBTX, l channelLock, to string, now time.Time) (action int64, endsAt *time.Time, err error) {
+	row, err := queries.New().SetLockState(ctx, q, queries.SetLockStateParams{ID: l.id, Leaves: l.state, State: to, Now: now})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil, changedLock("end the work on", l.id, 0, nil)
+	}
+	if err != nil {
+		return 0, nil, changedLock("end the work on", l.id, 0, err)
+	}
+	return row.ActionID, row.EndsAt, nil
+}
+
+// delayLock has l, with nothing left to do, looked at again once nothing can be under way any more.
+func delayLock(ctx context.Context, q db.DBTX, l channelLock) error {
+	n, err := queries.New().DelayLock(ctx, q, queries.DelayLockParams{ID: l.id, Works: l.state})
+	return changedLock("delay", l.id, n, err)
+}
+
+// lockFailure is an attempt that failed.
+type lockFailure struct {
+	cause   failCause
+	unsure  time.Time // until when its last change may still be carried out; zero for no doubt
+	retryAt time.Time
+	// stopped: the bot is stopping, which is no attempt.
+	stopped bool
+}
+
+// lockFailed records f on l. What it leaves in doubt counts even when l has another state by now.
+func lockFailed(ctx context.Context, q db.DBTX, l channelLock, f lockFailure) error {
+	p := queries.SetLockFailedParams{ID: l.id, Works: l.state, LastError: string(f.cause), RetryAt: f.retryAt}
+	if f.stopped {
+		p.Works = "" // no state: only the doubt
+	}
+	if !f.unsure.IsZero() {
+		p.UnsureUntil = &f.unsure
+	}
+	n, err := queries.New().SetLockFailed(ctx, q, p)
+	return changedLock("record the failure of", l.id, n, err)
+}
+
+// doubtLocks has the locks at work looked at once more after until before they count as done.
+func doubtLocks(ctx context.Context, q db.DBTX, guild snowflake.ID, until time.Time) error {
+	if _, err := queries.New().DoubtLocks(ctx, q, queries.DoubtLocksParams{GuildID: db.ID64(guild), UnsureUntil: until}); err != nil {
+		return fmt.Errorf("doubt channel locks: %w", err)
+	}
+	return nil
+}
+
+// countLocks are how many locks there are, and how many keep failing to be made or taken back.
+func countLocks(ctx context.Context, q db.DBTX, guild snowflake.ID) (all, locking, unlocking int64, err error) {
+	row, err := queries.New().CountLocks(ctx, q, queries.CountLocksParams{GuildID: db.ID64(guild), Failing: failingAfter})
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("count channel locks: %w", err)
+	}
+	return row.Locks, row.LockFailing, row.UnlockFailing, nil
+}

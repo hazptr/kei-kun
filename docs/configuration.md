@@ -450,7 +450,7 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. Off, temporary bans don't end; those due end at the next start with it On. |
+| `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. Off, temporary bans and channel locks don't end; those due end at the next start with it On. |
 | `modules` `modlog` | `off` | `off`, `on` | Logging: message and member logs. |
 | `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
 | `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). On, `tags.shadow` keeps prefix calls silent. |

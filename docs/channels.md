@@ -1,7 +1,7 @@
 # Channel actions
 
-Package `internal/mod` ([ADR 0025](adr/0025-moderation-tools.md) §4 to §6): deleting a channel's
-messages in bulk and setting its slowmode, as commands and on the dashboard's
+Package `internal/mod` ([ADR 0025](adr/0025-moderation-tools.md) §4 to §7): deleting a channel's
+messages in bulk, setting its slowmode, and locking it, as commands and on the dashboard's
 [Channels page](dashboard.md#moderation).
 
 | Command | |
@@ -9,6 +9,8 @@ messages in bulk and setting its slowmode, as commands and on the dashboard's
 | `/purge [count] [member] [only] [contains] [before] [after]` | Deletes messages of the channel, thread or forum post it is used in. `mod.purge` |
 | *Purge to here* (message) | The same for a message and everything after it. `mod.purge` |
 | `/slowmode <delay> [channel]` | Sets a channel's slowmode: `0` to `6h`, whole seconds. `mod.channels` |
+| `/lock [for] [reason] [channel]` | Only staff can write in a channel, until `/unlock` or for `1m` to `4w`. `mod.channels` |
+| `/unlock [channel]` | Puts a channel the bot locked back as it was. `mod.channels` |
 
 ## Who may, and where
 
@@ -20,6 +22,8 @@ included, and so does the bot. The dashboard leaves out channels the viewer can'
 | Purge | View Channel, Manage Messages | the same and Read Message History |
 | Slowmode | View Channel, Manage Channels | the same |
 | Slowmode of a thread | View Channel, Manage Threads | the same |
+| Lock, unlock | View Channel, Manage Channels | View Channel, Manage Roles, and the [four permissions](#locks), in the channel or server-wide |
+| Lock, unlock of a thread | View Channel, Manage Threads | the same |
 
 - A thread is judged by its parent channel; a private thread also takes Manage Threads, or being in
   it. A thread whose parent isn't known is refused.
@@ -63,7 +67,7 @@ At most 50 are kept, in memory: a new one past that drops the oldest, and a rest
 
 Purges run on a queue, one at a time per channel, four at once, newest messages first, at most 100 per
 request. A message someone else deleted meanwhile is no failure.
-The waiting and running ones are the queue *Purges* of *Moderation* in `/status` and on the dashboard.
+The waiting and running ones are the queue *Purges and locks* of *Moderation* in `/status` and on the dashboard.
 
 When its turn comes, the moderator's and the bot's permissions are checked again and the channel's pins
 read again. Messages pinned since they were picked are kept: the answer, the row and the post say how many
@@ -91,20 +95,78 @@ Text, voice and stage channels, forums (the time between a member's new posts) a
 Announcement channels have none (`No slowmode here.`), and an archived thread is refused (`Archived.`).
 A call without a clear answer says `No answer from Discord. Check before trying again.`
 
+## Locks
+
+Text, announcement, voice and stage channels, forums, media channels and open threads; not categories
+(`No lock here.`). A lock takes four permissions: **Send Messages**, **Send Messages in Threads**, **Create Public Threads** and
+**Create Private Threads**. In this order:
+
+1. The roles of the scope `mod.lock_exempt` (*Write in locked channels*, Staff by default; the
+   [Access page](access.md#the-access-page)) are allowed those of the four that a member with only that
+   role had before. A role with Administrator is left alone.
+2. The bot, by an overwrite for itself, the same way.
+3. `@everyone` is denied all four.
+4. Every other role that the channel allows one of them is set to neutral.
+
+Overwrites for single members stay: someone allowed by name keeps writing. If nobody but the exempt roles
+could write, nothing changes: `Already locked.`
+
+What was there before is stored ahead of the first change. Unlocking puts it back in the order 4, 3, 1, 2,
+so staff can write throughout, and removes the overwrites the bot made. No other permission is touched.
+
+**A permission someone changed meanwhile stays as they set it**, while locking and while unlocking:
+`Unlocked. 1 changed since: kept.` So does an overwrite they deleted. An edit of the same overwrite in the
+100 ms or so between the bot's read and its write is lost: Discord takes an overwrite only whole.
+
+A **thread** is locked by its own flag, so whoever has Manage Threads keeps writing. Unlocking one archived
+meanwhile opens it again.
+
+| | Being locked, locked | Being unlocked | Not locked |
+|---|---|---|---|
+| `/lock` | Only changes the end: `Lock end changed.` | Locks again | Locks |
+| `/unlock` | Unlocks | Tries again now: `Unlocking.` | `No lock.` |
+
+The channel is told `Locked.`, `Locked until <time>.` and `Unlocked.`; a forum has nowhere to say it.
+
+### When something goes wrong
+
+| | |
+|---|---|
+| Discord refuses a change while locking | What was changed is put back: `Lock failed: missing permissions.` |
+| Rate limit, server error, no answer | Tried again after 1, 2, 4 … 60 minutes: `Lock failing: no answer from Discord. Trying again.` |
+| Any failure while unlocking | The same, without end |
+| The bot stops in the middle | It goes on at the next start, with the plan stored before the first change |
+| A change without a clear answer | The channel is read again at least a minute later before the lock counts as made or ended |
+| A role is deleted | Skipped |
+| The channel is deleted | A lock being made or ended is over. One without an end stays on the dashboard's [Active page](dashboard.md#moderation) until it is unlocked there |
+
+A lock ends up to a minute late, or at the next start if the bot was down or `mod` Off. After three
+failed attempts in a row `/status` shows *Moderation* as Degraded: `1 channel couldn't be locked. The bot keeps trying`, or
+`unlocked`.
+
+### Limits
+
+- A lock is on one channel. Locking a channel synced with its category ends the sync, and the category's
+  changes meanwhile don't reach it; after the unlock Discord shows it as synced again if both are equal.
+- A member with an allow of their own keeps writing.
+- Another bot that locks the same channel restores what it saw. Use one of them.
+
 ## History
 
 Each action is a row of `mod_channel_actions`, `running` from before anything changes until its result is
-known, and one post in the mod log with the channel, the moderator, the result and a purge's filters.
+known, and one post in the mod log with the channel, the moderator, the result, a purge's filters and a
+lock's reason and end. The unlock at a lock's end is the bot's.
 There is no case: it isn't about a person. The rows are kept.
 
 | State | |
 |---|---|
 | Running | Waiting or under way |
 | Done | |
-| Partial | Stopped, or without a clear answer, after some of it |
-| Failed | Nothing done |
-| Interrupted | The bot was killed in the middle: how many messages are gone isn't known |
+| Partial | Stopped, or without a clear answer, after some of it; a lock some of whose permissions someone else changed meanwhile |
+| Failed | Nothing done, or a lock put back |
+| Interrupted | The bot was killed in the middle: how many messages are gone isn't known. A lock or unlock: a later one took its place |
 
 A normal stop lets running and waiting purges finish within the [shutdown
 budget](architecture.md#shutdown-budget) and otherwise ends one between two requests, with its count. At
-the next start, rows still `running` become `interrupted` and are posted; nothing is resumed.
+the next start, purges and slowmodes still `running` become `interrupted` and are posted; they aren't resumed.
+Locks and unlocks are.

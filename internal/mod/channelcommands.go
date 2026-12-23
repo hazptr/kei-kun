@@ -12,7 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// /purge, Purge to here, their preview's Delete and /slowmode.
+// /purge, Purge to here, their preview's Delete, /slowmode, /lock and /unlock.
 
 // purgeCommandTimeout bounds a purge's interaction: reading up to maxScan messages, then commandWait.
 const purgeCommandTimeout = time.Minute
@@ -20,7 +20,7 @@ const purgeCommandTimeout = time.Minute
 // maxEdgeText is the longest message link or ID an option takes.
 const maxEdgeText = 150
 
-// channelCommands are /purge and /slowmode.
+// channelCommands are /purge, /slowmode, /lock and /unlock.
 func (m *Module) channelCommands() []core.Command {
 	low, high := 1, MaxPurge
 	member := m.userOption(optMember, msgOptPurgeMember())
@@ -45,15 +45,28 @@ func (m *Module) channelCommands() []core.Command {
 	purge.Timeout = purgeCommandTimeout
 	delay := m.stringOption(optDelay, msgOptSlowmodeDelay(maxSlowmode), maxDurationText)
 	delay.Required = true
-	return []core.Command{purge, m.command(cmdSlowmode, msgCmdSlowmode(), CapChannels, m.slashSlowmode, delay,
-		discord.ApplicationCommandOptionChannel{
-			Name: optChannel, Description: msgOptSlowmodeChannel().English(), DescriptionLocalizations: m.describe(msgOptSlowmodeChannel()),
-			ChannelTypes: []discord.ChannelType{
-				discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum, discord.ChannelTypeGuildMedia, discord.ChannelTypeGuildVoice,
-				discord.ChannelTypeGuildStageVoice, discord.ChannelTypeGuildNewsThread, discord.ChannelTypeGuildPublicThread,
-				discord.ChannelTypeGuildPrivateThread,
-			},
-		})}
+	kinds := []discord.ChannelType{
+		discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum, discord.ChannelTypeGuildMedia, discord.ChannelTypeGuildVoice,
+		discord.ChannelTypeGuildStageVoice, discord.ChannelTypeGuildNewsThread, discord.ChannelTypeGuildPublicThread,
+		discord.ChannelTypeGuildPrivateThread,
+	}
+	lockKinds := append([]discord.ChannelType{discord.ChannelTypeGuildNews}, kinds...)
+	unlock := m.command(cmdUnlock, msgCmdUnlock(), CapChannels, m.slashUnlock, m.channelOption(msgOptLockChannel(), lockKinds))
+	return []core.Command{
+		purge,
+		m.command(cmdSlowmode, msgCmdSlowmode(), CapChannels, m.slashSlowmode, delay, m.channelOption(msgOptSlowmodeChannel(), kinds)),
+		m.command(cmdLock, msgCmdLock(), CapChannels, m.slashLock,
+			m.stringOption(optFor, msgOptLockFor(minLock, maxLock), maxDurationText), m.textOption(optReason, msgOptReason()),
+			m.channelOption(msgOptLockChannel(), lockKinds)),
+		unlock,
+	}
+}
+
+// channelOption is the optional channel a command is for, of one of kinds.
+func (m *Module) channelOption(desc core.Msg, kinds []discord.ChannelType) discord.ApplicationCommandOptionChannel {
+	return discord.ApplicationCommandOptionChannel{
+		Name: optChannel, Description: desc.English(), DescriptionLocalizations: m.describe(desc), ChannelTypes: kinds,
+	}
 }
 
 // MessageCommands implements core.MessageCommander: Purge to here, under mod.purge.
@@ -173,7 +186,7 @@ func (m *Module) slashSlowmode(data discord.SlashCommandInteractionData, e *hand
 	if err != nil {
 		return fmt.Errorf("/slowmode: %w", err)
 	}
-	p, refusal, err := m.slowmodePlace(data, e)
+	p, refusal, err := m.commandPlace(data, e)
 	if err != nil || refused(refusal) {
 		return m.runPrepared(e, cmdSlowmode, Prepared{}, refusal, err)
 	}
@@ -181,9 +194,50 @@ func (m *Module) slashSlowmode(data discord.SlashCommandInteractionData, e *hand
 	return m.runPrepared(e, cmdSlowmode, prep, refusal, err)
 }
 
-// slowmodePlace is the channel /slowmode is for. A thread Discord names that isn't cached is
+// slashLock answers /lock [for] [reason] [channel]: in the channel given, or this one.
+func (m *Module) slashLock(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	a, err := m.commandActor(e)
+	if err != nil {
+		return fmt.Errorf("/lock: %w", err)
+	}
+	p, refusal, err := m.commandPlace(data, e)
+	if err != nil || refused(refusal) {
+		return m.runPrepared(e, cmdLock, Prepared{}, refusal, err)
+	}
+	prep, refusal, err := m.prepareLock(a, p, data.String(optFor), data.String(optReason))
+	return m.runPrepared(e, cmdLock, prep, refusal, err)
+}
+
+// slashUnlock answers /unlock [channel]. It defers first: a thread archived since it was locked is
+// read from Discord.
+func (m *Module) slashUnlock(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	a, err := m.commandActor(e)
+	if err != nil {
+		return fmt.Errorf("/unlock: %w", err)
+	}
+	if err = e.DeferCreateMessage(true); err != nil {
+		return fmt.Errorf("defer /unlock: %w", err)
+	}
+	var (
+		p       place
+		refusal core.Msg
+	)
+	given, ok := data.OptChannel(optChannel)
+	if _, cached := m.channel(given.ID); ok && !cached && given.ID != e.Channel().ID() && core.IsThread(given.Type) {
+		p, _, refusal, err = m.uncachedPlace(e.Ctx, given.ID)
+	} else {
+		p, refusal, err = m.commandPlace(data, e)
+	}
+	if err != nil || refused(refusal) {
+		return m.runDeferred(e, cmdUnlock, Prepared{}, refusal, err)
+	}
+	prep, refusal, err := m.prepareUnlock(a, p)
+	return m.runDeferred(e, cmdUnlock, prep, refusal, err)
+}
+
+// commandPlace is the channel a command is for. A thread Discord names that isn't cached is
 // archived: the cache holds the active ones.
-func (m *Module) slowmodePlace(data discord.SlashCommandInteractionData, e *handler.CommandEvent) (place, core.Msg, error) {
+func (m *Module) commandPlace(data discord.SlashCommandInteractionData, e *handler.CommandEvent) (place, core.Msg, error) {
 	given, ok := data.OptChannel(optChannel)
 	if !ok || given.ID == e.Channel().ID() {
 		p, err := m.usedIn(e.Channel())

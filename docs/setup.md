@@ -75,20 +75,21 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam`, `mod` | log posts; the messages logging caches and anti-spam watches; channel actions |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` (Send Messages, Read Message History), `autoresp` (all but Attach Files), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge` |
-| Send Messages in Threads | `github`, `tags`, `autoresp`, `levels` | replies to issue references, tags, auto responses and level-up announcements in threads |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` (Send Messages, Read Message History), `autoresp` (all but Attach Files), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge`; `/lock` |
+| Send Messages in Threads | `github`, `tags`, `autoresp`, `levels`, `mod` | replies to issue references, tags, auto responses and level-up announcements in threads; `/lock` |
+| Create Public Threads, Create Private Threads | `mod` | `/lock`: a bot can only change the permissions it has |
 | Manage Messages | `antispam`, `tags`, `autoresp`, `mod` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags and the matched messages of auto responses set to; `/purge` |
 | Manage Channels | `mod` | `/slowmode` |
-| Manage Threads | `mod` | `/slowmode` in a thread; purging a private thread from the dashboard |
+| Manage Threads | `mod` | `/slowmode`, `/lock` and `/unlock` in a thread; purging a private thread from the dashboard |
 | Kick Members | `mod` | `/kick` |
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/tempban`, `/softban`, `/unban`, ending temporary bans |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
 | View Audit Log | `modlog`, `mod` | moderator and reason of bans, kicks and timeouts; noticing a temporary ban changed by hand |
 | Create Expressions | `emoji` | adding emoji (`/emoji`, *Add emoji*, the Emoji page) |
 | Manage Expressions | `emoji` | renaming, restricting to roles and deleting emoji (`/emoji-manage`, the Emoji page), the bot's own included |
-| Manage Roles | `levels` | giving and removing level reward roles |
+| Manage Roles | `levels`, `mod` | giving and removing level reward roles; changing a channel's permissions for `/lock` and `/unlock` |
 
-Permission integer: `10189004729494`. The invite doesn't depend on the settings: it asks for every
+Permission integer: `10292083944598`. The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The
 Overview's *Permissions* row checks only the modules that run.
 

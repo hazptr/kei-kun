@@ -1,18 +1,27 @@
 import {
+  ActionLock,
   ActionPurge,
   ActionSlowmode,
+  ActionUnlock,
   type Channel,
   type ChannelAction,
+  type ChannelLock,
+  LockActive,
+  LockApplying,
+  LockLifting,
   MaxFilterIDs,
   OnlyAttachments,
   OnlyBots,
   OnlyLinks,
+  PathActiveChannels,
   PathChannelAction,
   PathChannelActions,
   PathChannels,
+  PathLock,
   PathPurge,
   PathPurgePreview,
   PathSlowmode,
+  PathUnlock,
   type Purge,
   StateDone,
   StateFailed,
@@ -20,7 +29,7 @@ import {
   StatePartial,
   StateRunning,
 } from "@/api/gen/mod";
-import { isId } from "@/app/list";
+import { fullTime, isId } from "@/app/list";
 import { type MessageId, t } from "@/app/strings";
 import { apiBase, labelOf } from "./model";
 
@@ -29,6 +38,8 @@ import { apiBase, labelOf } from "./model";
 
 export const channelsPath = `${apiBase}${PathChannels}`;
 export const channelsKey = ["mod", "channels"] as const;
+export const activeChannelsPath = `${apiBase}${PathActiveChannels}`;
+export const activeChannelsKey = ["mod", "active", "channels"] as const;
 /** The history's keys, whatever its filters. */
 export const historyKey = ["mod", "channel-actions"] as const;
 
@@ -36,6 +47,8 @@ const channelPath = (path: string) => (id: string) => `${apiBase}${path.replace(
 export const previewPath = channelPath(PathPurgePreview);
 export const purgePath = channelPath(PathPurge);
 export const slowmodePath = channelPath(PathSlowmode);
+export const lockPath = channelPath(PathLock);
+export const unlockPath = channelPath(PathUnlock);
 
 /** GET /channel-actions/{id}'s path. */
 export function actionPath(id: string): string {
@@ -54,6 +67,8 @@ export const capMessages = "modlog.messages";
 export const channelActionLabels: Readonly<Record<string, MessageId>> = {
   [ActionPurge]: "mod.purge",
   [ActionSlowmode]: "mod.slowmode",
+  [ActionLock]: "mod.lock",
+  [ActionUnlock]: "mod.unlock",
 };
 
 /** The kinds a purge can be limited to, with their labels. */
@@ -87,7 +102,21 @@ const causeLabels: Readonly<Record<string, MessageId>> = {
   busy: "mod.cause.busy",
   log_channel: "mod.cause.log_channel",
   pins: "mod.cause.pins",
+  no_answer: "mod.cause.no_answer",
+  already: "mod.cause.already",
+  replaced: "mod.cause.replaced",
 };
+
+/** Why the last attempt on a lock failed; one Discord didn't answer never reads as failed. */
+export function causeText(cause: string): string {
+  if (cause === "no_answer") {
+    return t("mod.noAnswer");
+  }
+  const state = t("mod.state.failed");
+  return Object.hasOwn(causeLabels, cause)
+    ? t("mod.stateCause", { state, cause: labelOf(causeLabels, cause) })
+    : state;
+}
 
 /** An action's state, and whether it needs a look. One Discord didn't answer never reads as failed. */
 export function stateOf(a: ChannelAction): { readonly text: string; readonly bad: boolean } {
@@ -95,10 +124,33 @@ export function stateOf(a: ChannelAction): { readonly text: string; readonly bad
     return { text: t("mod.noAnswer"), bad: true };
   }
   const state = labelOf(stateLabels, a.state);
-  const bad = a.state !== StateDone && a.state !== StateRunning;
+  // A lock's or unlock's row that another took the place of, or with nothing to lock, needs none.
+  const fine = ["already", "replaced"].includes(a.cause);
+  const bad = a.state !== StateDone && a.state !== StateRunning && !fine;
   return Object.hasOwn(causeLabels, a.cause)
     ? { text: t("mod.stateCause", { state, cause: labelOf(causeLabels, a.cause) }), bad }
     : { text: state, bad };
+}
+
+const lockLabels: Readonly<Record<string, MessageId>> = {
+  [LockApplying]: "mod.lock.applying",
+  [LockActive]: "mod.lock.active",
+  [LockLifting]: "mod.lock.lifting",
+};
+
+/** A lock's state. */
+export function lockState(l: ChannelLock): string {
+  return labelOf(lockLabels, l.state);
+}
+
+/** When a lock ends. */
+export function untilText(endsAt: string | null): string {
+  return endsAt === null ? t("mod.untilUnlocked") : t("mod.until", { time: fullTime(endsAt) });
+}
+
+/** Whether locking the channel gives the lock it has another end. */
+export function hasLock(c: Pick<Channel, "lock">): boolean {
+  return c.lock !== null && c.lock.state !== LockLifting;
 }
 
 /** How long after its start an action may still end: two minutes in the queue and two at work. One

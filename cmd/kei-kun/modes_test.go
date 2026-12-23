@@ -245,7 +245,7 @@ func TestAllOff(t *testing.T) {
 			t.Errorf("%s health = %+v", f.Name, h)
 		}
 	}
-	if h := rows["permissions"]; len(h.Problems) != 1 || !strings.Contains(h.Problems[0].Fix.Invite, "&permissions=10189004729494&") {
+	if h := rows["permissions"]; len(h.Problems) != 1 || !strings.Contains(h.Problems[0].Fix.Invite, "&permissions=10292083944598&") {
 		t.Errorf("permissions health = %+v", h)
 	}
 

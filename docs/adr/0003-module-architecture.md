@@ -1049,7 +1049,7 @@ Not decided here; each needs its own ADR when it is wanted:
 
   | Module | Figures | Queues | Problems (fix) |
   |---|---|---|---|
-  | `mod` | H *Temporary bans* | Purges | bans whose end keeps failing |
+  | `mod` | H *Temporary bans*; H>0 *Locked channels* | Purges and locks | bans whose end keeps failing; channels whose lock or unlock keeps failing |
   | `modlog` | H *Cached messages* (`~12` or `Not counted yet`, a `Msg`) | – | Down: message cache unreadable |
   | `antispam` | H *Honeypot notice* (`Link` when posted, else its state); *Notice error*, *Notice next try*; *Old notice*; *Tracked posts*; H>0 *Posts forgotten*, *Bursts forgotten* | Actions | detector full, claims forgotten early; notice failed, channel deleted, log channel (`antispam`/`honeypot_channel`) |
   | `tags` | H *Tags*; *Prefix* when off; *Paused channels*, *Access cache misses*; H>0 *Calls not deleted* | Replies | not loaded |

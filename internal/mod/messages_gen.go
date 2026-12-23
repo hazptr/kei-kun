@@ -94,6 +94,15 @@ func msgAuditFailed(action, member string) core.Msg {
 	}
 }
 
+// msgAuditLock: "{action, select, lock {lock} other {unlock}}: channel {channel}, {state}"
+func msgAuditLock(action, channel, state string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.lock",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "channel", Value: channel}, {Name: "state", Value: state}},
+		Pattern: "{action, select, lock {lock} other {unlock}}: channel {channel}, {state}",
+	}
+}
+
 // msgAuditNoAnswer: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, no answer from Discord"
 func msgAuditNoAnswer(action, member string) core.Msg {
 	return core.Msg{
@@ -245,11 +254,11 @@ func msgCapChannels() core.Msg {
 	}
 }
 
-// msgCapChannelsHelp: "Set slowmode with /slowmode or on the Channels page."
+// msgCapChannelsHelp: "Set slowmode, lock and unlock channels with /slowmode, /lock and /unlock or on the Channels page."
 func msgCapChannelsHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_channels_help",
-		Pattern: "Set slowmode with /slowmode or on the Channels page.",
+		Pattern: "Set slowmode, lock and unlock channels with /slowmode, /lock and /unlock or on the Channels page.",
 	}
 }
 
@@ -326,12 +335,12 @@ func msgCaseNotFound(number string) core.Msg {
 	}
 }
 
-// msgChannelFailed: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}."
+// msgChannelFailed: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}."
 func msgChannelFailed(action, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.channel_failed",
 		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "cause", Value: cause}},
-		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} log_channel {: log channel} pins {: pins unreadable} other {}}.",
 	}
 }
 
@@ -408,6 +417,14 @@ func msgCmdKick() core.Msg {
 	}
 }
 
+// msgCmdLock: "Lock a channel: only staff can write"
+func msgCmdLock() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_lock",
+		Pattern: "Lock a channel: only staff can write",
+	}
+}
+
 // msgCmdNote: "Add a note about a member"
 func msgCmdNote() core.Msg {
 	return core.Msg{
@@ -477,6 +494,14 @@ func msgCmdUnban() core.Msg {
 	return core.Msg{
 		ID:      "mod.cmd_unban",
 		Pattern: "Unban a user",
+	}
+}
+
+// msgCmdUnlock: "Unlock a channel the bot locked"
+func msgCmdUnlock() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_unlock",
+		Pattern: "Unlock a channel the bot locked",
 	}
 }
 
@@ -572,11 +597,28 @@ func msgFailed(action, cause, sent string) core.Msg {
 	}
 }
 
-// msgHealthPurges: "Purges"
-func msgHealthPurges() core.Msg {
+// msgHealthActions: "Purges and locks"
+func msgHealthActions() core.Msg {
 	return core.Msg{
-		ID:      "mod.health.purges",
-		Pattern: "Purges",
+		ID:      "mod.health.actions",
+		Pattern: "Purges and locks",
+	}
+}
+
+// msgHealthLockFailing: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying"
+func msgHealthLockFailing(n int) core.Msg {
+	return core.Msg{
+		ID:      "mod.health.lock_failing",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying",
+	}
+}
+
+// msgHealthLocks: "Locked channels"
+func msgHealthLocks() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.locks",
+		Pattern: "Locked channels",
 	}
 }
 
@@ -594,6 +636,15 @@ func msgHealthUnbanFailing(n int) core.Msg {
 		ID:      "mod.health.unban_failing",
 		Args:    []core.Arg{{Name: "n", Value: n}},
 		Pattern: "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why",
+	}
+}
+
+// msgHealthUnlockFailing: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying"
+func msgHealthUnlockFailing(n int) core.Msg {
+	return core.Msg{
+		ID:      "mod.health.unlock_failing",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying",
 	}
 }
 
@@ -621,6 +672,81 @@ func msgHistoryTitle(count int) core.Msg {
 		ID:      "mod.history_title",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "History: {count, plural, one {# case} other {# cases}}",
+	}
+}
+
+// msgLockAlready: "Already locked."
+func msgLockAlready() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.already",
+		Pattern: "Already locked.",
+	}
+}
+
+// msgLockDone: "Locked.{kept, plural, =0 {} other { # changed since: kept.}}"
+func msgLockDone(kept int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.done",
+		Args:    []core.Arg{{Name: "kept", Value: kept}},
+		Pattern: "Locked.{kept, plural, =0 {} other { # changed since: kept.}}",
+	}
+}
+
+// msgLockEndChanged: "Lock end changed."
+func msgLockEndChanged() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.end_changed",
+		Pattern: "Lock end changed.",
+	}
+}
+
+// msgLockEndedReason: "Lock ended"
+func msgLockEndedReason() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.ended_reason",
+		Pattern: "Lock ended",
+	}
+}
+
+// msgLockFailing: "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again."
+func msgLockFailing(action, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.failing",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "cause", Value: cause}},
+		Pattern: "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again.",
+	}
+}
+
+// msgLockLockdown: "Lockdown running."
+func msgLockLockdown() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.lockdown",
+		Pattern: "Lockdown running.",
+	}
+}
+
+// msgLockNoneHere: "No lock here."
+func msgLockNoneHere() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.none_here",
+		Pattern: "No lock here.",
+	}
+}
+
+// msgLockRange: "For: {low} to {high}."
+func msgLockRange(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.range",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "For: {low} to {high}.",
+	}
+}
+
+// msgLockReplaced: "Replaced by a later action."
+func msgLockReplaced() core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.replaced",
+		Pattern: "Replaced by a later action.",
 	}
 }
 
@@ -700,6 +826,15 @@ func msgLogInterrupted() core.Msg {
 	}
 }
 
+// msgLogLock: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}"
+func msgLogLock(outcome string, kept int) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.lock",
+		Args:    []core.Arg{{Name: "outcome", Value: outcome}, {Name: "kept", Value: kept}},
+		Pattern: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
+	}
+}
+
 // msgLogMember: "Member"
 func msgLogMember() core.Msg {
 	return core.Msg{
@@ -750,6 +885,14 @@ func msgLogPermanent(member, known, number string) core.Msg {
 	}
 }
 
+// msgLogReasonField: "Reason"
+func msgLogReasonField() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.reason_field",
+		Pattern: "Reason",
+	}
+}
+
 // msgLogResult: "Result"
 func msgLogResult() core.Msg {
 	return core.Msg{
@@ -767,12 +910,12 @@ func msgLogSpan(from, to string) core.Msg {
 	}
 }
 
-// msgLogTitle: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}"
+// msgLogTitle: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}}"
 func msgLogTitle(action string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.title",
 		Args:    []core.Arg{{Name: "action", Value: action}},
-		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}",
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} lock {Lock} unlock {Unlock} other {{action}}}",
 	}
 }
 
@@ -791,6 +934,14 @@ func msgLogUnconfirmed(deleted, asked int) core.Msg {
 		ID:      "mod.log.unconfirmed",
 		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}},
 		Pattern: "{deleted, number} of {asked, number} confirmed, no answer from Discord",
+	}
+}
+
+// msgLogUntil: "Until"
+func msgLogUntil() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.until",
+		Pattern: "Until",
 	}
 }
 
@@ -928,11 +1079,36 @@ func msgNoteLong(max int) core.Msg {
 	}
 }
 
-// msgOffNote: "Temporary bans don't end while off."
+// msgNoticeLocked: "Locked."
+func msgNoticeLocked() core.Msg {
+	return core.Msg{
+		ID:      "mod.notice.locked",
+		Pattern: "Locked.",
+	}
+}
+
+// msgNoticeLockedUntil: "Locked until {time}."
+func msgNoticeLockedUntil(time_ string) core.Msg {
+	return core.Msg{
+		ID:      "mod.notice.locked_until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "Locked until {time}.",
+	}
+}
+
+// msgNoticeUnlocked: "Unlocked."
+func msgNoticeUnlocked() core.Msg {
+	return core.Msg{
+		ID:      "mod.notice.unlocked",
+		Pattern: "Unlocked.",
+	}
+}
+
+// msgOffNote: "Temporary bans and locks don't end while off."
 func msgOffNote() core.Msg {
 	return core.Msg{
 		ID:      "mod.off_note",
-		Pattern: "Temporary bans don't end while off.",
+		Pattern: "Temporary bans and locks don't end while off.",
 	}
 }
 
@@ -968,6 +1144,23 @@ func msgOptDuration(low, high time.Duration) core.Msg {
 		ID:      "mod.opt_duration",
 		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
 		Pattern: "Length, {low} to {high}: 10m, 1h, 1d",
+	}
+}
+
+// msgOptLockChannel: "The channel (default: this one)"
+func msgOptLockChannel() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_lock_channel",
+		Pattern: "The channel (default: this one)",
+	}
+}
+
+// msgOptLockFor: "For how long, {low} to {high} (default: until unlocked)"
+func msgOptLockFor(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_lock_for",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "For how long, {low} to {high} (default: until unlocked)",
 	}
 }
 
@@ -1266,6 +1459,22 @@ func msgReasonUpdated(number string) core.Msg {
 	}
 }
 
+// msgScopeLockExempt: "Write in locked channels"
+func msgScopeLockExempt() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_lock_exempt",
+		Pattern: "Write in locked channels",
+	}
+}
+
+// msgScopeLockExemptHelp: "They keep writing in a locked channel if they could before."
+func msgScopeLockExemptHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_lock_exempt_help",
+		Pattern: "They keep writing in a locked channel if they could before.",
+	}
+}
+
 // msgScopeProtected: "Protected"
 func msgScopeProtected() core.Msg {
 	return core.Msg{
@@ -1371,6 +1580,31 @@ func msgUnavailable() core.Msg {
 	return core.Msg{
 		ID:      "mod.unavailable",
 		Pattern: "Discord unavailable. Nothing done.",
+	}
+}
+
+// msgUnlockDone: "Unlocked.{kept, plural, =0 {} other { # changed since: kept.}}"
+func msgUnlockDone(kept int) core.Msg {
+	return core.Msg{
+		ID:      "mod.unlock.done",
+		Args:    []core.Arg{{Name: "kept", Value: kept}},
+		Pattern: "Unlocked.{kept, plural, =0 {} other { # changed since: kept.}}",
+	}
+}
+
+// msgUnlockNone: "No lock."
+func msgUnlockNone() core.Msg {
+	return core.Msg{
+		ID:      "mod.unlock.none",
+		Pattern: "No lock.",
+	}
+}
+
+// msgUnlockRunning: "Unlocking."
+func msgUnlockRunning() core.Msg {
+	return core.Msg{
+		ID:      "mod.unlock.running",
+		Pattern: "Unlocking.",
 	}
 }
 

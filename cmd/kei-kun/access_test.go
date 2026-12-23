@@ -279,7 +279,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 }
 
 // TestCommandPickerVisibility: the commands as registered, of the real module set: the six
-// member actions, /purge, Purge to here, /slowmode, /emoji (its subcommands all need emoji.add), /emoji-manage (emoji.manage) and Add emoji carry their
+// member actions, /purge, Purge to here, /slowmode, /lock, /unlock, /emoji (its subcommands all need emoji.add), /emoji-manage (emoji.manage) and Add emoji carry their
 // Required capability's permission as default_member_permissions, every other command none,
 // /tags and /issue included: some of their subcommands are public (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
 // in Shadow where it has one. A message command is registered the same way, over the real
@@ -344,8 +344,8 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,
 		"tempban": discord.PermissionBanMembers, "unban": discord.PermissionBanMembers,
 		"purge": discord.PermissionManageMessages, "Purge to here": discord.PermissionManageMessages,
-		"slowmode": discord.PermissionManageChannels,
-		"emoji":    discord.PermissionCreateGuildExpressions, emoji.CmdAddEmoji: discord.PermissionCreateGuildExpressions,
+		"slowmode": discord.PermissionManageChannels, "lock": discord.PermissionManageChannels, "unlock": discord.PermissionManageChannels,
+		"emoji": discord.PermissionCreateGuildExpressions, emoji.CmdAddEmoji: discord.PermissionCreateGuildExpressions,
 		"emoji-manage": discord.PermissionManageGuildExpressions,
 	}
 	seen := 0

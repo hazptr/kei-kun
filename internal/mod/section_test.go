@@ -192,6 +192,8 @@ func TestSectionProvider(t *testing.T) {
 		"GET /channels read mod.cases.view", "GET /channel-actions read mod.cases.view",
 		"GET /channel-actions/{id} read mod.cases.view", "POST /channels/{channel}/purge/preview query mod.purge",
 		"POST /channels/{channel}/purge change mod.purge", "POST /channels/{channel}/slowmode change mod.channels",
+		"POST /channels/{channel}/lock change mod.channels", "POST /channels/{channel}/unlock change mod.channels",
+		"GET /active/channels read mod.cases.view",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("endpoints %q, want %q", got, want)

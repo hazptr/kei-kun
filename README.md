@@ -19,7 +19,8 @@ in Go with Postgres, as one container.
   Discord's audit log; timeouts, kicks and bans DM the member. Staff, the owner and members at or
   above the bot's or the moderator's highest role are refused. For staff only.
 - **Channel actions** ([docs](docs/channels.md)): `/purge` deletes a channel's messages by count,
-  member, kind or text, over 50 only after a preview; `/slowmode`. Both also on the dashboard, with
+  member, kind or text, over 50 only after a preview; `/slowmode`; `/lock`, for a time or until
+  `/unlock`, which puts the channel's permissions back as they were. All also on the dashboard, with
   their history. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
   acting. On by default.
