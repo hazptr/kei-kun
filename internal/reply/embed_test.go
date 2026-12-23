@@ -99,6 +99,8 @@ func TestWrapLinks(t *testing.T) {
 		"see https://a.example/x and HTTP://b.example": "see <https://a.example/x> and <HTTP://b.example>",
 		"<https://a.example> kept":                     "<https://a.example> kept",
 		"no links":                                     "no links",
+		"[x](https://a.example/y) z":                   "[x](<https://a.example/y>) z",
+		"https://a.example/y_(z)":                      "<https://a.example/y_(z)>",
 	} {
 		if got := WrapLinks(in); got != want {
 			t.Errorf("WrapLinks(%q) = %q", in, got)

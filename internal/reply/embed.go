@@ -268,6 +268,10 @@ func WrapNewLinks(s, template string) string {
 		if strings.HasPrefix(m, "<") && strings.HasSuffix(m, ">") || slices.Contains(own, m) {
 			return m
 		}
-		return "<" + strings.TrimSuffix(strings.TrimPrefix(m, "<"), ">") + ">"
+		m = strings.TrimSuffix(strings.TrimPrefix(m, "<"), ">")
+		if strings.HasSuffix(m, ")") && strings.Count(m, ")") > strings.Count(m, "(") { // the end of [text](link)
+			return "<" + strings.TrimSuffix(m, ")") + ">)"
+		}
+		return "<" + m + ">"
 	})
 }

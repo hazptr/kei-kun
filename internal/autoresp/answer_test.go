@@ -431,6 +431,12 @@ func TestSectionTestTag(t *testing.T) {
 		if len(body.Fields) != 1 || body.Fields[0].Field != fieldTag || body.Fields[0].Message != msgTagUnavailable().English() {
 			t.Errorf("tag %d: %+v", tt.id, body.Fields)
 		}
+		rule := Test{MatchType: MatchContains, Pattern: "HTTP error", TagID: &tt.id}
+		body = decode[webapi.Envelope](t, e.uploadTestAs(tt.viewer, [2]string{ImageTestRule, ruleJSON(t, rule)}, [2]string{ImageTestFile, "png"}),
+			http.StatusUnprocessableEntity).Error
+		if len(body.Fields) != 1 || body.Fields[0].Field != fieldTag || len(e.images.read) != 0 {
+			t.Errorf("tag %d on an image: %+v", tt.id, body.Fields)
+		}
 	}
 }
 

@@ -524,6 +524,11 @@ func TestImageShadow(t *testing.T) {
 // uploadTest posts an image test with parts.
 func (e *env) uploadTest(parts ...[2]string) *httptest.ResponseRecorder {
 	e.t.Helper()
+	return e.uploadTestAs(staffID, parts...)
+}
+
+func (e *env) uploadTestAs(viewer snowflake.ID, parts ...[2]string) *httptest.ResponseRecorder {
+	e.t.Helper()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	for _, p := range parts {
@@ -534,7 +539,7 @@ func (e *env) uploadTest(parts ...[2]string) *httptest.ResponseRecorder {
 	if err := w.Close(); err != nil {
 		e.t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(webapi.WithViewer(e.t.Context(), e.viewer(staffID)), http.MethodPost, "/x", &body)
+	r := httptest.NewRequestWithContext(webapi.WithViewer(e.t.Context(), e.viewer(viewer)), http.MethodPost, "/x", &body)
 	r.Header.Set("Content-Type", w.FormDataContentType())
 	rec := httptest.NewRecorder()
 	e.m.testImage(rec, r)
