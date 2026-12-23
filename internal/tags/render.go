@@ -31,17 +31,16 @@ type rendered struct {
 	template string         // the text with {user} left in, not cut (tagtext.Answer)
 	embed    *discord.Embed // nil: none
 	mention  bool
-	// noEmbeds is set when the arguments brought in a link or an invite: the message is sent with
+	// noEmbeds is set when the arguments brought in a link: the message is sent with
 	// SUPPRESS_EMBEDS, so a caller can't make the bot post a preview of a page of their choice.
 	// Discord's flag is per message, so the body's own links don't embed either then.
 	noEmbeds bool
 }
 
 // call renders t for the member who called it. The text is cut to Discord's 2000 units, the embed's
-// parts to theirs (reply.Render). When the arguments bring a link into the text, write a link's
-// host or make a Discord address, the message's embeds are suppressed; with an embed of the tag's
-// own, that would hide too, the link goes in <…> instead, which shows no preview, and a Discord
-// address without a scheme is broken up.
+// parts to theirs (reply.Render). When the arguments bring a link into the text or write a link's
+// host, the message's embeds are suppressed; with an embed of the tag's own, that would hide too,
+// the link goes in <…> instead, which shows no preview. A Discord address they make is broken up.
 func (rd renderer) call(t *entry, c caller) rendered {
 	return rd.render(t, tagtext.Caller{
 		Name: c.name, Mention: "<@" + c.userID.String() + ">", Channel: "<#" + c.channelID.String() + ">", Avatar: c.avatar,
@@ -61,8 +60,11 @@ func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
 	if typed != "" {
 		made = newAddresses(text, t.content)
 	}
-	if t.embed != nil && (host || len(made) > 0) {
-		text = breakAddresses(reply.WrapNewLinks(text, t.content), made)
+	if len(made) > 0 {
+		text = breakAddresses(text, made)
+	}
+	if t.embed != nil && host {
+		text = reply.WrapNewLinks(text, t.content)
 	}
 	// The embed's {args} take the arguments as typed: an embed's text never previews a link.
 	f.args = typed
@@ -71,7 +73,7 @@ func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
 		template: template,
 		embed:    reply.Render(t.embed, f.text, f.linkText),
 		mention:  strings.Contains(t.content, phMention),
-		noEmbeds: (link || host || len(made) > 0) && t.embed == nil,
+		noEmbeds: (link || host) && t.embed == nil,
 	}
 }
 

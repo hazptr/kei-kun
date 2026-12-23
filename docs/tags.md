@@ -128,9 +128,9 @@ link, the message is sent with embeds suppressed, so a member can't make the bot
 of a page of their choice. Discord suppresses per message, so the body's own links show no
 preview in that message either. A tag with an embed would lose it that way, so there the
 arguments' links are put in `<…>` instead, which shows no preview. The same goes for a link whose host
-the arguments write (`https://{args_url}`), and for an invite or another Discord address they bring
-in or complete (`discord.gg/abc`, `discord.gg/{args_url}`); one without a scheme beside an embed
-gets a zero-width space, so it doesn't link. A link that only takes them further on
+the arguments write (`https://{args_url}`). An invite or another Discord address they bring in or
+complete (`discord.gg/abc`, `https://discord.gg/{args_url}`) gets zero-width spaces instead, so it
+doesn't link: Discord shows an invite's card in either case above. A link that only takes them further on
 (`https://example.org/?q={args_url}`) keeps its preview.
 
 **Nothing to send**: a tag that comes out empty (a body of `{args}` alone, called without any) isn't

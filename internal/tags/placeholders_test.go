@@ -172,24 +172,29 @@ func TestArgumentInvitesShowNoCard(t *testing.T) {
 	const broken = "discord.\u200bgg/abc"
 	for _, c := range []struct {
 		body, args string
-		want       bool   // the message's embeds suppressed
-		withEmbed  string // the text beside an embed of the tag's own
+		noEmbeds   bool   // the message's embeds suppressed
+		want       string // the text
+		withEmbed  string // the text beside an embed of the tag's own; "": the same
 	}{
-		{"{args}", "discord.gg/abc", true, broken},
-		{"{args:x}", "see (DISCORD.gg/abc)", true, "see (DISCORD.\u200bgg/abc)"},
-		{"discord.gg/{args_url}", "abc", true, broken},
-		{"discord.{args}", "gg/abc", true, broken},
-		{"https://discord.gg/{args_url}", "abc", true, "<https://discord.gg/abc>"},
-		{"{args}", "https://discord.com/channels/1/2", true, "<https://discord.com/channels/1/2>"},
+		{"{args}", "discord.gg/abc", false, broken, ""},
+		{"{args:x}", "see (DISCORD.gg/abc)", false, "see (DISCORD.\u200bgg/abc)", ""},
+		{"discord.gg/{args_url}", "abc", false, broken, ""},
+		{"discord.{args}", "gg/abc", false, broken, ""},
+		{"https://discord.gg/{args_url}", "abc", false, "https:\u200b//" + broken, ""},
+		{"{args}", "(https://discord.com/invite/abc)", true, "(https:\u200b//discord.\u200bcom/invite/abc)", ""},
+		{"{args}", "https://discord.com/channels/1/2", true, "https://discord.com/channels/1/2", "<https://discord.com/channels/1/2>"},
 		// The body's own.
-		{"discord.gg/own {args}", "hi", false, "discord.gg/own hi"},
-		{"{random:discord.gg/a|discord.gg/b} {args}", "hi", false, "discord.gg/b hi"},
-		{"discord.gg/{args:own}", "", false, "discord.gg/own"},
-		{"discord.gg/own {args}", "discord.gg/abc", true, "discord.gg/own " + broken},
+		{"discord.gg/own {args}", "hi", false, "discord.gg/own hi", ""},
+		{"{random:discord.gg/a|discord.gg/b} {args}", "hi", false, "discord.gg/b hi", ""},
+		{"discord.gg/{args:own}", "", false, "discord.gg/own", ""},
+		{"discord.gg/own {args}", "discord.gg/abc", false, "discord.gg/own " + broken, ""},
 	} {
 		who := caller{args: c.args}
-		if r := renderBody(Body{Content: c.body}, who); r.noEmbeds != c.want {
-			t.Errorf("%q with %q: noEmbeds %v", c.body, c.args, r.noEmbeds)
+		if r := renderBody(Body{Content: c.body}, who); r.noEmbeds != c.noEmbeds || r.text != c.want {
+			t.Errorf("%q with %q: %q, noEmbeds %v", c.body, c.args, r.text, r.noEmbeds)
+		}
+		if c.withEmbed == "" {
+			c.withEmbed = c.want
 		}
 		r := renderBody(Body{Content: c.body, Embed: &Embed{Title: "t"}}, who)
 		if r.noEmbeds || r.text != c.withEmbed {

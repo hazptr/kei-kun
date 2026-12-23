@@ -189,20 +189,28 @@ func linksArgs(content, typed string, asWritten bool) bool {
 	return (strings.Contains(content, phArgs) || !asWritten && argsDefault.MatchString(content)) && reply.HasLink(typed)
 }
 
-// newAddresses are the Discord addresses of text, what content became, that content doesn't hold.
+// newAddresses are the Discord addresses of text, what content became, that content doesn't hold:
+// those of a channel or message aside, which show no card.
 func newAddresses(text, content string) []string {
-	return slices.DeleteFunc(discordfmt.Addresses(text), func(a string) bool { return strings.Contains(content, a) })
+	return slices.DeleteFunc(discordfmt.Addresses(text), func(a string) bool {
+		return strings.Contains(content, a) || channelAddress.MatchString(a)
+	})
 }
+
+var channelAddress = regexp.MustCompile(`(?i)^discord(?:app)?\.com/channels/`)
 
 // word is a link, in <…> or not, or a run without white space.
 var word = regexp.MustCompile(`(?i)<?https?://[^\s<>]+>?|[^\s<]+`)
 
-// breakAddresses is text with those of addresses that stand without a scheme broken up, as <…>
-// hides the card of a link only.
+// breakAddresses is text with addresses broken up, out of their <…>: Discord shows an invite's card
+// for a link in <…> too, and with the message's embeds suppressed.
 func breakAddresses(text string, addresses []string) string {
 	return word.ReplaceAllStringFunc(text, func(w string) string {
-		if reply.HasLink(w) || !slices.ContainsFunc(addresses, func(a string) bool { return strings.Contains(w, a) }) {
+		if !slices.ContainsFunc(addresses, func(a string) bool { return strings.Contains(w, a) }) {
 			return w
+		}
+		if inner, ok := strings.CutPrefix(w, "<"); ok {
+			w = strings.TrimSuffix(inner, ">")
 		}
 		return discordfmt.Defuse(w)
 	})
