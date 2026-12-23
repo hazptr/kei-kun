@@ -443,14 +443,6 @@ func (c *memberCache) Role(_, id snowflake.ID) (discord.Role, bool) {
 	return discord.Role{ID: id, Permissions: p}, ok
 }
 
-func (c *memberCache) MemberPermissions(m discord.Member) discord.Permissions {
-	var p discord.Permissions
-	for _, r := range m.RoleIDs {
-		p = p.Add(c.roles[r])
-	}
-	return p
-}
-
 type worker struct {
 	name string
 	jobs []core.Job

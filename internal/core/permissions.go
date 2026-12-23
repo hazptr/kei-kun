@@ -99,11 +99,15 @@ func CachedMember(c RoleCache, guildID, userID snowflake.ID) (discord.Member, er
 // Channels and Read Message History, as Discord applies it; owners and Administrators are never
 // timed out.
 func EffectivePermissions(c RoleCache, guildID, userID snowflake.ID) (discord.Permissions, error) {
+	g, ok := c.Guild(guildID)
+	if !ok {
+		return 0, fmt.Errorf("guild %d not cached", guildID)
+	}
 	m, err := CachedMember(c, guildID, userID)
 	if err != nil {
 		return 0, err
 	}
-	return c.MemberPermissions(m), nil
+	return memberPermissions(c, &g, userID, &m), nil
 }
 
 // RoleRank is a role's place in the hierarchy; the zero value is a member without roles, below
@@ -183,7 +187,7 @@ func BotCanAct(c RoleCache, guildID, botID snowflake.ID, perm discord.Permission
 	if err != nil {
 		return ActAllowed, fmt.Errorf("bot: %w", err)
 	}
-	if !c.MemberPermissions(bot).Has(perm) {
+	if !memberPermissions(c, &g, botID, &bot).Has(perm) {
 		return ActLacksPermission, nil
 	}
 	if target.ID == g.OwnerID {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -46,7 +47,6 @@ func IsThread(t discord.ChannelType) bool {
 type MemberCache interface {
 	Guild(guildID snowflake.ID) (discord.CacheGuild, bool)
 	Role(guildID, roleID snowflake.ID) (discord.Role, bool)
-	MemberPermissions(member discord.Member) discord.Permissions
 }
 
 // MemberFromCache is the access service's view of user userID in guildID: the guild's owner from
@@ -68,10 +68,30 @@ func MemberFromCache(c MemberCache, guildID, userID snowflake.ID, member *discor
 			return Member{}, fmt.Errorf("role %d of member %d not cached", r, userID)
 		}
 	}
-	mem := *member
-	mem.User.ID = userID
-	mem.GuildID = guildID
-	m.RoleIDs = mem.RoleIDs
-	m.Permissions = c.MemberPermissions(mem)
+	m.RoleIDs = member.RoleIDs
+	m.Permissions = memberPermissions(c, &g, userID, member)
 	return m, nil
+}
+
+// memberPermissions are user's server-wide permissions with member's roles: @everyone's and the
+// roles', all of them for Administrator or the owner of g; one timed out keeps only View Channels and
+// Read Message History. A role that isn't cached gives none. It is read for every message, so it
+// looks up the member's own roles; the cache's MemberPermissions copies the server's.
+func memberPermissions(c MemberCache, g *discord.CacheGuild, user snowflake.ID, member *discord.Member) discord.Permissions {
+	if g.OwnerID == user {
+		return discord.PermissionsAll
+	}
+	everyone, _ := c.Role(g.ID, g.ID)
+	p := everyone.Permissions
+	for _, id := range member.RoleIDs {
+		r, _ := c.Role(g.ID, id)
+		p = p.Add(r.Permissions)
+	}
+	if p.Has(discord.PermissionAdministrator) {
+		return discord.PermissionsAll
+	}
+	if until := member.CommunicationDisabledUntil; until != nil && until.After(time.Now()) {
+		p &= discord.PermissionViewChannel | discord.PermissionReadMessageHistory
+	}
+	return p
 }

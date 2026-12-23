@@ -40,7 +40,7 @@ func SeedCatalog(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, repos, n
 	urls := scaleURLs(tb, pool, guild, repos)
 	now := time.Now()
 	cols := []string{
-		"guild_id", "url", "pkg", "name", "code", "version", "langs", "content", "apk", "sources", "source_ids", "updated_at",
+		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources", "source_ids", "updated_at",
 		"name_key", "keys", "search",
 	}
 	seedPackages(tb, pool, cols, repos*n, func(i int) []any {
@@ -59,7 +59,7 @@ func SeedCatalog(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, repos, n
 			tb.Fatal(err)
 		}
 		return []any{
-			db.ID64(guild), urls[r], pkg, names[0], int64(1), "1.4.1",
+			db.ID64(guild), urls[r], pkg, names[0], int64(1), int64(1), "1.4.1",
 			[]string{"en"},
 			"safe", "", raw, ids, now,
 			c.NameKey, c.Keys, c.Search,
@@ -103,7 +103,7 @@ func SeedExt(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) []string {
 	}
 	now := time.Now()
 	cols := []string{
-		"guild_id", "url", "pkg", "name", "code", "version", "langs", "content", "apk", "sources", "source_ids",
+		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources", "source_ids",
 		"updated_at", "removed_at", "name_key", "keys", "search",
 	}
 	seedPackages(tb, pool, cols, ScaleRepos*ScalePackages, func(i int) []any {
@@ -141,7 +141,7 @@ func SeedExt(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) []string {
 		}
 		c := search.NewCols(name, pkg, names)
 		return []any{
-			db.ID64(guild), urls[r], pkg, name, int64(h % 100), "1.4." + strconv.Itoa(h%100),
+			db.ID64(guild), urls[r], pkg, name, int64(h % 100), int64(h % 100), "1.4." + strconv.Itoa(h%100),
 			[]string{lang},
 			string(contents[h%len(contents)]), "https://repo.example.org/apk/" + pkg + ".apk", raw, ids, now, removed,
 			c.NameKey, c.Keys, c.Search,

@@ -159,6 +159,9 @@ func TestMemberFromCache(t *testing.T) {
 	)
 	c := discordtest.Caches()
 	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guild, OwnerID: owner}})
+	const everyone = discord.PermissionViewChannel | discord.PermissionSendMessages
+	c.AddRole(discord.Role{ID: guild, GuildID: guild, Permissions: everyone})
+	past, later := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	c.AddRole(discord.Role{ID: adminRole, GuildID: guild, Permissions: discord.PermissionAdministrator})
 	c.AddRole(discord.Role{ID: modRole, GuildID: guild, Permissions: discord.PermissionBanMembers})
 	tests := []struct {
@@ -177,7 +180,22 @@ func TestMemberFromCache(t *testing.T) {
 		},
 		{
 			"moderator", guild, user, &discord.Member{RoleIDs: []snowflake.ID{modRole}},
-			core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{modRole}, Permissions: discord.PermissionBanMembers},
+			core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{modRole}, Permissions: discord.PermissionBanMembers | everyone},
+			false,
+		},
+		{
+			"timeout over", guild, user, &discord.Member{RoleIDs: []snowflake.ID{modRole}, CommunicationDisabledUntil: &past},
+			core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{modRole}, Permissions: discord.PermissionBanMembers | everyone},
+			false,
+		},
+		{
+			"timed out", guild, user, &discord.Member{RoleIDs: []snowflake.ID{modRole}, CommunicationDisabledUntil: &later},
+			core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{modRole}, Permissions: discord.PermissionViewChannel},
+			false,
+		},
+		{
+			"the owner timed out", guild, owner, &discord.Member{CommunicationDisabledUntil: &later},
+			core.Member{UserID: owner, GuildOwnerID: owner, Permissions: discord.PermissionsAll},
 			false,
 		},
 		{"guild not cached", 2, user, nil, core.Member{}, true},
