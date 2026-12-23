@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { fakeApi, me, renderApp } from "@/test/app";
-import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { expectNoEnglish, pageBody, pseudo, renderedTexts } from "@/test/pseudo";
 import { importGuild, importReport, levelsSection, roleIds, settingsSection } from "./fixtures";
 import { section } from "./routes";
 
@@ -42,13 +42,11 @@ const values = [
   ]
     .reverse()
     .map((n) => n.toLocaleString()),
-  "R",
-  "H",
 ];
 
 /** renderedTexts with each table cell apart: adjacent numbers would otherwise run together. */
 function texts(): string[] {
-  const body = document.body.cloneNode(true) as HTMLElement;
+  const body = pageBody();
   for (const c of body.querySelectorAll("td, th")) {
     c.textContent = ` ${c.textContent ?? ""} `;
   }

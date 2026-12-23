@@ -30,7 +30,6 @@ const values = [
   "Tags",
   "Rowan",
   "Helper",
-  "R",
 ];
 
 describe("Modules page in en-XA", () => {

@@ -20,7 +20,7 @@ describe("level cards page in en-XA", () => {
     });
     const { user } = renderApp(api, { path: "/m/levels/cards", sections: [section] });
     fireEvent.error(await screen.findByRole("img", { name: pseudo("Rank card preview") }));
-    const values = ["Levels", "Helper", "Rowan", "#6d7cff", "R", "H"];
+    const values = ["Levels", "Helper", "Rowan", "#6d7cff"];
     expectNoEnglish(renderedTexts(), values);
     await user.click(screen.getByRole("button", { name: pseudo("Remove") }));
     await screen.findByRole("alertdialog");

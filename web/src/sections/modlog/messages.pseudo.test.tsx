@@ -98,8 +98,6 @@ describe("messages page in en-XA", () => {
       "Rowan",
       "Helper",
       "sora",
-      "R", // avatars' initials
-      "S",
       "#general",
       "free nitro here",
       "meet at",

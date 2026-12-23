@@ -24,9 +24,6 @@ const values = [
   "Free",
   roleIds.gone,
   ...[5, 10, 15, 30, 40, MaxRewards].map((n) => n.toLocaleString()),
-  // Avatars' initials (the viewer's, the bot's while its avatar loads), last: they are in names too.
-  "R",
-  "H",
 ];
 
 describe("rewards page in en-XA", () => {

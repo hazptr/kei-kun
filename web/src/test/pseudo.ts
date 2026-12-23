@@ -187,9 +187,21 @@ export function expectNoEnglish(texts: readonly string[], values: readonly strin
   }
 }
 
+/**
+ * A copy of the page without the initials drawn in place of pictures: a picture that loads in time
+ * leaves none.
+ */
+export function pageBody(): HTMLElement {
+  const body = document.body.cloneNode(true) as HTMLElement;
+  for (const initial of body.querySelectorAll('[data-slot="avatar-fallback"]')) {
+    initial.remove();
+  }
+  return body;
+}
+
 /** The page's visible and announced text: the body, labels, titles, alt text and the tab title. */
 export function renderedTexts(): string[] {
-  const texts = [document.title, document.body.textContent ?? ""];
+  const texts = [document.title, pageBody().textContent ?? ""];
   for (const el of document.body.querySelectorAll("[aria-label], [title], [alt], [placeholder]")) {
     for (const a of ["aria-label", "title", "alt", "placeholder"]) {
       const v = el.getAttribute(a);

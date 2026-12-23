@@ -31,8 +31,6 @@ const values = [
   roleIds.gone,
   "Rate limited.",
   ...[96, 191, 128, 86, 3, 37, 50, 12, 256, 0, 1, 2].map((n) => n.toLocaleString()),
-  "R",
-  "H",
 ];
 
 const results: DeleteResults = {

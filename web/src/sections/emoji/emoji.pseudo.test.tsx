@@ -30,9 +30,6 @@ const values = [
   "huge",
   ...[96, 191, 128, 86, 1, 3].map((n) => n.toLocaleString()),
   ...[37, 50, 12, 256].map((n) => n.toLocaleString()),
-  // Avatars' initials (the viewer's, the bot's while its avatar loads), last: they are in names too.
-  "R",
-  "H",
 ];
 
 function render() {

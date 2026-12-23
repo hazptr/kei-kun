@@ -112,8 +112,6 @@ describe("member page in en-XA", () => {
       "Helper",
       "ana",
       ana,
-      "R", // avatars' initials
-      "A",
       "spam",
     ]);
   });

@@ -36,8 +36,6 @@ const values = [
   fullTime(created),
   fullTime(updated),
   fullTime(posted),
-  "R", // avatars' initials
-  "S",
 ];
 
 const states: State[] = [

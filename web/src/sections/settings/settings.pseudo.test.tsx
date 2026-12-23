@@ -81,7 +81,6 @@ const values = [
   "Trusted",
   "Rowan",
   "Helper", // the bot
-  "R",
 ];
 
 describe("multi-line text in en-XA", () => {
@@ -101,7 +100,6 @@ describe("multi-line text in en-XA", () => {
       "Settings",
       "Rowan",
       "Helper",
-      "R",
     ]);
     await user.type(text, "Keep out.{Enter}");
     await user.click(

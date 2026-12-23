@@ -88,8 +88,6 @@ const values = [
   "Rowan",
   "Helper",
   "sora",
-  "R", // avatars' initials
-  "S",
   "faq",
   "questions",
   "read the pins",

@@ -34,7 +34,6 @@ const values = [
   "ana",
   "a",
   "Rowan",
-  "R",
   "Helper",
 ].sort((a, b) => b.length - a.length);
 

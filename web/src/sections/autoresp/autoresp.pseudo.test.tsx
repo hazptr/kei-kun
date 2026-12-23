@@ -51,8 +51,6 @@ const values = [
   relativeTime(updated, now),
   fullTime(created),
   fullTime(updated),
-  "R", // avatars' initials
-  "S",
 ];
 
 function render(path: string, canManage = true) {

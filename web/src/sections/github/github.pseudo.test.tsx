@@ -34,7 +34,6 @@ const values = [
   "GitHub",
   "Settings",
   "Rowan",
-  "R",
   "@project-bot",
   "project-bot",
   "@old-bot",
@@ -56,7 +55,6 @@ const values = [
     fullTime(at),
     formatStarted(at),
   ]),
-  "H", // the bot's initial while its picture loads; last, as it is in GitHub
 ];
 
 afterEach(() => {

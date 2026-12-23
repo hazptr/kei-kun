@@ -24,9 +24,6 @@ const values = [
   "ana",
   fullTime(opened),
   relativeTime(opened, now),
-  "H", // avatars' initials
-  "R",
-  "A",
 ];
 
 const c: Case = {

@@ -13,7 +13,7 @@ const ana = "1188000000000000472";
 
 // Data shown as it comes: the section's title, the bot's and the viewer's names, the member's ID,
 // numbers, avatars' initials (last: they are in names too).
-const values = ["Levels", "Helper", "Rowan", ana, "1", "R", "H"];
+const values = ["Levels", "Helper", "Rowan", ana, "1"];
 
 describe("member page's Levels panel in en-XA", () => {
   it("leaves no English in the panel, its confirmation and its answer", async () => {

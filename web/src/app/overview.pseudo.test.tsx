@@ -36,7 +36,6 @@ const values = [
   "tags",
   "Helper",
   "Rowan",
-  "R",
 ];
 
 describe("overview in en-XA", () => {
