@@ -284,8 +284,8 @@ type FeatureModule struct {
 	// Posting are the log categories it posts to, by their settings labels (the log channels
 	// set, for modlog: "Messages"); [] none set; null for a module without log categories.
 	Posting *[]string `json:"posting" tstype:"string[] | null,required"`
-	// Group is its own settings group, the settings page the row links to; "" none (mod and
-	// extlookup have no group).
+	// Group is its own settings group, the settings page the row links to; "" none (as for
+	// extlookup).
 	Group string `json:"group"`
 	// OffNote is shown under its mode control's Off: what switching it off leaves behind; ""
 	// none.

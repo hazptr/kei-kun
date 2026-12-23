@@ -901,5 +901,40 @@
   "@opt_lock_channel": {
     "description": "Discord option description: the channel to lock or unlock.",
     "x-discord": "description"
+  },
+  "health.native_permission": "Native cases: missing {permission}",
+  "@health.native_permission": {
+    "description": "Health problem: actions taken outside the bot open no cases, since the bot lacks a Discord permission. permission is its name (View Audit Log).",
+    "placeholders": { "permission": { "type": "String" } }
+  },
+  "health.native_unread": "Native cases: audit log not read",
+  "@health.native_unread": {
+    "description": "Health problem: reading Discord's audit log for actions taken outside the bot has failed three times or more; the bot keeps trying."
+  },
+  "log.native_group": "{action, select, ban {Ban} unban {Unban} kick {Kick} timeout {Timeout} untimeout {Timeout removed} other {{action}}}: {n, plural, one {# case, {first}} other {# cases, {first} to {last}}}.",
+  "@log.native_group": {
+    "description": "Mod-log line: one moderator took the same action outside the bot many times within a minute, and these cases have no post of their own. first and last are case numbers.",
+    "placeholders": { "action": { "type": "String" }, "n": { "type": "int" }, "first": { "type": "String" }, "last": { "type": "String" } }
+  },
+  "log.native_before": "Native actions before {date}: not recorded.",
+  "@log.native_before": {
+    "description": "Mod-log line: the bot was down so long that it opens no cases for what was done outside it before date (Discord's date markup).",
+    "placeholders": { "date": { "type": "String" } }
+  },
+  "settings.title": "Moderation",
+  "@settings.title": {
+    "description": "Settings form: heading of the mod settings group."
+  },
+  "settings.section.cases": "Cases",
+  "@settings.section.cases": {
+    "description": "Settings form: heading of the fields about cases."
+  },
+  "settings.native_cases.label": "Native cases",
+  "@settings.native_cases.label": {
+    "description": "Settings form: label of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
+  },
+  "settings.native_cases.help": "Bans, unbans, kicks and timeouts done outside the bot open cases.",
+  "@settings.native_cases.help": {
+    "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   }
 }

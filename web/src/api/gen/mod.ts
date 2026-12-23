@@ -294,8 +294,14 @@ export interface CaseRow {
   number: number /* int */;
   action: string;
   targetId: string;
-  moderatorId: string;
+  /**
+   * ModeratorID is null for an audit case whose entry names nobody.
+   */
+  moderatorId: string | null;
   source: string; // bot, antispam, audit, dashboard or expiry
+  /**
+   * CreatedAt is when the action was taken: for an audit case its entry's time.
+   */
   createdAt: string;
   expiresAt: string | null; // null when it doesn't expire
   ended: Ended | null; // how a temporary ban ended; null before, and for other actions
@@ -323,9 +329,15 @@ export interface Case {
   number: number /* int */;
   action: string;
   targetId: string;
-  moderatorId: string;
+  /**
+   * ModeratorID is null for an audit case whose entry names nobody.
+   */
+  moderatorId: string | null;
   reason: string; // "" none
   source: string;
+  /**
+   * CreatedAt is when the action was taken: for an audit case its entry's time.
+   */
   createdAt: string;
   expiresAt: string | null;
   ended: Ended | null; // as in CaseRow

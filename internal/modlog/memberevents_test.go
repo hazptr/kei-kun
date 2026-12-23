@@ -7,6 +7,8 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/auditlog"
 )
 
 func boolPtr(b bool) *bool { return &b }
@@ -144,12 +146,12 @@ func TestAuditEvent(t *testing.T) {
 	known := person{Names: memberNames{Username: authorName, Nick: strPtr("n")}, Avatar: strPtr("abc")}
 	tests := []struct {
 		name   string
-		a      ModAction
+		a      auditlog.Action
 		target person
 		want   *memberEvent
 	}{
 		{
-			name: "kick, target known", a: ModAction{Kind: "kick", TargetID: authorID, ModeratorID: moderatorID, Reason: "rude"},
+			name: "kick, target known", a: auditlog.Action{Kind: "kick", TargetID: authorID, ModeratorID: moderatorID, Reason: "rude"},
 			target: known,
 			want: &memberEvent{
 				Kind: EventKicked, Names: memberNames{Username: authorName, Nick: strPtr("n")}, Avatar: strPtr("abc"),
@@ -157,15 +159,15 @@ func TestAuditEvent(t *testing.T) {
 			},
 		},
 		{
-			name: "ban, target unknown", a: ModAction{Kind: "ban", TargetID: authorID, ModeratorID: moderatorID},
+			name: "ban, target unknown", a: auditlog.Action{Kind: "ban", TargetID: authorID, ModeratorID: moderatorID},
 			want: &memberEvent{Kind: EventBanned, ModeratorID: moderatorID},
 		},
 		{
-			name: "unban", a: ModAction{Kind: "unban", TargetID: authorID, ModeratorID: moderatorID},
+			name: "unban", a: auditlog.Action{Kind: "unban", TargetID: authorID, ModeratorID: moderatorID},
 			want: &memberEvent{Kind: EventUnbanned, ModeratorID: moderatorID},
 		},
-		{name: "timeout", a: ModAction{Kind: "timeout", TargetID: authorID}},
-		{name: "untimeout", a: ModAction{Kind: "untimeout", TargetID: authorID}, target: known},
+		{name: "timeout", a: auditlog.Action{Kind: "timeout", TargetID: authorID}},
+		{name: "untimeout", a: auditlog.Action{Kind: "untimeout", TargetID: authorID}, target: known},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

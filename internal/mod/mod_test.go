@@ -75,15 +75,17 @@ func (e testEnv) restarted() testEnv {
 	return e
 }
 
-// loopless is the module without the loops whose steps the tests take one by one: that of the unbans,
-// and with lockless that of the locks.
+// loopless is the module without the loops whose steps the tests take one by one: that of the unbans and
+// those of the native cases, and with lockless that of the locks.
 type loopless struct {
 	*Module
 	lockless bool
 }
 
 func (m loopless) Jobs() []core.Job {
-	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool { return j.Name == "unban" || m.lockless && j.Name == "locks" })
+	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool {
+		return j.Name == "unban" || strings.HasPrefix(j.Name, "native") || m.lockless && j.Name == "locks"
+	})
 }
 
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
@@ -106,6 +108,7 @@ type envOpts struct {
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
 	shared  core.Source[core.Shared] // the settings; the mod log alone when nil
+	own     core.Source[Settings]    // the module's own; no native cases when nil
 	wait    time.Duration            // how long a purge or lock waits for its result, the module's own when 0
 	// lockless: the locks' work isn't done but by the test.
 	lockless bool
@@ -183,8 +186,11 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.rest != nil {
 		modREST = o.rest(r)
 	}
+	if o.own == nil {
+		o.own = core.Fixed(Settings{})
+	}
 	deps := Deps{
-		GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
+		Settings: o.own, GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
 		Posts: posts, Shared: shared, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
 	}
 	m := New(deps)

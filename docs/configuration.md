@@ -297,7 +297,7 @@ early): changing them needs `settings.protected`, the owner and Administrators b
 | `LOG_CHANNEL_MESSAGES` | `shared` `log_messages` | `LOG_CHANNEL_ID` | Message edits, deletes and bulk deletes. |
 | `LOG_CHANNEL_MEMBERS` | `shared` `log_members` | `LOG_CHANNEL_ID` | Joins and leaves. |
 | `LOG_CHANNEL_MEMBER_UPDATES` | `shared` `log_member_updates` | `LOG_CHANNEL_ID` | Nickname, role and server avatar changes. |
-| `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Bans, unbans, kicks and timeouts from the audit log, anti-spam alerts, and case posts ([cases.md](cases.md)). |
+| `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Case posts ([cases.md](cases.md)), those for bans, unbans, kicks and timeouts done outside the bot included, and anti-spam alerts. |
 | `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
 | `MESSAGE_CACHE_TTL` | `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
 | (none) | `modlog` `member_events_ttl` | `1095d` (3 years) | How long each person's joins, leaves, kicks, bans and name changes are kept ([logging.md](logging.md#member-history)). `30d` to `3650d`. Protected on the dashboard. |
@@ -484,6 +484,15 @@ with the [settings CLI](#settings-cli) or the dashboard.
 | `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `reply_ping` | `true` | | *Ping replied member*. A prefix call sent as a reply pings the author of the message it replies to; never a bot, a webhook, a system message or the caller. |
+
+## Moderation
+
+The `mod` group ([cases.md](cases.md#cases-and-the-audit-log)) has no seed variables. It starts at its
+defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `mod` `native_cases` | `true` | | *Native cases*. A ban, unban, kick or timeout done outside the bot opens a case, posted to the mod log. Off, `modlog` posts them without a case. |
 
 ## Emoji
 

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/auditlog"
 )
 
 // parkWait is how long a ban or kick whose target isn't known yet waits for the target's leave:
@@ -14,7 +16,7 @@ const parkWait = 5 * time.Second
 
 // parked is a mod action waiting for its target's leave.
 type parked struct {
-	action  ModAction
+	action  auditlog.Action
 	channel snowflake.ID
 	at      time.Time // when the entry was handled: the post's timestamp
 }

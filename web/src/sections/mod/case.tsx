@@ -12,7 +12,7 @@ import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { ActionsMenu, EditReasonButton } from "./actions";
-import { ActionBadge, type CaseLinkState } from "./cases";
+import { ActionBadge, type CaseLinkState, Moderator } from "./cases";
 import {
   caseKey,
   caseNumber,
@@ -128,11 +128,7 @@ function CaseDetail({ c }: { readonly c: Case }) {
           </span>
         </Row>
         <Row label={t("mod.moderator")}>
-          <PersonName
-            id={c.moderatorId}
-            person={people[c.moderatorId]}
-            to={memberPath(c.moderatorId)}
-          />
+          <Moderator id={c.moderatorId} person={people[c.moderatorId ?? ""]} />
         </Row>
         <Row label={t("mod.reason")}>
           {c.reason === "" ? (

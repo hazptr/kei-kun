@@ -40,6 +40,7 @@ func accessReadExceptions() []string {
 		"sticky/item.go:missing: discord.Permission", // what it lacks in a channel, found before a call
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
+		"mod/native.go:nativeHealth: discord.Permission",           // the bot's, named when it's missing
 		// A capability's Discord permission, in its declaration (§6, §11).
 		"mod/access.go:Capabilities: discord.Permission",
 		"tags/access.go:Capabilities: discord.Permission",

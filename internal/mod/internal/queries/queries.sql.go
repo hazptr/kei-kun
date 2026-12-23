@@ -615,6 +615,32 @@ func (q *Queries) InterruptChannelActions(ctx context.Context, db DBTX, arg Inte
 	return items, nil
 }
 
+const listAuditCursors = `-- name: ListAuditCursors :many
+
+SELECT guild_id, action_type, last_id FROM mod_audit_cursors WHERE guild_id = $1
+`
+
+// How far the audit log was read (native.go).
+func (q *Queries) ListAuditCursors(ctx context.Context, db DBTX, guildID int64) ([]ModAuditCursor, error) {
+	rows, err := db.Query(ctx, listAuditCursors, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModAuditCursor
+	for rows.Next() {
+		var i ModAuditCursor
+		if err := rows.Scan(&i.GuildID, &i.ActionType, &i.LastID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChannelActions = `-- name: ListChannelActions :many
 SELECT id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at FROM mod_channel_actions
 WHERE guild_id = $1 AND id < $2
@@ -895,6 +921,23 @@ func (q *Queries) RetryUnlock(ctx context.Context, db DBTX, arg RetryUnlockParam
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setAuditCursors = `-- name: SetAuditCursors :exec
+INSERT INTO mod_audit_cursors (guild_id, action_type, last_id)
+SELECT $1::bigint, t, $2::bigint FROM unnest($3::integer[]) AS t
+ON CONFLICT (guild_id, action_type) DO UPDATE SET last_id = excluded.last_id
+`
+
+type SetAuditCursorsParams struct {
+	GuildID     int64
+	LastID      int64
+	ActionTypes []int32
+}
+
+func (q *Queries) SetAuditCursors(ctx context.Context, db DBTX, arg SetAuditCursorsParams) error {
+	_, err := db.Exec(ctx, setAuditCursors, arg.GuildID, arg.LastID, arg.ActionTypes)
+	return err
 }
 
 const setChannelActionCause = `-- name: SetChannelActionCause :exec

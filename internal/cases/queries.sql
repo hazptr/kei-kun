@@ -13,6 +13,23 @@ SELECT sqlc.arg(guild_id), next.last_number, sqlc.arg(action)::text, sqlc.arg(ta
 FROM next
 RETURNING *;
 
+-- name: CreateAuditCase :one
+-- CreateCase for an audit log entry. One recorded already takes no number and gives no row. One that
+-- another transaction is recording fails on cases_audit_entry_idx once that commits.
+WITH next AS (
+    INSERT INTO case_counters (guild_id, last_number)
+    SELECT sqlc.arg(guild_id)::bigint, 1
+    WHERE NOT EXISTS (SELECT 1 FROM cases WHERE audit_entry_id = sqlc.arg(audit_entry_id)::bigint)
+    ON CONFLICT (guild_id) DO UPDATE SET last_number = case_counters.last_number + 1
+    RETURNING last_number
+)
+INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, audit_entry_id, extra)
+SELECT sqlc.arg(guild_id)::bigint, next.last_number, sqlc.arg(action)::text, sqlc.arg(target_id)::bigint,
+       sqlc.arg(moderator_id)::bigint, sqlc.narg(reason)::text, 'audit', sqlc.narg(expires_at)::timestamptz,
+       sqlc.arg(audit_entry_id)::bigint, '{}'::jsonb
+FROM next
+RETURNING *;
+
 -- name: GetCase :one
 SELECT * FROM cases WHERE guild_id = sqlc.arg(guild_id) AND number = sqlc.arg(number);
 

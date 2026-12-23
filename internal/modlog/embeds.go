@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/auditlog"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
@@ -269,69 +270,8 @@ func MemberUpdateEmbeds(old, cur discord.Member, now time.Time) []discord.Embed 
 	return out
 }
 
-// ModAction is a moderation action read from an audit log entry.
-type ModAction struct {
-	Kind        string // ban, unban, kick, timeout, untimeout
-	TargetID    snowflake.ID
-	ModeratorID snowflake.ID
-	Reason      string
-	Until       *time.Time // timeout end
-}
-
-// ParseAuditEntry extracts a moderation action from an audit log entry; ok is false for
-// entries that aren't one.
-func ParseAuditEntry(e discord.AuditLogEntry) (ModAction, bool) {
-	if e.TargetID == nil {
-		return ModAction{}, false
-	}
-	a := ModAction{TargetID: *e.TargetID, ModeratorID: e.UserID}
-	if e.Reason != nil {
-		a.Reason = *e.Reason
-	}
-	switch e.ActionType {
-	case discord.AuditLogEventMemberBanAdd:
-		a.Kind = "ban"
-	case discord.AuditLogEventMemberBanRemove:
-		a.Kind = "unban"
-	case discord.AuditLogEventMemberKick:
-		a.Kind = "kick"
-	case discord.AuditLogEventMemberUpdate:
-		kind, until, ok := timeoutChange(e)
-		if !ok {
-			return ModAction{}, false
-		}
-		a.Kind, a.Until = kind, until
-		return a, true
-	default:
-		return ModAction{}, false
-	}
-	return a, true
-}
-
-// timeoutChange reads a member update entry's timeout change: "timeout" with its end when
-// the new value lies after the entry was made, otherwise "untimeout". ok is false when the
-// entry doesn't change the timeout.
-func timeoutChange(e discord.AuditLogEntry) (kind string, until *time.Time, ok bool) {
-	for _, c := range e.Changes {
-		if c.Key != discord.AuditLogChangeKeyCommunicationDisabledUntil {
-			continue
-		}
-		if len(c.NewValue) > 0 && string(c.NewValue) != "null" {
-			var t time.Time
-			if err := c.UnmarshalNewValue(&t); err == nil {
-				until = &t
-			}
-		}
-		if until != nil && until.After(e.ID.Time()) {
-			return "timeout", until, true
-		}
-		return "untimeout", nil, true
-	}
-	return "", nil, false
-}
-
 // ModActionEmbed logs a moderation action. targetName may be empty.
-func ModActionEmbed(a ModAction, targetName string, now time.Time) discord.Embed {
+func ModActionEmbed(a auditlog.Action, targetName string, now time.Time) discord.Embed {
 	titles := map[string]string{
 		"ban": "Member banned", "unban": "Member unbanned", "kick": "Member kicked",
 		"timeout": "Member timed out", "untimeout": "Timeout removed",

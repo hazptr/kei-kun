@@ -178,6 +178,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"filing":      {core.ErrNotIssueForm(core.ItemField("forms", 1, "form"))},
 		"tags":        {core.ErrForbiddenChar("prefix", " ")},
 		"levels":      {core.ErrAtLeast("xp_max", 15)},
+		"mod":         {core.ErrNotBool("native_cases")},
 		"emoji":       {core.ErrNotBool("seventv")},
 	}
 	groups := reg.Groups()
@@ -273,6 +274,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Forms 1: Form must be an issue form as owner/name/file.yml.",
 		`Prefix must not contain " ".`,
 		"Most XP must be at least 15.",
+		"Native cases must be true or false.",
 		"7TV must be true or false.",
 	}
 	if !slices.Equal(got, want) {

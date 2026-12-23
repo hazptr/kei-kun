@@ -46,6 +46,8 @@ const (
 	MethodGetMessages = "GetMessages"
 	// MethodGetChannelPins reads a page of a channel's pins.
 	MethodGetChannelPins = "GetChannelPins"
+	// MethodGetAuditLog reads a page of the audit log.
+	MethodGetAuditLog = "GetAuditLog"
 	// MethodUpdateChannel changes a channel or thread.
 	MethodUpdateChannel = "UpdateChannel"
 
@@ -140,6 +142,7 @@ type Rest struct {
 	creates []discord.EmojiCreate
 	writes  []EmojiWrite
 	creator snowflake.ID
+	audit   []discord.AuditLogEntry
 	forbid  *window
 }
 
@@ -1064,4 +1067,32 @@ func (r *Rest) DeleteEmoji(guildID, emojiID snowflake.ID, opts ...rest.RequestOp
 	}
 	r.emojis[guildID] = slices.Delete(slices.Clone(list), i, i+1)
 	return nil
+}
+
+// AddAuditEntries writes entries to the audit log GetAuditLog reads.
+func (r *Rest) AddAuditEntries(entries ...discord.AuditLogEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.audit = append(r.audit, entries...)
+}
+
+// GetAuditLog implements rest.Rest over AddAuditEntries for the form with after: the entries of
+// actionType past it, oldest first, at most limit.
+func (r *Rest) GetAuditLog(guildID, _ snowflake.ID, actionType discord.AuditLogEvent, _, after snowflake.ID, limit int,
+	opts ...rest.RequestOpt,
+) (*discord.AuditLog, error) {
+	if err := r.record(Call{Method: MethodGetAuditLog, GuildID: guildID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := &discord.AuditLog{}
+	for i := range r.audit {
+		if r.audit[i].ActionType == actionType && r.audit[i].ID > after {
+			out.AuditLogEntries = append(out.AuditLogEntries, r.audit[i])
+		}
+	}
+	slices.SortFunc(out.AuditLogEntries, func(a, b discord.AuditLogEntry) int { return compareIDs(a.ID, b.ID) })
+	out.AuditLogEntries = out.AuditLogEntries[:min(limit, len(out.AuditLogEntries))]
+	return out, nil
 }

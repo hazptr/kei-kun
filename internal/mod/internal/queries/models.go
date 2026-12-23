@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+type ModAuditCursor struct {
+	GuildID    int64
+	ActionType int32
+	LastID     int64
+}
+
 type ModChannelAction struct {
 	ID          int64
 	GuildID     int64

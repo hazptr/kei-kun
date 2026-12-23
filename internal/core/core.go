@@ -163,3 +163,9 @@ type Reporter interface {
 type Permissioned interface {
 	Permissions() discord.Permissions
 }
+
+// NativeCases says who posts the bans, unbans, kicks and timeouts done outside the bot (ADR 0025
+// §9): while Active, each opens a case, whose post is the one in the mod log.
+type NativeCases interface {
+	Active() bool
+}

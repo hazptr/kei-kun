@@ -495,7 +495,7 @@ func TestModesView(t *testing.T) {
 	if as.Running != core.ModeOff || as.Stored != core.ModeShadow || len(as.Modes) != 3 || as.Group != "antispam" {
 		t.Errorf("antispam %+v", as)
 	}
-	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "" {
+	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "mod" {
 		t.Errorf("mod %+v", mod)
 	}
 	// modlog lists the log categories that post, by their labels; no other module has any.

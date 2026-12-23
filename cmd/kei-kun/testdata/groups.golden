@@ -2343,6 +2343,47 @@
       ]
     },
     {
+      "name": "mod",
+      "module": "mod",
+      "title": "Moderation",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Cases",
+          "fields": [
+            {
+              "key": "native_cases",
+              "kind": "bool",
+              "label": "Native cases",
+              "help": "Bans, unbans, kicks and timeouts done outside the bot open cases.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
       "name": "emoji",
       "module": "emoji",
       "title": "Emoji",

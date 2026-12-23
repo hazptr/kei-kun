@@ -622,6 +622,23 @@ func msgHealthLocks() core.Msg {
 	}
 }
 
+// msgHealthNativePermission: "Native cases: missing {permission}"
+func msgHealthNativePermission(permission string) core.Msg {
+	return core.Msg{
+		ID:      "mod.health.native_permission",
+		Args:    []core.Arg{{Name: "permission", Value: permission}},
+		Pattern: "Native cases: missing {permission}",
+	}
+}
+
+// msgHealthNativeUnread: "Native cases: audit log not read"
+func msgHealthNativeUnread() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.native_unread",
+		Pattern: "Native cases: audit log not read",
+	}
+}
+
 // msgHealthTempbans: "Temporary bans"
 func msgHealthTempbans() core.Msg {
 	return core.Msg{
@@ -883,6 +900,24 @@ func msgLogModerator() core.Msg {
 	return core.Msg{
 		ID:      "mod.log.moderator",
 		Pattern: "Moderator",
+	}
+}
+
+// msgLogNativeBefore: "Native actions before {date}: not recorded."
+func msgLogNativeBefore(date string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.native_before",
+		Args:    []core.Arg{{Name: "date", Value: date}},
+		Pattern: "Native actions before {date}: not recorded.",
+	}
+}
+
+// msgLogNativeGroup: "{action, select, ban {Ban} unban {Unban} kick {Kick} timeout {Timeout} untimeout {Timeout removed} other {{action}}}: {n, plural, one {# case, {first}} other {# cases, {first} to {last}}}."
+func msgLogNativeGroup(action string, n int, first, last string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.native_group",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "n", Value: n}, {Name: "first", Value: first}, {Name: "last", Value: last}},
+		Pattern: "{action, select, ban {Ban} unban {Unban} kick {Kick} timeout {Timeout} untimeout {Timeout removed} other {{action}}}: {n, plural, one {# case, {first}} other {# cases, {first} to {last}}}.",
 	}
 }
 

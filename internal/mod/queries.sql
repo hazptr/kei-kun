@@ -266,3 +266,13 @@ FROM mod_channel_locks
 WHERE guild_id = sqlc.arg(guild_id) AND state <> 'ended'
 GROUP BY 1, 2
 ORDER BY 1, 2;
+
+-- How far the audit log was read (native.go).
+
+-- name: ListAuditCursors :many
+SELECT * FROM mod_audit_cursors WHERE guild_id = sqlc.arg(guild_id);
+
+-- name: SetAuditCursors :exec
+INSERT INTO mod_audit_cursors (guild_id, action_type, last_id)
+SELECT sqlc.arg(guild_id)::bigint, t, sqlc.arg(last_id)::bigint FROM unnest(sqlc.arg(action_types)::integer[]) AS t
+ON CONFLICT (guild_id, action_type) DO UPDATE SET last_id = excluded.last_id;

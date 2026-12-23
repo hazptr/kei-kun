@@ -849,7 +849,8 @@ func TestManyEndTogether(t *testing.T) {
 	}
 }
 
-// TestHealth: the temporary bans, those whose end keeps failing, and a count that can't be read.
+// TestHealth: the temporary bans, those whose end keeps failing, a count that can't be read, and what
+// keeps native cases from being opened.
 func TestHealth(t *testing.T) {
 	t.Parallel()
 	e := newBanEnv(t)
@@ -864,7 +865,38 @@ func TestHealth(t *testing.T) {
 	failing := e.mod.Health(t.Context())
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	down := e.mod.Health(ctx)
+
+	n := newNativeEnv(t, envOpts{})
+	n.mod.native.failed.Store(failingAfter)
+	unread := n.mod.Health(t.Context())
+	n.client.Caches.AddRole(discord.Role{
+		ID: botRole, GuildID: discordtest.GuildID, Position: 10, Permissions: botPermissions &^ discord.PermissionViewAuditLog,
+	})
+	blind := n.mod.Health(t.Context())
+	n.set.off.Store(true)
+	off := n.mod.Health(t.Context())
+	n.set.off.Store(false)
+	if _, err := n.pool.Exec(t.Context(), `WITH a AS (
+			INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, state)
+			VALUES ($1, $2, 'unlock', $3, 'bot', 'running') RETURNING id)
+		INSERT INTO mod_channel_locks (guild_id, channel_id, state, action_id, attempts, last_error, next_try_at)
+		SELECT $1, $2, 'lifting', id, $4, 'permissions', now() FROM a`,
+		discordtest.GuildID, general, staffID, failingAfter); err != nil {
+		t.Fatal(err)
+	}
+	locked := n.mod.Health(t.Context())
+	if _, err := n.pool.Exec(t.Context(), `DROP TABLE mod_channel_locks`); err != nil {
+		t.Fatal(err)
+	}
 	healthtest.Golden(t, []healthtest.Case{
-		{Name: "one ban", Health: one}, {Name: "its end fails", Health: failing}, {Name: "database down", Health: e.mod.Health(ctx)},
+		{Name: "one ban", Health: one},
+		{Name: "its end fails", Health: failing},
+		{Name: "database down", Health: down},
+		{Name: "audit log not read", Health: unread},
+		{Name: "without View Audit Log", Health: blind},
+		{Name: "without it, native cases off", Health: off},
+		{Name: "without it, and an unlock fails", Health: locked},
+		{Name: "without it, and the locks not counted", Health: n.mod.Health(t.Context())},
 	})
 }

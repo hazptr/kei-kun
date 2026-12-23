@@ -238,7 +238,7 @@ func TestListCases(t *testing.T) {
 				t.Errorf("numbers %v, want %v", got, tt.want)
 			}
 			for _, r := range page.Items {
-				for _, id := range []snowflake.ID{r.TargetID, r.ModeratorID} {
+				for _, id := range []snowflake.ID{r.TargetID, *r.ModeratorID} {
 					if page.People[id].Name != "user "+id.String() {
 						t.Errorf("case %d: %d not named: %v", r.Number, id, page.People)
 					}
@@ -263,7 +263,7 @@ func TestListCasesRows(t *testing.T) {
 	}
 	kick, ban := page.Items[0], page.Items[1]
 	wantReason := strings.Repeat("a", 150) + " " + strings.Repeat("b", 49) + "…"
-	if kick.Reason != wantReason || kick.Action != "kick" || kick.TargetID != otherMember || kick.ModeratorID != ownerID ||
+	if kick.Reason != wantReason || kick.Action != "kick" || kick.TargetID != otherMember || *kick.ModeratorID != ownerID ||
 		kick.Source != cases.SourceBot || kick.ExpiresAt != nil || !kick.CreatedAt.Equal(stored.CreatedAt) {
 		t.Errorf("kick row %+v", kick)
 	}

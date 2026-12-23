@@ -2,6 +2,7 @@
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
 // warning DMs them), and /timeout, /untimeout, /kick, /ban, /tempban, /softban and /unban act on
 // a member through Discord and open the action's case; a loop ends the temporary bans (expiry.go).
+// What is done to members outside the bot opens cases too, from the audit log (native.go).
 // Each is gated on a capability (ADR 0018: the host's gate checks it before the handler runs) and
 // answers ephemerally. /purge and the message command Purge to here delete a channel's messages
 // (purge.go), /slowmode sets its delay (slowmode.go), /lock and /unlock take writing from all but
@@ -44,6 +45,7 @@ type caseStore interface {
 	Search(ctx context.Context, q db.DBTX, guildID snowflake.ID, f cases.Filter) ([]cases.Case, error)
 	History(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, page, size int) (cases.Page, error)
 	Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error)
+	CreateAudit(ctx context.Context, q db.DBTX, a cases.AuditAction) (cases.Case, bool, error)
 	UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e cases.ReasonEdit) (cases.Case, bool, error)
 	SetDM(ctx context.Context, q db.DBTX, caseID int64, dm cases.DM) error
 	Post(ctx context.Context, caseID int64, with logpost.Post)
@@ -69,6 +71,8 @@ type discordREST interface {
 	GetChannelPins(channelID snowflake.ID, before time.Time, limit int, opts ...rest.RequestOpt) (*discord.ChannelPins, error)
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 	BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error
+	GetAuditLog(guildID, userID snowflake.ID, actionType discord.AuditLogEvent, before, after snowflake.ID, limit int,
+		opts ...rest.RequestOpt) (*discord.AuditLog, error)
 	UpdateChannel(channelID snowflake.ID, update discord.ChannelUpdate, opts ...rest.RequestOpt) (discord.Channel, error)
 	GetChannel(channelID snowflake.ID, opts ...rest.RequestOpt) (discord.Channel, error)
 	UpdatePermissionOverwrite(channelID, overwriteID snowflake.ID, update discord.PermissionOverwriteUpdate, opts ...rest.RequestOpt) error
@@ -103,8 +107,10 @@ type poster interface {
 }
 
 // Module is the moderation commands, the dashboard's Moderation section, the end of temporary bans,
-// the purges and the channels' locks.
+// the cases for what is done outside the bot, the purges and the channels' locks.
 type Module struct {
+	settings core.Source[Settings]
+
 	guild   snowflake.ID
 	db      *pgxpool.Pool
 	cases   caseStore
@@ -122,6 +128,9 @@ type Module struct {
 	once    *onceStore // the dashboard's warnings and notes, by their dialog's ID
 	now     func() time.Time
 	log     *slog.Logger
+
+	native nativeReader // the job's, for the audit log
+	groups postGroups   // the posts of native cases
 
 	queue     *actionq.Queue // the purges and the locks' work, keyed by channel
 	locking   *lockDesk
@@ -150,6 +159,8 @@ func (m *Module) answerWait(a Actor) time.Duration {
 
 // Deps are the module's dependencies.
 type Deps struct {
+	Settings core.Source[Settings]
+
 	GuildID snowflake.ID // the bound server
 	DB      *pgxpool.Pool
 	Cases   caseStore    // keeps the cases, their posts and the members' DMs
@@ -185,8 +196,8 @@ var (
 )
 
 // Permissions is what the actions need: /timeout and /untimeout, /kick, and /ban, /tempban,
-// /softban and /unban (botPermission); View Audit Log, for the bans and unbans done outside the bot
-// (onAudit); and purges, and slowmode in channels and in threads. Connect, which a purge or slowmode
+// /softban and /unban (botPermission); View Audit Log, for what is done outside the bot (native.go);
+// and purges, and slowmode in channels and in threads. Connect, which a purge or slowmode
 // in a voice or stage channel needs too, is checked there (place.needs). A lock takes Manage Roles and
 // the four permissions it changes, since Discord lets a bot set only those it has.
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
@@ -198,7 +209,7 @@ const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMe
 func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", "mod"))
 	return &Module{
-		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
+		settings: d.Settings, guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
 		locales: d.Locales, posts: d.Posts, shared: d.Shared, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
@@ -213,19 +224,26 @@ func (m *Module) Name() string { return "mod" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the loop that ends temporary bans, the queue's workers (actions,
-// which outlive it until Drain), at start the end of what an earlier run left running, and the feeder
-// of the locks' work.
+// which outlive it until Drain), at start the end of what an earlier run left running, the feeder of
+// the locks' work, the reading of the audit log and the posts of its groups.
 func (m *Module) Jobs() []core.Job {
+	tick := func() time.Duration { return nativeTick }
 	return []core.Job{
-		{Name: "unban", Run: m.unbanLoop}, m.queue.Job(), {Name: "interrupted", Run: m.interrupt}, {Name: "locks", Run: m.lockLoop},
+		{Name: "unban", Run: m.unbanLoop},
+		m.queue.Job(),
+		{Name: "interrupted", Run: m.interrupt},
+		{Name: "locks", Run: m.lockLoop},
+		core.Every("native", tick, func(ctx context.Context) error { m.nativeStep(ctx); return nil }),
+		core.Every("native-posts", tick, func(ctx context.Context) error { m.postGroupLines(ctx, false); return nil }),
 	}
 }
 
-// Health implements core.Reporter: the temporary bans, the locks, and the queue of purges and the
-// locks' work.
+// Health implements core.Reporter: the temporary bans, the locks, what keeps native cases from being
+// opened, and the queue of purges and the locks' work.
 func (m *Module) Health(ctx context.Context) core.Health {
 	h := m.unbanHealth(ctx)
-	m.lockHealth(ctx, &h)
+	m.lockHealth(ctx, &h) // before nativeHealth: it takes a problem in h as the temporary bans'
+	m.nativeHealth(&h)
 	m.queue.Report(ctx, &h, msgHealthActions())
 	return h
 }

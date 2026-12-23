@@ -169,6 +169,14 @@ describe("case list", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("shows a native case whose audit entry names nobody", async () => {
+    const { api } = listApi({ [base]: cases([row({ source: "audit", moderatorId: null })]) });
+    render(api);
+    await screen.findByRole("table");
+    const cell = within(rows()[0] as HTMLElement).getByText("Unknown");
+    expect(cell.closest("a")).toBeNull();
+  });
+
   it("shows a card per case on phones", async () => {
     window.innerWidth = 390;
     const { api } = listApi({ [base]: cases([row()]) });
@@ -565,6 +573,17 @@ describe("case page", () => {
     expect(screen.getByRole("link", { name: "Rowan" }).getAttribute("href")).toBe(
       `/members/${mod}`,
     );
+  });
+
+  it("shows a native case: its source, and Unknown for nobody", async () => {
+    const { api } = listApi({
+      [`${base}/42`]: fullCase({ source: "audit", moderatorId: null, auditEntryId: "9" }),
+    });
+    render(api, "/m/mod/cases/42");
+    await screen.findByRole("heading", { level: 1, name: "Case 42" });
+    const values = screen.getAllByRole("definition").map((e) => e.textContent);
+    expect(values[1]).toBe("Unknown");
+    expect(values).toContain("Audit log");
   });
 
   it("leaves out what a case doesn't have", async () => {

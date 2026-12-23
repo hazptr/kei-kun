@@ -347,6 +347,7 @@ const messages = {
   "mod.search": "Search",
   "mod.member": "Member",
   "mod.moderator": "Moderator",
+  "mod.unknown": "Unknown",
   "mod.action": "Action",
   "mod.source": "Source",
   "mod.active": "Active",

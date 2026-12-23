@@ -105,9 +105,24 @@ func (r pointREST) GetBan(guild, user snowflake.ID, opts ...rest.RequestOpt) (b 
 	return b, err
 }
 
+func (r pointREST) GetAuditLog(guild, user snowflake.ID, kind discord.AuditLogEvent, before, last snowflake.ID, limit int,
+	opts ...rest.RequestOpt,
+) (l *discord.AuditLog, err error) {
+	err = r.p.around(discordtest.MethodGetAuditLog, func() (err error) {
+		l, err = r.discordREST.GetAuditLog(guild, user, kind, before, last, limit, opts...)
+		return err
+	})
+	return l, err
+}
+
 type pointStore struct {
 	caseStore
 	p *points
+}
+
+func (s pointStore) CreateAudit(ctx context.Context, q db.DBTX, a cases.AuditAction) (c cases.Case, ok bool, err error) {
+	err = s.p.around("CreateAudit", func() (err error) { c, ok, err = s.caseStore.CreateAudit(ctx, q, a); return err })
+	return c, ok, err
 }
 
 func (s pointStore) Create(ctx context.Context, q db.DBTX, n cases.New) (c cases.Case, err error) {

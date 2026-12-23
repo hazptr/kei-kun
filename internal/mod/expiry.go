@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -232,32 +230,6 @@ func (m *Module) wake(ctx context.Context, user snowflake.ID) {
 	if ok {
 		m.signal()
 	}
-}
-
-// Listen implements core.Listener: bans and unbans in the audit log, by anyone, which may have
-// changed a temporary ban. A missed one only delays what the dashboard shows.
-func (m *Module) Listen(subs *core.Subscriptions) {
-	core.On(subs, func(e *events.GuildAuditLogEntryCreate) snowflake.ID {
-		if e.AuditLogEntry.TargetID == nil {
-			return 0
-		}
-		return *e.AuditLogEntry.TargetID
-	}, m.onAudit)
-}
-
-func (m *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate) error {
-	entry := &e.AuditLogEntry
-	if e.GuildID != m.guild || entry.TargetID == nil ||
-		(entry.ActionType != discord.AuditLogEventMemberBanAdd && entry.ActionType != discord.AuditLogEventMemberBanRemove) {
-		return nil
-	}
-	ctx, cancel := db.Bound(ctx)
-	defer cancel()
-	ok, err := wakeUnban(ctx, m.db, m.guild, *entry.TargetID, m.now())
-	if ok {
-		m.signal()
-	}
-	return err
 }
 
 // unbanHealth is how many temporary bans there are, Degraded while ending or checking some of them

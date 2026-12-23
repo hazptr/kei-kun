@@ -36,7 +36,7 @@ func History(tr *i18n.Printer, target snowflake.ID, p cases.Page) HistoryView {
 		c := &p.Cases[i]
 		oneLine := *c
 		oneLine.Reason = strings.Join(strings.Fields(c.Reason), " ")
-		lines = append(lines, historyLine(cases.Title(*c), c.CreatedAt.Unix(), cases.ReasonText(oneLine, historyReason)))
+		lines = append(lines, historyLine(cases.Title(*c), c.At().Unix(), cases.ReasonText(oneLine, historyReason)))
 	}
 	e := discord.NewEmbed().
 		WithTitle(tr.Text(msgHistoryTitle(p.Total))).

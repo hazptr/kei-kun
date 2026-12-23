@@ -309,7 +309,7 @@ func (s *Module) caseLinks(ctx context.Context, tx db.DBTX, userID snowflake.ID,
 		best, bestGap := 0, caseWindow+1
 		for j := range found {
 			c := &found[j]
-			gap := c.CreatedAt.Sub(e.At).Abs()
+			gap := c.At().Sub(e.At).Abs()
 			if gap <= caseWindow && gap < bestGap && slices.Contains(caseActions(e.Kind), c.Action) {
 				best, bestGap = c.Number, gap
 			}

@@ -173,6 +173,69 @@ func (q *Queries) CountTargetCases(ctx context.Context, db DBTX, arg CountTarget
 	return column_1, err
 }
 
+const createAuditCase = `-- name: CreateAuditCase :one
+WITH next AS (
+    INSERT INTO case_counters (guild_id, last_number)
+    SELECT $1::bigint, 1
+    WHERE NOT EXISTS (SELECT 1 FROM cases WHERE audit_entry_id = $7::bigint)
+    ON CONFLICT (guild_id) DO UPDATE SET last_number = case_counters.last_number + 1
+    RETURNING last_number
+)
+INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, audit_entry_id, extra)
+SELECT $1::bigint, next.last_number, $2::text, $3::bigint,
+       $4::bigint, $5::text, 'audit', $6::timestamptz,
+       $7::bigint, '{}'::jsonb
+FROM next
+RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
+`
+
+type CreateAuditCaseParams struct {
+	GuildID      int64
+	Action       string
+	TargetID     int64
+	ModeratorID  int64
+	Reason       *string
+	ExpiresAt    *time.Time
+	AuditEntryID int64
+}
+
+// CreateCase for an audit log entry. One recorded already takes no number and gives no row. One that
+// another transaction is recording fails on cases_audit_entry_idx once that commits.
+func (q *Queries) CreateAuditCase(ctx context.Context, db DBTX, arg CreateAuditCaseParams) (Case, error) {
+	row := db.QueryRow(ctx, createAuditCase,
+		arg.GuildID,
+		arg.Action,
+		arg.TargetID,
+		arg.ModeratorID,
+		arg.Reason,
+		arg.ExpiresAt,
+		arg.AuditEntryID,
+	)
+	var i Case
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.Number,
+		&i.Action,
+		&i.TargetID,
+		&i.ModeratorID,
+		&i.Reason,
+		&i.Source,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LogChannelID,
+		&i.LogMessageID,
+		&i.LogExtra,
+		&i.ReasonEditedBy,
+		&i.ReasonEditedAt,
+		&i.Dm,
+		&i.Active,
+		&i.AuditEntryID,
+		&i.Extra,
+	)
+	return i, err
+}
+
 const createCase = `-- name: CreateCase :one
 WITH next AS (
     INSERT INTO case_counters (guild_id, last_number) VALUES ($1, 1)

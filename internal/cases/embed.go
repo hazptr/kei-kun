@@ -83,14 +83,18 @@ func ReasonText(c Case, n int) string {
 
 // Embed is a case as its mod-log post and /case show it: title, member, moderator, where it came
 // from, when it expires (or how it ended, Close), what became of its DM, the reason and its last edit, the time it was
-// opened, and in the footer that staff opened it on the dashboard. It reads nothing but c, so the
+// taken (Case.At), and in the footer that staff opened it on the dashboard. It reads nothing but c, so the
 // same case always gives the same embed.
 func Embed(c Case) discord.Embed {
+	moderator := valueUnknown
+	if c.ModeratorID != 0 {
+		moderator = discordfmt.UserLine(c.ModeratorID, "")
+	}
 	e := discord.NewEmbed().
 		WithTitle(Title(c)).
 		WithColor(actionColor(c.Action)).
 		AddField(fieldMember, discordfmt.UserLine(c.TargetID, ""), true).
-		AddField(fieldModerator, discordfmt.UserLine(c.ModeratorID, ""), true)
+		AddField(fieldModerator, moderator, true)
 	if src := sourceLabel(c.Source); src != "" {
 		e = e.AddField(fieldSource, src, true)
 	}
@@ -114,5 +118,5 @@ func Embed(c Case) discord.Embed {
 	if c.Source == SourceDashboard {
 		e = e.WithFooter(footerDashboard, "")
 	}
-	return e.WithTimestamp(c.CreatedAt)
+	return e.WithTimestamp(c.At())
 }

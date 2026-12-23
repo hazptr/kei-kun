@@ -336,7 +336,7 @@ func purger(tb testing.TB, pool db.DBTX, batch int32, pause func(context.Context
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(DefaultSettings()), core.Fixed(core.Shared{}), pool, logpost.New(r, clock, log), c.Caches, c, clock, Pages{}, log)
+	m := New(core.Fixed(DefaultSettings()), core.Fixed(core.Shared{}), pool, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, log)
 	m.batch, m.pause = batch, pause
 	return m
 }
@@ -412,7 +412,7 @@ func TestPurgeJobMemberEvents(t *testing.T) {
 	log := slog.New(logs)
 	ttl := 30 * 24 * time.Hour
 	m := New(core.Fixed(Settings{CacheTTL: time.Hour, LogTTL: 24 * time.Hour, MemberEventsTTL: ttl}), core.Fixed(core.Shared{}), pool,
-		logpost.New(r, clock, log), c.Caches, c, clock, Pages{}, log)
+		logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, log)
 	seedMemberEvents(t, pool, 4, clock().Add(-ttl-time.Hour))
 	seedMemberEvents(t, pool, 2, clock().Add(-ttl+time.Hour))
 

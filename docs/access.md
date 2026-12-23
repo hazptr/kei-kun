@@ -183,6 +183,7 @@ that may change its groups.
 | `settings.filing` | settings | Edit Issue filing settings | staff | – | – |
 | `settings.tags` | settings | Edit Tags settings | staff | – | – |
 | `settings.levels` | settings | Edit Levels settings | staff | – | – |
+| `settings.mod` | settings | Edit Moderation settings | staff | – | – |
 | `settings.emoji` | settings | Edit Emoji settings | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |

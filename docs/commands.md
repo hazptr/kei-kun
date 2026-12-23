@@ -86,8 +86,8 @@ fate already known.
 whose ban couldn't be lifted (`unban not confirmed` when Discord gave the lift no clear answer), and `…, result not recorded.` when a timeout DM's fate couldn't be
 stored.
 
-**Audit log.** The bot is the executor of the audit log entry each action makes. `modlog` skips
-entries by the bot, so each action has one case and one mod-log post
+**Audit log.** The bot is the executor of the audit log entry each action makes. `modlog` and native cases
+skip entries by the bot, so each action has one case and one mod-log post
 ([cases.md](cases.md#cases-and-the-audit-log)).
 
 ### Refusals
@@ -152,7 +152,8 @@ DM sent.`
   own; the number isn't the case's.
 - **Banning someone in Discord who is temporarily banned does nothing**: Discord keeps the first ban
   and tells nobody. The ban still ends. To make it permanent, use `/ban`.
-- **The bot was down, or `mod` was Off**, when a ban was due: it ends at the next start with `mod` On.
+- **The bot was down, or `mod` was Off or [its settings invalid](cases.md#configuration)**, when a ban was due: it
+  ends at the next start with `mod` running.
 
 When something stops a `/tempban` halfway:
 
@@ -194,7 +195,7 @@ reason.
 ### Required permissions
 
 Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members (`/ban`, `/tempban`,
-`/softban`, `/unban`, and the end of a temporary ban), View Audit Log (noticing a temporary ban changed in Discord;
+`/softban`, `/unban`, and the end of a temporary ban), View Audit Log (cases for what is done outside the bot, and noticing a temporary ban changed in Discord;
 without it that shows only at the ban's end), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
 They are part of the bot's required set, which the `kei-kun invite` link grants on first invite and the `permissions` row of
 `/status` checks ([setup.md](setup.md#permissions)).

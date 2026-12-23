@@ -608,8 +608,8 @@ descriptions: the app has no validation rules of its own.
 - **Mode** (a feature module's own group): a card with the module's mode control (Off, Shadow where
   it has one, On), the [Modules page](#modules-page)'s, with "<mode> at restart" when the saved mode
   waits for a restart. It is read-only ("Read-only") without `settings.modules` and
-  `settings.protected`. Moderation and extension lookup have no group: their control is on the
-  Modules page only.
+  `settings.protected`. Auto responses, sticky messages and extension lookup have no group:
+  their control is on the Modules page only.
 - **Banners**: "Restart required" (`restart`; "Restart required: Anti-spam" when the module's mode
   changes), with **Restart** as on the Modules page; "Invalid: not in use" with the stored document's
   problems; "Problems: N" after a refused save; "Conflict: revision N saved elsewhere".
@@ -820,7 +820,7 @@ it in the navigation (`/m/mod` opens it).
 - **Case** (`/m/mod/cases/<n>`): the number and action; **Edit reason** (with `mod.cases.edit`),
   **Actions** about the member (below); **Jump** (the case's post in
   the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
-  member); then Member and Moderator (each opening their [member page](#member-page)), the whole Reason, Opened, Ends
+  member); then Member and Moderator (each opening their [member page](#member-page); "Unknown" when the audit log names nobody), the whole Reason, Opened, Ends
   (or Expired), Ended (how a temporary ban did, with the case that ended it), Source (Command, Anti-spam, Audit log, Dashboard, Expiry), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
@@ -844,7 +844,7 @@ The API:
 
 | Route | What |
 |---|---|
-| `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none) and `ended` (`{"how", "case"}`: how a temporary ban ended, `over`, `lifted`, `changed` or `permanent`, and the case that ended it, `null` without one; `null` while it lasts and for any other action). `people` names the page's members and moderators, as the member search does. |
+| `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId` (`null` when an audit log entry names nobody), `source`, `createdAt` (for an audit case its entry's time), `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) `dm` (`""` for an action that sends none) and `ended` (`{"how", "case"}`: how a temporary ban ended, `over`, `lifted`, `changed` or `permanent`, and the case that ended it, `null` without one; `null` while it lasts and for any other action). `people` names the page's members and moderators, as the member search does. |
 | `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`, `tempban`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
 | `PATCH /api/m/mod/cases/{n}/reason` | `{"reason", "baseReason"}` (`mod.cases.edit`; the reason the edit started from): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one, `409` `conflict` when the reason [changed elsewhere](#changed-elsewhere). |
 | `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?, "once"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |

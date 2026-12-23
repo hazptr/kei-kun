@@ -395,6 +395,23 @@ function RowPerson({ id, person }: { readonly id: string; readonly person: Perso
   return <PersonName id={id} person={person} to={memberPath(id)} />;
 }
 
+/** The moderator of a case; an audit log entry may name nobody. */
+export function Moderator({
+  id,
+  person,
+}: {
+  readonly id: string | null;
+  readonly person: Person | undefined;
+}) {
+  return id === null ? (
+    <span className="inline-flex min-h-8 items-center text-muted-foreground">
+      {t("mod.unknown")}
+    </span>
+  ) : (
+    <RowPerson id={id} person={person} />
+  );
+}
+
 function Reason({ text, className }: { readonly text: string; readonly className?: string }) {
   return text === "" ? (
     <span className="text-muted-foreground">{t("mod.noReason")}</span>
@@ -426,7 +443,7 @@ const TableRow = memo(function TableRow({ c, target, moderator, search }: RowPro
         <RowPerson id={c.targetId} person={target} />
       </td>
       <td className="px-4 py-2">
-        <RowPerson id={c.moderatorId} person={moderator} />
+        <Moderator id={c.moderatorId} person={moderator} />
       </td>
       <td className="px-4 py-3">
         <Reason text={c.reason} className="line-clamp-2 break-words" />
@@ -466,7 +483,7 @@ function CaseTable({ items, people, search }: RowsProps) {
               key={c.number}
               c={c}
               target={people[c.targetId]}
-              moderator={people[c.moderatorId]}
+              moderator={people[c.moderatorId ?? ""]}
               search={search}
             />
           ))}
@@ -504,7 +521,7 @@ function CaseCards({ items, people, search }: RowsProps) {
           key={c.number}
           c={c}
           target={people[c.targetId]}
-          moderator={people[c.moderatorId]}
+          moderator={people[c.moderatorId ?? ""]}
           search={search}
         />
       ))}

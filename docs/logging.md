@@ -178,6 +178,9 @@ embed (blue) per kind of change, sent together:
 
 ## Mod actions
 
+While the `mod` module is On with `mod.native_cases`, these are [cases](cases.md#cases-and-the-audit-log), which
+it posts, and `modlog` posts none of them. Otherwise `modlog` posts them as below.
+
 Read from audit log entries (`GUILD_AUDIT_LOG_ENTRY_CREATE`), so they include who did it and why,
 whether done through Discord or another bot:
 
@@ -199,7 +202,7 @@ request to Discord is made for the name, so a wave of bans doesn't hold up other
 Other audit entries are ignored. Entries for actions the bot took itself (anti-spam's, and the
 moderation commands' such as `/ban`) are skipped: the module that acted posts its case and alert as
 one message ([architecture.md](architecture.md#cases-and-the-audit-log)), so each action shows once.
-These posts don't create cases yet.
+These posts don't create cases.
 
 ## Missed events
 

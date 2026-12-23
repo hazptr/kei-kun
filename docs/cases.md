@@ -14,7 +14,7 @@ timeout it carries out; the commands open theirs the same way. Every command: [c
 | Action | `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `unban`, `softban`. Shown as `warning`, `note`, `timeout`, `timeout removed`, `kick`, `ban`, `temporary ban`, `unban`, `softban`. |
 | Member, moderator | User IDs. For anti-spam's cases the moderator is the bot; for a command's or the dashboard's, the staff member who acted. |
 | Reason | Free text, up to 512 characters; none is allowed. |
-| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), `dashboard` (a staff action from the dashboard, [Moderation](dashboard.md#moderation)), or `expiry` (the bot's own unban at the end of a temporary ban). |
+| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from [the audit log](#cases-and-the-audit-log)), `dashboard` (a staff action from the dashboard, [Moderation](dashboard.md#moderation)), or `expiry` (the bot's own unban at the end of a temporary ban). |
 | Opened, expires | When it was opened; when a timeout or temporary ban ends. |
 | Active | False once the action was undone or ran out. Set for temporary bans only, so far. |
 | Ended | How a temporary ban ended, with the number of the case that ended it if there is one: `over` (the bot lifted it at its end), `lifted` (someone did before), `changed` (its end was moved) or `permanent` (another ban replaced it). |
@@ -94,7 +94,7 @@ Every new case is posted to the mod log channel (`shared.log_mod`) as an embed:
   `Off` or `Skipped`) for an action that DMs;
 - *Reason* (Markdown escaped, `None` without one), and *Reason edited* with who and when after an
   edit;
-- the time it was opened.
+- the time it was opened; for an audit case, the time of its entry.
 
 The feature that opened the case posts it with `Post(ctx, caseID, post)`, where `post` is the feature's
 own alert (or nothing). The case's embed goes first and the alert's embeds follow, in one message: the
@@ -195,28 +195,58 @@ why (`no_token`, `cool_off`).
 ## Cases and the audit log
 
 Discord writes an audit log entry for every ban, unban, kick and timeout, the bot's own included.
-The bot's own entries (executor: the bot) are skipped by the audit path in `modlog`, so an action
-taken by a command, the dashboard or by anti-spam has one case and one mod-log post: the one its module opens. Audit
-log entries by anyone else are logged as mod actions ([logging.md](logging.md#mod-actions)); they don't
-open cases yet. An unban the bot makes at the end of a
+The bot's own entries (executor: the bot) are skipped by `modlog` and by native cases, so an action
+taken by a command, the dashboard or by anti-spam has one case and one mod-log post: the one its module opens. An unban the bot makes at the end of a
 temporary ban opens a case too, with the source `expiry` and the bot as its moderator.
+
+**Native cases.** A ban, unban, kick or timeout done outside the bot, by a person or another bot, opens
+a case by itself, with the source `audit`, the entry's ID, its reason, and its actor as the moderator
+(`Unknown` when the entry names nobody). It sends no DM and is never an anti-spam strike.
+
+| Audit entry | Case |
+|---|---|
+| Member ban add, ban remove, kick | `ban`, `unban`, `kick` |
+| Member update setting a timeout end later than the entry | `timeout`, with that end; a changed end is a new case |
+| Member update clearing the timeout | `untimeout` |
+
+A timeout that runs out, and a ban of someone already banned, write no entry. Prunes and AutoMod's
+timeouts have entries of their own and open no case.
+
+- An entry has one case and one number, however often the bot sees it. Its event opens the case at once; the
+  bot also reads the audit log at start, after missed events and every 15 minutes, for the entries whose
+  event never came. What was done while the bot was down gets its cases at the next start, up to 7
+  days back; if it was down longer, the mod log says `Native actions before <date>: not recorded.` It
+  reads at most 1,000 entries a minute, one kind after another, so those cases aren't numbered in the
+  order of what happened.
+- The post and the dashboard show the entry's time. The date filters go by when the case was opened.
+- Of one moderator's cases of one action, the first 5 in a minute have a post each; the rest are one line at
+  its end, `Ban: 240 cases, 101 to 340.` Editing the reason of a case without a post edits nothing.
+- With native cases, `modlog` posts no bans, unbans, kicks and timeouts of its own; its
+  [member history](logging.md#member-history) goes on.
+- An unban by hand ends a temporary ban as *Lifted*, a new ban by hand after it as *Permanent*
+  ([/tempban](commands.md)).
+- `mod.native_cases` turns it off. What happens while it, or the module, is off has no case, then or later.
 
 ## Configuration
 
-Cases use the shared settings only: `shared.log_mod` for the posts ([configuration.md](configuration.md));
-who may use the commands and who they can't target is the `access` group ([access.md](access.md)). The `mod` module is down while the shared group is
-invalid.
+`shared.log_mod` is the channel for the posts, and `mod.native_cases` (*Native cases*, on by default) opens cases for
+what is done outside the bot ([configuration.md](configuration.md#moderation)); who may use the commands and who they can't target is the `access` group ([access.md](access.md)). The `mod` module is down while the shared or the
+`mod` group is invalid; temporary bans and channel locks then don't end until the first start after it is fixed.
 
 ## Required permissions
 
 In the mod log channel: View Channel, Send Messages and Embed Links, as for every log. Editing its own
 posts needs nothing more. A DM to a member needs no permission. The member actions need Moderate
 Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ban`, `/tempban`,
-`/softban`, `/unban`, and the end of a temporary ban), and the bot's highest role above the member's.
+`/softban`, `/unban`, and the end of a temporary ban), and the bot's highest role above the member's. Native cases need View Audit
+Log.
 
 ## Failure behaviour
 
 - A failed case insert is the opening feature's error (anti-spam logs it and carries on with its alert).
+- Without View Audit Log no native case is opened, and `/status` says `Native cases: missing View Audit Log`. When
+  the audit log can't be read three times in a row, it says `Native cases: audit log not read`; the bot keeps
+  trying, after 1 minute, 2, 4, up to 15, and goes on where it was.
 - A post or edit that fails is logged at error level by the log queue and counted in its `/status` row;
   it is not retried. A post that never went out leaves the case without a post, so later reason edits
   edit nothing.

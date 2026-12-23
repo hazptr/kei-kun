@@ -1,7 +1,6 @@
 package modlog
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/auditlog"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
@@ -416,105 +416,26 @@ func TestMemberUpdateEmbeds(t *testing.T) {
 	}
 }
 
-func auditEntry(action discord.AuditLogEvent, changes ...discord.AuditLogChange) discord.AuditLogEntry {
-	target := snowflake.ID(7)
-	reason := "spam"
-	return discord.AuditLogEntry{
-		ID:         snowflake.New(at()),
-		TargetID:   &target,
-		UserID:     9,
-		ActionType: action,
-		Reason:     &reason,
-		Changes:    changes,
-	}
-}
-
-func timeoutEdit(tb testing.TB, newValue any) discord.AuditLogChange {
-	tb.Helper()
-	c := discord.AuditLogChange{Key: discord.AuditLogChangeKeyCommunicationDisabledUntil}
-	if newValue != nil {
-		raw, err := json.Marshal(newValue)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		c.NewValue = raw
-	}
-	return c
-}
-
-func TestParseAuditEntry(t *testing.T) {
-	t.Parallel()
-	// auditEntry's entries are made at at(); a timeout is "set" when it ends after that.
-	future := at().Add(time.Hour).UTC()
-	past := at().Add(-time.Hour).UTC()
-	noTarget := auditEntry(discord.AuditLogEventMemberBanAdd)
-	noTarget.TargetID = nil
-	noReason := auditEntry(discord.AuditLogEventMemberKick)
-	noReason.Reason = nil
-	nickThenTimeout := auditEntry(discord.AuditLogEventMemberUpdate,
-		discord.AuditLogChange{Key: discord.AuditLogChangeKeyNick, NewValue: []byte(`"x"`)}, timeoutEdit(t, future))
-
-	cases := []struct {
-		name       string
-		entry      discord.AuditLogEntry
-		wantOK     bool
-		wantKind   string
-		wantReason string
-		wantUntil  *time.Time
-	}{
-		{"ban", auditEntry(discord.AuditLogEventMemberBanAdd), true, "ban", "spam", nil},
-		{"unban", auditEntry(discord.AuditLogEventMemberBanRemove), true, "unban", "spam", nil},
-		{"kick without reason", noReason, true, "kick", "", nil},
-		{"timeout", auditEntry(discord.AuditLogEventMemberUpdate, timeoutEdit(t, future)), true, "timeout", "spam", &future},
-		{"timeout after another change", nickThenTimeout, true, "timeout", "spam", &future},
-		{"timeout cleared (null)", auditEntry(discord.AuditLogEventMemberUpdate, timeoutEdit(t, nil)), true, "untimeout", "spam", nil},
-		{
-			"timeout cleared (explicit null)", auditEntry(discord.AuditLogEventMemberUpdate,
-				discord.AuditLogChange{Key: discord.AuditLogChangeKeyCommunicationDisabledUntil, NewValue: []byte("null")}),
-			true, "untimeout", "spam", nil,
-		},
-		{"timeout set in the past", auditEntry(discord.AuditLogEventMemberUpdate, timeoutEdit(t, past)), true, "untimeout", "spam", nil},
-		{"nick change", auditEntry(discord.AuditLogEventMemberUpdate,
-			discord.AuditLogChange{Key: discord.AuditLogChangeKeyNick, NewValue: []byte(`"x"`)}), false, "", "", nil},
-		{"member update without changes", auditEntry(discord.AuditLogEventMemberUpdate), false, "", "", nil},
-		{"channel create", auditEntry(discord.AuditLogEventChannelCreate), false, "", "", nil},
-		{"no target", noTarget, false, "", "", nil},
-	}
-	for _, c := range cases {
-		a, ok := ParseAuditEntry(c.entry)
-		if ok != c.wantOK || a.Kind != c.wantKind || a.Reason != c.wantReason {
-			t.Errorf("%s: got %+v ok=%v", c.name, a, ok)
-			continue
-		}
-		if ok && (a.TargetID != 7 || a.ModeratorID != 9) {
-			t.Errorf("%s: target %d moderator %d", c.name, a.TargetID, a.ModeratorID)
-		}
-		if (a.Until == nil) != (c.wantUntil == nil) || (a.Until != nil && !a.Until.Equal(*c.wantUntil)) {
-			t.Errorf("%s: until %v, want %v", c.name, a.Until, c.wantUntil)
-		}
-	}
-}
-
 func TestModActionEmbed(t *testing.T) {
 	t.Parallel()
 	until := time.Unix(1_700_000_000, 0)
 	cases := []struct {
 		name       string
-		action     ModAction
+		action     auditlog.Action
 		wantTitle  string
 		wantColor  int
 		wantFields []string
 	}{
-		{"ban", ModAction{Kind: "ban", Reason: "spam"}, "Member banned", discordfmt.ColorRed, []string{"Member", "Moderator", "Reason"}},
-		{"unban", ModAction{Kind: "unban"}, "Member unbanned", discordfmt.ColorGreen, []string{"Member", "Moderator", "Reason"}},
-		{"kick", ModAction{Kind: "kick"}, "Member kicked", discordfmt.ColorOrange, []string{"Member", "Moderator", "Reason"}},
+		{"ban", auditlog.Action{Kind: "ban", Reason: "spam"}, "Member banned", discordfmt.ColorRed, []string{"Member", "Moderator", "Reason"}},
+		{"unban", auditlog.Action{Kind: "unban"}, "Member unbanned", discordfmt.ColorGreen, []string{"Member", "Moderator", "Reason"}},
+		{"kick", auditlog.Action{Kind: "kick"}, "Member kicked", discordfmt.ColorOrange, []string{"Member", "Moderator", "Reason"}},
 		{
 			"timeout",
-			ModAction{Kind: "timeout", Until: &until},
+			auditlog.Action{Kind: "timeout", Until: &until},
 			"Member timed out", discordfmt.ColorOrange,
 			[]string{"Member", "Moderator", "Reason", "Until"},
 		},
-		{"untimeout", ModAction{Kind: "untimeout"}, "Timeout removed", discordfmt.ColorGreen, []string{"Member", "Moderator", "Reason"}},
+		{"untimeout", auditlog.Action{Kind: "untimeout"}, "Timeout removed", discordfmt.ColorGreen, []string{"Member", "Moderator", "Reason"}},
 	}
 	for _, c := range cases {
 		c.action.TargetID, c.action.ModeratorID = 7, 9
@@ -534,15 +455,15 @@ func TestModActionEmbed(t *testing.T) {
 			t.Errorf("%s: member %q moderator %q reason %q", c.name, member.Value, mod.Value, reason.Value)
 		}
 	}
-	marked := ModActionEmbed(ModAction{Kind: "ban", Reason: "**spam** [x](https://e.com)"}, "", at())
+	marked := ModActionEmbed(auditlog.Action{Kind: "ban", Reason: "**spam** [x](https://e.com)"}, "", at())
 	if r, _ := field(marked, "Reason"); r.Value != `\*\*spam\*\* \[x\](https://e.com)` {
 		t.Errorf("reason = %q, want it escaped", r.Value)
 	}
-	long := ModActionEmbed(ModAction{Kind: "ban", Reason: strings.Repeat("r", 2000)}, "", at())
+	long := ModActionEmbed(auditlog.Action{Kind: "ban", Reason: strings.Repeat("r", 2000)}, "", at())
 	if r, _ := field(long, "Reason"); runes(r.Value) > maxFieldValue {
 		t.Errorf("reason is %d runes", runes(r.Value))
 	}
-	timeout := ModActionEmbed(ModAction{Kind: "timeout", Until: &until}, "", at())
+	timeout := ModActionEmbed(auditlog.Action{Kind: "timeout", Until: &until}, "", at())
 	if u, _ := field(timeout, "Until"); u.Value != "<t:1700000000:f> (<t:1700000000:R>)" {
 		t.Errorf("until = %q", u.Value)
 	}

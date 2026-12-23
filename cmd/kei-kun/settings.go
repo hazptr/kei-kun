@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -38,6 +39,7 @@ type botSettings struct {
 	filing      group[filing.Settings]
 	tags        group[tags.Settings]
 	levels      group[levels.Settings]
+	mod         group[mod.Settings]
 	emoji       group[emoji.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
@@ -98,6 +100,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[filing.Settings]{spec: filing.SettingsSpec(), dst: &s.filing},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
 		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
+		&entry[mod.Settings]{spec: mod.SettingsSpec(), dst: &s.mod},
 		&entry[emoji.Settings]{spec: emoji.SettingsSpec(), dst: &s.emoji},
 	}
 }

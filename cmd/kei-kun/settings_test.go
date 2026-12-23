@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -47,6 +48,7 @@ func defaultSettings() botSettings {
 		github:      group[github.Settings]{src: core.Fixed(github.DefaultSettings())},
 		tags:        group[tags.Settings]{src: core.Fixed(tags.DefaultSettings())},
 		levels:      group[levels.Settings]{src: core.Fixed(levels.DefaultSettings())},
+		mod:         group[mod.Settings]{src: core.Fixed(mod.DefaultSettings())},
 	}
 }
 
@@ -274,6 +276,7 @@ func TestDatabaseWins(t *testing.T) {
 		"filing":      {"group": "filing", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
+		"mod":         {"group": "mod", "version": "1", "seeded": "false", "valid": "true"},
 		"emoji":       {"group": "emoji", "version": "1", "seeded": "false", "valid": "true"},
 	}
 	if !reflect.DeepEqual(loaded, wantLoaded) {
@@ -283,7 +286,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 12 {
+	if versions != 13 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }

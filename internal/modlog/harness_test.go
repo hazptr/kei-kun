@@ -130,6 +130,11 @@ type dbtx interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// nativeCases says whether the mod module opens the cases for what is done outside the bot.
+type nativeCases bool
+
+func (n nativeCases) Active() bool { return bool(n) }
+
 // newHarness builds the service on a fresh database. Rest failures are set on h.rest before
 // sending.
 func newHarness(tb testing.TB, cfg Config) *harness {
@@ -142,7 +147,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
 	m := New(core.Fixed(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL}),
-		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, c, clock, Pages{}, log)
+		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
 		rest:   r,

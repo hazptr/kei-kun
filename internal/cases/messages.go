@@ -24,6 +24,7 @@ const (
 	fieldReasonEdited = "Reason edited"
 	valueInactive     = "No"
 	valueNoReason     = "None"
+	valueUnknown      = "Unknown"
 	valueDMPending    = "Pending"
 	valueDMSent       = "Sent"
 	valueDMFailed     = "Failed"

@@ -439,6 +439,85 @@ func TestModulesThroughHost(t *testing.T) {
 	}
 }
 
+// TestNativeActionPosts: a kick done outside the bot is posted once: as mod's case while mod runs with
+// native cases on, else by modlog if that runs. A mod whose settings are invalid doesn't.
+func TestNativeActionPosts(t *testing.T) {
+	t.Parallel()
+	const (
+		modLog = snowflake.ID(1215000000000000054)
+		user   = snowflake.ID(1215000000000000020)
+		staff  = snowflake.ID(1215000000000000021)
+	)
+	for _, tt := range []struct {
+		name        string
+		mod, modlog core.Mode
+		stored      string // the mod group
+		want        []string
+	}{
+		{"both", core.ModeOn, core.ModeOn, `{}`, []string{"Case 1: kick"}},
+		{"mod alone", core.ModeOn, core.ModeOff, `{}`, []string{"Case 1: kick"}},
+		{"setting off", core.ModeOn, core.ModeOn, `{"native_cases": false}`, []string{"Member kicked"}},
+		{"setting off, mod alone", core.ModeOn, core.ModeOff, `{"native_cases": false}`, nil},
+		{"mod off", core.ModeOff, core.ModeOn, `{}`, []string{"Member kicked"}},
+		{"mod down", core.ModeOn, core.ModeOn, `{"native_cases": 3}`, []string{"Member kicked"}},
+		{"none", core.ModeOff, core.ModeOff, `{}`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := base()
+			m["LOG_CHANNEL_MOD"] = modLog.String()
+			log := slog.New(slog.DiscardHandler)
+			pool := testdb.Pool(t)
+			load := func(t *testing.T) botSettings {
+				t.Helper()
+				set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), log),
+					i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), log)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return set
+			}
+			cfg, err := LoadConfig(env(m))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+			r := &discordtest.Rest{}
+			c := discordtest.Client(r)
+			joinGuild(c.Caches, discordtest.GuildID, discord.PermissionAdministrator)
+			load(t)
+			if _, err = pool.Exec(t.Context(), `UPDATE guild_settings SET value = $1::jsonb WHERE grp = 'mod'`, tt.stored); err != nil {
+				t.Fatal(err)
+			}
+			set := load(t)
+			set.modes = allModes(core.ModeOff)
+			set.modes["mod"], set.modes["modlog"] = tt.mod, tt.modlog
+			built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{},
+				boundGuard(t, discordtest.GuildID), nil, log, hostOps{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := built.host.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			target := user
+			kick := discord.AuditLogEntry{ID: snowflake.New(time.Now()), ActionType: discord.AuditLogEventMemberKick, TargetID: &target, UserID: staff}
+			r.AddAuditEntries(kick)
+			built.host.OnEvent(discordtest.AuditLogEntry(c, discordtest.GuildID, kick))
+			stopHost(t, built.host, built.posts)
+			var got []string
+			for _, call := range r.Created() {
+				for _, e := range call.Message.Embeds {
+					got = append(got, e.Title)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("posts %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestShadowThroughHost: anti-spam in Shadow on the host main builds, every other feature module
 // Off: a honeypot message changes nothing on Discord. The only calls are reads and the alert to
 // the mod log; the shadow REST and poster wrap the bot's real ones.

@@ -6,6 +6,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/auditlog"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
@@ -105,14 +106,14 @@ type person struct {
 // auditEvent is the row for a kick, ban or unban audit entry, at the entry's time (its ID);
 // ok is false for other actions (timeouts: Discord has them). target is the target's names
 // as the module found them, zero when it didn't.
-func auditEvent(guildID, entryID snowflake.ID, a ModAction, target person) (memberEvent, bool) {
+func auditEvent(guildID, entryID snowflake.ID, a auditlog.Action, target person) (memberEvent, bool) {
 	var kind string
 	switch a.Kind {
-	case "kick":
+	case auditlog.KindKick:
 		kind = EventKicked
-	case "ban":
+	case auditlog.KindBan:
 		kind = EventBanned
-	case "unban":
+	case auditlog.KindUnban:
 		kind = EventUnbanned
 	default:
 		return memberEvent{}, false

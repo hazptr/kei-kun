@@ -444,8 +444,17 @@ A ban, unban, kick or timeout made outside the bot, by a person or another bot, 
   (`EventsDropped`) and every 15 minutes, which covers a gateway gap. Each page is one transaction of
   its cases and the cursor; a crash repeats at most a page. The event never moves the cursor. A
   reading starts one minute before the cursor, for entries that showed up late.
-  - **Bounds**: 1,000 entries a minute, the rest in the next; never further back than 7 days. If the
-    cursor was older, one post: `Native actions before <date>: not recorded.`
+  - **Bounds**: 1,000 entries a minute (10 requests, the types in turn), the rest in the next; never
+    further back than 7 days. If the cursor was older, one post: `Native actions before <date>: not
+    recorded.`
+  - *Amended (`mod-native-cases`):* only the start of a reading goes back the minute; the next pages, in the
+    next minute too, go on after the last entry read. Starting each minute's pages a minute back, more
+    than 1,000 entries in a minute would be read over and over. A reading of a type ends at an empty
+    page and leaves its cursor 5 minutes before its start, or at its last entry if that is later: a
+    quiet server's cursor would otherwise grow older than 7 days and announce a gap that isn't one. The
+    5 minutes allow for a clock that runs ahead of Discord's.
+  - A failed request or page is tried again after 1 minute, then 2, 4, up to 15; a failed handler has
+    the log read at once, as dropped events do.
   - No cursor yet, or the module back from Off or Down (`Resume`): it starts at now. History isn't
     imported, and `modlog` has posted what happened meanwhile. A cursor set to now is written one
     minute ahead, so the overlap adds nothing older.
@@ -456,7 +465,7 @@ A ban, unban, kick or timeout made outside the bot, by a person or another bot, 
 - **A raid by another bot**, hundreds of bans: every one gets its case. Per actor and action, the
   first 5 posts in a minute are the cases' own; the rest become one post at the end of that minute:
   `Ban: 240 cases, 101 to 340.` A case without a post of its own is one `cases` already allows. The
-  groups are counters: at most 64, further actors share one. A normal stop posts them; a crash loses the
+  groups are counters: at most 64, further actors share one per action. A normal stop posts them; a crash loses the
   open counts, not the cases.
 - **With temporary bans**: a native unban opens its `unban` case and ends the temporary ban as
   `lifted`; a native ban after it opens its `ban` case and makes it `permanent` (§3's table).

@@ -360,8 +360,8 @@ export interface FeatureModule {
    */
   posting: string[] | null;
   /**
-   * Group is its own settings group, the settings page the row links to; "" none (mod and
-   * extlookup have no group).
+   * Group is its own settings group, the settings page the row links to; "" none (as for
+   * extlookup).
    */
   group: string;
   /**

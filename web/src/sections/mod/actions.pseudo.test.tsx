@@ -49,14 +49,14 @@ const c: Case = {
   },
 };
 
-function render(answer: unknown) {
+function render(answer: unknown, shown = c) {
   return renderApp(
     fakeApi({
       me: () =>
         Promise.resolve(
           me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
         ),
-      get: <T,>() => Promise.resolve(c as T),
+      get: <T,>() => Promise.resolve(shown as T),
       send: <T,>() => Promise.resolve(answer as T),
     }),
     { path: "/m/mod/cases/42", sections: [section] },
@@ -95,6 +95,14 @@ describe("a case's actions in en-XA", () => {
     const { user } = render(c);
     await user.click(await screen.findByRole("button", { name: pseudo("Edit reason") }));
     await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+    vi.useRealTimers();
+  });
+
+  it("leaves no English in a case from the audit log that names nobody", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    render(null, { ...c, moderatorId: null, source: "audit" });
+    await screen.findByText(pseudo("Unknown"));
     expectNoEnglish(renderedTexts(), values);
     vi.useRealTimers();
   });

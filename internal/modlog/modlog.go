@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/auditlog"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/gwext"
@@ -60,6 +61,7 @@ type Module struct {
 	pending  *pendingActions
 	parkWait time.Duration
 	self     identity
+	native   core.NativeCases
 	now      func() time.Time
 	// pause waits between purge batches and batch is their size; tests replace both so they
 	// neither wait nor seed thousands of rows.
@@ -81,14 +83,14 @@ var (
 // for who acted and why. Its posts and transcripts need logpost's.
 const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditLog
 
-// New returns the module. now is the clock; pages is what the dashboard section reads through.
+// New returns the module. native says who posts what is done outside the bot; now is the clock; pages is what the dashboard section reads through.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	c caches, self identity, now func() time.Time, pages Pages, log *slog.Logger,
+	c caches, self identity, native core.NativeCases, now func() time.Time, pages Pages, log *slog.Logger,
 ) *Module {
 	return &Module{
 		settings: settings, shared: shared, db: q, posts: posts, caches: c,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
-		self: self, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
+		self: self, native: native, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
 		log: log.With(slog.String("module", "modlog")),
 	}
 }
@@ -111,7 +113,7 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMemberJoin) snowflake.ID { return e.Member.User.ID }, s.onJoin)
 	core.On(subs, func(e *events.GuildMemberLeave) snowflake.ID { return e.User.ID }, s.onLeave)
 	core.On(subs, func(e *events.GuildMemberUpdate) snowflake.ID { return e.Member.User.ID }, s.onMemberUpdate)
-	core.On(subs, auditKey, s.onAudit)
+	core.On(subs, auditlog.Key, s.onAudit)
 }
 
 // Jobs implements core.Worker: the hourly purge of cached messages, recorded edits and deletes and
@@ -387,23 +389,16 @@ func (s *Module) onMemberUpdate(ctx context.Context, e *events.GuildMemberUpdate
 	return nil
 }
 
-// auditKey keys an audit entry by its target, 0 (round-robin) without one.
-func auditKey(e *events.GuildAuditLogEntryCreate) snowflake.ID {
-	if e.AuditLogEntry.TargetID == nil {
-		return 0
-	}
-	return *e.AuditLogEntry.TargetID
-}
-
 // onAudit records kicks, bans and unbans in member_events, the bot's own included and whether or
 // not the mod log is set, then logs a moderation action from the audit log. The bot's own actions
-// aren't logged: the module that took one posts its own alert or case. The target's name comes from the
+// aren't logged: the module that took one posts its own alert or case. Nor is any while its case
+// is what the mod log gets (core.NativeCases). The target's name comes from the
 // member cache, or from the users who recently left when a ban or kick has already removed
 // them from it. A ban or kick whose target is in neither is parked until the target's leave,
 // which Discord may send after the entry, or for parkWait; then it names only the ID. It makes
 // no REST call.
 func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate) error {
-	a, ok := ParseAuditEntry(e.AuditLogEntry)
+	a, ok := auditlog.Parse(e.AuditLogEntry)
 	if !ok {
 		return nil
 	}
@@ -417,12 +412,12 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 	if logCh == 0 {
 		return err
 	}
-	if self := s.self.ID(); self != 0 && a.ModeratorID == self {
+	if self := s.self.ID(); s.native.Active() || (self != 0 && a.ModeratorID == self) {
 		return err
 	}
 	p := parked{action: a, channel: logCh, at: s.now()}
 	name := s.userName(e.GuildID, a.TargetID)
-	if name == "" && (a.Kind == "ban" || a.Kind == "kick") {
+	if name == "" && (a.Kind == auditlog.KindBan || a.Kind == auditlog.KindKick) {
 		out, ok := s.pending.park(p)
 		s.postActions(ctx, out)
 		if ok {

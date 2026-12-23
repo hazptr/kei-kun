@@ -149,8 +149,8 @@ Otherwise it is told `Locked.` or `Locked until <time>.`, and `Unlocked.` at the
 | A role is deleted | Skipped |
 | The channel is deleted | A lock being made or ended is over. One without an end stays on the dashboard's [Active page](dashboard.md#moderation) until it is unlocked there |
 
-A lock ends up to a minute late, whether it could be made by then or not, or at the next start if the bot was down
-or `mod` Off. After three failed attempts in a row `/status` also shows *Moderation* as Degraded: `1 channel couldn't be
+A lock ends up to a minute late, whether it could be made by then or not, or at the next start with `mod` running if
+the bot was down, `mod` Off or [its settings invalid](cases.md#configuration). After three failed attempts in a row `/status` also shows *Moderation* as Degraded: `1 channel couldn't be
 unlocked: missing permissions. The bot keeps trying`.
 
 Discord refuses the bot any change in a voice or stage channel where it is denied Connect, and any change of an overwrite's

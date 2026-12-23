@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hazptr/kei-kun/internal/auditlog"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -21,7 +22,7 @@ import (
 )
 
 func park(target snowflake.ID, at time.Time) parked {
-	return parked{action: ModAction{Kind: "ban", TargetID: target}, channel: modLog, at: at}
+	return parked{action: auditlog.Action{Kind: "ban", TargetID: target}, channel: modLog, at: at}
 }
 
 func targets(ps []parked) []snowflake.ID {
@@ -161,7 +162,7 @@ func newAuditRig() *auditRig {
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, tc.now, log)
 	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), discardDB{},
-		posts, c.Caches, c, tc.now, Pages{}, log)
+		posts, c.Caches, c, nativeCases(false), tc.now, Pages{}, log)
 	return &auditRig{m: m, r: r, c: c, posts: posts, clock: tc}
 }
 

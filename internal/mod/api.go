@@ -212,14 +212,16 @@ type Cases struct {
 
 // CaseRow is one case of the list.
 type CaseRow struct {
-	Number      int          `json:"number"`
-	Action      string       `json:"action"`
-	TargetID    snowflake.ID `json:"targetId"`
-	ModeratorID snowflake.ID `json:"moderatorId"`
-	Source      string       `json:"source"` // bot, antispam, audit, dashboard or expiry
-	CreatedAt   time.Time    `json:"createdAt"`
-	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"` // null when it doesn't expire
-	Ended       *Ended       `json:"ended" tstype:"Ended | null,required"`      // how a temporary ban ended; null before, and for other actions
+	Number   int          `json:"number"`
+	Action   string       `json:"action"`
+	TargetID snowflake.ID `json:"targetId"`
+	// ModeratorID is null for an audit case whose entry names nobody.
+	ModeratorID *snowflake.ID `json:"moderatorId" tstype:"string | null,required"`
+	Source      string        `json:"source"` // bot, antispam, audit, dashboard or expiry
+	// CreatedAt is when the action was taken: for an audit case its entry's time.
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt" tstype:"string | null,required"` // null when it doesn't expire
+	Ended     *Ended     `json:"ended" tstype:"Ended | null,required"`      // how a temporary ban ended; null before, and for other actions
 	// Reason is the reason's first 200 characters on one line, ending in "…" when cut; "" none.
 	Reason string `json:"reason"`
 	DM     string `json:"dm"` // pending, sent, failed, off or skipped; "" for an action that sends none
@@ -235,16 +237,18 @@ type Ended struct {
 
 // Case is GET /cases/{n}: the case in full.
 type Case struct {
-	Number      int          `json:"number"`
-	Action      string       `json:"action"`
-	TargetID    snowflake.ID `json:"targetId"`
-	ModeratorID snowflake.ID `json:"moderatorId"`
-	Reason      string       `json:"reason"` // "" none
-	Source      string       `json:"source"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"`
-	Ended       *Ended       `json:"ended" tstype:"Ended | null,required"` // as in CaseRow
-	DM          string       `json:"dm"`
+	Number   int          `json:"number"`
+	Action   string       `json:"action"`
+	TargetID snowflake.ID `json:"targetId"`
+	// ModeratorID is null for an audit case whose entry names nobody.
+	ModeratorID *snowflake.ID `json:"moderatorId" tstype:"string | null,required"`
+	Reason      string        `json:"reason"` // "" none
+	Source      string        `json:"source"`
+	// CreatedAt is when the action was taken: for an audit case its entry's time.
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt" tstype:"string | null,required"`
+	Ended     *Ended     `json:"ended" tstype:"Ended | null,required"` // as in CaseRow
+	DM        string     `json:"dm"`
 	// JumpURL links the case's post in the mod log; "" without one.
 	JumpURL string `json:"jumpUrl"`
 	// ReasonEditedBy and ReasonEditedAt are the last reason edit; null if none.

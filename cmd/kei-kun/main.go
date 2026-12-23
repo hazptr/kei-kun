@@ -532,10 +532,13 @@ type featureDeps struct {
 // the order they register; chain is their message steps in chain order, pages their dashboard
 // sections in navigation order (a stand-in has neither).
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, pages []webapi.Provider) {
+	// Built before modlog, which asks it who posts what is done outside the bot; registered further down.
+	modMod, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
+		mod.Section{People: d.ppl, Read: d.read}, d.global, d.log)
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2).
 	var ml *modlog.Module
 	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
-		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, time.Now,
+		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
 			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs}, d.log)
 		return ml
 	})
@@ -567,8 +570,6 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
-	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
-		mod.Section{People: d.ppl, Read: d.read}, d.global, d.log)
 	emMod, emPages := emojiModule(fb, d)
 	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
 	return mods, chain, pages
@@ -641,24 +642,29 @@ type staticModule struct {
 	offNote core.Msg
 }
 
-// modModule is the mod module in its mode and its dashboard section, or its stand-in while Off
-// or shared is invalid (it opens cases and posts to the mod log).
+// noNativeCases is core.NativeCases while the mod module isn't built.
+type noNativeCases struct{}
+
+func (noNativeCases) Active() bool { return false }
+
+// modModule is the mod module in its mode, its dashboard section and whether it opens native cases, or
+// its stand-in while Off or its own group or shared is invalid (it opens cases and posts to the mod log).
 func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
 	acc *access.Service, guild snowflake.ID, pick *i18n.Locales, sec mod.Section, global actionq.GlobalLimit,
 	log *slog.Logger,
-) (core.Module, []webapi.Provider) {
+) (core.Module, []webapi.Provider, core.NativeCases) {
 	var m *mod.Module
-	sm, built := fb.feature("mod", set.shared.problems, func(out discordOut) core.Module {
+	sm, built := fb.feature("mod", slices.Concat(set.shared.problems, set.mod.problems), func(out discordOut) core.Module {
 		m = mod.New(mod.Deps{
-			GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
+			Settings: set.mod.src, GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
 			Locales: pick, Posts: out.posts, Shared: set.shared.src, Global: global, Section: sec, Now: time.Now, Log: log,
 		})
 		return m
 	})
 	if !built {
-		return sm, nil
+		return sm, nil, noNativeCases{}
 	}
-	return m, []webapi.Provider{m}
+	return m, []webapi.Provider{m}, m
 }
 
 // staticModules are the static declarations of status (a core service with a capability) and the

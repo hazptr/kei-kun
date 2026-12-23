@@ -120,8 +120,8 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 	for i := range found {
 		c := &found[i]
 		page.Items = append(page.Items, CaseRow{
-			Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: c.ModeratorID, Source: c.Source,
-			CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Ended: ended(c.End), Reason: rowReason(c.Reason), DM: string(c.DM),
+			Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: optionalID(c.ModeratorID), Source: c.Source,
+			CreatedAt: c.At(), ExpiresAt: c.ExpiresAt, Ended: ended(c.End), Reason: rowReason(c.Reason), DM: string(c.DM),
 		})
 		ids = append(ids, c.TargetID, c.ModeratorID)
 	}
@@ -160,8 +160,8 @@ func (m *Module) caseView(r *http.Request, number int) (Case, error) {
 		return Case{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
 	out := Case{
-		Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: c.ModeratorID, Reason: c.Reason,
-		Source: c.Source, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Ended: ended(c.End), DM: string(c.DM),
+		Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: optionalID(c.ModeratorID), Reason: c.Reason,
+		Source: c.Source, CreatedAt: c.At(), ExpiresAt: c.ExpiresAt, Ended: ended(c.End), DM: string(c.DM),
 		ReasonEditedAt: c.ReasonEditedAt, ReasonEditedBy: optionalID(c.ReasonEditedBy),
 		AuditEntryID: optionalID(c.AuditEntryID), Extra: c.Extra, Actions: caseActions(webapi.ViewerOf(r)),
 	}
@@ -179,10 +179,14 @@ func (m *Module) caseView(r *http.Request, number int) (Case, error) {
 	return out, nil
 }
 
-// names resolves ids, each once.
+// names resolves ids, each once; zero is nobody.
 func (m *Module) names(ctx context.Context, ids []snowflake.ID) map[snowflake.ID]people.Person {
 	slices.Sort(ids)
-	return m.section.People.Resolve(ctx, slices.Compact(ids), nil)
+	ids = slices.Compact(ids)
+	if len(ids) > 0 && ids[0] == 0 {
+		ids = ids[1:]
+	}
+	return m.section.People.Resolve(ctx, ids, nil)
 }
 
 // caseNumber reports whether s may be a case number: 1 to 10 digits without a leading zero.

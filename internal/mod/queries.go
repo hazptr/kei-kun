@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
@@ -221,4 +222,31 @@ func countUnbans(ctx context.Context, q db.DBTX, guild snowflake.ID) (pending, f
 		return 0, 0, fmt.Errorf("count scheduled unbans: %w", err)
 	}
 	return r.Pending, r.Failing, nil
+}
+
+// auditCursors are how far the audit log was read, by entry type.
+func auditCursors(ctx context.Context, q db.DBTX, guild snowflake.ID) (map[discord.AuditLogEvent]snowflake.ID, error) {
+	rows, err := queries.New().ListAuditCursors(ctx, q, db.ID64(guild))
+	if err != nil {
+		return nil, fmt.Errorf("audit log cursors: %w", err)
+	}
+	out := make(map[discord.AuditLogEvent]snowflake.ID, len(rows))
+	for _, r := range rows {
+		out[discord.AuditLogEvent(r.ActionType)] = db.FromDB(r.LastID)
+	}
+	return out, nil
+}
+
+// setAuditCursors has the entries of kinds after last read next.
+func setAuditCursors(ctx context.Context, q db.DBTX, guild, last snowflake.ID, kinds ...discord.AuditLogEvent) error {
+	types := make([]int32, len(kinds))
+	for i, k := range kinds {
+		types[i] = int32(k) //nolint:gosec // Discord's constants, under 200
+	}
+	if err := queries.New().SetAuditCursors(ctx, q, queries.SetAuditCursorsParams{
+		GuildID: db.ID64(guild), LastID: db.ID64(last), ActionTypes: types,
+	}); err != nil {
+		return fmt.Errorf("move audit log cursors: %w", err)
+	}
+	return nil
 }
