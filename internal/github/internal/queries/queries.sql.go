@@ -441,7 +441,7 @@ func (q *Queries) LookupRepo(ctx context.Context, db DBTX, arg LookupRepoParams)
 }
 
 const openIssuesAfter = `-- name: OpenIssuesAfter :many
-SELECT number, title, form_value, updated_at
+SELECT number, title, form_value, labels, updated_at
 FROM github_items
 WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND NOT is_pr AND number > $3
 ORDER BY number
@@ -459,6 +459,7 @@ type OpenIssuesAfterRow struct {
 	Number    int32
 	Title     string
 	FormValue string
+	Labels    []string
 	UpdatedAt time.Time
 }
 
@@ -482,6 +483,7 @@ func (q *Queries) OpenIssuesAfter(ctx context.Context, db DBTX, arg OpenIssuesAf
 			&i.Number,
 			&i.Title,
 			&i.FormValue,
+			&i.Labels,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err

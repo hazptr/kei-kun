@@ -177,7 +177,7 @@ WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND 
 -- name: OpenIssuesAfter :many
 -- The open issues (not pull requests) of repo numbered above after, by number, at most max_rows:
 -- a page of what the catalog job maps (ADR 0011 §8).
-SELECT number, title, form_value, updated_at
+SELECT number, title, form_value, labels, updated_at
 FROM github_items
 WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND NOT is_pr AND number > sqlc.arg(after)
 ORDER BY number

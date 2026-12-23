@@ -636,8 +636,9 @@ Callers remove §6's skipped text before matching.
 
 **The catalog job** (`catalog`) builds the matcher from the catalog and indexes the open issues (not
 pull requests) of `match` `on` repositories whose rows are in use: an issue is listed under every
-extension its title or its `form_value` names. Hints and `OpenIssues` read the map. Hints on (or
-`trial`) with an empty catalog is Degraded (`Hints: no extensions`).
+extension its title or its `form_value` names, unless it has one of the repository's `skip_labels`
+(up to 10 labels, compared ignoring case; amended 2026-12-23), which ties it to none. Hints and
+`OpenIssues` read the map. Hints on (or `trial`) with an empty catalog is Degraded (`Hints: no extensions`).
 
 *Amended in the slice 7 review (2026-12-13)*, replacing "every 10 minutes and after a settings change
 … after each sync run that changed an open item":

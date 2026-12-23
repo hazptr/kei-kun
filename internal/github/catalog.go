@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/cases"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
@@ -66,12 +68,14 @@ type catalogBuild struct {
 type matchRepo struct {
 	key, name string // the configured key; the display name (GitHub's full_name once checked)
 	indexed   bool   // its backfill listed a page
+	// skip are its skip_labels, folded: an open issue with one is left out of the map.
+	skip []string
 }
 
 // catalogRun is one run of the catalog job (every catalogTick), under catalogBudget. The map is
 // rebuilt, the catalog read again, when none was built yet, catalogEvery has passed since the
 // last read, or hint_ignore changed; it is rebuilt from the published matcher when the match
-// repositories changed (their rows' use, names, backfill started), or when an item write
+// repositories changed (their rows' use, names, backfill started, skip_labels), or when an item write
 // changed an open issue and the floor (catalogFloor, or 3× the last build's time) has passed
 // since the last build. Only the database's and the catalog's errors are returned; the
 // published map stays meanwhile.
@@ -121,17 +125,17 @@ func matchRepos(confs []Repository, rows []repoRow) []matchRepo {
 		if r == nil || !inUse(r) {
 			continue
 		}
-		out = append(out, matchRepo{key: r.Repo, name: displayName(r.Repo, r.FullName), indexed: r.Since != nil})
+		out = append(out, matchRepo{key: r.Repo, name: displayName(r.Repo, r.FullName), indexed: r.Since != nil, skip: c.SkippedLabels()})
 	}
 	return out
 }
 
-// catalogKey is the match repositories a map's issues are read from, with their names and
-// progress.
+// catalogKey is the match repositories a map's issues are read from, with their names,
+// progress and skipped labels.
 func catalogKey(repos []matchRepo) string {
 	var b strings.Builder
 	for _, r := range repos {
-		b.WriteString(r.key + "\x00" + r.name + "\x00" + strconv.FormatBool(r.indexed) + "\x01")
+		b.WriteString(r.key + "\x00" + r.name + "\x00" + strconv.FormatBool(r.indexed) + "\x00" + strings.Join(r.skip, labelSep) + "\x01")
 	}
 	return b.String()
 }
@@ -155,7 +159,7 @@ func catalogSum(exts []extmatch.Extension, cut bool) [sha256.Size]byte {
 
 // buildCatalog builds a map: with read, the catalog read and, unless it and hint_ignore are
 // those of cur, new extissues.Catalog; otherwise cur's. Then every open issue of repos, read in
-// pages, is listed under each extension its title or form value names.
+// pages, is listed under each extension its title or form value names, but those with a skipped label.
 func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool, repos []matchRepo, s *Settings) (
 	*catalogBuild, error,
 ) {
@@ -191,9 +195,11 @@ func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool,
 	return c, nil
 }
 
-// mapRepo lists r's open issues in s, a page at a time; n counts those naming an extension.
+// mapRepo lists r's open issues in s, a page at a time, but those with a skipped label; n counts
+// those naming an extension.
 func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo) (n int, err error) {
 	after := 0
+	caser := cases.Fold()
 	for {
 		page, err := openIssuesAfter(ctx, m.pool, m.guild, r.key, after, openPage)
 		if err != nil {
@@ -201,6 +207,9 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 		}
 		for i := range page {
 			it := &page[i]
+			if len(r.skip) > 0 && slices.ContainsFunc(it.Labels, func(l string) bool { return slices.Contains(r.skip, foldLabel(caser, l)) }) {
+				continue
+			}
 			if s.Add(&extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Updated: it.Updated}, it.FormValue) {
 				n++
 			}

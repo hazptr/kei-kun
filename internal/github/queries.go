@@ -269,6 +269,7 @@ type openIssue struct {
 	Number    int
 	Title     string
 	FormValue string
+	Labels    []string
 	Updated   time.Time
 }
 
@@ -284,7 +285,7 @@ func openIssuesAfter(ctx context.Context, q queries.DBTX, guild snowflake.ID, re
 	out := make([]openIssue, len(rows))
 	for i := range rows {
 		r := &rows[i]
-		out[i] = openIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Updated: r.UpdatedAt}
+		out[i] = openIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Labels: r.Labels, Updated: r.UpdatedAt}
 	}
 	return out, nil
 }

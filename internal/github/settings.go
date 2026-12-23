@@ -10,7 +10,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/github/ghhttp"
@@ -31,6 +30,7 @@ const (
 	fieldAlias      = "alias"
 	fieldMatch      = "match"
 	fieldFormFields = "form_fields"
+	fieldSkipLabels = "skip_labels"
 )
 
 // Bounds of the settings (ADR 0011 §2).
@@ -41,12 +41,15 @@ const (
 	maxFormFields   = 302 // three labels of maxFormLabel and two separators
 	maxFormLabels   = 3
 	maxFormLabel    = 100 // runes of one form_fields label
+	maxSkipLabels   = 10
+	maxSkipLabel    = maxLabel                                       // runes of one skip_labels label
+	maxSkipText     = maxSkipLabels*maxSkipLabel + maxSkipLabels - 1 // the most labels and their separators
 	maxChannels     = 25
 	maxHintIgnore   = 1000
 	maxIgnoreNames  = 200
 )
 
-// labelSep separates form_fields' labels; ignoreSep separates hint_ignore's names.
+// labelSep separates form_fields' and skip_labels' labels; ignoreSep separates hint_ignore's names.
 const (
 	labelSep  = "|"
 	ignoreSep = ","
@@ -90,10 +93,21 @@ type Repository struct {
 	Alias      string // "" none
 	Match      MatchMode
 	FormFields string // issue-form labels separated by "|"; "" titles only
+	SkipLabels string // issue labels separated by "|": an open issue with one is tied to no extension; "" none
 }
 
 // Labels are FormFields' labels, trimmed, empty ones dropped.
 func (r *Repository) Labels() []string { return splitTrim(r.FormFields, labelSep) }
+
+// SkippedLabels are SkipLabels' labels, folded as labels compare (foldLabel), empty ones dropped.
+func (r *Repository) SkippedLabels() []string {
+	out := splitTrim(r.SkipLabels, labelSep)
+	caser := cases.Fold()
+	for i := range out {
+		out[i] = foldLabel(caser, out[i])
+	}
+	return out
+}
 
 // IgnoreNames are HintIgnore's names, trimmed, empty ones dropped.
 func (s *Settings) IgnoreNames() []string { return splitTrim(s.HintIgnore, ignoreSep) }
@@ -114,6 +128,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			{Value: string(MatchOn)}, {Value: string(MatchOff)},
 		}, settings.Opts{}),
 		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields}),
+		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxSkipText}),
 	}
 	return settings.Spec[Settings]{
 		Name:    "github",
@@ -198,7 +213,10 @@ func (s Settings) validateRepositories() []error {
 				aliases[r.Alias] = n
 			}
 		}
-		if err := checkLabels(field(fieldFormFields), r.FormFields); err != nil {
+		if err := checkLabels(field(fieldFormFields), r.FormFields, maxFormLabels, maxFormLabel); err != nil {
+			errs = append(errs, err)
+		}
+		if err := checkLabels(field(fieldSkipLabels), r.SkipLabels, maxSkipLabels, maxSkipLabel); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -244,15 +262,15 @@ func shown(r rune) string {
 	return string(r)
 }
 
-// checkLabels applies form_fields' rules: at most 3 labels, each 1 to 100 runes once trimmed,
-// without control or format (Cf: zero-width, bidi) characters, unique after NFKC and case folding (how §5 compares them).
-func checkLabels(key, raw string) error {
+// checkLabels applies form_fields' and skip_labels' rules: at most maxItems labels, each 1 to
+// maxRunes runes once trimmed, without control or format (Cf: zero-width, bidi) characters, unique after NFKC and case folding (how §5 compares them).
+func checkLabels(key, raw string, maxItems, maxRunes int) error {
 	if raw == "" {
 		return nil
 	}
 	parts := strings.Split(raw, labelSep)
-	if len(parts) > maxFormLabels {
-		return core.ErrAtMostItems(key, maxFormLabels)
+	if len(parts) > maxItems {
+		return core.ErrAtMostItems(key, maxItems)
 	}
 	caser := cases.Fold()
 	seen := make(map[string]bool, len(parts))
@@ -261,14 +279,14 @@ func checkLabels(key, raw string) error {
 		switch {
 		case label == "":
 			return core.ErrEmptyEntry(key)
-		case utf8.RuneCountInString(label) > maxFormLabel:
-			return core.ErrEntryTooLong(key, maxFormLabel)
+		case utf8.RuneCountInString(label) > maxRunes:
+			return core.ErrEntryTooLong(key, maxRunes)
 		}
 		if i := strings.IndexFunc(label, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }); i >= 0 {
 			r, _ := utf8.DecodeRuneInString(label[i:])
 			return core.ErrForbiddenChar(key, shown(r))
 		}
-		folded := caser.String(norm.NFKC.String(label))
+		folded := foldLabel(caser, label)
 		if seen[folded] {
 			return core.ErrEntryTwice(key, label)
 		}

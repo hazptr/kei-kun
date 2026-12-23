@@ -26,8 +26,8 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 
 ## Settings and token
 
-The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
-`form_fields`), `references` and `reference_channels`, `search`, `embed_image`, `hints`,
+The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
+`form_fields` and `skip_labels`), `references` and `reference_channels`, `search`, `embed_image`, `hints`,
 `hint_channels` and `hint_ignore`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt` and `github.reference_limit_exempt`, all Staff by default, the scopes edited
@@ -358,7 +358,10 @@ none, aren't kept. A cut is logged at warn when it starts and shown in health (`
 
 **The map**: the open issues, not pull requests, of the repositories with `match` `on` whose rows are
 in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is listed under every
-extension its title or its `form_value` names, once each. Per extension the map keeps the count and
+extension its title or its `form_value` names, once each. One with a label of the repository's
+`skip_labels` (*Labels to leave out*; compared after trimming, NFKC and case folding) is left out: it is
+in no hint, no `/ext` answer, no auto response's extension line and none of their counts, while
+`/issue`, references and live lookups still find it. Per extension the map keeps the count and
 the newest 3 (newest updated first; a tie keeps the repository first in settings order, then the
 lower number), titles cut to 101 runes (one past the 100 a hint shows, so its cut still shows); an
 issue under several extensions is kept once. The display name is the first the catalog kept, cut to 61
@@ -373,7 +376,8 @@ fails the run, and the host restarts the job with its backoff).
   extensions, names and cut) or `hint_ignore` differs from the published map's; otherwise it is
   reused. A change in the extension repositories shows at the next read.
 - **From the published matcher**, without reading the catalog: when the `match` `on` repositories,
-  their rows' use, their names or whether their backfill listed a page changed; and when an item
+  their rows' use, their names, whether their backfill listed a page or their `skip_labels` changed
+  (the labels are stored: nothing is fetched); and when an item
   write changed an open issue (one that is open or was: the sync job's upsert counts them, a live
   lookup's too, a resync's deletion and rows dropped with their repository count as such), no sooner
   than 30 s, or 3× the last build's time when longer, after the last build. The change waits

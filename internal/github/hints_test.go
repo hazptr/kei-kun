@@ -296,6 +296,82 @@ func TestHintsStepNeverCallsDiscord(t *testing.T) {
 	}
 }
 
+// TestSkipLabels: an open issue with a label of skip_labels, in any case, is tied to no extension:
+// not in the hint, OpenIssues (/ext), the snapshot's extension (an auto response's line) or their
+// counts; /issue search and references still find it. A changed setting shows in the next
+// catalog run, from the stored labels: no GitHub request, no catalog read.
+func TestSkipLabels(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.gh.put(appID,
+		ghItem{number: 8, title: "New: Web of Example Scans", labels: []string{"bug", "New Extension"}, updated: at(8)},
+		ghItem{number: 9, title: "Which one?", body: formBody("Example Scans"), labels: []string{"question"}, updated: at(9)},
+		ghItem{number: 10, title: "Example Scans, unlabelled", labels: []string{}, updated: at(10)},
+	)
+	for range 3 {
+		h.run(pollEvery)
+	}
+	id, author := snowflake.ID(0), snowflake.ID(1215000000000000400)
+	check := func(name string, count int, top ...string) {
+		t.Helper()
+		want := fmt.Sprintf("%d: %s", count, strings.Join(top, " "))
+		if got := h.open(scansPkg); got != want {
+			t.Errorf("%s: OpenIssues = %q, want %q", name, got, want)
+		}
+		if e, ok := h.m.issues.Current().Extension(scansPkg); issuesText(e.Issues, ok) != want {
+			t.Errorf("%s: Extension = %q, want %q", name, issuesText(e.Issues, ok), want)
+		}
+		id++
+		author++
+		h.clk.add(24 * time.Hour) // past every hint limit
+		before := len(h.hints(hintChan))
+		h.post(hintMsg(id, hintChan, author, "Example Scans is broken"))
+		if got := h.hints(hintChan)[before:]; len(got) != 1 || !slices.Equal(got[0], top) {
+			t.Errorf("%s: hint = %v, want %v", name, got, top)
+		}
+	}
+	h.catalog(catalogFloor)
+	check("none left out", 6, "example-org/app#10", "example-org/app#9", "example-org/app#8")
+
+	set := func(labels string) {
+		s := h.set.Current()
+		s.Repositories = slices.Clone(s.Repositories)
+		s.Repositories[0].SkipLabels = labels
+		h.set.set(s)
+	}
+	// The checks move the clock past catalogEvery: read the catalog now, so the runs below have
+	// the setting as their only reason.
+	h.catalog(0)
+	requests, reads := len(h.gh.requests()), h.cat.count()
+	set("NEW extension | Question")
+	h.catalog(catalogTick)
+	if n := h.cat.count(); n != reads {
+		t.Errorf("catalog reads = %d, want %d", n, reads)
+	}
+	check("two left out", 4, "example-org/app#10", "example-org/app#5", "example-org/app#2")
+
+	s := h.set.Current()
+	mc, found, err := h.m.answer(h.ctx, h.pool, &s, s.Repositories[0], "web of example", []string{stateOpen})
+	if err != nil || !found || !strings.Contains(mc.Embeds[0].Description, "/issues/8)") {
+		t.Errorf("/issue search = %+v, %v, %v; want #8", mc, found, err)
+	}
+	if it, ok, err := h.m.Lookup(h.ctx, appRepo, 8); !ok || err != nil || it.Item.Number != 8 {
+		t.Errorf("Lookup(8) = %+v, %v, %v", it, ok, err)
+	}
+
+	h.catalog(0)
+	reads = h.cat.count()
+	set("")
+	h.catalog(catalogTick)
+	if n := h.cat.count(); n != reads {
+		t.Errorf("catalog reads after clearing = %d, want %d", n, reads)
+	}
+	check("none left out again", 6, "example-org/app#10", "example-org/app#9", "example-org/app#8")
+	if got := h.requestsSince(requests); len(got) != 0 {
+		t.Errorf("GitHub requests = %v, want none", got)
+	}
+}
+
 // TestHintsWho: which messages get a hint (§9 steps 1, 2 and the exempt members), each case on
 // fresh in-memory limits and its own channel or thread.
 func TestHintsWho(t *testing.T) {

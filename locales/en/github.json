@@ -250,6 +250,14 @@
   "@settings.repositories.form_fields.help": {
     "description": "Settings form: help under a repository's form fields."
   },
+  "settings.repositories.skip_labels.label": "Labels to leave out",
+  "@settings.repositories.skip_labels.label": {
+    "description": "Settings form: label of the GitHub issue labels whose issues aren't tied to an extension."
+  },
+  "settings.repositories.skip_labels.help": "Issue labels, separated by |; issues with one count for no extension.",
+  "@settings.repositories.skip_labels.help": {
+    "description": "Settings form: help under a repository's labels to leave out. Issues with one of the labels are not shown or counted as an extension's open issues."
+  },
   "settings.references.label": "References",
   "@settings.references.label": {
     "description": "Settings form: label of the toggle that replies to issue references."

@@ -27,6 +27,7 @@ type ghItem struct {
 	state   string // "" open
 	pr      bool
 	updated time.Time
+	labels  []string // nil: "bug"
 }
 
 // ghRepo is a repository of the fake GitHub.
@@ -294,10 +295,17 @@ func wireOf(repo *ghRepo, it *ghItem) map[string]any {
 	if state == "" {
 		state = "open"
 	}
+	labels := []map[string]any{}
+	for _, l := range it.labels {
+		labels = append(labels, map[string]any{"name": l})
+	}
+	if it.labels == nil {
+		labels = append(labels, map[string]any{"name": "bug"})
+	}
 	kind := "/issues/"
 	m := map[string]any{
 		"number": it.number, "title": it.title, "body": it.body, "state": state, "user": map[string]any{"login": "someone"},
-		"labels": []map[string]any{{"name": "bug"}}, "comments": 1, "created_at": it.updated.Add(-time.Hour),
+		"labels": labels, "comments": 1, "created_at": it.updated.Add(-time.Hour),
 		"updated_at": it.updated,
 	}
 	if state == "closed" {

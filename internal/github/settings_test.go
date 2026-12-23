@@ -35,11 +35,15 @@ func TestSettingsSpec(t *testing.T) {
 	if got := info.Items[3]; got.Key != fieldFormFields || got.MaxLen != maxFormLabels*maxFormLabel+maxFormLabels-1 {
 		t.Errorf("form_fields = %+v", got)
 	}
+	// So do ten of GitHub's longest labels.
+	if got := info.Items[4]; got.Key != fieldSkipLabels || !got.Optional || got.MaxLen != 10*50+9 {
+		t.Errorf("skip_labels = %+v", got)
+	}
 	// The ADR's text form parses, and formats back with every field written.
 	const text = "'example-org/app' alias=app match=off; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source'"
-	const want = "'example-org/app' alias=app match=off form_fields=''; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source'"
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question'"
+	const want = "'example-org/app' alias=app match=off form_fields='' skip_labels=''; " +
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question'"
 	raw, err := settings.ParseText(info, text)
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +141,18 @@ func TestSettingsValidate(t *testing.T) {
 		{"form_fields same ignoring case", func(s *Settings) { repo(s).FormFields = "Source|SOURCE" }, r2 + fieldFormFields},
 		{"form_fields same after NFKC", func(s *Settings) { repo(s).FormFields = "Source|Ｓｏｕｒｃｅ" }, r2 + fieldFormFields},
 		{"form_fields same once trimmed", func(s *Settings) { repo(s).FormFields = "Source| Source" }, r2 + fieldFormFields},
+		{"skip_labels ten of 50 runes", func(s *Settings) {
+			l := make([]string, 10)
+			for i := range l {
+				l[i] = strings.Repeat("é", 49) + string(rune('a'+i))
+			}
+			repo(s).SkipLabels = strings.Join(l, "|")
+		}, ""},
+		{"skip_labels eleven", func(s *Settings) { repo(s).SkipLabels = "A|B|C|D|E|F|G|H|I|J|K" }, r2 + fieldSkipLabels},
+		{"skip_labels 51 runes", func(s *Settings) { repo(s).SkipLabels = strings.Repeat("é", 51) }, r2 + fieldSkipLabels},
+		{"skip_labels empty label", func(s *Settings) { repo(s).SkipLabels = "A||C" }, r2 + fieldSkipLabels},
+		{"skip_labels zero-width space", func(s *Settings) { repo(s).SkipLabels = "Ques\u200btion" }, r2 + fieldSkipLabels},
+		{"skip_labels same ignoring case", func(s *Settings) { repo(s).SkipLabels = "Question|QUESTION" }, r2 + fieldSkipLabels},
 		{"references without channels", func(s *Settings) { s.References = true }, keyReferenceChannels},
 		{"references with channels", func(s *Settings) { s.References, s.ReferenceChannels = true, ids(1) }, ""},
 		{"reference channels while off", func(s *Settings) { s.ReferenceChannels = ids(1) }, ""},
@@ -206,6 +222,10 @@ func TestSplitLists(t *testing.T) {
 	r := Repository{Repo: "example-org/app", FormFields: " Extension name | Source |"}
 	if got := r.Labels(); !slices.Equal(got, []string{"Extension name", "Source"}) {
 		t.Errorf("Labels = %q", got)
+	}
+	r = Repository{SkipLabels: " New Extension | ＱＵＥＳＴＩＯＮ |"}
+	if got := r.SkippedLabels(); !slices.Equal(got, []string{"new extension", "question"}) {
+		t.Errorf("SkippedLabels = %q", got)
 	}
 	s := Settings{HintIgnore: "Example Scans, ,Example"}
 	if got := s.IgnoreNames(); !slices.Equal(got, []string{"Example Scans", "Example"}) {
