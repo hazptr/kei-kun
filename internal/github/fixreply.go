@@ -49,10 +49,7 @@ const (
 // what is due at that moment, so an issue reopened meanwhile isn't in it. A channel Discord doesn't answer
 // for is tried again on the next run.
 func (m *Module) tell(ctx context.Context, repos []matchRepo) error {
-	if m.tellFrom.IsZero() {
-		m.tellFrom = m.now()
-	}
-	if !m.membersCached() && m.now().Sub(m.tellFrom) < memberWait {
+	if m.awaitMembers() {
 		return nil
 	}
 	skip, err := recentlyTold(ctx, m.pool, m.guild, m.now().Add(-tellEvery))
@@ -96,8 +93,20 @@ func (m *Module) tell(ctx context.Context, repos []matchRepo) error {
 	return nil
 }
 
+// awaitMembers reports whether to wait for the member cache to fill, at most memberWait each time.
+func (m *Module) awaitMembers() bool {
+	if m.membersCached() {
+		m.tellFrom = time.Time{}
+		return false
+	}
+	if m.tellFrom.IsZero() {
+		m.tellFrom = m.now()
+	}
+	return m.now().Sub(m.tellFrom) < memberWait
+}
+
 // membersCached reports whether the cache holds the server's members, but for a few: they arrive in
-// parts after a start.
+// parts after a start or a new session.
 func (m *Module) membersCached() bool {
 	if m.discord.Caches == nil {
 		return true
@@ -291,11 +300,14 @@ func (m *Module) stillOut(ctx context.Context, ms []dueMention) ([]dueMention, e
 		}
 		f := d.fix
 		f.state, f.reason, f.decided = fixWaiting, reasonWithdrawn, m.now()
+		if slices.ContainsFunc(f.packages, func(p fixPackage) bool { return len(listed[p.Pkg]) > 1 }) {
+			f.reason = reasonSeveral
+		}
 		if err := updateFix(ctx, m.pool, m.guild, &f); err != nil {
 			return nil, err
 		}
 		m.log.InfoContext(ctx, "fix withdrawn", slog.String("issue", refNames([]refKey{f.refKey})),
-			slog.String("packages", packageNames(f.packages)))
+			slog.String("packages", packageNames(f.packages)), slog.String("reason", string(f.reason)))
 	}
 	return out, nil
 }
@@ -316,7 +328,7 @@ func (m *Module) fixedMessage(s *Settings, ms []dueMention) (discord.MessageCrea
 }
 
 // pings are the members the message about ms pings, at most maxPings: who asked lately, wasn't pinged for
-// this closing elsewhere, is still in the server, and is still neither a bot nor in github.fixed_no_ping.
+// this closing elsewhere, and is still neither a bot nor in github.fixed_no_ping.
 func (m *Module) pings(s *Settings, ms []dueMention) []snowflake.ID {
 	if !s.FixedPing {
 		return nil
@@ -325,7 +337,7 @@ func (m *Module) pings(s *Settings, ms []dueMention) []snowflake.ID {
 	since := m.now().Add(-pingWindow)
 	for i := range ms {
 		d := &ms[i]
-		if d.asker == 0 || slices.Contains(d.pinged, d.asker) || d.askedAt.Before(since) || slices.Contains(out, d.asker) || !m.inServer(d.asker) || !m.mayPing(m.guild, d.asker, nil) {
+		if d.asker == 0 || slices.Contains(d.pinged, d.asker) || d.askedAt.Before(since) || slices.Contains(out, d.asker) || !m.mayPing(m.guild, d.asker, nil) {
 			continue
 		}
 		if out = append(out, d.asker); len(out) == maxPings {

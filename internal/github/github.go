@@ -111,7 +111,7 @@ type Module struct {
 	// queryFails counts the closing query's failures in a row by repository, while it has closings to ask
 	// about, under mu; fixedSent and wouldFix the replies sent, and in trial or Shadow only logged, since the
 	// start. The job's alone: fixFailed is when a channel's last try came to nothing, while one is due
-	// there, and tellFrom when it first had someone to tell.
+	// there, and tellFrom since when it waits for the member cache (zero: it doesn't).
 	mentionLimits *refLimits
 	fixNames      atomic.Pointer[map[string]string]
 	queryFails    map[string]int

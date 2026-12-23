@@ -27,6 +27,7 @@ const (
 	FixStatusNotPlanned FixStatus = "not_planned"
 	FixStatusDuplicate  FixStatus = "duplicate"
 	FixStatusNoVersion  FixStatus = "no_version"
+	FixStatusSeveral    FixStatus = "several" // more than one repository lists the extension
 	FixStatusWithdrawn  FixStatus = "withdrawn"
 )
 

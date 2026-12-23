@@ -46,7 +46,7 @@ CREATE TABLE github_fixes (
     closed_at    TIMESTAMPTZ NOT NULL,
     state        TEXT        NOT NULL CHECK (state IN ('waiting', 'published', 'closed')),
     reason       TEXT        NOT NULL DEFAULT ''
-        CHECK (reason IN ('', 'out', 'removed', 'by_hand', 'not_planned', 'duplicate', 'no_version', 'withdrawn')),
+        CHECK (reason IN ('', 'out', 'removed', 'by_hand', 'not_planned', 'duplicate', 'no_version', 'withdrawn', 'several')),
     packages     JSONB       NOT NULL DEFAULT '[]'::jsonb,  -- url, pkg, name, version, code, kind
     after_change BIGINT      NOT NULL DEFAULT 0,            -- the last change set checked
     passed       TEXT[]      NOT NULL DEFAULT '{}',         -- extension repositories with a publish after the closing

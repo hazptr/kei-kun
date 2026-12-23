@@ -2,6 +2,8 @@ package github
 
 import (
 	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // The states that read nothing; the rest are in TestSyncHealth.
@@ -45,5 +48,40 @@ func TestFilingJobs(t *testing.T) {
 	m.inShadow = true
 	if jobs := m.Jobs(); len(jobs) != 1 || jobs[0].Name != "filing" {
 		t.Errorf("jobs in Shadow: %v", jobs)
+	}
+}
+
+// Fixed replies and filing in one module: the jobs, routes and health of both.
+func TestFixedWithFiling(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_filing_account
+		(guild_id, account_id, login, connected_by, connected_at, checked_at)
+		VALUES ($1, 7, 'issue-bot', 1, now(), now())`, int64(testGuild)); err != nil {
+		t.Fatal(err)
+	}
+	h.m.filing = filing.New(filing.Deps{Pool: h.pool, GuildID: testGuild, Now: h.clk.now, Log: slog.New(slog.DiscardHandler)})
+
+	names := make([]string, 0, 6)
+	for _, j := range h.m.Jobs() {
+		names = append(names, j.Name)
+	}
+	if got := strings.Join(names, " "); got != "filing filing-send sync actions catalog fixes" {
+		t.Errorf("jobs = %s", got)
+	}
+	sec, err := webapi.Collect(h.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{PathFixes, filing.PathAccount, filing.PathForms} {
+		if !slices.ContainsFunc(sec.Endpoints, func(e webapi.Endpoint) bool { return e.Path == path }) {
+			t.Errorf("no route %s", path)
+		}
+	}
+	h.edit(func(s *Settings) { s.Fixed = FixedTrial })
+	got := h.m.Health(h.ctx)
+	if healthtest.Figure(&got, "Filing account") != "@issue-bot" || !slices.Contains(got.Silent, "github.fixed") ||
+		!slices.ContainsFunc(got.Groups, func(g core.Group) bool { return g.Title != nil && healthtest.Value(g.Title) == "Fixed replies" }) {
+		t.Errorf("health = %s, silent %v", healthtest.Text(&got), got.Silent)
 	}
 }

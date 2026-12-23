@@ -25,7 +25,7 @@ const (
 	fixClosed    fixState = "closed" // nothing is said about it
 )
 
-// fixReason is what a decided row says; "" while it waits.
+// fixReason is what a row says; "" while it waits, but for one withdrawn or several, which wait on.
 type fixReason string
 
 const (
@@ -36,6 +36,7 @@ const (
 	reasonDuplicate  fixReason = "duplicate"
 	reasonNoVersion  fixReason = "no_version"
 	reasonWithdrawn  fixReason = "withdrawn"
+	reasonSeveral    fixReason = "several" // more than one repository lists the package
 )
 
 // tellResult is what came of telling a channel.
@@ -84,7 +85,7 @@ type dueMention struct {
 	pinged   []snowflake.ID // whom messages in other channels pinged about this closing
 	nonce    string         // the message it is being sent in; "" none
 	// message is the newest one naming the issue that still does, asker whom the newest of them with
-	// one says to ping (0 none), at askedAt: read before a send (stillAsked).
+	// one still in the server says to ping (0 none), at askedAt: read before a send (stillAsked).
 	message snowflake.ID
 	asker   snowflake.ID
 	askedAt time.Time
@@ -312,6 +313,9 @@ func tidyFixes(ctx context.Context, q queries.DBTX, guild snowflake.ID, now time
 	}
 	if _, err := queries.New().PurgeFixes(ctx, q, queries.PurgeFixesParams{GuildID: id, Cutoff: now.Add(-fixKeep)}); err != nil {
 		return fmt.Errorf("purge fixes: %w", err)
+	}
+	if err := queries.New().PurgeAskers(ctx, q, queries.PurgeAskersParams{GuildID: id, Cutoff: now.Add(-fixKeep)}); err != nil {
+		return fmt.Errorf("purge askers: %w", err)
 	}
 	if _, err := queries.New().PurgeMentions(ctx, q, queries.PurgeMentionsParams{GuildID: id, Cutoff: now.Add(-fixKeep), Keep: maxMentions}); err != nil {
 		return fmt.Errorf("purge mentions: %w", err)

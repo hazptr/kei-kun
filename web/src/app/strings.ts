@@ -737,6 +737,7 @@ const messages = {
   "github.fix.notPlanned": "Not planned",
   "github.fix.duplicate": "Duplicate",
   "github.fix.noVersion": "No version",
+  "github.fix.several": "In several repositories",
   "github.fix.withdrawn": "Withdrawn",
   "github.told.sent": "Sent",
   "github.told.trial": "Trial",

@@ -153,7 +153,7 @@ describe("GitHub fixes in en-XA", () => {
             })) as never,
             total: 12,
           }),
-          ...(["waiting", "removed", "by_hand", "withdrawn"] as const).map((status, i) =>
+          ...(["waiting", "removed", "by_hand", "several", "withdrawn"] as const).map((status, i) =>
             fix({ id: 10 + i, status }),
           ),
         ],

@@ -1240,6 +1240,26 @@ func (q *Queries) PrefixQuery(ctx context.Context, db DBTX, query string) (strin
 	return column_1, err
 }
 
+const purgeAskers = `-- name: PurgeAskers :exec
+WITH pinged AS (
+    UPDATE github_mentions m SET pinged_id = NULL
+    WHERE m.guild_id = $1 AND m.pinged_id IS NOT NULL AND m.told_at <= $2::timestamptz
+)
+UPDATE github_asks a SET asker_id = NULL
+WHERE a.guild_id = $1 AND a.asker_id IS NOT NULL AND a.asked_at <= $2::timestamptz
+`
+
+type PurgeAskersParams struct {
+	GuildID int64
+	Cutoff  time.Time
+}
+
+// Forgets who asked, or was pinged, before cutoff, though others keep naming the issue.
+func (q *Queries) PurgeAskers(ctx context.Context, db DBTX, arg PurgeAskersParams) error {
+	_, err := db.Exec(ctx, purgeAskers, arg.GuildID, arg.Cutoff)
+	return err
+}
+
 const purgeFixes = `-- name: PurgeFixes :execrows
 DELETE FROM github_fixes WHERE guild_id = $1 AND closed_at <= $2::timestamptz
 `

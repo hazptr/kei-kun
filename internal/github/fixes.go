@@ -27,7 +27,7 @@ const (
 	fixWindow = 72 * time.Hour
 	// tellWindow is how long after its decision a fix is still told.
 	tellWindow = 24 * time.Hour
-	// fixKeep is how long fixes, and mentions nobody renews, are kept; maxMentions the most
+	// fixKeep is how long fixes, mentions nobody renews and who asked are kept; maxMentions the most
 	// mentions.
 	fixKeep     = 30 * 24 * time.Hour
 	maxMentions = 10000

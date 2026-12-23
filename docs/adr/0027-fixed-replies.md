@@ -358,15 +358,18 @@ manual button for staff. Direct messages to members who follow an extension or i
     forgotten, and the one before it counts. With none left the result is `gone`. This also covers what happened while
     the bot was down, which following delete and edit events wouldn't, and calls nothing on the event path. An
     unedited message's text isn't read again, since a changed default repository or alias would change its meaning.
-  - **Who left isn't pinged** (§3): anyone the member cache doesn't hold. After a start the job waits until it holds
-    95 % of the members, at most 10 minutes.
+  - **Who left isn't pinged** (§3): anyone the member cache doesn't hold; the newest asker who is still there is
+    pinged instead. After a start, and whenever the cache is filled anew, the job waits until it holds 95 % of the
+    members, at most 10 minutes.
+  - **Who asked, and who was pinged, is forgotten after 30 days** (§5), though others keep naming the issue.
   - **A package more than one extension repository lists** says nothing (§1): which of them the issue is about
-    isn't known.
-  - **A version already seen is no publish** (§1): an index restored after a rollback, or a package listed again
+    isn't known. The page says *In several repositories* (`several`), and the row waits on as a withdrawn one does.
+  - **A version already seen is no publish** (§1), but for a withdrawn fix's: an index restored after a rollback, or a package listed again
     as it was (`extindex_packages.top_code`, `Change.Seen`). A set with nothing new isn't a publish after the closing
     either, so it doesn't use up the first one.
   - **`withdrawn` isn't final** (§3): the row waits 3 more days for a newer version of the same packages, even in
-    a set with over 25 updates. The withdrawn version coming back is not announced.
+    a set with over 25 updates. The withdrawn version coming back, or a later one seen before, is announced too: a
+    single bad index would otherwise lose the fix.
   - **Channels whose last try failed go last** (§3), so a few that keep failing don't hold up the others.
   - **Failed queries count per repository** (§6), while it has closings to ask about.
   - **The page names only what the viewer may see** (§6), by the settings pages' rule for channels and threads, now in

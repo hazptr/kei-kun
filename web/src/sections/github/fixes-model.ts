@@ -15,6 +15,7 @@ import {
   FixStatusNoVersion,
   FixStatusOut,
   FixStatusRemoved,
+  FixStatusSeveral,
   FixStatusWaiting,
   FixStatusWithdrawn,
   PathFixes,
@@ -33,6 +34,7 @@ export const statusLabels: Readonly<Record<FixStatus, MessageId>> = {
   [FixStatusNotPlanned]: "github.fix.notPlanned",
   [FixStatusDuplicate]: "github.fix.duplicate",
   [FixStatusNoVersion]: "github.fix.noVersion",
+  [FixStatusSeveral]: "github.fix.several",
   [FixStatusWithdrawn]: "github.fix.withdrawn",
 };
 

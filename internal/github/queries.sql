@@ -437,6 +437,15 @@ WHERE m.guild_id = $1 AND (
     OR m.mentioned_at < (SELECT o.mentioned_at FROM github_mentions o WHERE o.guild_id = $1
                          ORDER BY o.mentioned_at DESC OFFSET sqlc.arg(keep)::int - 1 LIMIT 1));
 
+-- name: PurgeAskers :exec
+-- Forgets who asked, or was pinged, before cutoff, though others keep naming the issue.
+WITH pinged AS (
+    UPDATE github_mentions m SET pinged_id = NULL
+    WHERE m.guild_id = $1 AND m.pinged_id IS NOT NULL AND m.told_at <= sqlc.arg(cutoff)::timestamptz
+)
+UPDATE github_asks a SET asker_id = NULL
+WHERE a.guild_id = $1 AND a.asker_id IS NOT NULL AND a.asked_at <= sqlc.arg(cutoff)::timestamptz;
+
 -- name: DeleteMentions :execrows
 DELETE FROM github_mentions WHERE guild_id = $1 AND (sqlc.narg(repo)::text IS NULL OR repo = sqlc.narg(repo)::text);
 

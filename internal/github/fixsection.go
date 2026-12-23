@@ -26,7 +26,7 @@ const (
 
 // statuses are the values of the page's status filter.
 var statuses = []FixStatus{ //nolint:gochecknoglobals // a constant list
-	FixStatusWaiting, FixStatusOut, FixStatusRemoved, FixStatusByHand, FixStatusNotPlanned, FixStatusDuplicate, FixStatusNoVersion, FixStatusWithdrawn,
+	FixStatusWaiting, FixStatusOut, FixStatusRemoved, FixStatusByHand, FixStatusNotPlanned, FixStatusDuplicate, FixStatusNoVersion, FixStatusSeveral, FixStatusWithdrawn,
 }
 
 // fixFilter reads the page's status filter as a stored reason; nil for any.

@@ -49,7 +49,7 @@ func (m *Module) stillAsked(sctx, ctx context.Context, s *Settings, ch snowflake
 	return left, true, err
 }
 
-// readAsks sets each of ms' message and asker from asks, the newest first, reading no more of them than
+// readAsks sets each of ms' message and asker, one still in the server, from asks, the newest first, reading no more of them than
 // that takes, each message once. gone are the ones that don't name their issue any more. A result is why ch
 // can't be told, an error one to try again.
 func (m *Module) readAsks(ctx context.Context, s *Settings, ch snowflake.ID, asks []ask, ms []dueMention) (gone []ask, result tellResult, err error) {
@@ -58,7 +58,11 @@ func (m *Module) readAsks(ctx context.Context, s *Settings, ch snowflake.ID, ask
 	for i := range asks {
 		a := &asks[i]
 		d := &ms[slices.IndexFunc(ms, func(d dueMention) bool { return d.refKey == a.ref })]
-		if d.message != 0 && (d.asker != 0 || a.asker == 0) {
+		asker := a.asker
+		if !m.inServer(asker) {
+			asker = 0 // the one before may still be there
+		}
+		if d.message != 0 && (d.asker != 0 || asker == 0) {
 			continue
 		}
 		if _, ok := read[a.message]; !ok {
@@ -80,8 +84,8 @@ func (m *Module) readAsks(ctx context.Context, s *Settings, ch snowflake.ID, ask
 		if d.message == 0 {
 			d.message = a.message
 		}
-		if a.asker != 0 {
-			d.asker, d.askedAt = a.asker, a.at
+		if asker != 0 {
+			d.asker, d.askedAt = asker, a.at
 		}
 	}
 	return gone, "", nil

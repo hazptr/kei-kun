@@ -33,6 +33,8 @@ type setView struct {
 	rebuild bool                  // more than maxSet updates
 	out     map[string]fixPackage // what it published, by package
 	gone    map[string]fixPackage // what it removed
+	back    map[string]fixPackage // what it lists at a version seen before
+	several map[string]bool       // what it published that other repositories list too
 	matcher *extmatch.Matcher
 }
 
@@ -59,6 +61,7 @@ func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, listed ma
 	v := &setView{
 		set: set, publish: len(counts) > 0, maxSpan: max(spanPolls*interval, minSpan), rebuild: counts[extindex.Updated] > maxSet,
 		out: map[string]fixPackage{}, gone: map[string]fixPackage{},
+		back: map[string]fixPackage{}, several: map[string]bool{},
 	}
 	exts := slices.Clone(catalog)
 	at := make(map[string]int, len(exts))
@@ -68,18 +71,7 @@ func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, listed ma
 	for i := range set.Changes {
 		c := &set.Changes[i]
 		pkg := c.Pkg()
-		shown := c.Shown()
-		p := fixPackage{URL: set.URL, Pkg: pkg, Name: extindex.ShownName(shown), Version: shown.Version, Code: shown.Code, Kind: c.Kind}
-		switch {
-		case noNews(c) || len(listed[pkg]) > 1:
-		case c.Kind == extindex.Removed:
-			// One another repository lists, or listed again since, can still be installed.
-			if counts[c.Kind] <= maxSet && len(listed[pkg]) == 0 {
-				v.gone[pkg] = p
-			}
-		case c.Kind != extindex.Readded || counts[c.Kind] <= maxSet:
-			v.out[pkg] = p
-		}
+		v.sort(c, len(listed[pkg]), counts[c.Kind])
 		names := slices.Concat(extmatch.Names(c.Old.Name, nil), extmatch.Names(c.New.Name, nil))
 		if j, ok := at[pkg]; ok {
 			exts[j].Names = slices.Concat(exts[j].Names, names)
@@ -90,6 +82,26 @@ func newSetView(set *extindex.ChangeSet, catalog []extmatch.Extension, listed ma
 	}
 	v.matcher = extmatch.New(exts, ignore)
 	return v
+}
+
+// sort puts c where it counts; its package is listed by listed repositories now, and the set has n changes
+// of its kind.
+func (v *setView) sort(c *extindex.Change, listed, n int) {
+	pkg, shown := c.Pkg(), c.Shown()
+	p := fixPackage{URL: v.set.URL, Pkg: pkg, Name: extindex.ShownName(shown), Version: shown.Version, Code: shown.Code, Kind: c.Kind}
+	switch {
+	case c.Kind == extindex.Removed:
+		// One another repository lists, or listed again since, can still be installed.
+		if n <= maxSet && listed == 0 {
+			v.gone[pkg] = p
+		}
+	case listed > 1:
+		v.several[pkg] = !noNews(c)
+	case c.Seen:
+		v.back[pkg] = p
+	case !c.Downgrade && (c.Kind != extindex.Readded || n <= maxSet):
+		v.out[pkg] = p
+	}
 }
 
 // named are the packages an issue is about: what its form answer names when that is exactly one,
@@ -126,22 +138,58 @@ func (v *setView) check(f *fix) {
 	if later && !passed && v.publish {
 		f.passed = append(f.passed, v.set.URL)
 	}
+	v.decide(f, passed)
+}
+
+// decide ties f to the set if it has f's change; passed: another publish since the closing didn't.
+func (v *setView) decide(f *fix, passed bool) {
 	var about []string
 	switch {
-	case f.reason == reasonWithdrawn: // its packages are known: any newer version of them has the change
-		for i := range f.packages {
-			about = append(about, f.packages[i].Pkg)
+	case len(f.packages) > 0: // taken back: its packages are known, and any newer version of them has the change
+		if pkgs := v.returned(f); len(pkgs) > 0 {
+			f.publish(reasonOut, pkgs, v.set.At)
+			return
 		}
+		about = f.pkgs()
 	case v.rebuild && passed:
 		return // a rebuild fits every closing still waiting
 	default:
 		about = named(v.matcher, f.title, f.form)
 	}
 	reason, pkgs := v.tie(about)
-	if len(pkgs) == 0 {
-		return
+	switch {
+	case len(pkgs) > 0:
+		f.publish(reason, pkgs, v.set.At)
+	case slices.ContainsFunc(about, func(p string) bool { return v.several[p] }):
+		f.reason = reasonSeveral
 	}
-	f.state, f.reason, f.packages, f.published = fixPublished, reason, pkgs, v.set.At
+}
+
+// pkgs are the packages of f.
+func (f *fix) pkgs() []string {
+	out := make([]string, len(f.packages))
+	for i := range f.packages {
+		out[i] = f.packages[i].Pkg
+	}
+	return out
+}
+
+// publish ties f to the set logged at at.
+func (f *fix) publish(reason fixReason, pkgs []fixPackage, at time.Time) {
+	f.state, f.reason, f.packages, f.published = fixPublished, reason, pkgs, at
+}
+
+// returned are the packages of f, taken back, that the set lists again as they were or later: after a bad
+// index they come back at a version seen before, which has the change.
+func (v *setView) returned(f *fix) []fixPackage {
+	var out []fixPackage
+	for i := range f.packages {
+		p := &f.packages[i]
+		if b, ok := v.back[p.Pkg]; ok && p.Kind != extindex.Removed && b.URL == p.URL && b.Code >= p.Code {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // tie is what the set did to pkgs: published some of them, or else removed them all.

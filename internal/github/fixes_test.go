@@ -1225,6 +1225,42 @@ func TestFixMemberLeft(t *testing.T) {
 	}
 }
 
+// TestFixEarlierAsker: when the newest who asked left, the one before is pinged.
+func TestFixEarlierAsker(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1")
+	last := h.say(hintChan, fixB, "#1")
+	h.client.Caches.RemoveMember(testGuild, fixB)
+	h.fixed()
+	h.fixes(0)
+	h.want("told", 1)
+	if got := h.told()[0]; !strings.HasPrefix(got, fmt.Sprintf("%d>%d: <@%d>", hintChan, last, fixA)) {
+		t.Errorf("told %q", got)
+	}
+}
+
+// TestFixMembersRefill: each time the member cache is filled anew is waited for, not only the first.
+func TestFixMembersRefill(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1")
+	members := func(n int) {
+		g, _ := h.client.Caches.Guild(testGuild)
+		g.MemberCount = n
+		h.client.Caches.AddGuild(g)
+	}
+	members(100)
+	h.fixes(0)
+	members(1)
+	h.fixed()
+	members(100)
+	h.fixes(memberWait)
+	h.want("filling again", 0)
+	h.fixes(memberWait)
+	h.want("not for long", 1)
+}
+
 // TestFixStuckChannels: channels whose sends keep failing don't keep the others waiting.
 func TestFixStuckChannels(t *testing.T) {
 	t.Parallel()
@@ -1248,7 +1284,7 @@ func TestFixStuckChannels(t *testing.T) {
 }
 
 // TestFixWithdrawnAgain: after a rollback before the send, a newer version is announced, even in a rebuild;
-// the old one coming back isn't, and after three days nothing is.
+// so is the old one coming back, but not one before it, and after three days nothing is.
 func TestFixWithdrawnAgain(t *testing.T) {
 	t.Parallel()
 	// withdrawn closes #1, publishes its fix after d and takes it back.
@@ -1270,15 +1306,31 @@ func TestFixWithdrawnAgain(t *testing.T) {
 	t.Run("a newer version", func(t *testing.T) {
 		t.Parallel()
 		h := withdrawn(t, time.Minute)
-		back := updated(scansPkg, "Example Scans", 9)
-		back.Seen = true
-		h.publish(back)
+		h.publish(seen(updated(scansPkg, "Example Scans", 8)))
 		h.fixes(syncEvery)
-		h.want("the same version again", 0)
+		h.want("the version before again", 0)
 		h.publish(append(fillers(maxSet, fillUpdated), updated(scansPkg, "Example Scans", 10))...)
 		h.fixes(syncEvery)
 		h.want("a newer one", 1)
 		if got := h.told()[0]; !strings.Contains(got, "1.6.10") {
+			t.Errorf("told %q", got)
+		}
+	})
+	t.Run("the same version again", func(t *testing.T) {
+		t.Parallel()
+		h := newFixHarness(t)
+		h.say(hintChan, fixA, "#1")
+		h.fixed()
+		h.publish(removed(scansPkg, "Example Scans")) // one bad poll
+		h.fixes(0)
+		if got := h.state(1); got != "waiting withdrawn" {
+			t.Fatalf("row = %q", got)
+		}
+		h.clk.add(5 * time.Minute)
+		h.publish(seen(readded(scansPkg, "Example Scans", 9)))
+		h.fixes(0)
+		h.want("back", 1)
+		if got := h.told()[0]; !strings.Contains(got, "1.6.9") {
 			t.Errorf("told %q", got)
 		}
 	})
@@ -1320,7 +1372,49 @@ func TestFixTwoRepositories(t *testing.T) {
 		h.cat.listed[scansPkg] = append(h.cat.listed[scansPkg], extindex.Listing{URL: extRepo2, Code: 9})
 		h.fixes(syncEvery)
 		h.want(name, 0)
+		if got := h.state(1); got != "waiting several" {
+			t.Errorf("%s: row %q", name, got)
+		}
+		if page, _ := h.getFixes("status=several"); len(page.Items) != 1 || page.Items[0].Status != FixStatusSeveral {
+			t.Errorf("%s: page %+v", name, page.Items)
+		}
+		h.fixes(fixWindow)
+		if got := h.state(1); got != "closed several" {
+			t.Errorf("%s, three days later: row %q", name, got)
+		}
 	}
+}
+
+// seen is c with a version listed before.
+func seen(c extindex.Change) extindex.Change {
+	c.Seen = true
+	return c
+}
+
+// TestFixAskers: who asked is forgotten after 30 days, though staff keep naming the issue.
+func TestFixAskers(t *testing.T) {
+	t.Parallel()
+	const staff snowflake.ID = 1215000000000000150
+	h := newFixHarness(t)
+	h.makeStaff(staff)
+	h.say(hintChan, fixA, "#1")
+	h.fixed()
+	h.fixes(0)
+	h.reopen(1)
+	h.clk.add(fixKeep - time.Hour)
+	last := h.say(hintChan, staff, "#1", staffRole)
+	known := func() int {
+		return h.count(`SELECT (SELECT count(asker_id) FROM github_asks) + (SELECT count(pinged_id) FROM github_mentions)`)
+	}
+	h.fixes(0)
+	if got := known(); got != 2 {
+		t.Fatalf("within 30 days: %d of the asker and whom was pinged", got)
+	}
+	h.fixes(2 * time.Hour)
+	if got := known(); got != 0 {
+		t.Errorf("after 30 days: %d still stored", got)
+	}
+	h.wantMentions("the mention stays", fixRow(hintChan, 1, last, 0, "sent"))
 }
 
 // thread makes post an uncached thread of the forum, where the mention is.
@@ -1666,7 +1760,7 @@ func TestFixPurge(t *testing.T) {
 	h.fixes(0)
 	kept := h.say(hintChan, fixB, "#3")
 	h.fixes(11 * 24 * time.Hour) // #1's mention is 31 days old, its row 11
-	h.wantMentions("with its row", fixRow(hintChan, 1, old, fixA, "sent"), fixRow(hintChan, 3, kept, fixB, "-"))
+	h.wantMentions("with its row", fixRow(hintChan, 1, old, 0, "sent"), fixRow(hintChan, 3, kept, fixB, "-"))
 	h.fixes(19*24*time.Hour + time.Hour)
 	h.wantMentions("without")
 	if got := h.state(1); got != "" {

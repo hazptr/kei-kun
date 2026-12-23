@@ -18,11 +18,12 @@ export const FixStatusByHand = "by_hand";
 export const FixStatusNotPlanned = "not_planned";
 export const FixStatusDuplicate = "duplicate";
 export const FixStatusNoVersion = "no_version";
+export const FixStatusSeveral = "several"; // more than one repository lists the extension
 export const FixStatusWithdrawn = "withdrawn";
 /**
  * Statuses: waiting for its publish, out, its extension removed; and those nothing is said about.
  */
-export type FixStatus = typeof FixStatusWaiting | typeof FixStatusOut | typeof FixStatusRemoved | typeof FixStatusByHand | typeof FixStatusNotPlanned | typeof FixStatusDuplicate | typeof FixStatusNoVersion | typeof FixStatusWithdrawn;
+export type FixStatus = typeof FixStatusWaiting | typeof FixStatusOut | typeof FixStatusRemoved | typeof FixStatusByHand | typeof FixStatusNotPlanned | typeof FixStatusDuplicate | typeof FixStatusNoVersion | typeof FixStatusSeveral | typeof FixStatusWithdrawn;
 /**
  * FixResult is what came of telling a channel; "" nothing yet.
  */
