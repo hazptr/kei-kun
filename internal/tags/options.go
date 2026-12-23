@@ -56,10 +56,11 @@ type accessChecker interface {
 }
 
 // guildCache is what the module reads from the gateway caches (the client's Caches): the
-// members the access check needs (core.MemberFromCache) and the roles the dashboard offers.
+// members the access check needs (core.MemberFromCache), the roles the dashboard offers and the members a call mentions.
 type guildCache interface {
 	core.MemberCache
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 }
 
 // user is a member about to use tags: their roles, and whether they hold tags.manage, worked

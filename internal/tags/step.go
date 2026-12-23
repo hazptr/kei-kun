@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -107,6 +108,10 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		m.log.DebugContext(ctx, "tag call empty", slog.String("tag", t.name), slog.Uint64("channel", uint64(e.ChannelID)))
 		return verdict, nil
 	}
+	reference, replied := replyTo(dm, s.ReplyPing)
+	if s.ReplyPing {
+		r = r.pinging(m.mentioned(args, dm.Author.ID, replied))
+	}
 	if !m.mayAnswer(e.ChannelID, now, s.Cooldown, silent) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
 			slog.Uint64("channel", uint64(e.ChannelID)))
@@ -118,16 +123,10 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	j := &replyJob{
 		channel: e.ChannelID, tagID: t.id, name: t.name, msg: r, caller: who, at: now,
-		cooldown: s.Cooldown,
+		cooldown: s.Cooldown, reference: reference, replied: replied,
 	}
 	if t.deleteCall {
 		j.call = dm.ID
-	}
-	if dm.Type == discord.MessageTypeReply && dm.MessageReference != nil && dm.MessageReference.MessageID != nil {
-		j.reference = *dm.MessageReference.MessageID
-		if s.ReplyPing {
-			j.replied = pingable(dm.ReferencedMessage, dm.Author.ID)
-		}
 	}
 	m.queueReply(ctx, j)
 	return core.Claim, nil
@@ -237,7 +236,8 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCr
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
 		if replied != 0 {
-			mc.Content, mc.AllowedMentions = mentionFirst(mc.Content, *mc.AllowedMentions, replied)
+			mc.Content = mentionFirst(mc.Content, []snowflake.ID{replied})
+			mc.AllowedMentions = &discord.AllowedMentions{Users: append(slices.Clone(mc.AllowedMentions.Users), replied)}
 		}
 		_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)

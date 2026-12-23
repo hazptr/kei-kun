@@ -63,18 +63,33 @@ func parseCall(content, prefix string) (call, bool) {
 	return call{name: name, args: args}, true
 }
 
-// child is c read as a call of two words: its name and the first word after it joined with "-"
-// ("!rule 10" is rule-10), then the rest. ok is false without a word, or with one too long for a name.
+// child is c read as a call of two words: its name and the word after it joined with "-" ("!rule 10"
+// is rule-10), then the rest. User mentions before that word are passed over and stay in the
+// arguments ("!rule @user 10"). ok is false without a word, or with one too long for a name.
 func (c call) child() (call, bool) {
-	word, args := c.args, ""
-	if end := strings.IndexFunc(word, unicode.IsSpace); end >= 0 {
-		word, args = word[:end], strings.TrimSpace(word[end:])
+	var mentions, word string
+	rest := c.args
+	for {
+		word, rest = cutWord(rest)
+		if !isMention(word) {
+			break
+		}
+		mentions += word + " "
 	}
 	word = norm.NFC.String(word)
 	if word == "" || utf8.RuneCountInString(c.name)+1+utf8.RuneCountInString(word) > MaxName {
 		return call{}, false
 	}
-	return call{name: c.name + "-" + word, args: args}, true
+	return call{name: c.name + "-" + word, args: strings.TrimSpace(mentions + rest)}, true
+}
+
+// cutWord is s's first word and what follows it, trimmed; s starts with no white space.
+func cutWord(s string) (word, rest string) {
+	end := strings.IndexFunc(s, unicode.IsSpace)
+	if end < 0 {
+		return s, ""
+	}
+	return s[:end], strings.TrimSpace(s[end:])
 }
 
 // called is the tag dm calls after one of prefixes, with the call's arguments: the tag its first word

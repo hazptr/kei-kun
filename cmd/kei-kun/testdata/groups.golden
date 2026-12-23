@@ -2264,8 +2264,8 @@
             {
               "key": "reply_ping",
               "kind": "bool",
-              "label": "Ping replied member",
-              "help": "A tag called in a reply pings the member replied to.",
+              "label": "Ping members",
+              "help": "Ping the member replied to or mentioned.",
               "value": true,
               "default": true,
               "stored": false,

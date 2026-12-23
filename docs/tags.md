@@ -18,7 +18,11 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 - **Two words**: when the word after a tag's name, joined to it with `-`, is another name or alias, that tag
   answers, with the rest as `{args}`: `!rule 10 please` posts `rule-10` with `please`. Else `rule` answers,
   with `10 please`. The first word must itself be a tag the member may use, a `rule-10` they may not use counts as
-  no tag, and only one word is joined. Uses, *Delete prefix call* and Shadow's log are those of the tag that answered.
+  no tag, and only one word is joined. Members mentioned before the word are passed over and stay in `{args}` (`!rule @member 10`). Uses, *Delete prefix call* and Shadow's log are those of the tag that answered.
+- **Mentioning a member** (`!cf @member`), with `reply_ping` on: the tag's message starts with their mention and pings
+  them; an embed-only tag gets the mention as its text. The first 3 members mentioned after the name, each once: never the
+  caller, a bot, a webhook, someone not in the server, a role or everyone. Where the text shows the mention already
+  (`{args}`, `{args:text}`), that one pings and none is added. In a reply, the member replied to is pinged as well, nobody twice.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
   messages there, and anyone while the channel is cooling down, get it ephemerally under
@@ -123,10 +127,10 @@ Embeds are made and edited on the dashboard. `/tags create` makes text tags; `/t
 the stored embed, and its body may be emptied when the tag has one.
 
 **Mentions**: a tag message pings the caller only when the body uses `{mention}`, and a prefix
-call's reply pings the member it answers when `reply_ping` is on. If that member's message is gone,
+call's reply pings the member it answers and those the call mentions when `reply_ping` is on. If that member's message is gone,
 the tag goes out without the reference and their mention leads the text instead (the whole cut to
 2,000 units). `@everyone`, `@here`, role and user mentions in a body or in `{args}` render as
-mentions and ping no one.
+mentions and ping no one else.
 
 **Link previews**: when the body uses `{args}` and the arguments hold an `http://` or `https://`
 link, the message is sent with embeds suppressed, so a member can't make the bot post a preview
@@ -264,7 +268,7 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
   `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#restart)
   with several needs a change first.
 - `cooldown` (`5s`): from 0 to 10 minutes.
-- `reply_ping` (on), labelled *Ping replied member*: a prefix call sent as a reply pings the author
+- `reply_ping` (on), labelled *Ping members*: a prefix call pings the members it [mentions](#using-a-tag), and one sent as a reply the author
   of the message it replies to, unless that is a bot, a webhook or the caller.
 
 ## Import

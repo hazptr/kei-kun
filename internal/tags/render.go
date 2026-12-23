@@ -1,7 +1,6 @@
 package tags
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -31,6 +30,7 @@ type rendered struct {
 	template string         // the text with {user} left in, not cut (tagtext.Answer)
 	embed    *discord.Embed // nil: none
 	mention  bool
+	pings    []snowflake.ID // the members the call mentions (Module.mentioned)
 	// noEmbeds is set when the arguments brought in a link: the message is sent with
 	// SUPPRESS_EMBEDS, so a caller can't make the bot post a preview of a page of their choice.
 	// Discord's flag is per message, so the body's own links don't embed either then.
@@ -99,32 +99,16 @@ func (r rendered) flags(base discord.MessageFlags) discord.MessageFlags {
 	return base
 }
 
-// allowedMentions is every tag message's: no @everyone, @here, roles or replied user, and only
-// the caller among users, when the body asks for {mention}. Mentions in a body or the
-// arguments render without pinging. A prefix reply may allow its replied user (reply_ping).
+// allowedMentions is every tag message's: no @everyone, @here, roles or replied user, and among
+// users only the caller, when the body asks for {mention}, and r's pings. Any other mention in a
+// body or the arguments renders without pinging. A prefix reply may allow its replied user (reply_ping).
 func allowedMentions(r rendered, c caller) *discord.AllowedMentions {
 	am := &discord.AllowedMentions{}
 	if r.mention {
 		am.Users = []snowflake.ID{c.userID}
 	}
+	am.Users = append(am.Users, r.pings...)
 	return am
-}
-
-// mentionFirst puts user's mention before text, cut to Discord's 2000 units as a whole, and
-// adds user to am's users: the ping a reply would have carried, for a message sent without its
-// reference. am allows no replied user then. A text opening with line-start markdown (a heading,
-// quote, list or code fence) goes on the next line, so it keeps its formatting.
-func mentionFirst(text string, am discord.AllowedMentions, user snowflake.ID) (string, *discord.AllowedMentions) {
-	am.RepliedUser = false
-	if !slices.Contains(am.Users, user) {
-		am.Users = append(slices.Clone(am.Users), user)
-	}
-	sep := " "
-	if lineStartMarkdown(text) {
-		sep = "\n"
-	}
-	out := discordfmt.Cut("<@"+user.String()+">"+sep+text, maxMessage, func(s string) string { return s })
-	return out, &am
 }
 
 // lineStartMarkdown reports whether text opens with markdown Discord renders only at a line's

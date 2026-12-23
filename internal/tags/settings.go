@@ -34,7 +34,7 @@ type Settings struct {
 	Prefix string
 	// Cooldown is a channel's quiet time after a tag was posted there; 0 is none.
 	Cooldown time.Duration
-	// ReplyPing pings the member a prefix call replied to, in the tag's reply.
+	// ReplyPing pings the member a prefix call replied to and those it mentions, in the tag's reply.
 	ReplyPing bool
 }
 
