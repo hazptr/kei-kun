@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -29,6 +31,58 @@ type fakeCatalog struct {
 	hook func(ctx context.Context)
 	// noRepos and invalid set Configured: no repository, or invalid settings; else one.
 	noRepos, invalid bool
+
+	// log is the change log and listed the codes ListedCodes finds, for fixed replies; every is
+	// Interval, and logErr fails the log's reads.
+	log    []extindex.ChangeSet
+	listed map[extindex.PackageKey]int64
+	every  time.Duration
+	logErr error
+}
+
+func (f *fakeCatalog) Changes(_ context.Context, _ db.DBTX, after int64, limit int) ([]extindex.ChangeSet, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []extindex.ChangeSet
+	for i := range f.log {
+		if f.log[i].ID > after && len(out) < limit {
+			out = append(out, f.log[i])
+		}
+	}
+	return out, 0, f.logErr
+}
+
+func (f *fakeCatalog) HeadAt(_ context.Context, _ db.DBTX, t time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var head int64
+	for i := range f.log {
+		if !f.log[i].At.After(t) {
+			head = f.log[i].ID
+		}
+	}
+	return head, f.logErr
+}
+
+func (f *fakeCatalog) ListedCodes(_ context.Context, _ db.DBTX, keys []extindex.PackageKey) (map[extindex.PackageKey]int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[extindex.PackageKey]int64{}
+	for _, k := range keys {
+		if code, ok := f.listed[k]; ok {
+			out[k] = code
+		}
+	}
+	return out, f.logErr
+}
+
+func (f *fakeCatalog) Interval() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.every == 0 {
+		return 5 * time.Minute
+	}
+	return f.every
 }
 
 func (f *fakeCatalog) Configured() (int, bool) {

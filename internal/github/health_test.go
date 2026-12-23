@@ -28,6 +28,7 @@ func TestHealth(t *testing.T) {
 	h.set.set(s)
 	h.post(hintMsg(1, hintChan2, member, "Example Scans is broken"))
 	trial := h.m.Health(h.ctx)
+	fixedOn, fixedTrial, fixedBad := fixedHealth(t)
 	ctx, cancel := context.WithCancel(h.ctx)
 	cancel()
 	down := h.m.Health(ctx)
@@ -39,6 +40,9 @@ func TestHealth(t *testing.T) {
 		{Name: "well", Health: well},
 		{Name: "token rejected, a channel paused", Health: rejected},
 		{Name: "hints on trial", Health: trial},
+		{Name: "fixed replies", Health: fixedOn},
+		{Name: "fixed replies on trial", Health: fixedTrial},
+		{Name: "fixed replies that can't work", Health: fixedBad},
 		{Name: "database down", Health: down},
 		{Name: "no repositories", Health: none},
 		{Name: "repositories", Health: repositoriesHealth(h.clk.now())},
@@ -46,6 +50,23 @@ func TestHealth(t *testing.T) {
 		{Name: "no extension repositories", Health: hintsHealth(nil, 0, true)},
 		{Name: "no extensions", Health: hintsHealth(&catalogBuild{exts: extissues.NewCatalog(nil, nil)}, 1, true)},
 	})
+}
+
+// fixedHealth is the health of fixed replies after one, on trial, and with everything wrong.
+func fixedHealth(t *testing.T) (on, trial, bad core.Health) {
+	t.Helper()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1 #3")
+	h.closeIssue(3, "completed", "pr")
+	h.fixed()
+	h.fixes(0)
+	on = h.m.Health(h.ctx)
+	h.edit(func(s *Settings) { s.Fixed = FixedTrial })
+	trial = h.m.Health(h.ctx)
+	h.edit(func(s *Settings) { s.Fixed, s.Repositories[0].Match = FixedOn, MatchOff })
+	h.cat.configure(true, false)
+	h.m.queryFails = queryFailsShown
+	return on, trial, h.m.Health(h.ctx)
 }
 
 // repositoriesHealth is the health of a repository in each state.

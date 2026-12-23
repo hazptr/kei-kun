@@ -4,6 +4,7 @@
 package github
 
 import (
+	"bytes"
 	"compress/flate"
 	"compress/gzip"
 	"context"
@@ -36,8 +37,10 @@ const (
 	liveReserve = 100
 	// maxValidator drops longer ETags: they are stored and sent back.
 	maxValidator = 1 << 10
-	// coreResource is the rate-limit resource of every endpoint the client calls.
-	coreResource = "core"
+	// coreResource is the rate-limit resource of every REST endpoint the client calls,
+	// graphResource the query's (closer.go).
+	coreResource  = "core"
+	graphResource = "graphql"
 	// maxNext refuses longer rel="next" links: they are stored as the backfill cursor.
 	maxNext = 2 << 10
 	// liveBurst is how many live lookups in a row may go ahead of a waiting sync request.
@@ -395,6 +398,16 @@ type request struct {
 	url    string
 	etag   string
 	repoID int64
+	// query, when set, is a GraphQL query's body: the request is a POST of it.
+	query []byte
+}
+
+// resource is the rate-limit resource req counts against.
+func (r *request) resource() string {
+	if r.query != nil {
+		return graphResource
+	}
+	return coreResource
 }
 
 // response is what a request returns besides its decoded body.
@@ -436,17 +449,17 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 	}
 	// Checked before queueing and again once it is this request's turn: the request in flight
 	// may have changed the limits.
-	if err := c.allowed(req.kind); err != nil {
+	if err := c.allowed(req.kind, req.resource()); err != nil {
 		return response{}, err
 	}
 	if err := c.gate.acquire(ctx, req.kind == Live); err != nil {
 		return response{}, fmt.Errorf("%w: %w", ErrQueued, err)
 	}
 	defer c.gate.release()
-	if err := c.allowed(req.kind); err != nil {
+	if err := c.allowed(req.kind, req.resource()); err != nil {
 		return response{}, err
 	}
-	resp, err := c.roundTrip(ctx, u, req.etag)
+	resp, err := c.roundTrip(ctx, u, &req)
 	if err != nil {
 		return response{}, err
 	}
@@ -458,10 +471,10 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 			return response{}, merr
 		}
 		// The first response may have changed the limits too.
-		if aerr := c.allowed(req.kind); aerr != nil {
+		if aerr := c.allowed(req.kind, req.resource()); aerr != nil {
 			return response{}, aerr
 		}
-		if resp, err = c.roundTrip(ctx, target, req.etag); err != nil {
+		if resp, err = c.roundTrip(ctx, target, &req); err != nil {
 			return response{}, err
 		}
 	}
@@ -477,9 +490,14 @@ func drain(body io.Reader) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(body, drainBody)) // best effort: only for reuse
 }
 
-// roundTrip sends one GET with the API's headers and records the response's rate limit.
-func (c *Client) roundTrip(ctx context.Context, u *url.URL, etag string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+// roundTrip sends r to u, a GET or its query's POST, with the API's headers and records the
+// response's rate limit.
+func (c *Client) roundTrip(ctx context.Context, u *url.URL, r *request) (*http.Response, error) {
+	method, body := http.MethodGet, io.Reader(http.NoBody)
+	if r.query != nil {
+		method, body = http.MethodPost, bytes.NewReader(r.query)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, ErrURL
 	}
@@ -487,8 +505,11 @@ func (c *Client) roundTrip(ctx context.Context, u *url.URL, etag string) (*http.
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	ghhttp.SetHeaders(req.Header, c.userAgent)
-	if etag != "" {
-		req.Header.Set("If-None-Match", etag)
+	if r.query != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if r.etag != "" {
+		req.Header.Set("If-None-Match", r.etag)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -529,7 +550,9 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 	if err != nil {
 		return response{}, err
 	}
-	if err := readBody(resp, decode); err != nil {
+	if err := readBody(resp, decode); errors.Is(err, errQueryLimited) {
+		return response{}, c.queryLimited(resp.Header)
+	} else if err != nil {
 		return response{}, err
 	}
 	return response{etag: etag, next: next}, nil
@@ -566,6 +589,8 @@ func classifyBody(err error) error {
 	var typ *json.UnmarshalTypeError
 	var corrupt flate.CorruptInputError
 	switch {
+	case errors.Is(err, errQueryLimited):
+		kind = errQueryLimited
 	case errors.Is(err, ErrDecode), errors.Is(err, io.EOF), errors.As(err, &syntax), errors.As(err, &typ):
 		kind = ErrDecode
 	case errors.Is(err, io.ErrUnexpectedEOF):
@@ -822,10 +847,10 @@ func (c *Client) limited(h http.Header) (time.Time, bool) {
 	return c.blocked, true
 }
 
-// allowed refuses a request, before it is sent, while a wait GitHub asked for runs or the core
-// limit's remaining requests are below kind's reserve until its reset (§4). The probe has no
+// allowed refuses a request, before it is sent, while a wait GitHub asked for runs or what
+// remains of resource's limit is below kind's reserve until its reset (§4). The probe has no
 // reserve.
-func (c *Client) allowed(kind Kind) error {
+func (c *Client) allowed(kind Kind, resource string) error {
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -839,7 +864,7 @@ func (c *Client) allowed(kind Kind) error {
 	if kind == Live {
 		reserve = liveReserve
 	}
-	if r, ok := c.rates[coreResource]; ok && r.Remaining < reserve && now.Before(r.Reset) {
+	if r, ok := c.rates[resource]; ok && r.Remaining < reserve && now.Before(r.Reset) {
 		return &RateLimitError{Until: clamp(r.Reset, now, now.Add(ghhttp.MaxWait))}
 	}
 	return nil

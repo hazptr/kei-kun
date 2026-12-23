@@ -116,6 +116,12 @@ packages:
     include_files: [api.go]
     output_path: web/src/api/gen/antispam.ts
     type_mappings: *types
+  - path: github.com/hazptr/kei-kun/internal/github
+    include_files: [api.go]
+    output_path: web/src/api/gen/github.ts
+    # Typed constant groups (FixStatus, FixResult) become a TypeScript union.
+    enum_style: union
+    type_mappings: *types
   - path: github.com/hazptr/kei-kun/internal/github/filing
     include_files: [api.go]
     output_path: web/src/api/gen/filing.ts

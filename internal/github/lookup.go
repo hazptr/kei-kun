@@ -128,7 +128,7 @@ func (m *Module) mayFetch(key negKey) bool {
 	if m.live.isAbsent(key, now) {
 		return false
 	}
-	if m.client.allowed(Live) != nil {
+	if m.client.allowed(Live, coreResource) != nil {
 		m.live.gaveUp()
 		return false
 	}

@@ -21,7 +21,9 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	// The scopes close the sections their role list or rule was in (ADR 0018 §8).
 	wantScopes := []settings.ScopeRef{
-		{Scope: ScopeReferenceLimitExempt, Section: "references"}, {Scope: ScopeHintExempt, Section: "hints"},
+		{Scope: ScopeReferenceLimitExempt, Section: "references"},
+		{Scope: ScopeHintExempt, Section: "hints"},
+		{Scope: ScopeFixedNoPing, Section: "fixed"},
 	}
 	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, wantScopes) {
 		t.Errorf("scopes = %+v, want %+v", got, wantScopes)

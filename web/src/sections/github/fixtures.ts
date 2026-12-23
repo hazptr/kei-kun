@@ -1,4 +1,5 @@
 import type { Account, Checked, CheckedTarget, Form, Forms, Target } from "@/api/gen/filing";
+import type { Fix } from "@/api/gen/github";
 import type { Group } from "@/api/gen/settingsapi";
 import type { Api } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
@@ -196,4 +197,32 @@ export function githubApi(
     },
   });
   return { api, calls, sent };
+}
+
+export const closedAt = "2026-12-22T10:00:00Z";
+export const publishedAt = "2026-12-22T10:20:00Z";
+
+/** A fix that is out and told in one channel. */
+export function fix(over: Partial<Fix> = {}): Fix {
+  return {
+    id: 1,
+    repo: "example/app",
+    number: 12,
+    title: "Reader shows no pages",
+    url: "https://github.com/example/app/issues/12",
+    status: "out",
+    extensions: [{ name: "Example Scans", version: "1.6.9" }],
+    closedAt,
+    publishedAt,
+    channels: [
+      {
+        id: "1100000000000000021",
+        name: "support",
+        jump: "https://discord.com/channels/1/1100000000000000021/5",
+        result: "sent",
+      },
+    ],
+    total: 1,
+    ...over,
+  };
 }

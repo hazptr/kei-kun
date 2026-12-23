@@ -6,7 +6,7 @@ The extension index is package `internal/extindex`, a shared service
 indexes, stores each repository's packages, and logs each publish's changes in the transaction that
 stores the index. Features read it through its calls and never touch its tables:
 [`/ext`](#ext) (`internal/extlookup`), [announcements](extannounce.md) (`internal/extannounce`) and
-the GitHub module's support hints ([github.md](github.md#catalog)). It is registered as the module
+the GitHub module's support hints ([github.md](github.md#catalog)) and [fixed replies](github.md#fixed-replies). It is registered as the module
 `extensions` (a `poll` job and a health row; no commands, no Discord calls, no permissions) and
 never imports a feature (depguard `extindex-no-features`).
 
@@ -120,7 +120,10 @@ What features read, each taking a `db.DBTX` where a caller may want its own tran
 | `Configured()` | the number of configured repositories; `valid` false (and 0) while the group is invalid |
 | `Repository(url)` | the repository's state: **Present** (configured, stored and seeded; also its name, link settings and `seeded_at`), **Removed** (the group valid, not configured, its feed deleted by a poll) or **Unknown** (anything else: the group invalid, not seeded yet, or removed but not yet polled). Unknown never deletes anything: consumers hold their rows. |
 | `Filter()` | the display filter (`content`, `languages`); safe extensions only while the group is invalid |
-| `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID |
+| `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID; each with `Since`, when the index was last known to be current before it |
+| `HeadAt(t)` | the change log's head as it was at `t`: a cursor from then |
+| `ListedCodes(packages)` | the version codes of the packages given that are listed |
+| `Interval()` | how often a repository is polled; 0 while the group is invalid |
 | `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
 | `Extensions()` | the [catalog](#catalog) |
 

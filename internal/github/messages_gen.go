@@ -63,6 +63,85 @@ func msgDone() core.Msg {
 	}
 }
 
+// msgFixedExtension: "**{name} {version}**"
+func msgFixedExtension(name, version string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_extension",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "version", Value: version}},
+		Pattern: "**{name} {version}**",
+	}
+}
+
+// msgFixedLine: "{extensions}: {issue}"
+func msgFixedLine(extensions, issue string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_line",
+		Args:    []core.Arg{{Name: "extensions", Value: extensions}, {Name: "issue", Value: issue}},
+		Pattern: "{extensions}: {issue}",
+	}
+}
+
+// msgFixedMany: "Out now:"
+func msgFixedMany() core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_many",
+		Pattern: "Out now:",
+	}
+}
+
+// msgFixedName: "**{name}**"
+func msgFixedName(name string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_name",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "**{name}**",
+	}
+}
+
+// msgFixedOne: "Out now in {extensions}: {issue}"
+func msgFixedOne(extensions, issue string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_one",
+		Args:    []core.Arg{{Name: "extensions", Value: extensions}, {Name: "issue", Value: issue}},
+		Pattern: "Out now in {extensions}: {issue}",
+	}
+}
+
+// msgFixedPing: "{mentions} {text}"
+func msgFixedPing(mentions, text string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_ping",
+		Args:    []core.Arg{{Name: "mentions", Value: mentions}, {Name: "text", Value: text}},
+		Pattern: "{mentions} {text}",
+	}
+}
+
+// msgFixedRemoved: "{count, plural, one {{extensions} was removed: {issue}} other {{extensions} were removed: {issue}}}"
+func msgFixedRemoved(count int, extensions, issue string) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_removed",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "extensions", Value: extensions}, {Name: "issue", Value: issue}},
+		Pattern: "{count, plural, one {{extensions} was removed: {issue}} other {{extensions} were removed: {issue}}}",
+	}
+}
+
+// msgFixedSep: ", "
+func msgFixedSep() core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_sep",
+		Pattern: ", ",
+	}
+}
+
+// msgFixedUpdate: "{count, plural, one {Update the extension.} other {Update the extensions.}}"
+func msgFixedUpdate(count int) core.Msg {
+	return core.Msg{
+		ID:      "github.fixed_update",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {Update the extension.} other {Update the extensions.}}",
+	}
+}
+
 // msgHealthBackfill: "Backfill"
 func msgHealthBackfill() core.Msg {
 	return core.Msg{
@@ -140,6 +219,38 @@ func msgHealthFailures() core.Msg {
 	return core.Msg{
 		ID:      "github.health.failures",
 		Pattern: "Failures in a row",
+	}
+}
+
+// msgHealthFixed: "Fixed replies"
+func msgHealthFixed() core.Msg {
+	return core.Msg{
+		ID:      "github.health.fixed",
+		Pattern: "Fixed replies",
+	}
+}
+
+// msgHealthFixedNoMatch: "No repository to match. Turn on Match"
+func msgHealthFixedNoMatch() core.Msg {
+	return core.Msg{
+		ID:      "github.health.fixed_no_match",
+		Pattern: "No repository to match. Turn on Match",
+	}
+}
+
+// msgHealthFixedQuery: "GitHub query failing"
+func msgHealthFixedQuery() core.Msg {
+	return core.Msg{
+		ID:      "github.health.fixed_query",
+		Pattern: "GitHub query failing",
+	}
+}
+
+// msgHealthFixesWaiting: "Fixes waiting"
+func msgHealthFixesWaiting() core.Msg {
+	return core.Msg{
+		ID:      "github.health.fixes_waiting",
+		Pattern: "Fixes waiting",
 	}
 }
 
@@ -313,6 +424,14 @@ func msgHealthTokenRejected() core.Msg {
 	}
 }
 
+// msgHealthWouldFixed: "Would announce"
+func msgHealthWouldFixed() core.Msg {
+	return core.Msg{
+		ID:      "github.health.would_fixed",
+		Pattern: "Would announce",
+	}
+}
+
 // msgHealthWouldHint: "Would hint"
 func msgHealthWouldHint() core.Msg {
 	return core.Msg{
@@ -430,6 +549,22 @@ func msgRepoNumber(repo string, number int) core.Msg {
 		ID:      "github.repo_number",
 		Args:    []core.Arg{{Name: "repo", Value: repo}, {Name: "number", Value: number}},
 		Pattern: "{repo}#{number}",
+	}
+}
+
+// msgScopeFixedNoPing: "No fixed reply pings"
+func msgScopeFixedNoPing() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_fixed_no_ping",
+		Pattern: "No fixed reply pings",
+	}
+}
+
+// msgScopeFixedNoPingHelp: "Fixed replies never ping them. When they answer someone with an issue, that person is pinged."
+func msgScopeFixedNoPingHelp() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_fixed_no_ping_help",
+		Pattern: "Fixed replies never ping them. When they answer someone with an issue, that person is pinged.",
 	}
 }
 

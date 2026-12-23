@@ -71,12 +71,15 @@ func replyConfig(global actionq.GlobalLimit) actionq.Config {
 type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
+	GetChannel(channelID snowflake.ID, opts ...rest.RequestOpt) (discord.Channel, error)
 }
 
-// guildCache answers the staff rule (core.MemberFromCache) and a thread's parent (the client's
-// caches).
+// guildCache answers the staff rule (core.MemberFromCache), who a member is, and what a channel is
+// and a thread's parent (the client's caches).
 type guildCache interface {
 	core.MemberCache
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
 }
 
@@ -98,19 +101,21 @@ type refJob struct {
 }
 
 // OnMessage implements core.Trigger: the references step (§6) and the support hints (§9), after
-// every step that answers messages. It never waits on Discord or GitHub (ADR 0014 §1): it skips
+// every step that answers messages, and the issues to watch for fixed replies (ADR 0027 §2). It never
+// waits on Discord or GitHub (ADR 0014 §1): it queues the issues the message names, skips
 // a message an earlier step claimed, then gives the message to references and to hints, which
 // read the settings, the caches and their in-memory state and queue their replies on the reply
 // queue, keyed by channel. Their database reads share one db.Bound. It always passes: a
 // reference or a hint annotates a message, it doesn't answer it. A message pointing at an issue
 // gets no hint, so one with a reference gets the reference reply alone.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
+	s := m.settings.Current()
+	m.onMentions(ctx, &s, msg)
 	if msg.Claimed != "" {
 		return core.Pass, nil
 	}
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
-	s := m.settings.Current()
 	err := errors.Join(m.onReferences(ctx, &s, msg), m.onHints(ctx, &s, msg))
 	return core.Pass, err
 }

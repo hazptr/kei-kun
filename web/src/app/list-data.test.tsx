@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as autoresp from "@/sections/autoresp/fixtures";
+import { fix } from "@/sections/github/fixtures";
 import { action } from "@/sections/mod/channels-fixtures";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { channels } from "@/test/settings";
@@ -95,6 +96,12 @@ const lists: Record<string, Case> = {
       status: 200,
       at: at(n),
     }),
+    page: plain,
+  },
+  fixes: {
+    path: "/m/github/fixes",
+    endpoint: "/api/m/github/fixes",
+    row: ({ n, text }) => fix({ id: n, number: n, title: text, closedAt: at(n) }),
     page: plain,
   },
   binding: {

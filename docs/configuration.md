@@ -418,7 +418,10 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `embed_image` | `true` | | GitHub's card image on the compact embed (references and a picked search choice) ([github.md](github.md#replies)). |
 | `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (*Hints: trial*, and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
-| `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |
+| `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint, nor tie an issue to a publish for fixed replies. |
+| `github` `fixed` | `off` | `off`, `trial`, `on` | [Fixed replies](github.md#fixed-replies): say so where an issue came up once its fix is published; `trial` (*Fixed replies: trial*, and `on` while the module runs in Shadow) logs and lists them without posting. |
+| `github` `fixed_channels` | empty | at most 25 text, announcement or forum channels; required while `fixed` is `trial` or `on` | Where fixed replies are given; threads under them count too. |
+| `github` `fixed_ping` | `true` | | Ping who asked, within 14 days, except members in `github.fixed_no_ping` (Staff by default, [access](access.md)). |
 
 Process configuration (never a setting, never logged):
 
@@ -467,7 +470,7 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `sticky` | `off` | `off`, `shadow`, `on` | Sticky messages; Shadow logs each post that is due and sends nothing; Off leaves the posted copies ([sticky.md](sticky.md#modes)). The stickies are made on the dashboard; the module has no other settings. |
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
-| `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references and hints; Shadow keeps the index and logs replies and hints (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
+| `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references, hints and fixed replies; Shadow keeps the index and logs replies, hints and fixed replies (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
 | `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank` or `/leaderboard` ([levels.md](levels.md#modes)). On, `levels.shadow` keeps roles and announcements silent. |
 | `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
 

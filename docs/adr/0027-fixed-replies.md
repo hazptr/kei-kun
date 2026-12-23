@@ -325,3 +325,28 @@ ADR 0026 (filing issues from Discord) is built first.
 Pull requests, notices for comments or labels, moving a mention from a duplicate to the original issue, a
 manual button for staff. Direct messages to members who follow an extension or issue are
 [ADR 0030](0030-follows.md).
+
+## Amendments
+
+- 2026-12-23, slice `fixed-replies`, where the code differs from the text above:
+  - **`skip_labels`** (newer than this ADR) count here too: an issue with one of its repository's skipped
+    labels gets no row, and one that gets a label later loses its row before anything is said (§1).
+  - **When a channel began to wait is stored** (`github_mentions.created_at`), and so is when the deciding
+    set was logged (`github_fixes.published_at`). A mention is due only when it is older than the publish.
+    This replaces "stored as told" in §2: naming an issue whose answer is out still says nothing, and
+    naming it once more just before the reply doesn't lose the reply.
+  - **The message being sent is stored** (`github_mentions.nonce`) before it is sent. After a crash the same
+    issues go out with the same nonce, though another one became due meanwhile. Without it the hash of §3
+    would differ and Discord would post twice.
+  - **One ping per person and closing** (`github_mentions.pinged_id`): someone who asked in two channels is
+    pinged in one, and both are told.
+  - **A row that waits is matched before it is given up** (§1), if it closed at most 4 days ago: a publish
+    during downtime isn't lost. Older ones are old news.
+  - **A package back at a lower version** counts as no longer there (§3): `extindex.ListedCodes` instead of
+    `Listed`.
+  - **A removal counts only when no repository lists the package** (§1): it can still be installed.
+  - **A message an earlier step answered** still counts as a mention (§2): the member asked.
+  - **Links** also count by the repository's name on GitHub when it was renamed (§2).
+  - **Migrations** `00052_extindex_since.sql` and `00053_github_fixes.sql`. `github_fixes` has an `id`, for the
+    page's order.
+  - **The page** lists the first 20 channels of an issue and counts the rest (§6).

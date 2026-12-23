@@ -395,3 +395,6 @@ extensions.repositories      # the repositories the three repo modules read
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **`github` in Shadow files nothing** (§2):
   `/issue new`, `/issue mine` and the filing components aren't registered and queued filings wait;
   connecting the account, its test and reading the forms work.
+- 2026-12-23, [ADR 0027](0027-fixed-replies.md): **`github.fixed` is an inner silent switch** like `github.hints`.
+  In Shadow, `on` behaves as `trial`: mentions and fixes are stored, the reply is logged `would reply fixed` and
+  recorded as `trial`, so turning on sends nothing old.

@@ -247,6 +247,7 @@ func (s *Service) unchanged(ctx context.Context, f *feed, v *Validators, interva
 		f.NextAt = after(now, backoff(f.Failures, interval))
 		return
 	}
+	f.current = true
 	s.recovered(ctx, f)
 	f.NextAt = after(now, interval)
 }
@@ -329,6 +330,7 @@ func (s *Service) stored(ctx context.Context, f *feed, idx *Index, got *Fetched,
 	f.Validators, f.BodyHash, f.State = got.Validators, got.Hash[:], stateOK
 	f.CheckedAt, f.ChangedAt = &now, &now
 	f.RepoName, f.Bad, f.DowngradeHash = idx.Name, newStoredBad(idx), nil
+	f.current = true
 	s.recovered(ctx, f)
 	f.NextAt = after(now, interval)
 }

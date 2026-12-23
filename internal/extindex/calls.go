@@ -30,9 +30,12 @@ const (
 
 // ChangeSet is one change log row: a changed index's changes.
 type ChangeSet struct {
-	ID      int64
-	URL     string             // normalised
-	At      time.Time          // the database's clock (ADR 0017 §5)
+	ID  int64
+	URL string    // normalised
+	At  time.Time // the database's clock (ADR 0017 §5)
+	// Since is when the index was last known to be current before this set, on the same clock: what
+	// changed did so between Since and At. Zero when unknown.
+	Since   time.Time
 	Changes []Change           // Compare order, capped at 2 MiB of JSON
 	Omitted map[ChangeKind]int // past the cap, by kind
 	// Listed is how many packages the repository lists once the changes are applied, whatever the
@@ -342,7 +345,10 @@ func (s *Service) Changes(ctx context.Context, q db.DBTX, after int64, limit int
 		if err != nil {
 			return nil, 0, fmt.Errorf("change %d: %w", rows[i].ID, err)
 		}
-		cs[i] = ChangeSet{ID: rows[i].ID, URL: rows[i].Url, At: rows[i].CreatedAt, Changes: d.Changes, Omitted: d.Omitted, Listed: d.Listed}
+		cs[i] = ChangeSet{
+			ID: rows[i].ID, URL: rows[i].Url, At: rows[i].CreatedAt, Since: deref(rows[i].Since),
+			Changes: d.Changes, Omitted: d.Omitted, Listed: d.Listed,
+		}
 	}
 	return cs, purged, nil
 }
@@ -356,6 +362,48 @@ func (s *Service) Head(ctx context.Context, q db.DBTX) (int64, error) {
 		return 0, fmt.Errorf("read change log head: %w", err)
 	}
 	return id, nil
+}
+
+// HeadAt is Head as it was at t: a consumer that reads after it gets every set logged since t, one
+// it learns of later included (ADR 0027 §1).
+func (s *Service) HeadAt(ctx context.Context, q db.DBTX, t time.Time) (int64, error) {
+	id, err := queries.New().ChangesHeadAt(ctx, q, queries.ChangesHeadAtParams{GuildID: db.ID64(s.guild), At: t})
+	if err != nil {
+		return 0, fmt.Errorf("read change log head at %s: %w", t.UTC().Format(time.RFC3339), err)
+	}
+	return id, nil
+}
+
+// PackageKey names a package of a repository, by its normalised URL.
+type PackageKey struct {
+	URL, Pkg string
+}
+
+// ListedCodes are the version codes of those of keys the stored indexes list; one that isn't listed
+// is missing.
+func (s *Service) ListedCodes(ctx context.Context, q db.DBTX, keys []PackageKey) (map[PackageKey]int64, error) {
+	out := make(map[PackageKey]int64, len(keys))
+	if len(keys) == 0 {
+		return out, nil
+	}
+	urls, pkgs := make([]string, len(keys)), make([]string, len(keys))
+	for i, k := range keys {
+		urls[i], pkgs[i] = k.URL, k.Pkg
+	}
+	rows, err := queries.New().ListedCodes(ctx, q, queries.ListedCodesParams{GuildID: db.ID64(s.guild), Urls: urls, Pkgs: pkgs})
+	if err != nil {
+		return nil, fmt.Errorf("read listed packages: %w", err)
+	}
+	for _, r := range rows {
+		out[PackageKey{URL: r.Url, Pkg: r.Pkg}] = r.Code
+	}
+	return out, nil
+}
+
+// Interval is how often a repository is polled; 0 while the group is invalid.
+func (s *Service) Interval() time.Duration {
+	cur, _ := s.current()
+	return cur.Interval
 }
 
 func nilIfEmpty(s []string) []string {

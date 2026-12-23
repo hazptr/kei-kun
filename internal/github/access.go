@@ -13,6 +13,8 @@ const (
 	ScopeHintExempt core.ScopeID = "github.hint_exempt"
 	// ScopeReferenceLimitExempt isn't counted against the per-member reference limit.
 	ScopeReferenceLimitExempt core.ScopeID = "github.reference_limit_exempt"
+	// ScopeFixedNoPing is never pinged by a fixed reply (ADR 0027 §2).
+	ScopeFixedNoPing core.ScopeID = "github.fixed_no_ping"
 )
 
 // accessChecker is what the module asks the access service (access.Service).
@@ -38,6 +40,7 @@ func Scopes() []core.Scope {
 			ID: ScopeReferenceLimitExempt, Label: msgScopeReferenceLimitExempt(), Help: msgScopeReferenceLimitExemptHelp(),
 			Default: staff,
 		},
+		{ID: ScopeFixedNoPing, Label: msgScopeFixedNoPing(), Help: msgScopeFixedNoPingHelp(), Default: staff},
 	}, filing.Scopes()...)
 }
 

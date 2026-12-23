@@ -127,8 +127,8 @@ grants.
 
 Each scope shows on its module's settings page as a read-only line naming the groups assigned to
 it, where the module's own role list used to be: `antispam.exempt` under Anti-spam's Exemptions,
-`levels.no_xp` under Levels' Exemptions, `github.reference_limit_exempt` under References and
-`github.hint_exempt` under Hints. No feature has a role list of its own: a role a feature should
+`levels.no_xp` under Levels' Exemptions, `github.reference_limit_exempt` under References,
+`github.hint_exempt` under Hints and `github.fixed_no_ping` under Fixed replies. No feature has a role list of its own: a role a feature should
 skip goes in a custom group assigned to the scope.
 
 ## Catalog
@@ -197,6 +197,7 @@ that may change its groups.
 | `levels.no_xp` | levels | No XP | – | `settings.levels` |
 | `github.hint_exempt` | github | No support hints | staff | `settings.github` |
 | `github.reference_limit_exempt` | github | No reference limit | staff | `settings.github` |
+| `github.fixed_no_ping` | github | No fixed reply pings | staff | `settings.github` |
 | `github.filing_trusted` | github | Files past limits | staff | `settings.filing` |
 | `github.filing_only` | github | Filing limited to | – | `settings.filing` |
 

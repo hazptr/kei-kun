@@ -10,12 +10,15 @@ import {
   base,
   checked,
   checkedAt,
+  closedAt,
   connectedAt,
   expiresAt,
   filingGroup,
+  fix,
   form,
   forms,
   githubApi,
+  publishedAt,
   settingsGroups,
   target,
   token,
@@ -30,6 +33,7 @@ const now = Date.parse("2026-12-22T12:00:00Z");
 
 // Data shown as it comes: the server's section titles and problems, names, GitHub's own, times.
 const values = [
+  "example/app#12", // before its repository alone
   "Helper", // the bot
   "GitHub",
   "Settings",
@@ -59,7 +63,10 @@ const values = [
   "Off",
   "Show the reporter",
   "Per member",
-  ...[connectedAt, checkedAt, expiresAt].flatMap((at) => [
+  "Reader shows no pages",
+  "Example Scans 1.6.9",
+  "support",
+  ...[connectedAt, checkedAt, expiresAt, closedAt, publishedAt].flatMap((at) => [
     relativeTime(at, now),
     fullTime(at),
     formatStarted(at),
@@ -126,6 +133,36 @@ describe("GitHub setup in en-XA", () => {
     const { api } = githubApi({}, undefined, ["settings.view"]);
     renderApp(api, { path: "/m/github/setup", sections: [section] });
     await screen.findByText(pseudo("No forms"));
+    expectNoEnglish(renderedTexts(), values);
+  });
+});
+
+describe("GitHub fixes in en-XA", () => {
+  it("leaves no English in the table, its states and its filter", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const channel = fix().channels[0];
+    const results = ["", "sent", "trial", "gone", "locked", "no_permission", "failed", "expired"];
+    const { api } = githubApi({
+      [`${base}/fixes`]: {
+        items: [
+          fix({
+            channels: results.map((result, i) => ({
+              ...channel,
+              id: String(100 + i),
+              result,
+            })) as never,
+            total: 12,
+          }),
+          ...(["waiting", "removed", "by_hand", "withdrawn"] as const).map((status, i) =>
+            fix({ id: 10 + i, status }),
+          ),
+        ],
+        next: "",
+      },
+    });
+    const { user } = renderApp(api, { path: "/m/github/fixes", sections: [section] });
+    await screen.findByText(pseudo("{count} more", { count: 4 }));
+    await user.click(screen.getByRole("button", { name: pseudo("Filters") }));
     expectNoEnglish(renderedTexts(), values);
   });
 });

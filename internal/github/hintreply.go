@@ -221,7 +221,10 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	pkgs, repos := hintedPkgs(issues)
 	bctx, cancel := m.queue.Bookkeeping(ctx)
 	defer cancel()
-	return addThreadHints(bctx, m.pool, m.guild, j.channel, sent.ID, j.at, pkgs, repos)
+	return errors.Join(
+		addThreadHints(bctx, m.pool, m.guild, j.channel, sent.ID, j.at, pkgs, repos),
+		m.hintedMentions(bctx, &s, j, sent.ID, issues),
+	)
 }
 
 // trialLog keeps the last would-be hints of trial for health (§2).

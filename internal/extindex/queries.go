@@ -44,6 +44,9 @@ type feed struct {
 	read []byte
 	// seed makes updateFeed set seeded_at to the database's clock (now()), unless it is set.
 	seed bool
+	// current makes updateFeed move current_at to the database's clock: the check found the
+	// stored packages current, or made them so (ADR 0027 §1).
+	current bool
 }
 
 // storedBad is bad_entries: the last applied index's bad entries by kind, and its entry count.
@@ -132,7 +135,7 @@ func updateFeed(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *feed
 	}
 	n, err := queries.New().UpdateFeed(ctx, q, queries.UpdateFeedParams{
 		GuildID: db.ID64(guild), Url: f.URL, Etag: f.Validators.ETag, LastModified: f.Validators.LastModified,
-		BodyHash: f.BodyHash, State: string(f.State), Seed: f.seed, CheckedAt: f.CheckedAt,
+		BodyHash: f.BodyHash, State: string(f.State), Seed: f.seed, Current: f.current, CheckedAt: f.CheckedAt,
 		ChangedAt: f.ChangedAt, NextAt: f.NextAt, Failures: int32(min(f.Failures, 1<<30)), //nolint:gosec // bounded
 		LastError: f.LastError, LastStatus: status, RetryAfter: f.RetryAfter, RepoName: f.RepoName, DowngradeHash: f.DowngradeHash,
 		BadEntries: bad, OldHash: f.read,
@@ -269,7 +272,7 @@ func purgeTombstones(ctx context.Context, q queries.DBTX, guild snowflake.ID, cu
 }
 
 // insertChange writes a change log row in the index's transaction q; created_at is the
-// database's clock. The poll job is its only caller (TestChangeLogSingleWriter), so the log's
+// database's clock, since the feed's current_at, so it runs before updateFeed. The poll job is its only caller (TestChangeLogSingleWriter), so the log's
 // IDs commit in order (ADR 0017 §5).
 func insertChange(ctx context.Context, q queries.DBTX, guild snowflake.ID, url string, d *Diff) error {
 	raw, err := encodeDiff(d.Changes, d.Listed)

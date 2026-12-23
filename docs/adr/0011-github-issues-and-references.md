@@ -1061,3 +1061,9 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
     - No other typo is corrected (ADR 0028, Options).
   - An auto response with *Show extension* on reads the same snapshot, so `hint_ignore` holds for it
     too. The message it answers is claimed and gets no hint, as before.
+- 2026-12-23, [ADR 0027](0027-fixed-replies.md) (`fixed-replies`): **the module tells a channel when what it asked
+  about is out.** §4's client learns one GraphQL query (`POST /graphql`: what closed an issue), on the `graphql`
+  limit with the Sync reserve. §6: links to issues count as mentions there, though they still get no
+  reference reply, and these replies may ping who asked. §9: a hint in a thread makes the thread wait for its
+  issues, until *Dismiss*. §11: the section gains the page *Fixes*, and the tables `github_mentions` and
+  `github_fixes`, dropped with a repository's rows.

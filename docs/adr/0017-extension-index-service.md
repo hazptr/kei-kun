@@ -716,3 +716,13 @@ in §1 is gone; rows 3 and 4 stay.
 
 §7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem. Slice 2 keeps the settings pages' health banner, over the same problems. `extindex.BoundFields` and `internal/extannounce/extannouncetest` are gone: lists are
 bounded by count, and `/status` has its own goldens.
+
+## Amendment (2026-12-23): the span of a change set (`fixed-replies`)
+
+- Status: Accepted (2026-12-22), with [ADR 0027](0027-fixed-replies.md), whose slice builds it.
+
+`ChangeSet` gains `Since`: when the stored packages were last known to be current before the set
+(`extindex_feeds.current_at`, copied to `extindex_changes.since`; zero for a set logged before the column). An
+unchanged valid index, the seed and an applied index move it. A failure, an invalid body and a held downgrade
+don't. Three calls are new: `HeadAt(t)` (the log's head as it was at a time), `ListedCodes` (the version codes of
+given packages, those not listed left out) and `Interval`.

@@ -286,7 +286,7 @@ func (m *Module) expire(ctx context.Context, r *repoRow) error {
 	return m.dropIndex(ctx, r)
 }
 
-// dropIndex deletes r's items and the hint rows of its issues and resets its sync progress,
+// dropIndex deletes r's items, the hint rows of its issues, their mentions and fixes, and resets its sync progress,
 // storing r with them in one transaction.
 func (m *Module) dropIndex(ctx context.Context, r *repoRow) error {
 	r.resetSync()
@@ -295,6 +295,9 @@ func (m *Module) dropIndex(ctx context.Context, r *repoRow) error {
 	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
 		var err error
 		if n, err = dropRows(ctx, tx, m.guild, r.Repo); err != nil {
+			return err
+		}
+		if _, err = dropFixes(ctx, tx, m.guild, r.Repo); err != nil {
 			return err
 		}
 		return updateRepo(ctx, tx, m.guild, r)

@@ -40,6 +40,7 @@ func TestDeclarations(t *testing.T) {
 	want := [][3]string{ // id, default groups, editor
 		{"github.hint_exempt", "[staff]", ""},
 		{"github.reference_limit_exempt", "[staff]", ""},
+		{"github.fixed_no_ping", "[staff]", ""},
 		{"github.filing_trusted", "[staff]", "settings.filing"},
 		{"github.filing_only", "[]", "settings.filing"},
 	}

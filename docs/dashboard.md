@@ -945,11 +945,14 @@ holders of `emoji.add` adding by **Search** (7TV, previews through the bot), **P
 
 ## GitHub
 
-The `github` module's section, "GitHub", under `dashboard.use`, with one page, **Setup**: the account
+The `github` module's section, "GitHub", under `dashboard.use`. **Setup**: the account
 issues are filed as and its repositories, for holders of `settings.view`, connected, tested and
 disconnected by holders of `github.connect` (owner and Administrators until granted), and the
 repositories' issue forms with a switch each for holders of `settings.filing`. It replaces the
 generated page of the `filing` group. Steps, API and refusals: [filing.md](filing.md).
+
+**Fixes**, for holders of `settings.view`, lists the closed issues channels asked about and what each channel was
+told, newest closing first, filtered by state: [github.md](github.md#fixed-replies).
 
 ## Audit trail
 

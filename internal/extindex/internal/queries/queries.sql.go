@@ -101,6 +101,28 @@ func (q *Queries) ChangesHead(ctx context.Context, db DBTX, guildID int64) (int6
 	return column_1, err
 }
 
+const changesHeadAt = `-- name: ChangesHeadAt :one
+SELECT greatest(
+    coalesce((SELECT max(c.id) FROM extindex_changes c
+              WHERE c.guild_id = $1::bigint AND c.created_at <= $2::timestamptz), 0),
+    coalesce((SELECT s.purged_through FROM extindex_state s WHERE s.guild_id = $1::bigint), 0)
+)::bigint
+`
+
+type ChangesHeadAtParams struct {
+	GuildID int64
+	At      time.Time
+}
+
+// The change log's head as it was at a time: the highest ID logged by then, or the highest the
+// purge deleted when that is higher.
+func (q *Queries) ChangesHeadAt(ctx context.Context, db DBTX, arg ChangesHeadAtParams) (int64, error) {
+	row := db.QueryRow(ctx, changesHeadAt, arg.GuildID, arg.At)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countListed = `-- name: CountListed :many
 SELECT url, count(*) AS packages
 FROM extindex_packages
@@ -346,23 +368,27 @@ func (q *Queries) GetPackage(ctx context.Context, db DBTX, arg GetPackageParams)
 }
 
 const insertChange = `-- name: InsertChange :exec
-INSERT INTO extindex_changes (guild_id, url, diff) VALUES ($1, $2, $3)
+INSERT INTO extindex_changes (guild_id, url, diff, since)
+SELECT f.guild_id, f.url, $1, f.current_at
+FROM extindex_feeds f
+WHERE f.guild_id = $2 AND f.url = $3
 `
 
 type InsertChangeParams struct {
+	Diff    []byte
 	GuildID int64
 	Url     string
-	Diff    []byte
 }
 
-// A change log row, created_at the database's clock (the column's default, now()).
+// A change log row, created_at the database's clock (the column's default, now()), since the
+// feed's current_at: read before UpdateFeed moves it.
 func (q *Queries) InsertChange(ctx context.Context, db DBTX, arg InsertChangeParams) error {
-	_, err := db.Exec(ctx, insertChange, arg.GuildID, arg.Url, arg.Diff)
+	_, err := db.Exec(ctx, insertChange, arg.Diff, arg.GuildID, arg.Url)
 	return err
 }
 
 const listChanges = `-- name: ListChanges :many
-SELECT id, url, created_at, diff
+SELECT id, url, created_at, since, diff
 FROM extindex_changes
 WHERE guild_id = $1 AND id > $2::bigint
 ORDER BY id
@@ -379,6 +405,7 @@ type ListChangesRow struct {
 	ID        int64
 	Url       string
 	CreatedAt time.Time
+	Since     *time.Time
 	Diff      []byte
 }
 
@@ -396,6 +423,7 @@ func (q *Queries) ListChanges(ctx context.Context, db DBTX, arg ListChangesParam
 			&i.ID,
 			&i.Url,
 			&i.CreatedAt,
+			&i.Since,
 			&i.Diff,
 		); err != nil {
 			return nil, err
@@ -519,6 +547,47 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 			&i.Sources,
 			&i.Removed,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listedCodes = `-- name: ListedCodes :many
+SELECT p.url, p.pkg, p.code
+FROM extindex_packages p
+JOIN unnest($1::text[]) WITH ORDINALITY AS u (url, n) ON u.url = p.url
+JOIN unnest($2::text[]) WITH ORDINALITY AS k (pkg, n) ON k.n = u.n AND k.pkg = p.pkg
+WHERE p.guild_id = $3 AND p.removed_at IS NULL
+`
+
+type ListedCodesParams struct {
+	Urls    []string
+	Pkgs    []string
+	GuildID int64
+}
+
+type ListedCodesRow struct {
+	Url  string
+	Pkg  string
+	Code int64
+}
+
+// The version codes of the packages (urls[i], pkgs[i]) that are listed.
+func (q *Queries) ListedCodes(ctx context.Context, db DBTX, arg ListedCodesParams) ([]ListedCodesRow, error) {
+	rows, err := db.Query(ctx, listedCodes, arg.Urls, arg.Pkgs, arg.GuildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListedCodesRow
+	for rows.Next() {
+		var i ListedCodesRow
+		if err := rows.Scan(&i.Url, &i.Pkg, &i.Code); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -770,11 +839,12 @@ const updateFeed = `-- name: UpdateFeed :execrows
 UPDATE extindex_feeds
 SET etag = $1, last_modified = $2, body_hash = $3, state = $4,
     seeded_at = CASE WHEN $5::boolean THEN coalesce(seeded_at, now()) ELSE seeded_at END,
-    checked_at = $6, changed_at = $7, next_at = $8,
-    failures = $9, last_error = $10, last_status = $11,
-    retry_after = $12, repo_name = $13, downgrade_hash = $14,
-    bad_entries = $15
-WHERE guild_id = $16 AND url = $17 AND body_hash IS NOT DISTINCT FROM $18::bytea
+    current_at = CASE WHEN $6::boolean THEN now() ELSE current_at END,
+    checked_at = $7, changed_at = $8, next_at = $9,
+    failures = $10, last_error = $11, last_status = $12,
+    retry_after = $13, repo_name = $14, downgrade_hash = $15,
+    bad_entries = $16
+WHERE guild_id = $17 AND url = $18 AND body_hash IS NOT DISTINCT FROM $19::bytea
 `
 
 type UpdateFeedParams struct {
@@ -783,6 +853,7 @@ type UpdateFeedParams struct {
 	BodyHash      []byte
 	State         string
 	Seed          bool
+	Current       bool
 	CheckedAt     *time.Time
 	ChangedAt     *time.Time
 	NextAt        *time.Time
@@ -800,7 +871,8 @@ type UpdateFeedParams struct {
 
 // Only while body_hash is still the one read (old_hash): no row updated means the feed moved on.
 // seed sets seeded_at to the database's clock (now(), the transaction's start), as the change
-// log's created_at, so the two compare on one clock (ADR 0017 §5); it never changes after.
+// log's created_at, so the two compare on one clock (ADR 0017 §5); it never changes after. current
+// moves current_at on the same clock (ADR 0027 §1).
 func (q *Queries) UpdateFeed(ctx context.Context, db DBTX, arg UpdateFeedParams) (int64, error) {
 	result, err := db.Exec(ctx, updateFeed,
 		arg.Etag,
@@ -808,6 +880,7 @@ func (q *Queries) UpdateFeed(ctx context.Context, db DBTX, arg UpdateFeedParams)
 		arg.BodyHash,
 		arg.State,
 		arg.Seed,
+		arg.Current,
 		arg.CheckedAt,
 		arg.ChangedAt,
 		arg.NextAt,

@@ -7,7 +7,8 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
-`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `/ext`'s open
+`hintreply.go`) with their `Dismiss` button (`dismiss.go`), and [fixed replies](#fixed-replies) (`mentions.go`,
+`fixes.go`, `fixmatch.go`, `fixreply.go`) exist; `/ext`'s open
 issues field reads what it publishes ([extensions.md](extensions.md#ext)). Filing issues from Discord is the package's other half,
 with its own token: [filing.md](filing.md).
 
@@ -20,19 +21,19 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 - **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, `filing-send` not at all, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
-  counted in health (*Would reply*), never queued; hints `on` behave as `trial`. `/issue` and the
+  counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as `trial`. `/issue` and the
   *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
-- **On**: everything runs; hints follow `hints` (`trial` stays silent).
+- **On**: everything runs; hints and fixed replies follow `hints` and `fixed` (`trial` stays silent).
 
 ## Settings and token
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
 `form_fields` and `skip_labels`), `references` and `reference_channels`, `search`, `embed_image`, `hints`,
-`hint_channels` and `hint_ignore`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`hint_channels`, `hint_ignore`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
-`github.hint_exempt` and `github.reference_limit_exempt`, all Staff by default, the scopes edited
+`github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
 with `settings.github` (the settings page shows each as a read-only line, the reference limit's
-under References, the hints' under Hints; members who aren't staff go in a custom group assigned
+under References, the hints' under Hints, the pings' under Fixed replies; members who aren't staff go in a custom group assigned
 to it). `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
@@ -692,6 +693,66 @@ deletes the hint message through the client's REST API, which needs no permissio
 message. A hint already deleted (`10008` Unknown Message: another press, or a moderator) answers
 `Done.` as an ephemeral follow-up; any other failure is the host's ephemeral error. Answers ping
 nobody. A custom ID naming another thread than the message's is an error and changes nothing.
+
+## Fixed replies
+
+When an issue that came up in a channel is done and its extension is published, the bot says so there, once
+([ADR 0027](adr/0027-fixed-replies.md)). `fixed` is `off`, `trial` or `on`, for `fixed_channels` and the threads
+under them.
+
+**Who waits** (`mentions.go`): a member's message naming an issue, by reference or by a link to an issue of a
+configured repository outside code, quotes and spoilers, whether or not another step answered the message.
+At most 3 a message and 10 a member in 10 minutes. A hint posted in a thread counts as well and pings nobody;
+*Dismiss* takes that back. The chain step only queues the mention on the reply queue. The queue drops what
+waits over a minute, so a long global rate limit loses mentions. The channel, message and asker are stored in
+`github_mentions`, never the text, for 30 days after the last mention or as long as the issue's row; at most
+10,000 rows.
+
+**Whom it pings**, with `fixed_ping`, within 14 days of asking, once per closing, at most 5 a message, and never a
+bot or a member of `github.fixed_no_ping` (Staff by default):
+
+1. in a forum post, its owner;
+2. whom a member of that scope answered with the issue;
+3. the author.
+
+**When it is out** (`fixes.go`, `fixmatch.go`): the job `fixes` runs every 30 s, with a token and an extension index.
+A closed issue some channel waits for gets a row in `github_fixes`, unless it closed over 3 days ago, its
+repository has `match` off, or it has one of `skip_labels`.
+
+| Closed as | |
+|---|---|
+| completed, by a merged pull request or a commit (one GraphQL query per repository and run) | waits for its publish |
+| completed by hand, not planned, duplicate | nothing is said |
+
+A waiting row reads the [change log](extensions.md#change-log) from its closing on. A set ties it when it
+publishes an extension the issue names: the one its form answer names, else the one to three in its title, former
+names and `hint_ignore` applied. The set must start after the closing, or be logged an hour or more after it, or span
+at most three polls (15 minutes if longer). A set with over 25 updates ties only as the first publish after the
+closing. Downgrades, and over 25 removals or re-adds in one set, don't count. After 3 days a row is given up.
+
+**The reply** (`fixreply.go`): one message per channel with all that is due, up to 10 issues, one per channel in 10
+minutes and 5 a run, longest waiting first. With one issue it replies to the message that asked. Before each
+send the issue must still be closed as completed at that time, and the extension still listed at that version.
+
+| At sending | Result |
+|---|---|
+| sent, also in an archived thread | `sent` |
+| locked thread | `locked` |
+| channel, thread or the message gone, or not in `fixed_channels` any more | `gone` |
+| missing permissions; the channel pauses for an hour | `no_permission` |
+| another refusal | `failed` |
+| rate limit, server error, timeout | tried again each run, `expired` after 24 hours |
+| `trial`, or the module in Shadow: logged `would reply fixed` | `trial` |
+
+The message's nonce is stored before the send, so one sent but not recorded isn't posted twice, unless the bot
+stays down longer than Discord remembers nonces (a few minutes). Turning `fixed` off deletes what is stored.
+
+**Dashboard**: *GitHub → Fixes*, `GET /api/m/github/fixes` (`settings.view`): the closings, newest first, with their
+state, extensions and channels; filters `status`, `before`, `limit`.
+
+**Health**, unless `off`: *Fixes waiting* and *Sent* (*Would announce* in trial or Shadow). Degraded without extension
+repositories, without a repository with `match` on, from the third failed query in a row, and for a channel
+without permissions.
 
 ## Search
 

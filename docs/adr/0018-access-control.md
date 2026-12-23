@@ -1137,3 +1137,5 @@ refused when a record that passed in the base fails in the result, a stale base 
 - 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): **a save on the Access page sends the revision its record
   was opened on** (§8), not the newest one loaded. While other people's changes leave that record alone
   the base follows them; once they touch it the page shows the conflict before saving. The `409` stays.
+- 2026-12-23, [ADR 0027](0027-fixed-replies.md): the scope `github.fixed_no_ping` (*No fixed reply pings*), Staff by
+  default, edited with `settings.github`: members a fixed reply never pings.

@@ -149,6 +149,7 @@ function answers(): Record<string, unknown> {
     "/api/m/emoji/emoji/roles": emoji.roles(),
     "/api/m/github/account": github.account(),
     "/api/m/github/forms": github.forms(),
+    "/api/m/github/fixes": { items: [github.fix()], next: "" },
     "/api/m/levels/rewards": levels.rewards({ outbox: { due: 0, retrying: 0 } }),
     "/api/m/levels/cards": levels.cards(),
     "/api/m/levels/resync": { members: 12 },
@@ -294,6 +295,7 @@ describe("a minute of each page", () => {
     ["/m/sticky/new", { "/api/m/sticky/channels": 1 }],
     ["/m/emoji", { "/api/m/emoji/emoji": 1 }],
     ["/m/github/setup", { "/api/m/github/account": 6, "/api/m/github/forms": 6 }],
+    ["/m/github/fixes", { "/api/m/github/fixes": 6 }],
     ["/m/levels/rewards", { "/api/m/levels/rewards": 6 }],
     ["/m/levels/cards", { "/api/m/levels/cards": 6 }],
   ])("%s", async (path, own) => {

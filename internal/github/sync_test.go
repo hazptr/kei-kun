@@ -814,7 +814,7 @@ func TestJobs(t *testing.T) {
 		t.Errorf("jobs with a token = %v", jobs)
 	}
 	jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", &fakeCatalog{}, extissues.New(), Discord{}, nil, time.Now, log).Jobs()
-	if len(jobs) != 3 || jobs[0].Name != "sync" || jobs[1].Name != "actions" || jobs[2].Name != "catalog" {
+	if len(jobs) != 4 || jobs[0].Name != "sync" || jobs[1].Name != "actions" || jobs[2].Name != "catalog" || jobs[3].Name != "fixes" {
 		t.Errorf("jobs with a token and a catalog = %v", jobs)
 	}
 }

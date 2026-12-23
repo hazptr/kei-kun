@@ -40,6 +40,48 @@ Scope cache misses: 0
   Would hint: example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/42/9003>
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
+== fixed replies: ok
+* Items: 7
+* Last sync: 2026-12-12T12:06:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:06:00Z
+[Fixed replies] ok
+  Fixes waiting: 1
+  Sent: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== fixed replies on trial: ok
+silent github.fixed
+* Items: 7
+* Last sync: 2026-12-12T12:06:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:06:00Z
+[Fixed replies] ok
+  Fixes waiting: 1
+  Would announce: 0
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== fixed replies that can't work: degraded
+! degraded Fixed replies: No extension repositories. Add one
+  fix: extensions/repositories
+! degraded Fixed replies: No repository to match. Turn on Match
+  fix: github/repositories
+! degraded Fixed replies: GitHub query failing
+* Items: 7
+* Last sync: 2026-12-12T12:06:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:06:00Z
+[Fixed replies] ok
+  Fixes waiting: 1
+  Sent: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
 == database down: degraded
 ! degraded Status not available
 silent github.hints

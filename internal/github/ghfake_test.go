@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,11 @@ type ghItem struct {
 	pr      bool
 	updated time.Time
 	labels  []string // nil: "bug"
+	// reason is state_reason; closer what the closed event names: a merged pull request ("pr"), one
+	// that isn't merged ("unmerged"), a commit ("commit") or nothing (""). eventAt is the event's
+	// time, zero: updated.
+	reason, closer string
+	eventAt        time.Time
 }
 
 // ghRepo is a repository of the fake GitHub.
@@ -50,6 +56,8 @@ type ghFake struct {
 	moved  map[string]int64 // lower-case old name → ID, answering 301
 	fail   map[string]int   // path → status answered instead
 	reqs   []*url.URL
+	// queries counts the GraphQL queries.
+	queries int
 	// hook, when set, runs first for every request outside the lock; true: the request was
 	// answered (or abandoned) by it.
 	hook func(w http.ResponseWriter, r *http.Request) bool
@@ -155,6 +163,10 @@ func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"resources": map[string]any{}})
 		return
 	}
+	if r.URL.Path == "/graphql" {
+		g.graphql(w, r)
+		return
+	}
 	repo, rest, ok := g.resolve(w, r)
 	if !ok {
 		return
@@ -174,6 +186,69 @@ func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// askedIssue is an issue a query asks for.
+var askedIssue = regexp.MustCompile(`i(\d+):issue\(number:(\d+)\)`)
+
+// graphql answers the closing query, the one GraphQL query the module makes; queries counts them.
+func (g *ghFake) graphql(w http.ResponseWriter, r *http.Request) {
+	g.queries++
+	var q struct {
+		Query     string            `json:"query"`
+		Variables map[string]string `json:"variables"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&q) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	repo := g.repos[g.byName[strings.ToLower(q.Variables["owner"]+"/"+q.Variables["name"])]]
+	if repo == nil {
+		writeJSON(w, map[string]any{
+			"data":   map[string]any{"repository": nil},
+			"errors": []any{map[string]any{"type": "NOT_FOUND", "path": []any{"repository"}}},
+		})
+		return
+	}
+	data := map[string]any{"databaseId": repo.id}
+	var errs []any
+	for _, a := range askedIssue.FindAllStringSubmatch(q.Query, -1) {
+		n, _ := strconv.Atoi(a[2])
+		it := repo.items[n]
+		if it == nil {
+			data["i"+a[1]] = nil
+			errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []any{"repository", "i" + a[1]}})
+			continue
+		}
+		data["i"+a[1]] = closedWire(it)
+	}
+	out := map[string]any{"data": map[string]any{"repository": data}}
+	if errs != nil {
+		out["errors"] = errs
+	}
+	writeJSON(w, out)
+}
+
+// closedWire is it as the closing query sees it.
+func closedWire(it *ghItem) map[string]any {
+	nodes := []any{}
+	if it.state == "closed" {
+		at := it.eventAt
+		if at.IsZero() {
+			at = it.updated
+		}
+		var closer any
+		switch it.closer {
+		case "pr":
+			closer = map[string]any{"__typename": "PullRequest", "merged": true}
+		case "unmerged":
+			closer = map[string]any{"__typename": "PullRequest", "merged": false}
+		case "commit":
+			closer = map[string]any{"__typename": "Commit"}
+		}
+		nodes = append(nodes, map[string]any{"createdAt": at, "closer": closer})
+	}
+	return map[string]any{"stateReason": strings.ToUpper(it.reason), "timelineItems": map[string]any{"nodes": nodes}}
 }
 
 // drop deletes items of repository id: GitHub answers 404 for them.
@@ -310,6 +385,9 @@ func wireOf(repo *ghRepo, it *ghItem) map[string]any {
 	}
 	if state == "closed" {
 		m["closed_at"] = it.updated
+		if it.reason != "" {
+			m["state_reason"] = it.reason
+		}
 	}
 	if it.pr {
 		kind = "/pull/"

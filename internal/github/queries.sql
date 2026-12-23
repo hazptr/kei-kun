@@ -226,3 +226,205 @@ WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr AND i.title_tsv @@ w.query
 ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
          ts_rank(i.title_tsv, w.query) DESC, i.updated_at DESC, i.number DESC
 LIMIT sqlc.arg(max_rows);
+
+-- Fixed replies (ADR 0027). A mention is due once its issue's fix is published, unless the channel
+-- began to wait only after that or was told about this closing already.
+
+-- name: AddMention :execrows
+-- A message naming an issue: stored when the item is an issue, open or closed after cutoff, of a
+-- repository whose rows are in use. A newer message wins, and always over a hint; its asker only when
+-- it has one.
+INSERT INTO github_mentions AS m (guild_id, repo, number, channel_id, message_id, asker_id, asked_at, created_at, mentioned_at)
+SELECT i.guild_id, i.repo, i.number, sqlc.arg(channel_id)::bigint, sqlc.arg(message_id)::bigint, sqlc.narg(asker_id)::bigint,
+       CASE WHEN sqlc.narg(asker_id)::bigint IS NOT NULL THEN sqlc.arg(at)::timestamptz END,
+       sqlc.arg(at)::timestamptz, sqlc.arg(at)::timestamptz
+FROM github_items i
+JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
+WHERE i.guild_id = sqlc.arg(guild_id) AND i.repo = sqlc.arg(repo) AND i.number = sqlc.arg(number) AND NOT i.is_pr
+  AND (i.state = 'open' OR i.closed_at > sqlc.arg(cutoff)::timestamptz) AND r.state IN ('ok', 'renamed')
+ON CONFLICT (guild_id, repo, number, channel_id) DO UPDATE SET
+    message_id = EXCLUDED.message_id,
+    hint_id = NULL,
+    asker_id = coalesce(EXCLUDED.asker_id, m.asker_id),
+    asked_at = coalesce(EXCLUDED.asked_at, m.asked_at),
+    mentioned_at = EXCLUDED.mentioned_at
+WHERE m.hint_id IS NOT NULL OR EXCLUDED.message_id > m.message_id;
+
+-- name: AddHintMentions :exec
+-- The issues (repos[i], numbers[i]) of a hint sent in a thread, where the thread has no row yet.
+INSERT INTO github_mentions (guild_id, repo, number, channel_id, message_id, hint_id, created_at, mentioned_at)
+SELECT i.guild_id, i.repo, i.number, sqlc.arg(channel_id)::bigint, sqlc.arg(hint_id)::bigint, sqlc.arg(hint_id)::bigint,
+       sqlc.arg(at)::timestamptz, sqlc.arg(at)::timestamptz
+FROM unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS a (repo, n)
+JOIN unnest(sqlc.arg(numbers)::int[]) WITH ORDINALITY AS b (number, n) ON b.n = a.n
+JOIN github_items i ON i.guild_id = sqlc.arg(guild_id) AND i.repo = a.repo AND i.number = b.number AND NOT i.is_pr
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteHintMentions :exec
+DELETE FROM github_mentions WHERE guild_id = $1 AND hint_id = sqlc.arg(hint_id)::bigint;
+
+-- name: DropStaleFixes :execrows
+-- Rows whose issue is open, gone, closed at another time or closed for another reason than the row
+-- says. What was being sent about them isn't any more.
+WITH gone AS (
+    DELETE FROM github_fixes f
+    WHERE f.guild_id = sqlc.arg(guild_id) AND NOT EXISTS (
+        SELECT 1 FROM github_items i
+        WHERE i.guild_id = f.guild_id AND i.repo = f.repo AND i.number = f.number AND i.state = 'closed'
+          AND i.closed_at = f.closed_at
+          AND (i.state_reason = 'completed') = (f.reason NOT IN ('not_planned', 'duplicate')))
+    RETURNING f.guild_id, f.repo, f.number
+), freed AS (
+    UPDATE github_mentions m SET nonce = NULL
+    FROM gone g
+    WHERE m.guild_id = g.guild_id AND m.repo = g.repo AND m.number = g.number AND m.nonce IS NOT NULL
+)
+SELECT 1 FROM gone;
+
+-- name: DeleteFix :exec
+WITH freed AS (
+    UPDATE github_mentions m SET nonce = NULL
+    WHERE m.guild_id = $1 AND m.repo = $2 AND m.number = $3 AND m.nonce IS NOT NULL
+)
+DELETE FROM github_fixes f WHERE f.guild_id = $1 AND f.repo = $2 AND f.number = $3;
+
+-- name: LiveFixes :many
+-- The rows still to be decided or told: waiting, or published after cutoff.
+SELECT f.repo, f.number, f.closed_at, f.state, f.reason, f.packages, f.after_change, f.passed, f.published_at, f.decided_at,
+       i.title, i.form_value, i.labels
+FROM github_fixes f
+JOIN github_items i ON i.guild_id = f.guild_id AND i.repo = f.repo AND i.number = f.number
+WHERE f.guild_id = $1 AND (f.state = 'waiting' OR f.state = 'published' AND f.decided_at > sqlc.arg(cutoff)::timestamptz)
+ORDER BY f.closed_at, f.repo, f.number;
+
+-- name: NewClosings :many
+-- The issues of repos closed after cutoff that a channel waits for and that have no row, the oldest
+-- closing first.
+SELECT i.repo, i.number, i.state_reason, i.labels, i.closed_at
+FROM github_items i
+WHERE i.guild_id = $1 AND i.repo = ANY(sqlc.arg(repos)::text[]) AND i.state = 'closed' AND NOT i.is_pr
+  AND i.closed_at > sqlc.arg(cutoff)::timestamptz
+  AND EXISTS (SELECT 1 FROM github_mentions m
+              WHERE m.guild_id = i.guild_id AND m.repo = i.repo AND m.number = i.number
+                AND m.told_closing IS DISTINCT FROM i.closed_at)
+  AND NOT EXISTS (SELECT 1 FROM github_fixes f WHERE f.guild_id = i.guild_id AND f.repo = i.repo AND f.number = i.number)
+ORDER BY i.closed_at, i.repo, i.number;
+
+-- name: AddFix :exec
+INSERT INTO github_fixes (guild_id, repo, number, closed_at, state, reason, after_change, decided_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT DO NOTHING;
+
+-- name: UpdateFix :exec
+UPDATE github_fixes
+SET state = $5, reason = $6, packages = $7, after_change = $8, passed = $9, published_at = $10, decided_at = $11
+WHERE guild_id = $1 AND repo = $2 AND number = $3 AND closed_at = $4;
+
+-- name: GiveUpFixes :execrows
+-- Rows no publish was tied to in time.
+UPDATE github_fixes
+SET state = 'closed', reason = 'no_version', decided_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND state = 'waiting' AND closed_at <= sqlc.arg(cutoff)::timestamptz;
+
+-- name: ExpireMentions :execrows
+-- Mentions still due once their fix was decided too long ago.
+UPDATE github_mentions m
+SET told_closing = f.closed_at, told_at = sqlc.arg(now)::timestamptz, result = 'expired', nonce = NULL, pinged_id = NULL
+FROM github_fixes f
+WHERE m.guild_id = $1 AND f.guild_id = m.guild_id AND f.repo = m.repo AND f.number = m.number AND f.state = 'published'
+  AND f.decided_at <= sqlc.arg(cutoff)::timestamptz AND m.told_closing IS DISTINCT FROM f.closed_at
+  AND m.created_at < f.published_at;
+
+-- name: DueMentions :many
+-- Every due mention of repos, the longest waiting first. pinged: a message about this closing pinged
+-- the asker already, in another channel.
+SELECT m.repo, m.number, m.channel_id, m.message_id, m.asker_id, m.asked_at, m.nonce, f.closed_at, f.reason, f.packages,
+       f.passed, f.after_change, f.published_at, f.decided_at, r.full_name, i.title, i.labels,
+       EXISTS (SELECT 1 FROM github_mentions o
+               WHERE o.guild_id = m.guild_id AND o.repo = m.repo AND o.number = m.number
+                 AND o.told_closing = f.closed_at AND o.pinged_id = m.asker_id) AS pinged
+FROM github_mentions m
+JOIN github_fixes f ON f.guild_id = m.guild_id AND f.repo = m.repo AND f.number = m.number
+JOIN github_items i ON i.guild_id = m.guild_id AND i.repo = m.repo AND i.number = m.number
+JOIN github_repos r ON r.guild_id = m.guild_id AND r.repo = m.repo
+WHERE m.guild_id = $1 AND m.repo = ANY(sqlc.arg(repos)::text[]) AND f.state = 'published'
+  AND f.decided_at > sqlc.arg(cutoff)::timestamptz AND m.told_closing IS DISTINCT FROM f.closed_at
+  AND m.created_at < f.published_at
+  AND i.state = 'closed' AND i.state_reason = 'completed' AND i.closed_at = f.closed_at
+ORDER BY f.published_at, m.created_at, m.repo, m.number, m.channel_id;
+
+-- name: RecentlyTold :many
+-- The channels sent a fixed reply after cutoff.
+SELECT DISTINCT channel_id FROM github_mentions
+WHERE guild_id = $1 AND result = 'sent' AND told_at > sqlc.arg(cutoff)::timestamptz;
+
+-- name: MarkSending :exec
+-- The mentions (repos[i], numbers[i]) of a channel are in the message with this nonce, and no others.
+UPDATE github_mentions m
+SET nonce = CASE WHEN EXISTS (
+        SELECT 1 FROM unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS a (repo, n)
+        JOIN unnest(sqlc.arg(numbers)::int[]) WITH ORDINALITY AS b (number, n) ON b.n = a.n
+        WHERE a.repo = m.repo AND b.number = m.number) THEN sqlc.arg(nonce)::text END
+WHERE m.guild_id = $1 AND m.channel_id = $2;
+
+-- name: TellMentions :exec
+-- What came of the mentions (repos[i], numbers[i]) of a channel for the closing closings[i];
+-- pinged[i] is whom the message pinged for it, 0 nobody.
+UPDATE github_mentions m
+SET told_closing = c.closing, told_at = sqlc.arg(now)::timestamptz, result = sqlc.arg(result)::text, nonce = NULL,
+    pinged_id = nullif(d.pinged, 0)
+FROM unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS a (repo, n)
+JOIN unnest(sqlc.arg(numbers)::int[]) WITH ORDINALITY AS b (number, n) ON b.n = a.n
+JOIN unnest(sqlc.arg(closings)::timestamptz[]) WITH ORDINALITY AS c (closing, n) ON c.n = a.n
+JOIN unnest(sqlc.arg(pinged)::bigint[]) WITH ORDINALITY AS d (pinged, n) ON d.n = a.n
+WHERE m.guild_id = $1 AND m.channel_id = $2 AND m.repo = a.repo AND m.number = b.number;
+
+-- name: PurgeFixes :execrows
+DELETE FROM github_fixes WHERE guild_id = $1 AND closed_at <= sqlc.arg(cutoff)::timestamptz;
+
+-- name: PurgeMentions :execrows
+-- Mentions not renewed since cutoff whose issue has no row, and the oldest past the most kept.
+DELETE FROM github_mentions m
+WHERE m.guild_id = $1 AND (
+    m.mentioned_at <= sqlc.arg(cutoff)::timestamptz AND NOT EXISTS (
+        SELECT 1 FROM github_fixes f WHERE f.guild_id = m.guild_id AND f.repo = m.repo AND f.number = m.number)
+    OR m.mentioned_at < (SELECT o.mentioned_at FROM github_mentions o WHERE o.guild_id = $1
+                         ORDER BY o.mentioned_at DESC OFFSET sqlc.arg(keep)::int - 1 LIMIT 1));
+
+-- name: DeleteMentions :execrows
+DELETE FROM github_mentions WHERE guild_id = $1 AND (sqlc.narg(repo)::text IS NULL OR repo = sqlc.narg(repo)::text);
+
+-- name: DeleteFixes :execrows
+DELETE FROM github_fixes WHERE guild_id = $1 AND (sqlc.narg(repo)::text IS NULL OR repo = sqlc.narg(repo)::text);
+
+-- name: CountWaitingFixes :one
+SELECT count(*) FROM github_fixes WHERE guild_id = $1 AND state = 'waiting';
+
+-- name: FixPage :many
+-- The Fixes page: rows with the reason status ('' waiting; NULL any), the newest closing first, after the
+-- position (before_at, before_id) when it is given.
+SELECT f.id, f.repo, f.number, f.closed_at, f.reason, f.packages, f.published_at, r.full_name, i.title
+FROM github_fixes f
+JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo = f.repo
+JOIN github_items i ON i.guild_id = f.guild_id AND i.repo = f.repo AND i.number = f.number
+WHERE f.guild_id = $1
+  AND (sqlc.narg(status)::text IS NULL OR f.reason = sqlc.narg(status)::text)
+  AND (sqlc.narg(before_at)::timestamptz IS NULL OR (f.closed_at, f.id) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_id)::bigint))
+ORDER BY f.closed_at DESC, f.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: FixMentions :many
+-- The channels waiting for, or told about, each of the fixes ids, first come first, at most max_channels;
+-- total is how many there are. One that began to wait once the fix was out isn't among them.
+SELECT x.id, x.channel_id, x.message_id, x.result, x.told_at, x.total
+FROM (
+    SELECT f.id, m.channel_id, m.message_id, (CASE WHEN m.told_closing = f.closed_at THEN m.result ELSE '' END)::text AS result,
+           m.told_at,
+           count(*) OVER (PARTITION BY f.id) AS total,
+           row_number() OVER (PARTITION BY f.id ORDER BY m.created_at, m.channel_id) AS n
+    FROM github_fixes f
+    JOIN github_mentions m ON m.guild_id = f.guild_id AND m.repo = f.repo AND m.number = f.number
+    WHERE f.guild_id = $1 AND f.id = ANY(sqlc.arg(ids)::bigint[]) AND (f.published_at IS NULL OR m.created_at < f.published_at)
+) x
+WHERE x.n <= sqlc.arg(max_channels)::int
+ORDER BY x.id, x.n;

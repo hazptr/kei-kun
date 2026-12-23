@@ -150,6 +150,25 @@ func (l *refLimits) candidates(ch, author snowflake.ID, refs []refKey, staff boo
 	return refs, times, len(refs) > 0
 }
 
+// admitMember is refs cut to the room author has left under memberRefs at now, and counted: the one
+// limit a mention has (ADR 0027 §2).
+func (l *refLimits) admitMember(author snowflake.ID, refs []refKey, now time.Time) []refKey {
+	if len(refs) == 0 {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	times, room := l.memberRoom(author, now)
+	refs = refs[:min(len(refs), room)]
+	for range refs {
+		times = append(times, now)
+	}
+	if len(refs) > 0 {
+		l.members[author] = times
+	}
+	return refs
+}
+
 // unsent gives back what admit counted for refs in ch at at, unless a later message took its
 // place: the channel's reply and each reference's entry. The member's count stays: it bounds
 // the live lookups one member causes.

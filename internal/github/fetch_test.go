@@ -948,7 +948,7 @@ func TestShorterWaitKeepsLonger(t *testing.T) {
 	}
 	clk.add(2 * time.Minute)
 	var rl *RateLimitError
-	if err := c.allowed(Sync); !errors.As(err, &rl) {
+	if err := c.allowed(Sync, coreResource); !errors.As(err, &rl) {
 		t.Errorf("after the shorter wait: %v", err)
 	}
 }

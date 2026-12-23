@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/text/cases"
-
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
@@ -26,6 +25,12 @@ import (
 type Catalog interface {
 	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 	Configured() (n int, valid bool)
+	// Changes, HeadAt, ListedCodes and Interval are extindex.Service's: the change log fixed replies
+	// follow (ADR 0027 §1).
+	Changes(ctx context.Context, q db.DBTX, after int64, limit int) ([]extindex.ChangeSet, int64, error)
+	HeadAt(ctx context.Context, q db.DBTX, t time.Time) (int64, error)
+	ListedCodes(ctx context.Context, q db.DBTX, keys []extindex.PackageKey) (map[extindex.PackageKey]int64, error)
+	Interval() time.Duration
 }
 
 // The catalog job's schedule and page (ADR 0011 §8; docs/architecture.md, Memory
@@ -193,7 +198,6 @@ func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool,
 // those naming an extension.
 func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo) (n int, err error) {
 	after := 0
-	caser := cases.Fold()
 	for {
 		page, err := openIssuesAfter(ctx, m.pool, m.guild, r.key, after, openPage)
 		if err != nil {
@@ -201,7 +205,7 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 		}
 		for i := range page {
 			it := &page[i]
-			if len(r.skip) > 0 && slices.ContainsFunc(it.Labels, func(l string) bool { return slices.Contains(r.skip, foldLabel(caser, l)) }) {
+			if r.skipped(it.Labels) {
 				continue
 			}
 			if s.Add(&extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Updated: it.Updated}, it.FormValue) {
@@ -223,12 +227,16 @@ func catalogHealth(c *catalogBuild, n int, valid bool, hints HintMode, h *core.H
 	if c != nil && c.cut {
 		h.Figure(msgHealthCatalogCut(), core.Count(c.exts.Len()))
 	}
-	p := core.Problem{
-		State: core.StateDegraded, Subject: msgHealthHints(), Fix: core.FixSetting(extindex.Name, "repositories"),
+	if hints != HintsOff {
+		extensionsProblem(c, n, valid, msgHealthHints(), h)
 	}
+}
+
+// extensionsProblem adds the problem subject has with the extension index: settings that are invalid
+// or hold no repository, or an empty build of the catalog (c, nil when none matters).
+func extensionsProblem(c *catalogBuild, n int, valid bool, subject core.Msg, h *core.Health) {
+	p := core.Problem{State: core.StateDegraded, Subject: subject, Fix: core.FixSetting(extindex.Name, "repositories")}
 	switch {
-	case hints == HintsOff:
-		return
 	case !valid:
 		p.Text, p.Fix = msgHealthExtensionsInvalid(), core.FixSetting(extindex.Name, "")
 	case n == 0:

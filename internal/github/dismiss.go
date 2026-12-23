@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -70,10 +71,20 @@ func (m *Module) dismiss(data discord.ButtonInteractionData, e *handler.Componen
 			return fmt.Errorf("dismiss: %w", err)
 		}
 	}
+	if err = m.forgetHint(e.Ctx, msg.ID); err != nil {
+		return fmt.Errorf("dismiss: %w", err)
+	}
 	if err = e.DeferUpdateMessage(); err != nil {
 		return fmt.Errorf("defer dismiss: %w", err)
 	}
 	return m.deleteHint(e, &msg)
+}
+
+// forgetHint deletes what hint made its thread wait for (ADR 0027 §2).
+func (m *Module) forgetHint(ctx context.Context, hint snowflake.ID) error {
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
+	return deleteHintMentions(ctx, m.stepDB, m.guild, hint)
 }
 
 // hasButton reports whether msg holds a button with customID: the press is of a button the

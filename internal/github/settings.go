@@ -25,6 +25,8 @@ const (
 	keyHintChannels      = "hint_channels"
 	keyHintIgnore        = "hint_ignore"
 	keyEmbedImage        = "embed_image"
+	keyFixed             = "fixed"
+	keyFixedChannels     = "fixed_channels"
 
 	fieldRepo       = "repo"
 	fieldAlias      = "alias"
@@ -75,6 +77,16 @@ const (
 	HintsOn    HintMode = "on"
 )
 
+// FixedMode is the fixed replies' mode (ADR 0027 §4).
+type FixedMode string
+
+// The fixed reply modes: trial does everything but send, so turning on sends nothing old.
+const (
+	FixedOff   FixedMode = "off"
+	FixedTrial FixedMode = "trial"
+	FixedOn    FixedMode = "on"
+)
+
 // Settings are the module's settings.
 type Settings struct {
 	Repositories      []Repository
@@ -85,6 +97,9 @@ type Settings struct {
 	Hints             HintMode
 	HintChannels      []snowflake.ID
 	HintIgnore        string // names separated by commas
+	Fixed             FixedMode
+	FixedChannels     []snowflake.ID
+	FixedPing         bool // ping the asker
 }
 
 // Repository is one configured repository. Repo and Alias are lower case (Validate).
@@ -114,13 +129,13 @@ func (s *Settings) IgnoreNames() []string { return splitTrim(s.HintIgnore, ignor
 
 // DefaultSettings are the defaults: no repositories, so nothing is requested.
 func DefaultSettings() Settings {
-	return Settings{Search: true, EmbedImage: true, Hints: HintsOff}
+	return Settings{Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true}
 }
 
 // SettingsSpec describes the module's settings group. Its scopes show as lines closing their
 // sections (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
-	const repos, refs, search, embeds, hints = "repositories", "references", "search", "embeds", "hints"
+	const repos, refs, search, embeds, hints, fixed = "repositories", "references", "search", "embeds", "hints", "fixed"
 	record := []settings.Field[Repository]{
 		settings.String(fieldRepo, func(r *Repository) *string { return &r.Repo }, settings.Opts{MaxLen: maxRepo, NaturalKey: true}),
 		settings.String(fieldAlias, func(r *Repository) *string { return &r.Alias }, settings.Opts{Optional: true, MaxLen: maxAlias}),
@@ -155,10 +170,19 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
 				Section: hints, Optional: true, MaxLen: maxHintIgnore,
 			}),
+			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
+				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
+			}, settings.Opts{Section: fixed, Silent: true}),
+			settings.Channels(keyFixedChannels, func(s *Settings) *[]snowflake.ID { return &s.FixedChannels }, settings.Opts{
+				Section:      fixed,
+				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
+			}),
+			settings.Bool("fixed_ping", func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed}),
 		},
 		Scopes: []settings.ScopeRef{
 			{Scope: ScopeReferenceLimitExempt, Section: refs},
 			{Scope: ScopeHintExempt, Section: hints},
+			{Scope: ScopeFixedNoPing, Section: fixed},
 		},
 	}
 }
@@ -170,6 +194,7 @@ func (s Settings) Validate() error {
 	// "on" names a bool's true value: the message reads "when References is on".
 	errs = append(errs, checkChannels(keyReferenceChannels, s.ReferenceChannels, s.References, keyReferences, "on")...)
 	errs = append(errs, checkChannels(keyHintChannels, s.HintChannels, s.Hints != HintsOff, keyHints, string(s.Hints))...)
+	errs = append(errs, checkChannels(keyFixedChannels, s.FixedChannels, s.Fixed != FixedOff, keyFixed, string(s.Fixed))...)
 	if n := len(s.IgnoreNames()); n > maxIgnoreNames {
 		errs = append(errs, core.ErrAtMostItems(keyHintIgnore, maxIgnoreNames))
 	}

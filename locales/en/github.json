@@ -94,6 +94,95 @@
       }
     }
   },
+  "fixed_extension": "**{name} {version}**",
+  "@fixed_extension": {
+    "description": "Fixed reply: an extension and its new version, in bold; keep the markdown as it is.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_name": "**{name}**",
+  "@fixed_name": {
+    "description": "Fixed reply: an extension that was removed, in bold; keep the markdown as it is.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_sep": ", ",
+  "@fixed_sep": {
+    "description": "Fixed reply: the separator between two extensions."
+  },
+  "fixed_one": "Out now in {extensions}: {issue}",
+  "@fixed_one": {
+    "description": "Fixed reply about one issue: the extensions whose new version is out, then the issue's link and title. Many issues are requests, so it doesn't say fixed.",
+    "placeholders": {
+      "extensions": {
+        "type": "String"
+      },
+      "issue": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_many": "Out now:",
+  "@fixed_many": {
+    "description": "Fixed reply about several issues: the line above them."
+  },
+  "fixed_line": "{extensions}: {issue}",
+  "@fixed_line": {
+    "description": "Fixed reply about several issues: one issue's line, the extensions whose new version is out, then the issue's link and title.",
+    "placeholders": {
+      "extensions": {
+        "type": "String"
+      },
+      "issue": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_removed": "{count, plural, one {{extensions} was removed: {issue}} other {{extensions} were removed: {issue}}}",
+  "@fixed_removed": {
+    "description": "Fixed reply: an issue closed by removing its extension (or extensions, count), then the issue's link and title.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "extensions": {
+        "type": "String"
+      },
+      "issue": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_ping": "{mentions} {text}",
+  "@fixed_ping": {
+    "description": "Fixed reply: the members who asked, mentioned before its first line.",
+    "placeholders": {
+      "mentions": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "fixed_update": "{count, plural, one {Update the extension.} other {Update the extensions.}}",
+  "@fixed_update": {
+    "description": "Fixed reply: last line of what is out, when extensions (count) have a new version to install.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "hint": "Open issues with {names}",
   "@hint": {
     "description": "Support hint: title above up to 3 open issues about the extensions a member named: one name, or two (hint_both).",
@@ -201,6 +290,10 @@
   "settings.section.hints": "Support hints",
   "@settings.section.hints": {
     "description": "Settings form: heading of the section about pointing members to open issues for the extensions they name."
+  },
+  "settings.section.fixed": "Fixed replies",
+  "@settings.section.fixed": {
+    "description": "Settings form: heading of the section about telling a channel that what it asked about is out."
   },
   "settings.repositories.label": "Repositories",
   "@settings.repositories.label": {
@@ -330,6 +423,46 @@
   "@settings.hint_ignore.help": {
     "description": "Settings form: help under the ignored names."
   },
+  "settings.fixed.label": "Fixed replies",
+  "@settings.fixed.label": {
+    "description": "Settings form: label of the fixed replies mode."
+  },
+  "settings.fixed.help": "Say so where an issue came up once its fix is published.",
+  "@settings.fixed.help": {
+    "description": "Settings form: help under the fixed replies mode."
+  },
+  "settings.fixed.off": "Off",
+  "@settings.fixed.off": {
+    "description": "Settings form: fixed replies choice: off."
+  },
+  "settings.fixed.trial": "Trial",
+  "@settings.fixed.trial": {
+    "description": "Settings form: fixed replies choice: trial, which logs and lists would-be replies without posting them."
+  },
+  "settings.fixed.on": "On",
+  "@settings.fixed.on": {
+    "description": "Settings form: fixed replies choice: on."
+  },
+  "settings.fixed.silent": "Fixed replies: trial",
+  "@settings.fixed.silent": {
+    "description": "Health and the Modules page: the fixed replies run in trial while the module is on: would-be replies are logged, none is posted."
+  },
+  "settings.fixed_channels.label": "Fixed reply channels",
+  "@settings.fixed_channels.label": {
+    "description": "Settings form: label of the channels where fixed replies are given."
+  },
+  "settings.fixed_channels.help": "Where fixes are announced; threads under them count too.",
+  "@settings.fixed_channels.help": {
+    "description": "Settings form: help under the fixed reply channels."
+  },
+  "settings.fixed_ping.label": "Ping the asker",
+  "@settings.fixed_ping.label": {
+    "description": "Settings form: label of the toggle that lets a fixed reply ping who asked."
+  },
+  "settings.fixed_ping.help": "Fixed replies ping who asked.",
+  "@settings.fixed_ping.help": {
+    "description": "Settings form: help under the ping toggle."
+  },
   "cap_dismiss": "Dismiss hints",
   "@cap_dismiss": {
     "description": "Capability label (github.dismiss): delete a support hint another member got."
@@ -353,6 +486,14 @@
   "scope_reference_limit_exempt_help": "Their issue and pull request references aren't counted against the per-member limit.",
   "@scope_reference_limit_exempt_help": {
     "description": "Scope help (github.reference_limit_exempt)."
+  },
+  "scope_fixed_no_ping": "No fixed reply pings",
+  "@scope_fixed_no_ping": {
+    "description": "Scope label (github.fixed_no_ping): members a fixed reply never pings."
+  },
+  "scope_fixed_no_ping_help": "Fixed replies never ping them. When they answer someone with an issue, that person is pinged.",
+  "@scope_fixed_no_ping_help": {
+    "description": "Scope help (github.fixed_no_ping)."
   },
   "health.repositories": "Repositories",
   "@health.repositories": {
@@ -405,6 +546,26 @@
   "health.none_yet": "None yet",
   "@health.none_yet": {
     "description": "Health figure's value: no support hint would have been sent so far."
+  },
+  "health.fixed": "Fixed replies",
+  "@health.fixed": {
+    "description": "Health figure: replies saying that a fix is out, sent since the bot started; also the subject of their problems."
+  },
+  "health.fixes_waiting": "Fixes waiting",
+  "@health.fixes_waiting": {
+    "description": "Health figure: closed issues whose fix is not published yet."
+  },
+  "health.would_fixed": "Would announce",
+  "@health.would_fixed": {
+    "description": "Health figure in shadow mode or trial: how many fixed replies the bot would have sent."
+  },
+  "health.fixed_no_match": "No repository to match. Turn on Match",
+  "@health.fixed_no_match": {
+    "description": "Health problem of fixed replies: no GitHub repository has the setting Match on, so no issue can be tied to an extension."
+  },
+  "health.fixed_query": "GitHub query failing",
+  "@health.fixed_query": {
+    "description": "Health problem of fixed replies: GitHub doesn't answer what closed an issue."
   },
   "health.replies": "Replies",
   "@health.replies": {
@@ -489,15 +650,15 @@
   },
   "health.extensions_invalid": "Extension settings not valid",
   "@health.extensions_invalid": {
-    "description": "Health problem of support hints, which match extensions: the settings listing the extension repositories are invalid."
+    "description": "Health problem of support hints or fixed replies, which match extensions: the settings listing the extension repositories are invalid."
   },
   "health.extensions_none": "No extension repositories. Add one",
   "@health.extensions_none": {
-    "description": "Health problem of support hints, which match extensions: no extension repository is set."
+    "description": "Health problem of support hints or fixed replies, which match extensions: no extension repository is set."
   },
   "health.extensions_empty": "No extensions read yet",
   "@health.extensions_empty": {
-    "description": "Health problem of support hints, which match extensions: the extension repositories were not read yet."
+    "description": "Health problem of support hints or fixed replies, which match extensions: the extension repositories were not read yet."
   },
   "unsearched.token": "no GITHUB_TOKEN",
   "@unsearched.token": {

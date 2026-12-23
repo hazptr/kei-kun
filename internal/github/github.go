@@ -106,6 +106,16 @@ type Module struct {
 	// wouldReply counts the reference replies Shadow logged since the start.
 	wouldReply atomic.Int64
 
+	// Fixed replies (ADR 0027). mentionLimits is what a member's mentions may be; fixNames the
+	// repositories' names on GitHub, lower case, to their keys, as the job last read them (nil before);
+	// queryFails counts the closing query's failures in a row, under mu; fixedSent and wouldFix the
+	// replies sent, and in trial or Shadow only logged, since the start.
+	mentionLimits *refLimits
+	fixNames      atomic.Pointer[map[string]string]
+	queryFails    int
+	fixedSent     atomic.Int64
+	wouldFix      atomic.Int64
+
 	// filing is the account issues are filed as (ADR 0026); nil in tests without it.
 	filing *filing.Service
 }
@@ -143,7 +153,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 	m := &Module{
 		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, now: now,
 		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
-		limits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
+		limits: newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
@@ -165,8 +175,9 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider.
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
-// API implements webapi.Provider: the filing half's routes (ADR 0026 §13).
+// API implements webapi.Provider: the Fixes page (ADR 0027 §6) and the filing half's routes (ADR 0026 §13).
 func (m *Module) API(r *webapi.Router) {
+	webapi.Get(r.Need(capSettingsView), PathFixes, m.listFixes)
 	if m.filing != nil {
 		m.filing.API(r)
 	}
@@ -191,7 +202,7 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 // (without one the module requests nothing for the index and answers as if it were empty, §3) the
 // sync job every 30 s, the reply queue's workers
 // (references and hints; `actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
-// looks every 10 s for a reason to rebuild the map. With no repositories a sync run requests
+// looks every 10 s for a reason to rebuild the map, and the fixes job every 30 s (ADR 0027). With no repositories a sync run requests
 // nothing either.
 func (m *Module) Jobs() []core.Job {
 	var jobs []core.Job
@@ -206,7 +217,8 @@ func (m *Module) Jobs() []core.Job {
 	}
 	jobs = append(jobs, core.Every("sync", func() time.Duration { return syncEvery }, m.sync), m.queue.Job())
 	if m.catalogSrc != nil {
-		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun))
+		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun),
+			core.Every("fixes", func() time.Duration { return fixesTick }, m.runFixes))
 	}
 	return jobs
 }
@@ -222,14 +234,17 @@ func (m *Module) Drain(ctx context.Context) error {
 // otherwise the items, the oldest sync, the rate limit, the live lookups given up, a cut catalog
 // and a group per repository, with a problem while the token is rejected, hints run without a
 // catalog to match (invalid extension settings, no repositories, no extensions yet), and per
-// repository in any state but ok or failing. Never Down. github.hints is silent while trial keeps
-// the hints silent in a module On with repositories (ADR 0020 §1; in Shadow the host shows the
+// repository in any state but ok or failing. Never Down. github.hints and github.fixed are silent while trial keeps
+// the hints and the fixed replies silent in a module On with repositories (ADR 0020 §1; in Shadow the host shows the
 // mode). Filing's figures and problems come after the index's.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	var h core.Health
 	if s.Hints == HintsTrial && !m.inShadow && len(s.Repositories) > 0 {
 		h.Silent = []string{"github.hints"}
+	}
+	if s.Fixed == FixedTrial && !m.inShadow && len(s.Repositories) > 0 {
+		h.Silent = append(h.Silent, "github.fixed")
 	}
 	switch {
 	case len(s.Repositories) == 0:
@@ -278,7 +293,8 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	if n := m.live.givenUpCount(); n > 0 {
 		h.Headline(msgHealthGivenUp(), core.Count(n))
 	}
-	if !s.References && s.Hints == HintsOff {
+	m.fixesHealth(ctx, s, h)
+	if !s.References && s.Hints == HintsOff && !m.fixing(s) {
 		return
 	}
 	h.Figure(msgHealthScopeMisses(), core.Count(m.scopeMisses.Load()))
@@ -321,7 +337,7 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 	var paused []core.Problem
 	for _, ch := range m.limits.pausedChannels(now) {
 		// A channel where neither runs any more has nothing to fix.
-		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) {
+		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) || m.listedForFixed(s, ch) {
 			paused = append(paused, core.Problem{
 				State: core.StateDegraded, Subject: core.ChannelID(ch), Text: core.MsgHealthMissingPermissions(),
 			})
@@ -335,6 +351,12 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 func (m *Module) listedForHints(s *Settings, ch snowflake.ID) bool {
 	ok, _, _ := m.hintChannel(s, ch)
 	return ok
+}
+
+// listedForFixed reports whether fixed replies go to ch.
+func (m *Module) listedForFixed(s *Settings, ch snowflake.ID) bool {
+	_, ok := m.fixedChannel(s, ch)
+	return ok && m.fixing(s)
 }
 
 // indexState is what health shows of the index: the stored rows and item counts, each

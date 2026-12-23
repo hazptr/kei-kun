@@ -23,13 +23,19 @@ var (
 // mentions, custom emoji and timestamps. Each removed span becomes a space, so text on either
 // side of it doesn't join. Code comes out first: what is inside it is literal. Pure.
 func SkipText(content string) string {
-	s := fencePattern.ReplaceAllString(content, " ")
-	s = inlinePattern.ReplaceAllString(s, " ")
-	s = spoilerPattern.ReplaceAllString(s, " ")
-	s = skipQuotes(s)
+	s := SkipLiteral(content)
 	s = maskedPattern.ReplaceAllString(s, " ")
 	s = urlPattern.ReplaceAllString(s, " ")
 	return anglePattern.ReplaceAllString(s, " ")
+}
+
+// SkipLiteral is content without what its author doesn't say in the open: code blocks and inline code,
+// block quotes and spoilers; links and mentions stay. Pure.
+func SkipLiteral(content string) string {
+	s := fencePattern.ReplaceAllString(content, " ")
+	s = inlinePattern.ReplaceAllString(s, " ")
+	s = spoilerPattern.ReplaceAllString(s, " ")
+	return skipQuotes(s)
 }
 
 // skipQuotes drops block quotes: a line starting `> ` (leading spaces allowed), and everything
