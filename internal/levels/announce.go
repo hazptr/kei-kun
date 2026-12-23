@@ -160,7 +160,7 @@ type channelUps struct {
 
 // announce announces ups, the level-ups of a flush that landed (§16): nothing while announce is
 // off; else one message per channel, at most announceLines lines, under the channel limit, logged
-// rather than queued in shadow mode. It makes no Discord call and doesn't block.
+// rather than queued in Shadow. It makes no Discord call and doesn't block.
 func (m *Module) announce(ctx context.Context, ups []levelUp) {
 	if len(ups) == 0 {
 		return
@@ -195,7 +195,7 @@ func byChannel(s *Settings, ups []levelUp) []channelUps {
 }
 
 // announceIn announces g: the lines past announceLines, a configured channel the cache lacks, a
-// paused channel and a channel over its limit drop what they hold and count it; in shadow mode
+// paused channel and a channel over its limit drop what they hold and count it; in Shadow
 // the message is logged and counted; else it is queued, keyed by the channel.
 func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now time.Time) {
 	ups := g.ups
@@ -209,7 +209,7 @@ func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now 
 		m.announceDropped.Add(n)
 		return
 	}
-	if m.silent(s) {
+	if m.inShadow {
 		m.wouldAnnounce.Add(n)
 		m.log.InfoContext(ctx, "would announce", slog.Uint64("channel", uint64(g.ch)), slog.String("members", upsText(ups)))
 		m.recordAnnouncement(ctx, g.ch, ups)
@@ -268,15 +268,14 @@ func (m *Module) channelCached(ch snowflake.ID) bool {
 	return ok
 }
 
-// sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Announcements
-// turned silent, another mode or (channel mode) another announce_channel
-// meanwhile, or ch paused, send nothing. A refusal for missing access or permissions
+// sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Another mode
+// (off included) or (channel mode) another announce_channel meanwhile, or ch paused, sends nothing. A refusal for missing access or permissions
 // pauses ch for pauseFor; Unknown Channel marks it missing for health; both are logged and
 // return nil. Every failure counts the members as dropped; any other is returned. The call is
 // observed under routeAnnounce, which pauses the queue on transient failures.
 func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch snowflake.ID, mc discord.MessageCreate, n int64) error {
 	s := m.settings.Current()
-	if m.silent(&s) || s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||
+	if s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||
 		m.limits.isPaused(ch, m.mono()) {
 		m.announceDropped.Add(n)
 		return nil
@@ -304,7 +303,7 @@ func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch sno
 }
 
 // announceHealth adds the announcements' part of health while they are on: those made and dropped,
-// while silent those logged, and a problem while the channel of channel mode is missing (the cache
+// in Shadow those logged, and a problem while the channel of channel mode is missing (the cache
 // lacks it or Discord answered Unknown Channel) and per paused channel they still go to.
 func (m *Module) announceHealth(s *Settings, now time.Time, h *core.Health, since, shadow *core.Group) {
 	since.Figures = append(since.Figures,
@@ -312,7 +311,7 @@ func (m *Module) announceHealth(s *Settings, now time.Time, h *core.Health, sinc
 	if n := m.announceDropped.Load(); n > 0 {
 		h.Headline(msgHealthAnnounceDropped(), core.Count(n))
 	}
-	if m.silent(s) {
+	if m.inShadow {
 		shadow.Figures = append(shadow.Figures,
 			core.Figure{Label: msgHealthWouldAnnounce(), Value: core.Count(m.wouldAnnounce.Load())})
 	}

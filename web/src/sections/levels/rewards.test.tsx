@@ -26,7 +26,7 @@ function levelsApi(
     answer = () => new Error("unexpected send"),
     caps = ["levels.rewards"],
     sections = [levelsSection, settingsSection],
-    preview = { members: 42 },
+    preview = { members: 42, syncs: "on" },
   }: {
     answer?: (s: Sent) => unknown;
     preview?: ResyncPreview | Error;
@@ -315,6 +315,38 @@ describe("rewards page", () => {
     ).toBeDefined();
   });
 
+  it("says when reward roles are off, and links the setting", async () => {
+    const { api } = levelsApi([rewards({ syncs: "off" })]);
+    render(api);
+    await screen.findByText("Regular");
+    expect(
+      within(syncs()).getByRole("link", { name: "Give reward roles: off" }).getAttribute("href"),
+    ).toBe("/m/settings/levels#reward_roles");
+    expect(within(syncs()).queryByText("Silent")).toBeNull();
+  });
+
+  it("says so without a link for a viewer without the settings", async () => {
+    const { api } = levelsApi([rewards({ syncs: "off" })], { sections: [levelsSection] });
+    render(api);
+    await screen.findByText("Regular");
+    expect(within(syncs()).getByText("Give reward roles: off")).toBeDefined();
+    expect(within(syncs()).queryByRole("link")).toBeNull();
+  });
+
+  it("offers no Resync while reward roles are off", async () => {
+    const { api, sent } = levelsApi([rewards({ syncs: "off" })], {
+      preview: { members: 42, syncs: "off" },
+    });
+    const { user } = render(api);
+    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await within(dialog).findByText("Give reward roles: off");
+    expect(
+      (within(dialog).getByRole("button", { name: "Resync" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
   it("reloads while syncs wait, and stops once the outbox is empty", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -337,7 +369,7 @@ describe("rewards page", () => {
   });
 
   it("offers no Resync until the count is in, nor with no member to resync", async () => {
-    const { api } = levelsApi([rewards()], { preview: { members: 0 } });
+    const { api } = levelsApi([rewards()], { preview: { members: 0, syncs: "on" } });
     const { user } = render(api);
     await user.click(await screen.findByRole("button", { name: "Resync" }));
     const dialog = await screen.findByRole("alertdialog");

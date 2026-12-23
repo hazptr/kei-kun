@@ -24,11 +24,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
-// annSettings are enabled() announcing in mode, out of shadow, every award exactly 100 XP (level 1
+// annSettings are enabled() announcing in mode, every award exactly 100 XP (level 1
 // from nothing), announce_channel chanB.
 func annSettings(mode AnnounceMode) Settings {
 	s := enabled()
-	s.Shadow, s.Announce, s.AnnounceChannel = false, mode, chanB
+	s.Announce, s.AnnounceChannel = mode, chanB
 	s.XPMin, s.XPMax = 100, 100
 	return s
 }
@@ -336,44 +336,12 @@ func TestAnnounceLocale(t *testing.T) {
 	}
 }
 
-// TestAnnounceShadow: in shadow mode a level-up is logged (would announce) and counted, never sent.
-func TestAnnounceShadow(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		s := annSettings(AnnounceHere)
-		s.Shadow = true
-		e := newAnnEnv(t, s)
-		defer e.stop()
-		e.say(t, member1, chanA)
-		e.flush()
-		if got := e.sent(); len(got) != 0 {
-			t.Fatalf("sent %+v in shadow mode", got)
-		}
-		if a, d, w := e.counts(); a != 0 || d != 0 || w != 1 {
-			t.Errorf("counts %d, %d, %d; want 0, 0, 1 would", a, d, w)
-		}
-		if n := e.logs.count(slog.LevelInfo, "would announce"); n != 1 {
-			t.Errorf("%d would announce logs, want 1", n)
-		}
-		if got := e.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindLevelUp || got[0].Channel != chanA ||
-			!slices.Equal(got[0].Users, []snowflake.ID{member1}) || len(got[0].Detail.Levels) != 1 || got[0].Detail.Levels[0] < 1 {
-			t.Errorf("shadow log %+v", got)
-		}
-		if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Would announce") != "1" || h.Worst() != core.StateOK {
-			t.Errorf("health %+v, want OK with Would announce 1", h)
-		}
-	})
-}
-
 // TestAnnounceModuleShadow: in module Shadow (ADR 0020 §1) an announcement is logged and counted
-// as would, never sent, with levels.shadow off; health names no silent switch (the host shows the
-// mode), while On with levels.shadow on names levels.shadow.
+// as would, never sent, health naming no silent switch (the host shows the mode).
 func TestAnnounceModuleShadow(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := annSettings(AnnounceHere)
-		s.Shadow = false
-		h := newHarnessIn(t, s, time.Now, maxHeld, i18ntest.Catalog(t).Printer())
+		h := newHarnessIn(t, annSettings(AnnounceHere), time.Now, maxHeld, i18ntest.Catalog(t).Printer())
 		h.m.EnterShadow()
 		e := &annEnv{harness: h, stop: startJobs(t, h.m)}
 		synctest.Wait()
@@ -385,16 +353,17 @@ func TestAnnounceModuleShadow(t *testing.T) {
 		if a, d, w := e.counts(); a != 0 || d != 0 || w != 1 {
 			t.Errorf("counts %d, %d, %d; want 0, 0, 1 would", a, d, w)
 		}
+		if n := e.logs.count(slog.LevelInfo, "would announce"); n != 1 {
+			t.Errorf("%d would announce logs, want 1", n)
+		}
+		if got := e.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindLevelUp || got[0].Channel != chanA ||
+			!slices.Equal(got[0].Users, []snowflake.ID{member1}) || len(got[0].Detail.Levels) != 1 || got[0].Detail.Levels[0] < 1 {
+			t.Errorf("shadow log %+v", got)
+		}
 		if hl := e.m.Health(t.Context()); len(hl.Silent) != 0 || healthtest.Figure(&hl, "Would announce") != "1" {
 			t.Errorf("health %+v, want Would announce 1 and nothing silent", hl)
 		}
 	})
-	shadowed := annSettings(AnnounceHere)
-	shadowed.Shadow = true
-	on := newHarness(t, shadowed, time.Now, maxHeld)
-	if hl := on.m.Health(t.Context()); !slices.Equal(hl.Silent, []string{"levels.shadow"}) {
-		t.Errorf("On with levels.shadow: silent %q", hl.Silent)
-	}
 }
 
 // TestAnnounceOnlyEarned: only XP the flush adds announces. XP another writer set (/xp, the
@@ -662,7 +631,7 @@ func TestAnnounceLandedOnce(t *testing.T) {
 }
 
 // TestAnnounceQueuedRecheck: an announcement waiting on the queue is dropped and counted when,
-// before it is sent, announcements turn silent, the mode changes or announce_channel changes; one whose
+// before it is sent, announcements are turned off, the mode changes or announce_channel changes; one whose
 // destination still holds is sent.
 func TestAnnounceQueuedRecheck(t *testing.T) {
 	t.Parallel()
@@ -676,7 +645,7 @@ func TestAnnounceQueuedRecheck(t *testing.T) {
 		{name: "here to channel", mode: AnnounceHere, change: func(s *Settings) { s.Announce = AnnounceChannel }},
 		{name: "channel to here", mode: AnnounceChannel, change: func(s *Settings) { s.Announce = AnnounceHere }},
 		{name: "channel moved", mode: AnnounceChannel, change: func(s *Settings) { s.AnnounceChannel = chanA }},
-		{name: "shadow", mode: AnnounceChannel, change: func(s *Settings) { s.Shadow = true }},
+		{name: "off", mode: AnnounceChannel, change: func(s *Settings) { s.Announce = AnnounceOff }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

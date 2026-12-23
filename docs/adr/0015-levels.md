@@ -1126,3 +1126,6 @@ L5 and L6 may run beside L3 and L4.
   - **One function, not `PrepareXP` and `Run`**: there is nothing to confirm between the two.
   - **Who sees what** on the member page: level, rank, XP and messages are every viewer's, as
     `/rank` shows them to everyone; the changes with their reasons need `levels.xp`.
+- 2026-12-23, `levels-split`: **`shadow` is replaced by `reward_roles`** (Bool, default `false`), for the role changes
+  alone (§2, §7); announcements follow `announce` alone (§16). Shadow is the module's mode
+  ([ADR 0020](0020-module-modes.md)). The cutover's step 2 (§12) is the module On with `reward_roles` on.

@@ -54,7 +54,7 @@ describe("rewards page in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
   });
 
-  it("leaves no English in the role syncs and the resync dialog", async () => {
+  it("leaves no English in the role syncs while reward roles are off", async () => {
     const { user } = renderApp(
       fakeApi({
         me: () => {
@@ -64,7 +64,31 @@ describe("rewards page in en-XA", () => {
         get: <T,>(path: string) =>
           Promise.resolve(
             (path.endsWith("/resync")
-              ? { members: 7 }
+              ? { members: 7, syncs: "off" }
+              : rewards({ syncs: "off" })) as T,
+          ),
+      }),
+      { path: "/m/levels/rewards", sections: [section] },
+    );
+    await screen.findByRole("link", { name: pseudo("Give reward roles: off") });
+    await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
+    await within(await screen.findByRole("alertdialog")).findByText(
+      pseudo("Give reward roles: off"),
+    );
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in the role syncs and and the resync dialog", async () => {
+    const { user } = renderApp(
+      fakeApi({
+        me: () => {
+          const m = me({ sections: [levelsSection, settingsSection] });
+          return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "settings.view"] });
+        },
+        get: <T,>(path: string) =>
+          Promise.resolve(
+            (path.endsWith("/resync")
+              ? { members: 7, syncs: "shadow" }
               : rewards({ syncs: "shadow", outbox: { due: 0, retrying: 0 } })) as T,
           ),
         send: <T,>() => Promise.resolve({ queued: 7, outbox: { due: 7, retrying: 2 } } as T),

@@ -74,7 +74,7 @@ describe("import page", () => {
     const steps = within(screen.getByRole("region", { name: "Cutover" })).getAllByRole("listitem");
     expect(steps.map((s) => s.textContent)).toEqual([
       "Rewards set as Amari'sRewards",
-      "Levels on, role changes not silentModulesSettings",
+      "Levels on, Give reward roles onModulesSettings",
       "Amari levelling stopped",
       "Leaderboard exported, dry run, import",
       "Left members marked (reconcile, minutes)",

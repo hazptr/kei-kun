@@ -46,7 +46,9 @@ describe("member page's Levels panel in en-XA", () => {
           return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "levels.xp"] });
         },
         get: <T,>(path: string) =>
-          Promise.resolve((path === memberLevelsPath(ana) ? levels : { members: 1 }) as T),
+          Promise.resolve(
+            (path === memberLevelsPath(ana) ? levels : { members: 1, syncs: "on" }) as T,
+          ),
         send: <T,>(_: string, path: string, body?: unknown) => {
           if (path !== memberXPPath(ana)) {
             return Promise.resolve({ queued: 1, outbox: { due: 1, retrying: 0 } } as T);

@@ -275,7 +275,7 @@ func TestDatabaseWins(t *testing.T) {
 		"github":      {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 		"filing":      {"group": "filing", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
-		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
+		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true"},
 		"mod":         {"group": "mod", "version": "1", "seeded": "false", "valid": "true"},
 		"emoji":       {"group": "emoji", "version": "1", "seeded": "false", "valid": "true"},
 	}

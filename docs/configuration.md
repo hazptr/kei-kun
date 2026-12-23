@@ -93,7 +93,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
 - Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
-  whether it is `valid`, and for tags and levels their `shadow` switch.
+  whether it is `valid`, and for tags its `shadow` switch.
 - The [settings CLI](#settings-cli) changes a stored group. A development database can also be recreated (`docker compose down
   -v`) to seed again from `.env`; that also recreates development databases made before the store
   (its migration was edited in place before the first deployment).
@@ -476,7 +476,7 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
 | `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references, hints and fixed replies; Shadow keeps the index and logs replies, hints and fixed replies (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
-| `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.shadow` keeps roles and announcements silent. |
+| `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.reward_roles` turns the role changes on and `levels.announce` the announcements. |
 | `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
 
 The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
@@ -523,10 +523,10 @@ and reports health.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `levels` `shadow` | `true` | | *Roles and announcements: silent*. In a module On, role changes and level-up announcements are logged (`would sync roles`, `would announce`) and counted, not made or sent. XP is counted either way. No effect in Shadow. |
 | `levels` `cooldown` | `1m` | `10s` to `1h` | Least time between two awards to one member. |
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
+| `levels` `reward_roles` | `false` | | *Give reward roles*: whether reward roles are given and taken. Turning it on changes roles from then on; a resync gives them to members who have the level already. Announcements don't depend on it. No effect in Shadow, where role changes are logged. |
 | `levels` `reward_mode` | `stack` | `stack`, `replace` | `stack`: a member holds the reward roles of every level reached; `replace`: only those of the highest rewarded level reached. |
 | `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. Members who earn none are the scope `levels.no_xp` ([access](access.md)). |
 | `levels` `announce` | `off` | `off`, `here`, `channel` | Level-up announcements: none, in the channel (or thread) where the member's award reached the level, or in `announce_channel`. Each pings only the member. |

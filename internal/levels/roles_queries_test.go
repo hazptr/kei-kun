@@ -387,7 +387,7 @@ func TestSyncAgainstPostgres(t *testing.T) {
 	exec(t, pool, `INSERT INTO level_role_syncs (guild_id, user_id, from_level, next_at, attempts, gen)
 		VALUES ($1, $2, 4, now(), 0, 3)`, db.ID64(g), db.ID64(member1))
 	h := pgModule(t, pool, g, newClock())
-	h.set.update(func(s *Settings) { s.Shadow = false })
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	cacheRoles(h)
 	h.cacheMember(member1)
 	due, err := h.m.roles.dueSyncs(t.Context(), nil, syncBatch)

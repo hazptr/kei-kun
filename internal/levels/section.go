@@ -241,11 +241,13 @@ func roleText(id snowflake.ID, name string) string {
 	return "@" + name + " (" + id.String() + ")"
 }
 
-// syncsState is whether role syncs make their changes under s: not while silent (Shadow, or
-// levels.shadow).
+// syncsState is what role syncs do under s.
 func (m *Module) syncsState(s *Settings) SyncsState {
-	if m.silent(s) {
+	switch {
+	case m.inShadow:
 		return SyncsShadow
+	case m.rolesDropped(s):
+		return SyncsOff
 	}
 	return SyncsOn
 }
@@ -270,13 +272,14 @@ func (m *Module) resyncPreview(r *http.Request) (ResyncPreview, error) {
 	if err != nil {
 		return ResyncPreview{}, fmt.Errorf("resync count: %w", err)
 	}
-	return ResyncPreview{Members: n}, nil
+	s := m.settings.Current()
+	return ResyncPreview{Members: n, Syncs: m.syncsState(&s)}, nil
 }
 
 // resync answers POST /resync: a full sync queued for every member in the server whose XP reaches
 // the lowest reward, or for req.Member alone whatever their XP, as `levels resync [--member]`
 // (Resync) does, rolesync woken to take them; the count and the outbox after. Allowed while levels
-// is off or in shadow: the rows wait, or are logged.
+// is in Shadow, where the rows are logged, and with reward_roles off, where rolesync drops them.
 func (m *Module) resync(r *http.Request, req ResyncRequest) (Resynced, error) {
 	ctx := r.Context()
 	n, err := m.roles.resync(ctx, req.Member)

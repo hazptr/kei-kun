@@ -399,3 +399,9 @@ extensions.repositories      # the repositories the three repo modules read
   In Shadow, `on` behaves as `trial`: mentions and fixes are stored, the reply is logged `would reply fixed` and
   recorded as `trial`, so turning on sends nothing old.
 - 2026-12-23, [ADR 0031](0031-shadow-log.md): **what a module in Shadow, or a silent inner switch, would have done is stored** and listed on the dashboard's Shadow log, beside the log lines.
+- 2026-12-23, `levels-split`: **`levels.shadow` is gone**, and with it "Roles and announcements: silent". It tied
+  two features to one switch. `levels.reward_roles` (default off) governs the role changes and `levels.announce` the
+  announcements; both are plain settings, not silent switches: off does nothing and logs nothing, and a trial is
+  the module's Shadow. The inner silent switches are `tags.shadow`, `github.hints` and `github.fixed`. The rewards API's
+  `syncs` is `on`, `off` or `shadow`. With `reward_roles` off the role syncs waiting are deleted, so turning it on
+  gives nothing for the time before; *Resync* does. Migration `00060` keeps silent what was silent.

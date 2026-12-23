@@ -24,7 +24,8 @@ import (
 // one item per member, and the item computes the change from the member's current XP and the
 // rewards, makes it on Discord and deletes the row, or backs it off on a transient failure. Every
 // write an item makes to its row is conditional on the generation it read, so a merge while it
-// ran leaves the merged row due.
+// ran leaves the merged row due. With reward_roles off (and the module On) rolesync drops the rows
+// instead, so turning it on changes roles from then on only; `levels resync` catches up the rest.
 
 const (
 	// rolesyncEvery is rolesync's interval; a flush, a join or reconcile that queued a sync, the
@@ -53,7 +54,7 @@ const (
 	backOffFirst = time.Minute
 	backOffMax   = time.Hour
 
-	// wouldSyncKept is how many members shadow mode's health lists.
+	// wouldSyncKept is how many members Shadow's health lists.
 	wouldSyncKept = 5
 
 	// routeRoles is the role calls' route: AddMemberRole, RemoveMemberRole. routeMember is the
@@ -99,6 +100,8 @@ type rolesDB interface {
 	rewards(ctx context.Context) ([]reward, error)
 	// deleteSync deletes user's row if its gen is still gen; false if it isn't (or is gone).
 	deleteSync(ctx context.Context, user snowflake.ID, gen int64) (bool, error)
+	// clearSyncs deletes every row, those backed off too, and returns how many.
+	clearSyncs(ctx context.Context) (int64, error)
 	// backOff counts an attempt on user's row and makes it due after delay, if its gen is still
 	// gen; false if it isn't (or is gone).
 	backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error)
@@ -233,8 +236,13 @@ func (m *Module) rolesyncJob(ctx context.Context) error {
 	}
 }
 
+// rolesDropped reports whether role syncs due are dropped: reward_roles off (s) in a module On. In
+// Shadow they are computed and logged whatever it says.
+func (m *Module) rolesDropped(s *Settings) bool { return !s.RewardRoles && !m.inShadow }
+
 // rolesync refreshes the rewards health reads, then reads up to syncBatch due rows not queued
-// already and queues one item per member. Nothing but the rewards before
+// already and queues one item per member; with the syncs dropped (rolesDropped) it deletes every
+// row instead. Nothing but the rewards before
 // the guild is cached (the rows wait), and nothing while the queue holds roleQueueSize syncs. A failed read is logged
 // at warn; the next run retries.
 func (m *Module) rolesync(ctx context.Context) {
@@ -246,6 +254,15 @@ func (m *Module) rolesync(ctx context.Context) {
 		return
 	}
 	m.rewardSnap.Store(&rewards)
+	if s := m.settings.Current(); m.rolesDropped(&s) {
+		n, cerr := m.roles.clearSyncs(ctx)
+		if cerr != nil {
+			m.log.WarnContext(ctx, "rolesync failed", slog.Any("err", cerr))
+		} else if n > 0 {
+			m.log.DebugContext(ctx, "role syncs dropped: reward_roles off", slog.Int64("count", n))
+		}
+		return
+	}
 	if _, terr := m.botTop(); terr != nil {
 		m.log.DebugContext(ctx, "rolesync waits for the guild", slog.Any("err", terr))
 		return
@@ -362,8 +379,12 @@ func backOffDelay(attempts int) time.Duration {
 
 // syncRoles computes r's change from the member's current XP (stored plus unsaved) and the
 // rewards the bot can give (the others, above it, managed or deleted, are left out before the
-// member is read) and makes it, or logs it in shadow mode.
+// member is read) and makes it, or logs it in Shadow. A sync queued before reward_roles went off
+// is done without either.
 func (m *Module) syncRoles(ctx context.Context, s *Settings, r *syncRow) syncOutcome {
+	if m.rolesDropped(s) {
+		return syncDone
+	}
 	log := m.log.With(slog.Uint64("member", uint64(r.user)))
 	xp, rewards, err := m.roles.syncState(ctx, r.user)
 	if err != nil {
@@ -395,7 +416,7 @@ func (m *Module) syncRoles(ctx context.Context, s *Settings, r *syncRow) syncOut
 	if len(add) == 0 && len(remove) == 0 {
 		return syncDone
 	}
-	if m.silent(s) {
+	if m.inShadow {
 		log.InfoContext(ctx, "would sync roles", slog.Int("level", l), slog.Any("add", add), slog.Any("remove", remove))
 		m.noteWouldSync(r.user)
 		m.wouldLog.Record(ctx, shadowlog.Entry{
@@ -488,14 +509,14 @@ func (m *Module) changeRoles(ctx context.Context, user snowflake.ID, l int, add,
 	return syncDone
 }
 
-// wouldSync is shadow mode's count of syncs it logged and the last members.
+// wouldSync is Shadow's count of syncs it logged and the last members.
 type wouldSync struct {
 	mu   sync.Mutex
 	n    int64
 	last []snowflake.ID // newest last, at most wouldSyncKept
 }
 
-// noteWouldSync counts a sync shadow mode logged for user.
+// noteWouldSync counts a sync Shadow logged for user.
 func (m *Module) noteWouldSync(user snowflake.ID) {
 	w := &m.would
 	w.mu.Lock()
@@ -507,15 +528,15 @@ func (m *Module) noteWouldSync(user snowflake.ID) {
 	w.last = append(w.last, user)
 }
 
-// rolesHealth adds the role rewards' part of health: the roles changed and refused, while silent
+// rolesHealth adds the role rewards' part of health: the roles changed and refused, in Shadow
 // the syncs logged with the last members, and a problem per reward role the bot can't give.
-func (m *Module) rolesHealth(s *Settings, h *core.Health, since, shadow *core.Group) {
+func (m *Module) rolesHealth(h *core.Health, since, shadow *core.Group) {
 	since.Figures = append(since.Figures,
 		core.Figure{Label: msgHealthRolesChanged(), Value: core.Count(m.rolesChanged.Load())})
 	if n := m.rolesRefused.Load(); n > 0 {
 		h.Headline(msgHealthRolesRefused(), core.Count(n))
 	}
-	if m.silent(s) {
+	if m.inShadow {
 		m.would.mu.Lock()
 		n := m.would.n
 		last := make(core.List, len(m.would.last)) // newest first

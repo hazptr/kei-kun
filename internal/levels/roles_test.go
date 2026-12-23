@@ -121,10 +121,10 @@ func TestBackOffDelay(t *testing.T) {
 	}
 }
 
-// roleSettings are enabled() out of shadow, rewards stacking.
+// roleSettings are enabled() giving reward roles, rewards stacking.
 func roleSettings() Settings {
 	s := enabled()
-	s.Shadow = false
+	s.RewardRoles = true
 	return s
 }
 
@@ -517,50 +517,117 @@ func TestSyncMergeWhileRunning(t *testing.T) {
 	})
 }
 
-// TestSyncShadow: shadow mode computes the change, logs it, counts it in health with the member,
-// calls nothing and deletes the row.
+// TestSyncShadow: in module Shadow (ADR 0020 §1) a sync is computed, logged and counted in health
+// with the member, whatever reward_roles says; nothing is called and the row goes.
 func TestSyncShadow(t *testing.T) {
 	t.Parallel()
+	for _, on := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			s := roleSettings()
+			s.RewardRoles = on
+			h := newRoleHarness(t, s)
+			h.m.EnterShadow()
+			h.db.setXP(member1, Cum(10))
+			h.cacheMember(member1, rTop)
+			h.db.merge(member1, true, 0)
+			done := h.rest.Forbid(t)
+			h.syncNow(t)
+			done()
+			if len(h.rest.Calls()) != 0 {
+				t.Errorf("reward_roles %v: calls = %v, want none", on, h.rest.Calls())
+			}
+			if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
+				t.Errorf("reward_roles %v: row left %v, would sync logs %d; want deleted, 1", on, ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+			}
+			if got := h.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindRoles || !slices.Equal(got[0].Users, []snowflake.ID{member1}) ||
+				!slices.Equal(got[0].Detail.Levels, []int{10}) || len(got[0].Detail.Add) == 0 || !slices.Contains(got[0].Detail.Remove, rTop) {
+				t.Errorf("reward_roles %v: shadow log %+v", on, got)
+			}
+			hl := h.m.Health(t.Context())
+			if healthtest.Figure(&hl, "Would sync roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {
+				t.Errorf("reward_roles %v: health = %+v, want Would sync roles 1 with the member", on, hl.Groups)
+			}
+		})
+	}
+}
+
+// TestSyncOff: with reward_roles off every sync waiting goes, one backed off included, with no call
+// and nothing logged as would, so turning it on gives nothing for the time before; a level-up after
+// that gives its role, and a resync the rest.
+func TestSyncOff(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		h := newRoleHarness(t, enabled())
-		h.db.setXP(member1, Cum(10))
-		h.cacheMember(member1, rTop)
-		h.db.merge(member1, true, 0)
-		done := h.rest.Forbid(t)
+		h := newRoleHarness(t, roleSettings())
+		for _, u := range []snowflake.ID{member1, member2} {
+			h.db.setXP(u, Cum(5))
+			h.cacheMember(u)
+		}
+		h.db.merge(member2, true, 0)
+		down := true
+		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordErr(http.StatusBadGateway, 0), func(discordtest.Call) bool { return down })
 		h.syncNow(t)
-		done()
-		if len(h.rest.Calls()) != 0 {
-			t.Errorf("calls = %v, want none", h.rest.Calls())
+		if s, ok := h.db.sync(member2); !ok || s.attempts != 1 {
+			t.Fatalf("member 2: %+v, %v; want backed off", s, ok)
 		}
-		if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
-			t.Errorf("row left %v, would sync logs %d; want deleted, 1", ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+		down = false
+		before := len(h.rest.Calls())
+
+		h.set.update(func(s *Settings) { s.RewardRoles = false })
+		h.db.merge(member1, false, 4)
+		h.syncNow(t)
+		for _, u := range []snowflake.ID{member1, member2} {
+			if s, ok := h.db.sync(u); ok {
+				t.Errorf("sync of %d left: %+v", u, s)
+			}
 		}
-		if got := h.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindRoles || !slices.Equal(got[0].Users, []snowflake.ID{member1}) ||
-			!slices.Equal(got[0].Detail.Levels, []int{10}) || len(got[0].Detail.Add) == 0 || !slices.Contains(got[0].Detail.Remove, rTop) {
-			t.Errorf("shadow log %+v", got)
+		if n := h.logs.count(slog.LevelInfo, "would sync roles"); n != 0 {
+			t.Errorf("%d would sync logs, want none", n)
 		}
-		hl := h.m.Health(t.Context())
-		if healthtest.Figure(&hl, "Would sync roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {
-			t.Errorf("health = %+v, want Would sync roles 1 with the member", hl.Groups)
+		if hl := h.m.Health(t.Context()); healthtest.Figure(&hl, "Would sync roles") != "" || len(hl.Silent) != 0 {
+			t.Errorf("health %s, silent %q; want no Shadow figures", healthtest.Text(&hl), hl.Silent)
+		}
+
+		h.set.update(func(s *Settings) { s.RewardRoles = true })
+		time.Sleep(2 * backOffMax)
+		h.syncNow(t)
+		if got := h.rest.Calls()[before:]; len(got) != 0 {
+			t.Errorf("calls after turning it on = %+v, want none", got)
+		}
+		h.db.setXP(member1, Cum(10))
+		h.db.merge(member1, false, 9)
+		h.syncNow(t)
+		if got := roleCallsFrom(h.rest, 0)[member1]; !slices.Equal(got, []string{plus(rMid)}) {
+			t.Errorf("calls after a level-up = %v, want level 10's role alone", got)
+		}
+		if n, err := h.m.roles.resync(t.Context(), member2); err != nil || n != 1 {
+			t.Fatalf("resync = %d, %v", n, err)
+		}
+		changes := len(h.rest.RoleChanges())
+		h.syncNow(t)
+		if got := roleCallsFrom(h.rest, changes)[member2]; !slices.Equal(got, []string{plus(rLow), plus(rLow2)}) {
+			t.Errorf("calls after a resync = %v, want level 5's roles", got)
 		}
 	})
 }
 
-// TestSyncModuleShadow: in module Shadow (ADR 0020 §1) a sync is logged, not made, with
-// levels.shadow off: no Discord write.
-func TestSyncModuleShadow(t *testing.T) {
+// TestSyncOffWhileQueued: a sync handed to the role queue before reward_roles went off makes no call.
+func TestSyncOffWhileQueued(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newRoleHarness(t, roleSettings())
-		h.m.EnterShadow()
-		h.db.setXP(member1, Cum(10))
-		h.cacheMember(member1, rTop)
+		h.db.setXP(member1, Cum(5))
+		h.cacheMember(member1)
+		h.global.set(time.Now().Add(time.Minute))
 		h.db.merge(member1, true, 0)
-		done := h.rest.Forbid(t)
 		h.syncNow(t)
-		done()
-		if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
-			t.Errorf("row left %v, would sync logs %d; want deleted, 1", ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+		h.set.update(func(s *Settings) { s.RewardRoles = false })
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if len(h.rest.Calls()) != 0 {
+			t.Errorf("calls = %v, want none", h.rest.Calls())
+		}
+		if _, ok := h.db.sync(member1); ok || len(h.m.queuedSyncs()) != 0 {
+			t.Errorf("row left %v, queued %v; want neither", ok, h.m.queuedSyncs())
 		}
 	})
 }

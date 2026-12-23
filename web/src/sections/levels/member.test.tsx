@@ -39,7 +39,7 @@ function memberApi({
         return l instanceof Error ? Promise.reject(l) : Promise.resolve(l as T);
       }
       return path === `${resyncPath}?member=${ana}`
-        ? Promise.resolve({ members: 1 } as T)
+        ? Promise.resolve({ members: 1, syncs: "on" } as T)
         : Promise.reject(new Error(`unexpected ${path}`));
     },
     send: <T,>(method: string, path: string, body?: unknown) => {

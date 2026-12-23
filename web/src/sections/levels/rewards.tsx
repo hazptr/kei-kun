@@ -12,6 +12,7 @@ import {
   StateAboveBot,
   StateDeleted,
   StateManaged,
+  SyncsOff,
   SyncsShadow,
 } from "@/api/gen/levels";
 import { CodeNotFound, CodeValidation } from "@/api/gen/webapi";
@@ -124,7 +125,7 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
           {t("levels.count", { count: rewards.rewards.length, max: MaxRewards })}
         </span>
       </div>
-      <SyncsPanel rewards={rewards} canEdit={canEdit} />
+      <SyncsPanel rewards={rewards} canEdit={canEdit} settings={settings} />
       {canEdit && <AddForm rewards={rewards} />}
       {remove.isError && <Problem error={remove.error} />}
       {rewards.rewards.length === 0 ? (
@@ -167,16 +168,18 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
   );
 }
 
-/** The role syncs waiting, whether they run, and for levels.rewards Resync. */
+/** The role syncs waiting, whether they run (off: with the setting, for who can open it), and for
+ * levels.rewards Resync. */
 function SyncsPanel({
   rewards,
   canEdit,
+  settings,
 }: {
   readonly rewards: Rewards;
   readonly canEdit: boolean;
+  readonly settings: boolean;
 }) {
   const { outbox, syncs } = rewards;
-  const shadow = syncs === SyncsShadow;
   return (
     <section aria-label={t("levels.syncs")} className="flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -186,7 +189,18 @@ function SyncsPanel({
             ? t("levels.syncs.idle")
             : t("levels.syncs.pending", { due: outbox.due, retrying: outbox.retrying })}
         </span>
-        {shadow && <Badge variant="secondary">{t("levels.syncs.shadow")}</Badge>}
+        {syncs === SyncsShadow && <Badge variant="secondary">{t("levels.syncs.shadow")}</Badge>}
+        {syncs === SyncsOff && (
+          <Badge variant="secondary" asChild={settings}>
+            {settings ? (
+              <Link to="/m/settings/levels#reward_roles" className="underline underline-offset-2">
+                {t("levels.syncs.off")}
+              </Link>
+            ) : (
+              t("levels.syncs.off")
+            )}
+          </Badge>
+        )}
       </div>
       {canEdit && <ResyncButton label="levels.resync" />}
     </section>

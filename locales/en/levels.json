@@ -78,17 +78,17 @@
   "@settings.title": {
     "description": "Settings form: heading of the levels settings group (members earn XP for chatting and reach levels)."
   },
-  "settings.shadow.label": "Roles and announcements: silent",
-  "@settings.shadow.label": {
-    "description": "Settings form: label of the levels' shadow toggle, also how Health and the Modules page name it while on: reward role changes and level-up announcements are logged and not made; XP is counted."
-  },
-  "settings.shadow.help": "Log role changes and announcements; make none. XP counts.",
-  "@settings.shadow.help": {
-    "description": "Settings form: help under the levels' shadow toggle."
-  },
   "settings.section.rewards": "Role rewards",
   "@settings.section.rewards": {
     "description": "Settings form: heading of the section about the roles members get when they reach chosen levels."
+  },
+  "settings.reward_roles.label": "Give reward roles",
+  "@settings.reward_roles.label": {
+    "description": "Settings form: label of the switch that lets the bot give and take the reward roles as members reach levels. It has no effect on level-up announcements."
+  },
+  "settings.reward_roles.help": "Press Resync to give roles to members who already have the level.",
+  "@settings.reward_roles.help": {
+    "description": "Settings form: help under the switch that lets the bot give reward roles: turning it on changes roles from then on only. Resync is the button of that name on the dashboard's Rewards page."
   },
   "settings.reward_mode.label": "Reward roles held",
   "@settings.reward_mode.label": {

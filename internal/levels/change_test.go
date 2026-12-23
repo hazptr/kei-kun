@@ -725,7 +725,8 @@ func TestChangeAnnounces(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	h := changeHarness(t, pool)
-	h.set.update(func(s *Settings) { s.Announce, s.Shadow = AnnounceHere, true })
+	h.set.update(func(s *Settings) { s.Announce = AnnounceHere })
+	h.m.EnterShadow() // counted, not queued
 	flush := func() {
 		t.Helper()
 		if err := h.m.flush(t.Context()); err != nil {

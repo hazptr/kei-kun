@@ -42,6 +42,14 @@ empty or wrong database (a fresh volume, a mistyped `DATABASE_URL`) finds no bin
 mode and leaves its server (`joined_before_check`). Restore the database first
 ([Restore](#restore)); after a correct restore, adding the bot again brings it back.
 
+**Upgrading levels settings.** Migration `00060` replaces `levels.shadow` with `levels.reward_roles`;
+`levels.announce` alone governs the announcements. `shadow` off becomes `reward_roles` on, announcements as
+they were. `shadow` on, or never set, becomes `reward_roles` off and `announce` off, also in a module in
+Shadow, which then logs no announcements until `announce` is set. An image from before it finds no
+`shadow` in the database and reads its default, on: a rollback makes role changes and announcements
+silent, and XP counts on. What that image saves as `shadow` is ignored after the next upgrade, which finds
+`reward_roles` and `announce` as they were stored.
+
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text

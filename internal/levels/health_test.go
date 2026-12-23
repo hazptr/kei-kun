@@ -54,8 +54,9 @@ func TestHealth(t *testing.T) {
 	})
 	synctest.Test(t, func(t *testing.T) {
 		s := roleSettings()
-		s.Shadow, s.Announce = true, AnnounceHere
+		s.Announce = AnnounceHere
 		h := newRoleHarness(t, s)
+		h.m.EnterShadow()
 		h.m.wouldAnnounce.Add(3)
 		add("shadow", h.m.Health(t.Context()))
 	})

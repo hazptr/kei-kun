@@ -232,6 +232,14 @@ func (p pgRoles) deleteSync(ctx context.Context, user snowflake.ID, gen int64) (
 	return n == 1, nil
 }
 
+func (p pgRoles) clearSyncs(ctx context.Context) (int64, error) {
+	n, err := queries.New().ClearSyncs(ctx, p.pool, db.ID64(p.guild))
+	if err != nil {
+		return 0, fmt.Errorf("clear role syncs: %w", err)
+	}
+	return n, nil
+}
+
 func (p pgRoles) backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error) {
 	n, err := queries.New().BackOffSync(ctx, p.pool, queries.BackOffSyncParams{
 		GuildID: db.ID64(p.guild), UserID: db.ID64(user), Gen: gen, DelayMs: delay.Milliseconds(),

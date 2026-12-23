@@ -682,6 +682,7 @@ created up front:
 | `00057_mod_lockdown.sql` | `mod` | `mod_channel_locks` | `failure`, why a lockdown couldn't lock the channel or left it open, `relocked`, a lock from before it that it makes again, and indexes for the running lockdowns and their locks ([channels.md](channels.md#lockdown)) |
 | `00058_honeypot_hits.sql` | `antispam` | `honeypot_hits` | `app_id`, the user-installed app that posted the message, and `delete_error`, why its message couldn't be deleted (both `NULL` for none and in older hits); an index for a member's hits newest first in place of the one on the member, and one for the hit that opened a case ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §12) |
 | `00059_shadow_log.sql` | `shadowlog` | `shadow_log` | what features would have done, 14 days and 5,000 a feature; `place_id` is the channel whose permissions decide who sees it (a thread's parent), indexes on `message_id` and `channel_id` serve the deletes ([ADR 0031](adr/0031-shadow-log.md)) |
+| `00060_levels_reward_roles.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: rewrites the `levels` documents, `shadow` becoming `reward_roles` and, where it was on, `announce` `off` ([ADR 0020](adr/0020-module-modes.md)) |
 
 Rules the tables carry (the migrations' tests in `internal/db` pin them):
 
@@ -962,7 +963,7 @@ A module that runs (Shadow or On) after a run that was Off, Down or absent is `R
 implements `core.Resumer`; a failed Resume gives the stand-in Down and saves no run, so the next start
 retries. The runs are saved (`module_runs`) only once the host started; then one embed on the mod log
 names each module whose mode changed, with who saved it and when (the `modules` group's history).
-Inner switches that keep a running feature silent (`tags.shadow`, `levels.shadow`, `github.hints` and
+Inner switches that keep a running feature silent (`tags.shadow`, `github.hints` and
 `github.fixed` `trial`) stay their modules' own settings, live, and have no effect in Shadow. A module On reports
 each that is silent in its health row's `Silent` (setting keys); `/status`, the Overview and the
 Modules page show them by the setting's silent label from the catalog (`settings.Opts.Silent`:

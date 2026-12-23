@@ -54,11 +54,11 @@ The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next st
   the section is gone and `/rank`, `/leaderboard` and `/xp` aren't registered. Rows queued in
   `level_role_syncs` wait for the next start that runs it.
 - **Shadow**: XP is counted and saved, leaves and rejoins are tracked, and role changes and
-  announcements are logged and counted, never made or sent, whatever `shadow` says. `/rank`,
+  announcements are logged and counted, never made or sent: role changes whatever `reward_roles` says,
+  announcements unless `announce` is `off`, which gives them no channel. `/rank`,
   `/leaderboard` and `/xp` aren't registered. The section works; its **Resync** queues rows that the
-  shadow sync logs as `would sync roles`. Each is in the dashboard's [shadow log](shadowlog.md), as in
-  a module On with `shadow` on.
-- **On**: everything runs; role changes and announcements follow `shadow`.
+  shadow sync logs as `would sync roles`. Each is in the dashboard's [shadow log](shadowlog.md).
+- **On**: everything runs; role changes follow `reward_roles` and announcements `announce`, each on its own.
 
 ## Settings
 
@@ -66,10 +66,10 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `shadow` | `true` | *Roles and announcements: silent*. In a module On, role changes and announcements are logged and counted, not made or sent ([Role rewards](#role-rewards), [Announcements](#announcements)). XP is counted either way. No effect in Shadow. |
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
 | `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
+| `reward_roles` | `false` | *Give reward roles*: whether the bot gives and takes reward roles ([Role rewards](#role-rewards)). Announcements and XP don't depend on it. No effect in Shadow. |
 | `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
@@ -144,8 +144,8 @@ reached level {level}!`, in the server's language, with the member's mention.
   transient failures in a minute (5 s, doubling to a minute). An announcement waiting over a minute
   is stale and dropped. At shutdown the queue sends what waits until its cut, beside the last
   flush.
-- **Silent** (the module in Shadow, or `shadow` on) logs `would announce` with the channel and
-  the members, counts them and sends nothing. The limits apply as if sent, so the count is what would have gone out.
+- **In Shadow** the module logs `would announce` with the channel and
+  the members, counts them and sends nothing; with `announce` `off` it logs none. The limits apply as if sent, so the count is what would have gone out.
 - **Failures**: a send refused for missing access or permissions pauses that channel for an hour
   (logged at warn, shown in health); level-ups there meanwhile are dropped. In `channel` mode a
   channel missing from the cache sends nothing, and one Discord answers Unknown Channel shows as
@@ -259,10 +259,15 @@ role`), one managed by an integration (`Managed by an integration`), and one del
 roles ([setup.md](setup.md#role-order)). Without Manage Roles every call is refused; the
 permissions check shows it missing.
 
-**Silent** (the module in Shadow, or `shadow` on) computes each change, logs `would sync roles` at
+**With `reward_roles` off** (the default) in a module On, no role is given or taken and `rolesync`
+deletes the rows waiting, those backed off after a failure and those of a resync included. Turning
+it on therefore changes roles from then on only: members who have the level already get theirs from
+a [resync](#resync).
+
+**In Shadow**, whatever `reward_roles` says, the module computes each change, logs `would sync roles` at
 info with the member, the level and the roles, counts it in health with the last 5 members, makes
 no call and deletes the row. Nothing is posted to the mod log. What it skipped is caught up by
-`levels resync` once the module runs On with `shadow` off.
+`levels resync` once the module runs On with `reward_roles` on.
 
 **The queue**: 2 workers, 1,000 items, 30 s per item, never expiring, paused while a global rate
 limit reset is pending and on route `roles` after 5 transient failures within a minute (5 s,
@@ -289,8 +294,9 @@ XP (below the lowest reward it removes reward roles), merging into syncs already
 `levels resync: <n> members queued`. It reads `DATABASE_URL` (one attempt) and the binding, never
 migrates, and calls nothing on Discord: the running bot's `rolesync` takes the rows within 30 s.
 Members already right cost no call, so a resync of the whole server costs Discord only the
-changes. Run it after adding a reward that members already passed, and when role changes stop
-being silent (the module On, `shadow` off).
+changes. Run it after adding a reward that members already passed, and after
+turning on `reward_roles`; while that is off in a module On the rows are deleted without a change, and
+the dashboard's confirmation says *Give reward roles: off* and offers no Resync.
 
 ## Importing from Amari
 
@@ -359,7 +365,7 @@ In this order:
 
 1. rewards configured as Amari's (the report lists Amari's); the module in Shadow, counting beside
    Amari;
-2. the module On with `shadow` off, while Amari still runs, so a member is never without a bot
+2. the module On with `reward_roles` on, while Amari still runs, so a member is never without a bot
    giving roles (both give the same roles for a few minutes);
 3. Amari's levelling stopped;
 4. the leaderboard exported, then a dry run and the import;
@@ -565,11 +571,11 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 
 | Route | What |
 |---|---|
-| `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs make their changes: `on`, or `shadow` (logged, no role changed: the module in Shadow, or `shadow` on). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
+| `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs make their changes: `on`, `off` (`reward_roles` off: dropped) or `shadow` (logged, no role changed: the module in Shadow). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
 | `POST /api/m/levels/rewards` | Adds a reward (`{"level", "role"}`) and answers the rewards as `GET` does. |
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
-| `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
-| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
+| `GET /api/m/levels/resync` | `{"members", "syncs"}`: how many members a resync would queue now (`syncs` as in the rewards), counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
+| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged, and `off`, where they are deleted. |
 | `GET /api/m/levels/leaderboard` | `{"items": [row…], "next", "people"}`: the members in the server with saved XP, most first, ties by ID. A row is `rank` (equal XP, equal rank), `user`, `level`, `xp` and `messages` (`null` after an import); `people` names them. `?limit=` 1 to 100 (50), `?before=` the last page's `next`, `?q=` only members whose name contains it or whose ID (or mention) it is, still at their place among all. The cursor carries the last row's place, so the next page doesn't count. A page reads its own rows through `xp_rank_idx`; a search passes over the ranked members once (50,000 members, a name matching all: under 0.1 s). |
 | `GET /api/m/levels/members/{user}` | `{"xp", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
 | `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |
@@ -611,7 +617,7 @@ its ID alone), `resync: 412 members`, `resync: member <id>`, `XP of <id>: 1,500 
 kept batch's included; while a batch is kept, the larger of the two, so approximate); *Not recorded*,
 *Parent unknown* and *Scope cache misses* once nonzero. The group *Since start* has *Roles changed*,
 and *Announced* with `announce` on; *Role changes refused* and *Announcements dropped* show once
-nonzero. While silent the group *Shadow* has *Would sync roles* (with the last 5 members) and *Would
+nonzero. In Shadow the group *Shadow* has *Would sync roles* (with the last 5 members) and *Would
 announce*. Its queues are *Role changes* and, with `announce` on, *Announcements*.
 
 Never Down. Degraded with:
@@ -626,9 +632,6 @@ Never Down. Degraded with:
 - `Missing permissions` for each channel paused for permissions where announcements still go (in
   `here` mode it so shows only while members level up there), with when it is tried again;
 - a queue's backlog or pause.
-
-On with `shadow` on, the row's silent switches name it (*Roles and announcements: silent*); in Shadow
-the row shows the mode instead.
 
 ## Storage
 

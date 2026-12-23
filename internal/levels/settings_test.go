@@ -27,9 +27,9 @@ func TestSettingsSpec(t *testing.T) {
 	if got := SettingsSpec().Scopes; len(got) != 1 || got[0] != (settings.ScopeRef{Scope: ScopeNoXP, Section: "exemptions"}) {
 		t.Errorf("scopes = %+v", got)
 	}
-	if d := DefaultSettings(); !d.Shadow || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
+	if d := DefaultSettings(); d.RewardRoles || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
 		d.RewardMode != RewardStack || d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
-		t.Errorf("defaults = %+v, want silent, 60s, 15–25, rewards stacking, no announcements", d)
+		t.Errorf("defaults = %+v, want 60s, 15–25, no reward roles, stacking, no announcements", d)
 	}
 }
 

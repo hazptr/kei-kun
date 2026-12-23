@@ -267,8 +267,8 @@ export interface Rewards {
    */
   mode: string;
   /**
-   * Syncs is whether role syncs make their changes: SyncsOn, or SyncsShadow (computed and
-   * logged, no role changed: the module in Shadow, or levels.shadow).
+   * Syncs is whether role syncs make their changes: SyncsOn, SyncsOff (dropped: the setting
+   * reward_roles is off) or SyncsShadow (computed and logged: the module in Shadow).
    */
   syncs: SyncsState;
   /**
@@ -277,14 +277,18 @@ export interface Rewards {
   outbox: Outbox;
 }
 /**
- * SyncsState is whether role syncs make their changes, from the module's mode and
- * levels.shadow.
+ * SyncsState is whether role syncs make their changes, from the module's mode and the setting
+ * reward_roles.
  */
 export type SyncsState = string;
 /**
  * The sync states.
  */
 export const SyncsOn: SyncsState = "on";
+/**
+ * The sync states.
+ */
+export const SyncsOff: SyncsState = "off";
 /**
  * The sync states.
  */
@@ -309,10 +313,12 @@ export interface ResyncRequest {
   member?: string;
 }
 /**
- * ResyncPreview is GET /resync: how many members a resync would queue now.
+ * ResyncPreview is GET /resync: how many members a resync would queue now, and what becomes of
+ * their syncs.
  */
 export interface ResyncPreview {
   members: number /* int64 */;
+  syncs: SyncsState;
 }
 /**
  * Resynced is POST /resync's answer: the members queued and the outbox after.

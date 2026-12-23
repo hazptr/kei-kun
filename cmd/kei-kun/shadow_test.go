@@ -461,7 +461,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 	}
 }
 
-// TestLevelsShadowThroughHost: levels on the host main builds, levels.shadow off, announcements
+// TestLevelsShadowThroughHost: levels on the host main builds, reward roles on, announcements
 // here. In Shadow a level-up is logged as would announce with no Discord write and /rank isn't
 // registered; On, it is announced in the channel. One flush (10 s) each.
 func TestLevelsShadowThroughHost(t *testing.T) {
@@ -471,7 +471,7 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 			t.Parallel()
 			set := defaultSettings()
 			ls := levels.DefaultSettings()
-			ls.Shadow, ls.Announce, ls.XPMin, ls.XPMax = false, levels.AnnounceHere, 1000, 1000
+			ls.RewardRoles, ls.Announce, ls.XPMin, ls.XPMax = true, levels.AnnounceHere, 1000, 1000
 			set.levels.src = core.Fixed(ls)
 			s := startShadowHost(t, "levels", mode, set, nil)
 			s.checkRegistered(t, "levels", mode, "rank", "leaderboard", "xp")

@@ -127,6 +127,10 @@ SELECT role_id, level FROM level_roles WHERE guild_id = $1 ORDER BY level, role_
 -- The member's sync is done, unless a merge changed it since it was read (gen).
 DELETE FROM level_role_syncs WHERE guild_id = $1 AND user_id = $2 AND gen = sqlc.arg(gen)::bigint;
 
+-- name: ClearSyncs :execrows
+-- Every sync of the guild, due or backed off: reward_roles is off.
+DELETE FROM level_role_syncs WHERE guild_id = $1;
+
 -- name: BackOffSync :execrows
 -- The member's sync failed: one more attempt, due again after delay_ms, unless a merge changed it
 -- since it was read (gen).

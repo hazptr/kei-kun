@@ -1,7 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleAlert, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import type { Resynced, ResyncPreview, ResyncRequest, Rewards } from "@/api/gen/levels";
+import {
+  type Resynced,
+  type ResyncPreview,
+  type ResyncRequest,
+  type Rewards,
+  SyncsOff,
+} from "@/api/gen/levels";
 import { useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
 import { errorText } from "@/app/states";
@@ -83,7 +89,8 @@ export function ResyncButton({
   );
 }
 
-/** Resync's confirmation: the members it would queue, counted by the server when it opens. */
+/** Resync's confirmation: the members it would queue, counted by the server when it opens; none to
+ * confirm while reward roles are off, when the syncs would be dropped. */
 function ResyncConfirm({
   member,
   onConfirm,
@@ -101,12 +108,13 @@ function ResyncConfirm({
     gcTime: 0,
     refetchInterval: false,
   });
+  const off = count.data?.syncs === SyncsOff;
   return (
     <AlertDialogContent>
       <AlertDialogTitle>{t("levels.resyncTitle")}</AlertDialogTitle>
       <AlertDialogDescription className="tabular-nums">
         {count.isSuccess
-          ? t("levels.resyncMembers", { count: count.data.members })
+          ? t(off ? "levels.syncs.off" : "levels.resyncMembers", { count: count.data.members })
           : count.isError
             ? errorText(count.error)
             : t("levels.resyncCounting")}
@@ -114,7 +122,7 @@ function ResyncConfirm({
       <AlertDialogFooter>
         <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
         <AlertDialogAction
-          disabled={!count.isSuccess || count.data.members === 0}
+          disabled={!count.isSuccess || off || count.data.members === 0}
           onClick={onConfirm}
         >
           {t("levels.resyncConfirm")}

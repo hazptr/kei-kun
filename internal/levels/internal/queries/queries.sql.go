@@ -227,6 +227,19 @@ func (q *Queries) ChangeByRequest(ctx context.Context, db DBTX, arg ChangeByRequ
 	return i, err
 }
 
+const clearSyncs = `-- name: ClearSyncs :execrows
+DELETE FROM level_role_syncs WHERE guild_id = $1
+`
+
+// Every sync of the guild, due or backed off: reward_roles is off.
+func (q *Queries) ClearSyncs(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	result, err := db.Exec(ctx, clearSyncs, guildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createFlushRow = `-- name: CreateFlushRow :exec
 INSERT INTO levels_flush (guild_id, seq) VALUES ($1, 0)
 ON CONFLICT DO NOTHING

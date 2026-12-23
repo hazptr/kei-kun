@@ -183,7 +183,7 @@ function answers(): Record<string, unknown> {
     "/api/m/github/blocks": github.blocks(),
     "/api/m/levels/rewards": levels.rewards({ outbox: { due: 0, retrying: 0 } }),
     "/api/m/levels/cards": levels.cards(),
-    "/api/m/levels/resync": { members: 12 },
+    "/api/m/levels/resync": { members: 12, syncs: "on" },
     [`/api/m/levels/members/${ana}`]: levels.memberLevels(),
   };
 }

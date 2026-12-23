@@ -503,6 +503,17 @@ func (r *fakeRoles) deleteSync(ctx context.Context, user snowflake.ID, gen int64
 	return ok, err
 }
 
+func (r *fakeRoles) clearSyncs(ctx context.Context) (int64, error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return 0, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	n := int64(len(r.db.syncs))
+	clear(r.db.syncs)
+	return n, nil
+}
+
 func (r *fakeRoles) backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error) {
 	ok, err := r.write(ctx, user, gen, func(s *fakeSync) {
 		s.attempts++

@@ -19,6 +19,7 @@ const (
 	keyExemptChannels = "exempt_channels"
 	keyAnnounce       = "announce"
 	keyAnnounceChan   = "announce_channel"
+	keyRewardRoles    = "reward_roles"
 	keyRewardMode     = "reward_mode"
 )
 
@@ -58,9 +59,6 @@ const (
 
 // Settings are the module's settings (slices L1, L3 and L5 of ADR 0015 §2).
 type Settings struct {
-	// Shadow logs the role changes and the announcements and makes none; XP is counted either way.
-	// The module's mode (ADR 0020) turns levels off or into Shadow as a whole.
-	Shadow bool
 	// Cooldown is the least time between two awards to one member.
 	Cooldown time.Duration
 	// XPMin and XPMax bound an award, both included.
@@ -71,14 +69,16 @@ type Settings struct {
 	Announce AnnounceMode
 	// AnnounceChannel is where they are announced in AnnounceChannel mode; 0 unset.
 	AnnounceChannel snowflake.ID
+	// RewardRoles is whether role syncs change roles. Off, a sync due is dropped, not kept for later.
+	RewardRoles bool
 	// RewardMode is which reward roles a member holds.
 	RewardMode RewardMode
 }
 
-// DefaultSettings are the defaults: role changes and announcements silent, one award of 15–25 XP per member per minute,
-// rewards stacking, no announcements.
+// DefaultSettings are the defaults: one award of 15–25 XP per member per minute, no role changes, rewards
+// stacking, no announcements.
 func DefaultSettings() Settings {
-	return Settings{Shadow: true, Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff}
+	return Settings{Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff}
 }
 
 // exemptChannelTypes are the channels exempt_channels takes: those members post in, threads
@@ -99,10 +99,10 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "levels",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
+			settings.Bool(keyRewardRoles, func(s *Settings) *bool { return &s.RewardRoles }, settings.Opts{Section: rewards}),
 			settings.Enum(keyRewardMode, func(s *Settings) *RewardMode { return &s.RewardMode }, []settings.Choice{
 				{Value: string(RewardStack)}, {Value: string(RewardReplace)},
 			}, settings.Opts{Section: rewards}),

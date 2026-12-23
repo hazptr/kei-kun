@@ -199,20 +199,21 @@ type Rewards struct {
 	// Mode is the setting reward_mode: "stack" (every reward reached) or "replace" (the
 	// highest reached only).
 	Mode string `json:"mode"`
-	// Syncs is whether role syncs make their changes: SyncsOn, or SyncsShadow (computed and
-	// logged, no role changed: the module in Shadow, or levels.shadow).
+	// Syncs is whether role syncs make their changes: SyncsOn, SyncsOff (dropped: the setting
+	// reward_roles is off) or SyncsShadow (computed and logged: the module in Shadow).
 	Syncs SyncsState `json:"syncs"`
 	// Outbox is the role syncs waiting.
 	Outbox Outbox `json:"outbox"`
 }
 
-// SyncsState is whether role syncs make their changes, from the module's mode and
-// levels.shadow.
+// SyncsState is whether role syncs make their changes, from the module's mode and the setting
+// reward_roles.
 type SyncsState string
 
 // The sync states.
 const (
 	SyncsOn     SyncsState = "on"
+	SyncsOff    SyncsState = "off"
 	SyncsShadow SyncsState = "shadow"
 )
 
@@ -229,9 +230,11 @@ type ResyncRequest struct {
 	Member snowflake.ID `json:"member,omitempty"`
 }
 
-// ResyncPreview is GET /resync: how many members a resync would queue now.
+// ResyncPreview is GET /resync: how many members a resync would queue now, and what becomes of
+// their syncs.
 type ResyncPreview struct {
-	Members int64 `json:"members"`
+	Members int64      `json:"members"`
+	Syncs   SyncsState `json:"syncs"`
 }
 
 // Resynced is POST /resync's answer: the members queued and the outbox after.

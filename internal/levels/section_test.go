@@ -207,7 +207,7 @@ func TestRewardsList(t *testing.T) {
 	if !slices.Equal(rolesText(got), wantRoles) {
 		t.Errorf("roles\n%q\nwant\n%q", rolesText(got), wantRoles)
 	}
-	if got.Mode != "stack" || got.Syncs != SyncsShadow || got.Outbox != (Outbox{}) {
+	if got.Mode != "stack" || got.Syncs != SyncsOff || got.Outbox != (Outbox{}) {
 		t.Errorf("mode %q, syncs %q, outbox %+v", got.Mode, got.Syncs, got.Outbox)
 	}
 	if i := slices.IndexFunc(got.Roles, func(r RewardRole) bool { return r.ID == rFree }); got.Roles[i].Name != "Free" || got.Roles[i].Color != 0xabcdef {
@@ -417,8 +417,8 @@ func TestResyncRoute(t *testing.T) {
 	h.db.setXP(member3, Cum(5)-1) // below every reward
 	h.db.merge(member2, false, 3) // a level-up already queued
 	rec, _ := h.serve(t, sectionCall{method: http.MethodGet, pattern: PathResync, viewer: staffViewer()})
-	if got := decodeAs[ResyncPreview](t, rec, http.StatusOK); got.Members != 2 {
-		t.Errorf("preview %+v, want the 2 members resync queues", got)
+	if got := decodeAs[ResyncPreview](t, rec, http.StatusOK); got.Members != 2 || got.Syncs != SyncsOff {
+		t.Errorf("preview %+v, want the 2 members resync queues, dropped", got)
 	}
 	rec, summary := h.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: ResyncRequest{}, viewer: staffViewer()})
 	got := decodeAs[Resynced](t, rec, http.StatusOK)
@@ -441,7 +441,7 @@ func TestResyncRoute(t *testing.T) {
 	default:
 		t.Error("rolesync not woken")
 	}
-	h.set.update(func(s *Settings) { s.Shadow = false })
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
 	rec, _ = h.serve(t, sectionCall{method: http.MethodGet, pattern: PathRewards, viewer: staffViewer()})
 	if list := decodeAs[Rewards](t, rec, http.StatusOK); list.Outbox != (Outbox{Due: 2}) || list.Syncs != SyncsOn {
 		t.Errorf("rewards outbox %+v, syncs %q", list.Outbox, list.Syncs)

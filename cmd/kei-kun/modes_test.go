@@ -524,7 +524,7 @@ func TestModesView(t *testing.T) {
 	}
 }
 
-// TestSilentLabels: the inner switches (settings.FieldInfo.Silent) are tags.shadow, levels.shadow,
+// TestSilentLabels: the inner switches (settings.FieldInfo.Silent) are tags.shadow,
 // github.hints and github.fixed, each named by its settings text in English and from the catalog in en-XA;
 // a key that is no switch reads as itself.
 func TestSilentLabels(t *testing.T) {
@@ -534,7 +534,7 @@ func TestSilentLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"tags.shadow": "Prefix: silent", "levels.shadow": "Roles and announcements: silent", "github.hints": "Hints: Shadow",
+		"tags.shadow": "Prefix: silent", "github.hints": "Hints: Shadow",
 		"github.fixed": "Fixed replies: Shadow",
 	}
 	if got := slices.Sorted(maps.Keys(text.silent)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {

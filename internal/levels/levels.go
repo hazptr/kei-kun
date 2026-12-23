@@ -100,7 +100,7 @@ type Module struct {
 	size   func(v any) int64
 	limits *announceLimits
 	// announced, announceDropped and wouldAnnounce count members since the start: announced,
-	// dropped (a limit, a pause, the queue, a failed send) and logged in shadow mode.
+	// dropped (a limit, a pause, the queue, a failed send) and logged in Shadow.
 	announced, announceDropped, wouldAnnounce atomic.Int64
 	// unknownChannel is the channel a send last found unknown (Discord's 10003), until a send
 	// there succeeds; 0 none.
@@ -186,7 +186,7 @@ type Module struct {
 
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: XP counts, role changes and announcements are logged and
-	// not made, whatever levels.shadow says.
+	// not made, whatever levels.reward_roles says.
 	inShadow bool
 }
 
@@ -320,10 +320,6 @@ func (*Module) Name() string { return "levels" }
 // starts it.
 func (m *Module) EnterShadow() { m.inShadow = true }
 
-// silent reports whether role changes and announcements are logged instead of made: the module
-// in Shadow, or levels.shadow (s) while it is On.
-func (m *Module) silent(s *Settings) bool { return m.inShadow || s.Shadow }
-
 // OnMessage implements core.Trigger, last in the chain (ADR 0015 §4): it decides the award in
 // memory, with no statement and no Discord call, and always passes. A claimed message counts;
 // one an earlier step dropped never arrives.
@@ -388,9 +384,7 @@ const degradedFor = time.Minute
 // minute, for a minute after a refusal, and while the last reconcile was skipped for a partial
 // member cache. The role rewards' counts and queue, with a problem per reward role the bot can't
 // give (rolesHealth); with announcements on, their counts and queue, with a problem for a missing
-// announcement channel and per channel paused for permissions (announceHealth). levels.shadow is
-// silent while it keeps roles and announcements silent in a module On (ADR 0020 §1; in Shadow the
-// host shows the mode). Never Down.
+// announcement channel and per channel paused for permissions (announceHealth). Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -424,11 +418,8 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		problem(msgHealthSkipped(skipped.cached, skipped.count))
 	}
 	s := m.settings.Current()
-	if s.Shadow && !m.inShadow {
-		h.Silent = []string{"levels.shadow"}
-	}
 	since, shadow := core.Group{Title: msgHealthSince()}, core.Group{Title: msgHealthShadow()}
-	m.rolesHealth(&s, &h, &since, &shadow)
+	m.rolesHealth(&h, &since, &shadow)
 	announcing := s.Announce == AnnounceHere || s.Announce == AnnounceChannel
 	if announcing {
 		m.announceHealth(&s, now, &h, &since, &shadow)

@@ -29,7 +29,6 @@ queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), faile
 queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == shadow: ok
-silent levels.shadow
 * Last save: never
 Unsaved members: 0
 [Since start] ok
