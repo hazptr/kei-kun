@@ -759,15 +759,15 @@
   "@health.locks": {
     "description": "Health figure: how many channels the bot keeps locked."
   },
-  "health.lock_failing": "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying",
+  "health.lock_failing": "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying",
   "@health.lock_failing": {
-    "description": "Health problem: channels whose locking has failed three times or more in a row.",
-    "placeholders": { "n": { "type": "int" } }
+    "description": "Health problem: channels whose locking has failed three times or more in a row, by why.",
+    "placeholders": { "n": { "type": "int" }, "cause": { "type": "String" } }
   },
-  "health.unlock_failing": "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying",
+  "health.unlock_failing": "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying",
   "@health.unlock_failing": {
-    "description": "Health problem: channels whose unlocking has failed three times or more in a row.",
-    "placeholders": { "n": { "type": "int" } }
+    "description": "Health problem: channels whose unlocking has failed three times or more in a row, by why.",
+    "placeholders": { "n": { "type": "int" }, "cause": { "type": "String" } }
   },
   "health.unban_failing": "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why",
   "@health.unban_failing": {
@@ -787,13 +787,18 @@
     "description": "Reply to /lock: the channel is locked. kept is how many permissions someone else changed while it was being locked, which stay as they are.",
     "placeholders": { "kept": { "type": "int" } }
   },
+  "lock.partly": "Partly locked.{kept, plural, =0 {} other { # changed since: kept.}}",
+  "@lock.partly": {
+    "description": "Reply to /lock: others than staff can still write in the channel, by permissions someone else set. kept is how many of those the lock changes, or had changed, stay as they are.",
+    "placeholders": { "kept": { "type": "int" } }
+  },
   "lock.already": "Already locked.",
   "@lock.already": {
     "description": "Reply to /lock: nobody but staff could write in the channel, so nothing was changed."
   },
   "lock.end_changed": "Lock end changed.",
   "@lock.end_changed": {
-    "description": "Reply to /lock in a locked channel: the lock has another end now, or none."
+    "description": "Reply to /lock in a channel being locked: the lock has another end now, or none."
   },
   "lock.failing": "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again.",
   "@lock.failing": {
@@ -855,7 +860,12 @@
   "@log.until": {
     "description": "Field name in the mod log's post about a channel's lock: when it ends."
   },
-  "log.lock": "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
+  "log.lock_failing": "{action, select, lock {Lock} other {Unlock}} failing: {channel}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}.",
+  "@log.lock_failing": {
+    "description": "Line in the mod log: locking or unlocking a channel failed three times in a row; the bot keeps trying. channel is a mention, cause why, empty when it is none of those.",
+    "placeholders": { "action": { "type": "String" }, "channel": { "type": "String" }, "cause": { "type": "String" } }
+  },
+  "log.lock": "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} partly {Partly locked} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
   "@log.lock": {
     "description": "The mod log's post about a channel's lock or unlock: what came of it. kept is how many permissions someone else changed meanwhile, which stay as they are.",
     "placeholders": { "outcome": { "type": "String" }, "kept": { "type": "int" } }

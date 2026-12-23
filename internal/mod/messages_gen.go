@@ -605,12 +605,12 @@ func msgHealthActions() core.Msg {
 	}
 }
 
-// msgHealthLockFailing: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying"
-func msgHealthLockFailing(n int) core.Msg {
+// msgHealthLockFailing: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying"
+func msgHealthLockFailing(n int, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.health.lock_failing",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}. The bot keeps trying",
+		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "cause", Value: cause}},
+		Pattern: "{n, plural, one {# channel couldn't be locked} other {# channels couldn't be locked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying",
 	}
 }
 
@@ -639,12 +639,12 @@ func msgHealthUnbanFailing(n int) core.Msg {
 	}
 }
 
-// msgHealthUnlockFailing: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying"
-func msgHealthUnlockFailing(n int) core.Msg {
+// msgHealthUnlockFailing: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying"
+func msgHealthUnlockFailing(n int, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.health.unlock_failing",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}. The bot keeps trying",
+		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "cause", Value: cause}},
+		Pattern: "{n, plural, one {# channel couldn't be unlocked} other {# channels couldn't be unlocked}}{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. The bot keeps trying",
 	}
 }
 
@@ -730,6 +730,15 @@ func msgLockNoneHere() core.Msg {
 	return core.Msg{
 		ID:      "mod.lock.none_here",
 		Pattern: "No lock here.",
+	}
+}
+
+// msgLockPartly: "Partly locked.{kept, plural, =0 {} other { # changed since: kept.}}"
+func msgLockPartly(kept int) core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.partly",
+		Args:    []core.Arg{{Name: "kept", Value: kept}},
+		Pattern: "Partly locked.{kept, plural, =0 {} other { # changed since: kept.}}",
 	}
 }
 
@@ -826,12 +835,21 @@ func msgLogInterrupted() core.Msg {
 	}
 }
 
-// msgLogLock: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}"
+// msgLogLock: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} partly {Partly locked} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}"
 func msgLogLock(outcome string, kept int) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.lock",
 		Args:    []core.Arg{{Name: "outcome", Value: outcome}, {Name: "kept", Value: kept}},
-		Pattern: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
+		Pattern: "{outcome, select, unlocked {Unlocked} end_changed {End changed} already {Already locked} replaced {Replaced by a later action} partly {Partly locked} other {Locked}}{kept, plural, =0 {} other {, # changed since: kept}}",
+	}
+}
+
+// msgLogLockFailing: "{action, select, lock {Lock} other {Unlock}} failing: {channel}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}."
+func msgLogLockFailing(action, channel, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.lock_failing",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "channel", Value: channel}, {Name: "cause", Value: cause}},
+		Pattern: "{action, select, lock {Lock} other {Unlock}} failing: {channel}{cause, select, permissions {, missing permissions} rate_limited {, rate limited} no_answer {, no answer from Discord} other {}}.",
 	}
 }
 

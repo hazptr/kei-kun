@@ -67,7 +67,7 @@ const (
 	PathSlowmode = "/channels/{channel}/slowmode"
 	// PathLock takes writing in a channel from all but staff (POST Lock, mod.channels): the
 	// ChannelAction, StateRunning when it isn't over after some 10 seconds, or when it failed (Cause)
-	// and is tried again. In a channel the bot locked it changes the lock's end.
+	// and is tried again. A channel locked already is closed again, with the new end.
 	PathLock = "/channels/{channel}/lock"
 	// PathUnlock puts a channel the bot locked back (POST Unlock, mod.channels): the ChannelAction, as
 	// PathLock's; 409 refused when it has no lock, or is being unlocked already, which is tried again
@@ -334,7 +334,7 @@ type ChannelAction struct {
 	Delay      *int       `json:"delay" tstype:"number | null,required"`      // a slowmode's, in seconds; null for another action
 	Purge      *Purge     `json:"purge" tstype:"Purge | null,required"`       // null for another action
 	EndsAt     *time.Time `json:"endsAt" tstype:"string | null,required"`     // a lock's end; null for none
-	EndChanged bool       `json:"endChanged"`                                 // a lock that only gave the one there its end
+	EndChanged bool       `json:"endChanged"`                                 // a lock that only gave the one being made another end
 	Kept       int        `json:"kept"`                                       // permissions a lock or unlock left as someone else changed them
 }
 

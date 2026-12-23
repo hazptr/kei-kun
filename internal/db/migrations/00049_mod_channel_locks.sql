@@ -9,7 +9,7 @@ CREATE TABLE mod_channel_locks (
     guild_id     BIGINT      NOT NULL,
     channel_id   BIGINT      NOT NULL,
     state        TEXT        NOT NULL CHECK (state IN ('applying', 'active', 'lifting', 'ended')),
-    plan         JSONB,      -- NULL until read from Discord, and then never changed
+    plan         JSONB,      -- NULL until read from Discord; made anew when locked again
     action_id    BIGINT      NOT NULL REFERENCES mod_channel_actions (id), -- what asked for the current work
     lockdown_id  BIGINT      REFERENCES mod_channel_actions (id),
     ends_at      TIMESTAMPTZ, -- NULL: until it is unlocked, or in a lockdown, which has its own

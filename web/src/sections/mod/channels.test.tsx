@@ -249,11 +249,11 @@ describe("Lock", () => {
 
   it("changes the end of a lock, keeping what is typed through a refetch", async () => {
     const view = setup({ answers: [done({ endChanged: true })], list: locked });
-    const dialog = await openDialog(view, "Lock end of general");
+    const dialog = await openDialog(view, "Lock general again");
     await view.user.type(dialog.getByRole("textbox", { name: "For" }), "1d");
     await refetched(view.queryClient);
     expect(dialog.getByRole("textbox", { name: "For" })).toHaveProperty("value", "1d");
-    await view.user.click(dialog.getByRole("button", { name: "Lock end" }));
+    await view.user.click(dialog.getByRole("button", { name: "Lock again" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, { for: "1d" }]]);
   });

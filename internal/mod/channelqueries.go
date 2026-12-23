@@ -43,8 +43,10 @@ type actionDetails struct {
 	Purge   *purgeRecord `json:"purge,omitempty"`
 	// Kept is how many permissions a lock or unlock left as someone else changed them.
 	Kept int `json:"kept,omitempty"`
-	// EndChanged: a lock that only gave the one there another end.
+	// EndChanged: a lock that only gave the one being made another end.
 	EndChanged bool `json:"endChanged,omitempty"`
+	// Again: a lock of a channel that was locked already.
+	Again bool `json:"again,omitempty"`
 }
 
 // purgeRecord is what a purge was asked, and what it did.

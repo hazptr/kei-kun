@@ -84,7 +84,7 @@ export const PathSlowmode = "/channels/{channel}/slowmode";
 /**
  * PathLock takes writing in a channel from all but staff (POST Lock, mod.channels): the
  * ChannelAction, StateRunning when it isn't over after some 10 seconds, or when it failed (Cause)
- * and is tried again. In a channel the bot locked it changes the lock's end.
+ * and is tried again. A channel locked already is closed again, with the new end.
  */
 export const PathLock = "/channels/{channel}/lock";
 /**
@@ -448,7 +448,7 @@ export interface ChannelAction {
   delay: number | null; // a slowmode's, in seconds; null for another action
   purge: Purge | null; // null for another action
   endsAt: string | null; // a lock's end; null for none
-  endChanged: boolean; // a lock that only gave the one there its end
+  endChanged: boolean; // a lock that only gave the one being made another end
   kept: number /* int */; // permissions a lock or unlock left as someone else changed them
 }
 /**

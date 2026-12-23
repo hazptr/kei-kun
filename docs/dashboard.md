@@ -834,7 +834,7 @@ it in the navigation (`/m/mod` opens it).
 - **Channels** (`/m/mod/channels`): the channels the viewer can see, by category, each with its slowmode, its lock and
   what the viewer may do there ([channels.md](channels.md)); active threads open under "Threads: 2",
   and the search finds them too. **Slowmode** edits the delay. **Lock** takes how long (none: until unlocked) and a reason; in a locked channel it is
-  **Lock end**, beside **Unlock**. **Purge** takes the filters, **Preview** shows how many
+  **Lock again**, beside **Unlock**. **Purge** takes the filters, **Preview** shows how many
   messages with the times of the newest and the oldest, **Delete** (off for the first 0.6 s, as it stands where Preview was) deletes those; the dialog follows a purge
   still running, which goes on when it is closed. **History** below lists what was done, with Channel, Moderator
   and Action filters; with `modlog.messages` a purge links to the [Messages](#messages-api) of its channel on
@@ -854,11 +854,11 @@ The API:
 | `POST /api/m/mod/channels/{id}/purge/preview` | `{"count"?, "member"?, "only"?, "contains"?, "before"?, "after"?}` (`mod.purge`; `only` is `bots`, `links` or `attachments`): `{"token", "count", "from", "to", "kept", "scanned"}`, `kept` being what ended the search early (`age`, `scan`, `""`). Deletes nothing. |
 | `POST /api/m/mod/channels/{id}/purge` | `{"token"}` (`mod.purge`): deletes the preview's messages, once, and answers the channel action; its `state` is `running` when that takes over 10 s. |
 | `POST /api/m/mod/channels/{id}/slowmode` | `{"delay"}` (`mod.channels`; `0` to `6h`): `/slowmode`. Answers the channel action. |
-| `POST /api/m/mod/channels/{id}/lock` | `{"for"?, "reason"?}` (`mod.channels`; `1m` to `4w`, absent: until unlocked): `/lock`. Answers the channel action; its `state` is `running` when that takes over 10 s, or with a `cause` when it failed and is tried again. |
+| `POST /api/m/mod/channels/{id}/lock` | `{"for"?, "reason"?}` (`mod.channels`; `1m` to `4w`, absent: until unlocked): `/lock`. Answers the channel action; its `state` is `running` when that takes over 10 s, or with a `cause` when it failed and is tried again; the cause stays on the row until it ends. |
 | `POST /api/m/mod/channels/{id}/unlock` | `{}` (`mod.channels`): `/unlock`, the same way; `409` `refused` without a lock. Takes archived threads and deleted channels too. |
 | `GET /api/m/mod/active/channels` | `{"items", "people"}`: the locks that haven't ended, newest first, at most 500: `channelId`, `channelName`, `type`, `lock`, `moderatorId`, `reason`, `lockedAt`, `cause` (why the last attempt failed) and `canUnlock`. |
 | `GET /api/m/mod/channel-actions` | The history, newest first: `{"items", "next", "people"}`. Filters `channel`, `moderator` (at most 25 each) and `action`, each repeatable; `before`, `limit`. |
-| `GET /api/m/mod/channel-actions/{id}` | One channel action: `id`, `channelId`, `channelName`, `action`, `moderatorId`, `source`, `state` (`running`, `done`, `partial`, `failed`, `interrupted`), `cause`, `unclear` (Discord gave no clear answer), `createdAt`, `finishedAt`, `delay` (a slowmode's), a lock's `reason`, `endsAt` and `endChanged` (it only gave the lock there its end), `kept` (permissions left as someone else set them) and `purge` (`asked`, `deleted`, `from`, `to` and the filters). |
+| `GET /api/m/mod/channel-actions/{id}` | One channel action: `id`, `channelId`, `channelName`, `action`, `moderatorId`, `source`, `state` (`running`, `done`, `partial`, `failed`, `interrupted`), `cause`, `unclear` (Discord gave no clear answer), `createdAt`, `finishedAt`, `delay` (a slowmode's), a lock's `reason`, `endsAt` and `endChanged` (it only gave the lock being made another end), `kept` (permissions left as someone else set them) and `purge` (`asked`, `deleted`, `from`, `to` and the filters). |
 
 A channel the viewer can't see, and a history row of one, is left out of the lists and `404` `not_found` by
 its ID. A purge that stopped or failed on Discord's side still answers `200` with its row, which says so, and so does a lock. A deleted channel's lock is

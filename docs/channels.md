@@ -103,7 +103,8 @@ Text, announcement, voice and stage channels, forums, media channels and open th
 
 1. The roles of the scope `mod.lock_exempt` (*Write in locked channels*, Staff by default; the
    [Access page](access.md#the-access-page)) are allowed those of the four that a member with only that
-   role had before. A role with Administrator is left alone.
+   role had before and those that anyone else had, so a lock doesn't silence staff who see the channel or write
+   in it by a member role. Who can't see the channel gets nothing by it. A role with Administrator is left alone.
 2. The bot, by an overwrite for itself, the same way.
 3. `@everyone` is denied all four.
 4. Every other role that the channel allows one of them is set to neutral.
@@ -112,7 +113,7 @@ Overwrites for single members stay: someone allowed by name keeps writing. If no
 could write, nothing changes: `Already locked.`
 
 What was there before is stored ahead of the first change. Unlocking puts it back in the order 4, 3, 1, 2,
-so staff can write throughout, and removes the overwrites the bot made. No other permission is touched.
+so staff write throughout, and removes the overwrites the bot made. No other permission is touched.
 
 **A permission someone changed meanwhile stays as they set it**, while locking and while unlocking:
 `Unlocked. 1 changed since: kept.` So does an overwrite they deleted. An edit of the same overwrite in the
@@ -121,28 +122,39 @@ so staff can write throughout, and removes the overwrites the bot made. No other
 A **thread** is locked by its own flag, so whoever has Manage Threads keeps writing. Unlocking one archived
 meanwhile opens it again.
 
-| | Being locked, locked | Being unlocked | Not locked |
-|---|---|---|---|
-| `/lock` | Only changes the end: `Lock end changed.` | Locks again | Locks |
-| `/unlock` | Unlocks | Tries again now: `Unlocking.` | `No lock.` |
+| | Being locked | Locked | Being unlocked | Not locked |
+|---|---|---|---|---|
+| `/lock` | Only changes the end: `Lock end changed.` | Closes it again, with the new end | Locks again | Locks |
+| `/unlock` | Unlocks | Unlocks | Tries again now: `Unlocking.` | `No lock.` |
 
-The channel is told `Locked.`, `Locked until <time>.` and `Unlocked.`; a forum has nowhere to say it.
+**`/lock` in a locked channel** closes what was opened since, by a sync with the category or a deleted overwrite.
+What someone allowed since stays, unless it was allowed before the lock too; the unlock gives back the same as it
+would have before.
+
+If others than staff can still write by a role, since someone allowed it, the lock is partial: `Partly locked. 1
+changed since: kept.` The channel is then not told.
+
+Otherwise it is told `Locked.` or `Locked until <time>.`, and `Unlocked.` at the end; a forum has nowhere to say it.
 
 ### When something goes wrong
 
 | | |
 |---|---|
-| Discord refuses a change while locking | What was changed is put back: `Lock failed: missing permissions.` |
+| Discord refuses a change while locking | What was changed is put back: `Lock failed: missing permissions.` A channel that was locked already stays locked, with the new end |
 | Rate limit, server error, no answer | Tried again after 1, 2, 4 … 60 minutes: `Lock failing: no answer from Discord. Trying again.` |
-| Any failure while unlocking | The same, without end |
+| Any failure while unlocking or putting back | The same, without end |
+| The third failure in a row | The mod log says so, once: `Unlock failing: #general, missing permissions.` |
 | The bot stops in the middle | It goes on at the next start, with the plan stored before the first change |
 | A change without a clear answer | The channel is read again at least a minute later before the lock counts as made or ended |
 | A role is deleted | Skipped |
 | The channel is deleted | A lock being made or ended is over. One without an end stays on the dashboard's [Active page](dashboard.md#moderation) until it is unlocked there |
 
-A lock ends up to a minute late, or at the next start if the bot was down or `mod` Off. After three
-failed attempts in a row `/status` shows *Moderation* as Degraded: `1 channel couldn't be locked. The bot keeps trying`, or
-`unlocked`.
+A lock ends up to a minute late, whether it could be made by then or not, or at the next start if the bot was down
+or `mod` Off. After three failed attempts in a row `/status` also shows *Moderation* as Degraded: `1 channel couldn't be
+unlocked: missing permissions. The bot keeps trying`.
+
+Discord refuses the bot any change in a voice or stage channel where it is denied Connect, and any change of an overwrite's
+permission that the bot lacks itself. Taking either from the bot while a channel is locked keeps it from being unlocked.
 
 ### Limits
 
@@ -162,7 +174,7 @@ There is no case: it isn't about a person. The rows are kept.
 |---|---|
 | Running | Waiting or under way |
 | Done | |
-| Partial | Stopped, or without a clear answer, after some of it; a lock some of whose permissions someone else changed meanwhile |
+| Partial | Stopped, or without a clear answer, after some of it; a lock others than staff can still write in |
 | Failed | Nothing done, or a lock put back |
 | Interrupted | The bot was killed in the middle: how many messages are gone isn't known. A lock or unlock: a later one took its place |
 

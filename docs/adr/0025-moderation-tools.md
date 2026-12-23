@@ -295,7 +295,9 @@ CREATE UNIQUE INDEX mod_channel_locks_one_idx ON mod_channel_locks (guild_id, ch
 Private Threads. Locking changes, in this order:
 
 1. **Exempt roles**, those of the new scope `mod.lock_exempt` (*Write in locked channels*, Staff by
-   default): allowed exactly those of the four that a member with only that role had before.
+   default): allowed those of the four that a member with only that role had before and those
+   that anyone the lock is for had, whether or not the role itself can view the channel: staff who see
+   it or write by a member role keep writing. For someone who can't see it the allow does nothing.
 2. **The bot**, by a member overwrite, the same way.
 3. **`@everyone`**: denied all four.
 4. **Every other role** the channel allows any of the four: set to neutral.
@@ -310,7 +312,13 @@ deny or neutral) and the state set. It is stored before the first change. Then, 
 - *applying* sets those still at their state before;
 - *lifting* puts back those still as the bot set them;
 - one at neither was changed by someone and stays. The answer counts it: `Locked. 1 changed since:
-  kept.` (`partial`), `Unlocked. 1 changed since: kept.`
+  kept.`, `Unlocked. 1 changed since: kept.` If others than the exempt roles can still write then, by
+  any role, the lock is `partial`: `Partly locked. 1 changed since: kept.`, and the channel isn't told.
+
+**Locking again** an active lock plans anew, from the channel as an unlock would leave it now, and
+stores that as the plan. It closes what a category's sync or a deleted overwrite opened, also
+permissions that were denied before the lock and so weren't in its plan, and the unlock gives back the
+same as before. A permission someone allowed since stays, unless it was allowed before the lock too.
 
 So both can be repeated from any point. The channel is read again right before each `PUT` and every
 other permission is sent back as just read; an edit of the same overwrite between that read and the
@@ -329,8 +337,10 @@ archived meanwhile is opened again by the unlock.
 | `applying` → `active` | all changes made | still `applying` | applied again, nothing left to do | locked; `Locked.` in the channel may be missing |
 | `applying` → `ended` | nothing to change, or channel gone | still `applying` | read again | done |
 | `applying` → `lifting` | Discord **refused** a change | still `applying` | refused again | what was changed is put back |
+| `applying` → `active` | the same, of a lock that was active before | still `applying` | refused again | locked as far as it was, with the new end; the row `failed` |
+| `active` → `applying` | `/lock` | still `active` | locked as it was | closed again |
 | `applying`, `active` → `lifting` | `/unlock`, lockdown end | in either | still locked | the feeder unlocks it |
-| `active` → `lifting` | the end has come | still `active`, `ends_at <= now` | the next sweep | the feeder unlocks it |
+| `applying`, `active` → `lifting` | the end has come | in either, `ends_at <= now` | the next sweep | the feeder unlocks it |
 | `lifting` → `applying` | `/lock`, lockdown | still `lifting` | goes on unlocking | locked again with its original plan |
 | `lifting` → `ended` | all put back, or channel gone | still `lifting` | lifted again, nothing left to do | done; `Unlocked.` may be missing |
 
@@ -339,31 +349,35 @@ archived meanwhile is opened again by the unlock.
   `interrupted`. Reaching `active` or `ended` finishes a `lock` or `unlock` row, a refusal ends it as
   `failed` (`Lock failed: missing permissions.`). A `lockdown` row is only finished by §8.
 - **Only a refusal rolls back.** A rate limit, a server error or no answer stays `applying` and is
-  tried again after 1, 2, 4 … 60 minutes. A failed lift backs off the same way, without end. Health
-  shows how many keep failing.
+  tried again after 1, 2, 4 … 60 minutes, at its end at the latest. A failed lift, a rollback too, backs
+  off the same way, without end: giving up would leave the channel closed. The running row holds the
+  last cause. The third failure in a row is posted in the mod log with its cause (`Unlock failing:
+  #general, missing permissions.`), and health shows how many keep failing, and why.
+- An attempt that fails sets when the next comes only if no command did meanwhile, so `/unlock` during
+  one is followed at once.
 - An item still at work when the state turns finishes its changes; its own transition then fails and
   the next item, after it on the same channel, does the opposite.
-
 - **A change without a clear answer may still land later**, even after the opposite one. So `active` and
   `ended` also need a read at least a minute after it (`unsure_until`); a start sets that on every
   `applying` and `lifting` lock with a plan, as the bot may have stopped during a write.
-- A lock with permissions changed by someone meanwhile is `partial`; an unlock with some is `done`: it
+- An unlock with permissions changed by someone meanwhile is `done`: it
   left nothing undone. A lock with nothing to change is `failed`, cause `already`.
 
 **The feeder** is the only code that queues lock work: at a command's signal, when an item finishes,
 at start and every minute. It takes `applying` and `lifting` locks whose `next_try_at` has passed,
 single locks before a lockdown's, skips those already queued or running, and keeps at most 16 in the
 queue. Before that it turns locks whose end has come to `lifting` in one `UPDATE`, with an `unlock`
-row (source `expiry`) each. So a timed lock ends up to a minute late. A lock is never `Busy`: it is
-`Queued.` and will happen.
+row (source `expiry`) each, and ends the `lock` row of one still `applying` as
+replaced. So a timed lock ends up to a minute late. A lock is never `Busy`: it is `Queued.` and will
+happen.
 
 **Repeats.**
 
-| | `applying`, `active` | `lifting` | none |
-|---|---|---|---|
-| `/lock` | changes the end (`for`, or none), if still so: `Lock end changed.` | locks again | locks |
-| `/lock`, in a lockdown | `Lockdown running.` | locks again, alone | locks |
-| `/unlock` | unlocks, and takes it out of a lockdown | tries again now: `Unlocking.` | `No lock.` |
+| | `applying` | `active` | `lifting` | none |
+|---|---|---|---|---|
+| `/lock` | changes the end (`for`, or none), if still so: `Lock end changed.` | closes it again, with the new end | locks again | locks |
+| `/lock`, in a lockdown | `Lockdown running.` | `Lockdown running.` | locks again, alone | locks |
+| `/unlock` | unlocks, and takes it out of a lockdown | the same | tries again now: `Unlocking.` | `No lock.` |
 
 A single lock says so in the channel: `Locked.` or `Locked until <time>.`, and `Unlocked.`
 
@@ -604,12 +618,16 @@ phone and desktop width, and its own permissions and capabilities (§11).
 
 ### To check on a test server
 
-**Before `mod-locks` starts**; if one of the first two fails, E3 does and this ADR is reopened:
+**For `mod-locks`**, checked on 2026-12-23 with a bot without Administrator; E3 stands:
 
-- An overwrite carrying permissions the bot lacks, unchanged, is accepted.
-- An overwrite for a role above the bot's is accepted.
-- Connect denied to the bot in a voice or stage channel makes the change fail, and allowed doesn't.
-- Members without Manage Threads can't write in a thread that is locked and not archived.
+- An overwrite carrying a permission the bot lacks is accepted with that one unchanged. Adding or
+  dropping it, or deleting that overwrite, is refused (403, 50013).
+- An overwrite of the server owner's and of the bot's own highest role is accepted. One of a role above
+  the bot's is untried; if it is refused, the lock fails and is put back.
+- Connect denied to the bot in a voice channel makes the change fail (403, 50001); allowed, it doesn't.
+- Send Messages denied to the bot in the channel through `@everyone`, while it holds it server-wide:
+  changing that permission, both ways, and deleting the bot's own overwrite are accepted.
+- Members without Manage Threads can't write in a thread that is locked and not archived (403, 50001).
 
 **With its slice**:
 

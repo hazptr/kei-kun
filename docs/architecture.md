@@ -791,11 +791,13 @@ deletes those and no others, whoever asks. The route is `actInChannel` with the 
   until the bot's member and the server's roles are cached: planned without them a lock would shut staff out.
 - **An item starts from what is there**: it reads the lock and the channel, and makes what is missing. So
   one that stopped anywhere is simply run again.
-- **The plan** (`lockplan.go`, pure) is stored before the first change and never changed. Per overwrite and
+- **The plan** (`lockplan.go`, pure) is stored before the first change. Per overwrite and
   permission it holds the state before and the one set; one at neither is someone else's and is left alone.
 - **`unsure_until`**: a write without a clear answer may still land. Until a read a minute later finds
   the channel as it should be, the lock is neither `active` nor `ended`. After a start every unfinished
   one with a plan is unsure, since the bot may have stopped during a write.
+- **Locking again** (`lockScene.again`) plans anew from the channel as an unlock would leave it now, so the
+  unlock gives back the same as before. That holds for any edits: `TestLockAgainPlan`.
 
 `TestLockStops` stops the bot before and after every step; `TestLockRestores` locks and unlocks random
 overwrites with random edits in between.

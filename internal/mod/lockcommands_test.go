@@ -59,7 +59,7 @@ func TestLockCommands(t *testing.T) {
 	}{
 		{"unlock", "", general, "No lock.", "", "", ""},
 		{"lock", "2h", general, "Locked.", "Until: " + endsText(end) + " | Result: Locked", "Locked until " + discordfmt.Full(end) + ".", lockActive},
-		{"lock", "", general, "Lock end changed.", "Result: End changed", "Locked.", lockActive},
+		{"lock", "", general, "Locked.", "Result: Locked", "Locked.", lockActive},
 		{"unlock", "", general, "Unlocked.", "Result: Unlocked", "Unlocked.", ""},
 		{"lock", "", forum, "Locked.", "Result: Locked", "", lockActive},
 		{"unlock", "", forum, "Unlocked.", "Result: Unlocked", "", ""},
@@ -397,14 +397,14 @@ func TestLockRoutes(t *testing.T) {
 	if c := find(general); c.Lock == nil || c.Lock.State != LockActive || c.Lock.EndsAt == nil || !slices.Contains(c.Actions, ActionUnlock) {
 		t.Errorf("locked: %+v", c)
 	}
-	if a = decode[ChannelAction](t, e.send(t, change{path: PathLock, value: general.String(), body: `{}`})); !a.EndChanged || a.EndsAt != nil {
+	if a = decode[ChannelAction](t, e.send(t, change{path: PathLock, value: general.String(), body: `{}`})); a.EndChanged || a.State != StateDone || a.EndsAt != nil {
 		t.Errorf("end: %+v", a)
 	}
 	if c := find(general); c.Lock == nil || c.Lock.EndsAt != nil {
 		t.Errorf("without an end: %+v", c)
 	}
 	got := decode[ChannelActions](t, e.send(t, change{path: PathChannelActions, query: "action=lock"})).Items
-	if len(got) != 2 || !got[0].EndChanged || got[1].EndsAt == nil {
+	if len(got) != 2 || got[0].EndsAt != nil || got[1].EndsAt == nil {
 		t.Errorf("history %+v", got)
 	}
 	for _, id := range []snowflake.ID{thread, news} {
@@ -518,5 +518,65 @@ func TestLockUncached(t *testing.T) {
 	e.rest.Fail(discordtest.MethodGetChannel, discordError(http.StatusBadGateway, 0))
 	if got := e.command(t, general, "unlock", "", threadOld); !strings.HasPrefix(got, "Discord unavailable") {
 		t.Errorf("unreadable: %q", got)
+	}
+}
+
+// TestLockAgain: /lock in a locked channel closes it once more: after a category's sync, but for what
+// someone allowed, which is said and not announced. A refusal leaves the lock.
+func TestLockAgain(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		meant  func(e lockEnv)
+		answer string
+		told   []string // after the first lock
+		state  string
+		may    discord.Permissions // members, then
+		staff  discord.Permissions // staff, beside what they had
+	}{
+		{"nothing changed", func(lockEnv) {}, "Locked.", []string{"Locked."}, StateDone, 0, 0},
+		{"overwrites gone", func(e lockEnv) {
+			for _, o := range e.rest.Overwrites(general) {
+				e.rest.DropOverwrite(general, o.ID())
+			}
+		}, "Locked.", []string{"Locked."}, StateDone, 0, secret},
+		{"everyone allowed", func(e lockEnv) {
+			e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: discordtest.GuildID, Allow: send, Deny: inThread | public | secret})
+		}, "Partly locked. 1 changed since: kept.", nil, StatePartial, send, 0},
+		{"another role allowed", func(e lockEnv) {
+			e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: highRole, Allow: send})
+		}, "Partly locked.", nil, StatePartial, 0, 0},
+		{"someone denied by hand", func(e lockEnv) {
+			e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: midRole, Allow: links, Deny: send | public})
+		}, "Locked.", []string{"Locked."}, StateDone, 0, 0},
+		{"refused", func(e lockEnv) {
+			e.rest.DropOverwrite(general, staffRole)
+			e.failFrom(0, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction))
+		}, "Lock failed: missing permissions.", nil, StateFailed, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newLockEnv(t, true)
+			e.command(t, general, "lock", "", 0)
+			<-e.mod.queue.Settled()
+			told := len(e.notices(general))
+			tt.meant(e)
+			if got := e.command(t, general, "lock", "", 0); got != tt.answer {
+				t.Errorf("answer %q, want %q", got, tt.answer)
+			}
+			<-e.mod.queue.Settled()
+			if got := e.notices(general)[told:]; !slices.Equal(got, tt.told) {
+				t.Errorf("told %q, want %q", got, tt.told)
+			}
+			if s, r := e.state(t, general), e.actionRows(t)[0]; s != lockActive || r.state != tt.state {
+				t.Errorf("lock %q, row %+v", s, r)
+			}
+			if got := e.may(t, general); got != tt.may {
+				t.Errorf("members may %v, want %v", got, tt.may)
+			}
+			if got := e.may(t, general, staffRole); tt.state != StateFailed && got != send|public|inThread|tt.staff {
+				t.Errorf("staff may %v", got)
+			}
+		})
 	}
 }

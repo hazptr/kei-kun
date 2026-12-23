@@ -69,7 +69,7 @@ func accessReadExceptions() []string {
 		"mod/lockplan.go:open: discord.Permission",
 		"mod/lockplan.go:plan: discord.Permission",
 		"mod/locks.go:lockPlaceRefusal: discord.Permission",
-		"mod/lockwork.go:planLock: RoleIDs",
+		"mod/lockwork.go:lockScene: RoleIDs",
 		"mod/lockwork.go:writeOverwrite: discord.Permission",
 		"mod/mod.go:discordREST: discord.Permission",
 		"levels/roles.go:botTop: RoleIDs",

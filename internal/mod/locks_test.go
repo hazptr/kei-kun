@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -171,7 +173,7 @@ func (e lockEnv) answered(t *testing.T, prep Prepared, r core.Msg, err error) st
 func (e lockEnv) work(t *testing.T) (n int) {
 	t.Helper()
 	ctx := t.Context()
-	if err := endDueLocks(ctx, e.pool, discordtest.GuildID, discordtest.SelfID, e.clock.now()); err != nil {
+	if err := e.mod.endLocks(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for ; ; n++ {
@@ -265,8 +267,8 @@ func (e lockEnv) wantClosed(t *testing.T, id snowflake.ID) {
 			t.Errorf("roles %v may %v", r, p)
 		}
 	}
-	if p := e.may(t, id, staffRole); id == general && p != send|public {
-		t.Errorf("staff may %v, want what they could before", p)
+	if p := e.may(t, id, staffRole); id == general && p != send|public|inThread {
+		t.Errorf("staff may %v, want what anyone could before", p)
 	}
 }
 
@@ -561,7 +563,7 @@ func TestLockTurned(t *testing.T) {
 					t.Helper()
 					e.settle(t)
 					want := map[string]string{
-						"lock " + lockApplying: "Lock end changed.", "lock " + lockActive: "Lock end changed.", "lock " + lockLifting: "Queued.",
+						"lock " + lockApplying: "Lock end changed.", "lock " + lockActive: "Queued.", "lock " + lockLifting: "Queued.",
 						"lock ": "Queued.", "unlock " + lockApplying: "Queued.", "unlock " + lockActive: "Queued.",
 						"unlock " + lockLifting: "Unlocking.", "unlock ": "No lock.",
 					}[command+" "+was]
@@ -713,7 +715,7 @@ func TestLockRefused(t *testing.T) {
 		t.Errorf("waits %v, want %v", waits, want)
 	}
 	h := e.mod.Health(t.Context())
-	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "1 channel couldn't be unlocked. The bot keeps trying" ||
+	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "1 channel couldn't be unlocked: missing permissions. The bot keeps trying" ||
 		healthtest.Figure(&h, "Locked channels") != "1" {
 		t.Errorf("health %+v", h)
 	}
@@ -907,3 +909,153 @@ func TestLockWaitsForServer(t *testing.T) {
 type identityFunc func() snowflake.ID
 
 func (f identityFunc) ID() snowflake.ID { return f() }
+
+// TestLockEndsUnmade: a timed lock Discord doesn't take ends at its end all the same, its action
+// replaced, and is tried again no later than that.
+func TestLockEndsUnmade(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, false)
+	e.failFrom(3, errors.New("connection reset")) // everyone is denied already
+	e.lock(t, general, "10m")
+	for range 10 {
+		e.work(t)
+		var next, end time.Time
+		if err := e.pool.QueryRow(t.Context(), `SELECT next_try_at, ends_at FROM mod_channel_locks`).Scan(&next, &end); err != nil {
+			t.Fatal(err)
+		}
+		if next.After(end) {
+			t.Errorf("tried again at %v, after the end %v", next, end)
+		}
+		e.clock.add(time.Minute)
+	}
+	e.hook.set(nil)
+	e.work(t)
+	e.clock.add(unsureFor)
+	e.work(t)
+	e.wantOriginal(t, general)
+	rows := e.actionRows(t)
+	if len(rows) != 2 || rows[0].source != cases.SourceExpiry || rows[0].state != StateDone || rows[1].state != StateInterrupted ||
+		rows[1].details.Cause != string(causeReplaced) {
+		t.Errorf("rows %+v", rows)
+	}
+	if posts := strings.Join(e.modPosts(t), "\n"); !strings.Contains(posts, "Result: Replaced by a later action") {
+		t.Errorf("posts %s", posts)
+	}
+}
+
+// TestLockTellsFailing: an unlock, and the rollback of a refused lock, that Discord keeps refusing go
+// on; the third failure in a row is posted, once, and health says why.
+func TestLockTellsFailing(t *testing.T) {
+	t.Parallel()
+	for _, rollback := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rollback %t", rollback), func(t *testing.T) {
+			t.Parallel()
+			e := newLockEnv(t, false)
+			writes := 0
+			if rollback {
+				writes = 3
+			}
+			e.lock(t, general, "")
+			if !rollback {
+				e.settle(t)
+				e.unlock(t, general)
+			}
+			e.failFrom(writes, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction))
+			const line = "Unlock failing: <#1215000000000000101>, missing permissions."
+			for i := range 6 {
+				e.work(t)
+				if got, want := e.lines(t, line), min(1, (i+1)/failingAfter); got != want {
+					t.Errorf("after %d failures: %d lines, want %d", i+1, got, want)
+				}
+				e.clock.add(time.Hour)
+			}
+			if h := e.mod.Health(t.Context()); healthtest.Problems(&h) != "1 channel couldn't be unlocked: missing permissions. The bot keeps trying" {
+				t.Errorf("health %q", healthtest.Problems(&h))
+			}
+			e.hook.set(nil)
+			e.settle(t)
+			e.wantOriginal(t, general)
+		})
+	}
+}
+
+// lines is how often the mod log was told line.
+func (e lockEnv) lines(t *testing.T, line string) (n int) {
+	t.Helper()
+	e.posts.Flush(t.Context())
+	for _, c := range e.rest.Created() {
+		if c.ChannelID != modLog {
+			continue
+		}
+		n += strings.Count(c.Message.Content, line)
+		for i := range c.Message.Embeds {
+			n += strings.Count(c.Message.Embeds[i].Description, line)
+		}
+	}
+	return n
+}
+
+// TestLockCauseKept: a running row says why its last attempt failed until it is over.
+func TestLockCauseKept(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, false)
+	e.failFrom(0, errors.New("connection reset"))
+	e.lock(t, general, "")
+	e.work(t)
+	id := strconv.FormatInt(e.row(t).id, 10)
+	get := func() ChannelAction {
+		return decode[ChannelAction](t, e.send(t, change{path: PathChannelAction, value: id}))
+	}
+	if a := get(); a.State != StateRunning || a.Cause != string(causeNoAnswer) {
+		t.Errorf("failing: %+v", a)
+	}
+	e.hook.set(nil)
+	e.settle(t)
+	if a := get(); a.State != StateDone || a.Cause != "" {
+		t.Errorf("done: %+v", a)
+	}
+}
+
+// TestLockUnlockWhileFailing: /unlock during an attempt at the unlock that fails has the next come at
+// once, not after that attempt's wait.
+func TestLockUnlockWhileFailing(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, false)
+	e.lock(t, general, "")
+	e.settle(t)
+	e.unlock(t, general)
+	asked := false
+	e.hook.set(func(method string, do func() error) error {
+		if !isWrite(method) || asked {
+			return do()
+		}
+		asked = true
+		e.clock.add(time.Second)
+		if got := e.unlock(t, general); got != "Unlocking." {
+			t.Errorf("unlock %q", got)
+		}
+		return refusal(rest.JSONErrorCodeLackPermissionsToPerformAction)
+	})
+	e.work(t)
+	e.wantOriginal(t, general)
+}
+
+// TestLockPanic: an attempt that panics leaves its channel free for the next.
+func TestLockPanic(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, false)
+	e.lock(t, general, "")
+	e.hook.set(func(string, func() error) error { panic(crash{}) }) //nolint:forbidigo // the panic
+	e.mod.locking.take(general)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		_ = e.mod.lockItem(t.Context(), general)
+	}()
+	if got := e.mod.locking.taken(); len(got) != 0 {
+		t.Errorf("busy %v", got)
+	}
+}

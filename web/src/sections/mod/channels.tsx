@@ -130,8 +130,8 @@ const actions: readonly {
   },
   {
     name: ActionLock,
-    label: (c) => (hasLock(c) ? "mod.lockEnd" : "mod.lock"),
-    of: (c) => (hasLock(c) ? "mod.lockEndOf" : "mod.lockOf"),
+    label: (c) => (hasLock(c) ? "mod.lockAgain" : "mod.lock"),
+    of: (c) => (hasLock(c) ? "mod.lockAgainOf" : "mod.lockOf"),
     icon: Lock,
     dialog: LockDialog,
   },

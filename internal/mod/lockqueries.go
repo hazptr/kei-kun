@@ -36,6 +36,7 @@ type channelLock struct {
 	endsAt    *time.Time
 	attempts  int       // failed in a row
 	lastError failCause // the last one's; "" for none
+	nextTry   time.Time
 	unsure    time.Time // until then a change without an answer may still be carried out; zero for none
 	createdAt time.Time
 }
@@ -46,7 +47,7 @@ var errLockChanged = errors.New("channel lock changed meanwhile")
 func lockOf(l queries.ModChannelLock, a queries.ModChannelAction) (channelLock, error) {
 	out := channelLock{
 		id: l.ID, channel: db.FromDB(l.ChannelID), state: l.State, lockdown: l.LockdownID != nil, endsAt: l.EndsAt,
-		attempts: int(l.Attempts), createdAt: l.CreatedAt,
+		attempts: int(l.Attempts), nextTry: l.NextTryAt, createdAt: l.CreatedAt,
 	}
 	if l.LastError != nil {
 		out.lastError = failCause(*l.LastError)
@@ -120,7 +121,7 @@ func moveLockEnd(ctx context.Context, q db.DBTX, l channelLock, a channelAction)
 	return changedLock("move the end of", l.id, n, err)
 }
 
-// relock turns l, being lifted, back: a asks for it.
+// relock has l, active or being lifted, made again: a asks for it.
 func relock(ctx context.Context, q db.DBTX, l channelLock, a channelAction, now time.Time) error {
 	n, err := queries.New().RelockChannel(ctx, q, queries.RelockChannelParams{
 		ID: l.id, ActionID: a.id, EndsAt: a.endsAt, Now: now, Replaced: l.action.id,
@@ -157,12 +158,22 @@ func replaceAction(ctx context.Context, q db.DBTX, id int64, at time.Time) (a ch
 	return a, err == nil, err
 }
 
-// endDueLocks turns the active locks whose end has come to lifting, each with an unlock by bot.
-func endDueLocks(ctx context.Context, q db.DBTX, guild, bot snowflake.ID, now time.Time) error {
-	if _, err := queries.New().EndDueLocks(ctx, q, queries.EndDueLocksParams{GuildID: db.ID64(guild), Bot: db.ID64(bot), Now: now}); err != nil {
-		return fmt.Errorf("end due channel locks: %w", err)
+// endDueLocks turns the locks whose end has come to lifting, each with an unlock by bot, and returns
+// the actions of those not made yet, which that ends.
+func endDueLocks(ctx context.Context, q db.DBTX, guild, bot snowflake.ID, now time.Time) ([]channelAction, error) {
+	rows, err := queries.New().EndDueLocks(ctx, q, queries.EndDueLocksParams{
+		GuildID: db.ID64(guild), Bot: db.ID64(bot), Now: now, Cause: string(causeReplaced),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("end due channel locks: %w", err)
 	}
-	return nil
+	out := make([]channelAction, len(rows))
+	for i := range rows {
+		if out[i], err = actionOf(rows[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // dueLocks are the channels to work on at now, at most limit, but for the busy ones.
@@ -185,13 +196,13 @@ func dueLocks(ctx context.Context, q db.DBTX, guild snowflake.ID, busy []snowfla
 }
 
 // setLockPlan stores what l will change, before the first change; errLockChanged when it is no
-// longer applying.
+// longer applying for the same action.
 func setLockPlan(ctx context.Context, q db.DBTX, l channelLock, p lockPlan) error {
 	data, err := json.Marshal(p)
 	if err != nil {
 		return fmt.Errorf("plan of channel lock %d: %w", l.id, err)
 	}
-	n, err := queries.New().SetLockPlan(ctx, q, queries.SetLockPlanParams{ID: l.id, Plan: data})
+	n, err := queries.New().SetLockPlan(ctx, q, queries.SetLockPlanParams{ID: l.id, ActionID: l.action.id, Plan: data})
 	return changedLock("plan", l.id, n, err)
 }
 
@@ -223,17 +234,30 @@ type lockFailure struct {
 	stopped bool
 }
 
-// lockFailed records f on l. What it leaves in doubt counts even when l has another state by now.
-func lockFailed(ctx context.Context, q db.DBTX, l channelLock, f lockFailure) error {
-	p := queries.SetLockFailedParams{ID: l.id, Works: l.state, LastError: string(f.cause), RetryAt: f.retryAt}
+// setLockFailed records f on l and on the action it is for, and returns how many attempts failed in a
+// row. What f leaves in doubt counts even when l has another state by now; the attempt doesn't: 0.
+func setLockFailed(ctx context.Context, q db.DBTX, l channelLock, f lockFailure) (int, error) {
+	p := queries.SetLockFailedParams{ID: l.id, Works: l.state, LastError: string(f.cause), RetryAt: f.retryAt, WasDue: l.nextTry}
 	if f.stopped {
 		p.Works = "" // no state: only the doubt
 	}
 	if !f.unsure.IsZero() {
 		p.UnsureUntil = &f.unsure
 	}
-	n, err := queries.New().SetLockFailed(ctx, q, p)
-	return changedLock("record the failure of", l.id, n, err)
+	row, err := queries.New().SetLockFailed(ctx, q, p)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, changedLock("record the failure of", l.id, 0, nil)
+	}
+	if err != nil {
+		return 0, changedLock("record the failure of", l.id, 0, err)
+	}
+	if row.State != p.Works {
+		return 0, nil
+	}
+	if err = queries.New().SetChannelActionCause(ctx, q, queries.SetChannelActionCauseParams{ID: row.ActionID, Cause: string(f.cause)}); err != nil {
+		return 0, fmt.Errorf("record the failure of channel action %d: %w", row.ActionID, err)
+	}
+	return int(row.Attempts), nil
 }
 
 // doubtLocks has the locks at work looked at once more after until before they count as done.
@@ -244,11 +268,24 @@ func doubtLocks(ctx context.Context, q db.DBTX, guild snowflake.ID, until time.T
 	return nil
 }
 
-// countLocks are how many locks there are, and how many keep failing to be made or taken back.
-func countLocks(ctx context.Context, q db.DBTX, guild snowflake.ID) (all, locking, unlocking int64, err error) {
-	row, err := queries.New().CountLocks(ctx, q, queries.CountLocksParams{GuildID: db.ID64(guild), Failing: failingAfter})
+// failingLocks are locks that keep failing for the same reason.
+type failingLocks struct {
+	state string // lockApplying or lockLifting
+	cause failCause
+	n     int
+}
+
+// countLocks are how many locks there are, and those that keep failing to be made or taken back.
+func countLocks(ctx context.Context, q db.DBTX, guild snowflake.ID) (all int64, failing []failingLocks, err error) {
+	rows, err := queries.New().CountLocks(ctx, q, queries.CountLocksParams{GuildID: db.ID64(guild), Failing: failingAfter})
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("count channel locks: %w", err)
+		return 0, nil, fmt.Errorf("count channel locks: %w", err)
 	}
-	return row.Locks, row.LockFailing, row.UnlockFailing, nil
+	for _, r := range rows {
+		all += r.Locks
+		if r.Failing != "" {
+			failing = append(failing, failingLocks{state: r.Failing, cause: failCause(r.Cause), n: int(r.Locks)})
+		}
+	}
+	return all, failing, nil
 }

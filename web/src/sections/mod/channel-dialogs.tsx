@@ -166,13 +166,13 @@ function useLocking<T>(path: string, onClose: () => void) {
   return { change, reload };
 }
 
-/** Locks a channel, for a while or until it is unlocked; or gives the lock it has another end. */
+/** Locks a channel, for a while or until it is unlocked; one locked already once more, with that end. */
 export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
   const id = useId();
   const [fields, setFields] = useState({ for: "", reason: "" });
   const { change, reload } = useLocking<Lock>(lockPath(channel.id), onClose);
   // As it was opened: the lock appears in the channel while the request runs.
-  const [title] = useState(() => t(hasLock(channel) ? "mod.lockEnd" : "mod.lock"));
+  const [title] = useState(() => t(hasLock(channel) ? "mod.lockAgain" : "mod.lock"));
   const frame = { title, channel, pending: change.isPending, trigger, onClose };
   if (change.data !== undefined) {
     return (

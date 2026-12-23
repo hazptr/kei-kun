@@ -102,12 +102,12 @@ func TestLockPlan(t *testing.T) {
 		{
 			name:  "everyone denied, helpers allowed",
 			have:  bitsByKey{role(rEveryone): none, role(rHelper): {Allow: send | links, Deny: public}, role(rMuted): {Deny: send}},
-			locks: []string{"20 links/public"}, lifts: []string{"20 links+send/public"},
+			locks: []string{"10 send/0", "11 send/0", "20 links/public"}, lifts: []string{"20 links+send/public", "10 deleted", "11 deleted"},
 		},
 		{
 			name:  "a staff role that may write already",
 			have:  bitsByKey{role(rStaff): all, role(rStaff2): {Deny: send, Allow: links}},
-			locks: []string{"11 links+threads/send", "bot all/0", "1 0/all"}, lifts: []string{"1 deleted", "11 links/send", "bot deleted"},
+			locks: []string{"11 all+links/0", "bot all/0", "1 0/all"}, lifts: []string{"1 deleted", "11 links/send", "bot deleted"},
 		},
 		{
 			name:  "half of it denied to everyone",
@@ -124,6 +124,12 @@ func TestLockPlan(t *testing.T) {
 			name: "a hidden channel a member sees", have: bitsByKey{role(rEveryone): {Deny: view}, member(uMember): {Allow: view | send}},
 			locks: []string{"10 all/0", "11 all/0", "bot all/0", "1 0/view+all"},
 			lifts: []string{"1 0/view", "10 deleted", "11 deleted", "bot deleted"},
+		},
+		{
+			name:  "seen and written in only by a member role",
+			have:  bitsByKey{role(rEveryone): {Deny: view | lockPermissions}, role(rHelper): {Allow: view | send}},
+			locks: []string{"10 send/0", "11 send/0", "20 view/0"},
+			lifts: []string{"20 view+send/0", "10 deleted", "11 deleted"},
 		},
 		{name: "a staff channel", have: bitsByKey{role(rEveryone): {Deny: view}, role(rStaff): {Allow: view}}},
 		{name: "a hidden channel the bot sees", have: bitsByKey{role(rEveryone): {Deny: view}, member(uBot): {Allow: view}}},
@@ -167,8 +173,10 @@ func TestLockPlan(t *testing.T) {
 					if s.roles[m[0]].ID == 0 || !slices.Contains(s.exempt, m[0]) {
 						continue
 					}
-					if before, now := s.permissions(0, m...), memberAfter(s, have, 0, m...); before&lockPermissions != now&lockPermissions {
-						t.Errorf("staff %v had %v, has %v", m, before&lockPermissions, now&lockPermissions)
+					// Staff who wrote by another role keep writing.
+					before, now := s.permissions(0, append(m, rHelper, rMuted)...)&lockPermissions, memberAfter(s, have, 0, m...)&lockPermissions
+					if !now.Has(before) {
+						t.Errorf("staff %v had %v, has %v", m, before, now)
 					}
 				}
 			}
@@ -274,10 +282,18 @@ func TestLockRestores(t *testing.T) {
 			}
 		}
 		original := maps.Clone(have)
-		p := sceneOf(maps.Clone(have)).plan()
-		p = storedPlan(t, p)
+		s := sceneOf(maps.Clone(have))
+		p := storedPlan(t, s.plan())
 		if p.empty() {
 			continue
+		}
+		locked := maps.Clone(have)
+		carryOut(t, p, locked, false)
+		for _, id := range []snowflake.ID{rStaff, rStaff2} {
+			before, now := s.permissions(0, id, rHelper, rMuted)&lockPermissions, memberAfter(s, locked, 0, id, rHelper, rMuted)
+			if !now.Has(before) {
+				t.Fatalf("seed %d: staff %d had %v, has %v", seed, id, before, now&lockPermissions)
+			}
 		}
 		edited := map[overwriteKey]map[discord.Permissions]bool{}
 		edits := seed%2 == 0
@@ -322,6 +338,68 @@ func TestLockRestores(t *testing.T) {
 				if _, is := have[k]; was != is {
 					t.Fatalf("seed %d: overwrite %v was there: %t, is: %t", seed, k, was, is)
 				}
+			}
+		}
+	}
+}
+
+// TestLockAgainPlan: over random channels and edits while they are locked, closing one again leaves
+// nothing open but what someone allowed since, never silences staff, and changes nothing of what the
+// unlock then gives back.
+func TestLockAgainPlan(t *testing.T) {
+	t.Parallel()
+	keys := []overwriteKey{role(rEveryone), role(rStaff), role(rStaff2), role(rHelper), role(rMuted), member(uBot), member(uMember)}
+	for seed := range uint64(4000) {
+		r := rand.New(rand.NewPCG(seed, 2))
+		have := bitsByKey{}
+		for _, k := range keys {
+			if r.IntN(2) == 0 {
+				have[k] = randomBits(r)
+			}
+		}
+		s := sceneOf(maps.Clone(have))
+		p := s.plan()
+		if p.empty() {
+			continue
+		}
+		original := maps.Clone(have)
+		carryOut(t, p, have, false)
+		for _, k := range keys {
+			switch r.IntN(4) {
+			case 0:
+				delete(have, k)
+			case 1:
+				have[k] = randomBits(r)
+			}
+		}
+		edited := maps.Clone(have)
+		s.overwrites = maps.Clone(have)
+		q := s.again(p)
+		want := p.lifted(have)
+		if !reflect.DeepEqual(q.lifted(have), want) {
+			t.Fatalf("seed %d: not made yet, lifted %v, want %v", seed, q.lifted(have), want)
+		}
+		carryOut(t, q, have, false)
+		s.overwrites = have
+		if twice := s.again(q); !reflect.DeepEqual(twice, q) {
+			t.Fatalf("seed %d: planned again %+v, want %+v", seed, twice, q)
+		}
+		if got := q.lifted(have); !reflect.DeepEqual(got, want) {
+			t.Fatalf("seed %d: lifted %v, want %v (edited %v)", seed, got, want, edited)
+		}
+		var allowed discord.Permissions // since, or by the channel before the lock
+		for _, k := range []overwriteKey{role(rEveryone), role(rHelper), role(rMuted)} {
+			allowed |= edited[k].Allow &^ original[k].Allow
+		}
+		if got := s.open(); got&^allowed != 0 {
+			t.Fatalf("seed %d: open %v, allowed since %v", seed, got, allowed&lockPermissions)
+		}
+		u := s
+		u.overwrites = want
+		for _, id := range []snowflake.ID{rStaff, rStaff2} {
+			before, now := u.permissions(0, id, rHelper, rMuted)&lockPermissions, s.permissions(0, id, rHelper, rMuted)
+			if u.open() != 0 && !now.Has(before) {
+				t.Fatalf("seed %d: staff %d had %v, has %v", seed, id, before, now&lockPermissions)
 			}
 		}
 	}

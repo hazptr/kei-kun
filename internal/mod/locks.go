@@ -33,7 +33,7 @@ const (
 )
 
 // prepareLock checks locking p for forText, as written ("" until it is unlocked). Run records it, has
-// the feeder do it and waits a while for the result; in a locked channel it changes the lock's end.
+// the feeder do it and waits a while for the result; one still being made only gets another end.
 func (m *Module) prepareLock(a Actor, p place, forText, reason string) (Prepared, core.Msg, error) {
 	r := lockKindRefusal(p)
 	if archived(p.ch) {
@@ -63,7 +63,7 @@ func (m *Module) prepareLock(a Actor, p place, forText, reason string) (Prepared
 			end := row.createdAt.Add(length)
 			row.endsAt = &end
 		}
-		return m.runLockAction(ctx, p.ch.Type(), row, m.askLock)
+		return m.runLockAction(ctx, row, m.askLock)
 	}}, core.Msg{}, nil
 }
 
@@ -82,7 +82,7 @@ func (m *Module) prepareUnlock(a Actor, p place) (Prepared, core.Msg, error) {
 // unlockOf is a's unlocking of channel, whose checks passed.
 func (m *Module) unlockOf(a Actor, channel snowflake.ID) Prepared {
 	return Prepared{run: func(ctx context.Context) (Outcome, core.Msg, error) {
-		return m.runLockAction(ctx, 0, newAction(a, channel, ActionUnlock, actionDetails{}, m.now()), m.askUnlock)
+		return m.runLockAction(ctx, newAction(a, channel, ActionUnlock, actionDetails{}, m.now()), m.askUnlock)
 	}}
 }
 
@@ -145,7 +145,6 @@ type lockAsked struct {
 	row      channelAction
 	refusal  core.Msg
 	over     bool           // nothing is left to do on Discord
-	told     bool           // the channel was told an end, which row changed
 	replaced *channelAction // the action the row took the place of
 	wait     <-chan channelAction
 }
@@ -154,8 +153,8 @@ type lockAsked struct {
 type askFunc func(ctx context.Context, tx pgx.Tx, row channelAction) (lockAsked, error)
 
 // runLockAction records row through ask, wakes the feeder and waits dashboardWait for the result: with
-// none by then the work goes on, and the answer is that it is queued. kind is the channel's type.
-func (m *Module) runLockAction(ctx context.Context, kind discord.ChannelType, row channelAction, ask askFunc) (Outcome, core.Msg, error) {
+// none by then the work goes on, and the answer is that it is queued.
+func (m *Module) runLockAction(ctx context.Context, row channelAction, ask askFunc) (Outcome, core.Msg, error) {
 	asked, err := m.recordLock(ctx, row, ask)
 	if err != nil {
 		return Outcome{}, core.Msg{}, err
@@ -171,9 +170,6 @@ func (m *Module) runLockAction(ctx context.Context, kind discord.ChannelType, ro
 	}
 	if asked.over {
 		m.postAction(ctx, asked.row, m.username(asked.row.moderator))
-		if asked.told {
-			m.notice(ctx, kind, asked.row.channel, lockedNotice(asked.row.endsAt))
-		}
 		return lockOutcome(asked.row), core.Msg{}, nil
 	}
 	defer m.locking.forget(asked.row.id)
@@ -216,7 +212,8 @@ func (m *Module) begun(ctx context.Context, tx pgx.Tx, row channelAction) (lockA
 	return lockAsked{row: row, wait: m.locking.await(row.id)}, nil
 }
 
-// askLock is /lock: a new lock, another end for the one there, or one being lifted made again.
+// askLock is /lock: a new lock, one active or being lifted made again with its plan, or another end
+// for one being made.
 func (m *Module) askLock(ctx context.Context, tx pgx.Tx, row channelAction) (lockAsked, error) {
 	l, ok, err := getLock(ctx, tx, m.guild, row.channel)
 	if err != nil {
@@ -225,9 +222,10 @@ func (m *Module) askLock(ctx context.Context, tx pgx.Tx, row channelAction) (loc
 	if ok && l.lockdown && l.state != lockLifting {
 		return lockAsked{refusal: msgLockLockdown(), over: true}, nil
 	}
-	if ok && l.state != lockLifting {
+	if ok && l.state == lockApplying {
 		return m.askLockEnd(ctx, tx, l, row)
 	}
+	row.details.Again = ok && l.state == lockActive
 	asked, err := m.begun(ctx, tx, row)
 	if err != nil {
 		return asked, err
@@ -243,8 +241,8 @@ func (m *Module) askLock(ctx context.Context, tx pgx.Tx, row channelAction) (loc
 	return asked, err
 }
 
-// askLockEnd gives l, being made or active, row's end. Nothing changes on Discord, so the row is done
-// at once and l's work stays the one's that asked for it.
+// askLockEnd gives l, being made, row's end. That changes nothing on Discord, so the row is done at
+// once and l's work stays the one's that asked for it.
 func (m *Module) askLockEnd(ctx context.Context, tx pgx.Tx, l channelLock, row channelAction) (lockAsked, error) {
 	if err := moveLockEnd(ctx, tx, l, row); err != nil {
 		return lockAsked{}, err
@@ -255,7 +253,7 @@ func (m *Module) askLockEnd(ctx context.Context, tx pgx.Tx, l channelLock, row c
 	}
 	at := row.createdAt
 	row.state, row.details.EndChanged, row.finishedAt = StateDone, true, &at
-	return lockAsked{row: row, over: true, told: l.state == lockActive}, finishAction(ctx, tx, row, at)
+	return lockAsked{row: row, over: true}, finishAction(ctx, tx, row, at)
 }
 
 // askUnlock is /unlock. One under way is only tried again now.
@@ -310,6 +308,8 @@ func lockOutcome(row channelAction) Outcome {
 		out.Msg = msgChannelFailed(row.action, cause)
 	case row.details.EndChanged:
 		out.Msg = msgLockEndChanged()
+	case row.state == StatePartial:
+		out.Msg = msgLockPartly(row.details.Kept)
 	case row.action == ActionUnlock:
 		out.Msg = msgUnlockDone(row.details.Kept)
 	default:

@@ -130,16 +130,16 @@ describe("the Channels page in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
   });
 
-  it("leaves no English in Lock end, its result, and Unlock", async () => {
+  it("leaves no English in Lock again, its result, and Unlock", async () => {
     const { user } = render("", [action({ action: "lock", purge: null, kept: 1 })]);
     await user.click(
       await screen.findByRole("button", {
-        name: pseudo("Lock end of {name}", { name: "general" }),
+        name: pseudo("Lock {name} again", { name: "general" }),
       }),
     );
     const dialog = within(await screen.findByRole("alertdialog"));
     expectNoEnglish(renderedTexts(), values);
-    await user.click(dialog.getByRole("button", { name: pseudo("Lock end") }));
+    await user.click(dialog.getByRole("button", { name: pseudo("Lock again") }));
     await user.click(await dialog.findByRole("button", { name: pseudo("Close") }));
     await user.click(
       screen.getByRole("button", { name: pseudo("Unlock {name}", { name: "general" }) }),

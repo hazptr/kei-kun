@@ -181,6 +181,8 @@ func (row channelAction) lockResult() core.Msg {
 		return msgLogFailed(d.Cause)
 	case d.EndChanged:
 		return msgLogLock("end_changed", 0)
+	case row.state == StatePartial:
+		return msgLogLock("partly", d.Kept)
 	case row.action == ActionUnlock:
 		return msgLogLock("unlocked", d.Kept)
 	default:

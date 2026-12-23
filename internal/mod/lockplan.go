@@ -1,6 +1,8 @@
 package mod
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/disgoorg/disgo/discord"
@@ -136,11 +138,15 @@ func (s lockScene) botsOwn(role snowflake.ID) bool {
 	return tags != nil && tags.BotID != nil && *tags.BotID == s.bot
 }
 
-// open reports whether anyone a lock is for could write in the channel. Seeing it and writing in it
-// may come from two roles, or seeing it from an overwrite of one's own, so each is looked for
-// alone: a lock too many, when no one has both, is put back like any other.
-func (s lockScene) open() bool {
-	var sees, writes bool
+// open are the four permissions that those a lock is for have in the channel, by any role; none when
+// nobody of them sees it. Seeing it and writing in it may come from two roles, or seeing it from an
+// overwrite of one's own, so each is looked for alone: a lock too many, when no one has both, is put
+// back like any other.
+func (s lockScene) open() discord.Permissions {
+	var (
+		sees   bool
+		writes discord.Permissions
+	)
 	for id := range s.roles {
 		if slices.Contains(s.exempt, id) || s.administrator(id) || s.botsOwn(id) {
 			continue
@@ -152,17 +158,21 @@ func (s lockScene) open() bool {
 			p = s.permissions(0, id)
 		}
 		sees = sees || p.Has(discord.PermissionViewChannel)
-		writes = writes || p&lockPermissions != 0
+		writes |= p & lockPermissions
 	}
 	for k, o := range s.overwrites {
 		sees = sees || k.member && k.id != s.bot && o.Allow.Has(discord.PermissionViewChannel)
 	}
-	return sees && writes
+	if !sees {
+		return 0
+	}
+	return writes
 }
 
 // plan is what locking the channel changes; empty when nobody it is for could write.
 func (s lockScene) plan() lockPlan {
-	if !s.open() {
+	open := s.open()
+	if open == 0 {
 		return lockPlan{}
 	}
 	var p lockPlan
@@ -184,9 +194,12 @@ func (s lockScene) plan() lockPlan {
 		}
 	}
 	for _, id := range s.exempt {
-		if _, ok := s.roles[id]; ok && id != s.everyone && !s.administrator(id) {
-			add(stepExempt, id, allowed(s.permissions(0, id)))
+		if _, ok := s.roles[id]; !ok || id == s.everyone || s.administrator(id) {
+			continue
 		}
+		// Staff may see the channel and write by another role, which the lock takes it from. Whoever
+		// can't see it gets nothing by this.
+		add(stepExempt, id, allowed(s.permissions(0, id)|open))
 	}
 	if had := s.permissions(s.bot, s.botRoles...); !had.Has(discord.PermissionAdministrator) {
 		add(stepBot, s.bot, allowed(had))
@@ -208,6 +221,66 @@ func (s lockScene) plan() lockPlan {
 		})
 	}
 	return p
+}
+
+// again is the plan to close the channel once more, which p locked and someone may have changed since:
+// that of locking it as an unlock would leave it now, so taking it back gives the same. A permission
+// that someone allowed since stays, unless it was allowed before the lock too.
+func (s lockScene) again(p lockPlan) lockPlan {
+	now := s.overwrites
+	s.overwrites = p.lifted(now)
+	was, changes := p.byKey(), s.plan().byKey()
+	for key, c := range changes {
+		// Allowed since: in neither of c's states then, so it is kept, both ways.
+		c.Before.Allow &^= now[key].Allow &^ c.Set.Allow &^ was[key].Before.Allow
+		changes[key] = c
+	}
+	for key, old := range was {
+		have, exists := now[key]
+		if !exists {
+			continue
+		}
+		c, ok := changes[key]
+		if !ok {
+			c = overwriteChange{ID: old.ID, Step: old.Step, Existed: old.Existed}
+		}
+		left := old.changed() &^ c.changed() &^ (have.Allow ^ old.Set.Allow) &^ (have.Deny ^ old.Set.Deny)
+		c.Before, c.Set = c.Before.with(left, old.Before), c.Set.with(left, old.Set)
+		changes[key] = c
+	}
+	var out lockPlan
+	for _, c := range changes {
+		if c.changed() != 0 {
+			out.Overwrites = append(out.Overwrites, c)
+		}
+	}
+	slices.SortFunc(out.Overwrites, func(a, b overwriteChange) int { return cmp.Or(cmp.Compare(a.Step, b.Step), cmp.Compare(a.ID, b.ID)) })
+	return out
+}
+
+// byKey are p's changes by their overwrite.
+func (p lockPlan) byKey() map[overwriteKey]overwriteChange {
+	out := make(map[overwriteKey]overwriteChange, len(p.Overwrites))
+	for _, c := range p.Overwrites {
+		out[overwriteKey{id: c.ID, member: c.member()}] = c
+	}
+	return out
+}
+
+// lifted are the overwrites have once p is taken back.
+func (p lockPlan) lifted(have map[overwriteKey]overwriteBits) map[overwriteKey]overwriteBits {
+	have = maps.Clone(have)
+	for {
+		w, more, _ := p.next(have, true)
+		switch {
+		case !more:
+			return have
+		case w.remove:
+			delete(have, w.key)
+		default:
+			have[w.key] = w.to
+		}
+	}
 }
 
 // overwriteWrite is one change of a channel's overwrites on Discord: delete it, or give it bits.
