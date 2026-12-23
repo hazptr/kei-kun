@@ -402,8 +402,11 @@ func (m *Module) tendLockdowns(ctx context.Context) error {
 }
 
 // countAction records and posts what the running lockdown, or end of one, id came to; nothing while one
-// of its channels is still to be done, or when someone else did.
+// of its channels is still to be done, or when someone else did. A shutdown doesn't cut it short: a
+// commit whose answer was lost would leave the result unposted for good.
 func (m *Module) countAction(ctx context.Context, id int64) error {
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
 	var (
 		row     channelAction
 		counted bool
