@@ -203,8 +203,8 @@ result. Locks and lockdowns resume (§7).
 
 **The queue**: one `actionq.Queue` in `mod`, keyed by channel: 4 workers, 64 items, 1 MiB, 2 minutes
 an item. Purges and lock work run on it, so two on one channel never overlap. `mod` becomes a
-`Drainer`. The command or route waits up to 10 s for the result, then answers `Queued.` (`{running:
-true}` on the dashboard, which polls the row).
+`Drainer`. The command waits up to 40 s for the result and answers `Queued.` without one; the route waits 10 s
+and answers `{running: true}`, and the dashboard polls the row.
 
 **Who may act where.** Besides the capability, the actor needs View Channel and the action's
 permission **in that channel**, from the cache: Manage Messages for a purge, Manage Channels for

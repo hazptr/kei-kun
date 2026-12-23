@@ -118,11 +118,26 @@ type Module struct {
 	queue     *actionq.Queue // the purges, keyed by channel
 	previews  previewStore
 	started   time.Time     // rows begun before it are an earlier run's
-	purgeWait time.Duration // how long a purge's answer waits for its result; tests shorten it
+	purgeWait time.Duration // answerWait's for every purge when set, by tests
 }
 
-// purgeWait is Module.purgeWait outside the tests: the dashboard's requests end after 15 s.
-const purgeWait = 10 * time.Second
+// How long a purge's answer waits for its result: the dashboard's requests end after 15 s, a command's
+// after purgeCommandTimeout, and 500 messages take about 15 s.
+const (
+	dashboardWait = 10 * time.Second
+	commandWait   = 40 * time.Second
+)
+
+// answerWait is how long the answer to a waits.
+func (m *Module) answerWait(a Actor) time.Duration {
+	switch {
+	case m.purgeWait != 0:
+		return m.purgeWait
+	case a.Via == cases.SourceDashboard:
+		return dashboardWait
+	}
+	return commandWait
+}
 
 // Deps are the module's dependencies.
 type Deps struct {
@@ -175,7 +190,7 @@ func New(d Deps) *Module {
 		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
 		locales: d.Locales, posts: d.Posts, shared: d.Shared, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
-		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(), purgeWait: purgeWait,
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
 	}
 }
 

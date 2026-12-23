@@ -14,7 +14,7 @@ import (
 
 // /purge, Purge to here, their preview's Delete and /slowmode.
 
-// purgeCommandTimeout bounds a purge's interaction: reading up to maxScan messages, then purgeWait.
+// purgeCommandTimeout bounds a purge's interaction: reading up to maxScan messages, then commandWait.
 const purgeCommandTimeout = time.Minute
 
 // maxEdgeText is the longest message link or ID an option takes.

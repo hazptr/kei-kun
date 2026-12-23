@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -1457,7 +1458,8 @@ func TestPurgeMargin(t *testing.T) {
 	if spent := previewAge + maxQueued + purgeTimeout; spent >= ageMargin {
 		t.Errorf("%s from preview to the last chunk, margin %s", spent, ageMargin)
 	}
-	if purgeWait >= purgeCommandTimeout {
-		t.Error("the answer outlives its command")
+	m := new(Module)
+	if command, dashboard := m.answerWait(Actor{Via: cases.SourceBot}), m.answerWait(Actor{Via: cases.SourceDashboard}); command >= purgeCommandTimeout || dashboard >= 15*time.Second {
+		t.Errorf("answers after %s and %s outlive a command and a dashboard request", command, dashboard)
 	}
 }

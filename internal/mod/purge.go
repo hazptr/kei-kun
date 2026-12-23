@@ -363,7 +363,7 @@ func hasLink(text string) bool {
 	return false
 }
 
-// runPurge records plan's purge and hands it to the queue, then waits purgeWait for its result: with
+// runPurge records plan's purge and hands it to the queue, then waits answerWait for its result: with
 // none by then it goes on, and the answer is that it is queued.
 func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan) (Outcome, core.Msg, error) {
 	row, err := m.begin(ctx, a, p, ActionPurge, actionDetails{Purge: &purgeRecord{
@@ -392,7 +392,7 @@ func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan)
 		return Outcome{}, msgBusy(), nil
 	default:
 	}
-	wait := time.NewTimer(m.purgeWait)
+	wait := time.NewTimer(m.answerWait(a))
 	defer wait.Stop()
 	select {
 	case row = <-result:

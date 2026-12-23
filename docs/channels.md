@@ -77,7 +77,7 @@ deleted and the row fails with its cause.
 | `Purge: 200 of 340 deleted: missing permissions.` | It stopped at the first failure |
 | `Purge: 200 of 340 confirmed. No answer from Discord.` | It stopped as Discord gave no clear answer: up to 100 more may be gone |
 | `Purge failed: missing permissions.` | Nothing deleted. Also `pins unreadable`, `log channel`, `channel deleted`, `rate limited` |
-| `Queued.` | Not over after 10 seconds; the result is in the mod log and the history |
+| `Queued.` | Not over after 40 seconds, 10 on the dashboard; the result is in the mod log and the history |
 | `Busy. Nothing done.` | 64 purges wait already, or this one waited for 2 minutes |
 
 A purge gets 2 minutes. The messages are picked down to 14 days less 15 minutes, of which the preview, the

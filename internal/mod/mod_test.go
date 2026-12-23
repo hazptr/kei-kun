@@ -102,7 +102,7 @@ type envOpts struct {
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
 	shared  core.Source[core.Shared] // the settings; the mod log alone when nil
-	wait    time.Duration            // how long a purge waits for its result, purgeWait when 0
+	wait    time.Duration            // how long a purge waits for its result, answerWait's when 0
 }
 
 // twoLocales answer the member with one printer and write what the server reads with another.
