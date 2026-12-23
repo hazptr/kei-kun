@@ -127,7 +127,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
-| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
+| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's, `/api/m/antispam/…` [Anti-spam](#anti-spam)'s. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
@@ -358,6 +358,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Member page** (`/members/<id>`): one person's history, [below](#member-page). Every person's
   name in the case list and a case, the Messages log and the audit opens it.
 - **Moderation** (`/m/mod/cases`): the case list, a case, the locked channels and the channels, [below](#moderation).
+- **Anti-spam** (`/m/antispam/hits`): who posted in the honeypot, [below](#anti-spam).
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
   as a chat log, newest first: a divider per day (again when recorded times run out of order,
@@ -417,7 +418,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 10 s for each page loaded | tags, auto responses: every loaded page |
 | 5 s | a lockdown while its channels are being locked or unlocked |
 | 60 s | channels (10 s while one is being locked or unlocked), roles, the emoji, the Access page's member check, Messages while a text is searched |
-| 30 s | `/api/me`, the settings groups, the member page's GitHub issues, whether a member is blocked from filing |
+| 30 s | `/api/me`, the settings groups, the member page's GitHub issues and honeypot hits, whether a member is blocked from filing |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
 | 3 s | the rewards while role syncs are due, stickies being posted |
 | 2 s | a restart under way, the purge of an open dialog while it runs |
@@ -431,7 +432,7 @@ takes over 16 s has failed; one more than 30 s old reads "Not updating" until th
 that was hidden or after a new version of the app. New problems at the top of the overview don't move what someone reads further down:
 the focused or selected line, or the first in view once scrolled, stays where it is. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
 
-**Lists newest first** (cases, messages, both audit tabs, access history, a member's cases, messages and
+**Lists newest first** (cases, messages, honeypot hits, both audit tabs, access history, a member's cases, messages and
 history) never move what someone reads. A row on screen changes in place: an edited reason, a new name.
 New rows go in on top while nobody reads; else a button at the top of the list, in view wherever it is
 scrolled, says **3 new**, or **50+ new** when there may be more than the page the server sent. It shows
@@ -767,13 +768,14 @@ its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take
 | Timeline | Messages | joined (with **Rejoin**, "Verification bypassed", "Screening pending"), left, kicked, banned, unbanned, renamed (before → after), newest first, each with when, moderator (opening their page), reason and case (a link while Moderation is listed); **Load more** |
 | Cases | Moderation | the 10 newest cases of the person, and **All cases** (the list filtered by them) |
 | Messages | Messages | the 10 newest deletes and edits of the last 7 days in the log's layout, and **All messages** (the log filtered by them) |
+| Honeypot hits | Anti-spam | the person's 5 newest posts in the honeypot and what the bot did, and **All hits** (the list filtered by them); for holders of `antispam.hits` |
 
 Without the Messages section the page's title is the person's name from the member search, else
 the ID. On wide screens the header spans the top, the timeline sits in the left column and the
 other panels in the right one; **Actions** (the Moderation section's, for holders of a member
 action's capability) sits beside Check access; on phones the header comes first, then a tab per panel (arrow keys,
 Home and End move between them), only the open one loaded; a turned
-phone keeps the panel used last, with its open dialog. Anti-spam hits aren't a panel yet: their endpoint doesn't exist.
+phone keeps the panel used last, with its open dialog.
 
 The header and timeline read `GET /api/m/modlog/people/{id}` (`modlog.messages`): `person` (the member
 cache, else the person's newest recorded names, else `people`; `left` when not in the server),
@@ -821,7 +823,8 @@ it in the navigation (`/m/mod` opens it).
 - **Case** (`/m/mod/cases/<n>`): the number and action; **Edit reason** (with `mod.cases.edit`),
   **Actions** about the member (below); **Jump** (the case's post in
   the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
-  member); then Member and Moderator (each opening their [member page](#member-page); "Unknown" when the audit log names nobody), the whole Reason, Opened, Ends
+  member); **Honeypot hit** (what the member posted, for holders of `antispam.hits`) on a case the
+  honeypot opened; then Member and Moderator (each opening their [member page](#member-page); "Unknown" when the audit log names nobody), the whole Reason, Opened, Ends
   (or Expired), Ended (how a temporary ban did, with the case that ended it), Source (Command, Anti-spam, Audit log, Dashboard, Expiry), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
@@ -952,6 +955,12 @@ literal), without 3 letters or digits in a row (`ab`, `---`) only with a `member
 values are read), else `400` `bad_request` "At most 25 values of member.". An unknown parameter, a single one given
 twice or a value that doesn't parse is `400` `bad_request` naming it. A search past the 2 s
 statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](cases.md#searching-cases).
+
+## Anti-spam
+
+The `antispam` module's section, "Anti-spam", with **Hits** under it in the navigation for holders of
+`antispam.hits`: the messages posted in the honeypot and what the bot did about them, by member and date,
+in every mode of the module. Page and API: [antispam.md](antispam.md#hits-on-the-dashboard).
 
 ## Tags
 
@@ -1170,7 +1179,8 @@ generate` writes their TypeScript declarations to `web/src/api/gen/`.
 
 Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.tsx`) exports
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
-optionally a navigation `icon` and `nav`, a component rendering entries under the section's own
+optionally a `cap` (a capability all its pages need besides the section's, for a section whose API also
+serves viewers without it: they see neither the entry nor the pages), a navigation `icon` and `nav`, a component rendering entries under the section's own
 (the settings section lists its groups there; it calls `onNavigate` when one is followed), and
 `memberPanels`, the section's panels on the [member page](#member-page): each an `id`, a `title`
 (a catalog message), a `place` (`header`, `side`, `main` or `actions`, beside the page's buttons without a heading; by default `main`), an `order` (lower

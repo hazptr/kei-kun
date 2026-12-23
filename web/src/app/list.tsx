@@ -362,10 +362,14 @@ export function validDay(day: string): boolean {
   return date.toISOString().startsWith(day);
 }
 
-/** The local midnight starting `day` (YYYY-MM-DD), `days` later, as RFC 3339. */
+/** The end of the year 9999, the last time RFC 3339 can write. */
+const lastTime = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
+/** The local midnight starting `day` (YYYY-MM-DD), `days` later, at most lastTime, as RFC 3339. */
 export function dayStart(day: string, days = 0): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(y ?? 0, (m ?? 1) - 1, (d ?? 1) + days).toISOString();
+  const at = new Date(y ?? 0, (m ?? 1) - 1, (d ?? 1) + days).getTime();
+  return new Date(Math.min(at, lastTime)).toISOString();
 }
 
 /** A day in the viewer's locale: "Dec 11", with the year when it isn't this year's. */

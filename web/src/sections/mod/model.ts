@@ -34,6 +34,17 @@ export const capKick = "mod.kick";
 /** The capability of the bans and Unban (mod.CapBan). */
 export const capBan = "mod.ban";
 
+/** The capability of the honeypot's hits (antispam.CapHits). */
+export const capHits = "antispam.hits";
+
+/** What Case.extra holds for a case a honeypot hit opened. */
+export const extraHoneypot = "honeypot_message_id";
+
+/** The app's path of the honeypot hit that opened case `n`. */
+export function hitPath(n: number): string {
+  return `/m/antispam/hits?case=${n}`;
+}
+
 /** The actions a case may record (cases.Actions()), in the filter's order, with their labels. */
 export const actionLabels: Readonly<Record<string, MessageId>> = {
   warn: "mod.action.warn",

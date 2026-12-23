@@ -326,8 +326,9 @@ func TestUserInstalledAppDeleteFails(t *testing.T) {
 	if f := embed.Fields[len(embed.Fields)-1]; f.Name != "Error" || f.Value != want {
 		t.Errorf("last field = %+v, want Error %q", f, want)
 	}
-	if hits := h.hits(t); len(hits) != 1 || hits[0].Error != nil {
-		t.Errorf("hits = %+v, want one without a ban error", hits)
+	if hits := h.hits(t); len(hits) != 1 || hits[0].Error != nil || deref(hits[0].DeleteError) != want ||
+		hits[0].AppID == nil || *hits[0].AppID != int64(appID) {
+		t.Errorf("hits = %+v, want one of the app, its delete failed, without a ban error", hits)
 	}
 }
 

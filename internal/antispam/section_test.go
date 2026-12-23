@@ -46,7 +46,9 @@ func TestPageNotice(t *testing.T) {
 	}
 	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	cat := i18ntest.Translated(t, "de", map[string]string{"antispam.honeypot_heading": "NICHT SCHREIBEN"})
-	w, err := getPage(t, NewPage(guildID, read, i18n.NewLocales(cat, core.Fixed(core.Shared{Locale: "de"}))), PathNotice)
+	w, err := getPage(t, NewPage(PageDeps{
+		GuildID: guildID, Read: read, Locales: i18n.NewLocales(cat, core.Fixed(core.Shared{Locale: "de"})),
+	}), PathNotice)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +69,10 @@ func TestPageNotice(t *testing.T) {
 func TestPageNoticeFails(t *testing.T) {
 	t.Parallel()
 	down := errors.New("database down")
-	p := NewPage(guildID, func(context.Context, func(db.DBTX) error) error { return down },
-		i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()})
+	p := NewPage(PageDeps{
+		GuildID: guildID, Read: func(context.Context, func(db.DBTX) error) error { return down },
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()},
+	})
 	if _, err := getPage(t, p, PathNotice); !errors.Is(err, down) {
 		t.Errorf("err = %v, want the read's", err)
 	}
@@ -77,7 +81,7 @@ func TestPageNoticeFails(t *testing.T) {
 // TestPagePicture: the picture served is the one the bot uploads.
 func TestPagePicture(t *testing.T) {
 	t.Parallel()
-	w, err := getPage(t, NewPage(guildID, nil, nil), PathNoticePicture)
+	w, err := getPage(t, NewPage(PageDeps{}), PathNoticePicture)
 	if err != nil {
 		t.Fatal(err)
 	}

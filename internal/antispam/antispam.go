@@ -519,6 +519,9 @@ func hitAttachments(atts []discord.Attachment) []hitAttachment {
 	for i := range atts {
 		a := &atts[i]
 		out[i] = hitAttachment{ID: a.ID, Filename: a.Filename, URL: a.URL, Size: a.Size}
+		if a.ContentType != nil {
+			out[i].ContentType = *a.ContentType
+		}
 	}
 	return out
 }
@@ -531,13 +534,19 @@ type honeypotOutcome struct {
 	deleteErr error // the app message couldn't be deleted
 }
 
+// maxErrorText is how much of a hit's failure the alert and the dashboard show: an embed field's limit.
+const maxErrorText = 1024
+
+// liftFailed starts the error of a hit whose ban went through and couldn't be lifted.
+const liftFailed = "lift ban: "
+
 // errText is the failure as the hit and the alert show it; "" on success.
 func (o honeypotOutcome) errText() string {
 	switch {
 	case o.banErr != nil:
 		return o.banErr.Error()
 	case o.unbanErr != nil:
-		return "lift ban: " + o.unbanErr.Error()
+		return liftFailed + o.unbanErr.Error()
 	}
 	return ""
 }
@@ -569,6 +578,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	hit := honeypotHit{
 		GuildID: guildID, UserID: who.User.ID, UserTag: who.User.Username, ChannelID: m.ChannelID,
 		MessageID: m.ID, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: s.shadow,
+		App: who.App,
 	}
 	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.String("action", string(act)), slog.Bool("shadow", s.shadow))
 
@@ -585,6 +595,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 			hit.Action = string(ActionBan) // as the case: the member stays banned
 		}
 		errs = append(errs, actErr, s.deleteAppMessage(ctx, who, m, act, reason, &out))
+		hit.DeleteError = out.deleteErrText(m.ID)
 	}
 	log.InfoContext(ctx, "honeypot hit", slog.String("content", text))
 	bctx, cancel := s.queue.Bookkeeping(ctx)
@@ -613,7 +624,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		e = e.AddField("Attachments", discordfmt.Truncate(b.String(), 1024), false)
 	}
 	if errText := out.alertErrText(m.ID); errText != "" {
-		e = e.AddField("Error", discordfmt.Truncate(errText, 1024), false)
+		e = e.AddField("Error", discordfmt.Truncate(errText, maxErrorText), false)
 	}
 	s.alert(bctx, shared.Logs.Mod, e, 0, hit.CaseID)
 	return release, errors.Join(errs...)
@@ -621,14 +632,20 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 
 // alertErrText is the alert's Error field: errText, then a failed delete of an app's message.
 func (o honeypotOutcome) alertErrText(messageID snowflake.ID) string {
-	lines := make([]string, 0, 2)
-	if t := o.errText(); t != "" {
-		lines = append(lines, t)
+	return joinErrors(o.errText(), o.deleteErrText(messageID))
+}
+
+// deleteErrText is a failed delete of the app's message, messageID; "" for none.
+func (o honeypotOutcome) deleteErrText(messageID snowflake.ID) string {
+	if o.deleteErr == nil {
+		return ""
 	}
-	if o.deleteErr != nil {
-		lines = append(lines, fmt.Sprintf("delete %d: %v", messageID, o.deleteErr))
-	}
-	return strings.Join(lines, "\n")
+	return fmt.Sprintf("delete %d: %v", messageID, o.deleteErr)
+}
+
+// joinErrors puts the texts that aren't "" on a line each.
+func joinErrors(texts ...string) string {
+	return strings.Join(slices.DeleteFunc(texts, func(t string) bool { return t == "" }), "\n")
 }
 
 func honeypotTitle(act Action, shadow bool, out honeypotOutcome) string {

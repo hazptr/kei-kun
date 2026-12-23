@@ -72,7 +72,7 @@ honeypot, unless the thread was unarchived before the message arrived.
 | 2 | `softban` only: lift the ban straight away (reason `Honeypot: softban, ban lifted`). | nothing |
 | 2a | Message posted through a user-installed app: delete it (same reason), since the ban's deleted history covers only the member's own messages. | nothing |
 | 3 | If the ban succeeded: open a case (action `ban`/`softban`, source `antispam`, moderator = the bot, `extra.honeypot_message_id`). If a softban's unban failed, the member stays banned and the case says `ban`. | nothing |
-| 4 | Record the hit in `honeypot_hits` (content, attachments, action, shadow flag, error text, case ID). The action is `ban` when a softban's unban failed, as in the case. | same, with `shadow = true` |
+| 4 | Record the hit in `honeypot_hits` (content, attachments with name, size, type and links, action, shadow flag, error text, case ID; for an app's message the app and a failed delete, in columns of their own). The action is `ban` when a softban's unban failed, as in the case. | same, with `shadow = true` |
 | 5 | Post an alert to the mod log channel. With a case open, the alert is the case's post: one message with the case embed first ([cases.md](cases.md#mod-log-posts)). | same, titled `… skipped (shadow mode)` |
 
 The alert shows the sender (mention, username with Markdown escaped, ID), the channel, the message text in a code block (up
@@ -88,6 +88,39 @@ characters even after a reason edit) and an *Attachments* field with each file n
 
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
 the title.
+
+### Hits on the dashboard
+
+**Anti-spam** (`/m/antispam/hits`), for holders of `antispam.hits`, lists the hits newest first in every
+mode, Off too: when, the member (opening their [member page](dashboard.md#member-page)), the message and
+its files, the action and the case. The action has a badge:
+
+| Badge | Meaning |
+|---|---|
+| Ban, Softban | done; a softban whose ban couldn't be lifted reads Ban, with the error |
+| Shadow | a trial: nothing was done |
+| Failed | the ban was refused or got no answer, with the error |
+
+- The message is a stranger's: shown as plain text, links not clickable, a long one behind **More**.
+- **Via app: …** names the user-installed app that posted the message for the member; a failed delete of
+  its message is a line of the error, as in the alert. Hits recorded before this was stored say nothing.
+- An error is the alert's text, cut after 6 lines; hovering shows all of it.
+- Files show as in the [message log](dashboard.md#the-app): an image on Discord's CDN previews from it,
+  other files link, and once Discord's link has run out, or the image fails to load, **Expired**. The ban
+  deletes the message, so a preview can be gone long before that. Hits recorded before the type was
+  stored link their images without a preview.
+- **Filters**: member, From and To (local days), all in the address. `?case=<n>` narrows the list to the
+  hit that opened a case: the case page's **Honeypot hit** leads there.
+- The member page has a panel **Honeypot hits** with the person's 5 latest and **All hits**.
+
+`GET /api/m/antispam/hits`: `{"items": [hit…], "next", "people": {id: person}}`, newest first, keyset on
+the row's `id`. A hit is `id`, `userId`, `at`, `content`, `files` (each `id`, `filename`, `url`, `size`,
+`contentType`, `expiresAt`, as in the [Messages API](dashboard.md#messages-api)), `action` (`ban`,
+`softban`), `shadow`, `failed`, `error` (at most 1,024 characters), `appId` (else `null`; named in `people`) and `case` (the case's number, else `null`). Filters, each at most once:
+`member` (an ID), `case` (a number; one that doesn't exist gives an empty page), `from` (inclusive) and
+`to` (exclusive) as RFC 3339 times, `before` and `limit`. Hits don't expire. The list, `member` and `case`
+read only the rows they answer (`TestScaleHoneypotHits`, 100,000 hits). `from` and `to` have no index:
+they read the hits newer than the page, 10 ms or less for all 100,000.
 
 ## Honeypot notice
 
@@ -409,7 +442,7 @@ anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads O
 
 Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
 Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
-honeypot hits; Staff, sensitive), which no dashboard route serves yet. The settings page shows the
+honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page shows the
 scope's groups as a read-only line under Exemptions; they are edited in the `access` group.
 
 ## Configuration

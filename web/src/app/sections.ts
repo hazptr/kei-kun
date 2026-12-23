@@ -14,6 +14,8 @@ export interface Section {
   readonly name: string;
   /** The section's pages, relative to /m/<name>/. */
   readonly routes?: RouteObject[];
+  /** The capability the pages need besides the section's own; without it the section isn't there. */
+  readonly cap?: string;
   /** The navigation entry's icon. */
   readonly icon?: LucideIcon;
   /** Entries under the section's own (its pages from the API), rendered in its menu item. */
@@ -119,4 +121,9 @@ export const SectionsContext = createContext<readonly Section[]>([]);
 /** The sections the viewer may open, in the server's order: those whose capability they hold. */
 export function visibleSections(me: Me): DashboardSection[] {
   return me.sections.filter((s) => me.caps.includes(s.cap));
+}
+
+/** Whether the viewer may open the pages of `section`, one of their visible ones. */
+export function opens(me: Me, section: Section): boolean {
+  return section.cap === undefined || me.caps.includes(section.cap);
 }

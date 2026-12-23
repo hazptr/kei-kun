@@ -81,6 +81,26 @@ const notice = {
   bans: 7,
 };
 
+const hits = {
+  items: [
+    {
+      id: 1,
+      userId: ana,
+      at: "2026-12-11T21:15:00Z",
+      content: "Free nitro",
+      files: [],
+      action: "ban",
+      shadow: false,
+      failed: false,
+      error: "",
+      appId: null,
+      case: 42,
+    },
+  ],
+  next: "",
+  people,
+};
+
 /** Every GET's answer, by path without its query. */
 function answers(): Record<string, unknown> {
   return {
@@ -102,6 +122,7 @@ function answers(): Record<string, unknown> {
     "/api/m/settings/guild/channels": { channels },
     "/api/m/settings/guild/roles": { roles },
     "/api/m/antispam/notice": notice,
+    "/api/m/antispam/hits": hits,
     "/api/m/mod/cases": { items: [caseRow], next: "", people },
     "/api/m/mod/cases/42": {
       ...caseRow,
@@ -166,6 +187,7 @@ function answers(): Record<string, unknown> {
 
 const allCaps = [
   "access.manage",
+  "antispam.hits",
   "autoresp.manage",
   "dashboard.audit",
   "dashboard.health",
@@ -264,6 +286,7 @@ describe("a minute of each page", () => {
     [
       `/members/${ana}`,
       {
+        "/api/m/antispam/hits": 2,
         "/api/m/github/blocks": 2,
         "/api/m/github/filings": 2,
         "/api/m/mod/active/timeouts": 6,
@@ -286,6 +309,7 @@ describe("a minute of each page", () => {
         "/api/m/settings/guild/roles": 1,
       },
     ],
+    ["/m/antispam/hits", { "/api/m/antispam/hits": 6 }],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
     [

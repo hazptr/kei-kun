@@ -22,7 +22,8 @@ export const setupIdlePollMs = 30_000;
 /** How often a query is asked again unless it says otherwise (ADR 0029 §1): what is shown is live. */
 export const pollMs = 10_000;
 
-/** Poll interval of the session (/api/me), the settings groups, and a member's GitHub issues and block. */
+/** Poll interval of the session (/api/me), the settings groups, and a member's GitHub issues, block and
+ * honeypot hits. */
 export const sessionPollMs = 30_000;
 
 /** Poll interval of what seldom changes: channels, roles, the emoji, the member check. */

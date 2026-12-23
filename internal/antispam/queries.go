@@ -19,6 +19,8 @@ type hitAttachment struct {
 	Filename string       `json:"filename"`
 	URL      string       `json:"url"`
 	Size     int          `json:"size"`
+	// ContentType is Discord's; "" when it sent none, and in hits of before it was kept.
+	ContentType string `json:"content_type"`
 }
 
 // honeypotHit is one message in the honeypot channel.
@@ -34,6 +36,17 @@ type honeypotHit struct {
 	Shadow      bool
 	Error       string
 	CaseID      int64
+	App         snowflake.ID // the user-installed app that posted it for the member; 0 for none
+	DeleteError string       // why App's message couldn't be deleted
+}
+
+// orNull is v for a nullable column: nil for its zero value.
+func orNull[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
 }
 
 // recordHoneypotHit stores a honeypot hit.
@@ -45,18 +58,11 @@ func recordHoneypotHit(ctx context.Context, q db.DBTX, h honeypotHit) error {
 	if err != nil {
 		return fmt.Errorf("encode attachments: %w", err)
 	}
-	var errText *string
-	if h.Error != "" {
-		errText = &h.Error
-	}
-	var caseID *int64
-	if h.CaseID != 0 {
-		caseID = &h.CaseID
-	}
 	err = queries.New().RecordHoneypotHit(ctx, q, queries.RecordHoneypotHitParams{
 		GuildID: db.ID64(h.GuildID), UserID: db.ID64(h.UserID), UserTag: h.UserTag, ChannelID: db.ID64(h.ChannelID),
 		MessageID: db.ID64(h.MessageID), Content: h.Content, Attachments: att,
-		Action: h.Action, Shadow: h.Shadow, Error: errText, CaseID: caseID,
+		Action: h.Action, Shadow: h.Shadow, Error: orNull(h.Error), CaseID: orNull(h.CaseID),
+		AppID: orNull(db.ID64(h.App)), DeleteError: orNull(h.DeleteError),
 	})
 	if err != nil {
 		return fmt.Errorf("record honeypot hit: %w", err)

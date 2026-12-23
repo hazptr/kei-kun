@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ExternalLink, ListFilter } from "lucide-react";
+import { ChevronLeft, ExternalLink, ListFilter, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { ActionReason, type Case } from "@/api/gen/mod";
@@ -8,12 +8,14 @@ import { useNow } from "@/app/clock";
 import { isNotFound } from "@/app/form-base";
 import { When } from "@/app/list";
 import { memberPath, nameOf, PersonName } from "@/app/people";
+import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { ActionsMenu, EditReasonButton } from "./actions";
 import { ActionBadge, type CaseLinkState, Moderator } from "./cases";
 import {
+  capHits,
   caseKey,
   caseNumber,
   casePath,
@@ -21,6 +23,8 @@ import {
   casesPath,
   dmLabels,
   endLabels,
+  extraHoneypot,
+  hitPath,
   labelOf,
   sourceLabels,
 } from "./model";
@@ -85,6 +89,7 @@ function BackLink() {
 
 function CaseDetail({ c }: { readonly c: Case }) {
   const now = useNow();
+  const { me } = useSession();
   const people = c.people;
   // A temporary ban ends when the bot lifts it, not by its time alone.
   const expired = c.action !== "tempban" && c.expiresAt !== null && Date.parse(c.expiresAt) <= now;
@@ -114,6 +119,14 @@ function CaseDetail({ c }: { readonly c: Case }) {
               {t("mod.allCases")}
             </Link>
           </Button>
+          {Object.hasOwn(c.extra, extraHoneypot) && me.caps.includes(capHits) && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={hitPath(c.number)}>
+                <ShieldAlert aria-hidden />
+                {t("mod.honeypotHit")}
+              </Link>
+            </Button>
+          )}
           {c.actions.includes(ActionReason) && <EditReasonButton c={c} />}
           <ActionsMenu userId={c.targetId} person={people[c.targetId]} allowed={c.actions} />
         </div>

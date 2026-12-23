@@ -1,4 +1,4 @@
-import { ExternalLink, File, History, MessagesSquare } from "lucide-react";
+import { ExternalLink, History, MessagesSquare } from "lucide-react";
 import {
   createContext,
   memo,
@@ -9,10 +9,12 @@ import {
   useState,
 } from "react";
 import { Link } from "react-router";
-import { KindEdited, type MessageEntry, type MessageFile } from "@/api/gen/modlog";
+import { KindEdited, type MessageEntry } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { useNow } from "@/app/clock";
 import { dayLabel, fullTime } from "@/app/list";
+import { Files, linkClass, MessageText, Tag, tapButton } from "@/app/message";
+import { longText } from "@/app/message-model";
 import { memberPath, PersonAvatar } from "@/app/people";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
@@ -22,15 +24,11 @@ import { cn } from "@/lib/utils";
 import { type DiffPart, diffWords } from "./diff";
 import {
   displayText,
-  fileSize,
-  fileView,
   filterSearch,
   type Group,
   groupEntries,
   hasMatch,
-  linkable,
   localDay,
-  longText,
   type MessageFilters,
   markMatches,
   messageFilters,
@@ -128,9 +126,6 @@ function DaySection({ day, children }: { readonly day: string; readonly children
   );
 }
 
-const linkClass =
-  "underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground";
-
 interface GroupProps {
   readonly group: Group;
   readonly names: Names;
@@ -179,24 +174,6 @@ const GroupView = memo(function GroupView({ group, names, search }: GroupProps) 
     </div>
   );
 });
-
-function Tag({ tone, children }: { readonly tone?: "bad" | "warn"; readonly children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 items-center rounded px-1.5 font-medium text-xs",
-        tone === "bad" && "bg-destructive/15 text-destructive",
-        tone === "warn" && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-        tone === undefined && "bg-muted text-muted-foreground",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-// Phones get tap targets of at least 32 px; wider screens keep the compact sizes.
-const tapButton = "h-8 sm:h-6";
 
 interface EntryProps {
   readonly entry: MessageEntry;
@@ -355,32 +332,11 @@ function Text({
   readonly q: string;
   readonly children?: ReactNode;
 }) {
-  const long = longText(text);
-  const [open, setOpen] = useEntryState(`${id}:open`, long && hasMatch(text, q));
-  if (text === "") {
-    return null;
-  }
+  const [open, setOpen] = useEntryState(`${id}:open`, longText(text) && hasMatch(text, q));
   return (
-    <div className="flex flex-col items-start gap-1">
-      <p
-        className={cn(
-          "w-full whitespace-pre-wrap break-words text-sm leading-relaxed",
-          long && !open && "line-clamp-8",
-        )}
-      >
-        {children ?? <Matches text={text} q={q} />}
-      </p>
-      {long && (
-        <Button
-          variant="link"
-          size="xs"
-          className={cn("px-0", tapButton)}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? t("messages.less") : t("messages.more")}
-        </Button>
-      )}
-    </div>
+    <MessageText text={text} open={open} onOpenChange={setOpen}>
+      {children ?? <Matches text={text} q={q} />}
+    </MessageText>
   );
 }
 
@@ -522,90 +478,5 @@ export function DiffText({
         return <Matches key={key} text={p.text} q={q} />;
       })}
     </>
-  );
-}
-
-function Files({
-  files,
-  removed,
-}: {
-  readonly files: readonly MessageFile[];
-  readonly removed?: ReadonlySet<string>;
-}) {
-  if (files.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="flex flex-col gap-2">
-      {files.map((f) => (
-        <li key={f.id}>
-          <FileItem file={f} removed={removed?.has(f.id) === true} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * An attachment: an image previewed from the CDN, a file linked, or, once its link has expired or
- * the image failed to load, its name, size and Expired.
- */
-export function FileItem({
-  file: f,
-  removed,
-}: {
-  readonly file: MessageFile;
-  readonly removed: boolean;
-}) {
-  const [failed, setFailed] = useState(false);
-  const view = fileView(f, useNow(), failed);
-  const size = fileSize(f.size);
-  if (view === "image") {
-    return (
-      <figure className="flex flex-col items-start gap-1">
-        <a href={f.url} target="_blank" rel="noopener noreferrer" className="block">
-          <img
-            src={f.url}
-            alt={f.filename}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setFailed(true)}
-            className={cn(
-              "max-h-64 max-w-full rounded-md border object-contain sm:max-w-sm",
-              removed && "border-destructive opacity-60",
-            )}
-          />
-        </a>
-        <figcaption className="flex gap-2 text-muted-foreground text-xs">
-          <span className={cn(removed && "line-through")}>{f.filename}</span>
-          <span>{size}</span>
-        </figcaption>
-      </figure>
-    );
-  }
-  const name = <span className={cn("truncate", removed && "line-through")}>{f.filename}</span>;
-  return (
-    <div
-      className={cn(
-        "flex max-w-md items-center gap-2 rounded-md border px-3 py-2 text-sm",
-        removed && "border-destructive/50",
-      )}
-    >
-      <File aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      {view === "file" && linkable(f.url) ? (
-        <a
-          href={f.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn("min-w-0 flex-1", linkClass)}
-        >
-          {name} <span className="sr-only">{t("link.newTab")}</span>
-        </a>
-      ) : (
-        <span className="flex min-w-0 flex-1">{name}</span>
-      )}
-      <span className="shrink-0 text-muted-foreground text-xs">{size}</span>
-      {view === "expired" && <Tag>{t("messages.expired")}</Tag>}
-    </div>
   );
 }

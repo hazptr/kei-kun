@@ -3,5 +3,5 @@ mod: Moderation
 autoresp: Auto responses
 sticky: Sticky messages
 levels: Levels
-settings: Settings
 antispam: Anti-spam
+settings: Settings

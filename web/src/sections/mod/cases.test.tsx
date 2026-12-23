@@ -530,6 +530,30 @@ describe("case list limits", () => {
 });
 
 describe("case page", () => {
+  it("leads to the honeypot hit that opened the case, for who may see hits", async () => {
+    const from = { honeypot_message_id: "1300000000000000001" };
+    for (const [caps, extra, shown] of [
+      [["dashboard.use", "antispam.hits"], from, true],
+      [["dashboard.use", "antispam.hits"], {}, false],
+      [["dashboard.use"], from, false],
+    ] as const) {
+      const { api } = listApi({ [`${base}/42`]: fullCase({ extra }) });
+      api.me = () =>
+        Promise.resolve(
+          me({
+            caps: [...caps],
+            sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }],
+          }),
+        );
+      const view = render(api, "/m/mod/cases/42");
+      await screen.findByRole("heading", { name: /42/ });
+      expect(
+        screen.queryByRole("link", { name: "Honeypot hit" })?.getAttribute("href") ?? null,
+      ).toBe(shown ? "/m/antispam/hits?case=42" : null);
+      view.unmount();
+    }
+  });
+
   it("shows the case read-only: people, reason, times, source, DM, jump and the member's cases", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-13T21:15:00Z") });
     const { api } = listApi({

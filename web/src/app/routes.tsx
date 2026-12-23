@@ -9,7 +9,7 @@ import { ApiError } from "./api";
 import { AuditPage, BindingAudit, DashboardAudit } from "./audit";
 import { MemberPage } from "./member";
 import { OverviewPage } from "./overview";
-import { type Section, visibleSections } from "./sections";
+import { opens, type Section, visibleSections } from "./sections";
 import { AuthGate, useSession } from "./session";
 import { t } from "./strings";
 
@@ -47,7 +47,7 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
             ...sections.map(
               (s): RouteObject => ({
                 path: `m/${s.name}`,
-                element: <SectionGate name={s.name} />,
+                element: <SectionGate section={s} />,
                 children: sectionChildren(s.routes ?? []),
               }),
             ),
@@ -75,10 +75,10 @@ function CapGate({ cap, page }: { readonly cap: string; readonly page: ReactNode
   return me.caps.includes(cap) ? page : <SectionUnavailable />;
 }
 
-/** A bundled section opens only when /api/me lists it for this viewer. */
-function SectionGate({ name }: { readonly name: string }) {
+/** A bundled section opens only when /api/me lists it for this viewer, who holds what its pages need. */
+function SectionGate({ section }: { readonly section: Section }) {
   const { me } = useSession();
-  if (!visibleSections(me).some((s) => s.name === name)) {
+  if (!visibleSections(me).some((s) => s.name === section.name) || !opens(me, section)) {
     return <SectionUnavailable />;
   }
   return <Outlet />;

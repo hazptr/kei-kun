@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"time"
 )
 
 const honeypotBans = `-- name: HoneypotBans :one
@@ -21,6 +22,85 @@ func (q *Queries) HoneypotBans(ctx context.Context, db DBTX, guildID int64) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const honeypotHits = `-- name: HoneypotHits :many
+SELECT id, user_id, user_tag, content, attachments, action, shadow, error, case_id, created_at, app_id, delete_error
+FROM honeypot_hits
+WHERE guild_id = $1 AND id < $2
+  AND ($3::bigint IS NULL OR user_id = $3::bigint)
+  AND ($4::bigint IS NULL OR case_id = $4::bigint)
+  AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
+ORDER BY id DESC
+LIMIT $7
+`
+
+type HoneypotHitsParams struct {
+	GuildID int64
+	Before  int64
+	UserID  *int64
+	CaseID  *int64
+	FromAt  *time.Time
+	ToAt    *time.Time
+	MaxRows int32
+}
+
+type HoneypotHitsRow struct {
+	ID          int64
+	UserID      int64
+	UserTag     string
+	Content     string
+	Attachments []byte
+	Action      string
+	Shadow      bool
+	Error       *string
+	CaseID      *int64
+	CreatedAt   time.Time
+	AppID       *int64
+	DeleteError *string
+}
+
+// The dashboard's list, newest first.
+func (q *Queries) HoneypotHits(ctx context.Context, db DBTX, arg HoneypotHitsParams) ([]HoneypotHitsRow, error) {
+	rows, err := db.Query(ctx, honeypotHits,
+		arg.GuildID,
+		arg.Before,
+		arg.UserID,
+		arg.CaseID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HoneypotHitsRow
+	for rows.Next() {
+		var i HoneypotHitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.UserTag,
+			&i.Content,
+			&i.Attachments,
+			&i.Action,
+			&i.Shadow,
+			&i.Error,
+			&i.CaseID,
+			&i.CreatedAt,
+			&i.AppID,
+			&i.DeleteError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const honeypotNotice = `-- name: HoneypotNotice :one
@@ -42,8 +122,8 @@ func (q *Queries) HoneypotNotice(ctx context.Context, db DBTX, guildID int64) (H
 
 const recordHoneypotHit = `-- name: RecordHoneypotHit :exec
 INSERT INTO honeypot_hits (guild_id, user_id, user_tag, channel_id, message_id, content, attachments,
-                           action, shadow, error, case_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                           action, shadow, error, case_id, app_id, delete_error)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `
 
 type RecordHoneypotHitParams struct {
@@ -58,6 +138,8 @@ type RecordHoneypotHitParams struct {
 	Shadow      bool
 	Error       *string
 	CaseID      *int64
+	AppID       *int64
+	DeleteError *string
 }
 
 func (q *Queries) RecordHoneypotHit(ctx context.Context, db DBTX, arg RecordHoneypotHitParams) error {
@@ -73,6 +155,8 @@ func (q *Queries) RecordHoneypotHit(ctx context.Context, db DBTX, arg RecordHone
 		arg.Shadow,
 		arg.Error,
 		arg.CaseID,
+		arg.AppID,
+		arg.DeleteError,
 	)
 	return err
 }

@@ -327,13 +327,15 @@ type hitRow struct {
 	Shadow      bool
 	Error       *string
 	CaseID      *int64
+	AppID       *int64
+	DeleteError *string
 }
 
 func (h *harness) hits(tb testing.TB) []hitRow {
 	tb.Helper()
 	rows, err := h.db.Query(tb.Context(), `
 		SELECT guild_id, user_id, user_tag, channel_id, message_id, content, attachments::text,
-		       action, shadow, error, case_id
+		       action, shadow, error, case_id, app_id, delete_error
 		FROM honeypot_hits ORDER BY id`)
 	if err != nil {
 		tb.Fatalf("read honeypot hits: %v", err)

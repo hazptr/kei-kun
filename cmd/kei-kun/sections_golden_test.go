@@ -26,7 +26,7 @@ func (titleOnly) API(*webapi.Router) {}
 // shippedSections are the dashboard's sections main mounts, collected, in navigation order.
 func shippedSections(t *testing.T) []*webapi.Section {
 	t.Helper()
-	shipped := []webapi.Provider{&modlog.Module{}, &mod.Module{}, &autoresp.Module{}, &sticky.Module{}, &levels.Module{}, &settingsapi.API{}, &antispam.Page{}}
+	shipped := []webapi.Provider{&modlog.Module{}, &mod.Module{}, &autoresp.Module{}, &sticky.Module{}, &levels.Module{}, &antispam.Page{}, &settingsapi.API{}}
 	out := make([]*webapi.Section, 0, len(shipped))
 	for _, p := range shipped {
 		s, err := webapi.Collect(titleOnly{p})

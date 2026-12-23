@@ -41,7 +41,7 @@ import { CapUse } from "./access-model";
 import { avatarUrl } from "./avatar";
 import { BotAvatar, useBrand } from "./brand";
 import { MemberSearch, memberPath } from "./people";
-import { SectionsContext, visibleSections } from "./sections";
+import { opens, SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
 import { errorText } from "./states";
 import { type MessageId, t } from "./strings";
@@ -202,9 +202,9 @@ function AppSidebar() {
                   <LayoutDashboard aria-hidden />
                 </NavItem>
                 {visibleSections(me).flatMap((s, i) => {
-                  // A section this build has no pages for isn't listed: nothing to open.
+                  // A section this build has no pages for, or none for the viewer, isn't listed.
                   const local = bundled.find((b) => b.name === s.name);
-                  if (local === undefined) {
+                  if (local === undefined || !opens(me, local)) {
                     return [];
                   }
                   const Icon = local.icon ?? Puzzle;

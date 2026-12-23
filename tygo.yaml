@@ -119,7 +119,11 @@ packages:
   - path: github.com/hazptr/kei-kun/internal/antispam
     include_files: [api.go]
     output_path: web/src/api/gen/antispam.ts
-    type_mappings: *types
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+    frontmatter: |
+      import type * as people from "./people";
   - path: github.com/hazptr/kei-kun/internal/github
     include_files: [api.go]
     output_path: web/src/api/gen/github.ts

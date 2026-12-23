@@ -7,7 +7,6 @@ import {
   MaxTextRangeDays,
   type MemberEvent,
   type MessageEntry,
-  type MessageFile,
   type Messages,
   PathChannels,
   PathMessages,
@@ -21,7 +20,7 @@ import { dayStart, isId, validDay } from "@/app/list";
 import type { ListSource } from "@/app/list-data";
 
 // The Messages page's model (ADR 0013 §6, §14): its filters as the URL holds them and as the API
-// takes them, the chat layout's grouping, mentions named, and what an attachment can show.
+// takes them, the chat layout's grouping and mentions named.
 
 const base = "/api/m/modlog";
 export const messagesPath = `${base}${PathMessages}`;
@@ -282,57 +281,6 @@ export function displayText(text: string, names: Names): string {
     .replace(/<a?:(\w{1,32}):\d{1,20}>/g, ":$1:");
 }
 
-const cdnHost = "cdn.discordapp.com";
-
-/** Whether `url` is on Discord's CDN over https: the one image host the CSP allows. */
-export function onCdn(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && u.hostname === cdnHost && u.port === "";
-  } catch {
-    return false;
-  }
-}
-
-/** What an attachment shows: a preview, a link, or its name and Expired. */
-export type FileView = "image" | "file" | "expired";
-
-/**
- * The view of `f` at `now`: expired once its link's expiry has passed or its image failed to load
- * (Discord expired or removed it early); an image on the CDN previews (the CSP's one image host);
- * anything else links.
- */
-export function fileView(f: MessageFile, now: number, failed: boolean): FileView {
-  if (failed) {
-    return "expired";
-  }
-  if (f.expiresAt !== null) {
-    const at = Date.parse(f.expiresAt);
-    if (!Number.isNaN(at) && at <= now) {
-      return "expired";
-    }
-  }
-  return f.contentType.startsWith("image/") && onCdn(f.url) ? "image" : "file";
-}
-
-const sizeUnits = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
-
-/** A file size in the viewer's locale: "240 kB", "4.2 MB". */
-export function fileSize(bytes: number): string {
-  let v = Math.max(0, bytes);
-  let i = 0;
-  while (v >= 1000 && i < sizeUnits.length - 1) {
-    v /= 1000;
-    i++;
-  }
-  return new Intl.NumberFormat(undefined, {
-    style: "unit",
-    unit: sizeUnits[i],
-    unitDisplay: "short",
-    maximumFractionDigits: i === 0 ? 0 : 1,
-  }).format(v);
-}
-
 /** A run of text, and whether it matches the search. */
 export interface Marked {
   readonly text: string;
@@ -379,18 +327,4 @@ export function rangeDays(from: string | undefined, now = Date.now()): number {
     return DefaultRangeDays;
   }
   return Math.max(1, Math.round((now - at) / dayMs));
-}
-
-/** Whether a text is long enough to start collapsed. */
-export function longText(text: string): boolean {
-  return text.length > 700 || text.split("\n").length > 12;
-}
-
-/** Whether `url` may be linked: https only. */
-export function linkable(url: string): boolean {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
 }

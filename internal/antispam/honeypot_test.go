@@ -319,15 +319,15 @@ func TestHoneypotAttachmentsAndEmptyText(t *testing.T) {
 	h := newHarness(t, baseConfig())
 	m := message(1, honeypotCh, "")
 	m.Attachments = []discord.Attachment{
-		{ID: 501, Filename: "a.png", URL: "https://cdn.example/a.png", ProxyURL: "https://media.example/a.png", Size: 2048},
+		{ID: 501, Filename: "a.png", URL: "https://cdn.example/a.png", ProxyURL: "https://media.example/a.png", Size: 2048, ContentType: new("image/png")},
 		{ID: 502, Filename: "b.exe", URL: "https://cdn.example/b.exe", Size: 7},
 	}
 
 	h.send(m)
 
 	hits := h.hits(t)
-	wantAtt := `[{"id": "501", "url": "https://cdn.example/a.png", "size": 2048, "filename": "a.png"}, ` +
-		`{"id": "502", "url": "https://cdn.example/b.exe", "size": 7, "filename": "b.exe"}]`
+	wantAtt := `[{"id": "501", "url": "https://cdn.example/a.png", "size": 2048, "filename": "a.png", "content_type": "image/png"}, ` +
+		`{"id": "502", "url": "https://cdn.example/b.exe", "size": 7, "filename": "b.exe", "content_type": ""}]`
 	if len(hits) != 1 || hits[0].Attachments != wantAtt || hits[0].Content != "" {
 		t.Errorf("hits = %+v, want attachments %s", hits, wantAtt)
 	}

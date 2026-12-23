@@ -431,8 +431,8 @@ One staff list (ADR 0006 §7): every page is for staff. On top of that:
   the button using the `actions` a case or active entry lists for the viewer, computed the same way
   when the page loads; the server checks again at the action. No session column, no migration.
 - **Message content is sensitive.** It (and its attachment copies) is shown only on the Messages
-  page, the member page's messages panel and a hit's detail; never in list summaries of other sections, audit summaries or
-  logs. Kept for `message_log_ttl` (§6), not exported, not copied anywhere else.
+  page, the member page's messages panel, the Hits page and the member page's hits panel; never in list summaries of other sections, audit summaries or
+  logs. Kept for `message_log_ttl` (§6), a honeypot hit's without end; not exported, not copied anywhere else.
 
 ### 5. Cases
 
@@ -1390,7 +1390,7 @@ accrue before their pages.
   under `settings.view` with `access` excluded; the Settings tab and a *History* link in each
   settings page's header opening it filtered to the group. *Done*: per-key old and new text across
   revisions, keyset across groups, `access` absent; Vitest; screenshots.
-- **17. `honeypot-hits`**, after 1 and 14: the `antispam` provider, its index migration, the Hits
+- **17. `honeypot-hits`** (done 2026-12-23, branch `honeypot-hits`; Amendments), after 1 and 14: the `antispam` provider, its index migration, the Hits
   page and its member panel. *Done*: list and detail tests, `case` by number; Vitest; screenshots.
 
 Order: 1, 3, 6 and 7 start together; 6b after 6, 6c after 6b, 6d after 6c; 12b after 6d and 12, 12c after 12b, 12d after 12c;
@@ -1928,3 +1928,26 @@ sections (§13) are amendments with their modules.
 - 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): **lists are live** (§3, §14) from slice `live-lists`. A
   newest-first list refetches its first page only; new rows go in when nobody is reading, else a
   "3 new" button offers them. *Load more* and keyset pages are unchanged.
+- 2026-12-23, slice 17 `honeypot-hits` (§12):
+  - **One route**: `GET /hits` has the text and the files on its rows, so there is no `GET
+    /hits/{id}`: a list of tens to hundreds is read by its text. Its people come as in every list.
+  - **Filters** `member`, `case`, `from` and `to`; `shadow` and `failed` are badges on the row, not
+    filters.
+  - **Files** show as the message log shows them, from Discord's link until it runs out. Attachment copies (§16, ADR
+    0018 §8) aren't built, so neither is a hit's file route. A hit now stores each file's type,
+    which decides whether an image previews; `LinkExpiry` moves from `modlog` to `cdnfetch`, and the
+    app's message text and files to `web/src/app/message.tsx`, for both pages.
+  - **The case page links** to its hit (`/m/antispam/hits?case=<n>`), when `extra` names a honeypot
+    message and the viewer holds `antispam.hits`.
+  - **The section's capability** stays `dashboard.use`, for the notice preview of the settings page,
+    and the hits route needs `antispam.hits`. The app's `Section.cap` hides the entry and the pages
+    from anyone without it. The section is listed in every mode of anti-spam, before Settings.
+  - **The member panel** has the 5 latest hits and asks every 30 s, not 10: the member page reads
+    close to its limit of 48 a minute.
+  - **Content** (§4) shows in the list and the member panel, not on a detail page, and hits don't
+    expire: `message_log_ttl` doesn't reach them.
+  - **Indexes**: no `(guild_id, id DESC)`: with one server to a database the list reads the primary
+    key. `(guild_id, user_id, id DESC)` replaces `(guild_id, user_id)`: a member with 3,000 old hits
+    of 100,000 took 97,051 rows a page, now 51. From and To have none.
+  - **App messages**: a hit keeps the user-installed app and a failed delete of its message (not in
+    `error`, which the ban counter reads), and the page shows both as the alert does.

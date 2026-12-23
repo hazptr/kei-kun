@@ -1,9 +1,9 @@
 import { screen } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 import type { MessageEntry, Messages } from "@/api/gen/modlog";
+import { fileSize } from "@/app/message-model";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { fileSize } from "./model";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
