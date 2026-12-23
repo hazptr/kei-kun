@@ -361,6 +361,24 @@ linters:
             - github.com/hazptr/kei-kun/internal/pickers
             - github.com/hazptr/kei-kun/internal/shadowlog
             - github.com/hazptr/kei-kun/internal/webapi
+        # Post here is shared by the features with private answers (ADR 0033): they hand it theirs, it
+        # never imports a feature. postheretest is its test helper.
+        posthere-no-features:
+          list-mode: strict
+          files: ["**/internal/posthere/*.go", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/disgoorg/disgo/handler
+            - github.com/disgoorg/disgo/rest
+            - github.com/disgoorg/snowflake/v2
+            - github.com/hazptr/kei-kun/internal/cdnfetch
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/discorderr
+            - github.com/hazptr/kei-kun/internal/discordfmt
+            - github.com/hazptr/kei-kun/internal/i18n
+            - github.com/hazptr/kei-kun/internal/reply
+            - github.com/hazptr/kei-kun/internal/settings
         # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict
@@ -492,8 +510,9 @@ linters:
         # Test helpers: fakes and throwaway databases never reach the binary.
         test-only:
           list-mode: lax
-          # healthtest checks its goldens against the catalogs with i18ntest.
-          files: ["$all", "!$test", "!**/internal/healthtest/*.go"]
+          # healthtest checks its goldens against the catalogs with i18ntest; postheretest presses a
+          # button with discordtest.
+          files: ["$all", "!$test", "!**/internal/healthtest/*.go", "!**/internal/posthere/postheretest/*.go"]
           deny:
             - pkg: github.com/hazptr/kei-kun/internal/healthtest$
               desc: test-only package; import it from _test.go files
@@ -508,6 +527,8 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/settings/settingstest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/extindex/extindextest$
+              desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/posthere/postheretest$
               desc: test-only package; import it from _test.go files
     cyclop:
       max-complexity: 15

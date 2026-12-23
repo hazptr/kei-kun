@@ -1,0 +1,34 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/posthere",
+  "button": "Post here",
+  "@button": {
+    "description": "Button under an answer only the member sees: posts the answer in the channel."
+  },
+  "posted": "Posted",
+  "@posted": {
+    "description": "The same button after the press, disabled: the answer is in the channel."
+  },
+  "denied": "Can't post here.",
+  "@denied": {
+    "description": "Refusal of the Post here button: the member or the bot can't write in this channel."
+  },
+  "cooldown": "Too soon. Try again {until}.",
+  "@cooldown": {
+    "description": "Refusal of the Post here button: an answer was posted a moment ago, in this channel or by this member. until is Discord's relative time ('in 20 seconds').",
+    "placeholders": {
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "asked_by": "-# Asked by {name}",
+  "@asked_by": {
+    "description": "Last line of an answer a member posted in the channel: who asked for it. '-# ' at the start makes the line small in Discord: keep it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
+}
