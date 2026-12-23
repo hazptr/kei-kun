@@ -57,6 +57,7 @@ func historyOn(t *testing.T, c settingsapi.Cache, v webapi.Viewer, query string,
 	a, err := settingsapi.New(settingsapi.Deps{
 		Groups: groups, Cache: c, GuildID: guild,
 		Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: rev, People: named{},
+		Description: noDescription,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -196,7 +196,8 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		Groups: eds, Cache: discordtest.Caches(), GuildID: discordtest.GuildID,
 		Scopes:    noScopes{},
 		Revisions: reg, People: noPeople{},
-		Locales: i18ntest.Fixed{Printer: p},
+		Locales:     i18ntest.Fixed{Printer: p},
+		Description: func(context.Context) (string, error) { return "", nil },
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/botprofile"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/gwwatch"
@@ -278,29 +279,32 @@ func (v setupView) SetupState() (known, publicBot bool) {
 	return st.Known, st.PublicBot
 }
 
-// newBot is the disgo client, its REST through limiter and its gateway watched by watch, and the binding guard, bound to guild
-// unless it is 0, added as the client's first listener; the client chunks only the bound
-// server's members. extra goes to newClient (tests point REST at a fake).
+// newBot is the disgo client, its REST through limiter and its gateway watched by watch, the binding
+// guard, bound to guild unless it is 0, and the presence the gateway identifies with. The guard is
+// the client's first listener, the presence the second; the client chunks only the bound server's
+// members. extra goes to newClient (tests point REST at a fake).
 func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appChecker, limiter *restlimit.Limiter,
 	watch *gwwatch.Watch, log *slog.Logger,
 	extra ...bot.ConfigOpt,
-) (*bot.Client, *binding.Guard, error) {
+) (*bot.Client, *binding.Guard, *botprofile.Presence, error) {
 	var guard *binding.Guard
-	extra = append(watch.ConfigOpts(), extra...)
+	presence := botprofile.NewPresence()
+	opts := append(watch.ConfigOpts(), bot.WithGatewayConfigOpts(presence.GatewayOpts(watch.Logins())...))
+	opts = append(opts, extra...)
 	// disgo calls the filter on GuildReady, once the gateway is open: guard is set by then.
-	client, err := newClient(cfg, func(id snowflake.ID) bool { return guard.Chunk(id) }, limiter, log, extra...)
+	client, err := newClient(cfg, func(id snowflake.ID) bool { return guard.Chunk(id) }, limiter, log, opts...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	guard, err = binding.NewGuard(binding.GuardDeps{
 		Log: log, Bound: guild, Store: store, Check: check,
 		Rest: client.Rest, Caches: client.Caches, Members: client.MemberChunkingManager,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("binding: %w", err)
+		return nil, nil, nil, fmt.Errorf("binding: %w", err)
 	}
-	client.AddEventListeners(guard)
-	return client, guard, nil
+	client.AddEventListeners(guard, presence)
+	return client, guard, presence, nil
 }
 
 // fullBuilder is process.build over the client: the settings for the bound server (seeded from
@@ -308,7 +312,8 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 // last runs, the full host with the guard, added to the client as its listener after the guard.
 // restart is the dashboard's way to restart the process.
 func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *bot.Client, guard *binding.Guard,
-	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger, emojiREST rest.Rest,
+	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger, noRetry rest.Rest,
+	presence *botprofile.Presence,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
 		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog),
@@ -321,7 +326,7 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *
 			return fullBot{}, err //nolint:wrapcheck // Runs names the step
 		}
 		built, err := buildHost(ctx, cfg, b.Guild, set, pool, catalog, client, client.Gateway, guard, global, log,
-			hostOps{runs: runs, restart: restart, emojiREST: emojiREST})
+			hostOps{runs: runs, restart: restart, noRetry: noRetry, presence: presence})
 		if err != nil {
 			return fullBot{}, err
 		}

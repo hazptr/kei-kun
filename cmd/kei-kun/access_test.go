@@ -205,7 +205,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, mode), pool, i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 	set := defaultSettings()
 	set.modes = allModes(mode)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}

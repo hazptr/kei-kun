@@ -1,0 +1,31 @@
+== 400: degraded
+! degraded Description: Refused by Discord: Must be 400 or fewer in length.
+  fix: shared/bot_description
+
+== 400 without errors: degraded
+! degraded Description: Refused by Discord: Invalid Form Body
+  fix: shared/bot_description
+
+== 400 without a body: degraded
+! degraded Description: HTTP 400
+  fix: shared/bot_description
+
+== 401: degraded
+! degraded Description: Refused by Discord: 401: Unauthorized
+  fix: shared/bot_description
+
+== unreadable: degraded
+! degraded Description: Answer can't be read
+  fix: shared/bot_description
+
+== 429: degraded
+! degraded Description: Asked to wait (HTTP 429), retry 1970-01-01T00:17:40Z
+
+== 500: degraded
+! degraded Description: Server error (HTTP 500), retry 1970-01-01T00:17:40Z
+
+== 503 on the read: degraded
+! degraded Description: Server error (HTTP 503), retry 1970-01-01T00:17:40Z
+
+== written: ok
+

@@ -471,7 +471,7 @@ func TestSetupSequence(t *testing.T) {
 	log := slog.New(logs)
 	var puts atomic.Int32
 	date := time.Now().Truncate(time.Second)
-	client, guard, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, newRateLimiter(log), gwwatch.New(log), log,
+	client, guard, presence, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, newRateLimiter(log), gwwatch.New(log), log,
 		bot.WithRestClientConfigOpts(rest.WithURL(fakeAPI(t, &puts))))
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +481,7 @@ func TestSetupSequence(t *testing.T) {
 	if chunk(guild) {
 		t.Error("chunking a server before the bind")
 	}
-	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard"}) {
+	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*botprofile.Presence"}) {
 		t.Errorf("listeners before the handover = %q", got)
 	}
 	sh, err := newSetupHost(cfg, setupHostDeps{guard: guard, gateway: client.Gateway, appID: client.ApplicationID}, log)
@@ -505,7 +505,7 @@ func TestSetupSequence(t *testing.T) {
 		client.EventManager.DispatchEvent(&events.Ready{GenericEvent: events.NewGenericEvent(client, 0, 0)})
 		client.EventManager.DispatchEvent(join())
 	}}
-	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log, nil)
+	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log, nil, presence)
 	built := make(chan binding.Binding, 1)
 	p := process{
 		open: gw, gateway: gw, rest: client.Rest, pool: poolStep{o: o}, log: log, store: binding.NewStore(pool),
@@ -529,8 +529,8 @@ func TestSetupSequence(t *testing.T) {
 		t.Fatal("no binding")
 	}
 	waitFor(t, "running", func() bool { return len(logs.find(slog.LevelInfo, "running")) == 1 })
-	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*host.Host"}) {
-		t.Errorf("listeners = %q, want the guard, then the host", got)
+	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*botprofile.Presence", "*host.Host"}) {
+		t.Errorf("listeners = %q, want the guard, the presence, then the host", got)
 	}
 	if !chunk(guild) || chunk(testGuild) {
 		t.Errorf("chunking filter: bound %v, other %v; want only the bound server", chunk(guild), chunk(testGuild))
@@ -582,7 +582,7 @@ func TestBotGateway(t *testing.T) {
 	}
 	logs := &records{}
 	log := slog.New(logs)
-	client, _, err := newBot(cfg, discordtest.GuildID, binding.NewStore(testdb.Pool(t)), privateCheck{}, newRateLimiter(log), gwwatch.New(log), log,
+	client, _, _, err := newBot(cfg, discordtest.GuildID, binding.NewStore(testdb.Pool(t)), privateCheck{}, newRateLimiter(log), gwwatch.New(log), log,
 		bot.WithGatewayConfigOpts(gateway.WithCompression(gateway.CompressionNone)),
 		bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
 	if err != nil {

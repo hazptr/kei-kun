@@ -1,0 +1,17 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/botprofile",
+  "health.description": "Description",
+  "@health.description": {
+    "description": "What a health problem is about: the bot's description, the About Me on its profile, wasn't written to Discord. The reason follows."
+  },
+  "health.refused": "Refused by Discord: {reason}",
+  "@health.refused": {
+    "description": "Health problem: Discord refused the bot's new description; reason is Discord's own message, in English.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
+}

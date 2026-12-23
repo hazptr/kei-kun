@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/botprofile"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -45,8 +46,11 @@ var errRestart = errors.New("restart requested")
 type hostOps struct {
 	runs    map[string]modes.Run
 	restart *restarter
-	// emojiREST is the emoji module's no-retry client (noRetryREST); nil uses the client's.
-	emojiREST rest.Rest
+	// noRetry is the emoji module's and the bot profile's client (noRetryREST); nil uses the
+	// client's.
+	noRetry rest.Rest
+	// presence is what the client's gateway identifies with (newBot); required.
+	presence *botprofile.Presence
 }
 
 // features are the feature modules as the modules group lists them (staticModules' Feature

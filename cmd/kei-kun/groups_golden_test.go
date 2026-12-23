@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -35,7 +36,8 @@ func getGroups(t *testing.T, lang string) []byte {
 		t.Fatal(err)
 	}
 	acc := access.New(cat, core.Fixed(access.Settings{}), nil, slog.New(slog.DiscardHandler)) // the defaults
-	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups(), registry: reg}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches(), acc, noPeople{}, nil)
+	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups(), registry: reg}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches(), acc, noPeople{}, nil,
+		func(context.Context) (string, error) { return "", nil })
 	if err != nil {
 		t.Fatal(err)
 	}

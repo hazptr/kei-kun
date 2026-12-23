@@ -68,6 +68,14 @@ func msgServiceBinding() core.Msg {
 	}
 }
 
+// msgServiceBotprofile: "Bot profile"
+func msgServiceBotprofile() core.Msg {
+	return core.Msg{
+		ID:      "host.service.botprofile",
+		Pattern: "Bot profile",
+	}
+}
+
 // msgServiceChain: "Messages"
 func msgServiceChain() core.Msg {
 	return core.Msg{

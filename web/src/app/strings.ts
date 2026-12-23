@@ -149,6 +149,7 @@ const messages = {
   "settings.durationUnits": "s/m/h/d/w",
   "settings.maxLen": "Max: {count} characters",
   "settings.preview": "Preview",
+  "settings.inDiscordNow": "In Discord now",
   "settings.optional": "Optional",
   "settings.clear": "Clear {label}",
   "settings.searchRoles": "Search roles",

@@ -74,6 +74,7 @@ func TestModeRestart(t *testing.T) {
 			a, err := settingsapi.New(settingsapi.Deps{
 				Groups: []settingsapi.Editor{mods, antispam}, Cache: testCache(t), GuildID: guild,
 				Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: &revisions{}, People: named{}, Running: tt.running,
+				Description: noDescription,
 			})
 			if err != nil {
 				t.Fatal(err)

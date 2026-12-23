@@ -33,7 +33,49 @@ type Shared struct {
 	// everyone reads (posts, public replies, reasons) and the fallback after a reader's own
 	// language (ADR 0007 §2). "" (an invalid stored group's stand-in) is English.
 	Locale string
+	// Bot is the bot's own profile, seen by everyone.
+	Bot BotProfile
 }
+
+// BotProfile is what Discord shows of the bot (package botprofile).
+type BotProfile struct {
+	// StatusType and StatusText are its status; "" and BotStatusNone are none.
+	StatusType BotStatusType
+	StatusText string
+	Presence   BotPresence // "" is BotOnline
+	// Description is its About Me; "": not managed, Discord keeps what it has.
+	Description string
+}
+
+// BotStatusType is what the status text follows ("Playing ...").
+type BotStatusType string
+
+// The status types.
+const (
+	BotStatusNone      BotStatusType = "none"
+	BotStatusCustom    BotStatusType = "custom" // the text alone
+	BotStatusPlaying   BotStatusType = "playing"
+	BotStatusWatching  BotStatusType = "watching"
+	BotStatusListening BotStatusType = "listening"
+	BotStatusCompeting BotStatusType = "competing"
+)
+
+// BotPresence is the bot's online status.
+type BotPresence string
+
+// The online statuses.
+const (
+	BotOnline BotPresence = "online"
+	BotIdle   BotPresence = "idle"
+	BotDND    BotPresence = "dnd"
+)
+
+// The keys of the profile's settings that messages and health name.
+const (
+	KeyBotStatusType  = "bot_status_type"
+	KeyBotStatusText  = "bot_status_text"
+	KeyBotDescription = "bot_description"
+)
 
 // LogChannels are the log channels; a zero channel turns that log off.
 type LogChannels struct {
@@ -43,8 +85,13 @@ type LogChannels struct {
 	Mod           snowflake.ID // bans, unbans, kicks, timeouts, cases and anti-spam alerts
 }
 
-// Validate accepts every value: the log channels and the locale are checked on decode.
-func (Shared) Validate() error { return nil }
+// Validate checks that a status has its text; every value by itself is checked on decode.
+func (s Shared) Validate() error {
+	if t := s.Bot.StatusType; t != "" && t != BotStatusNone && s.Bot.StatusText == "" {
+		return ErrRequiredWhen(KeyBotStatusText, KeyBotStatusType, string(t))
+	}
+	return nil
+}
 
 // CheckRoles reports zero or repeated IDs in the role list under key, as FieldErrors. Every
 // role-list setting's Validate uses it.

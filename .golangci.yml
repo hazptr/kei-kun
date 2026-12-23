@@ -379,6 +379,18 @@ linters:
             - github.com/hazptr/kei-kun/internal/i18n
             - github.com/hazptr/kei-kun/internal/reply
             - github.com/hazptr/kei-kun/internal/settings
+        # The bot's profile is a shared service: it follows the shared settings and never imports a
+        # feature.
+        botprofile-no-features:
+          list-mode: strict
+          files: ["**/internal/botprofile/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/discorderr
+            - github.com/hazptr/kei-kun/internal/failtext
+            - github.com/hazptr/kei-kun/internal/restlimit
         # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict

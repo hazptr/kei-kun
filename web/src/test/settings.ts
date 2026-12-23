@@ -192,6 +192,71 @@ export function recordsGroup(over: Partial<Field> = {}): Group {
   });
 }
 
+/** The shared group's bot profile, as the server sends it; `over` by key. */
+export function profileGroup(over: Readonly<Record<string, Field["value"]>> = {}): Group {
+  const f = (d: Parameters<typeof field>[0]) =>
+    field({ ...d, protected: true, value: Object.hasOwn(over, d.key) ? over[d.key] : d.default });
+  return group({
+    name: "shared",
+    module: "core",
+    title: "Shared",
+    sections: [
+      {
+        title: "Bot profile",
+        scopes: [],
+        fields: [
+          f({
+            key: "bot_status_type",
+            kind: "enum",
+            label: "Status",
+            help: "Seen by everyone.",
+            default: "none",
+            choices: [
+              { value: "none", label: "None" },
+              { value: "custom", label: "Custom" },
+              { value: "playing", label: "Playing" },
+              { value: "watching", label: "Watching" },
+              { value: "listening", label: "Listening to" },
+              { value: "competing", label: "Competing in" },
+            ],
+          }),
+          f({
+            key: "bot_status_text",
+            kind: "string",
+            label: "Status text",
+            help: "Emoji: standard only.",
+            default: "",
+            optional: true,
+            maxLen: 128,
+          }),
+          f({
+            key: "bot_presence",
+            kind: "enum",
+            label: "Online status",
+            help: "The dot on the bot's avatar.",
+            default: "online",
+            choices: [
+              { value: "online", label: "Online" },
+              { value: "idle", label: "Idle" },
+              { value: "dnd", label: "Do not disturb" },
+            ],
+          }),
+          f({
+            key: "bot_description",
+            kind: "string",
+            label: "Description",
+            help: "About Me, seen by everyone. Empty: the text in Discord stays.",
+            default: "",
+            optional: true,
+            maxLen: 400,
+            multiline: true,
+          }),
+        ],
+      },
+    ],
+  });
+}
+
 export const channels: Channel[] = [
   { id: "100", name: "Moderation", type: 4, position: 1, parentId: null },
   { id: "201", name: "honeypot", type: 0, position: 2, parentId: "100" },

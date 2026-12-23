@@ -45,6 +45,10 @@
   "@service.shadowlog": {
     "description": "Name of a core service of the bot on /status and the dashboard: the part that stores what features in shadow mode would have done."
   },
+  "service.botprofile": "Bot profile",
+  "@service.botprofile": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the part that sets the bot's own status and description in Discord."
+  },
   "service.status": "Status",
   "@service.status": {
     "description": "Name of a core service of the bot on /status and the dashboard: the /status command."

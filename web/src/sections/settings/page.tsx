@@ -38,6 +38,7 @@ import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/comp
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { BotDescription } from "./bot-description";
 import { FieldRow } from "./fields";
 import { HistoryLink } from "./history-link";
 import { HoneypotCard } from "./honeypot-card";
@@ -279,12 +280,14 @@ export interface PreviewProps {
 /** Previews shown under a setting, by "<group>.<key>". */
 const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "antispam.honeypot_notice": HoneypotCard,
+  "shared.bot_description": BotDescription,
 };
 
 /** Settings another one leaves unused, by "<group>.<key>": hidden while it does, unless they hold a
  * change or a problem. */
 const unused: Readonly<Record<string, (setting: PreviewProps["setting"]) => boolean>> = {
   "github.reference_channels": (setting) => setting("reference_scope") === "all",
+  "shared.bot_status_text": (setting) => setting("bot_status_type") === "none",
 };
 
 /** A save's outcome to report: a new revision, or none when nothing changed. */

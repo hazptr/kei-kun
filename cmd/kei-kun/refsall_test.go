@@ -103,7 +103,7 @@ func TestReferencesAllMissingPermission(t *testing.T) {
 			cfg.GitHubToken = "tok"
 			built, err := buildHost(t.Context(), cfg, discordtest.GuildID, everyChannel(), testdb.Pool(t), i18ntest.Catalog(t),
 				botWith(github.Permissions.Remove(lacks)), readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{},
-				slog.New(slog.DiscardHandler), hostOps{})
+				slog.New(slog.DiscardHandler), testOps())
 			if err != nil {
 				t.Fatal(err)
 			}

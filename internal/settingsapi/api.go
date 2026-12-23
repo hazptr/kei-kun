@@ -28,6 +28,9 @@ const PathChannels = "/guild/channels"
 // PathRoles is GET: the role picker (Roles).
 const PathRoles = "/guild/roles"
 
+// PathDescription is GET: the bot's description in Discord (Description).
+const PathDescription = "/bot/description"
+
 // PathHistory is GET: every group's revisions (History).
 const PathHistory = "/history"
 
@@ -228,6 +231,12 @@ type Role struct {
 	// Managed: owned by an integration (a bot's own role, a booster role); no member can be
 	// given it by hand.
 	Managed bool `json:"managed"`
+}
+
+// Description is GET /api/m/settings/bot/description: the bot's description as Discord has it now,
+// for a form where the setting is empty. 503 discord_unavailable when Discord can't be asked.
+type Description struct {
+	Description string `json:"description"`
 }
 
 // History is GET /api/m/settings/history: a page of the groups' revisions, newest first, the

@@ -187,7 +187,7 @@ func TestSeedEquivalence(t *testing.T) {
 		{
 			"log channel fallback",
 			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11"},
-			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
+			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			asDefault,
 			mlDefault,
 		},
@@ -201,7 +201,7 @@ func TestSeedEquivalence(t *testing.T) {
 				"ANTISPAM_ALERT_ROLE_ID": "41", "LOG_IGNORED_CHANNEL_IDS": "30 31",
 				"MESSAGE_CACHE_TTL": "24h",
 			},
-			core.Shared{Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en"},
+			core.Shared{Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			full,
 			withModlog(mlDefault, func(s *modlog.Settings) { s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour }),
 		},
@@ -418,7 +418,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs), hostOps{})
+	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), []string{"antispam.duplicate_channels"}) {
@@ -557,7 +557,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set.modes["autoresp"], set.modes["sticky"] = core.ModeOff, core.ModeOff // no group that could be invalid
 	set.modes["github"] = core.ModeOff                                      // reads its connected account
 	rows, names := health(t, set, testdb.Pool(t))
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {
@@ -610,7 +610,7 @@ func TestSeedEnvByBinding(t *testing.T) {
 	}{
 		{
 			"adopted", binding.ViaAdopt,
-			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
+			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			antispam.DefaultSettings(),
 			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) { s.CacheTTL = 24 * time.Hour }),
 			nil,

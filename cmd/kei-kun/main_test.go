@@ -203,7 +203,7 @@ func TestBuildHost(t *testing.T) {
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
-		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), hostOps{})
+		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -264,7 +264,7 @@ func TestBuildHostServerLocale(t *testing.T) {
 	catalog := i18ntest.Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
 	logs := &errorCounter{}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), catalog, client, readyGateway{},
-		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), hostOps{})
+		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, core.ModeOn), pool, i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), hostOps{})
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -384,7 +384,7 @@ func TestModulesThroughHost(t *testing.T) {
 	set.modes = allModes(core.ModeOn)
 	caps := &capabilityLog{}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
-		slog.New(slog.NewMultiHandler(logs, caps)), hostOps{})
+		slog.New(slog.NewMultiHandler(logs, caps)), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func TestNativeActionPosts(t *testing.T) {
 			set.modes = allModes(core.ModeOff)
 			set.modes["mod"], set.modes["modlog"] = tt.mod, tt.modlog
 			built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{},
-				boundGuard(t, discordtest.GuildID), nil, log, hostOps{})
+				boundGuard(t, discordtest.GuildID), nil, log, testOps())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -547,7 +547,7 @@ func TestShadowThroughHost(t *testing.T) {
 	set.modes = allModes(core.ModeOff)
 	set.modes["antispam"] = core.ModeShadow
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
-		slog.New(logs), hostOps{})
+		slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}

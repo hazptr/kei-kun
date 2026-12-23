@@ -36,6 +36,8 @@ func TestSharedSpec(t *testing.T) {
 	want := []string{
 		"log_messages channel Log channels", "log_members channel Log channels",
 		"log_member_updates channel Log channels", "log_mod channel Log channels", "locale enum Language",
+		"bot_status_type enum Bot profile", "bot_status_text string Bot profile", "bot_presence enum Bot profile",
+		"bot_description string Bot profile",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields = %v, want %v", got, want)
@@ -53,12 +55,40 @@ func TestSharedDecode(t *testing.T) {
 	want := core.Shared{
 		Logs:   core.LogChannels{Messages: 1, Members: 2, MemberUpdates: 3, Mod: 4},
 		Locale: "en",
+		Bot:    core.BotProfile{StatusType: core.BotStatusNone, Presence: core.BotOnline},
 	}
 	if len(unknown) != 0 || len(problems) != 0 || !reflect.DeepEqual(got, want) {
 		t.Errorf("load = %+v, %v, %v; want %+v", got, unknown, problems, want)
 	}
-	if got, _, _, _ := load(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), nil); !reflect.DeepEqual(got, core.Shared{Locale: "en"}) {
-		t.Errorf("defaults = %+v, want nothing set, English", got)
+	if got, _, _, _ := load(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), nil); !reflect.DeepEqual(got, core.Shared{Locale: "en", Bot: want.Bot}) {
+		t.Errorf("defaults = %+v, want nothing set, English, online without a status", got)
+	}
+}
+
+// TestSharedBotProfile: the bot's profile keeps Discord's bounds, counted in characters, a status
+// needs its text, and a type Discord doesn't have is refused.
+func TestSharedBotProfile(t *testing.T) {
+	t.Parallel()
+	s := SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t))
+	long := func(n int) string { return strings.Repeat("é", n) }
+	for _, tt := range []struct{ name, doc, want string }{
+		{"longest", `{"bot_status_type": "custom", "bot_status_text": "` + long(128) + `", "bot_presence": "dnd", "bot_description": "` + long(400) + `"}`, ""},
+		{"several lines", `{"bot_description": "one\ntwo"}`, ""},
+		{"text without a status", `{"bot_status_text": "x"}`, ""},
+		{"status too long", `{"bot_status_text": "` + long(129) + `"}`, "bot_status_text: must be at most 128 characters"},
+		{"description too long", `{"bot_description": "` + long(401) + `"}`, "bot_description: must be at most 400 characters"},
+		{"status without text", `{"bot_status_type": "playing"}`, "bot_status_text: must be set when bot_status_type is playing"},
+		{"unknown type", `{"bot_status_type": "streaming"}`, "bot_status_type: must be one of none, custom, playing, watching, listening, competing"},
+		{"unknown presence", `{"bot_presence": "invisible"}`, "bot_presence: must be one of online, idle, dnd"},
+	} {
+		_, _, _, problems := load(s, parseDoc(t, tt.doc))
+		got := make([]string, 0, len(problems))
+		for _, p := range problems {
+			got = append(got, p.Error())
+		}
+		if strings.Join(got, "; ") != tt.want {
+			t.Errorf("%s: problems %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 
@@ -86,13 +116,15 @@ func TestSharedLocale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fields[len(fields)-1]
-	if f.Key != "locale" || len(f.Choices) != 2 || !reflect.DeepEqual(f.Choices[1].Label, core.Literal("Português (Brasil)")) {
+	f := fields[slices.IndexFunc(fields, func(f FieldInfo) bool { return f.Key == "locale" })]
+	if len(f.Choices) != 2 || !reflect.DeepEqual(f.Choices[1].Label, core.Literal("Português (Brasil)")) {
 		t.Errorf("locale field = %+v", f)
 	}
-	ids := MessageIDs(s)
-	if want := []core.MsgID{"shared.settings.section.language", "shared.settings.locale.label", "shared.settings.locale.help"}; !slices.Equal(ids[len(ids)-3:], want) {
-		t.Errorf("MessageIDs end %v, want %v", ids[len(ids)-3:], want)
+	localeIDs := slices.DeleteFunc(MessageIDs(s), func(id core.MsgID) bool {
+		return id != "shared.settings.section.language" && !strings.HasPrefix(string(id), "shared.settings.locale.")
+	})
+	if want := []core.MsgID{"shared.settings.section.language", "shared.settings.locale.label", "shared.settings.locale.help"}; !slices.Equal(localeIDs, want) {
+		t.Errorf("MessageIDs = %v, want %v", localeIDs, want)
 	}
 }
 

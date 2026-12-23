@@ -238,12 +238,15 @@ func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...set
 	t.Helper()
 	a, err := settingsapi.New(settingsapi.Deps{
 		Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}, Revisions: &revisions{}, People: named{},
+		Description: noDescription,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return a
 }
+
+func noDescription(context.Context) (string, error) { return "", nil }
 
 // scopeNames names the scopes "sample.exempt" (Staff and a custom group, changed) and
 // "sample.quiet" (none, default); others are undeclared.
@@ -1023,24 +1026,65 @@ func TestRoutes(t *testing.T) {
 		"GET /groups": webapi.KindRead, "PATCH /groups/{group}": webapi.KindChange,
 		"GET /history": webapi.KindRead, "GET /groups/{group}/revisions/{revision}": webapi.KindRead,
 		"GET /guild/channels": webapi.KindRead, "GET /guild/roles": webapi.KindRead,
+		"GET /bot/description": webapi.KindRead,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("routes = %v, want %v", got, want)
 	}
 }
 
+// TestDescription: the bot's description comes from Discord on each request, for a viewer of the
+// settings; a failure is Discord's, with its cause for the log.
+func TestDescription(t *testing.T) {
+	t.Parallel()
+	staff, _ := viewers()
+	down := errors.New("503 from Discord")
+	asked, answer := 0, error(nil)
+	a, err := settingsapi.New(settingsapi.Deps{
+		Cache: testCache(t), GuildID: guild, Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{},
+		Revisions: &revisions{}, People: named{},
+		Description: func(context.Context) (string, error) { asked++; return "one\ntwo", answer },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		rec, _ := call(t, a, staff, http.MethodGet, settingsapi.PathDescription, "", "")
+		if got := decode[settingsapi.Description](t, rec); rec.Code != http.StatusOK || got.Description != "one\ntwo" {
+			t.Errorf("%d %+v", rec.Code, got)
+		}
+	}
+	if asked != 2 {
+		t.Errorf("asked %d times", asked)
+	}
+	e := endpoint(t, a, http.MethodGet, settingsapi.PathDescription)
+	if e.Cap != settingsapi.CapView {
+		t.Errorf("cap %v", e.Cap)
+	}
+	answer = down
+	rec, _ := call(t, a, staff, http.MethodGet, settingsapi.PathDescription, "", "")
+	if got := decode[errorBody](t, rec); rec.Code != http.StatusServiceUnavailable || got.Error.Code != webapi.CodeDiscordUnavailable {
+		t.Errorf("Discord down: %d %+v", rec.Code, got)
+	}
+	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), staff), http.MethodGet, "/x", nil)
+	if err := e.Serve(httptest.NewRecorder(), r); !errors.Is(err, down) {
+		t.Errorf("err = %v, want the cause", err)
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Fixed{Printer: english(t)}
-	rev := &revisions{}
+	rev, desc := &revisions{}, noDescription
 	for _, d := range []settingsapi.Deps{
-		{GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
-		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
-		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}, Revisions: rev, People: named{}},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Revisions: rev, People: named{}},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, People: named{}},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Groups: []settingsapi.Editor{nil}},
+		{GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
+		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Revisions: rev, People: named{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, People: named{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc, Groups: []settingsapi.Editor{nil}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
 	} {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)

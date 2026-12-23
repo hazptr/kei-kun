@@ -15,6 +15,7 @@ import {
   kindsGroup,
   modulesFixture,
   modulesGroupFixture,
+  profileGroup,
   roles,
 } from "@/test/settings";
 import rateLimits from "../../../internal/dashboard/ratelimit.go?raw";
@@ -118,11 +119,13 @@ function answers(): Record<string, unknown> {
         github.filingGroup([]),
         kindsGroup({ name: "kinds" }),
         modulesGroupFixture(),
+        profileGroup(),
       ],
     },
     "/api/m/settings/history": { items: [], next: "", people: {} },
     "/api/m/settings/guild/channels": { channels },
     "/api/m/settings/guild/roles": { roles },
+    "/api/m/settings/bot/description": { description: "Portal text" },
     "/api/m/antispam/notice": notice,
     "/api/m/antispam/hits": hits,
     "/api/m/shadowlog/entries": shadowlog.entries(shadowlog.everything),
@@ -372,6 +375,14 @@ describe("a minute of each page", () => {
     expect(counts(calls)).toEqual({ ...everywhere, ...own });
     // Five such tabs side by side stay under the server's limit.
     expect(calls.length * 5).toBeLessThan(readCap);
+  });
+
+  it("reads the bot's description from Discord once", async () => {
+    const { calls } = await open("/m/settings/shared");
+    expect(counts(calls)["/api/m/settings/bot/description"]).toBe(1);
+    calls.length = 0;
+    await pass(60_500);
+    expect(counts(calls)).toEqual(everywhere);
   });
 
   it("asks every 3 s while role syncs wait or a sticky is being posted", async () => {

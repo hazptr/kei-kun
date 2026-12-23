@@ -11,6 +11,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/botprofile"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
@@ -199,7 +201,7 @@ func run() error {
 		return err
 	}
 	limiter, watch := newRateLimiter(log), gwwatch.New(log)
-	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, watch, log)
+	client, guard, presence, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, watch, log)
 	if err != nil {
 		return err
 	}
@@ -212,7 +214,7 @@ func run() error {
 	p := process{
 		open: open, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
 		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, restart, log,
-			noRetryREST(cfg.Token, client.Rest, limiter, log)),
+			noRetryREST(cfg.Token, client.Rest, limiter, log), presence),
 	}
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
@@ -462,15 +464,12 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	shadow := newShadowLog(guild, pool, client, ppl, pick, text, log)
 	mods := []core.Module{guard, posts, acc, images, shadow}
 	// ctx is Resume's (fb); the modules' own jobs and handlers start from the host's contexts.
-	// The emoji module's calls go through the no-retry client; tests' hosts have none and use
-	// the client's (a fake).
-	emojiREST := ops.emojiREST
-	if emojiREST == nil {
-		emojiREST = client.Rest
-	}
+	// The emoji module's calls and the bot profile's go through the no-retry client; tests' hosts
+	// have none and use the client's (a fake).
+	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
-		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
+		read: read, pick: pick, global: global, emojiREST: noRetry, log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
@@ -483,14 +482,17 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		Modules: moduleInfo(text, fb.running),
 	}, log)
 	st := status.New(version, started, h, gw, pick, text.silentLabel)
-	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
 	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, pc, log)
-	mods = append(mods, st, hc, pc, sync)
+	if ops.presence == nil { // the status would be missing without a sign
+		return builtHost{}, errors.New("bot profile: no presence")
+	}
+	profile := newBotProfile(set, ops.presence, client, noRetry, log)
+	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module that isn't built (a stand-in) isn't listed.
-		sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, log)
+		sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, profile.Description, log)
 		if err != nil {
 			return builtHost{}, err
 		}
@@ -621,8 +623,38 @@ func emojiModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provide
 	return e, []webapi.Provider{e}
 }
 
-// noRetryREST is the REST client the emoji module calls Discord through (ADR 0022 §3 step 7):
-// the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
+// newBotProfile is the bot profile's service over the shared group (its defaults while that is
+// invalid) and presence, the one the client's gateway was built with (newBot).
+func newBotProfile(set botSettings, presence *botprofile.Presence, client *bot.Client, noRetry rest.Rest, log *slog.Logger) *botprofile.Module {
+	return botprofile.New(botprofile.Deps{
+		Settings: orEmpty(set.shared.src), Revision: sharedRevision(set), Presence: presence, Gateway: gatewaySender{client},
+		REST: noRetry, Now: time.Now, Log: log,
+	})
+}
+
+// sharedRevision is the shared group's revision, which each save raises; 0 without the group
+// (tests that build settings by hand).
+func sharedRevision(set botSettings) func() int64 {
+	i := slices.IndexFunc(set.groups, func(g *settings.Group) bool { return g.Name() == "shared" })
+	if i < 0 {
+		return func() int64 { return 0 }
+	}
+	return func() int64 { return set.groups[i].Snapshot().Version }
+}
+
+// gatewaySender sends gateway commands through the client's gateway; tests' clients have none.
+type gatewaySender struct{ c *bot.Client }
+
+// Send is gateway.Gateway's.
+func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.MessageData) error {
+	if !s.c.HasGateway() {
+		return discord.ErrNoGateway
+	}
+	return s.c.Gateway.Send(ctx, op, d) //nolint:wrapcheck // the gateway's own error, which the service reads
+}
+
+// noRetryREST is the REST client the emoji module (ADR 0022 §3 step 7) and the bot profile call
+// Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
 	return rest.New(rest.NewClient(token, rest.WithHTTPClient(c.HTTPClient()),
@@ -757,9 +789,9 @@ func (v bindingLogView) BindingLog(ctx context.Context, guild snowflake.ID, befo
 // group stays editable, a down module's too), their text and field errors rendered in each
 // request's locale (pick), their scope lines named by acc, their
 // history's members by ppl, a group whose module's mode is
-// stored other than running flagged for a restart.
+// stored other than running flagged for a restart. description reads the bot's from Discord.
 func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c settingsapi.Cache, acc settingsapi.Scopes,
-	ppl settingsapi.Directory, running map[string]core.Mode,
+	ppl settingsapi.Directory, running map[string]core.Mode, description func(context.Context) (string, error),
 ) (*settingsapi.API, error) {
 	eds := make([]settingsapi.Editor, len(set.groups))
 	for i, g := range set.groups {
@@ -767,7 +799,7 @@ func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c 
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: c, GuildID: guild, Locales: pick, Scopes: acc,
-		Revisions: set.registry, People: ppl,
+		Revisions: set.registry, People: ppl, Description: description,
 		Running: func(module string) core.Mode { return running[module] },
 	})
 	if err != nil {

@@ -106,7 +106,7 @@ func startModesHost(t *testing.T, modes map[string]core.Mode, set botSettings, s
 		setup(s.client)
 	}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, s.pool, i18ntest.Catalog(t), s.client,
-		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.NewMultiHandler(s.logs, s.errs)), hostOps{})
+		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.NewMultiHandler(s.logs, s.errs)), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}

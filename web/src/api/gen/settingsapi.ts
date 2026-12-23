@@ -22,6 +22,10 @@ export const PathChannels = "/guild/channels";
  */
 export const PathRoles = "/guild/roles";
 /**
+ * PathDescription is GET: the bot's description in Discord (Description).
+ */
+export const PathDescription = "/bot/description";
+/**
  * PathHistory is GET: every group's revisions (History).
  */
 export const PathHistory = "/history";
@@ -306,6 +310,13 @@ export interface Role {
    * given it by hand.
    */
   managed: boolean;
+}
+/**
+ * Description is GET /api/m/settings/bot/description: the bot's description as Discord has it now,
+ * for a form where the setting is empty. 503 discord_unavailable when Discord can't be asked.
+ */
+export interface Description {
+  description: string;
 }
 /**
  * History is GET /api/m/settings/history: a page of the groups' revisions, newest first, the

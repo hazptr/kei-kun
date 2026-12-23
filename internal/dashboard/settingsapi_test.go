@@ -1,6 +1,7 @@
 package dashboard_test
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
@@ -93,7 +94,8 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 		Groups: eds, Cache: discordtest.Caches(), GuildID: testGuild,
 		Scopes:    noScopes{},
 		Revisions: reg, People: newPeople(slog.New(slog.DiscardHandler), memberCache{}, fakeUsers{}),
-		Locales: i18n.NewLocales(catalog, core.Fixed(settings.DefaultShared())),
+		Locales:     i18n.NewLocales(catalog, core.Fixed(settings.DefaultShared())),
+		Description: func(context.Context) (string, error) { return "", nil },
 	})
 	if err != nil {
 		t.Fatal(err)

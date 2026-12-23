@@ -530,6 +530,7 @@ The audit row of a refused attempt that did so ends `; installed revision 6 (cli
 | `GET /api/m/settings/groups/{group}/revisions/{revision}` | What restoring a revision fills in: `revision`, `values` by key (JSON as `value` below, still valid or not; in canonical form when valid) and `lost`, what it can't bring back: the keys of settings the group no longer has and of values of another kind than the setting's now, and `key.part` for a part a list setting's entries no longer have. A setting in neither followed its default. `404` `not_found` without such a revision. |
 | `GET /api/m/settings/guild/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels from the bot's cache that the viewer may see, threads aside, by position. `type` is Discord's channel type number; `parentId` is the category, `null` for none. |
 | `GET /api/m/settings/guild/roles` | `{"roles": [{"id", "name", "color", "position", "managed"}]}`: the server's roles from the bot's cache, highest first, `@everyone` included. |
+| `GET /api/m/settings/bot/description` | `{"description"}`: the bot's description as Discord has it now, `""` for none; asked of Discord on each request. `503` `discord_unavailable` when Discord doesn't answer or refuses. |
 
 A **group** is `name`, `module`, `title`, `version` (its revision: a number each save raises),
 `updatedAt` (`null` for a group never saved: version 0), `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
@@ -566,7 +567,7 @@ in any form the CLI takes and is stored in its shortest one.
 - Every route needs `settings.view`; a change needs `settings.<group>` (`settings.antispam`), and
   one naming a `protected` field, set or reset, `settings.protected` too (the owner and
   Administrators by default). Protected: every `shared` field (the `log_*` channels, so logged
-  message content can't be sent elsewhere or the mod log turned off; the language), `modlog`'s
+  message content can't be sent elsewhere or the mod log turned off; the language; the bot's profile), `modlog`'s
   `ignored_channels`, retention and attachment copies, and `extensions.repositories`. Without the
   capability the change is `403` `missing_capability` and nothing is saved. Every viewer with
   `settings.view` sees the value. Capabilities come from the session's member, rechecked with the
@@ -686,7 +687,12 @@ descriptions: the app has no validation rules of its own.
   come from `GET /api/m/antispam/notice`, its own picture from `GET
   /api/m/antispam/notice/picture`, both under `dashboard.use` and served whatever anti-spam's mode.
   A picture linked from another site than Discord's CDN shows as its link. Bold, italic, underline,
-  strikethrough, code and escapes show as in Discord; other markdown shows as typed.
+  strikethrough, code and escapes show as in Discord; other markdown shows as typed. Under the bot's
+  Description ([configuration.md](configuration.md#bot-profile)), while it is empty, the text Discord
+  has ("In Discord now"), read once each time it comes into view and not polled.
+- **Unused** settings are hidden while another one leaves them without effect, unless they hold an
+  unsaved change or a problem: GitHub's Reference channels while references are answered everywhere,
+  the bot's Status text while its Status is None.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"

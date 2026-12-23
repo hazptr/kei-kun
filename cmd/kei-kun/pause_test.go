@@ -48,7 +48,7 @@ func TestBuildHostGlobal(t *testing.T) {
 	set.github.src = core.Fixed(gs)
 	until := time.Date(2026, 12, 1, 13, 5, 0, 0, time.UTC)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{until}, slog.New(slog.DiscardHandler), hostOps{})
+		readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{until}, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}

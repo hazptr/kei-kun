@@ -61,7 +61,7 @@ With compose, the variables come from `.env` (copy `.env.example`).
 
 Invalid process values are reported all at once, and the bot exits with status 1 before connecting
 to anything. Settings variables are read once the database is reached, and each group
-is checked by its owner (the shared group, `core.Shared`: log channels and language; access's, `access.Settings`: staff roles; anti-spam's,
+is checked by its owner (the shared group, `core.Shared`: log channels, language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 `antispam.Settings`; logging's, `modlog.Settings`): a value that doesn't parse is reported by its
 variable, one that parses but breaks a group's rule by the setting's key. An ID must be from 1 to
 9223372036854775807; leave the variable empty for none. On a group's first start an invalid
@@ -324,6 +324,31 @@ already posted or stored keeps its language. It is protected on the dashboard, a
 the shipped languages. While the stored `shared` group is invalid the server
 language is English, and so is a stored language that a later version no longer ships: the bot
 logs a warning at start and keeps running. See [ADR 0007](adr/0007-internationalisation.md) §2.
+
+## Bot profile
+
+What Discord shows of the bot, on the dashboard's Shared page. Everyone who meets the bot sees it;
+its name, avatar and banner are set in Discord's developer portal.
+
+| Variable | Setting | Default | Description |
+|---|---|---|---|
+| (none) | `shared` `bot_status_type` | `none` | `none`, `custom` (the text alone), `playing`, `watching`, `listening` or `competing`, which Discord puts before the text. |
+| (none) | `shared` `bot_status_text` | none | The status text, up to 128 characters; required with any type but `none`. Standard emoji only: a server's custom ones show as text. |
+| (none) | `shared` `bot_presence` | `online` | `online`, `idle` or `dnd` (Do not disturb). |
+| (none) | `shared` `bot_description` | none | The bot's About Me, up to 400 characters, several lines. Empty: the bot never writes it, and what the developer portal has stays. |
+
+- **The status** is sent when the bot connects and within a second of a save on the dashboard. Updates
+  are 5 s apart (Discord takes 5 in 20 s); of several saves in between, only the last is sent.
+- **The description** is written after a save, and at start if Discord has another one: a change made in
+  the developer portal is then replaced. Clearing the setting leaves the last text in Discord. Only
+  the description is sent, so nothing else of the application changes.
+- **A description Discord didn't take** shows on the Overview and in `/status` with the reason
+  (`Bot profile`: *Description: Refused by Discord: …*). A refusal is tried again after the next
+  save of any Shared setting and at the next start, never by itself. After a temporary failure (Discord
+  down, a rate limit, no connection) the bot also tries again by itself, after 1 minute, then twice as
+  long each time up to an hour.
+- All four are protected on the dashboard ([access](access.md)). While the stored `shared` group is
+  invalid the bot is online without a status and doesn't write the description.
 
 ## Attachment copies
 

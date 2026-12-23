@@ -52,5 +52,77 @@
   "settings.locale.help": "For text everyone sees, more as the bot is translated; the fallback for members' own languages.",
   "@settings.locale.help": {
     "description": "Settings form: help under the server language: it applies to the bot's text everyone sees, which grows as more of the bot is translated, and it stands in when a member's own language has no translation."
+  },
+  "settings.section.bot_profile": "Bot profile",
+  "@settings.section.bot_profile": {
+    "description": "Settings form: heading of the section with the bot's own status and description in Discord."
+  },
+  "settings.bot_status_type.label": "Status",
+  "@settings.bot_status_type.label": {
+    "description": "Settings form: label of the kind of status Discord shows under the bot's name."
+  },
+  "settings.bot_status_type.help": "Seen by everyone.",
+  "@settings.bot_status_type.help": {
+    "description": "Settings form: help under the bot's status: every member sees it."
+  },
+  "settings.bot_status_type.none": "None",
+  "@settings.bot_status_type.none": {
+    "description": "Settings form: a choice of the bot's status: no status."
+  },
+  "settings.bot_status_type.custom": "Custom",
+  "@settings.bot_status_type.custom": {
+    "description": "Settings form: a choice of the bot's status: only the text is shown."
+  },
+  "settings.bot_status_type.playing": "Playing",
+  "@settings.bot_status_type.playing": {
+    "description": "Settings form: a choice of the bot's status: Discord shows Playing before the text."
+  },
+  "settings.bot_status_type.watching": "Watching",
+  "@settings.bot_status_type.watching": {
+    "description": "Settings form: a choice of the bot's status: Discord shows Watching before the text."
+  },
+  "settings.bot_status_type.listening": "Listening to",
+  "@settings.bot_status_type.listening": {
+    "description": "Settings form: a choice of the bot's status: Discord shows Listening to before the text."
+  },
+  "settings.bot_status_type.competing": "Competing in",
+  "@settings.bot_status_type.competing": {
+    "description": "Settings form: a choice of the bot's status: Discord shows Competing in before the text."
+  },
+  "settings.bot_status_text.label": "Status text",
+  "@settings.bot_status_text.label": {
+    "description": "Settings form: label of the text of the bot's status."
+  },
+  "settings.bot_status_text.help": "Emoji: standard only.",
+  "@settings.bot_status_text.help": {
+    "description": "Settings form: help under the text of the bot's status: a server's custom emoji don't work in it."
+  },
+  "settings.bot_presence.label": "Online status",
+  "@settings.bot_presence.label": {
+    "description": "Settings form: label of the bot's online status in Discord."
+  },
+  "settings.bot_presence.help": "The dot on the bot's avatar.",
+  "@settings.bot_presence.help": {
+    "description": "Settings form: help under the bot's online status: Discord shows it as a coloured dot on the avatar."
+  },
+  "settings.bot_presence.online": "Online",
+  "@settings.bot_presence.online": {
+    "description": "Settings form: a choice of the bot's online status, as Discord names it."
+  },
+  "settings.bot_presence.idle": "Idle",
+  "@settings.bot_presence.idle": {
+    "description": "Settings form: a choice of the bot's online status, as Discord names it."
+  },
+  "settings.bot_presence.dnd": "Do not disturb",
+  "@settings.bot_presence.dnd": {
+    "description": "Settings form: a choice of the bot's online status, as Discord names it."
+  },
+  "settings.bot_description.label": "Description",
+  "@settings.bot_description.label": {
+    "description": "Settings form: label of the bot's description, the About Me on its profile in Discord."
+  },
+  "settings.bot_description.help": "About Me, seen by everyone. Empty: the text in Discord stays.",
+  "@settings.bot_description.help": {
+    "description": "Settings form: help under the bot's description: it is the About Me on the bot's profile; with the setting empty the bot leaves the text Discord has as it is."
   }
 }

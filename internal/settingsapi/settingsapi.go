@@ -92,6 +92,8 @@ type Deps struct {
 	// feature module: a group's Restart is also set when the modules group stores another mode
 	// for its module, and the modules group's when it does for any. nil: no mode applies.
 	Running func(module string) core.Mode
+	// Description reads the bot's description from Discord; required.
+	Description func(ctx context.Context) (string, error)
 }
 
 // API is the settings section, a webapi.Provider. Create it with New.
@@ -104,6 +106,8 @@ type API struct {
 	history Revisions
 	people  Directory
 	running func(module string) core.Mode
+
+	readDescription func(ctx context.Context) (string, error)
 }
 
 var _ webapi.Provider = (*API)(nil)
@@ -123,6 +127,8 @@ func New(deps Deps) (*API, error) {
 		return nil, errors.New("settingsapi: no revisions")
 	case deps.People == nil:
 		return nil, errors.New("settingsapi: no directory")
+	case deps.Description == nil:
+		return nil, errors.New("settingsapi: no description")
 	}
 	groups := make([]Editor, 0, len(deps.Groups))
 	for _, g := range deps.Groups {
@@ -136,6 +142,7 @@ func New(deps Deps) (*API, error) {
 	return &API{
 		groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales, scopes: deps.Scopes,
 		history: deps.Revisions, people: deps.People, running: deps.Running,
+		readDescription: deps.Description,
 	}, nil
 }
 
@@ -161,6 +168,18 @@ func (a *API) API(r *webapi.Router) {
 	webapi.Get(view, PathRevision, a.revision)
 	webapi.Get(view, PathChannels, a.channels)
 	webapi.Get(view, PathRoles, a.roles)
+	webapi.Get(view, PathDescription, a.description)
+}
+
+// description answers GET /bot/description.
+func (a *API) description(r *http.Request) (Description, error) {
+	text, err := a.readDescription(r.Context())
+	if err != nil {
+		return Description{}, fmt.Errorf("%w: %w", &webapi.Error{
+			Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable,
+		}, err)
+	}
+	return Description{Description: text}, nil
 }
 
 // index answers GET /groups.
