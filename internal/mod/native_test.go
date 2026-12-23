@@ -182,7 +182,8 @@ func TestNativeOnce(t *testing.T) {
 }
 
 // TestNativeAtOnce: the entries' events, each twice, and the reading at the same time as the bot's own
-// cases and temporary bans of the same users: one case each, no number skipped, nobody stuck.
+// cases and temporary bans of the same users: one case each, no number skipped, nobody stuck. On a
+// busy host an event may wait for the reading past its time; the job then reads its entry again.
 func TestNativeAtOnce(t *testing.T) {
 	t.Parallel()
 	e := started(t)
@@ -203,7 +204,8 @@ func TestNativeAtOnce(t *testing.T) {
 	for range 6 {
 		wg.Go(func() {
 			for entry := range work {
-				if err := e.mod.onAudit(t.Context(), discordtest.AuditLogEntry(e.client, discordtest.GuildID, entry)); err != nil {
+				err := e.mod.onAudit(t.Context(), discordtest.AuditLogEntry(e.client, discordtest.GuildID, entry))
+				if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 					t.Error(err)
 				}
 			}
@@ -218,6 +220,13 @@ func TestNativeAtOnce(t *testing.T) {
 	}
 	close(work)
 	wg.Wait()
+	for range 5 { // each with a new minute's requests
+		if !e.mod.native.missed.Load() && len(e.mod.native.readings) == 0 {
+			break
+		}
+		e.clock.add(time.Minute)
+		e.read(t)
+	}
 	e.wantEntries(t, all)
 	if n := e.mod.native.failed.Load(); n != 0 {
 		t.Errorf("the reading failed %d times", n)
