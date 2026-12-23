@@ -16,11 +16,13 @@ import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
 import { Counter } from "@/components/form";
 import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
+import { useChannelNames } from "@/components/post-text/mentions";
 import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { useMentionLists } from "@/sections/settings/mention-lists";
 import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
 import { type Caller, fillEmbed, fillPlaceholders } from "./placeholders";
 
@@ -67,7 +69,10 @@ export function NameField({
   );
 }
 
-const offers: Offers = { emoji: "all" };
+/** What a tag's texts may hold; a tag pings no role it mentions. */
+function useOffers(): Offers {
+  return { emoji: "all", ...useMentionLists({ roles: { key: rolesKey, path: rolesPath } }) };
+}
 
 /** A tag's body: its label, the text area and its length in UTF-16 code units. */
 export function BodyField({ id, label, value, onChange }: FieldProps) {
@@ -82,7 +87,7 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
       </div>
       <PostText
         id={id}
-        offers={offers}
+        offers={useOffers()}
         aria-describedby={`${id}-count`}
         aria-invalid={n > MaxContent}
         value={value}
@@ -107,6 +112,7 @@ export function EmbedPart({
   readonly refused: boolean;
   readonly onChange: (v: Embed | null) => void;
 }) {
+  const offers = useOffers();
   if (value === null) {
     return (
       <Button
@@ -125,6 +131,7 @@ export function EmbedPart({
     <EmbedEditor
       id={id}
       value={value}
+      offers={offers}
       refused={refused}
       onChange={onChange}
       onRemove={() => onChange(null)}
@@ -132,10 +139,12 @@ export function EmbedPart({
   );
 }
 
-/** What a tag's mentions name: `people` and, once a text mentions one, the roles. */
+/** What a tag's mentions name: `people` and, once a text mentions one, the roles and the channels. */
 function useTagNames(texts: readonly string[], people?: People): MentionNames {
-  const roles = useTagRoles(mentionedIds(texts).roles.length > 0).data?.roles;
-  return people === undefined ? { roles } : { people, roles };
+  const ids = mentionedIds(texts);
+  const roles = useTagRoles(ids.roles.length > 0).data?.roles;
+  const channels = useChannelNames(useMentionLists({}).channels, ids.channels.length > 0);
+  return { roles, channels, ...(people !== undefined && { people }) };
 }
 
 /** The viewer as the tag's placeholders show them. */

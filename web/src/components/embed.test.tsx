@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Embed } from "@/api/gen/reply";
+import type { Offers } from "@/components/post-text/post-text";
 import { fakeApi, me, renderApp, settled } from "@/test/app";
 import type { MentionNames } from "./discord-markdown";
 import { EmbedEditor, EmbedPreview } from "./embed";
@@ -19,6 +20,9 @@ function page(Page: ComponentType) {
       asked.push(path);
       if (path === "/api/emoji") {
         return Promise.resolve({ emoji: [{ id: "1", name: "smug_cat", animated: false }] } as T);
+      }
+      if (path === "/roles") {
+        return Promise.resolve({ roles: [{ id: "7", name: "Helper", color: 0 }] } as T);
       }
       return Promise.resolve({
         items: [{ id: ana, name: "ana", avatar: "", left: false }],
@@ -71,6 +75,21 @@ describe("embed preview", () => {
     expect(asked.filter((p) => p.includes("q="))).toHaveLength(1);
   });
 
+  it("draws a role's mention in its color", async () => {
+    preview(
+      { description: "<@&7> <@&8>" },
+      {
+        roles: [
+          { id: "7", name: "Helper", color: 0x00ff7f },
+          { id: "8", name: "Plain", color: 0 },
+        ],
+      },
+    );
+    const f = await figure();
+    expect(within(f).getByText("@Helper").getAttribute("style")).toContain("#00ff7f");
+    expect(within(f).getByText("@Plain").getAttribute("style")).toBeNull();
+  });
+
   it("shows times in the viewer's zone", async () => {
     preview({ description: "<t:1765584000:D>" });
     const time = within(await figure()).getByText(
@@ -95,6 +114,12 @@ describe("embed preview", () => {
   });
 });
 
+const offers: Offers = {
+  emoji: "all",
+  roles: { key: ["x", "roles"], path: "/roles" },
+  channels: { key: ["x", "channels"], path: "/channels" },
+};
+
 describe("embed editor", () => {
   function editor(first: Embed) {
     const set: { refuse: (v: boolean) => void } = { refuse: () => undefined };
@@ -102,7 +127,9 @@ describe("embed editor", () => {
       const [value, setValue] = useState(first);
       const [refused, setRefused] = useState(false);
       set.refuse = setRefused;
-      return <EmbedEditor id="e" value={value} refused={refused} onChange={setValue} />;
+      return (
+        <EmbedEditor id="e" value={value} offers={offers} refused={refused} onChange={setValue} />
+      );
     });
     return { ...shown, set };
   }
@@ -203,6 +230,21 @@ describe("embed editor", () => {
     }
     for (const name of ["Author", "Footer", "Title link", "Author icon link"]) {
       expect([name, await shows(name)]).toEqual([name, false]);
+    }
+    // Mentions only where Discord shows their names.
+    const mentions = async (name: string) => {
+      const field = screen.getByLabelText(name);
+      await user.type(field, "@help");
+      await settled();
+      const found = screen.queryByRole("option", { name: "@Helper" }) !== null;
+      await user.clear(field);
+      return found;
+    };
+    for (const name of ["Description", "Field value"]) {
+      expect([name, await mentions(name)]).toEqual([name, true]);
+    }
+    for (const name of ["Title", "Field name", "Author", "Footer", "Title link"]) {
+      expect([name, await mentions(name)]).toEqual([name, false]);
     }
     // One button for each text, none for a link.
     expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);

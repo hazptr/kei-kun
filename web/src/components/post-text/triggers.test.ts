@@ -53,6 +53,64 @@ describe("the emoji trigger", () => {
   });
 });
 
+describe("the role trigger", () => {
+  const at = (text: string) => opened(text, ["role"]);
+
+  it.each([
+    ["@m|", "@m"],
+    ["hi @Mod t|", "@Mod t"],
+    ["(@m|)", "@m"],
+    ["<@&12>@m|", "@m"],
+  ])("opens in %s", (text, want) => {
+    expect(at(text)).toBe(want);
+  });
+
+  it.each([
+    ["nothing after it", "@|"],
+    ["an e-mail address", "ana@ex|"],
+    ["one with a dot before the @", "a.@ex|"],
+    ["a finished mention", "<@&1|2>"],
+    ["one being typed", "<@1|"],
+    ["a space at the end", "@mod |"],
+    ["code", "`@m|`"],
+    ["a link", "https://example.com/@m|"],
+    ["a line before", "@m\n|"],
+  ])("stays closed in %s", (_, text) => {
+    expect(at(text)).toBeNull();
+  });
+});
+
+describe("the channel trigger", () => {
+  const at = (text: string) => opened(text, ["channel"]);
+
+  it.each([
+    ["#r|", "#r"],
+    ["see #read-m|", "#read-m"],
+    ["#3d-a|", "#3d-a"],
+  ])("opens in %s", (text, want) => {
+    expect(at(text)).toBe(want);
+  });
+
+  it.each([
+    ["nothing after it", "#|"],
+    ["an issue's number", "#123|"],
+    ["another repository's issue", "example/app#1a|"],
+    ["a word", "c#s|"],
+    ["a heading", "## a|"],
+    ["a finished mention", "<#1|2>"],
+    ["code", "`#r|`"],
+    ["a link's anchor", "https://example.com/#to|"],
+  ])("stays closed in %s", (_, text) => {
+    expect(at(text)).toBeNull();
+  });
+});
+
+it("finds the nearest of several triggers", () => {
+  const kinds = ["emoji", "role", "channel"] as const;
+  expect(opened("@mod :sm|", kinds)).toBe(":sm");
+  expect(opened("@mod #ru|", kinds)).toBe("#ru");
+});
+
 describe("a finished name", () => {
   const finished = (text: string) => findFinished(text, text.length)?.name ?? null;
 

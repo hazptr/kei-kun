@@ -1045,6 +1045,11 @@ takes it back.
   which composes every word, aside).
 - **The server's emoji** are offered where Discord shows them: not in an embed's author and footer, nor in
   reasons and GitHub's texts, which are plain. When they can't be read, the standard ones still work.
+- **`@` and `#`** with a letter list up to ten of the server's roles and channels, without @everyone and
+  the categories, and put in the mention; `#123` stays an issue. They come from the lists the pages read
+  anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
+  pings, which the list says. Not in reasons, GitHub's texts, or an embed's title, field names, author and
+  footer, where Discord shows the code.
 
 ### Embeds
 
@@ -1060,7 +1065,8 @@ Tags and sticky messages share an embed editor, and with the Test of an auto res
   the description and field values (also code blocks, headings, subtext, lists, quotes and mentions).
   Author and footer show as typed, as in Discord. A spoiler opens when pressed. Times are in the viewer's zone.
 - **Mentions** show names: the viewer, the people the page names, at most five more members through the
-  member search, and the roles and channels the section lists. Others show their ID.
+  member search, and the roles (in their color) and channels a [text field](#text-fields) there offers.
+  Others show their ID.
 - The text is parsed into a tree (`discord-markdown-model.ts`) and drawn as elements, never as HTML; a
   link is `http` or `https` only.
 

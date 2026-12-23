@@ -1,7 +1,10 @@
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { t } from "@/app/strings";
+import { ChannelIcon, RoleDot, type RoleOption } from "@/components/picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { type Emoji, searchEmoji, type useEmoji } from "./emoji";
+import type { ChannelName } from "./mentions";
+import { searchNames } from "./search";
 import type { Trigger } from "./triggers";
 
 // The list at a field's caret, and what each trigger lists in it.
@@ -17,16 +20,25 @@ export interface Option {
 
 export interface Suggestions {
   readonly label: string;
+  /** Shown over the options where it says more than they do. */
+  readonly heading?: string;
   readonly options: readonly Option[];
+}
+
+/** What the lists are made of; undefined while it isn't in. */
+export interface Sources {
+  readonly emoji: ReturnType<typeof useEmoji>;
+  readonly roles: readonly RoleOption[] | undefined;
+  readonly channels: readonly ChannelName[] | undefined;
 }
 
 /** At most how many are listed. */
 const maxOptions = 10;
 
 /** What the list holds for `trigger`; null while nothing is to be shown. */
-export function useSuggestions(
+export function suggestions(
   trigger: Trigger | null,
-  emoji: ReturnType<typeof useEmoji>,
+  { emoji, roles, channels }: Sources,
 ): Suggestions | null {
   switch (trigger?.kind) {
     case "emoji": {
@@ -37,17 +49,42 @@ export function useSuggestions(
       return {
         label: t("post.emoji"),
         options: searchEmoji(lists, trigger.query, maxOptions).map((m) => ({
-          key: m.emoji.text,
-          insert: m.emoji.text,
-          marker: <EmojiMark emoji={m.emoji} className="size-5" />,
+          key: m.item.text,
+          insert: m.item.text,
+          marker: <EmojiMark emoji={m.item} className="size-5" />,
           label: `:${m.name}:`,
         })),
       };
     }
+    case "role": {
+      const label = t("post.roles");
+      return {
+        label,
+        heading: label,
+        options: searchNames(roles ?? [], nameOf, trigger.query, maxOptions).map(({ item }) => ({
+          key: item.id,
+          insert: `<@&${item.id}>`,
+          marker: <RoleDot color={item.color} />,
+          label: `@${item.name}`,
+        })),
+      };
+    }
+    case "channel":
+      return {
+        label: t("post.channels"),
+        options: searchNames(channels ?? [], nameOf, trigger.query, maxOptions).map(({ item }) => ({
+          key: item.id,
+          insert: `<#${item.id}>`,
+          marker: <ChannelIcon type={item.type} />,
+          label: item.name,
+        })),
+      };
     default:
       return null;
   }
 }
+
+const nameOf = (x: { readonly name: string }) => [x.name];
 
 /** An emoji alone, named by what stands beside it. */
 export function EmojiMark({
@@ -126,6 +163,11 @@ export function SuggestionList({
           // The focus stays in the field.
           onMouseDown={(e) => e.preventDefault()}
         >
+          {suggestions.heading !== undefined && (
+            <p aria-hidden className="px-2 py-1 text-muted-foreground text-xs">
+              {suggestions.heading}
+            </p>
+          )}
           <div id={id} role="listbox" aria-label={suggestions.label}>
             {suggestions.options.map((o, i) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: the field handles the keys (aria-activedescendant)

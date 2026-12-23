@@ -1,7 +1,7 @@
 // What a text just typed asks the suggestion list for: the character that opens it, and what was
 // typed after it. One table for every kind, so a field differs only in the kinds it offers.
 
-export type TriggerKind = "emoji";
+export type TriggerKind = "emoji" | "role" | "channel";
 
 /** A trigger with the text after it, up to the caret. */
 export interface Trigger {
@@ -23,6 +23,17 @@ interface Rule {
 const rules: Readonly<Record<TriggerKind, Rule>> = {
   // Not after a word (12:30), another colon, a "<" (<:name:id>) or a "\" (sent as written).
   emoji: { at: /(?<![\p{L}\p{N}_:<\\]):([\w+-]{0,32})$/u, least: 2 },
+  // Not after a word or what an e-mail address may hold. A role's name may hold spaces, so the list
+  // is back once more follows one.
+  role: {
+    at: /(?<![\p{L}\p{N}_.+<@\\/-])@((?:[\p{L}\p{N}](?:[^\n@#:`<>]{0,40}[^\s@#:`<>])?)?)$/u,
+    least: 1,
+  },
+  // Not #123, an issue.
+  channel: {
+    at: /(?<![\p{L}\p{N}_#<&\\/])#((?!\d+$)[\p{L}\p{N}][\p{L}\p{N}\p{Pd}_]{0,40}|)$/u,
+    least: 1,
+  },
 };
 
 /** The text a trigger may stand in, before the caret: longer than any query. */

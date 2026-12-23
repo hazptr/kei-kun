@@ -25,7 +25,7 @@ interface Named {
 /** The names mentions show; an ID none has shows as itself. */
 export interface MentionNames {
   readonly people?: People;
-  readonly roles?: readonly Named[] | undefined;
+  readonly roles?: readonly (Named & { readonly color?: number })[] | undefined;
   readonly channels?: readonly Named[] | undefined;
 }
 
@@ -91,7 +91,11 @@ function Node({ node, names }: { readonly node: MdNode; readonly names: MentionN
     case "user":
       return <Mention>{`@${nameOf(names.people ?? {}, node.id)}`}</Mention>;
     case "role":
-      return <Mention>{`@${named(names.roles, node.id)}`}</Mention>;
+      return (
+        <Mention color={names.roles?.find((r) => r.id === node.id)?.color}>
+          {`@${named(names.roles, node.id)}`}
+        </Mention>
+      );
     case "channel":
       return <Mention>{`#${named(names.channels, node.id)}`}</Mention>;
     case "emoji":
@@ -176,9 +180,27 @@ function named(list: readonly Named[] | undefined, id: string): string {
   return list?.find((x) => x.id === id)?.name ?? id;
 }
 
-function Mention({ children }: { readonly children: string }) {
+/** `color` is a role's (RGB); its text leans to the page's so that it can be read on it. */
+function Mention({
+  color = 0,
+  children,
+}: {
+  readonly color?: number | undefined;
+  readonly children: string;
+}) {
+  const rgb = `#${color.toString(16).padStart(6, "0")}`;
   return (
-    <span className="break-words rounded bg-indigo-500/15 px-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+    <span
+      style={
+        color === 0
+          ? undefined
+          : {
+              color: `color-mix(in oklab, ${rgb} 40%, var(--foreground))`,
+              backgroundColor: `color-mix(in oklab, ${rgb} 15%, transparent)`,
+            }
+      }
+      className="break-words rounded bg-indigo-500/15 px-0.5 font-medium text-indigo-700 dark:text-indigo-300"
+    >
       {children}
     </span>
   );

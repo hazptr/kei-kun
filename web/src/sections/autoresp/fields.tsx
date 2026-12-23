@@ -56,7 +56,12 @@ interface FieldsProps {
   readonly onChange: (change: Partial<RuleInput>) => void;
 }
 
-const offers: Offers = { emoji: "all" };
+/** What a response may hold; it pings no role. */
+const offers: Offers = {
+  emoji: "all",
+  roles: { key: rolesKey, path: rolesPath },
+  channels: { key: channelsKey, path: channelsPath },
+};
 
 /** Every field of a rule. */
 export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {

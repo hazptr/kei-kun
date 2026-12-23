@@ -490,6 +490,35 @@ describe("tag page", () => {
 describe("tag options", () => {
   const path = `${base}/5`;
 
+  it("mentions roles, and channels from the settings pages' list where the viewer sees those", async () => {
+    const channelsPath = "/api/m/settings/guild/channels";
+    const channels = [{ id: "880", name: "rules", type: 0, position: 0, parentId: null }];
+    const { api, calls } = tagsApi({ [rolesPath]: roles, [channelsPath]: { channels } });
+    const who = await api.me();
+    const typed = async (text: string) => {
+      const box = await screen.findByLabelText<HTMLTextAreaElement>("Body");
+      await user.clear(box);
+      await user.type(box, text);
+      return box;
+    };
+    let { user } = render(api, "/m/tags/new");
+    await typed("#rul");
+    await settled();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(calls).not.toContain(channelsPath);
+    cleanup();
+
+    const staff = { ...who, caps: [...who.caps, "settings.view"] };
+    ({ user } = render({ ...api, me: () => Promise.resolve(staff) }, "/m/tags/new"));
+    const box = await typed("@help");
+    await user.click(await screen.findByRole("option", { name: "@Helper" }));
+    await user.type(box, " #rul");
+    await user.click(await screen.findByRole("option", { name: "rules" }));
+    expect(box.value).toBe(`<@&${helper}> <#880>`);
+    const shown = screen.getByRole("region", { name: "Preview" });
+    await waitFor(() => expect(shown.textContent).toContain("@Helper #rules"));
+  });
+
   it("badges restricted tags with their roles and tags that delete their calls", async () => {
     const { api, calls } = tagsApi({
       [base]: page([

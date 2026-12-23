@@ -27,7 +27,7 @@ it("leaves no English around a text field", async () => {
   );
   await user.click(screen.getByRole("button", { name: pseudo("Emoji") }));
   await screen.findByText(pseudo("Server emoji unavailable"));
-  const headings = screen.getAllByRole("group").map((g) => {
+  const headings = (await screen.findAllByRole("group")).map((g) => {
     const by = document.getElementById(g.getAttribute("aria-labelledby") ?? "");
     return by?.textContent ?? "";
   });

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type EmojiChoice, type EmojiChoices, PathEmoji } from "@/api/gen/dashboard";
 import { useApi } from "@/app/api";
 import { slowPollMs } from "@/app/query";
+import { type Match, searchNames } from "./search";
 
 // The emoji a text field offers: the standard ones, whose names and characters are a chunk of their
 // own, and the server's that the bot can use.
@@ -86,37 +87,13 @@ export function useEmoji(needed: boolean, withServer: boolean) {
 
 const none: readonly Emoji[] = [];
 
-/** One that `query` finds, by the name that matched. */
-export interface EmojiMatch {
-  readonly emoji: Emoji;
-  readonly name: string;
-}
-
-/**
- * The first `limit` emoji for `query`: one of that name, then names starting with it, then names holding
- * it; within each the order of `lists`.
- */
+/** The first `limit` emoji for `query` (searchNames), a space in it a name's "_". */
 export function searchEmoji(
   lists: readonly (readonly Emoji[])[],
   query: string,
   limit: number,
-): EmojiMatch[] {
-  const q = query.trim().toLowerCase().replace(/\s+/g, "_");
-  const tiers: [EmojiMatch[], EmojiMatch[], EmojiMatch[]] = [[], [], []];
-  for (const emoji of lists.flat()) {
-    let best: readonly [number, string] | undefined;
-    for (const name of emoji.names) {
-      const at = name.toLowerCase().indexOf(q);
-      const tier = at < 0 ? 3 : name.length === q.length ? 0 : at === 0 ? 1 : 2;
-      if (tier < (best?.[0] ?? 3)) {
-        best = [tier, name];
-      }
-    }
-    if (best !== undefined) {
-      tiers[best[0]]?.push({ emoji, name: best[1] });
-    }
-  }
-  return tiers.flat().slice(0, limit);
+): Match<Emoji>[] {
+  return searchNames(lists.flat(), (e) => e.names, query.trim().replace(/\s+/g, "_"), limit);
 }
 
 /** The emoji called `name`, the server's first and in its exact case first; undefined for none. */

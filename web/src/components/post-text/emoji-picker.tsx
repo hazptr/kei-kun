@@ -21,7 +21,7 @@ const none: readonly Emoji[] = [];
 function shownGroups(all: ReturnType<typeof useEmoji>, query: string): readonly Shown[] {
   const lists = [all.server, ...emojiGroups.map((g) => all.standard?.[g] ?? none)];
   if (query.trim() !== "") {
-    const emoji = searchEmoji(lists, query, Number.POSITIVE_INFINITY).map((m) => m.emoji);
+    const emoji = searchEmoji(lists, query, Number.POSITIVE_INFINITY).map((m) => m.item);
     return emoji.length === 0 ? [] : [{ id: "found", title: "post.found", emoji }];
   }
   const byText = new Map(lists.flat().map((e) => [e.text, e]));

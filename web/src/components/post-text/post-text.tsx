@@ -18,7 +18,8 @@ import { cn } from "@/lib/utils";
 import { charRect, replaceText } from "./caret";
 import { emojiNamed, rememberEmoji, useEmoji } from "./emoji";
 import { EmojiButton } from "./emoji-button";
-import { type Option, SuggestionList, useSuggestions } from "./suggestions";
+import { type MentionLists, useChannelNames, useRoleNames } from "./mentions";
+import { type Option, SuggestionList, suggestions as suggestionsFor } from "./suggestions";
 import {
   type Finished,
   findFinished,
@@ -33,7 +34,7 @@ import {
 // insertion goes through the browser's undo.
 
 /** What a field's text may hold, so what is offered for it. */
-export interface Offers {
+export interface Offers extends MentionLists {
   /** "all": the server's emoji too; "standard" where Discord shows those as text. */
   readonly emoji?: "all" | "standard";
 }
@@ -69,12 +70,17 @@ export function PostText({
   const field = useRef<FieldElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const kinds: TriggerKind[] = offers.emoji === undefined ? [] : ["emoji"];
+  const kinds: TriggerKind[] = [
+    ...(offers.emoji === undefined ? [] : (["emoji"] as const)),
+    ...(offers.roles === undefined ? [] : (["role"] as const)),
+    ...(offers.channels === undefined ? [] : (["channel"] as const)),
+  ];
   // The trigger the caret stands behind while its list may show, and the option the keys are on.
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [active, setActive] = useState(0);
   const [finished, setFinished] = useState<Finished | null>(null);
-  const [needEmoji, setNeedEmoji] = useState(false);
+  // What was asked for once stays read, so a list opens at once the next time.
+  const [needed, setNeeded] = useState<ReadonlySet<TriggerKind>>(new Set());
   // A list closed by hand stays closed for its trigger.
   const closedAt = useRef<number | null>(null);
   // Between a composition's start and end nothing opens and nothing is chosen (see typing).
@@ -85,13 +91,20 @@ export function PostText({
 
   useImperativeHandle(ref, () => field.current as HTMLElement, []);
 
-  const emoji = useEmoji(needEmoji, offers.emoji === "all");
-  const suggestions = useSuggestions(trigger, emoji);
+  const emoji = useEmoji(needed.has("emoji"), offers.emoji === "all");
+  const roles = useRoleNames(offers.roles, needed.has("role"));
+  const channels = useChannelNames(offers.channels, needed.has("channel"));
+  const suggestions = suggestionsFor(trigger, { emoji, roles, channels });
   const options = suggestions?.options ?? [];
   const open = options.length > 0;
   const current = Math.min(active, options.length - 1);
   const optionId = (i: number) => `${listId}-${i}`;
 
+  const need = (kind: TriggerKind) => {
+    if (!needed.has(kind)) {
+      setNeeded(new Set([...needed, kind]));
+    }
+  };
   const show = (next: Trigger | null) => {
     if (next?.from !== trigger?.from || next?.query !== trigger?.query) {
       setActive(0);
@@ -115,14 +128,14 @@ export function PostText({
     if (next?.from !== closedAt.current) {
       closedAt.current = null;
     }
-    if (next?.kind === "emoji") {
-      setNeedEmoji(true);
+    if (next !== null) {
+      need(next.kind);
     }
     show(next !== null && opens(next) && closedAt.current === null ? next : null);
     if (offers.emoji !== undefined && inputType.startsWith("insert")) {
       const done = findFinished(el.value, caret);
       if (done !== null) {
-        setNeedEmoji(true);
+        need("emoji");
         setFinished(done);
       }
     }
@@ -165,7 +178,7 @@ export function PostText({
       return;
     }
     show(null);
-    if (replaceText(el, trigger.from, trigger.to, option.insert)) {
+    if (replaceText(el, trigger.from, trigger.to, option.insert) && trigger.kind === "emoji") {
       rememberEmoji(option.insert);
     }
   };

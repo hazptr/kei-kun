@@ -49,9 +49,13 @@ interface TextProps {
   readonly onChange: (v: string) => void;
 }
 
-// Discord reads an embed's title and field names for emoji, its author and footer not at all.
-const richText: Offers = { emoji: "all" };
-const plainOffers: Offers = { emoji: "standard" };
+/** What an embed's parts take of what its message's text does: its description and field values all,
+ * its title and field names no mentions (Discord shows their code), its author and footer characters only. */
+function partOffers(text: Offers) {
+  const { roles: _, channels: __, ...title } = text;
+  const plain: Offers = { ...title, emoji: "standard" };
+  return { text, title, plain };
+}
 
 /** One of the embed's texts or links: its label, the input and, with a limit, its length, which
  * gives way to Required while the text is `missing`. */
@@ -209,10 +213,12 @@ function Part({
 function FieldsEditor({
   id,
   fields,
+  offers,
   onChange,
 }: {
   readonly id: string;
   readonly fields: readonly EmbedField[];
+  readonly offers: ReturnType<typeof partOffers>;
   readonly onChange: (v: EmbedField[]) => void;
 }) {
   const setField = (i: number, patch: Partial<EmbedField>) =>
@@ -242,7 +248,7 @@ function FieldsEditor({
             value={f.name}
             max={MaxEmbedFieldName}
             missing={f.name.trim() === "" && f.value.trim() !== ""}
-            offers={richText}
+            offers={offers.title}
             onChange={(name) => setField(i, { name })}
           />
           <Text
@@ -252,7 +258,7 @@ function FieldsEditor({
             max={MaxEmbedFieldValue}
             missing={f.value.trim() === "" && f.name.trim() !== ""}
             multiline
-            offers={richText}
+            offers={offers.text}
             onChange={(v) => setField(i, { value: v })}
           />
           <div className="flex items-center justify-between gap-2">
@@ -302,16 +308,18 @@ function FieldsEditor({
 
 /** The embed's editor: every part, the fields with Add field and their removal, and Remove embed
  * where the message can do without it (`onRemove`). `refused`: the server refused the embed, so
- * nothing filled stays folded. */
+ * nothing filled stays folded. `offers` is what the message's text may hold. */
 export function EmbedEditor({
   id,
   value,
+  offers: text,
   onChange,
   onRemove,
   refused = false,
 }: {
   readonly id: string;
   readonly value: Embed;
+  readonly offers: Offers;
   readonly onChange: (v: Embed) => void;
   readonly onRemove?: () => void;
   readonly refused?: boolean;
@@ -323,6 +331,7 @@ export function EmbedEditor({
   const filled = filledParts(value);
   const wrong = wrongParts(value);
   const missing = missingTexts(value);
+  const offers = partOffers(text);
   const part = (name: EmbedPartName, summary: string) => ({
     label: t(`embed.part.${name}`),
     summary,
@@ -347,7 +356,7 @@ export function EmbedEditor({
         value={value.title}
         max={MaxEmbedTitle}
         missing={missing.has("title")}
-        offers={richText}
+        offers={offers.title}
         onChange={(title) => set({ title })}
       />
       <Text
@@ -362,7 +371,7 @@ export function EmbedEditor({
         value={value.description}
         max={MaxEmbedDescription}
         multiline
-        offers={richText}
+        offers={offers.text}
         onChange={(description) => set({ description })}
       />
       <div className="flex flex-col gap-1">
@@ -377,7 +386,7 @@ export function EmbedEditor({
               value={value.author?.name}
               max={MaxEmbedAuthor}
               missing={missing.has("author")}
-              offers={plainOffers}
+              offers={offers.plain}
               onChange={(name) => set({ author: { ...value.author, name } })}
             />
             <Text
@@ -389,7 +398,12 @@ export function EmbedEditor({
           </div>
         </Part>
         <Part {...part("fields", fields.length === 0 ? "" : fields.length.toLocaleString())}>
-          <FieldsEditor id={id} fields={fields} onChange={(f) => set({ fields: f })} />
+          <FieldsEditor
+            id={id}
+            fields={fields}
+            offers={offers}
+            onChange={(f) => set({ fields: f })}
+          />
         </Part>
         <Part {...part("images", held(value.image?.url, value.thumbnail?.url))}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -415,7 +429,7 @@ export function EmbedEditor({
               value={value.footer?.text}
               max={MaxEmbedFooter}
               missing={missing.has("footer")}
-              offers={plainOffers}
+              offers={offers.plain}
               onChange={(text) => set({ footer: { ...value.footer, text } })}
             />
             <Text

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type FormEvent, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -239,6 +239,68 @@ describe("where the emoji come from", () => {
     await settle();
     expect(state()).toBe("👋|");
     expect(asked).toEqual([]);
+  });
+});
+
+describe("mentions", () => {
+  const offers: Offers = {
+    emoji: "standard",
+    roles: { key: ["x", "roles"], path: "/roles" },
+    channels: { key: ["x", "channels"], path: "/channels" },
+  };
+  const roles = [
+    { id: "1", name: "@everyone", color: 0 },
+    { id: "2", name: "Senior Mod", color: 0 },
+    { id: "3", name: "Mod Team", color: 0x123456 },
+  ];
+  const channels = [
+    { id: "7", name: "modern", type: 4 },
+    { id: "8", name: "mod-log", type: 0 },
+  ];
+  const get = (path: string) => Promise.resolve(path === "/roles" ? { roles } : { channels });
+  const names = async (label: string) =>
+    within(await screen.findByRole("listbox", { name: label }))
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+
+  it("lists the roles behind @ by name, says they don't ping, and writes the role", async () => {
+    const { user, el, state, asked } = setup({ text: "hi ", offers, get });
+    await user.type(el, "@m");
+    expect(await names("Roles · No ping")).toEqual(["@Mod Team", "@Senior Mod"]);
+    screen.getByText("Roles · No ping");
+    await user.type(el, "od t");
+    expect(await names("Roles · No ping")).toEqual(["@Mod Team"]);
+    await user.keyboard("{Enter}");
+    expect(state()).toBe("hi <@&3>|");
+    await user.type(el, " @every");
+    await settle();
+    closed();
+    expect(asked).toEqual(["/roles"]); // once, and no channels
+    expect(window.localStorage.getItem("kei-kun-emoji-recent")).toBeNull();
+  });
+
+  it("lists the channels behind #, no categories, and writes the channel", async () => {
+    const { user, el, state, asked } = setup({ offers, get });
+    await user.type(el, "#123 #mod");
+    expect(await names("Channels")).toEqual(["mod-log"]);
+    await user.keyboard("{Tab}");
+    expect(state()).toBe("#123 <#8>|");
+    expect(asked).toEqual(["/channels"]);
+  });
+
+  it("asks for nothing and offers nothing where they aren't offered, or can't be read", async () => {
+    const plain = setup({ get });
+    await plain.user.type(plain.el, "@mod #mod");
+    await settle();
+    closed();
+    expect(plain.asked).toEqual([]);
+    cleanup();
+    const failing = setup({ offers, get: () => Promise.reject(apiError(500, "internal")) });
+    await failing.user.type(failing.el, "@mod");
+    await settle();
+    closed();
+    await failing.user.keyboard("{Enter}");
+    expect(failing.state()).toBe("@mod\n|");
   });
 });
 

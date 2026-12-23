@@ -12,15 +12,23 @@ import { embedTexts, trimEmbed } from "@/components/embed-model";
 import type { FieldErrors } from "@/components/field-errors";
 import { Check, Counter, describe, Labelled } from "@/components/form";
 import { channelsKind, listStatus, SinglePicker } from "@/components/picker";
+import { useRoleNames } from "@/components/post-text/mentions";
 import { type Offers, PostText } from "@/components/post-text/post-text";
 import { ProblemText } from "@/components/problem-text";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useMentionLists } from "@/sections/settings/mention-lists";
 import { channelsKey, channelsPath, channelTypes, type Draft, kinds } from "./model";
 
 // A sticky's fields, each with the server's refusal under it.
 
-const offers: Offers = { emoji: "all" };
+/** What a sticky's text may hold; it pings nobody. */
+function useOffers(): Offers {
+  return {
+    emoji: "all",
+    ...useMentionLists({ channels: { key: channelsKey, path: channelsPath } }),
+  };
+}
 
 /** The channels the viewer may see; asked only once `enabled`. */
 function useChannels(enabled = true) {
@@ -33,10 +41,12 @@ function useChannels(enabled = true) {
   });
 }
 
-/** An embed sticky as Discord shows it, the channels it mentions named. */
+/** An embed sticky as Discord shows it, the roles and channels it mentions named. */
 function StickyPreview({ embed }: { readonly embed: Embed }) {
-  const { data } = useChannels(mentionedIds(embedTexts(embed)).channels.length > 0);
-  return <EmbedPreview embed={embed} names={{ channels: data?.channels }} />;
+  const ids = mentionedIds(embedTexts(embed));
+  const { data } = useChannels(ids.channels.length > 0);
+  const roles = useRoleNames(useMentionLists({}).roles, ids.roles.length > 0);
+  return <EmbedPreview embed={embed} names={{ roles, channels: data?.channels }} />;
 }
 
 /** A new sticky's channel: the text and announcement channels the viewer may see. */
@@ -82,6 +92,7 @@ export function StickyFields({
   readonly onChange: (change: Partial<Draft>) => void;
 }) {
   const at = (field: keyof Draft) => `${id}-${field}`;
+  const offers = useOffers();
   const over = value.content.length > MaxContent;
   const shown = trimEmbed(value.embed);
   const everyBad =
@@ -134,6 +145,7 @@ export function StickyFields({
           <EmbedEditor
             id={at("embed")}
             value={value.embed}
+            offers={offers}
             refused={errors.embed !== undefined}
             onChange={(embed) => onChange({ embed })}
           />

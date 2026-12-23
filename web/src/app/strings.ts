@@ -557,6 +557,8 @@ const messages = {
   embed: "Embed",
   "post.emoji": "Emoji",
   "post.searchEmoji": "Search emoji",
+  "post.roles": "Roles · No ping",
+  "post.channels": "Channels",
   "post.serverFailed": "Server emoji unavailable",
   "post.found": "Found",
   "post.recent": "Recent",
