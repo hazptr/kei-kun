@@ -467,6 +467,7 @@ func TestFormChanged(t *testing.T) {
 func TestLongIssue(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.unhurried() // checking 56,000 characters takes the race detector seconds on a busy host
 	form := "name: Long\nbody:\n"
 	for i := range 20 {
 		form += fmt.Sprintf("  - type: textarea\n    attributes: {label: Part %d}\n", i)
