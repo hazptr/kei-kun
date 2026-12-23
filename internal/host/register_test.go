@@ -52,6 +52,22 @@ func TestRegisterErrors(t *testing.T) {
 		{name: "reserved", mods: []core.Module{named{"chain"}}, want: "reserved"},
 		{name: "duplicate", mods: []core.Module{named{"a"}, named{"a"}}, want: "already registered"},
 		{
+			name: "required option after an optional one",
+			mods: []core.Module{cmds("a", slashCmd("lock", func(r handler.Router) { r.SlashCommand("/lock", noopSlash) },
+				discord.ApplicationCommandOptionString{Name: "for", Description: "d"},
+				discord.ApplicationCommandOptionString{Name: "reason", Description: "d", Required: true}))},
+			want: `required option "reason" after optional "for"`,
+		},
+		{
+			name: "required option after an optional one in a subcommand",
+			mods: []core.Module{cmds("a", slashCmd("lock", func(r handler.Router) { r.SlashCommand("/lock/on", noopSlash) },
+				discord.ApplicationCommandOptionSubCommand{Name: "on", Description: "d", Options: []discord.ApplicationCommandOption{
+					discord.ApplicationCommandOptionInt{Name: "n", Description: "d"},
+					discord.ApplicationCommandOptionUser{Name: "user", Description: "d", Required: true},
+				}}))},
+			want: `required option "user" after optional "n"`,
+		},
+		{
 			name: "unknown event",
 			mods: []core.Module{&listener{name: "u", listen: func(s *core.Subscriptions) {
 				core.On(s, nil, func(context.Context, *unsupported) error { return nil })

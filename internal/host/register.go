@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -299,6 +300,9 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	if err := h.checkCaps("command /"+cmd.Create.Name+" Caps", cmd.Caps, paths); err != nil {
 		return nil, err
 	}
+	if err := checkOptions(cmd.Create); err != nil {
+		return nil, fmt.Errorf("command %q: %w", cmd.Create.Name, err)
+	}
 	g := handler.New()
 	g.Use(h.guard(s.m, timeout), h.gate(s.m, "", maps.Clone(cmd.Caps)))
 	var rec []recorded
@@ -317,6 +321,39 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	s.groups = append(s.groups, group{owner: s.m.name, cmd: cmd.Create.Name, caps: cmd.Caps, r: g, rec: rec})
 	s.cmds = append(s.cmds, cmd.Create)
 	return g, nil
+}
+
+// commandOption is what checkOptions reads of an option: every type sends these under the same keys.
+type commandOption struct {
+	Name     string          `json:"name"`
+	Required bool            `json:"required"`
+	Options  []commandOption `json:"options"`
+}
+
+// checkOptions refuses a required option after an optional one, in c or a subcommand of it. Discord
+// refuses all of the bot's commands for it, so without this it would only show at a start.
+func checkOptions(c discord.SlashCommandCreate) error {
+	b, err := json.Marshal(c.Options)
+	if err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	var opts []commandOption
+	if err := json.Unmarshal(b, &opts); err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	return requiredFirst(opts)
+}
+
+func requiredFirst(opts []commandOption) error {
+	for i, o := range opts {
+		if o.Required && i > 0 && !opts[i-1].Required {
+			return fmt.Errorf("required option %q after optional %q", o.Name, opts[i-1].Name)
+		}
+		if err := requiredFirst(o.Options); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // claimRoot records the command name of type t in roots, refusing one whose path another type

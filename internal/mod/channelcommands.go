@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
@@ -56,7 +57,8 @@ func (m *Module) channelCommands() []core.Command {
 		purge,
 		m.command(cmdSlowmode, msgCmdSlowmode(), CapChannels, m.slashSlowmode, delay, m.channelOption(msgOptSlowmodeChannel(), kinds)),
 		m.command(cmdLock, msgCmdLock(), CapChannels, m.slashLock,
-			m.stringOption(optFor, msgOptLockFor(minLock, maxLock), maxDurationText), m.textOption(optReason, msgOptReason()),
+			m.stringOption(optFor, msgOptLockFor(minLock, maxLock), maxDurationText),
+			m.stringOption(optReason, msgOptReason(), cases.MaxReason),
 			m.channelOption(msgOptLockChannel(), lockKinds)),
 		unlock,
 	}
