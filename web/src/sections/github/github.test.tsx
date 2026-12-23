@@ -38,7 +38,7 @@ describe("connecting an account", () => {
     const { api, sent } = githubApi({}, (s) =>
       s.path === `${base}/account/check` ? checked() : account(),
     );
-    const { user, queryClient } = render(api, "/m/github");
+    const { user, queryClient } = render(api, "/m/github/setup");
     await user.type(await field("Repository 1"), "https://github.com/example/app");
     // The links name the owner and the repository once they are known.
     const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");

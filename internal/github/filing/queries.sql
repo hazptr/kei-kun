@@ -197,25 +197,25 @@ ORDER BY submitted_at DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: RepeatOf :one
--- The first filing of the same text since then that has not ended without an issue.
+-- The first filing of the same text sent or retried since then that has not ended without an issue.
 SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at
 FROM github_filings
-WHERE guild_id = $1 AND submitted_at > sqlc.arg(since) AND repeat_hash = $2 AND status NOT IN ('failed', 'expired')
+WHERE guild_id = $1 AND coalesce(retried_at, submitted_at) > sqlc.arg(since)::timestamptz AND repeat_hash = $2 AND status NOT IN ('failed', 'expired', 'rejected')
 ORDER BY submitted_at, number
 LIMIT 1;
 
 -- name: SameTitle :many
 -- Issues other members filed since then in the repository under the same title.
-SELECT issue::integer AS issue, title
+SELECT issue::integer AS issue, title, (closed_at IS NOT NULL)::boolean AS closed
 FROM github_filings
-WHERE guild_id = $1 AND submitted_at > sqlc.arg(since) AND repo_id = $2 AND user_id <> $3 AND status = 'filed'
+WHERE guild_id = $1 AND submitted_at > sqlc.arg(since) AND repo_id = $2 AND user_id <> $3 AND status = 'filed' AND removed_at IS NULL
   AND lower(title) = lower(sqlc.arg(title)::text)
 ORDER BY submitted_at DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: CountOpen :one
 -- What waits: how many, and since when the first of them.
-SELECT count(*), coalesce(min(submitted_at), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
+SELECT count(*), coalesce(min(coalesce(retried_at, submitted_at)), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NULL;
 
@@ -313,12 +313,24 @@ UPDATE github_filings
 SET status = 'failed', reason = $5, finished_at = sqlc.arg(now)::timestamptz
 WHERE guild_id = $1 AND number = $2 AND status = $3 AND attempts = $4;
 
+-- name: RejectFiling :execrows
+-- A queued one whose member may no longer file.
+UPDATE github_filings
+SET status = 'rejected', reason = $4, finished_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND number = $2 AND status = 'queued' AND attempts = $3;
+
+-- name: RejectMember :execrows
+-- Everything the member has in the queue. What may be on GitHub already isn't touched.
+UPDATE github_filings
+SET status = 'rejected', reason = $3, finished_at = sqlc.arg(now)::timestamptz
+WHERE guild_id = $1 AND user_id = $2 AND status = 'queued';
+
 -- name: ExpireFilings :execrows
 -- One whose issue may exist ends as failed: nobody could tell for that long.
 UPDATE github_filings
 SET status = CASE status WHEN 'unclear' THEN 'failed' ELSE 'expired' END,
     reason = CASE status WHEN 'unclear' THEN 'unclear' ELSE reason END, finished_at = sqlc.arg(now)::timestamptz
-WHERE guild_id = $1 AND status IN ('queued', 'unclear') AND submitted_at <= sqlc.arg(before);
+WHERE guild_id = $1 AND status IN ('queued', 'unclear') AND coalesce(retried_at, submitted_at) <= sqlc.arg(before)::timestamptz;
 
 -- name: DropBodies :exec
 UPDATE github_filings
@@ -330,7 +342,7 @@ SELECT EXISTS (SELECT FROM github_filings WHERE guild_id = $1 AND repo_id = $2 A
 
 -- name: Untold :many
 -- Ended filings the member or the mod log is to hear of now.
-SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, logged, tells
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, logged, tells, finished_at::timestamptz AS finished_at
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
   AND (tell_at IS NULL OR tell_at <= sqlc.arg(now)::timestamptz)
@@ -340,12 +352,12 @@ LIMIT sqlc.arg(max_rows);
 -- name: SetTold :exec
 UPDATE github_filings
 SET told = $3
-WHERE guild_id = $1 AND number = $2;
+WHERE guild_id = $1 AND number = $2 AND finished_at = sqlc.arg(finished)::timestamptz;
 
 -- name: TellLater :exec
 UPDATE github_filings
 SET tells = $3, tell_at = sqlc.arg(tell_at)::timestamptz
-WHERE guild_id = $1 AND number = $2;
+WHERE guild_id = $1 AND number = $2 AND finished_at = sqlc.arg(finished)::timestamptz;
 
 -- name: NextTell :one
 SELECT min(tell_at)::timestamptz AS tell_at
@@ -356,10 +368,104 @@ HAVING min(tell_at) IS NOT NULL;
 -- name: SetLogged :exec
 UPDATE github_filings
 SET logged = true
-WHERE guild_id = $1 AND number = $2;
+WHERE guild_id = $1 AND number = $2 AND finished_at = sqlc.arg(finished)::timestamptz;
 
 -- name: Waiting :many
 -- Why each of these filings waits; an unclear one is being looked for.
 SELECT number, status, reason
 FROM github_filings
 WHERE guild_id = $1 AND number = ANY (sqlc.arg(numbers)::bigint[]) AND finished_at IS NULL AND (reason <> '' OR status = 'unclear');
+
+-- name: FilingPage :many
+-- The Issues page: the filings in one of statuses (NULL: any), of user_id and of form when given, the
+-- newest first, before the number before when given.
+SELECT number, user_id, repo, form, title, status, reason, issue, submitted_at, finished_at, closed_at, removed_at
+FROM github_filings
+WHERE guild_id = $1
+  AND (sqlc.narg(statuses)::text[] IS NULL OR status = ANY (sqlc.narg(statuses)::text[]))
+  AND (sqlc.narg(user_id)::bigint IS NULL OR user_id = sqlc.narg(user_id)::bigint)
+  AND (sqlc.narg(form)::text IS NULL OR form = sqlc.narg(form)::text)
+  AND (sqlc.narg(before)::bigint IS NULL OR number < sqlc.narg(before)::bigint)
+ORDER BY number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: FilingForms :many
+-- The forms filings were made with, for the page's filter.
+SELECT DISTINCT form
+FROM github_filings
+WHERE guild_id = $1
+ORDER BY form
+LIMIT sqlc.arg(max_rows);
+
+-- name: GetFiling :one
+SELECT number, user_id, repo_id, repo, form, account_id, title, body, labels, dropped, mark, status, reason, issue, submitted_at,
+       finished_at, retried_at, retried_by, closed_at, closed_by, comment, removed_at, removed_by
+FROM github_filings
+WHERE guild_id = $1 AND number = $2;
+
+-- name: CloseFiling :execrows
+-- Its issue is closed; comment 'unclear': one is about to be posted.
+UPDATE github_filings
+SET closed_at = sqlc.arg(now)::timestamptz, closed_by = sqlc.arg(closed_by)::bigint, comment = $3
+WHERE guild_id = $1 AND number = $2 AND status = 'filed' AND closed_at IS NULL;
+
+-- name: SetComment :exec
+UPDATE github_filings
+SET comment = $3
+WHERE guild_id = $1 AND number = $2;
+
+-- name: RemoveFiling :execrows
+-- Its text is off GitHub's page and goes here too. The issue is closed with it.
+UPDATE github_filings
+SET removed_at = sqlc.arg(now)::timestamptz, removed_by = sqlc.arg(removed_by)::bigint, title = $3, body = NULL,
+    closed_at = coalesce(closed_at, sqlc.arg(now)::timestamptz), closed_by = coalesce(closed_by, sqlc.arg(removed_by)::bigint)
+WHERE guild_id = $1 AND number = $2 AND status = 'filed' AND removed_at IS NULL;
+
+-- name: RetryFiling :execrows
+-- A failed one starts over, told and logged anew: queued for the account now connected, or, when its
+-- issue may exist, looked for as by the account of then.
+UPDATE github_filings f
+SET status = CASE f.reason WHEN 'unclear' THEN 'unclear' ELSE 'queued' END,
+    account_id = CASE f.reason WHEN 'unclear' THEN f.account_id ELSE sqlc.arg(account_id)::bigint END,
+    reason = '', looks = 0, resent = false, next_at = sqlc.arg(now)::timestamptz, finished_at = NULL,
+    retried_at = sqlc.arg(now)::timestamptz, retried_by = sqlc.arg(retried_by)::bigint, told = '', tells = 0, tell_at = NULL, logged = false
+WHERE f.guild_id = $1 AND f.number = $2 AND f.status = 'failed' AND f.body IS NOT NULL;
+
+-- name: SameTextFiled :one
+-- Whether the text of the filing was submitted again, or another filing of it retried, since then or
+-- since the filing itself, and not without an issue.
+SELECT EXISTS (
+    SELECT
+    FROM github_filings f
+    JOIN github_filings o ON o.guild_id = f.guild_id AND o.repeat_hash = f.repeat_hash AND o.number <> f.number
+    WHERE f.guild_id = $1 AND f.number = $2 AND coalesce(o.retried_at, o.submitted_at) > LEAST(sqlc.arg(since)::timestamptz, f.submitted_at) AND o.status NOT IN ('failed', 'expired', 'rejected'));
+
+-- name: IsBlocked :one
+SELECT EXISTS (
+    SELECT FROM github_filing_blocks
+    WHERE guild_id = $1 AND user_id = $2 AND (until IS NULL OR until > sqlc.arg(now)::timestamptz));
+
+-- name: PutBlock :exec
+INSERT INTO github_filing_blocks (guild_id, user_id, until, reason, blocked_by, blocked_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET until = EXCLUDED.until, reason = EXCLUDED.reason, blocked_by = EXCLUDED.blocked_by, blocked_at = EXCLUDED.blocked_at;
+
+-- name: DeleteBlock :execrows
+DELETE FROM github_filing_blocks
+WHERE guild_id = $1 AND user_id = $2;
+
+-- name: PurgeBlocks :exec
+DELETE FROM github_filing_blocks
+WHERE guild_id = $1 AND until <= sqlc.arg(now)::timestamptz;
+
+-- name: BlockPage :many
+-- The blocks in force, of user_id when given, the newest first, before the position when given.
+SELECT user_id, until, reason, blocked_by, blocked_at
+FROM github_filing_blocks
+WHERE guild_id = $1 AND (until IS NULL OR until > sqlc.arg(now)::timestamptz)
+  AND (sqlc.narg(user_id)::bigint IS NULL OR user_id = sqlc.narg(user_id)::bigint)
+  AND (sqlc.narg(before_at)::timestamptz IS NULL
+       OR (blocked_at, user_id) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_user)::bigint))
+ORDER BY blocked_at DESC, user_id DESC
+LIMIT sqlc.arg(max_rows);

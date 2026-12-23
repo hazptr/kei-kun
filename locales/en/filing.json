@@ -894,5 +894,155 @@
         "type": "int"
       }
     }
+  },
+  "cap_filing": "Filed issues",
+  "@cap_filing": {
+    "description": "Access page: label of the capability to see the GitHub issues members filed and act on them."
+  },
+  "cap_filing_help": "See the issues members filed, retry, close and remove them, and block members from filing.",
+  "@cap_filing_help": {
+    "description": "Access page: help under the capability to see and act on filed issues."
+  },
+  "reason.discord": "Discord isn't answering.",
+  "@reason.discord": {
+    "description": "Discord and dashboard, after \"Waiting: \": why a submitted issue waits: the bot couldn't check that its member is still in the server."
+  },
+  "reason.blocked": "member blocked.",
+  "@reason.blocked": {
+    "description": "Dashboard, after \"Not filed: \": the member may not file issues. Staff only."
+  },
+  "reason.left": "member left the server.",
+  "@reason.left": {
+    "description": "Discord and dashboard, after \"Not filed: \": the member isn't in the server any more."
+  },
+  "reason.not_allowed": "not allowed.",
+  "@reason.not_allowed": {
+    "description": "Discord and dashboard, after \"Not filed: \": the member may not file issues any more."
+  },
+  "button.start": "File an issue",
+  "@button.start": {
+    "description": "Discord: button of a public message; it opens the form of a GitHub issue."
+  },
+  "shadow": "GitHub runs in shadow mode.",
+  "@shadow": {
+    "description": "Dashboard, GitHub issues: refusal: nothing is changed on Discord or GitHub while the module runs in shadow mode."
+  },
+  "no_issue": "No issue on GitHub.",
+  "@no_issue": {
+    "description": "Dashboard, GitHub issues: refusal to close or remove an issue that was not filed."
+  },
+  "removed_already": "Text already removed.",
+  "@removed_already": {
+    "description": "Dashboard, GitHub issues: refusal: the text of this issue was removed before."
+  },
+  "closed_already": "Already closed.",
+  "@closed_already": {
+    "description": "Dashboard, GitHub issues: refusal: the issue was closed from here before."
+  },
+  "other_account": "Filed by another GitHub account. Act on GitHub.",
+  "@other_account": {
+    "description": "Dashboard, GitHub issues: refusal: the account connected now isn't the one that opened the issue."
+  },
+  "other_repository": "Repository not connected. Act on GitHub.",
+  "@other_repository": {
+    "description": "Dashboard, GitHub issues: refusal: the issue's repository isn't one of the connected ones any more."
+  },
+  "issue_gone": "Not found on GitHub: deleted or moved.",
+  "@issue_gone": {
+    "description": "Dashboard, GitHub issues: refusal: GitHub no longer has the issue there."
+  },
+  "issue_changed": "Edited on GitHub: can't tell that it's the bot's. Act on GitHub.",
+  "@issue_changed": {
+    "description": "Dashboard, GitHub issues: refusal: the first line of the issue, by which the bot knows its own, was changed."
+  },
+  "issue_refused": "Refused by GitHub.",
+  "@issue_refused": {
+    "description": "Dashboard, GitHub issues: GitHub refused to close or change the issue."
+  },
+  "not_failed": "Not a failed one.",
+  "@not_failed": {
+    "description": "Dashboard, GitHub issues: refusal to retry an issue that isn't in the state Failed any more."
+  },
+  "text_gone": "Text no longer kept.",
+  "@text_gone": {
+    "description": "Dashboard, GitHub issues: refusal to retry an issue whose text was dropped after 30 days."
+  },
+  "filed_again": "Submitted again since.",
+  "@filed_again": {
+    "description": "Dashboard, GitHub issues: refusal to retry an issue: the same text was submitted again meanwhile."
+  },
+  "channel_missing": "Pick a text channel.",
+  "@channel_missing": {
+    "description": "Dashboard, GitHub setup: refusal at the channel for the button: no channel, or one of another kind."
+  },
+  "channel_refused": "The bot can't post there.",
+  "@channel_refused": {
+    "description": "Dashboard, GitHub setup: refusal at the channel for the button: the bot lacks permissions in it."
+  },
+  "audit.retry": "retry issue {filing}",
+  "@audit.retry": {
+    "description": "Audit log summary: a failed issue is sent again; {filing} is its number, such as F-12.",
+    "placeholders": {
+      "filing": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.close": "close issue {filing}",
+  "@audit.close": {
+    "description": "Audit log summary: an issue was closed on GitHub; {filing} is its number, such as F-12.",
+    "placeholders": {
+      "filing": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.remove": "remove text of issue {filing}",
+  "@audit.remove": {
+    "description": "Audit log summary: an issue's text was removed from GitHub; {filing} is its number, such as F-12.",
+    "placeholders": {
+      "filing": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.block": "block {member} from filing issues",
+  "@audit.block": {
+    "description": "Audit log summary: a member may not file issues any more; {member} is their ID.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.block_days": "block {member} from filing issues for {days, plural, one {# day} other {# days}}",
+  "@audit.block_days": {
+    "description": "Audit log summary: a member may not file issues for some days; {member} is their ID.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "audit.unblock": "unblock {member} from filing issues",
+  "@audit.unblock": {
+    "description": "Audit log summary: a member may file issues again; {member} is their ID.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.button": "post issue button in {channel}",
+  "@audit.button": {
+    "description": "Audit log summary: the message whose button opens the issue form was posted; {channel} is like #help.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
   }
 }

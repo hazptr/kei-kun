@@ -170,6 +170,7 @@ that may change its groups.
 | `levels.import` | levels | Import from Amari | – | – | dangerous |
 | `github.dismiss` | github | Dismiss hints | staff | – | everyone OK |
 | `github.connect` | github | Connect GitHub account | – | – | dangerous |
+| `github.filing` | github | Filed issues | staff | – | sensitive |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |
 | `settings.view` | settings | View settings | staff | – | – |

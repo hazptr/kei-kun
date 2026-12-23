@@ -8,8 +8,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/secrets"
 )
@@ -25,6 +29,9 @@ const (
 	gateEvery = 30 * time.Second
 	// expireEvery is how often what waited too long is ended.
 	expireEvery = 10 * time.Minute
+	// discordTimeout bounds reading a filing's member, discordRetry is when that is tried again.
+	discordTimeout = 10 * time.Second
+	discordRetry   = time.Minute
 	// lookApart is the least time between two looks for the same issue.
 	lookApart = 15 * time.Second
 
@@ -358,6 +365,11 @@ func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
 	if t.problem == problemRefused { // only a test on the dashboard tells whether that changed
 		return s.holdRepository(ctx, t.id, reasonTarget)
 	}
+	// Discord before GitHub: an outage there must not use up GitHub's limit.
+	m, known := s.sender(ctx, f.user)
+	if !known {
+		return s.wait(ctx, f.attempt, reasonDiscord, discordRetry)
+	}
 	got, err := s.inspectOne(ctx, tok, wanted{name: t.name, id: t.id})
 	if isRepository(err) {
 		s.Log.WarnContext(ctx, "github isn't answering for a repository, its issues wait", slog.String("repository", t.name), slog.Any("err", err))
@@ -374,7 +386,7 @@ func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
 	if got.problem != "" {
 		return s.holdRepository(ctx, t.id, reasonTarget)
 	}
-	started, err := s.start(ctx, f, &a)
+	started, err := s.start(ctx, f, &a, m)
 	if err != nil || !started {
 		return err
 	}
@@ -396,9 +408,45 @@ func (s *Service) heldBy(ctx context.Context, a *account, err error) error {
 	return &heldError{why: reasonGitHub, until: s.retryAt(err, limitWait)}
 }
 
+// sender is user as a member of the server, asked of Discord: the caches may be behind. nil: they left or
+// were removed. known is false when Discord doesn't say.
+func (s *Service) sender(ctx context.Context, user snowflake.ID) (m *core.Member, known bool) {
+	ctx, cancel := context.WithTimeout(ctx, discordTimeout)
+	defer cancel()
+	got, err := s.REST.GetMember(s.GuildID, user, rest.WithCtx(ctx))
+	if discorderr.UnknownMember(err) || discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownUser { // deleted accounts too
+		return nil, true
+	}
+	var mem core.Member
+	if err == nil {
+		mem, err = core.MemberFromCache(s.Caches, s.GuildID, user, got)
+	}
+	if err != nil {
+		s.Log.WarnContext(ctx, "read the member of an issue, it waits", slog.Any("err", err))
+		return nil, false
+	}
+	return &mem, true
+}
+
+// rejects is why user, m in the server (nil: not there), may not file any more; "" while they may.
+func (s *Service) rejects(ctx context.Context, q db.DBTX, user snowflake.ID, m *core.Member) (reason, error) {
+	blocked, err := isBlocked(ctx, q, s.GuildID, user, s.stamp())
+	switch {
+	case err != nil:
+		return "", err
+	case blocked:
+		return reasonBlocked, nil
+	case m == nil:
+		return reasonLeft, nil
+	case s.outside(m):
+		return reasonNotAllowed, nil
+	}
+	return "", nil
+}
+
 // start commits that f's request is about to be made, checking again in the same transaction what
-// allows it. false: f isn't to be sent now, which is stored.
-func (s *Service) start(ctx context.Context, f *queued, a *account) (bool, error) {
+// allows it, among that m, its member, may still file. false: f isn't to be sent now, which is stored.
+func (s *Service) start(ctx context.Context, f *queued, a *account, m *core.Member) (bool, error) {
 	var fail, wait reason
 	var started bool
 	err := s.inTx(ctx, func(q db.DBTX) error {
@@ -407,6 +455,9 @@ func (s *Service) start(ctx context.Context, f *queued, a *account) (bool, error
 		}
 		if err := s.gate(ctx, q); err != nil {
 			return err
+		}
+		if why, err := s.rejects(ctx, q, f.user, m); err != nil || why != "" {
+			return errors.Join(err, s.rejectAs(ctx, q, f.attempt, why))
 		}
 		t, ok, err := s.targetOf(ctx, q, f.repoID)
 		if err != nil {
@@ -419,7 +470,7 @@ func (s *Service) start(ctx context.Context, f *queued, a *account) (bool, error
 			fail = reasonOtherAccount
 		case !s.switchedOn(t.name, f.file):
 			fail = reasonFormOff
-		case s.mode() == ModeTrusted && !s.trustsNow(f.user):
+		case s.mode() == ModeTrusted && !s.Access.In(*m, ScopeTrusted):
 			wait = reasonNotIn
 		default:
 			now := s.stamp()
@@ -434,7 +485,7 @@ func (s *Service) start(ctx context.Context, f *queued, a *account) (bool, error
 	case fail != "":
 		return false, s.fail(ctx, f.attempt, fail)
 	case wait != "":
-		return false, s.wait(ctx, f.attempt, wait)
+		return false, s.wait(ctx, f.attempt, wait, retryEvery)
 	}
 	return started, nil
 }
@@ -489,9 +540,17 @@ func (s *Service) fail(ctx context.Context, a attempt, why reason) error {
 	return err
 }
 
-// wait keeps the filing queued for a reason of its own.
-func (s *Service) wait(ctx context.Context, a attempt, why reason) error {
-	_, err := requeue(ctx, s.Pool, s.GuildID, a, why, s.stamp().Add(retryEvery))
+// rejectAs ends the queued a for why; "" doesn't.
+func (s *Service) rejectAs(ctx context.Context, q db.DBTX, a attempt, why reason) error {
+	if why == "" {
+		return nil
+	}
+	return reject(ctx, q, s.GuildID, a, why, s.stamp())
+}
+
+// wait keeps the filing queued for a reason of its own, and tries it again after some time.
+func (s *Service) wait(ctx context.Context, a attempt, why reason, after time.Duration) error {
+	_, err := requeue(ctx, s.Pool, s.GuildID, a, why, s.stamp().Add(after))
 	return err
 }
 

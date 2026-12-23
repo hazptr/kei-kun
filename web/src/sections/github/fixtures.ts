@@ -1,9 +1,22 @@
-import type { Account, Checked, CheckedTarget, Form, Forms, Target } from "@/api/gen/filing";
+import type {
+  Account,
+  Block,
+  Blocks,
+  Checked,
+  CheckedTarget,
+  Entry,
+  Filing,
+  Filings,
+  Form,
+  Forms,
+  Target,
+} from "@/api/gen/filing";
 import type { Fix } from "@/api/gen/github";
 import type { Group } from "@/api/gen/settingsapi";
 import type { Api } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
-import { field, group, item } from "@/test/settings";
+import { channels, field, group, item } from "@/test/settings";
+import { capFiling } from "./filings-model";
 import { capConnect, capForms } from "./model";
 
 // The GitHub setup tests' data and fake API.
@@ -153,7 +166,72 @@ export interface Sent {
   readonly body: unknown;
 }
 
-export const allCaps = ["settings.view", capForms, capConnect];
+export const ana = "1188000000000000472";
+export const submittedAt = "2026-12-22T09:00:00Z";
+export const finishedAt = "2026-12-22T09:01:00Z";
+export const until = "2026-12-29T09:30:00Z";
+export const blockedAt = "2026-12-22T09:30:00Z";
+const people = {
+  [ana]: { id: ana, name: "ana", avatar: "", left: false },
+  [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+};
+
+/** A filed one in the list. */
+export function filingRow(over: Partial<Entry> = {}): Entry {
+  return {
+    number: 1042,
+    userId: ana,
+    repo: "example/app",
+    form: "Bug report",
+    title: "Reader shows no pages",
+    state: "filed",
+    problem: "",
+    issue: 57,
+    url: "https://github.com/example/app/issues/57",
+    submittedAt,
+    closed: false,
+    removed: false,
+    ...over,
+  };
+}
+
+export function filings(...items: Entry[]): Filings {
+  return { items, next: "", forms: ["Bug report", "Feature request"], people };
+}
+
+export function filing(over: Partial<Filing> = {}): Filing {
+  return {
+    ...filingRow(),
+    text: "### Steps\n\nOpen <b>any</b> chapter.",
+    labels: ["bug"],
+    unlabelled: [],
+    finishedAt,
+    retriedAt: null,
+    retriedBy: null,
+    closedAt: null,
+    closedBy: null,
+    comment: "",
+    removedAt: null,
+    removedBy: null,
+    actions: ["close", "remove"],
+    people,
+    ...over,
+  };
+}
+
+export function block(over: Partial<Block> = {}): Block {
+  return { userId: ana, until, reason: "Spam", by: rowan, at: blockedAt, ...over };
+}
+
+export function blocks(...items: Block[]): Blocks {
+  return { items, next: "", people };
+}
+
+export const filingsUrl = `${base}/filings`;
+export const blocksUrl = `${base}/blocks`;
+export const blockOfUrl = `${blocksUrl}?user=${ana}`;
+
+export const allCaps = ["settings.view", capForms, capConnect, capFiling];
 
 /** A fake API: GETs answered from `gets` by path (nothing connected, no forms, the filing group
  * unless it says otherwise), any other call by `answer`; both recorded. */
@@ -182,6 +260,10 @@ export function githubApi(
     [`${base}/account`]: none,
     [`${base}/forms`]: { items: [], readAt: null, failed: [] },
     [settingsGroups]: { groups: [filingGroup()] },
+    "/api/m/settings/guild/channels": { channels },
+    [filingsUrl]: filings(),
+    [blocksUrl]: blocks(),
+    [blockOfUrl]: blocks(),
     ...gets,
   };
   const api = fakeApi({

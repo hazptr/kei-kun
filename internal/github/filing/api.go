@@ -36,6 +36,27 @@ const (
 	PathForms = "/forms"
 	// PathRefresh is POST: the forms read from GitHub now (Forms).
 	PathRefresh = "/forms/refresh"
+	// PathButton is POST (NewButton): the message whose button opens filing, posted in a channel
+	// (Button). 422 at channel: the bot can't post there.
+	PathButton = "/button"
+	// PathFilings is GET: what was filed, the newest first (Filings). Query: state (a Stage),
+	// member (an ID), form (its name), before, limit.
+	PathFilings = "/filings"
+	// PathFiling is GET: one of them (Filing). Its actions are POST and answered with it; 409 refused says
+	// why one can't be done.
+	PathFiling = "/filings/{number}"
+	// PathRetry files a failed one again.
+	PathRetry = PathFiling + "/retry"
+	// PathClose (CloseFiling) closes its issue as not planned, with a comment.
+	PathClose = PathFiling + "/close"
+	// PathRemove replaces its issue's title and text and closes it.
+	PathRemove = PathFiling + "/remove"
+	// PathBlocks is GET: who may not file, the latest blocked first (Blocks). Query: user (an ID), before,
+	// limit. POST (NewBlock) blocks one, or changes their block, and drops what they have waiting; answered
+	// with the Block.
+	PathBlocks = "/blocks"
+	// PathBlock is DELETE: the block of one, if any.
+	PathBlock = "/blocks/{user}"
 )
 
 // The codes of this section's refusals.
@@ -225,4 +246,137 @@ type Form struct {
 	URL    string `json:"url"`  // on GitHub
 	// Problem is why it can't be offered, rendered; "" for none.
 	Problem string `json:"problem"`
+}
+
+// CodeRefused is an action that can't be done on this filing now; the message says why.
+const CodeRefused = "refused"
+
+// The most characters of a comment and of a block's reason.
+const (
+	MaxComment     = 2000
+	MaxBlockReason = 500
+)
+
+// Stage is where a filing is, as the page's filter knows it.
+type Stage string
+
+// The states.
+const (
+	StageWaiting Stage = "waiting"
+	StageFiled   Stage = "filed"
+	// StageFailed is one without an issue: it failed, waited too long, or its member may no longer
+	// file.
+	StageFailed Stage = "failed"
+)
+
+// The actions a filing offers.
+const (
+	ActionRetry  = "retry"
+	ActionClose  = "close"
+	ActionRemove = "remove"
+)
+
+// CommentState is how far the comment of Close got.
+type CommentState string
+
+// The comment's states.
+const (
+	CommentStateNone CommentState = ""
+	CommentStateSent CommentState = "sent"
+	// CommentStateUnclear is one GitHub gave no clear answer to; it isn't sent again.
+	CommentStateUnclear CommentState = "unclear"
+	CommentStateFailed  CommentState = "failed"
+)
+
+// Entry is a filing in the list.
+type Entry struct {
+	Number int64        `json:"number"` // F-<number>
+	UserID snowflake.ID `json:"userId"`
+	Repo   string       `json:"repo"`
+	Form   string       `json:"form"`
+	Title  string       `json:"title"`
+	State  Stage        `json:"state"`
+	// Problem is why it waits or wasn't filed, rendered; "" for one that is filed.
+	Problem string `json:"problem"`
+	// Issue is its issue's number, URL its page; null and "" without one.
+	Issue       *int      `json:"issue" tstype:"number | null,required"`
+	URL         string    `json:"url"`
+	SubmittedAt time.Time `json:"submittedAt"`
+	// Closed and Removed: staff closed the issue from here, removed its text.
+	Closed  bool `json:"closed"`
+	Removed bool `json:"removed"`
+}
+
+// Filings is GET /filings: a webapi.Page of Entry and the people it names.
+type Filings struct {
+	Items []Entry `json:"items"`
+	Next  string  `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// Forms are the forms filings were made with, for the filter.
+	Forms []string `json:"forms"`
+	// People names each member, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Filing is GET /filings/{number}.
+type Filing struct {
+	Entry `tstype:",extends"`
+
+	// Text is the issue's text as sent; "" once it isn't kept.
+	Text   string   `json:"text"`
+	Labels []string `json:"labels"`
+	// Unlabelled are the labels GitHub left out.
+	Unlabelled []string      `json:"unlabelled"`
+	FinishedAt *time.Time    `json:"finishedAt" tstype:"string | null,required"`
+	RetriedAt  *time.Time    `json:"retriedAt" tstype:"string | null,required"`
+	RetriedBy  *snowflake.ID `json:"retriedBy" tstype:"string | null,required"`
+	ClosedAt   *time.Time    `json:"closedAt" tstype:"string | null,required"`
+	ClosedBy   *snowflake.ID `json:"closedBy" tstype:"string | null,required"`
+	Comment    CommentState  `json:"comment"`
+	RemovedAt  *time.Time    `json:"removedAt" tstype:"string | null,required"`
+	RemovedBy  *snowflake.ID `json:"removedBy" tstype:"string | null,required"`
+	// Actions are what can be done with it now.
+	Actions []string `json:"actions"`
+	// People names the member and who acted, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// CloseFiling is POST /filings/{number}/close.
+type CloseFiling struct {
+	Comment string `json:"comment"` // public on GitHub; "" none
+}
+
+// Block is a member who may not file.
+type Block struct {
+	UserID snowflake.ID `json:"userId"`
+	Until  *time.Time   `json:"until" tstype:"string | null,required"` // null: for good
+	Reason string       `json:"reason"`
+	By     snowflake.ID `json:"by"`
+	At     time.Time    `json:"at"`
+}
+
+// Blocks is GET /blocks: a webapi.Page of Block and the people it names.
+type Blocks struct {
+	Items []Block `json:"items"`
+	Next  string  `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// People names each member and who blocked them, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// NewBlock is POST /blocks.
+type NewBlock struct {
+	UserID snowflake.ID `json:"userId"`
+	Days   int          `json:"days"` // 7 or 30; 0 for good
+	Reason string       `json:"reason"`
+}
+
+// NewButton is POST /button.
+type NewButton struct {
+	Channel snowflake.ID `json:"channel"`
+	// Once names this press: Discord takes the message once for each, for some minutes.
+	Once string `json:"once"`
+}
+
+// Button is the message posted.
+type Button struct {
+	URL string `json:"url"`
 }

@@ -37,6 +37,16 @@ func (s *Service) API(r *webapi.Router) {
 	webapi.Raw(connect, http.MethodPost, PathDisconnect, http.HandlerFunc(s.postDisconnect), webapi.RawOpts{})
 	webapi.Raw(connect, http.MethodPost, PathDismiss, http.HandlerFunc(s.postDismiss), webapi.RawOpts{})
 	webapi.Raw(r.Need(capForms), http.MethodPost, PathRefresh, http.HandlerFunc(s.postRefresh), ask)
+	webapi.Post(r.Need(capForms), PathButton, s.postButton)
+	staff := r.Need(CapFiling)
+	webapi.Get(staff, PathFilings, s.getFilings)
+	webapi.Get(staff, PathFiling, s.getFiling)
+	webapi.Post(staff, PathRetry, s.postRetry)
+	webapi.Raw(staff, http.MethodPost, PathClose, http.HandlerFunc(s.postClose), ask)
+	webapi.Raw(staff, http.MethodPost, PathRemove, http.HandlerFunc(s.postRemove), ask)
+	webapi.Get(staff, PathBlocks, s.getBlocks)
+	webapi.Post(staff, PathBlocks, s.postBlock)
+	webapi.Delete(staff, PathBlock, s.deleteBlock)
 }
 
 func (s *Service) getAccount(r *http.Request) (Account, error) { return s.account(r) }
@@ -203,10 +213,21 @@ func (s *Service) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	webapi.WriteError(w, s.Locales.ForRequest(r), we, "")
 }
 
+// viewerError is err as the viewer gets it; one of the bot's own stays as it is, for the route to log.
+func (s *Service) viewerError(r *http.Request, err error) error {
+	if we := s.apiError(r, err); we != nil && we.Code != webapi.CodeInternal {
+		return we
+	}
+	return err
+}
+
 // apiError is err as the dashboard shows it.
 func (s *Service) apiError(r *http.Request, err error) *webapi.Error {
 	if we, ok := errors.AsType[*webapi.Error](err); ok {
 		return we
+	}
+	if held, ok := errors.AsType[*heldError](err); ok && held.why == reasonAccount {
+		err = errNotConnected
 	}
 	if errors.Is(err, errRejected) { // wherever in a request GitHub said so
 		err = refuse(fieldToken, msgTokenRejected())
@@ -319,7 +340,10 @@ func (s *Service) wireChecked(r *http.Request, c *checked) Checked {
 	for i := range c.targets {
 		f := &c.targets[i]
 		out.Targets[i] = CheckedTarget{Target: wireTarget(pr, f.id, f.name, f.role, f.problem), Opens: f.opens}
-		out.OK = out.OK && f.problem == ""
+		if f.silent != nil {
+			out.Targets[i].Opens, out.Targets[i].Problem = OpensUnknown, pr.Text(readMsg(f.silent))
+		}
+		out.OK = out.OK && out.Targets[i].Problem == ""
 	}
 	return out
 }

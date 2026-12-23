@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -92,19 +93,19 @@ func (s *Service) tellStep(ctx context.Context) (time.Time, error) {
 			if f.status == statusFiled {
 				s.postFiled(ctx, &f.filing)
 			}
-			if err := setLogged(ctx, s.Pool, s.GuildID, f.number); err != nil {
+			if err := setLogged(ctx, s.Pool, s.GuildID, f); err != nil {
 				return time.Time{}, err
 			}
 		}
 		how, again := s.tell(ctx, f)
 		if how == toldNot {
-			if err := tellLater(ctx, s.Pool, s.GuildID, f.number, f.tells, again); err != nil {
+			if err := tellLater(ctx, s.Pool, s.GuildID, f, again); err != nil {
 				return time.Time{}, err
 			}
 			continue
 		}
 		s.dropCard(f.number)
-		if err := setTold(ctx, s.Pool, s.GuildID, f.number, how); err != nil {
+		if err := setTold(ctx, s.Pool, s.GuildID, f, how); err != nil {
 			return time.Time{}, err
 		}
 	}
@@ -130,7 +131,7 @@ func (s *Service) tell(ctx context.Context, f *untold) (how told, again time.Tim
 	ctx, cancel := context.WithTimeout(ctx, tellTimeout)
 	defer cancel()
 	pr := s.Locales.ForServer()
-	dm, refused := s.DMs.TryDM(ctx, f.user, cases.DMAutomatic, resultEmbed(pr, &f.filing))
+	dm, refused := s.DMs.TryDM(ctx, f.user, cases.DMAutomatic, resultEmbed(pr, &f.filing), nonceOf(f))
 	switch {
 	case dm == cases.DMSent:
 		return toldDM, time.Time{}
@@ -144,6 +145,11 @@ func (s *Service) tell(ctx context.Context, f *untold) (how told, again time.Tim
 		return toldFailed, time.Time{}
 	}
 	return toldNot, s.stamp().Add(min(tellAgain<<(f.tells-1), maxTellAgain))
+}
+
+// nonceOf names the DM about how f ended: the same for every try, another one once a retry ended anew.
+func nonceOf(f *untold) string {
+	return "f" + strconv.FormatInt(f.number, 36) + "-" + strconv.FormatInt(f.finished.UnixMilli(), 36)
 }
 
 // tellWaiting shows on the cards why their filings wait, and forgets those too old to edit.

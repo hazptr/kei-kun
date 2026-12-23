@@ -26,7 +26,19 @@ const (
 	statusFiled   status = "filed"
 	statusFailed  status = "failed"
 	statusExpired status = "expired"
+	// statusRejected is one whose member may no longer file.
+	statusRejected status = "rejected"
 )
+
+// ended reports whether nothing more happens to the filing by itself.
+func (s status) ended() bool {
+	switch s {
+	case statusFiled, statusFailed, statusExpired, statusRejected:
+		return true
+	case statusQueued, statusSending, statusUnclear:
+	}
+	return false
+}
 
 // reason is why a filing waits, or why it failed.
 type reason string
@@ -39,6 +51,7 @@ const (
 	reasonTarget  reason = "target"
 	reasonLimit   reason = "limit"
 	reasonGitHub  reason = "github"
+	reasonDiscord reason = "discord" // it doesn't say whether the member is still there
 	// reasonChecking is an unclear filing's, never stored.
 	reasonChecking reason = "checking"
 	// Failed.
@@ -47,6 +60,10 @@ const (
 	reasonTargetGone   reason = "target_gone"
 	reasonOtherAccount reason = "other_account"
 	reasonRefused      reason = "refused"
+	// Rejected.
+	reasonBlocked    reason = "blocked"
+	reasonLeft       reason = "left"
+	reasonNotAllowed reason = "not_allowed" // outside ScopeOnly
 )
 
 // told is how the member heard of the outcome.
@@ -204,7 +221,7 @@ func sameTitle(ctx context.Context, q db.DBTX, guild, user snowflake.ID, repo in
 	}
 	out := make([]Duplicate, len(rows))
 	for i, r := range rows {
-		out[i] = Duplicate{Number: int(r.Issue), Title: r.Title}
+		out[i] = Duplicate{Number: int(r.Issue), Title: r.Title, Closed: r.Closed}
 	}
 	return out, nil
 }
@@ -366,6 +383,17 @@ func finishFailed(ctx context.Context, q db.DBTX, guild snowflake.ID, a attempt,
 	return changed(n, err, "end filing")
 }
 
+// reject ends a queued filing whose member may no longer file.
+func reject(ctx context.Context, q db.DBTX, guild snowflake.ID, a attempt, why reason, now time.Time) error {
+	_, err := queries.New().RejectFiling(ctx, q, queries.RejectFilingParams{
+		GuildID: db.ID64(guild), Number: a.number, Attempts: a.n, Reason: string(why), Now: now,
+	})
+	if err != nil {
+		return fmt.Errorf("reject filing: %w", err)
+	}
+	return nil
+}
+
 // expire ends what has waited since before.
 func expire(ctx context.Context, q db.DBTX, guild snowflake.ID, before, now time.Time) error {
 	if _, err := queries.New().ExpireFilings(ctx, q, queries.ExpireFilingsParams{GuildID: db.ID64(guild), Before: before, Now: now}); err != nil {
@@ -394,8 +422,9 @@ func issueTaken(ctx context.Context, q db.DBTX, guild snowflake.ID, repo int64, 
 // untold is an ended filing with who still has to hear of it.
 type untold struct {
 	filing
-	logged bool
-	tells  int32 // the DMs that failed
+	finished time.Time
+	logged   bool
+	tells    int32 // the DMs that failed
 }
 
 func listUntold(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Time, limit int32) ([]untold, error) {
@@ -406,7 +435,7 @@ func listUntold(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Tim
 	out := make([]untold, len(rows))
 	for i := range rows {
 		r := &rows[i]
-		out[i] = untold{logged: r.Logged, tells: r.Tells, filing: filingRow(&queries.MemberFilingsRow{
+		out[i] = untold{finished: r.FinishedAt, logged: r.Logged, tells: r.Tells, filing: filingRow(&queries.MemberFilingsRow{
 			Number: r.Number, Repo: r.Repo, Title: r.Title, Status: r.Status, Reason: r.Reason, Issue: r.Issue, Dropped: r.Dropped,
 			UserID: r.UserID, SubmittedAt: r.SubmittedAt,
 		})}
@@ -414,16 +443,20 @@ func listUntold(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Tim
 	return out, nil
 }
 
-func setTold(ctx context.Context, q db.DBTX, guild snowflake.ID, number int64, how told) error {
-	if err := queries.New().SetTold(ctx, q, queries.SetToldParams{GuildID: db.ID64(guild), Number: number, Told: string(how)}); err != nil {
+// setTold, tellLater and setLogged write only while f is still what was told: a retry starts it over.
+func setTold(ctx context.Context, q db.DBTX, guild snowflake.ID, f *untold, how told) error {
+	err := queries.New().SetTold(ctx, q, queries.SetToldParams{GuildID: db.ID64(guild), Number: f.number, Told: string(how), Finished: f.finished})
+	if err != nil {
 		return fmt.Errorf("record that the member was told: %w", err)
 	}
 	return nil
 }
 
-// tellLater has the member told again at then, after tells DMs that failed.
-func tellLater(ctx context.Context, q db.DBTX, guild snowflake.ID, number int64, tells int32, then time.Time) error {
-	err := queries.New().TellLater(ctx, q, queries.TellLaterParams{GuildID: db.ID64(guild), Number: number, Tells: tells, TellAt: then})
+// tellLater has the member told again at then.
+func tellLater(ctx context.Context, q db.DBTX, guild snowflake.ID, f *untold, then time.Time) error {
+	err := queries.New().TellLater(ctx, q, queries.TellLaterParams{
+		GuildID: db.ID64(guild), Number: f.number, Tells: f.tells, TellAt: then, Finished: f.finished,
+	})
 	if err != nil {
 		return fmt.Errorf("record when to tell the member again: %w", err)
 	}
@@ -439,8 +472,8 @@ func nextTell(ctx context.Context, q db.DBTX, guild snowflake.ID) (time.Time, er
 	return at, nil
 }
 
-func setLogged(ctx context.Context, q db.DBTX, guild snowflake.ID, number int64) error {
-	if err := queries.New().SetLogged(ctx, q, queries.SetLoggedParams{GuildID: db.ID64(guild), Number: number}); err != nil {
+func setLogged(ctx context.Context, q db.DBTX, guild snowflake.ID, f *untold) error {
+	if err := queries.New().SetLogged(ctx, q, queries.SetLoggedParams{GuildID: db.ID64(guild), Number: f.number, Finished: f.finished}); err != nil {
 		return fmt.Errorf("record that the filing was logged: %w", err)
 	}
 	return nil

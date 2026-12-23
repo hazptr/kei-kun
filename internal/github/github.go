@@ -190,7 +190,12 @@ func (m *Module) API(r *webapi.Router) {
 // EnterShadow implements core.Shadowable: from here references and hints are logged as would-be
 // replies and none is sent (the host registers neither /issue nor the Dismiss button). Called
 // once, before the host starts it.
-func (m *Module) EnterShadow() { m.inShadow = true }
+func (m *Module) EnterShadow() {
+	m.inShadow = true
+	if m.filing != nil {
+		m.filing.EnterShadow()
+	}
+}
 
 // trialHints reports whether hints that run are logged instead of sent: hints trial, or any
 // hints that run while the module is in Shadow (on behaves as trial).

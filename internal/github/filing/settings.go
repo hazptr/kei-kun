@@ -59,15 +59,8 @@ const (
 	ModeOn Mode = "on"
 )
 
-// filingOpen offers the modes that file. It stays false until staff can act on what is filed
-// (docs/filing.md, Trying it).
-const filingOpen = false
-
 // modes are the modes offered.
 func modes() []settings.Choice {
-	if !filingOpen {
-		return []settings.Choice{{Value: string(ModeOff)}}
-	}
 	return []settings.Choice{{Value: string(ModeOff)}, {Value: string(ModeTrusted)}, {Value: string(ModeOn)}}
 }
 

@@ -410,7 +410,6 @@ func TestHeld(t *testing.T) {
 		{"off", func(e *env) { e.set.Mode = ModeOff }, func(e *env) { e.set.Mode = ModeOn }, "queued off"},
 		{"trusted only", func(e *env) { e.set.Mode = ModeTrusted }, func(e *env) { e.set.Mode = ModeOn }, "queued untrusted"},
 		{"trusted, the member now is", func(e *env) { e.set.Mode = ModeTrusted }, func(e *env) {
-			e.disc.Caches.AddMember(member(alice))
 			e.acc.trusted = append(e.acc.trusted, alice)
 		}, "queued untrusted"},
 		{"repository archived", func(e *env) { e.gh.repos[0].archived = true }, func(e *env) { e.gh.repos[0].archived = false }, "queued target"},

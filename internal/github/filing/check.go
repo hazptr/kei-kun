@@ -165,13 +165,13 @@ type found struct {
 }
 
 // inspect reads each wanted target and, with ask, whether the token can open issues there (ADR
-// 0026 §2), which creates nothing. An error is GitHub's; without ask, one about a single target is that
-// target's, and the others are read.
+// 0026 §2), which creates nothing. An error is GitHub's; one about a single target is that target's, and
+// the others are read.
 func (s *Service) inspect(ctx context.Context, tok secrets.Value, want []wanted, ask bool) ([]found, error) {
 	out := make([]found, len(want))
 	for i, w := range want {
 		f, err := s.inspectOne(ctx, tok, w)
-		if !ask && isRepository(err) {
+		if isRepository(err) {
 			out[i] = found{id: w.id, name: w.name, silent: err}
 			continue
 		}
@@ -226,6 +226,16 @@ func (s *Service) inspectOne(ctx context.Context, tok secrets.Value, w wanted) (
 		f.name = r.FullName
 	}
 	return f, nil
+}
+
+// unread is GitHub's first answer that was none.
+func unread(ts []found) error {
+	for i := range ts {
+		if ts[i].silent != nil {
+			return ts[i].silent
+		}
+	}
+	return nil
 }
 
 // failed refuses the targets that failed; nil when none did.

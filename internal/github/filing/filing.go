@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/secrets"
 )
 
@@ -45,13 +46,20 @@ const (
 	callTimeout = 5 * time.Minute
 )
 
-// CapConnect connects the account and chooses its repositories (ADR 0026 §12): Administrators,
-// until granted.
-const CapConnect core.CapID = "github.connect"
+// The capabilities of ADR 0026 §12.
+const (
+	// CapConnect connects the account and chooses its repositories: Administrators, until granted.
+	CapConnect core.CapID = "github.connect"
+	// CapFiling reads what members filed, acts on it and blocks members.
+	CapFiling core.CapID = "github.filing"
+)
 
 // Capabilities are filing's capabilities, declared by the github module.
 func Capabilities() []core.Capability {
-	return []core.Capability{{ID: CapConnect, Label: msgCapConnect(), Help: msgCapConnectHelp(), Dangerous: true}}
+	return []core.Capability{
+		{ID: CapConnect, Label: msgCapConnect(), Help: msgCapConnectHelp(), Dangerous: true},
+		{ID: CapFiling, Label: msgCapFiling(), Help: msgCapFilingHelp(), Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, Sensitive: true},
+	}
 }
 
 // The scopes of who may file (ADR 0026 §8), edited with the filing group.
@@ -95,16 +103,19 @@ type accessChecker interface {
 // caches are the gateway caches (the client's).
 type caches interface {
 	core.MemberCache
-	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+	pickers.ChannelCache
 }
 
 // dmSender sends members their DMs (cases.Service).
 type dmSender interface {
-	TryDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) (dm cases.DM, refused bool)
+	TryDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed, nonce string) (dm cases.DM, refused bool)
 }
 
-// cardEditor edits the answer to an interaction (the client's Rest).
-type cardEditor interface {
+// discordREST edits the answer to an interaction, reads a member and posts the button (the client's
+// Rest).
+type discordREST interface {
+	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	UpdateInteractionResponse(applicationID snowflake.ID, token string, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
@@ -149,7 +160,7 @@ type Deps struct {
 	Access     accessChecker
 	Caches     caches
 	DMs        dmSender
-	REST       cardEditor
+	REST       discordREST
 	Index      Index
 	Now        func() time.Time
 	Log        *slog.Logger
@@ -184,6 +195,10 @@ type Service struct {
 	held heldError
 	// cards are the messages that show what becomes of a filing, by its number.
 	cards map[int64]*card
+
+	// inShadow: the module runs in Shadow, set before it starts: nothing is written to Discord, nor to an
+	// issue on GitHub.
+	inShadow bool
 }
 
 // readFailure is why a target's forms couldn't be read, times in a row.
@@ -202,6 +217,9 @@ func New(d Deps) *Service {
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s
 }
+
+// EnterShadow has the service change nothing on Discord and no issue. Called once, before it runs.
+func (s *Service) EnterShadow() { s.inShadow = true }
 
 // Job is filing's background job: the account and target checks, the forms, the expiry notices and
 // a token's revocation, and dropping what isn't kept. It needs no GITHUB_TOKEN and runs in Shadow too.
@@ -295,7 +313,7 @@ func (s *Service) step(ctx context.Context, due *schedule) (time.Time, error) {
 	return earlier(next, earlier(due.forms, due.check)), nil
 }
 
-// dropOld drops the texts and drafts that aren't kept longer. It is here and not in the send job, as
+// dropOld drops the texts, drafts and blocks that aren't kept longer. It is here and not in the send job, as
 // that one doesn't run in Shadow.
 func (s *Service) dropOld(ctx context.Context, due *schedule) error {
 	now := s.stamp()
@@ -306,6 +324,9 @@ func (s *Service) dropOld(ctx context.Context, due *schedule) error {
 		return err
 	}
 	if err := purgeDrafts(ctx, s.Pool, s.GuildID, now.Add(-draftFor)); err != nil {
+		return err
+	}
+	if err := purgeBlocks(ctx, s.Pool, s.GuildID, now); err != nil {
 		return err
 	}
 	due.drop = now.Add(checkEvery)

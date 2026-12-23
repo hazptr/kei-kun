@@ -49,6 +49,9 @@ func (s *Service) inspectEntered(ctx context.Context, tok secrets.Value, names [
 	if errors.Is(err, errRejected) {
 		return nil, refuse(fieldToken, msgTokenRejected())
 	}
+	if err == nil { // each has to be known before it is stored
+		err = unread(ts)
+	}
 	return ts, err
 }
 

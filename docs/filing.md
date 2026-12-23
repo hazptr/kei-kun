@@ -2,9 +2,9 @@
 
 Package `internal/github/filing`, part of the `github` module
 ([ADR 0026](adr/0026-filing-issues-from-discord.md)). Members file GitHub issues from Discord with
-`/issue new`, as an account of the project's own that an administrator connects. **The setting `mode`
-offers only Off so far**: Trusted and On come with the staff's side (blocking a member, closing an
-issue). Trying it before: [Trying it](#trying-it).
+`/issue new` or a button staff posted, as an account of the project's own that an administrator
+connects. No issue waits for staff's approval; what staff can do afterwards: [Staff](#staff). The setting
+`mode` starts as Off.
 
 ## Setup
 
@@ -23,6 +23,8 @@ It needs `github.connect`, which only the owner and Administrators hold until it
 4. As the owner, approve the token under *Pending requests*, if the organisation asks for that.
 5. Paste the token and **Check**. The dialog shows whose token it is, its expiry and the account's
    role in each repository. **Connect** stores it.
+6. Switch the forms on under *Forms*, and set *Mode*: Trusted to try it with Staff, On for everyone.
+7. *Filing button*, if wanted: pick a channel and **Post button** ([below](#the-button)).
 
 The token is a second one: `GITHUB_TOKEN` ([setup.md](setup.md#github-token)) goes on reading the
 index, has its own limits, and neither stands in for the other. Filing doesn't need it.
@@ -52,7 +54,7 @@ duplicates `Duplicate search: off` and why ([Duplicates](#duplicates)).
 
 | Button | Does |
 |---|---|
-| Test | the check on the stored token and repositories, and reads the forms again |
+| Test | the check on the stored token and repositories, and reads the forms again. A repository GitHub doesn't answer for (`451`, `5xx`) shows so and stays as it was; the others are checked and cleared |
 | Change repositories | other repositories for the stored token, through the same check and dialog |
 | Replace token | connects again. The same token revokes nothing; another one replaces the old, which is revoked |
 | Disconnect | deletes the token here and, with *Revoke token* ticked (the default), on GitHub |
@@ -95,8 +97,8 @@ account, reads of a repository or reads of its forms in a row that failed; a rep
 The job runs in Shadow as in On; with the module Off nothing runs and the page is gone. In Shadow there
 is no `/issue`, and the job `filing-send` doesn't run: what waits stays, and is sent once the module is On.
 
-The job also drops drafts after 48 hours and the texts of issues 30 days after they ended, every hour, in
-Shadow too. **With the module Off, or down for invalid settings, nothing drops them**: a module that isn't
+The job also drops drafts after 48 hours, the texts of issues 30 days after they ended, and blocks that
+are over, every hour, in Shadow too. **With the module Off, or down for invalid settings, nothing drops them**: a module that isn't
 built has no jobs ([ADR 0020](adr/0020-module-modes.md)). They go at the next start in Shadow or On; an
 old draft is never offered again.
 
@@ -139,7 +141,8 @@ first and last option. An option over 100 characters is numbered, with its full 
 
 ## Filing an issue
 
-`/issue new` (option `form`, autocompleted), all of it visible to the member alone:
+`/issue new` (option `form`, autocompleted) or the button staff posted, all of it visible to the member
+alone:
 
 1. **Form**: a picker, only when several are offered and none was named.
 2. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
@@ -165,7 +168,8 @@ else its label.
 `/issue mine` lists the member's last ten with their state. A result that comes when the card can't be
 edited any more (after 15 minutes, or a restart) is a DM in the server's language; with DMs closed only
 `/issue mine` has it. A DM that fails for another reason is sent again after 1 minute, doubling to 1 hour,
-ten times at most.
+ten times at most. Every try carries the same nonce, made of the filing's number and when it ended: one
+whose answer was lost isn't a second message. Discord remembers a nonce for some minutes only.
 
 ### Who and how much
 
@@ -173,6 +177,7 @@ ten times at most.
 |---|---|
 | `mode` | Off: nobody, and nothing that waits is sent. Trusted: the scope *Files past limits* (`github.filing_trusted`, Staff). On: everyone |
 | *Filing limited to* (`github.filing_only`) | with groups in it, only they file; empty, everyone |
+| Blocked | not while [blocked](#blocking); the member reads `Not allowed.` as for the two above |
 | `account_age`, `member_age` | least age of the Discord account and of the membership |
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
 | `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
@@ -197,7 +202,8 @@ twice, and none is lost without a word**, whatever happens in between:
 
 1. *Submit* stores the filing and drops the draft in one transaction.
 2. Before the request, a transaction stores it as `sending`, with the account, repository, form, mode
-   and limits checked again. Replacing or disconnecting the token waits for a running request.
+   and limits checked again, and [whether the member may still file](#still-allowed). Replacing or
+   disconnecting the token waits for a running request.
 3. GitHub's answer decides:
 
    | Answer | |
@@ -223,14 +229,72 @@ rate limit, a timeout or a lost connection. An issue submitted meanwhile says `W
 A filing whose form was switched off, whose repository was removed or whose account was replaced by
 another fails and says so. What waits 14 days expires; an unclear one then fails.
 
+### Still allowed
+
+An issue may have waited for days, so the member is read from Discord right before it is sent:
+
+| Found | Then |
+|---|---|
+| blocked | not filed; the member reads `Not filed: not allowed.` |
+| not in the server: left, kicked, banned, or the account deleted | not filed; a DM is tried, which mostly fails |
+| *Filing limited to* has groups and the member is in none | not filed, `not allowed` |
+| mode Trusted and the member isn't in *Files past limits* | waits, as while the mode is Off: a switch turned back sends it |
+| the ages and `member_daily` | not asked again: they held at *Submit* |
+| Discord doesn't answer | this one waits a minute, the others go on |
+
+An issue whose request ran already is looked for whatever the member may do now; not found, it isn't sent
+again.
+
 **Records**: a row per filing in `github_filings`, kept, without its text 30 days after it ended. Each filed
 issue is a post in the mod log with the member, the link and its number (`F-1042`, also in the issue).
 
-### Trying it
+## Staff
 
-Until the mode offers more, a build of one's own can: set `filingOpen` to `true` in
-`internal/github/filing/settings.go`, build the image, and choose **Trusted** on *Setup*. Then only *Files
-past limits* (Staff) can use `/issue new`. Connect a repository made for it: issues are filed for real.
+For holders of `github.filing` (Staff until changed; [access.md](access.md#catalog)). Everything is on the
+dashboard and in its audit trail.
+
+### Issues
+
+**GitHub → Issues** (`/m/github/issues`) lists what was filed, the newest first, by state (*Waiting*,
+*Filed*, *Failed*), member and form. An entry has its text as sent (shown as plain text), labels, history,
+and what can be done:
+
+| Button | On | Does |
+|---|---|---|
+| Retry | a failed one whose text is kept | sends it again, for the account connected now. One that failed as unclear is looked for first. Refused when the same text was filed since, or 200 wait |
+| Close issue | a filed one | closes it as not planned, then posts the comment, if any. One closed on GitHub already is noted as closed and gets the comment |
+| Remove text | a filed one, once | replaces title and text with `Removed (F-1042)`, closes the issue and drops the text here |
+
+**Only issues the bot filed.** A request names a filing, never an issue. Before each change the issue is
+read and has to be in the connected repository (by its ID), opened by the connected account, no pull
+request, and carry the filing's own mark in its first line. Otherwise nothing is changed: an issue filed
+by an account connected before, or whose first line was edited, is staff's to handle on GitHub.
+
+**The comment is public**: `_Closed from Discord (F-1042):_` and the text, made harmless as an issue's
+([Text](#text)), with every line quoted, so none starts a command. It doesn't say who wrote it. One
+without a clear answer from GitHub shows as *Unclear* and isn't sent again.
+
+**What *Remove text* leaves**: GitHub keeps the edit history, which only its administrators clear by
+deleting the issue, and the mod log keeps the title in its post.
+
+### Blocking
+
+*Block* on an entry's page or on the member page, for 7 days, 30 days or permanently, with a reason
+for staff. At once the member can't open, continue or submit an issue, and what they have waiting is not
+filed. One whose request is running can't be called back; *Close issue* and *Remove text* are for that. The
+member is told `not allowed`, never that they are blocked or why. *Setup* lists the *Blocked members*, each
+with *Unblock*.
+
+The member page's panel *GitHub issues* has the member's last ten and the block.
+
+### The button
+
+*Post button* on *Setup* (`settings.filing`) posts a message with the button **File an issue** in a text or
+announcement channel the viewer can see. Pressing it is `/issue new`, answered to the member alone. The
+message is an ordinary one: delete it in Discord. One pressed while the mode is
+Off says so; while the whole GitHub module is Off or in Shadow it answers `Expired.`
+
+In Shadow the pages can be read, and blocks set; nothing is posted, retried, closed or removed.
 
 ## Text
 
@@ -301,10 +365,17 @@ Under `/api/m/github`, section `github`, viewed with `dashboard.use`. Types:
 | `POST /account/revocation/dismiss` | `github.connect` | forgets how the last revocation ended; `409` `revoking` while it runs |
 | `GET /forms` | `settings.view` | the forms and why one can't be offered, and the repositories whose last read failed |
 | `POST /forms/refresh` | `settings.filing` | reads them now |
+| `POST /button` | `settings.filing` | posts the filing button: `channel`, and `once`, an ID of the press |
+| `GET /filings` | `github.filing` | what was filed: `state`, `member`, `form`, `before`, `limit` |
+| `GET /filings/{number}` | `github.filing` | one, with its text and the `actions` it offers |
+| `POST /filings/{number}/retry`, `/close`, `/remove` | `github.filing` | the actions; `close` takes `comment`. `409` `refused` says why one can't be done |
+| `GET /blocks` | `github.filing` | who is blocked: `user`, `before`, `limit` |
+| `POST /blocks` | `github.filing` | blocks `userId` for `days` (7, 30; 0 for good) with `reason`, or changes the block |
+| `DELETE /blocks/{user}` | `github.filing` | ends it |
 
 A refused token or repository is `422` `validation` with `fields` `token` and `targets.<n>`; GitHub not
 answering or limiting is `503` `github_unavailable`; no account `409` `not_connected`. Audit summaries name
-the login and the repositories.
+the login and the repositories, a filing's number, or the blocked member's ID; never a comment or a reason.
 
 The account's picture is fetched by the bot, without a credential, and kept with the account: the page
 loads nothing from GitHub.

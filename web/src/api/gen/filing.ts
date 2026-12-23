@@ -42,9 +42,46 @@ export const PathForms = "/forms";
  */
 export const PathRefresh = "/forms/refresh";
 /**
+ * PathButton is POST (NewButton): the message whose button opens filing, posted in a channel
+ * (Button). 422 at channel: the bot can't post there.
+ */
+export const PathButton = "/button";
+/**
+ * PathFilings is GET: what was filed, the newest first (Filings). Query: state (a Stage),
+ * member (an ID), form (its name), before, limit.
+ */
+export const PathFilings = "/filings";
+/**
+ * PathFiling is GET: one of them (Filing). Its actions are POST and answered with it; 409 refused says
+ * why one can't be done.
+ */
+export const PathFiling = "/filings/{number}";
+/**
+ * PathRetry files a failed one again.
+ */
+export const PathRetry = PathFiling + "/retry";
+/**
+ * PathClose (CloseFiling) closes its issue as not planned, with a comment.
+ */
+export const PathClose = PathFiling + "/close";
+/**
+ * PathRemove replaces its issue's title and text and closes it.
+ */
+export const PathRemove = PathFiling + "/remove";
+/**
+ * PathBlocks is GET: who may not file, the latest blocked first (Blocks). Query: user (an ID), before,
+ * limit. POST (NewBlock) blocks one, or changes their block, and drops what they have waiting; answered
+ * with the Block.
+ */
+export const PathBlocks = "/blocks";
+/**
+ * PathBlock is DELETE: the block of one, if any.
+ */
+export const PathBlock = "/blocks/{user}";
+/**
  * The section's routes, under /api/m/github.
  */
-export type Path = typeof PathAccount | typeof PathCheck | typeof PathTargets | typeof PathTest | typeof PathDisconnect | typeof PathDismiss | typeof PathForms | typeof PathRefresh;
+export type Path = typeof PathAccount | typeof PathCheck | typeof PathTargets | typeof PathTest | typeof PathDisconnect | typeof PathDismiss | typeof PathForms | typeof PathRefresh | typeof PathButton | typeof PathFilings | typeof PathFiling | typeof PathRetry | typeof PathClose | typeof PathRemove | typeof PathBlocks | typeof PathBlock;
 /**
  * CodeAccountChanged is a token of another account than the one confirmed.
  */
@@ -303,4 +340,171 @@ export interface Form {
    * Problem is why it can't be offered, rendered; "" for none.
    */
   problem: string;
+}
+/**
+ * CodeRefused is an action that can't be done on this filing now; the message says why.
+ */
+export const CodeRefused = "refused";
+export const MaxComment = 2000;
+export const MaxBlockReason = 500;
+/**
+ * The most characters of a comment and of a block's reason.
+ */
+export type Max = typeof MaxComment | typeof MaxBlockReason;
+/**
+ * Stage is where a filing is, as the page's filter knows it.
+ */
+export const StageWaiting = "waiting";
+export const StageFiled = "filed";
+/**
+ * StageFailed is one without an issue: it failed, waited too long, or its member may no longer
+ * file.
+ */
+export const StageFailed = "failed";
+/**
+ * The states.
+ */
+export type Stage = typeof StageWaiting | typeof StageFiled | typeof StageFailed;
+export const ActionRetry = "retry";
+export const ActionClose = "close";
+export const ActionRemove = "remove";
+/**
+ * The actions a filing offers.
+ */
+export type Action = typeof ActionRetry | typeof ActionClose | typeof ActionRemove;
+/**
+ * CommentState is how far the comment of Close got.
+ */
+export const CommentStateNone = "";
+export const CommentStateSent = "sent";
+/**
+ * CommentStateUnclear is one GitHub gave no clear answer to; it isn't sent again.
+ */
+export const CommentStateUnclear = "unclear";
+export const CommentStateFailed = "failed";
+/**
+ * The comment's states.
+ */
+export type CommentState = typeof CommentStateNone | typeof CommentStateSent | typeof CommentStateUnclear | typeof CommentStateFailed;
+/**
+ * Entry is a filing in the list.
+ */
+export interface Entry {
+  number: number /* int64 */; // F-<number>
+  userId: string;
+  repo: string;
+  form: string;
+  title: string;
+  state: Stage;
+  /**
+   * Problem is why it waits or wasn't filed, rendered; "" for one that is filed.
+   */
+  problem: string;
+  /**
+   * Issue is its issue's number, URL its page; null and "" without one.
+   */
+  issue: number | null;
+  url: string;
+  submittedAt: string;
+  /**
+   * Closed and Removed: staff closed the issue from here, removed its text.
+   */
+  closed: boolean;
+  removed: boolean;
+}
+/**
+ * Filings is GET /filings: a webapi.Page of Entry and the people it names.
+ */
+export interface Filings {
+  items: Entry[];
+  next: string; // the cursor of the following page (?before=); "" on the last
+  /**
+   * Forms are the forms filings were made with, for the filter.
+   */
+  forms: string[];
+  /**
+   * People names each member, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * Filing is GET /filings/{number}.
+ */
+export interface Filing extends Entry {
+  /**
+   * Text is the issue's text as sent; "" once it isn't kept.
+   */
+  text: string;
+  labels: string[];
+  /**
+   * Unlabelled are the labels GitHub left out.
+   */
+  unlabelled: string[];
+  finishedAt: string | null;
+  retriedAt: string | null;
+  retriedBy: string | null;
+  closedAt: string | null;
+  closedBy: string | null;
+  comment: CommentState;
+  removedAt: string | null;
+  removedBy: string | null;
+  /**
+   * Actions are what can be done with it now.
+   */
+  actions: string[];
+  /**
+   * People names the member and who acted, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * CloseFiling is POST /filings/{number}/close.
+ */
+export interface CloseFiling {
+  comment: string; // public on GitHub; "" none
+}
+/**
+ * Block is a member who may not file.
+ */
+export interface Block {
+  userId: string;
+  until: string | null; // null: for good
+  reason: string;
+  by: string;
+  at: string;
+}
+/**
+ * Blocks is GET /blocks: a webapi.Page of Block and the people it names.
+ */
+export interface Blocks {
+  items: Block[];
+  next: string; // the cursor of the following page (?before=); "" on the last
+  /**
+   * People names each member and who blocked them, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * NewBlock is POST /blocks.
+ */
+export interface NewBlock {
+  userId: string;
+  days: number /* int */; // 7 or 30; 0 for good
+  reason: string;
+}
+/**
+ * NewButton is POST /button.
+ */
+export interface NewButton {
+  channel: string;
+  /**
+   * Once names this press: Discord takes the message once for each, for some minutes.
+   */
+  once: string;
+}
+/**
+ * Button is the message posted.
+ */
+export interface Button {
+  url: string;
 }

@@ -124,7 +124,7 @@ func TestSendDM(t *testing.T) {
 			}
 			logs := logRecorder{mu: &sync.Mutex{}, levels: map[string][]slog.Level{}}
 			svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, time.Now, slog.New(logs))
-			if got, refused := svc.TryDM(t.Context(), 5, cases.DMAutomatic, embed); got != tt.want || refused != tt.refused {
+			if got, refused := svc.TryDM(t.Context(), 5, cases.DMAutomatic, embed, "n"); got != tt.want || refused != tt.refused {
 				t.Errorf("TryDM = %q, %v, want %q, %v", got, refused, tt.want, tt.refused)
 			}
 			if got := logs.levels["DM failed"]; !reflect.DeepEqual(got, tt.levels) {
@@ -134,7 +134,7 @@ func TestSendDM(t *testing.T) {
 				return
 			}
 			created := r.Created()
-			if len(created) != 1 || created[0].ChannelID != 5 || !reflect.DeepEqual(created[0].Message.Embeds, []discord.Embed{embed}) ||
+			if len(created) != 1 || created[0].ChannelID != 5 || created[0].Message.Nonce != "n" || !created[0].Message.EnforceNonce || !reflect.DeepEqual(created[0].Message.Embeds, []discord.Embed{embed}) ||
 				!reflect.DeepEqual(created[0].Message.AllowedMentions, &discord.AllowedMentions{}) {
 				t.Errorf("sent = %+v, want the embed in user 5's DMs, mentioning nobody", created)
 			}

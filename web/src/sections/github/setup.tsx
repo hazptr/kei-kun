@@ -2,17 +2,23 @@ import { useQuery } from "@tanstack/react-query";
 import type { Account } from "@/api/gen/filing";
 import { useApi } from "@/app/api";
 import { pollEvery } from "@/app/query";
+import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { GroupForm } from "@/sections/settings/page";
 import { useGroups } from "@/sections/settings/queries";
 import { AccountCard } from "./account";
+import { BlockedCard } from "./blocked";
+import { ButtonCard } from "./button";
+import { capFiling } from "./filings-model";
 import { FormsCard } from "./forms";
-import { accountKey, accountPath, filingGroup, formsField, pollAccount } from "./model";
+import { accountKey, accountPath, capForms, filingGroup, formsField, pollAccount } from "./model";
 
-/** /m/github/setup: the connected account and its repositories, and the forms offered. */
+/** /m/github/setup: the connected account and its repositories, the forms offered, who may
+ * file and who may not. */
 export function SetupPage() {
   const api = useApi();
+  const { caps } = useSession().me;
   const query = useQuery({
     queryKey: accountKey,
     queryFn: ({ signal }) => api.get<Account>(accountPath, signal),
@@ -32,8 +38,10 @@ export function SetupPage() {
           <AccountCard account={query.data} />
           <FormsCard account={query.data} />
           <FilingSettings />
+          {caps.includes(capForms) && <ButtonCard />}
         </>
       )}
+      {caps.includes(capFiling) && <BlockedCard />}
     </div>
   );
 }

@@ -952,6 +952,13 @@ disconnected by holders of `github.connect` (owner and Administrators until gran
 repositories' issue forms with a switch each for holders of `settings.filing`. It replaces the
 generated page of the `filing` group. Steps, API and refusals: [filing.md](filing.md).
 
+*Setup* also has *Post button* (`settings.filing`) and the *Blocked members* (`github.filing`).
+
+**Issues**, for holders of `github.filing` (Staff), lists what members filed from Discord, by state, member
+and form; an issue's page has its text and history with **Retry**, **Close issue**, **Remove text** and
+**Block**. The member page's panel *GitHub issues* has the member's latest and the block:
+[filing.md](filing.md#staff).
+
 **Fixes**, for holders of `settings.view`, lists the closed issues channels asked about and what each channel was
 told, newest closing first, filtered by state: [github.md](github.md#fixed-replies).
 

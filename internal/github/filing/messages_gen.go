@@ -43,6 +43,42 @@ func msgAlreadyWaiting() core.Msg {
 	}
 }
 
+// msgAuditBlock: "block {member} from filing issues"
+func msgAuditBlock(member string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.block",
+		Args:    []core.Arg{{Name: "member", Value: member}},
+		Pattern: "block {member} from filing issues",
+	}
+}
+
+// msgAuditBlockDays: "block {member} from filing issues for {days, plural, one {# day} other {# days}}"
+func msgAuditBlockDays(member string, days int) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.block_days",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "days", Value: days}},
+		Pattern: "block {member} from filing issues for {days, plural, one {# day} other {# days}}",
+	}
+}
+
+// msgAuditButton: "post issue button in {channel}"
+func msgAuditButton(channel string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.button",
+		Args:    []core.Arg{{Name: "channel", Value: channel}},
+		Pattern: "post issue button in {channel}",
+	}
+}
+
+// msgAuditClose: "close issue {filing}"
+func msgAuditClose(filing string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.close",
+		Args:    []core.Arg{{Name: "filing", Value: filing}},
+		Pattern: "close issue {filing}",
+	}
+}
+
 // msgAuditConnect: "connect GitHub account @{login}: {targets}"
 func msgAuditConnect(login, targets string) core.Msg {
 	return core.Msg{
@@ -87,6 +123,24 @@ func msgAuditRefresh() core.Msg {
 	}
 }
 
+// msgAuditRemove: "remove text of issue {filing}"
+func msgAuditRemove(filing string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.remove",
+		Args:    []core.Arg{{Name: "filing", Value: filing}},
+		Pattern: "remove text of issue {filing}",
+	}
+}
+
+// msgAuditRetry: "retry issue {filing}"
+func msgAuditRetry(filing string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.retry",
+		Args:    []core.Arg{{Name: "filing", Value: filing}},
+		Pattern: "retry issue {filing}",
+	}
+}
+
 // msgAuditTargets: "set repositories of GitHub account @{login}: {targets}"
 func msgAuditTargets(login, targets string) core.Msg {
 	return core.Msg{
@@ -102,6 +156,15 @@ func msgAuditTest(login string) core.Msg {
 		ID:      "filing.audit.test",
 		Args:    []core.Arg{{Name: "login", Value: login}},
 		Pattern: "test GitHub account @{login}",
+	}
+}
+
+// msgAuditUnblock: "unblock {member} from filing issues"
+func msgAuditUnblock(member string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.unblock",
+		Args:    []core.Arg{{Name: "member", Value: member}},
+		Pattern: "unblock {member} from filing issues",
 	}
 }
 
@@ -154,6 +217,14 @@ func msgButtonPreview() core.Msg {
 	}
 }
 
+// msgButtonStart: "File an issue"
+func msgButtonStart() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.start",
+		Pattern: "File an issue",
+	}
+}
+
 // msgButtonSubmit: "Submit"
 func msgButtonSubmit() core.Msg {
 	return core.Msg{
@@ -184,6 +255,46 @@ func msgCapConnectHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.cap_connect_help",
 		Pattern: "Connect the account issues are filed as and choose its repositories.",
+	}
+}
+
+// msgCapFiling: "Filed issues"
+func msgCapFiling() core.Msg {
+	return core.Msg{
+		ID:      "filing.cap_filing",
+		Pattern: "Filed issues",
+	}
+}
+
+// msgCapFilingHelp: "See the issues members filed, retry, close and remove them, and block members from filing."
+func msgCapFilingHelp() core.Msg {
+	return core.Msg{
+		ID:      "filing.cap_filing_help",
+		Pattern: "See the issues members filed, retry, close and remove them, and block members from filing.",
+	}
+}
+
+// msgChannelMissing: "Pick a text channel."
+func msgChannelMissing() core.Msg {
+	return core.Msg{
+		ID:      "filing.channel_missing",
+		Pattern: "Pick a text channel.",
+	}
+}
+
+// msgChannelRefused: "The bot can't post there."
+func msgChannelRefused() core.Msg {
+	return core.Msg{
+		ID:      "filing.channel_refused",
+		Pattern: "The bot can't post there.",
+	}
+}
+
+// msgClosedAlready: "Already closed."
+func msgClosedAlready() core.Msg {
+	return core.Msg{
+		ID:      "filing.closed_already",
+		Pattern: "Already closed.",
 	}
 }
 
@@ -250,6 +361,14 @@ func msgFieldTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.field_title",
 		Pattern: "Title",
+	}
+}
+
+// msgFiledAgain: "Submitted again since."
+func msgFiledAgain() core.Msg {
+	return core.Msg{
+		ID:      "filing.filed_again",
+		Pattern: "Submitted again since.",
 	}
 }
 
@@ -496,6 +615,30 @@ func msgHealthWaiting() core.Msg {
 	}
 }
 
+// msgIssueChanged: "Edited on GitHub: can't tell that it's the bot's. Act on GitHub."
+func msgIssueChanged() core.Msg {
+	return core.Msg{
+		ID:      "filing.issue_changed",
+		Pattern: "Edited on GitHub: can't tell that it's the bot's. Act on GitHub.",
+	}
+}
+
+// msgIssueGone: "Not found on GitHub: deleted or moved."
+func msgIssueGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.issue_gone",
+		Pattern: "Not found on GitHub: deleted or moved.",
+	}
+}
+
+// msgIssueRefused: "Refused by GitHub."
+func msgIssueRefused() core.Msg {
+	return core.Msg{
+		ID:      "filing.issue_refused",
+		Pattern: "Refused by GitHub.",
+	}
+}
+
 // msgMemberLimit: "Limit: {max, number} in 24 hours. Next {when}."
 func msgMemberLimit(max int, when string) core.Msg {
 	return core.Msg{
@@ -547,6 +690,14 @@ func msgNoForms() core.Msg {
 	}
 }
 
+// msgNoIssue: "No issue on GitHub."
+func msgNoIssue() core.Msg {
+	return core.Msg{
+		ID:      "filing.no_issue",
+		Pattern: "No issue on GitHub.",
+	}
+}
+
 // msgNotAllowed: "Not allowed."
 func msgNotAllowed() core.Msg {
 	return core.Msg{
@@ -563,6 +714,14 @@ func msgNotConnected() core.Msg {
 	}
 }
 
+// msgNotFailed: "Not a failed one."
+func msgNotFailed() core.Msg {
+	return core.Msg{
+		ID:      "filing.not_failed",
+		Pattern: "Not a failed one.",
+	}
+}
+
 // msgOff: "Off."
 func msgOff() core.Msg {
 	return core.Msg{
@@ -576,6 +735,22 @@ func msgOptForm() core.Msg {
 	return core.Msg{
 		ID:      "filing.opt.form",
 		Pattern: "Form",
+	}
+}
+
+// msgOtherAccount: "Filed by another GitHub account. Act on GitHub."
+func msgOtherAccount() core.Msg {
+	return core.Msg{
+		ID:      "filing.other_account",
+		Pattern: "Filed by another GitHub account. Act on GitHub.",
+	}
+}
+
+// msgOtherRepository: "Repository not connected. Act on GitHub."
+func msgOtherRepository() core.Msg {
+	return core.Msg{
+		ID:      "filing.other_repository",
+		Pattern: "Repository not connected. Act on GitHub.",
 	}
 }
 
@@ -847,11 +1022,27 @@ func msgReasonAccount() core.Msg {
 	}
 }
 
+// msgReasonBlocked: "member blocked."
+func msgReasonBlocked() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.blocked",
+		Pattern: "member blocked.",
+	}
+}
+
 // msgReasonChecking: "checking whether GitHub has it."
 func msgReasonChecking() core.Msg {
 	return core.Msg{
 		ID:      "filing.reason.checking",
 		Pattern: "checking whether GitHub has it.",
+	}
+}
+
+// msgReasonDiscord: "Discord isn't answering."
+func msgReasonDiscord() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.discord",
+		Pattern: "Discord isn't answering.",
 	}
 }
 
@@ -871,11 +1062,27 @@ func msgReasonGithub() core.Msg {
 	}
 }
 
+// msgReasonLeft: "member left the server."
+func msgReasonLeft() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.left",
+		Pattern: "member left the server.",
+	}
+}
+
 // msgReasonLimit: "server limit reached."
 func msgReasonLimit() core.Msg {
 	return core.Msg{
 		ID:      "filing.reason.limit",
 		Pattern: "server limit reached.",
+	}
+}
+
+// msgReasonNotAllowed: "not allowed."
+func msgReasonNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.not_allowed",
+		Pattern: "not allowed.",
 	}
 }
 
@@ -932,6 +1139,14 @@ func msgReasonUntrusted() core.Msg {
 	return core.Msg{
 		ID:      "filing.reason.untrusted",
 		Pattern: "filing is limited to trusted members.",
+	}
+}
+
+// msgRemovedAlready: "Text already removed."
+func msgRemovedAlready() core.Msg {
+	return core.Msg{
+		ID:      "filing.removed_already",
+		Pattern: "Text already removed.",
 	}
 }
 
@@ -1018,6 +1233,14 @@ func msgScopeTrustedHelp() core.Msg {
 	}
 }
 
+// msgShadow: "GitHub runs in shadow mode."
+func msgShadow() core.Msg {
+	return core.Msg{
+		ID:      "filing.shadow",
+		Pattern: "GitHub runs in shadow mode.",
+	}
+}
+
 // msgTargetBadName: "Not a repository. Enter owner/name."
 func msgTargetBadName() core.Msg {
 	return core.Msg{
@@ -1056,6 +1279,14 @@ func msgTargetsTooMany(max int) core.Msg {
 		ID:      "filing.targets.too_many",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "At most {max, number} repositories.",
+	}
+}
+
+// msgTextGone: "Text no longer kept."
+func msgTextGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.text_gone",
+		Pattern: "Text no longer kept.",
 	}
 }
 

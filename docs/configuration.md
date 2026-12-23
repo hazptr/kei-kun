@@ -438,7 +438,7 @@ are connected too; those aren't settings, and no setting names another repositor
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `filing` `mode` | `off` | `off` | Who may file issues with `/issue new`. Off also sends nothing that waits. `trusted` and `on` aren't offered yet ([filing.md](filing.md#trying-it)). |
+| `filing` `mode` | `off` | `off`, `trusted`, `on` | Who may file issues with `/issue new` or the posted button: nobody, *Files past limits* only, or everyone. Off also sends nothing that waits. |
 | `filing` `show_reporter` | `false` | `true` or `false` | The member's username in the issue. Issues submitted before keep what was shown. |
 | `filing` `member_daily` | `5` | 1 to 20 | Issues a member may submit in 24 hours. |
 | `filing` `server_hourly` | `10` | 1 to 60 | Issues filed in an hour for everyone; the rest waits. |

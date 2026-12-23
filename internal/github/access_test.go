@@ -29,12 +29,15 @@ func hostAccess(tb testing.TB) *accesstest.Access {
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
 	caps := Capabilities()
-	if len(caps) != 2 || caps[0].ID != "github.dismiss" || fmt.Sprint(caps[0].Default) != "{[staff] [] false}" ||
+	if len(caps) != 3 || caps[0].ID != "github.dismiss" || fmt.Sprint(caps[0].Default) != "{[staff] [] false}" ||
 		caps[0].Permission != 0 || caps[0].Required || caps[0].Dangerous || caps[0].Sensitive || caps[0].Locked {
 		t.Errorf("capabilities %+v", caps)
 	}
 	// Connecting an account is for Administrators until granted, and dangerous.
 	if c := caps[1]; c.ID != "github.connect" || fmt.Sprint(c.Default) != "{[] [] false}" || !c.Dangerous || c.EveryoneOK {
+		t.Errorf("capability %+v", c)
+	}
+	if c := caps[2]; c.ID != "github.filing" || fmt.Sprint(c.Default) != "{[staff] [] false}" || !c.Sensitive || c.EveryoneOK {
 		t.Errorf("capability %+v", c)
 	}
 	want := [][3]string{ // id, default groups, editor

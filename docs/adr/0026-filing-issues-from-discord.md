@@ -392,11 +392,15 @@ where the answer is already known. Refusals name the limit and when it ends.
    | Found | Then |
    |---|---|
    | `mode` `off`, or `trusted` and the member isn't; account not `ok`; target unavailable; a server limit reached | stays `queued`, the reason shown |
-   | the member blocked | `rejected` |
+   | the member blocked; not in the server any more (left, kicked, banned, account deleted), read from Discord; outside `github.filing_only` | `rejected`, the member told, by DM where that works |
+   | Discord doesn't say whether the member is there | stays `queued`, asked again after a minute; holds no other |
    | the form switched off, the target removed, another account than it was queued for | `failed`, with *Retry* |
 
    A repository that is unavailable, or for which GitHub answers with an error, holds its own filings
-   only; the mode, the account, a limit or no connection hold them all.
+   only; the mode, the account, a limit or no connection hold them all. The mode is staff's switch and may
+   be turned back, so it holds; a block, a departure and the scope are about the member, whose issue would
+   be a surprise days later, so they drop. The ages and `member_daily` held at *Submit* and aren't asked
+   again.
 3. **Then** it posts, with 30 seconds to answer.
 
    | Answer | Then |
@@ -404,7 +408,7 @@ where the answer is already known. Refusals name the limit and when it ends.
    | `201` with a readable body | `filed`, with number and URL |
    | `3xx` (the client follows none: renamed or moved) | nothing was created: `queued`, target `unavailable` |
    | `401`, or a limit | nothing was created: `queued`, account `rejected` or a pause |
-   | `403`, `404`, `410` | nothing was created: `queued`, target `refused` until *Test* finds it well again, since the token or the repository changed, not the issue |
+   | `403`, `404`, `410` | nothing was created: `queued`, target `refused` until *Test* finds it well again (each repository by itself: one GitHub doesn't answer for keeps no other from being cleared), since the token or the repository changed, not the issue |
    | another `4xx` but `408` | nothing was created: `failed` with the reason and *Retry* |
    | `201` with an unreadable body, a timeout, `408`, a lost connection, `5xx`, or a row found in `sending` at start | `unclear` |
 
@@ -425,12 +429,16 @@ a list further behind would allow one duplicate. The repeat check doesn't apply 
 
 - **The reporter** gets the link on the card, or by DM when it came later (filed, rejected with the
   reason, failed, expired). A closed DM is noted, one that fails otherwise is sent again, ten times at
-  most; **`/issue mine`** lists the member's filings, their
+  most, with one nonce per outcome, so that a lost answer isn't a second message; **`/issue mine`** lists the member's filings, their
   state and links.
 - **Staff**, on the dashboard: *Close* (not planned, an optional comment), *Remove text* (title and body
   replaced, then closed, the stored body dropped; GitHub keeps the edit history, and deleting needs an
-  administrator there, to whom the page links), *Block*. An issue's author may do both without write
+  administrator there, to whom the page links), *Retry* (§9), *Block*. An issue's author may do both without write
   access.
+- **Never an issue the bot didn't file**: a request names a filing, not an issue, and before a change the
+  issue is read: in the target by its ID, opened by the connected account, no pull request, the
+  filing's mark in its first line. Else it is refused. An issue already closed on GitHub is noted as
+  closed and gets the comment.
 - **The comment of *Close*** is `_Closed from Discord (F-1042):_` and the text, neutralised as §6, with
   **every line quoted**: automation runs comments that start with a command when their author is a
   member of the organisation, as this account is. The issue is closed first; a comment with an unclear
@@ -530,7 +538,8 @@ Each with its dashboard half, docs, Vitest and screenshots.
    is `409`; each refusal of §1; no settings change adds a target; a target with another ID is
    `unavailable`; the same token again revokes nothing, another one only after the running send; health
    without `GITHUB_TOKEN`; §2's live list, its results written into this ADR. Nothing can be filed.
-2. **`filing-flow`**, a complete feature **open to every member**: §5 to §7, §8 without review, §9, §10,
+2. **`filing-flow`**, built in three branches (`filing-text`: §6; `filing-flow`: §5, §7 to §9;
+   `filing-staff`: the staff's side of §8 and §10, *Post button*, and the modes), a complete feature **open to every member**: §5 to §7, §8 without review, §9, §10,
    *Post button*, blocking a person, the member panel, *Issues* with *Filed* and *Failed*; `mode` gains
    `trusted` and `on`. *Done*: golden bodies per element type against text GitHub wrote; fuzzed paging
    stays in Discord's limits; **a hostile corpus** (every form in Context and §6; fences across answers

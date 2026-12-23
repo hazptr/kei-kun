@@ -7,21 +7,35 @@ import { renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import {
   account,
+  ana,
   base,
+  block,
+  blockedAt,
+  blockOfUrl,
+  blocks,
+  blocksUrl,
   checked,
   checkedAt,
   closedAt,
   connectedAt,
   expiresAt,
+  filing,
   filingGroup,
+  filingRow,
+  filings,
+  filingsUrl,
+  finishedAt,
   fix,
   form,
   forms,
   githubApi,
   publishedAt,
+  rowan,
   settingsGroups,
+  submittedAt,
   target,
   token,
+  until,
 } from "./fixtures";
 import { section } from "./routes";
 
@@ -33,6 +47,7 @@ const now = Date.parse("2026-12-22T12:00:00Z");
 
 // Data shown as it comes: the server's section titles and problems, names, GitHub's own, times.
 const values = [
+  "example/app#57",
   "example/app#12", // before its repository alone
   "Helper", // the bot
   "GitHub",
@@ -66,11 +81,25 @@ const values = [
   "Reader shows no pages",
   "Example Scans 1.6.9",
   "support",
-  ...[connectedAt, checkedAt, expiresAt, closedAt, publishedAt].flatMap((at) => [
-    relativeTime(at, now),
-    fullTime(at),
-    formatStarted(at),
-  ]),
+  "ana",
+  "bug",
+  "docs",
+  "Spam",
+  "Feature request",
+  "Not filed.",
+  "### Steps\n\nOpen <b>any</b> chapter.",
+
+  ...[
+    connectedAt,
+    checkedAt,
+    expiresAt,
+    closedAt,
+    publishedAt,
+    submittedAt,
+    finishedAt,
+    blockedAt,
+    until,
+  ].flatMap((at) => [relativeTime(at, now), fullTime(at), formatStarted(at)]),
 ];
 
 afterEach(() => {
@@ -119,6 +148,7 @@ describe("GitHub setup in en-XA", () => {
           failed: [{ target: "example/docs", problem: "Access refused" }],
         },
         [settingsGroups]: { groups: [filingGroup(["example/app/gone.yml"])] },
+        [blocksUrl]: blocks(block()),
       });
       const { user } = renderApp(api, { path: "/m/github/setup", sections: [section] });
       await screen.findByText(pseudo("Missing"));
@@ -164,5 +194,62 @@ describe("GitHub fixes in en-XA", () => {
     await screen.findByText(pseudo("{count} more", { count: 4 }));
     await user.click(screen.getByRole("button", { name: pseudo("Filters") }));
     expectNoEnglish(renderedTexts(), values);
+  });
+});
+
+describe("GitHub issues in en-XA", () => {
+  const rows = [
+    filingRow({ closed: true }),
+    filingRow({ number: 1043, removed: true }),
+    filingRow({ number: 1044, state: "waiting", issue: null, problem: "Not filed." }),
+    filingRow({ number: 1045, state: "failed", issue: null, problem: "Not filed." }),
+  ];
+
+  it("leaves no English in the list and its filters", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const { api } = githubApi({ [filingsUrl]: filings(...rows) });
+    const { user } = renderApp(api, { path: "/m/github/issues", sections: [section] });
+    await screen.findByRole("link", { name: pseudo("F-{number}", { number: "1045" }) });
+    await user.click(screen.getByRole("button", { name: pseudo("Filters") }));
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it.each(["sent", "unclear", "failed"] as const)(
+    "leaves no English on a filing and in its dialogs (comment %s)",
+    async (comment) => {
+      vi.useFakeTimers({ toFake: ["Date"], now });
+      const { api } = githubApi({
+        [`${filingsUrl}/1042`]: filing({
+          labels: ["bug", "docs"],
+          unlabelled: ["docs"],
+          retriedAt: finishedAt,
+          retriedBy: rowan,
+          closedAt: finishedAt,
+          closedBy: rowan,
+          removedAt: finishedAt,
+          removedBy: rowan,
+          comment,
+          actions: ["retry", "close", "remove"],
+        }),
+      });
+      const { user } = renderApp(api, { path: "/m/github/issues/1042", sections: [section] });
+      for (const name of ["Close issue", "Remove text", "Block"]) {
+        await user.click(await screen.findByRole("button", { name: pseudo(name) }));
+        await screen.findByRole("alertdialog");
+        expectNoEnglish(renderedTexts(), values);
+        await user.click(screen.getByRole("button", { name: pseudo("Cancel") }));
+      }
+    },
+  );
+
+  it("leaves no English in the member page's panel", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const { api } = githubApi({
+      [`${filingsUrl}?member=${ana}&limit=10`]: filings(...rows),
+      [blockOfUrl]: blocks(block({ until: null })),
+    });
+    renderApp(api, { path: `/members/${ana}`, sections: [section] });
+    await screen.findByRole("button", { name: pseudo("Unblock") });
+    expectNoEnglish(renderedTexts(), [...values, ana]);
   });
 });

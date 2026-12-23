@@ -163,7 +163,7 @@ func TestEveryRouteGated(t *testing.T) {
 	t.Parallel()
 	allOpen := []string{
 		"command /tag", "command /tags/info", "command /tags/list", "command /ext", "command /issue/search",
-		"command /issue/new", "command /issue/mine", "component /github/filing/pick/{n}",
+		"command /issue/new", "command /issue/mine", "component /github/filing/start", "component /github/filing/pick/{n}",
 		"component /github/filing/page/{draft}/{ref}/{page}", "component /github/filing/open/{draft}/{page}",
 		"component /github/filing/card/{draft}", "component /github/filing/this/{draft}/{number}",
 		"component /github/filing/next/{draft}", "component /github/filing/pass/{draft}",

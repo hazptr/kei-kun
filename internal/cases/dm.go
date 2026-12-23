@@ -60,13 +60,14 @@ func DMEmbed(d DMContent) discord.Embed {
 // logged at info, any other failure at warn; a 40003 starts the cool-off for every class.
 // Nothing is retried. Record the result on the case (SetDM).
 func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed) DM {
-	dm, _ := s.TryDM(ctx, userID, class, embed)
+	dm, _ := s.TryDM(ctx, userID, class, embed, "")
 	return dm
 }
 
 // TryDM is SendDM for a caller that tries again: refused, with DMFailed, is the member's choice, so
-// another try fails too.
-func (s *Service) TryDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed) (dm DM, refused bool) {
+// another try fails too. nonce, at most 25 characters, names the message: for some minutes Discord takes
+// it only once, so a try after a lost answer doesn't send it twice; "" none.
+func (s *Service) TryDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed, nonce string) (dm DM, refused bool) {
 	if err := ctx.Err(); err != nil {
 		s.log.WarnContext(ctx, "DM failed", slog.Uint64("user", uint64(userID)), slog.Any("err", err))
 		return DMFailed, false
@@ -77,6 +78,7 @@ func (s *Service) TryDM(ctx context.Context, userID snowflake.ID, class DMClass,
 		return DMSkipped, false
 	}
 	mc := discord.NewMessageCreate().WithEmbeds(embed).WithAllowedMentions(&discord.AllowedMentions{})
+	mc.Nonce, mc.EnforceNonce = nonce, nonce != ""
 	ch, err := s.dms.CreateDMChannel(userID, rest.WithCtx(ctx))
 	if err == nil {
 		_, err = s.dms.CreateMessage(ch.ID(), mc, rest.WithCtx(ctx))

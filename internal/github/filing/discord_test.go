@@ -50,8 +50,10 @@ func (e *env) router() *handler.Mux {
 func (e *env) interact(typ int, user snowflake.ID, data string, onCard bool) shown {
 	e.t.Helper()
 	msg := ""
-	if onCard {
-		msg = `"message":{"id":"77","channel_id":"5","author":{"id":"2","username":"bot"},"components":[]},`
+	if onCard && e.public {
+		msg = `"message":{"id":"77","channel_id":"5","flags":0,"author":{"id":"2","username":"bot"},"components":[]},`
+	} else if onCard {
+		msg = `"message":{"id":"77","channel_id":"5","flags":64,"author":{"id":"2","username":"bot"},"components":[]},`
 	}
 	payload := fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"token-%d","guild_id":"%d","channel_id":"5",%s
 		"channel":{"id":"5","type":0,"guild_id":"%d","name":"general"},

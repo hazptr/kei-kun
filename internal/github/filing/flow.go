@@ -11,6 +11,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -80,6 +81,7 @@ type route struct {
 
 func (s *Service) buttons() []route {
 	return []route{
+		{pathStart, s.buttonStart},
 		{pathOpen + "{" + varDraft + "}/{" + varPage + "}", s.buttonOpen},
 		{pathCard + "{" + varDraft + "}", s.buttonCard},
 		{pathThis + "{" + varDraft + "}/{" + varNumber + "}", s.buttonThis},
@@ -139,16 +141,6 @@ func (s *Service) personOf(ctx context.Context, u discord.User, rm *discord.Reso
 	return p
 }
 
-// trustsNow reports whether user is in ScopeTrusted by the caches.
-func (s *Service) trustsNow(user snowflake.ID) bool {
-	mem, ok := s.Caches.Member(s.GuildID, user)
-	if !ok {
-		return false
-	}
-	m, err := core.MemberFromCache(s.Caches, s.GuildID, user, &mem)
-	return err == nil && s.Access.In(m, ScopeTrusted)
-}
-
 // mode is the mode in force: off while the settings are invalid.
 func (s *Service) mode() Mode {
 	if s.Settings == nil {
@@ -158,18 +150,25 @@ func (s *Service) mode() Mode {
 }
 
 // allowed refuses who may not file at all; the zero Msg: p may.
-func (s *Service) allowed(p *person) core.Msg {
+func (s *Service) allowed(ctx context.Context, q db.DBTX, p *person) (core.Msg, error) {
 	mode := s.mode()
 	if mode == ModeOff {
-		return msgOff()
+		return msgOff(), nil
 	}
-	if mode == ModeTrusted && !s.Access.In(p.member, ScopeTrusted) {
-		return msgNotAllowed()
+	if (mode == ModeTrusted && !s.Access.In(p.member, ScopeTrusted)) || s.outside(&p.member) {
+		return msgNotAllowed(), nil
 	}
-	if only, ok := s.Access.Assignment(ScopeOnly); ok && len(only.Groups) > 0 && !s.Access.In(p.member, ScopeOnly) {
-		return msgNotAllowed()
+	blocked, err := isBlocked(ctx, q, s.GuildID, p.id, s.stamp())
+	if err != nil || !blocked {
+		return core.Msg{}, err
 	}
-	return core.Msg{}
+	return msgNotAllowed(), nil
+}
+
+// outside reports whether filing is limited to ScopeOnly and m isn't in it.
+func (s *Service) outside(m *core.Member) bool {
+	only, ok := s.Access.Assignment(ScopeOnly)
+	return ok && len(only.Groups) > 0 && !s.Access.In(*m, ScopeOnly)
 }
 
 // within refuses who is past a limit now (ADR 0026 §8), naming it and when it ends; the zero Msg: p
@@ -209,42 +208,58 @@ func (s *Service) memberLimits(ctx context.Context, q db.DBTX, p *person) (core.
 	return core.Msg{}, nil
 }
 
-// slashNew answers /issue new: the member's draft when there is one, else the form's first page, or
-// the forms to pick from.
+// starter is an interaction that starts an issue: /issue new, or the button staff posted.
+type starter interface {
+	CreateMessage(mc discord.MessageCreate, opts ...rest.RequestOpt) error
+	Modal(mc discord.ModalCreate, opts ...rest.RequestOpt) error
+}
+
+// slashNew answers /issue new.
 func (s *Service) slashNew(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	pr := s.Locales.ForInteraction(e.ApplicationCommandInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := s.bound(e.Ctx)
+	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ApplicationCommandInteraction), &p, data.String(optForm), "/issue new")
+}
+
+// buttonStart answers the button staff posted as /issue new, in a message of the member's own.
+func (s *Service) buttonStart(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ComponentInteraction), &p, "", "issue button")
+}
+
+// startIssue answers e with p's draft when there is one, else the first page of the form named, or the
+// forms to pick from.
+func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p *person, form, what string) error {
+	ctx, cancel := s.bound(ctx)
 	defer cancel()
-	all, v, err := s.begin(ctx, &p, pr)
+	all, v, err := s.begin(ctx, p, pr)
 	if err != nil {
-		return fmt.Errorf("/issue new: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	if v != nil {
-		return answered(e.CreateMessage(v.create()), "/issue new")
+		return answered(e.CreateMessage(v.create()), what)
 	}
-	o := chosenOffer(all, data.String(optForm))
+	o := chosenOffer(all, form)
 	if o == nil {
 		pick := pickView(pr, all)
-		return answered(e.CreateMessage(pick.create()), "/issue new")
+		return answered(e.CreateMessage(pick.create()), what)
 	}
 	sh, err := s.sheet(ctx, s.Pool, o)
 	if err != nil {
-		return fmt.Errorf("/issue new: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	if sh == nil {
 		none := text(pr, msgFormGone())
-		return answered(e.CreateMessage(none.create()), "/issue new")
+		return answered(e.CreateMessage(none.create()), what)
 	}
-	return answered(e.Modal(s.modal(pr, sh, newDraft(o), 0, noDraft)), "/issue new")
+	return answered(e.Modal(s.modal(pr, sh, newDraft(o), 0, noDraft)), what)
 }
 
 // begin is what a new issue starts from: the forms offered, or a view when it doesn't start: a refusal,
 // or the draft there is.
 func (s *Service) begin(ctx context.Context, p *person, pr *i18n.Printer) ([]offer, *view, error) {
 	say := func(m core.Msg) *view { v := text(pr, m); return &v }
-	if m := s.allowed(p); m.ID != "" {
-		return nil, say(m), nil
+	if m, err := s.allowed(ctx, s.Pool, p); err != nil || m.ID != "" {
+		return nil, say(m), err
 	}
 	all, err := s.offers(ctx, s.Pool)
 	if err != nil {
@@ -314,9 +329,13 @@ func chosenOffer(all []offer, typed string) *offer {
 func (s *Service) autocompleteForm(e *handler.AutocompleteEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
 	choices := []discord.AutocompleteChoice{}
-	if m := s.allowed(&p); m.ID == "" {
-		ctx, cancel := s.bound(e.Ctx)
-		defer cancel()
+	ctx, cancel := s.bound(e.Ctx)
+	defer cancel()
+	m, err := s.allowed(ctx, s.Pool, &p)
+	if err != nil {
+		return fmt.Errorf("/issue new autocomplete: %w", err)
+	}
+	if m.ID == "" {
 		all, err := s.offers(ctx, s.Pool)
 		if err != nil {
 			return fmt.Errorf("/issue new autocomplete: %w", err)
@@ -396,9 +415,9 @@ func (s *Service) onDraft(ctx context.Context, pr *i18n.Printer, p *person, id s
 			v = text(pr, msgDraftGone())
 			return nil
 		}
-		if m := s.allowed(p); m.ID != "" {
+		if m, aerr := s.allowed(ctx, q, p); aerr != nil || m.ID != "" {
 			v = text(pr, m)
-			return nil
+			return aerr
 		}
 		sh, err := s.sheetOf(ctx, q, d)
 		if err != nil {
@@ -424,7 +443,8 @@ func (s *Service) modalPage(e *handler.ModalEvent) error {
 	if err != nil {
 		return fmt.Errorf("store page: %w", err)
 	}
-	if e.Message != nil { // opened from a message of the bot's
+	// Opened from the member's own card, that one changes; from the button staff posted, it stays.
+	if e.Message != nil && e.Message.Flags.Has(discord.MessageFlagEphemeral) {
 		return answered(e.UpdateMessage(v.update()), "page")
 	}
 	return answered(e.CreateMessage(v.create()), "page")
@@ -448,8 +468,8 @@ func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, i
 	if id != noDraft {
 		return s.onDraft(ctx, pr, p, id, store)
 	}
-	if m := s.allowed(p); m.ID != "" {
-		return text(pr, m), nil
+	if m, err := s.allowed(ctx, s.Pool, p); err != nil || m.ID != "" {
+		return text(pr, m), err
 	}
 	var v view
 	err := s.inTx(ctx, func(q db.DBTX) error {
@@ -694,8 +714,8 @@ func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 	if d == nil {
 		return s.ended(ctx, q, pr, p, id)
 	}
-	if m := s.allowed(p); m.ID != "" {
-		return refuse(m), nil
+	if m, aerr := s.allowed(ctx, q, p); aerr != nil || m.ID != "" {
+		return refuse(m), aerr
 	}
 	sh, err := s.sheetOf(ctx, q, d)
 	if err != nil {
@@ -752,7 +772,7 @@ func (s *Service) ended(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *per
 		return submission{}, err
 	case !ok:
 		return submission{view: text(pr, msgDraftGone()), replaces: true}, nil
-	case f.status == statusFiled || f.status == statusFailed || f.status == statusExpired:
+	case f.status.ended():
 		return submission{view: resultView(pr, &f), replaces: true}, nil
 	}
 	return submission{again: true}, nil

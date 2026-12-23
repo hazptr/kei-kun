@@ -57,9 +57,9 @@ func (s *Service) note(err error) {
 	s.failures++
 }
 
-// look checks the connection as it is now, which it reads into a, and stores the result. ask also
-// asks whether issues can be opened; without it a target that refused them stays refused, as nothing
-// says otherwise. The connection can't change meanwhile, so nothing found with one token is stored
+// look checks the connection as it is now, which it reads into a, and stores the result: a target
+// GitHub doesn't answer for stays as it was. ask also asks whether issues can be opened; a target that
+// refused them stays refused until GitHub says it no longer does. The connection can't change meanwhile, so nothing found with one token is stored
 // for another.
 func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, error) {
 	release, err := hold(ctx, s.changing)
@@ -95,13 +95,15 @@ func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, erro
 		s.noteTarget(ts[i].id, c.targets[i].silent)
 		if e := c.targets[i].silent; e != nil {
 			s.Log.WarnContext(ctx, "check repository", slog.String("repository", ts[i].name), slog.Any("err", e))
+		} else if f := &c.targets[i]; f.problem == "" && ts[i].problem == problemRefused && f.opens != OpensYes {
+			f.problem = problemRefused
 		}
 	}
-	return c, s.inTx(ctx, func(q db.DBTX) error { return s.storeLook(ctx, q, a, ts, c.targets, ask) })
+	return c, s.inTx(ctx, func(q db.DBTX) error { return s.storeLook(ctx, q, a, ts, c.targets) })
 }
 
 // storeLook stores what look found of the account and its targets.
-func (s *Service) storeLook(ctx context.Context, q db.DBTX, a *account, ts []target, got []found, ask bool) error {
+func (s *Service) storeLook(ctx context.Context, q db.DBTX, a *account, ts []target, got []found) error {
 	if err := checkedAccount(ctx, q, s.GuildID, a); err != nil {
 		return err
 	}
@@ -109,11 +111,7 @@ func (s *Service) storeLook(ctx context.Context, q db.DBTX, a *account, ts []tar
 		if got[i].silent != nil {
 			continue // it stays as it was
 		}
-		p := got[i].problem
-		if !ask && p == "" && ts[i].problem == problemRefused {
-			p = problemRefused
-		}
-		if err := checkedTarget(ctx, q, s.GuildID, ts[i].id, got[i].role, p); err != nil {
+		if err := checkedTarget(ctx, q, s.GuildID, ts[i].id, got[i].role, got[i].problem); err != nil {
 			return err
 		}
 	}

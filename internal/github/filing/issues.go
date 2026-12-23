@@ -37,6 +37,7 @@ type newIssue struct {
 // wireIssue is an issue as GitHub answers it.
 type wireIssue struct {
 	Number int64  `json:"number"`
+	State  string `json:"state"`
 	Body   string `json:"body"`
 	User   struct {
 		ID int64 `json:"id"`
@@ -135,6 +136,46 @@ func (c *Client) candidates(ctx context.Context, token secrets.Value, w *sought)
 func (w *wireIssue) is(want *sought) bool {
 	first, _, _ := strings.Cut(w.Body, "\n")
 	return validIssue(w.Number) && w.PullRequest == nil && w.User.ID == want.account && strings.TrimSuffix(first, "\r") == want.mark.Line()
+}
+
+// issuePath is an issue's path in the API.
+func issuePath(name string, number int) string {
+	return "/repos/" + name + "/issues/" + strconv.Itoa(number)
+}
+
+// issue requests issue number of repository name.
+func (c *Client) issue(ctx context.Context, token secrets.Value, name string, number int) (wireIssue, error) {
+	var w wireIssue
+	_, err := c.do(ctx, request{method: http.MethodGet, path: issuePath(name, number), token: token}, &w)
+	return w, err
+}
+
+// The values of an issueEdit, which are also those of a wireIssue.
+const (
+	issueClosed     = "closed"
+	issueNotPlanned = "not_planned"
+)
+
+// issueEdit changes an issue; an empty field stays as it is.
+type issueEdit struct {
+	Title  string `json:"title,omitempty"`
+	Body   string `json:"body,omitempty"`
+	State  string `json:"state,omitempty"`
+	Reason string `json:"state_reason,omitempty"`
+}
+
+func (c *Client) edit(ctx context.Context, token secrets.Value, name string, number int, in *issueEdit) error {
+	_, err := c.do(ctx, request{method: http.MethodPatch, path: issuePath(name, number), token: token, body: in}, nil)
+	return err
+}
+
+// comment posts body under an issue. Whether an error left one behind is for the caller to tell.
+func (c *Client) comment(ctx context.Context, token secrets.Value, name string, number int, body string) error {
+	_, err := c.do(ctx, request{
+		method: http.MethodPost, path: issuePath(name, number) + "/comments", token: token, body: map[string]string{"body": body},
+		accept: []int{http.StatusCreated}, timeout: createTimeout,
+	}, nil)
+	return err
 }
 
 // issueURL is an issue's page.

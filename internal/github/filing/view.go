@@ -69,6 +69,7 @@ func (v *view) update() discord.MessageUpdate {
 // The custom IDs, below the module's own prefix.
 const (
 	idPrefix  = "/github"
+	pathStart = "/filing/start" // on public messages: it stays
 	pathPick  = "/filing/pick"
 	pathPage  = "/filing/page/"
 	pathOpen  = "/filing/open/"
@@ -232,6 +233,8 @@ func outcome(f *filing) core.Msg {
 		return msgResultFiled(issueLink(f.repo, f.issue))
 	case statusFailed:
 		return msgResultFailed(f.reason.msg())
+	case statusRejected:
+		return msgResultFailed(f.reason.told())
 	case statusExpired:
 		return msgResultExpired()
 	case statusUnclear:
@@ -245,7 +248,15 @@ func outcome(f *filing) core.Msg {
 	return msgResultSending()
 }
 
-// msg is r as the member and staff read it.
+// told is a rejection as the member reads it: not that they were blocked.
+func (r reason) told() core.Msg {
+	if r == reasonLeft {
+		return r.msg()
+	}
+	return reasonNotAllowed.msg()
+}
+
+// msg is r as staff read it, and the member all but a rejection's.
 func (r reason) msg() core.Msg {
 	switch r {
 	case reasonOff:
@@ -270,8 +281,24 @@ func (r reason) msg() core.Msg {
 		return msgReasonOtherAccount()
 	case reasonRefused:
 		return msgReasonRefused()
+	case reasonDiscord:
+		return msgReasonDiscord()
+	case reasonBlocked, reasonLeft, reasonNotAllowed:
+		return r.rejection()
 	default:
 		return msgReasonGithub()
+	}
+}
+
+// rejection is why a member may not file, as staff read it.
+func (r reason) rejection() core.Msg {
+	switch r {
+	case reasonBlocked:
+		return msgReasonBlocked()
+	case reasonLeft:
+		return msgReasonLeft()
+	default:
+		return msgReasonNotAllowed()
 	}
 }
 

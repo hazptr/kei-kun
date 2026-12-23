@@ -1,4 +1,4 @@
-/** A new random ID for a dialog's requests: the server takes the same one once. Not
+/** A new random ID for a request that must take effect once however often it is sent. Not
  * crypto.randomUUID: a dashboard on http has none. */
 export function onceId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>

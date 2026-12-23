@@ -26,7 +26,7 @@ import type { FieldErrors } from "@/components/field-errors";
 export const capConnect = "github.connect";
 export const capForms = "settings.filing";
 
-const base = "/api/m/github";
+export const base = "/api/m/github";
 export const accountPath = `${base}${PathAccount}`;
 export const checkPath = `${base}${PathCheck}`;
 export const targetsPath = `${base}${PathTargets}`;

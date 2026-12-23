@@ -2,6 +2,7 @@ package filing
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
@@ -105,6 +106,9 @@ type ghIssue struct {
 	in      newIssue
 	created time.Time
 	pull    bool
+	// closed is why, "" open; comments are those under it.
+	closed   string
+	comments []string
 }
 
 // ghFake is GitHub as filing uses it. Every request is recorded as "METHOD /path token".
@@ -123,7 +127,8 @@ type ghFake struct {
 	// "numberless" creates it and answers {}, "500" creates it and answers 500, "!<status>" creates nothing and answers that.
 	made     []ghIssue
 	plan     []string
-	unlabels bool // GitHub leaves the labels out
+	unlabels bool   // GitHub leaves the labels out
+	lose     string // the end of a path whose change is made, but its answer lost
 	// lag is how long a new issue isn't listed yet; null has the list answered as null.
 	lag    time.Duration
 	null   bool
@@ -280,6 +285,8 @@ func (g *ghFake) serveRepo(w http.ResponseWriter, r *http.Request, acc *ghAccoun
 			status = g.issues
 		}
 		w.WriteHeader(status)
+	case strings.HasPrefix(rest, "issues/"):
+		g.serveIssue(w, r, repo, acc, strings.TrimPrefix(rest, "issues/"), body)
 	case rest == "contents/.github/ISSUE_TEMPLATE":
 		g.serveListing(w, r, repo)
 	case strings.HasPrefix(rest, "git/blobs/"):
@@ -333,6 +340,47 @@ func (g *ghFake) createIssue(w http.ResponseWriter, repo *ghRepo, acc *ghAccount
 	}
 }
 
+// serveIssue reads, changes or comments on the issue rest names. As GitHub does it lets anyone comment, and
+// only its author, or who may triage, change it.
+func (g *ghFake) serveIssue(w http.ResponseWriter, r *http.Request, repo *ghRepo, acc *ghAccount, rest string, body []byte) {
+	number, comment := strings.CutSuffix(rest, "/comments")
+	i := slices.IndexFunc(g.made, func(i ghIssue) bool { return i.repo == repo.id && strconv.Itoa(i.number) == number })
+	if i < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	issue := &g.made[i]
+	if r.Method == http.MethodGet {
+		answer(w, issue.wire())
+		return
+	}
+	if acc.refuses {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if comment {
+		var in struct {
+			Body string `json:"body"`
+		}
+		_ = json.Unmarshal(body, &in)
+		issue.comments = append(issue.comments, in.Body)
+	} else {
+		var in issueEdit
+		_ = json.Unmarshal(body, &in)
+		issue.in.Title, issue.in.Body = cmp.Or(in.Title, issue.in.Title), cmp.Or(in.Body, issue.in.Body)
+		if in.State == issueClosed {
+			issue.closed = in.Reason
+		}
+	}
+	if g.lose != "" && strings.HasSuffix(r.URL.Path, g.lose) {
+		panic(http.ErrAbortHandler) //nolint:forbidigo // how a handler breaks its connection
+	}
+	if comment {
+		w.WriteHeader(http.StatusCreated)
+	}
+	_ = json.NewEncoder(w).Encode(issue.wire())
+}
+
 func (i *ghIssue) wire() map[string]any {
 	labels := make([]map[string]any, 0, len(i.in.Labels))
 	for _, l := range i.in.Labels {
@@ -344,6 +392,10 @@ func (i *ghIssue) wire() map[string]any {
 	}
 	if i.pull {
 		out["pull_request"] = map[string]any{}
+	}
+	out["state"] = "open"
+	if i.closed != "" {
+		out["state"], out["state_reason"] = issueClosed, i.closed
 	}
 	return out
 }
@@ -491,17 +543,19 @@ func (f *fakeAccess) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
 	return a, true
 }
 
-// fakeDMs records the DMs, "user: text", which end in state.
+// fakeDMs records the DMs, "user: text", which end in state, and their nonces.
 type fakeDMs struct {
 	mu      sync.Mutex
 	state   cases.DM
 	refused bool
 	got     []string
+	nonces  []string
 }
 
-func (f *fakeDMs) TryDM(_ context.Context, user snowflake.ID, _ cases.DMClass, embed discord.Embed) (cases.DM, bool) {
+func (f *fakeDMs) TryDM(_ context.Context, user snowflake.ID, _ cases.DMClass, embed discord.Embed, nonce string) (cases.DM, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.nonces = append(f.nonces, nonce)
 	f.got = append(f.got, user.String()+": "+embed.Description)
 	return f.state, f.refused
 }
@@ -555,6 +609,9 @@ type env struct {
 	rest  *discordtest.Rest
 	disc  *bot.Client
 	send  sender
+	// public: the bot's message an interaction comes from is one for everyone. admin: serve's viewer sees
+	// every channel.
+	public, admin bool
 	// seen is every answer and audit summary of serve, for the canary.
 	seen *lockedBuffer
 }
@@ -568,6 +625,8 @@ func newEnv(t *testing.T) *env {
 		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
 		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
+	e.rest.SetMember(member(alice))
+	e.rest.SetMember(member(bob))
 	e.disc = discordtest.Client(e.rest)
 	e.disc.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: testGuild}})
 	e.s = e.service("discord secret")
@@ -631,6 +690,14 @@ func (provider) Cap() core.CapID           { return webapi.CapUse }
 func (p provider) API(r *webapi.Router)    { p.s.API(r) }
 func (e *env) path(p string) (m, u string) { m, u, _ = strings.Cut(p, " "); return m, u }
 
+// owner is the server's: serve's viewer while admin.
+func (e *env) owner() snowflake.ID {
+	if e.admin {
+		return adminID
+	}
+	return 0
+}
+
 // serve answers "METHOD /path" as the dashboard does past its gate.
 func (e *env) serve(route string, body any) (*httptest.ResponseRecorder, string) {
 	e.t.Helper()
@@ -638,20 +705,29 @@ func (e *env) serve(route string, body any) (*httptest.ResponseRecorder, string)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	method, path := e.path(route)
-	i := slices.IndexFunc(sec.Endpoints, func(ep webapi.Endpoint) bool { return ep.Path == path && ep.Method == method })
-	if i < 0 {
-		e.t.Fatalf("no route %s", route)
+	method, target := e.path(route)
+	path, _, _ := strings.Cut(target, "?")
+	mux, ep := http.NewServeMux(), -1
+	for i := range sec.Endpoints {
+		mux.HandleFunc(sec.Endpoints[i].Method+" "+sec.Endpoints[i].Path, func(http.ResponseWriter, *http.Request) { ep = i })
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(e.t.Context(), method, path, bytes.NewReader(b))
-	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: adminID, Name: "admin"}))
+	r := httptest.NewRequestWithContext(e.t.Context(), method, target, bytes.NewReader(b))
+	mux.ServeHTTP(httptest.NewRecorder(), r) // which sets the path's values
+	if ep < 0 {
+		e.t.Fatalf("no route %s", path)
+	}
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: adminID, Name: "admin", Member: core.Member{UserID: adminID, GuildOwnerID: e.owner()}}))
 	rec := httptest.NewRecorder()
-	if err := sec.Endpoints[i].Serve(rec, r.WithContext(ctx)); err != nil {
-		e.t.Fatalf("%s: %v", route, err)
+	if err := sec.Endpoints[ep].Serve(rec, r.WithContext(ctx)); err != nil {
+		we, ok := errors.AsType[*webapi.Error](err)
+		if !ok {
+			e.t.Fatalf("%s: %v", route, err)
+		}
+		webapi.WriteError(rec, e.s.Locales.ForRequest(r), we, "") // as the dashboard does
 	}
 	_, _ = e.seen.Write([]byte(rec.Body.String() + "\n" + summary() + "\n"))
 	return rec, summary()

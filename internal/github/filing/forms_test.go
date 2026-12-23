@@ -181,17 +181,31 @@ func TestCanary(t *testing.T) {
 	_, _ = e.serve("GET "+PathAccount, nil)
 	_, _ = e.serve("GET "+PathForms, nil)
 	_, _ = e.serve("POST "+PathTest, map[string]any{})
+	e.set = DefaultSettings()
+	e.set.Mode, e.set.Forms = ModeOn, []FormRef{{"example/app/bug.yml"}}
+	filed, lost, refused := e.filed("Filed"), e.filed("Lost"), e.failed("Failed")
+	_, _ = e.serve("POST "+at(PathClose, filed), CloseFiling{Comment: "No."})
+	_, _ = e.serve("POST "+at(PathRemove, filed), map[string]any{})
+	_, _ = e.serve("POST "+PathBlocks, NewBlock{UserID: alice, Reason: "x"})
+	_, _ = e.serve("GET "+PathFilings, nil)
+	_, _ = e.serve("GET "+PathBlocks, nil)
 	health := fmt.Sprintf("%+v", e.health())
 	e.gh.srv.CloseClientConnections()
 	e.gh.srv.Close()
 	_, _ = e.serve("POST "+PathTest, map[string]any{})
+	_, _ = e.serve("POST "+at(PathClose, lost), CloseFiling{Comment: "No."})
+	_, _ = e.serve("POST "+at(PathRetry, refused), map[string]any{})
+	_, _ = e.serve("GET "+at(PathFiling, lost), nil)
 	_, _ = e.serve("POST "+PathCheck, tokenBody(tokenC, 0, "example/app"))
 	_, _ = e.serve("POST "+PathDisconnect, Disconnect{Revoke: true})
 	e.step()
 	health += fmt.Sprintf("%+v %+v %#v", e.health(), e.posts.texts(), e.s.indexToken)
 
 	var tables strings.Builder
-	for _, table := range []string{"secrets", "github_filing_account", "github_filing_targets", "github_forms", "github_filing_revocation"} {
+	for _, table := range []string{
+		"secrets", "github_filing_account", "github_filing_targets", "github_forms", "github_filing_revocation",
+		"github_filings", "github_filing_blocks", "github_drafts",
+	} {
 		rows, err := e.pool.Query(t.Context(), "SELECT t::text FROM "+table+" t")
 		if err != nil {
 			t.Fatal(err)
@@ -306,9 +320,8 @@ func TestSettings(t *testing.T) {
 			}
 		}
 	}
-	// Nothing files outside tests yet; the staff's side opens the modes (docs/filing.md).
-	if m := modes(); len(m) != 1 || m[0].Value != string(ModeOff) {
-		t.Errorf("modes %v", m)
+	if m := modes(); len(m) != 3 || DefaultSettings().Mode != ModeOff {
+		t.Errorf("modes %v, default %s", m, DefaultSettings().Mode)
 	}
 }
 

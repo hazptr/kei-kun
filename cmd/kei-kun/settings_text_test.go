@@ -63,8 +63,6 @@ func TestSettingsMessagesUsed(t *testing.T) {
 			named[id] = true
 		}
 	}
-	// Choices that filing's mode doesn't offer until the staff's side is there (docs/filing.md).
-	named["filing.settings.mode.trusted"], named["filing.settings.mode.on"] = true, true
 	unused, err := unusedSettingsMessages(locales.FS, named)
 	if err != nil {
 		t.Fatal(err)

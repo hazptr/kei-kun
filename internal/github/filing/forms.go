@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -63,6 +64,8 @@ func (s *Service) syncForms(ctx context.Context, a *account) error {
 		switch {
 		case err == nil:
 			continue
+		case isRepository(err): // that one's alone, noted above
+			s.Log.WarnContext(ctx, "read issue forms", slog.String("repository", ts[i].name), slog.Any("err", err))
 		case !isGitHub(err) || limited || ctx.Err() != nil:
 			return errors.Join(err, s.parseForms(ctx))
 		case first == nil:

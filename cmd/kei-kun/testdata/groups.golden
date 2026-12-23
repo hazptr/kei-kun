@@ -1862,6 +1862,14 @@
                 {
                   "value": "off",
                   "label": "Off"
+                },
+                {
+                  "value": "trusted",
+                  "label": "Trusted"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
                 }
               ],
               "channelTypes": [],
