@@ -60,14 +60,21 @@ func DMEmbed(d DMContent) discord.Embed {
 // logged at info, any other failure at warn; a 40003 starts the cool-off for every class.
 // Nothing is retried. Record the result on the case (SetDM).
 func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed) DM {
+	dm, _ := s.TryDM(ctx, userID, class, embed)
+	return dm
+}
+
+// TryDM is SendDM for a caller that tries again: refused, with DMFailed, is the member's choice, so
+// another try fails too.
+func (s *Service) TryDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed) (dm DM, refused bool) {
 	if err := ctx.Err(); err != nil {
 		s.log.WarnContext(ctx, "DM failed", slog.Uint64("user", uint64(userID)), slog.Any("err", err))
-		return DMFailed
+		return DMFailed, false
 	}
 	if reason := s.dmLimit.take(class); reason != "" {
 		s.log.DebugContext(ctx, "DM skipped", slog.Uint64("user", uint64(userID)), slog.String("class", class.String()),
 			slog.String("reason", reason))
-		return DMSkipped
+		return DMSkipped, false
 	}
 	mc := discord.NewMessageCreate().WithEmbeds(embed).WithAllowedMentions(&discord.AllowedMentions{})
 	ch, err := s.dms.CreateDMChannel(userID, rest.WithCtx(ctx))
@@ -75,14 +82,14 @@ func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, class DMClass
 		_, err = s.dms.CreateMessage(ch.ID(), mc, rest.WithCtx(ctx))
 	}
 	if err == nil {
-		return DMSent
+		return DMSent, false
 	}
 	level := slog.LevelWarn
 	var re *rest.Error
 	if errors.As(err, &re) {
 		switch re.Code {
 		case rest.JSONErrorCodeCannotSendMessagesToThisUser, rest.JSONErrorCodeCannotSendMessagesToThisUserDueToHavingNoMutualGuilds:
-			level = slog.LevelInfo
+			level, refused = slog.LevelInfo, true
 		case rest.JSONErrorCodeOpeningDirectMessagesTooFast:
 			s.dmLimit.coolOff()
 			s.log.WarnContext(ctx, "DMs paused", slog.Duration("for", dmCoolOff))
@@ -90,5 +97,5 @@ func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, class DMClass
 		}
 	}
 	s.log.Log(ctx, level, "DM failed", slog.Uint64("user", uint64(userID)), slog.Any("err", err))
-	return DMFailed
+	return DMFailed, refused
 }

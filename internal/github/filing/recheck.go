@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -18,13 +19,19 @@ import (
 // recheck reads the account and its targets from GitHub and stores what changed; it returns when to
 // do so again. An error is the database's.
 func (s *Service) recheck(ctx context.Context, a *account) (time.Time, error) {
-	_, err := s.look(ctx, a, false)
+	c, err := s.look(ctx, a, false)
 	now := s.Now()
 	switch {
 	case errors.Is(err, errNotConnected): // disconnected meanwhile
 		a.state = StateNone
 		return now, nil
-	case err == nil, isUnreadable(err), errors.Is(err, errRejected):
+	case err == nil:
+		s.note(nil)
+		if slices.ContainsFunc(c.targets, func(f found) bool { return f.silent != nil }) {
+			return now.Add(retryEvery), nil
+		}
+		return now.Add(checkEvery), nil
+	case isUnreadable(err), errors.Is(err, errRejected):
 		s.note(nil)
 		return now.Add(checkEvery), nil
 	case isGitHub(err):
@@ -84,6 +91,12 @@ func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, erro
 		return checked{}, err
 	}
 	a.login, a.expires, a.state, a.checkedAt = c.user.Login, c.user.Expires, StateOK, s.stamp()
+	for i := range ts {
+		s.noteTarget(ts[i].id, c.targets[i].silent)
+		if e := c.targets[i].silent; e != nil {
+			s.Log.WarnContext(ctx, "check repository", slog.String("repository", ts[i].name), slog.Any("err", e))
+		}
+	}
 	return c, s.inTx(ctx, func(q db.DBTX) error { return s.storeLook(ctx, q, a, ts, c.targets, ask) })
 }
 
@@ -93,6 +106,9 @@ func (s *Service) storeLook(ctx context.Context, q db.DBTX, a *account, ts []tar
 		return err
 	}
 	for i := range got {
+		if got[i].silent != nil {
+			continue // it stays as it was
+		}
 		p := got[i].problem
 		if !ask && p == "" && ts[i].problem == problemRefused {
 			p = problemRefused

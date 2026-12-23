@@ -395,6 +395,8 @@ where the answer is already known. Refusals name the limit and when it ends.
    | the member blocked | `rejected` |
    | the form switched off, the target removed, another account than it was queued for | `failed`, with *Retry* |
 
+   A repository that is unavailable, or for which GitHub answers with an error, holds its own filings
+   only; the mode, the account, a limit or no connection hold them all.
 3. **Then** it posts, with 30 seconds to answer.
 
    | Answer | Then |
@@ -422,7 +424,8 @@ a list further behind would allow one duplicate. The repeat check doesn't apply 
 ### 10. After filing
 
 - **The reporter** gets the link on the card, or by DM when it came later (filed, rejected with the
-  reason, failed, expired). A closed DM is noted; **`/issue mine`** lists the member's filings, their
+  reason, failed, expired). A closed DM is noted, one that fails otherwise is sent again, ten times at
+  most; **`/issue mine`** lists the member's filings, their
   state and links.
 - **Staff**, on the dashboard: *Close* (not planned, an optional comment), *Remove text* (title and body
   replaced, then closed, the stored body dropped; GitHub keeps the edit history, and deleting needs an

@@ -89,11 +89,16 @@ doesn't answer.
 repositories* (available of all) and the queue *Issues*. Each problem leads to GitHub → Setup.
 Degraded by an issue that waits for over an hour (not while the mode is Off), by issues that failed or lost a label in the last 24
 hours, by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
-unavailable repository, a form that is switched on but can't be offered, and three checks, or three
-reads of a repository's forms, in a row that failed. Connecting starts those counts over. The row's `No GitHub token` is about `GITHUB_TOKEN` and the index alone.
+unavailable repository, a form that is switched on but can't be offered, and three checks of the
+account, reads of a repository or reads of its forms in a row that failed; a repository is named. Connecting starts those counts over. The row's `No GitHub token` is about `GITHUB_TOKEN` and the index alone.
 
 The job runs in Shadow as in On; with the module Off nothing runs and the page is gone. In Shadow there
 is no `/issue`, and the job `filing-send` doesn't run: what waits stays, and is sent once the module is On.
+
+The job also drops drafts after 48 hours and the texts of issues 30 days after they ended, every hour, in
+Shadow too. **With the module Off, or down for invalid settings, nothing drops them**: a module that isn't
+built has no jobs ([ADR 0020](adr/0020-module-modes.md)). They go at the next start in Shadow or On; an
+old draft is never offered again.
 
 ## Token
 
@@ -159,7 +164,8 @@ else its label.
 
 `/issue mine` lists the member's last ten with their state. A result that comes when the card can't be
 edited any more (after 15 minutes, or a restart) is a DM in the server's language; with DMs closed only
-`/issue mine` has it.
+`/issue mine` has it. A DM that fails for another reason is sent again after 1 minute, doubling to 1 hour,
+ten times at most.
 
 ### Who and how much
 
@@ -208,6 +214,11 @@ twice, and none is lost without a word**, whatever happens in between:
    text starts with the filing's own mark, 128 random bits. Not there three times: it is sent
    once more, and when that is unclear too and not there, it fails. A look GitHub doesn't answer says
    nothing and is repeated every 5 minutes.
+
+**What holds one issue holds no other.** A repository that is unavailable, or for which GitHub answers with
+an error (`451`, `5xx`, something unreadable), keeps its own issues waiting and is asked again every 5
+minutes. Only what concerns them all holds the whole queue: the mode Off, the account, a server limit, a
+rate limit, a timeout or a lost connection. An issue submitted meanwhile says `Waiting` and why at once.
 
 A filing whose form was switched off, whose repository was removed or whose account was replaced by
 another fails and says so. What waits 14 days expires; an unclear one then fails.

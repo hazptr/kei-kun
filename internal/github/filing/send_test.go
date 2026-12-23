@@ -558,7 +558,7 @@ func TestExpiry(t *testing.T) {
 	if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], "waited 14 days") {
 		t.Errorf("DMs %q", dms)
 	}
-	e.dms.state = cases.DMFailed
+	e.dms.state, e.dms.refused = cases.DMFailed, true
 	e.clk.add(tellAgain)
 	e.work()
 	e.clk.add(tellAgain)
@@ -567,10 +567,221 @@ func TestExpiry(t *testing.T) {
 		t.Errorf("DMs %q, want one more and then none", dms)
 	}
 	e.clk.add(bodyFor)
-	e.work()
+	e.step()
 	var body *string
 	if err := e.pool.QueryRow(t.Context(), `SELECT body FROM github_filings`).Scan(&body); err != nil || body != nil {
 		t.Errorf("body %v, %v", body, err)
+	}
+}
+
+// TestDMRetried: a DM Discord didn't take is sent again, also after a restart, unless the member takes
+// none; it isn't tried forever.
+func TestDMRetried(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		refused bool
+		fails   time.Duration
+		first   int // the DMs tried while they fail
+		then    int
+		told    told
+	}{
+		{"an error", false, 90 * time.Second, 2, 1, toldDM},
+		{"closed DMs", true, time.Hour, 1, 0, toldClosed},
+		{"an error that lasts", false, 48 * time.Hour, maxTells, 0, toldFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.ready()
+			e.file(alice, "Broken")
+			e.restart()
+			e.dms.state, e.dms.refused = cases.DMFailed, tt.refused
+			e.work()
+			e.restart()
+			e.work() // woken, but not due
+			e.workFor(tt.fails)
+			if dms := e.dms.texts(); len(dms) != tt.first {
+				t.Errorf("%d DMs, want %d", len(dms), tt.first)
+			}
+			e.dms.state, e.dms.refused = cases.DMSent, false
+			e.workFor(24 * time.Hour)
+			if dms := e.dms.texts(); len(dms) != tt.then || tt.then == 1 && !strings.Contains(dms[0], "Filed: ") {
+				t.Errorf("DMs %q, want %d", dms, tt.then)
+			}
+			var got told
+			if err := e.pool.QueryRow(t.Context(), `SELECT told FROM github_filings`).Scan(&got); err != nil || got != tt.told {
+				t.Errorf("told %q, %v, want %q", got, err, tt.told)
+			}
+		})
+	}
+}
+
+// TestRepositoryFails: a repository GitHub keeps answering an error for holds its own issues and no
+// others, and health names it.
+func TestRepositoryFails(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusUnavailableForLegalReasons, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.ready2()
+			e.acc.trusted = append(e.acc.trusted, alice)
+			e.gh.edit(func() { e.gh.status["/repos/Example/App"] = status })
+			for _, title := range []string{"A", "B", "C"} {
+				e.submit(alice, "bug", title)
+			}
+			e.gh.requests()
+			e.submit(alice, "docs", "Docs")
+			e.workFor(time.Minute)
+			e.wantMade("Docs")
+			e.wantState("A", "queued github")
+			e.wantState("C", "queued github")
+			asked := func() (n int) {
+				for _, r := range e.gh.requests() {
+					if strings.HasPrefix(r, "GET /repos/Example/App ") {
+						n++
+					}
+				}
+				return n
+			}
+			if n := asked(); n != 1 {
+				t.Errorf("asked %d times for a repository with three issues", n)
+			}
+			if got := e.submit(alice, "bug", "D").text; got != "Waiting: GitHub isn't answering." {
+				t.Errorf("another issue for it: %q", got)
+			}
+			if got := e.submit(alice, "docs", "Docs 2").text; got != "Sending." {
+				t.Errorf("another issue for the other: %q", got)
+			}
+			e.workFor(12 * time.Hour)
+			e.wantMade("Docs", "Docs 2")
+			for _, p := range []string{"Example/App: GitHub isn't answering", "Issues waiting for over an hour"} {
+				if got := e.problems(); !slices.Contains(got, p) || len(got) != 2 {
+					t.Errorf("problems %q, want %q", got, p)
+				}
+			}
+			e.gh.edit(func() { clear(e.gh.status) })
+			e.workFor(time.Hour)
+			if n := len(e.gh.titles()); n != 6 {
+				t.Errorf("%d issues once it answers", n)
+			}
+			if got := e.problems(); len(got) != 0 {
+				t.Errorf("problems once it answers %q", got)
+			}
+		})
+	}
+}
+
+// TestSubmittedWhileHeld: an issue submitted while the queue waits says so at once, and nothing
+// edits the card to the same.
+func TestSubmittedWhileHeld(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		hold func(e *env)
+		want string
+	}{
+		{"rate limit", func(e *env) {
+			e.s.Client.mu.Lock()
+			defer e.s.Client.mu.Unlock()
+			e.s.Client.blocked = e.clk.now().Add(time.Hour)
+		}, "Waiting: GitHub isn't answering."},
+		{"connections break", func(e *env) {
+			e.gh.edit(func() {
+				e.gh.hold = func(*http.Request) { panic(http.ErrAbortHandler) } //nolint:forbidigo // how a handler breaks its connection
+			})
+		}, "Waiting: GitHub isn't answering."},
+		{"server limit", func(e *env) { e.set.ServerHourly = 1 }, "Waiting: server limit reached."},
+		{"token refused", func(e *env) { e.gh.edit(func() { delete(e.gh.tokens, tokenA) }) }, "Waiting: GitHub account not connected."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.ready2()
+			e.submit(alice, "bug", "First")
+			e.work()
+			tt.hold(e)
+			e.submit(alice, "bug", "Second")
+			e.workFor(20 * time.Second)
+			edits := len(e.rest.Edits())
+			if got := e.submit(bob, "docs", "Third").text; got != tt.want {
+				t.Errorf("submit: %q, want %q", got, tt.want)
+			}
+			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+tt.want) {
+				t.Errorf("mine: %q", got)
+			}
+			e.work()
+			if n := len(e.rest.Edits()); n != edits {
+				t.Errorf("%d more edits", n-edits)
+			}
+			// One committed as the hold began doesn't know of it yet.
+			e.sql(`UPDATE github_filings SET reason = '' WHERE title = 'Third'`)
+			e.work()
+			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+tt.want) {
+				t.Errorf("mine once the job ran: %q", got)
+			}
+		})
+	}
+}
+
+// TestSubmitFindsHold: the first issue a full server limit holds says so, before the job has looked.
+func TestSubmitFindsHold(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready2()
+	e.submit(alice, "bug", "First")
+	e.work()
+	e.restart()
+	e.set.ServerHourly = 1
+	if got := e.submit(bob, "docs", "Second").text; got != "Waiting: server limit reached." {
+		t.Errorf("submit: %q", got)
+	}
+}
+
+// TestCheckingShown: the card says that GitHub is searched, as /issue mine does.
+func TestCheckingShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.gh.edit(func() { e.gh.plan = []string{"cut"} })
+	e.file(alice, "Broken")
+	e.work()
+	const want = "Waiting: checking whether GitHub has it."
+	if edits := e.rest.Edits(); len(edits) != 1 || *edits[0].Content != want {
+		t.Errorf("card %+v", edits)
+	}
+	if got := e.command(alice, "mine", "").text; !strings.Contains(got, want) {
+		t.Errorf("mine: %q", got)
+	}
+}
+
+// TestKept: old texts and drafts go although nothing is sent, as in Shadow, and without an account.
+func TestKept(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.file(alice, "Broken")
+	e.work()
+	e.write(alice, "Draft", "x")
+	call[Account](e, "POST "+PathDisconnect, map[string]any{})
+	left := func() (n int) {
+		t.Helper()
+		err := e.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM github_drafts) + 10 * (SELECT count(body) FROM github_filings)`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, tt := range []struct {
+		after time.Duration
+		want  int
+	}{{draftFor - time.Hour, 11}, {time.Hour, 10}, {bodyFor - draftFor, 0}} {
+		e.clk.add(tt.after)
+		e.step()
+		if n := left(); n != tt.want {
+			t.Errorf("%v later: %d kept, want %d", tt.after, n, tt.want)
+		}
 	}
 }
 

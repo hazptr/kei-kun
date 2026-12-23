@@ -29,7 +29,8 @@ CREATE SEQUENCE github_filing_numbers;
 -- body dropped 30 days after the filing ended. attempt_at and attempts are the last request and how
 -- many there were, search_from the oldest time by GitHub's clock an issue of theirs can have, looks
 -- the reads since that didn't find it, resent that it was queued again after three. reason is why it
--- waits or failed. told and logged: the member has the outcome, the mod log the issue.
+-- waits or failed. told and logged: the member has the outcome, the mod log the issue. tells are the DMs
+-- that failed, tell_at when the next one is due.
 CREATE TABLE github_filings (
     guild_id     BIGINT      NOT NULL,
     number       BIGINT      NOT NULL,
@@ -60,7 +61,9 @@ CREATE TABLE github_filings (
     issue        INTEGER     CHECK (issue > 0),
     dropped      TEXT[]      NOT NULL DEFAULT '{}',
     finished_at  TIMESTAMPTZ,
-    told         TEXT        NOT NULL DEFAULT '' CHECK (told IN ('', 'card', 'dm', 'closed')),
+    told         TEXT        NOT NULL DEFAULT '' CHECK (told IN ('', 'card', 'dm', 'closed', 'failed')),
+    tells        INTEGER     NOT NULL DEFAULT 0,
+    tell_at      TIMESTAMPTZ,
     logged       BOOLEAN     NOT NULL DEFAULT false,
     PRIMARY KEY (guild_id, number),
     UNIQUE (guild_id, draft_id),
@@ -73,6 +76,7 @@ CREATE TABLE github_filings (
 CREATE INDEX github_filings_open ON github_filings (guild_id, status, next_at, number) WHERE finished_at IS NULL;
 CREATE INDEX github_filings_user ON github_filings (guild_id, user_id, submitted_at DESC);
 CREATE INDEX github_filings_submitted ON github_filings (guild_id, submitted_at DESC);
+CREATE INDEX github_filings_finished ON github_filings (guild_id, finished_at DESC) WHERE finished_at IS NOT NULL;
 CREATE INDEX github_filings_attempt ON github_filings (guild_id, attempt_at DESC) WHERE attempt_at IS NOT NULL;
 CREATE INDEX github_filings_untold ON github_filings (guild_id, number) WHERE finished_at IS NOT NULL AND (told = '' OR NOT logged);
 CREATE INDEX github_filings_body ON github_filings (guild_id, finished_at) WHERE body IS NOT NULL;

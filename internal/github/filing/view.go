@@ -24,6 +24,8 @@ const (
 	// rowButtons is Discord's buttons in a row.
 	rowButtons = 5
 	bodyFile   = "issue.md"
+	// maxDescription is an embed's description at most, in UTF-16 units: Discord's limit.
+	maxDescription = 4096
 	// maxShownTitle cuts a title in a list.
 	maxShownTitle = 100
 )
@@ -233,7 +235,7 @@ func outcome(f *filing) core.Msg {
 	case statusExpired:
 		return msgResultExpired()
 	case statusUnclear:
-		return msgResultWaiting(msgReasonChecking())
+		return msgResultWaiting(reasonChecking.msg())
 	case statusQueued:
 		if f.reason != "" {
 			return msgResultWaiting(f.reason.msg())
@@ -256,6 +258,8 @@ func (r reason) msg() core.Msg {
 		return msgReasonTarget()
 	case reasonLimit:
 		return msgReasonLimit()
+	case reasonChecking:
+		return msgReasonChecking()
 	case reasonUnclear:
 		return msgReasonUnclear()
 	case reasonFormOff:
@@ -289,17 +293,21 @@ func resultView(pr *i18n.Printer, f *filing) view {
 // waitingView is a submitted issue that can't be sent yet.
 func waitingView(pr *i18n.Printer, why reason) view { return text(pr, msgResultWaiting(why.msg())) }
 
-// mineView lists a member's filings.
+// mineView lists a member's filings, the newest that fit.
 func mineView(pr *i18n.Printer, fs []filing) view {
 	if len(fs) == 0 {
 		return text(pr, msgMineNone())
 	}
-	lines := make([]string, len(fs))
+	var lines strings.Builder
 	for i := range fs {
 		f := &fs[i]
-		lines[i] = pr.Text(msgMineRow(discordfmt.Inline(discordfmt.Cut(f.title, maxShownTitle, asIs)), outcome(f), discordfmt.Relative(f.submitted)))
+		line := pr.Text(msgMineRow(discordfmt.Inline(discordfmt.Cut(f.title, maxShownTitle, asIs)), outcome(f), discordfmt.Relative(f.submitted))) + "\n"
+		if discordfmt.Units(lines.String())+discordfmt.Units(line) > maxDescription {
+			break
+		}
+		lines.WriteString(line)
 	}
-	e := discord.NewEmbed().WithTitle(pr.Text(msgMineTitle())).WithColor(discordfmt.ColorBlue).WithDescription(strings.Join(lines, "\n"))
+	e := discord.NewEmbed().WithTitle(pr.Text(msgMineTitle())).WithColor(discordfmt.ColorBlue).WithDescription(strings.TrimSuffix(lines.String(), "\n"))
 	return view{embed: &e}
 }
 

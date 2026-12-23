@@ -88,6 +88,26 @@ func (s *Service) forgetReads() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clear(s.reads)
+	clear(s.silent)
+}
+
+// noteTarget keeps whether GitHub answered for target id; nil: it did.
+func (s *Service) noteTarget(id int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		delete(s.silent, id)
+		return
+	}
+	s.silent[id] = readFailure{err: err, times: s.silent[id].times + 1, again: s.Now().Add(retryEvery)}
+}
+
+// silence is why GitHub didn't answer for target id last time; false when it did.
+func (s *Service) silence(id int64) (readFailure, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.silent[id]
+	return f, ok
 }
 
 // readFailed is why t's forms couldn't be read last time; false when they were, or while t's own

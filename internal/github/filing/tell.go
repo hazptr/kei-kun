@@ -23,8 +23,11 @@ const (
 	cardFor = 14 * time.Minute
 	// cardReady is how long the answer may take to reach Discord before the card counts as lost.
 	cardReady = 10 * time.Second
-	// tellAgain is when a DM that had to wait is tried again.
-	tellAgain = time.Minute
+	// tellAgain is when a DM that had to wait or failed is tried again: twice as long after each
+	// failure, up to maxTellAgain, until maxTells have failed.
+	tellAgain    = time.Minute
+	maxTellAgain = time.Hour
+	maxTells     = 10
 	// tellTimeout bounds one message.
 	tellTimeout = 10 * time.Second
 	// maxUntold bounds one round of telling.
@@ -43,10 +46,10 @@ type card struct {
 }
 
 // addCard registers the message about filing number before anything can happen to it.
-func (s *Service) addCard(number int64, i discord.Interaction, pr *i18n.Printer) {
+func (s *Service) addCard(number int64, i discord.Interaction, pr *i18n.Printer, shown reason) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cards[number] = &card{app: i.ApplicationID(), token: i.Token(), pr: pr, since: s.Now()}
+	s.cards[number] = &card{app: i.ApplicationID(), token: i.Token(), pr: pr, since: s.Now(), shown: shown}
 }
 
 // readyCard notes that Discord has the message; dropCard that it doesn't, or isn't needed.
@@ -79,11 +82,10 @@ func (s *Service) cardOf(number int64) (c card, ok, pending bool) {
 // tellStep tells members and the mod log what became of filings, each once, and members whose card
 // can still be edited why theirs waits.
 func (s *Service) tellStep(ctx context.Context) (time.Time, error) {
-	rows, err := listUntold(ctx, s.Pool, s.GuildID, maxUntold)
+	rows, err := listUntold(ctx, s.Pool, s.GuildID, s.stamp(), maxUntold)
 	if err != nil {
 		return time.Time{}, err
 	}
-	var next time.Time
 	for i := range rows {
 		f := &rows[i]
 		if !f.logged {
@@ -94,13 +96,10 @@ func (s *Service) tellStep(ctx context.Context) (time.Time, error) {
 				return time.Time{}, err
 			}
 		}
-		if f.told != toldNot {
-			continue
-		}
-		how, again := s.tell(ctx, &f.filing)
+		how, again := s.tell(ctx, f)
 		if how == toldNot {
-			if next.IsZero() || again.Before(next) {
-				next = again
+			if err := tellLater(ctx, s.Pool, s.GuildID, f.number, f.tells, again); err != nil {
+				return time.Time{}, err
 			}
 			continue
 		}
@@ -109,18 +108,21 @@ func (s *Service) tellStep(ctx context.Context) (time.Time, error) {
 			return time.Time{}, err
 		}
 	}
-	return next, s.tellWaiting(ctx)
+	if werr := s.tellWaiting(ctx); werr != nil {
+		return time.Time{}, werr
+	}
+	return nextTell(ctx, s.Pool, s.GuildID)
 }
 
 // tell tells f's member what became of it, on the card while that can be edited, else in a DM; toldNot:
-// try again then.
-func (s *Service) tell(ctx context.Context, f *filing) (how told, again time.Time) {
+// try again then. It counts in f the DMs that failed.
+func (s *Service) tell(ctx context.Context, f *untold) (how told, again time.Time) {
 	c, ok, pending := s.cardOf(f.number)
 	if pending {
-		return toldNot, s.Now().Add(time.Second)
+		return toldNot, s.stamp().Add(time.Second)
 	}
 	if ok {
-		if s.editCard(ctx, &c, resultView(c.pr, f)) {
+		if s.editCard(ctx, &c, resultView(c.pr, &f.filing)) {
 			return toldCard, time.Time{}
 		}
 		s.dropCard(f.number)
@@ -128,14 +130,20 @@ func (s *Service) tell(ctx context.Context, f *filing) (how told, again time.Tim
 	ctx, cancel := context.WithTimeout(ctx, tellTimeout)
 	defer cancel()
 	pr := s.Locales.ForServer()
-	switch s.DMs.SendDM(ctx, f.user, cases.DMAutomatic, resultEmbed(pr, f)) {
-	case cases.DMSent:
+	dm, refused := s.DMs.TryDM(ctx, f.user, cases.DMAutomatic, resultEmbed(pr, &f.filing))
+	switch {
+	case dm == cases.DMSent:
 		return toldDM, time.Time{}
-	case cases.DMSkipped:
-		return toldNot, s.Now().Add(tellAgain)
-	default:
+	case dm == cases.DMSkipped:
+		return toldNot, s.stamp().Add(tellAgain)
+	case refused:
 		return toldClosed, time.Time{}
 	}
+	f.tells++
+	if f.tells >= maxTells {
+		return toldFailed, time.Time{}
+	}
+	return toldNot, s.stamp().Add(min(tellAgain<<(f.tells-1), maxTellAgain))
 }
 
 // tellWaiting shows on the cards why their filings wait, and forgets those too old to edit.

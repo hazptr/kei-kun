@@ -171,8 +171,8 @@ WHERE guild_id = $1 AND updated_at <= sqlc.arg(before);
 
 -- name: InsertFiling :exec
 INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels,
-                            assignees, issue_type, mark, repeat_hash, submitted_at, next_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(now)::timestamptz,
+                            assignees, issue_type, mark, repeat_hash, reason, submitted_at, next_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, sqlc.arg(now)::timestamptz,
         sqlc.arg(now)::timestamptz);
 
 -- name: FilingOfDraft :one
@@ -220,10 +220,10 @@ FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NULL;
 
 -- name: CountOutcomes :one
--- How many failed since then, and how many are without a label of their form.
+-- Of what ended since then: how many failed, and how many are without a label of their form.
 SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
 FROM github_filings
-WHERE guild_id = $1 AND submitted_at > sqlc.arg(since);
+WHERE guild_id = $1 AND finished_at > sqlc.arg(since)::timestamptz;
 
 -- name: PublishedSince :many
 -- When requests that did or may have created an issue were made since then, newest first.
@@ -281,6 +281,12 @@ UPDATE github_filings
 SET reason = $2
 WHERE guild_id = $1 AND status = 'queued' AND reason <> $2;
 
+-- name: HoldRepository :exec
+-- What is queued for one repository waits until next_at.
+UPDATE github_filings
+SET reason = $3, next_at = sqlc.arg(next_at)::timestamptz
+WHERE guild_id = $1 AND repo_id = $2 AND status = 'queued' AND next_at < sqlc.arg(next_at)::timestamptz;
+
 -- name: MarkUnclear :execrows
 UPDATE github_filings
 SET status = 'unclear', looks = 0, next_at = $4
@@ -323,10 +329,11 @@ WHERE guild_id = $1 AND body IS NOT NULL AND finished_at <= sqlc.arg(before)::ti
 SELECT EXISTS (SELECT FROM github_filings WHERE guild_id = $1 AND repo_id = $2 AND issue = sqlc.arg(issue)::integer);
 
 -- name: Untold :many
--- Ended filings the member or the mod log has still to hear of.
-SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, told, logged
+-- Ended filings the member or the mod log is to hear of now.
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, logged, tells
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+  AND (tell_at IS NULL OR tell_at <= sqlc.arg(now)::timestamptz)
 ORDER BY number
 LIMIT sqlc.arg(max_rows);
 
@@ -335,13 +342,24 @@ UPDATE github_filings
 SET told = $3
 WHERE guild_id = $1 AND number = $2;
 
+-- name: TellLater :exec
+UPDATE github_filings
+SET tells = $3, tell_at = sqlc.arg(tell_at)::timestamptz
+WHERE guild_id = $1 AND number = $2;
+
+-- name: NextTell :one
+SELECT min(tell_at)::timestamptz AS tell_at
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+HAVING min(tell_at) IS NOT NULL;
+
 -- name: SetLogged :exec
 UPDATE github_filings
 SET logged = true
 WHERE guild_id = $1 AND number = $2;
 
 -- name: Waiting :many
--- Why each of these filings waits.
-SELECT number, reason
+-- Why each of these filings waits; an unclear one is being looked for.
+SELECT number, status, reason
 FROM github_filings
-WHERE guild_id = $1 AND number = ANY (sqlc.arg(numbers)::bigint[]) AND finished_at IS NULL AND reason <> '';
+WHERE guild_id = $1 AND number = ANY (sqlc.arg(numbers)::bigint[]) AND finished_at IS NULL AND (reason <> '' OR status = 'unclear');

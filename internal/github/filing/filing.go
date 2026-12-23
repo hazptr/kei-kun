@@ -100,7 +100,7 @@ type caches interface {
 
 // dmSender sends members their DMs (cases.Service).
 type dmSender interface {
-	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
+	TryDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) (dm cases.DM, refused bool)
 }
 
 // cardEditor edits the answer to an interaction (the client's Rest).
@@ -165,6 +165,7 @@ type Service struct {
 	changing chan struct{}
 	reading  chan struct{}
 	wake     chan struct{}
+	bound    func(context.Context) (context.Context, context.CancelFunc) // db.Bound; tests of a queue on the lock have none
 	// submitted wakes the send job.
 	submitted chan struct{}
 	// readForms asks the job for the forms now, whenever they were read last.
@@ -177,6 +178,10 @@ type Service struct {
 	failures int
 	// reads are the targets whose forms couldn't be read last time, by repository ID.
 	reads map[int64]readFailure
+	// silent are the targets GitHub doesn't answer for, by repository ID, while it answers otherwise.
+	silent map[int64]readFailure
+	// held is what kept the whole queue waiting last, until then.
+	held heldError
 	// cards are the messages that show what becomes of a filing, by its number.
 	cards map[int64]*card
 }
@@ -185,20 +190,21 @@ type Service struct {
 type readFailure struct {
 	err   error
 	times int
+	again time.Time // when the target is read again; a silent one's only
 }
 
 // New returns the service.
 func New(d Deps) *Service {
 	s := &Service{
-		Deps: d, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
-		submitted: make(chan struct{}, 1), reads: map[int64]readFailure{}, cards: map[int64]*card{},
+		Deps: d, bound: db.Bound, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		submitted: make(chan struct{}, 1), reads: map[int64]readFailure{}, silent: map[int64]readFailure{}, cards: map[int64]*card{},
 	}
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s
 }
 
 // Job is filing's background job: the account and target checks, the forms, the expiry notices and
-// a token's revocation. It needs no GITHUB_TOKEN and runs in Shadow too.
+// a token's revocation, and dropping what isn't kept. It needs no GITHUB_TOKEN and runs in Shadow too.
 func (s *Service) Job() core.Job { return core.Job{Name: "filing", Run: s.run} }
 
 // kick wakes the job.
@@ -222,6 +228,7 @@ func hold(ctx context.Context, turn chan struct{}) (release func(), err error) {
 // schedule is when the job's work is due; the job's only.
 type schedule struct {
 	connection time.Time // the connectedAt it is for
+	drop       time.Time
 	check      time.Time
 	forms      time.Time
 	revoke     time.Time
@@ -259,6 +266,9 @@ func (s *Service) step(ctx context.Context, due *schedule) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	next := s.Now().Add(checkEvery)
+	if err := s.dropOld(ctx, due); err != nil {
+		return time.Time{}, err
+	}
 	running, err := s.revokeStep(ctx, due)
 	if err != nil {
 		return time.Time{}, err
@@ -283,6 +293,23 @@ func (s *Service) step(ctx context.Context, due *schedule) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return earlier(next, earlier(due.forms, due.check)), nil
+}
+
+// dropOld drops the texts and drafts that aren't kept longer. It is here and not in the send job, as
+// that one doesn't run in Shadow.
+func (s *Service) dropOld(ctx context.Context, due *schedule) error {
+	now := s.stamp()
+	if now.Before(due.drop) {
+		return nil
+	}
+	if err := dropBodies(ctx, s.Pool, s.GuildID, now.Add(-bodyFor)); err != nil {
+		return err
+	}
+	if err := purgeDrafts(ctx, s.Pool, s.GuildID, now.Add(-draftFor)); err != nil {
+		return err
+	}
+	due.drop = now.Add(checkEvery)
+	return nil
 }
 
 // checkStep reads the account and its targets when that is due.
@@ -342,6 +369,10 @@ func isGitHub(err error) bool {
 	return limited || isUnexpected(err) || errors.Is(err, errConnect) || errors.Is(err, errTimeout) ||
 		errors.Is(err, errResponse) || errors.Is(err, context.DeadlineExceeded)
 }
+
+// isRepository reports whether err, of a read of one repository, is that one's alone: GitHub answered,
+// so the connection, the token and the limits are fine.
+func isRepository(err error) bool { return isUnexpected(err) || errors.Is(err, errResponse) }
 
 // isUnreadable reports whether err is a stored token that no longer opens.
 func isUnreadable(err error) bool {

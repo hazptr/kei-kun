@@ -111,7 +111,7 @@ func (q *Queries) CountOpen(ctx context.Context, db DBTX, guildID int64) (CountO
 const countOutcomes = `-- name: CountOutcomes :one
 SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
 FROM github_filings
-WHERE guild_id = $1 AND submitted_at > $2
+WHERE guild_id = $1 AND finished_at > $2::timestamptz
 `
 
 type CountOutcomesParams struct {
@@ -124,7 +124,7 @@ type CountOutcomesRow struct {
 	Unlabelled int64
 }
 
-// How many failed since then, and how many are without a label of their form.
+// Of what ended since then: how many failed, and how many are without a label of their form.
 func (q *Queries) CountOutcomes(ctx context.Context, db DBTX, arg CountOutcomesParams) (CountOutcomesRow, error) {
 	row := db.QueryRow(ctx, countOutcomes, arg.GuildID, arg.Since)
 	var i CountOutcomesRow
@@ -507,11 +507,35 @@ func (q *Queries) HoldAll(ctx context.Context, db DBTX, arg HoldAllParams) error
 	return err
 }
 
+const holdRepository = `-- name: HoldRepository :exec
+UPDATE github_filings
+SET reason = $3, next_at = $4::timestamptz
+WHERE guild_id = $1 AND repo_id = $2 AND status = 'queued' AND next_at < $4::timestamptz
+`
+
+type HoldRepositoryParams struct {
+	GuildID int64
+	RepoID  int64
+	Reason  string
+	NextAt  time.Time
+}
+
+// What is queued for one repository waits until next_at.
+func (q *Queries) HoldRepository(ctx context.Context, db DBTX, arg HoldRepositoryParams) error {
+	_, err := db.Exec(ctx, holdRepository,
+		arg.GuildID,
+		arg.RepoID,
+		arg.Reason,
+		arg.NextAt,
+	)
+	return err
+}
+
 const insertFiling = `-- name: InsertFiling :exec
 INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels,
-                            assignees, issue_type, mark, repeat_hash, submitted_at, next_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::timestamptz,
-        $17::timestamptz)
+                            assignees, issue_type, mark, repeat_hash, reason, submitted_at, next_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::timestamptz,
+        $18::timestamptz)
 `
 
 type InsertFilingParams struct {
@@ -531,6 +555,7 @@ type InsertFilingParams struct {
 	IssueType  string
 	Mark       []byte
 	RepeatHash []byte
+	Reason     string
 	Now        time.Time
 }
 
@@ -552,6 +577,7 @@ func (q *Queries) InsertFiling(ctx context.Context, db DBTX, arg InsertFilingPar
 		arg.IssueType,
 		arg.Mark,
 		arg.RepeatHash,
+		arg.Reason,
 		arg.Now,
 	)
 	return err
@@ -963,6 +989,20 @@ func (q *Queries) NextQueued(ctx context.Context, db DBTX, arg NextQueuedParams)
 		&i.Resent,
 	)
 	return i, err
+}
+
+const nextTell = `-- name: NextTell :one
+SELECT min(tell_at)::timestamptz AS tell_at
+FROM github_filings
+WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+HAVING min(tell_at) IS NOT NULL
+`
+
+func (q *Queries) NextTell(ctx context.Context, db DBTX, guildID int64) (time.Time, error) {
+	row := db.QueryRow(ctx, nextTell, guildID)
+	var tell_at time.Time
+	err := row.Scan(&tell_at)
+	return tell_at, err
 }
 
 const nextUnclear = `-- name: NextUnclear :one
@@ -1573,16 +1613,41 @@ func (q *Queries) SubmittedBy(ctx context.Context, db DBTX, arg SubmittedByParam
 	return items, nil
 }
 
+const tellLater = `-- name: TellLater :exec
+UPDATE github_filings
+SET tells = $3, tell_at = $4::timestamptz
+WHERE guild_id = $1 AND number = $2
+`
+
+type TellLaterParams struct {
+	GuildID int64
+	Number  int64
+	Tells   int32
+	TellAt  time.Time
+}
+
+func (q *Queries) TellLater(ctx context.Context, db DBTX, arg TellLaterParams) error {
+	_, err := db.Exec(ctx, tellLater,
+		arg.GuildID,
+		arg.Number,
+		arg.Tells,
+		arg.TellAt,
+	)
+	return err
+}
+
 const untold = `-- name: Untold :many
-SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, told, logged
+SELECT number, repo, title, status, reason, issue, dropped, user_id, submitted_at, logged, tells
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NOT NULL AND (told = '' OR NOT logged)
+  AND (tell_at IS NULL OR tell_at <= $2::timestamptz)
 ORDER BY number
-LIMIT $2
+LIMIT $3
 `
 
 type UntoldParams struct {
 	GuildID int64
+	Now     time.Time
 	MaxRows int32
 }
 
@@ -1596,13 +1661,13 @@ type UntoldRow struct {
 	Dropped     []string
 	UserID      int64
 	SubmittedAt time.Time
-	Told        string
 	Logged      bool
+	Tells       int32
 }
 
-// Ended filings the member or the mod log has still to hear of.
+// Ended filings the member or the mod log is to hear of now.
 func (q *Queries) Untold(ctx context.Context, db DBTX, arg UntoldParams) ([]UntoldRow, error) {
-	rows, err := db.Query(ctx, untold, arg.GuildID, arg.MaxRows)
+	rows, err := db.Query(ctx, untold, arg.GuildID, arg.Now, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -1620,8 +1685,8 @@ func (q *Queries) Untold(ctx context.Context, db DBTX, arg UntoldParams) ([]Unto
 			&i.Dropped,
 			&i.UserID,
 			&i.SubmittedAt,
-			&i.Told,
 			&i.Logged,
+			&i.Tells,
 		); err != nil {
 			return nil, err
 		}
@@ -1634,9 +1699,9 @@ func (q *Queries) Untold(ctx context.Context, db DBTX, arg UntoldParams) ([]Unto
 }
 
 const waiting = `-- name: Waiting :many
-SELECT number, reason
+SELECT number, status, reason
 FROM github_filings
-WHERE guild_id = $1 AND number = ANY ($2::bigint[]) AND finished_at IS NULL AND reason <> ''
+WHERE guild_id = $1 AND number = ANY ($2::bigint[]) AND finished_at IS NULL AND (reason <> '' OR status = 'unclear')
 `
 
 type WaitingParams struct {
@@ -1646,10 +1711,11 @@ type WaitingParams struct {
 
 type WaitingRow struct {
 	Number int64
+	Status string
 	Reason string
 }
 
-// Why each of these filings waits.
+// Why each of these filings waits; an unclear one is being looked for.
 func (q *Queries) Waiting(ctx context.Context, db DBTX, arg WaitingParams) ([]WaitingRow, error) {
 	rows, err := db.Query(ctx, waiting, arg.GuildID, arg.Numbers)
 	if err != nil {
@@ -1659,7 +1725,7 @@ func (q *Queries) Waiting(ctx context.Context, db DBTX, arg WaitingParams) ([]Wa
 	var items []WaitingRow
 	for rows.Next() {
 		var i WaitingRow
-		if err := rows.Scan(&i.Number, &i.Reason); err != nil {
+		if err := rows.Scan(&i.Number, &i.Status, &i.Reason); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

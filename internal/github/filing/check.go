@@ -161,14 +161,20 @@ type found struct {
 	role    Role
 	problem problem
 	opens   Opens
+	silent  error // GitHub's answer when it was none; the rest says nothing then
 }
 
 // inspect reads each wanted target and, with ask, whether the token can open issues there (ADR
-// 0026 §2), which creates nothing. An error is GitHub's.
+// 0026 §2), which creates nothing. An error is GitHub's; without ask, one about a single target is that
+// target's, and the others are read.
 func (s *Service) inspect(ctx context.Context, tok secrets.Value, want []wanted, ask bool) ([]found, error) {
 	out := make([]found, len(want))
 	for i, w := range want {
 		f, err := s.inspectOne(ctx, tok, w)
+		if !ask && isRepository(err) {
+			out[i] = found{id: w.id, name: w.name, silent: err}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

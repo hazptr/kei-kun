@@ -23,8 +23,8 @@ const (
 	writeEvery = 2 * time.Second
 	// gateEvery is when what holds the queue is looked at again, unless it names a time.
 	gateEvery = 30 * time.Second
-	// tidyEvery is how often old rows are dropped.
-	tidyEvery = 10 * time.Minute
+	// expireEvery is how often what waited too long is ended.
+	expireEvery = 10 * time.Minute
 	// lookApart is the least time between two looks for the same issue.
 	lookApart = 15 * time.Second
 
@@ -39,9 +39,9 @@ func lookAt() []time.Duration { return []time.Duration{15 * time.Second, time.Mi
 
 // sender is the send job's own state; losing it to a restart costs nothing but a repeated notice.
 type sender struct {
-	begun  bool
-	write  time.Time // not before
-	tidied time.Time
+	begun   bool
+	write   time.Time // not before
+	expired time.Time // when what waited too long was last ended
 	// posted is until when the mod log knows of each server limit.
 	posted map[time.Duration]time.Time
 }
@@ -87,13 +87,13 @@ func (s *Service) sendStep(ctx context.Context, st *sender) (time.Time, error) {
 	if err := s.settleLast(ctx, st); err != nil {
 		return time.Time{}, err
 	}
-	if err := s.tidy(ctx, st); err != nil {
+	if err := s.expireStep(ctx, st); err != nil {
 		return time.Time{}, err
 	}
 	if err := s.lookStep(ctx); err != nil {
 		return time.Time{}, err
 	}
-	next := s.Now().Add(tidyEvery)
+	next := s.Now().Add(expireEvery)
 	for _, step := range []func() (time.Time, error){
 		func() (time.Time, error) { return s.writeStep(ctx, st) },
 		func() (time.Time, error) { return s.due(ctx, statusUnclear) }, // after writing, which may leave one
@@ -126,22 +126,16 @@ func (s *Service) settleLast(ctx context.Context, st *sender) error {
 	return nil
 }
 
-// tidy ends what waited too long and drops what isn't kept.
-func (s *Service) tidy(ctx context.Context, st *sender) error {
+// expireStep ends what waited too long.
+func (s *Service) expireStep(ctx context.Context, st *sender) error {
 	now := s.stamp()
-	if now.Before(st.tidied.Add(tidyEvery)) {
+	if now.Before(st.expired.Add(expireEvery)) {
 		return nil
 	}
 	if err := expire(ctx, s.Pool, s.GuildID, now.Add(-waitFor), now); err != nil {
 		return err
 	}
-	if err := dropBodies(ctx, s.Pool, s.GuildID, now.Add(-bodyFor)); err != nil {
-		return err
-	}
-	if err := purgeDrafts(ctx, s.Pool, s.GuildID, now.Add(-draftFor)); err != nil {
-		return err
-	}
-	st.tidied = now
+	st.expired = now
 	return nil
 }
 
@@ -224,10 +218,13 @@ func (s *Service) search(ctx context.Context, u *unclear) (*madeIssue, error) {
 	return nil, nil //nolint:nilnil // not found is an answer
 }
 
-// heldError is what keeps the whole queue waiting; until is when to look again.
+// heldError is what keeps the whole queue waiting; until is when to look again. most and window are the
+// server limit it is, if any.
 type heldError struct {
-	why   reason
-	until time.Time
+	why    reason
+	until  time.Time
+	most   int
+	window time.Duration
 }
 
 func (e *heldError) Error() string { return "waiting: " + string(e.why) }
@@ -278,6 +275,9 @@ func (s *Service) refusedToken(ctx context.Context, a *account, err error) error
 func (s *Service) writeStep(ctx context.Context, st *sender) (time.Time, error) {
 	now := s.stamp()
 	if now.Before(st.write) {
+		if h := s.heldNow(); h.why != "" { // what was submitted as the hold began doesn't know of it
+			return st.write, holdAll(ctx, s.Pool, s.GuildID, h.why)
+		}
 		return st.write, nil
 	}
 	f, ok, err := nextQueued(ctx, s.Pool, s.GuildID, now)
@@ -290,6 +290,12 @@ func (s *Service) writeStep(ctx context.Context, st *sender) (time.Time, error) 
 	err = s.file(ctx, st, &f)
 	if held, ok := errors.AsType[*heldError](err); ok {
 		st.write = held.until
+		s.mu.Lock()
+		s.held = *held
+		s.mu.Unlock()
+		if held.most > 0 {
+			s.postLimit(ctx, st, held.most, held.window, now)
+		}
 		return held.until, holdAll(ctx, s.Pool, s.GuildID, held.why)
 	}
 	if err != nil {
@@ -302,6 +308,31 @@ func (s *Service) writeStep(ctx context.Context, st *sender) (time.Time, error) 
 	return st.write, nil
 }
 
+// heldNow is what keeps the queue waiting, as the job found it; the zero heldError: nothing.
+func (s *Service) heldNow() heldError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Now().Before(s.held.until) {
+		return s.held
+	}
+	return heldError{}
+}
+
+// waits is why an issue submitted now for repository repo has to wait; "" when it doesn't.
+func (s *Service) waits(ctx context.Context, q db.DBTX, repo int64) (reason, error) {
+	if h := s.heldNow(); h.why != "" {
+		return h.why, nil
+	}
+	err := s.gate(ctx, q)
+	if held, ok := errors.AsType[*heldError](err); ok {
+		return held.why, nil
+	}
+	if f, silent := s.silence(repo); err == nil && silent && s.Now().Before(f.again) {
+		return reasonGitHub, nil
+	}
+	return "", err
+}
+
 // file sends f, unless something changed since it was queued. The connection can't change meanwhile,
 // so replacing or revoking a token waits for the request that uses it.
 func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
@@ -310,7 +341,7 @@ func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
 		return err
 	}
 	defer release()
-	if gerr := s.gate(ctx, s.Pool, st); gerr != nil { // before GitHub is asked anything
+	if gerr := s.gate(ctx, s.Pool); gerr != nil { // before GitHub is asked anything
 		return gerr
 	}
 	a, tok, err := s.working(ctx)
@@ -325,19 +356,25 @@ func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
 		return s.fail(ctx, f.attempt, reasonTargetGone)
 	}
 	if t.problem == problemRefused { // only a test on the dashboard tells whether that changed
-		return s.wait(ctx, f.attempt, reasonTarget)
+		return s.holdRepository(ctx, t.id, reasonTarget)
 	}
 	got, err := s.inspectOne(ctx, tok, wanted{name: t.name, id: t.id})
+	if isRepository(err) {
+		s.Log.WarnContext(ctx, "github isn't answering for a repository, its issues wait", slog.String("repository", t.name), slog.Any("err", err))
+		s.noteTarget(t.id, err)
+		return s.holdRepository(ctx, t.id, reasonGitHub)
+	}
 	if err != nil {
 		return s.heldBy(ctx, &a, err)
 	}
+	s.noteTarget(t.id, nil)
 	if cerr := checkedTarget(ctx, s.Pool, s.GuildID, t.id, got.role, got.problem); cerr != nil {
 		return cerr
 	}
 	if got.problem != "" {
-		return s.wait(ctx, f.attempt, reasonTarget)
+		return s.holdRepository(ctx, t.id, reasonTarget)
 	}
-	started, err := s.start(ctx, st, f, &a)
+	started, err := s.start(ctx, f, &a)
 	if err != nil || !started {
 		return err
 	}
@@ -361,14 +398,14 @@ func (s *Service) heldBy(ctx context.Context, a *account, err error) error {
 
 // start commits that f's request is about to be made, checking again in the same transaction what
 // allows it. false: f isn't to be sent now, which is stored.
-func (s *Service) start(ctx context.Context, st *sender, f *queued, a *account) (bool, error) {
+func (s *Service) start(ctx context.Context, f *queued, a *account) (bool, error) {
 	var fail, wait reason
 	var started bool
 	err := s.inTx(ctx, func(q db.DBTX) error {
 		if err := lockFilings(ctx, q, s.GuildID); err != nil {
 			return err
 		}
-		if err := s.gate(ctx, q, st); err != nil {
+		if err := s.gate(ctx, q); err != nil {
 			return err
 		}
 		t, ok, err := s.targetOf(ctx, q, f.repoID)
@@ -458,6 +495,11 @@ func (s *Service) wait(ctx context.Context, a attempt, why reason) error {
 	return err
 }
 
+// holdRepository keeps everything queued for repository id waiting; the others' go on.
+func (s *Service) holdRepository(ctx context.Context, id int64, why reason) error {
+	return holdRepository(ctx, s.Pool, s.GuildID, id, why, s.stamp().Add(retryEvery))
+}
+
 // targetOf is the stored target of repository id.
 func (s *Service) targetOf(ctx context.Context, q db.DBTX, id int64) (target, bool, error) {
 	ts, err := listTargets(ctx, q, s.GuildID)
@@ -473,7 +515,7 @@ func (s *Service) targetOf(ctx context.Context, q db.DBTX, id int64) (target, bo
 
 // gate is what keeps every filing waiting, as a *heldError: filing is off, the account doesn't work,
 // GitHub asked to wait, or a server limit is reached.
-func (s *Service) gate(ctx context.Context, q db.DBTX, st *sender) error {
+func (s *Service) gate(ctx context.Context, q db.DBTX) error {
 	now := s.stamp()
 	if s.mode() == ModeOff {
 		return &heldError{why: reasonOff, until: now.Add(gateEvery)}
@@ -498,8 +540,7 @@ func (s *Service) gate(ctx context.Context, q db.DBTX, st *sender) error {
 		window time.Duration
 	}{{set.ServerHourly, time.Hour}, {set.ServerDaily, duration.Day}} {
 		if until, reached := limited(times, l.most, l.window, now); reached {
-			s.postLimit(ctx, st, l.most, l.window, now)
-			return &heldError{why: reasonLimit, until: earlier(until, now.Add(gateEvery))}
+			return &heldError{why: reasonLimit, until: earlier(until, now.Add(gateEvery)), most: l.most, window: l.window}
 		}
 	}
 	return nil

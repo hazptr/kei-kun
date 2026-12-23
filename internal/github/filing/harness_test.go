@@ -493,16 +493,17 @@ func (f *fakeAccess) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
 
 // fakeDMs records the DMs, "user: text", which end in state.
 type fakeDMs struct {
-	mu    sync.Mutex
-	state cases.DM
-	got   []string
+	mu      sync.Mutex
+	state   cases.DM
+	refused bool
+	got     []string
 }
 
-func (f *fakeDMs) SendDM(_ context.Context, user snowflake.ID, _ cases.DMClass, embed discord.Embed) cases.DM {
+func (f *fakeDMs) TryDM(_ context.Context, user snowflake.ID, _ cases.DMClass, embed discord.Embed) (cases.DM, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, user.String()+": "+embed.Description)
-	return f.state
+	return f.state, f.refused
 }
 
 // texts are the DMs, and forgets them.

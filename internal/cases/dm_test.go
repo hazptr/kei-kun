@@ -71,38 +71,49 @@ func (l logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
 func (l logRecorder) WithGroup(string) slog.Handler      { return l }
 
 // TestSendDM: a DM goes to the user's DM channel mentioning nobody and is DMSent; any failure is
-// DMFailed, logged at info when the member refuses DMs and at warn otherwise.
+// DMFailed, refused and logged at info when the member takes no DMs, at warn otherwise.
 func TestSendDM(t *testing.T) {
 	t.Parallel()
 	embed := discord.Embed{Title: "Warning · S"}
 	for _, tt := range []struct {
-		name   string
-		method string
-		err    error
-		want   cases.DM
-		levels []slog.Level
+		name    string
+		method  string
+		err     error
+		want    cases.DM
+		levels  []slog.Level
+		refused bool
 	}{
 		{name: "sent", want: cases.DMSent},
 		{
 			"closed DMs", discordtest.MethodCreateMessage, &rest.Error{Code: rest.JSONErrorCodeCannotSendMessagesToThisUser},
 			cases.DMFailed,
 			[]slog.Level{slog.LevelInfo},
+			true,
 		},
 		{
 			"no shared server", discordtest.MethodCreateMessage,
 			&rest.Error{Code: rest.JSONErrorCodeCannotSendMessagesToThisUserDueToHavingNoMutualGuilds},
 			cases.DMFailed,
 			[]slog.Level{slog.LevelInfo},
+			true,
 		},
 		{
 			"no DM channel", discordtest.MethodCreateDMChannel, errors.New("500 Internal Server Error"),
 			cases.DMFailed,
 			[]slog.Level{slog.LevelWarn},
+			false,
+		},
+		{
+			"too fast", discordtest.MethodCreateDMChannel, &rest.Error{Code: rest.JSONErrorCodeOpeningDirectMessagesTooFast},
+			cases.DMFailed,
+			[]slog.Level{slog.LevelWarn},
+			false,
 		},
 		{
 			"other", discordtest.MethodCreateMessage, errors.New("500 Internal Server Error"),
 			cases.DMFailed,
 			[]slog.Level{slog.LevelWarn},
+			false,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,8 +124,8 @@ func TestSendDM(t *testing.T) {
 			}
 			logs := logRecorder{mu: &sync.Mutex{}, levels: map[string][]slog.Level{}}
 			svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, time.Now, slog.New(logs))
-			if got := svc.SendDM(t.Context(), 5, cases.DMAutomatic, embed); got != tt.want {
-				t.Errorf("SendDM = %q, want %q", got, tt.want)
+			if got, refused := svc.TryDM(t.Context(), 5, cases.DMAutomatic, embed); got != tt.want || refused != tt.refused {
+				t.Errorf("TryDM = %q, %v, want %q, %v", got, refused, tt.want, tt.refused)
 			}
 			if got := logs.levels["DM failed"]; !reflect.DeepEqual(got, tt.levels) {
 				t.Errorf("log levels = %v, want %v", got, tt.levels)

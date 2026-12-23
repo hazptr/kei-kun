@@ -1,6 +1,7 @@
 package filing
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
@@ -113,6 +115,9 @@ func look(tb testing.TB, r discordtest.Response) shown {
 	}
 	for i := range embeds {
 		em := &embeds[i]
+		if n := discordfmt.Units(em.Description); n > 4096 {
+			tb.Errorf("a description of %d", n)
+		}
 		out.text += "\n" + em.Title + "\n" + em.Description
 		for _, f := range em.Fields {
 			out.text += "\n" + f.Name + ": " + f.Value
@@ -214,6 +219,30 @@ func (e *env) file(user snowflake.ID, title string) {
 	if got.text != "Sending." {
 		e.t.Fatalf("submit %s: %q", title, got.text)
 	}
+}
+
+// ready2 is ready with a second repository, whose form is Docs.
+func (e *env) ready2() {
+	e.t.Helper()
+	e.gh.edit(func() {
+		e.gh.repos[1].files = map[string]string{"docs.yml": strings.Replace(simpleForm, "Bug", "Docs", 1)}
+	})
+	e.connect(tokenA, "example/app", "example/docs")
+	e.step()
+	e.set = DefaultSettings()
+	e.set.Mode, e.set.Forms = ModeOn, []FormRef{{Form: "example/app/bug.yml"}, {Form: "example/docs/docs.yml"}}
+}
+
+// submit writes an issue with form and submits it.
+func (e *env) submit(user snowflake.ID, form, title string) shown {
+	e.t.Helper()
+	m := e.command(user, "new", form)
+	return e.press(user, e.fill(user, m.modal, false, title, "It broke "+title).buttons["Submit"])
+}
+
+// unhurried lifts the handlers' 2 seconds, which presses queueing for the lock exceed on a busy host.
+func (e *env) unhurried() {
+	e.s.bound = context.WithCancel
 }
 
 // work runs the send job once.

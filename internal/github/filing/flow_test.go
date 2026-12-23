@@ -200,6 +200,7 @@ func (s shown) modal2(e *env, user snowflake.ID) *discord.ModalCreate {
 func TestDoubleSubmit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.unhurried()
 	e.ready()
 	id := e.write(alice, "Broken", "It broke").buttons["Submit"]
 	texts := make([]shown, 8)
@@ -230,6 +231,7 @@ func TestDoubleSubmit(t *testing.T) {
 func TestConcurrentLimit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.unhurried()
 	e.ready()
 	const before = maxWaiting - 3
 	e.sql(`INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels, assignees,
@@ -420,7 +422,7 @@ func TestDraftExpires(t *testing.T) {
 	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Draft expired." {
 		t.Errorf("submit: %q", got.text)
 	}
-	e.work()
+	e.step()
 	var n int
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM github_drafts`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d drafts, %v", n, err)
@@ -511,6 +513,25 @@ func TestMine(t *testing.T) {
 	got := e.command(alice, "mine", "").text
 	if !strings.Contains(got, "A: Filed: [Example/App#100]") || !strings.Contains(got, "B: Waiting: filing is off.") || strings.Contains(got, "C:") {
 		t.Errorf("mine %q", got)
+	}
+}
+
+// TestMineFits: a list of long titles is cut to the newest that Discord takes in a message.
+func TestMineFits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	repo := strings.Repeat("o", 39) + "/" + strings.Repeat("r", 60)
+	e.sql(`INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels, assignees,
+	           issue_type, mark, repeat_hash, submitted_at, next_at, status, issue, finished_at)
+	       SELECT $1, n, n::text, $2, 11, $3, 'bug.yml', 'Bug', 9001, n || repeat('*', 200), 'b', '{}', '{}', '', decode(md5(n::text), 'hex'),
+	              ''::bytea, $4, $4, 'filed', n, $4
+	       FROM generate_series(101, 110) n`, int64(testGuild), int64(alice), repo, e.clk.now())
+	got := e.command(alice, "mine", "").text // look checks its length
+	if !strings.Contains(got, "\n110\\*") || strings.Contains(got, "\n101\\*") || strings.HasSuffix(got, "\n") {
+		t.Errorf("mine %q", got)
+	}
+	if n := strings.Count(got, "Filed: "); n < 5 {
+		t.Errorf("%d rows", n)
 	}
 }
 

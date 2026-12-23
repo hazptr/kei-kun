@@ -214,7 +214,7 @@ func (s *Service) memberLimits(ctx context.Context, q db.DBTX, p *person) (core.
 func (s *Service) slashNew(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	pr := s.Locales.ForInteraction(e.ApplicationCommandInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	all, v, err := s.begin(ctx, &p, pr)
 	if err != nil {
@@ -315,7 +315,7 @@ func (s *Service) autocompleteForm(e *handler.AutocompleteEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
 	choices := []discord.AutocompleteChoice{}
 	if m := s.allowed(&p); m.ID == "" {
-		ctx, cancel := db.Bound(e.Ctx)
+		ctx, cancel := s.bound(e.Ctx)
 		defer cancel()
 		all, err := s.offers(ctx, s.Pool)
 		if err != nil {
@@ -334,7 +334,7 @@ func (s *Service) autocompleteForm(e *handler.AutocompleteEvent) error {
 
 // slashMine answers /issue mine, whatever the mode.
 func (s *Service) slashMine(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	fs, err := memberFilings(ctx, s.Pool, s.GuildID, e.User().ID, mineShown)
 	if err != nil {
@@ -355,7 +355,7 @@ func answered(err error, what string) error {
 func (s *Service) selectForm(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
 	pr := s.Locales.ForInteraction(e.ComponentInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	all, v, err := s.begin(ctx, &p, pr)
 	if err != nil {
@@ -418,7 +418,7 @@ func (s *Service) onDraft(ctx context.Context, pr *i18n.Printer, p *person, id s
 func (s *Service) modalPage(e *handler.ModalEvent) error {
 	pr := s.Locales.ForInteraction(e.ModalSubmitInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	v, err := s.submitPage(ctx, pr, &p, e.Vars[varDraft], e.Vars[varRef], e.Data)
 	if err != nil {
@@ -548,7 +548,7 @@ func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, 
 func (s *Service) buttonOpen(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	pr := s.Locales.ForInteraction(e.ComponentInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	var modal *discord.ModalCreate
 	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(_ context.Context, _ db.DBTX, sh *sheet, d *draft) (view, error) {
@@ -581,7 +581,7 @@ func (s *Service) change(e *handler.ComponentEvent, what string,
 ) error {
 	pr := s.Locales.ForInteraction(e.ComponentInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
 		return fn(ctx, q, pr, &p, sh, d)
@@ -626,7 +626,7 @@ func (s *Service) buttonThis(_ discord.ButtonInteractionData, e *handler.Compone
 
 // buttonDrop discards the draft, whatever became of its form.
 func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	if err := s.deleteDraft(ctx, s.Pool, e.User().ID, e.Vars[varDraft]); err != nil {
 		return err
@@ -637,9 +637,10 @@ func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.Compone
 
 // submission is what a press of Submit came to.
 type submission struct {
-	number   int64 // queued now, by this press
-	again    bool  // queued by an earlier press: that one's message shows the rest
-	replaces bool  // view takes the place of the preview; else it is a message of its own
+	number   int64  // queued now, by this press
+	why      reason // it has to wait
+	again    bool   // queued by an earlier press: that one's message shows the rest
+	replaces bool   // view takes the place of the preview; else it is a message of its own
 	view     view
 }
 
@@ -647,14 +648,14 @@ type submission struct {
 func (s *Service) buttonSend(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	pr := s.Locales.ForInteraction(e.ComponentInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	var sub submission
 	err := s.inTx(ctx, func(q db.DBTX) error {
 		var err error
 		sub, err = s.submit(ctx, q, pr, &p, e.Vars[varDraft], e.Vars[varHash])
 		if sub.number != 0 && err == nil {
-			s.addCard(sub.number, e.ComponentInteraction, pr) // before the job can see the filing
+			s.addCard(sub.number, e.ComponentInteraction, pr, sub.why) // before the job can see the filing
 		}
 		return err
 	})
@@ -713,13 +714,22 @@ func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 	if m, rerr := s.repeated(ctx, q, r); rerr != nil || m.ID != "" {
 		return refuse(m), rerr
 	}
-	if err := insertFiling(ctx, q, s.GuildID, p.id, d, r, s.stamp()); err != nil {
+	return s.queue(ctx, q, pr, p, d, r)
+}
+
+// queue stores r, p's draft d as agreed to, to be sent, and says so, or why it has to wait.
+func (s *Service) queue(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, d *draft, r *rendered) (submission, error) {
+	why, err := s.waits(ctx, q, d.repo)
+	if err != nil {
+		return submission{}, err
+	}
+	if err := insertFiling(ctx, q, s.GuildID, p.id, d, r, why, s.stamp()); err != nil {
 		return submission{}, err
 	}
 	if err := s.deleteDraft(ctx, q, p.id, d.id); err != nil {
 		return submission{}, err
 	}
-	return submission{number: d.number, replaces: true, view: text(pr, msgResultSending())}, nil
+	return submission{number: d.number, why: why, replaces: true, view: text(pr, outcome(&filing{status: statusQueued, reason: why}))}, nil
 }
 
 // repeated refuses an issue whose text was submitted before, whoever did.
