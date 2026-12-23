@@ -138,6 +138,7 @@ func TestCardFails(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, enabled(), newClock().now, maxHeld)
 			h.db.setXP(member1, 300)
+			h.db.setXP(member2, 300)
 			e := newRankEnv(t, h)
 			if c.fail != nil {
 				c.fail(h)
@@ -145,8 +146,8 @@ func TestCardFails(t *testing.T) {
 			if a := e.run(rankCall{by: member1, perms: permSend, public: true, fail: c.fail == nil}); a.rank != nil {
 				t.Fatalf("answer %+v, want no card", a)
 			}
-			if _, ok := h.m.public.allow(chanA, h.m.mono()); ok != c.free {
-				t.Errorf("the channel's slot is free: %v, want %v", ok, c.free)
+			if a := e.run(rankCall{by: member2, perms: permSend, public: true}); a.ephemeral == c.free {
+				t.Errorf("then %+v, want the channel free %v", a, c.free)
 			}
 		})
 	}

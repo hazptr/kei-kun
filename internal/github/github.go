@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -98,8 +99,10 @@ type Module struct {
 	scopeMisses atomic.Int64
 
 	discord Discord
-	queue   *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
-	size    func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
+	// postHere puts /issue search's answers in the channel.
+	postHere *posthere.Poster
+	queue    *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
+	size     func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
 	// stepDB is what the chain step reads from (the repositories in use, a thread's stored
 	// hints) and Dismiss writes to (a thread's dismissal): the pool; tests hang it.
 	stepDB queries.DBTX
@@ -146,10 +149,9 @@ var (
 )
 
 // Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
-// its threads, embeds, and reading the history of the message it replies to. Fixed whatever the
-// settings.
-const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
-	discord.PermissionSendMessagesInThreads | discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory
+// its threads, embeds, and reading the history of the message it replies to; and what the posted
+// answers of /issue search do. Fixed whatever the settings.
+const Permissions = posthere.Permissions | discord.PermissionReadMessageHistory
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
@@ -164,7 +166,8 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 	m := &Module{
 		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, would: would, now: now,
 		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
-		limits: newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
+		postHere: dc.PostHere.Poster("github", "/post", posthere.Options{}),
+		limits:   newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},

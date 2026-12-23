@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
@@ -129,13 +130,13 @@ type Module struct {
 	would                      wouldSync
 	rolesChanged, rolesRefused atomic.Int64
 
-	// rankDB answers /rank and board reads /leaderboard's pages; public limits the public answers
-	// of both (rank.go, leaderboard.go). cards draws them, people names their members; previews is
+	// rankDB answers /rank and board reads /leaderboard's pages; postHere puts the answers
+	// of both in the channel (rank.go, leaderboard.go). cards draws them, people names their members; previews is
 	// held by the one dashboard preview drawn at a time, uploading while a background is read
 	// (cardsection.go).
 	rankDB    rankDB
 	board     leaderboardDB
-	public    *publicLimit
+	postHere  *posthere.Poster
 	cards     *cards
 	people    namer
 	previews  *semaphore.Weighted
@@ -205,10 +206,9 @@ var (
 )
 
 // Permissions is what the module needs (ADR 0009): seeing a channel and sending in it and its
-// threads, for the level-up announcements (§16), and Manage Roles, for the reward roles (§7). Fixed
-// whatever the settings.
-const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
-	discord.PermissionManageRoles
+// threads, for the level-up announcements (§16) and, with files, the posted cards, and Manage Roles,
+// for the reward roles (§7). Fixed whatever the settings.
+const Permissions = posthere.Permissions | discord.PermissionManageRoles
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -243,6 +243,7 @@ type deps struct {
 	locales  answerLocales
 	global   actionq.GlobalLimit
 	would    shadowLog
+	postHere *posthere.Service
 	now      func() time.Time
 	log      *slog.Logger
 	seed     uint64 // the awards' random source
@@ -257,6 +258,8 @@ type CardDeps struct {
 	// HTTP fetches their avatars (NewHTTPClient), Version going in its User-Agent.
 	HTTP    httpDoer
 	Version string
+	// PostHere posts a member's private card in the channel when they ask for it.
+	PostHere *posthere.Service
 }
 
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
@@ -267,7 +270,7 @@ type CardDeps struct {
 // locales render them, the announcements and the audit-log reasons for the server, /rank's and
 // /leaderboard's answers for the member or the server and their descriptions; cd draws
 // those; would keeps what Shadow and the trials would do. now is the clock (time.Now): its readings'
-// monotonic part times cooldowns, eviction, the announcement and public answer limits and health.
+// monotonic part times cooldowns, eviction, the announcement limits and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, pool *pgxpool.Pool,
 	guild snowflake.ID, caches gatewayCaches, rest discordREST, self identity, posts poster, locales answerLocales, global actionq.GlobalLimit,
 	would shadowLog, cd CardDeps, now func() time.Time, log *slog.Logger,
@@ -277,7 +280,7 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, caches: caches,
+		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, postHere: cd.PostHere, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, would: would, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
@@ -294,7 +297,7 @@ func newModule(d deps) *Module {
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
 		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
-		rankDB: d.rank, board: d.board, public: newPublicLimit(),
+		rankDB: d.rank, board: d.board, postHere: d.postHere.Poster("levels", "/post", posthere.Options{}),
 		cards:    &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
 		wouldLog: d.would, people: d.people, previews: semaphore.NewWeighted(1),
 	}

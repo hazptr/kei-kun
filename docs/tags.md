@@ -28,8 +28,8 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
   names who pinged: `Sent by <name>`. A text at the limit is cut to make room for the mentions and this line.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
-  messages there, and anyone while the channel is cooling down, get it ephemerally under
-  "Posted privately."
+  messages there, and anyone while the channel is cooling down, get it ephemerally with
+  [*Post here*](commands.md#post-here); a tag with allowed roles comes under "Posted privately." without the button.
 
 Each posted tag counts one use, ephemeral answers included.
 
@@ -164,8 +164,8 @@ answers it) and gets no reply. `/tag` during the cooldown answers ephemerally.
 | `/tags edit <name>` | `tags.manage` | Opens a modal with the current body and options. The tag's embed is kept; with one, the body may be emptied. |
 | `/tags delete <name>` | `tags.manage` | An alias's name removes that alias; a primary name deletes the tag and its aliases. |
 | `/tags alias <name> <alias>` | `tags.manage` | Adds an alias, at most 10 per tag. |
-| `/tags info <name>` | everyone | Names, owner, uses, created and updated, whether the body needs review, and the options (a restricted tag's for `tags.manage` holders only). A tag the member may not use answers as an unknown name. Ephemeral. |
-| `/tags list` | everyone | Every primary name the member may use in order, as many as fit, then "and N more"; for `tags.manage` holders every tag, restricted ones marked. Ephemeral. |
+| `/tags info <name>` | everyone | Names, owner, uses, created and updated, whether the body needs review, and the options (a restricted tag's for `tags.manage` holders only). A tag the member may not use answers as an unknown name. Ephemeral, with *Post here* for a tag without allowed roles. |
+| `/tags list` | everyone | Every primary name the member may use in order, as many as fit, then "and N more"; for `tags.manage` holders every tag, restricted ones marked. Ephemeral; *Post here* posts only the tags everyone may use. |
 | `/tags export` | `tags.manage` | The tags as `tags.json` in the [import shape](#import), ephemeral. An export imports back unchanged. A file over Discord's 10 MiB attachment limit isn't sent; the answer says so. |
 
 Every answer is ephemeral. The name and alias options autocomplete; under the `tags.manage`
@@ -400,4 +400,4 @@ Shadow the row shows the mode instead.
 
 View Channels, Send Messages, Send Messages in Threads, Read Message History (needed to reply to a
 message), and Manage Messages (deleting another member's message: the calls of tags set to
-delete them).
+delete them). Embed Links and Attach Files for [*Post here*](commands.md#post-here).

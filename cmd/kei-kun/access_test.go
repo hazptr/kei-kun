@@ -172,6 +172,8 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}", "component /levels/lb-member",
 		"component /extannounce/open/{post}", "component /extannounce/page/{post}/{lang}/{nav}/{page}",
 		"component /extannounce/lang/{post}",
+		"component /extlookup/post/{caller}/{embeds}", "component /github/post/{caller}/{embeds}", "component /levels/post/{caller}/{embeds}",
+		"component /tags/post/{caller}/{embeds}", "component /tags/post-tag/{caller}/{embeds}", "component /tags/post-list/{caller}/{embeds}",
 	}
 	for _, tt := range []struct {
 		mode     core.Mode
@@ -179,7 +181,7 @@ func TestEveryRouteGated(t *testing.T) {
 		silent   []string // modules with no command or component
 	}{
 		{core.ModeOn, allOpen, []string{"autoresp", "sticky"}},
-		{core.ModeShadow, []string{"command /ext"}, []string{"antispam", "tags", "autoresp", "sticky", "levels", "github", "extannounce"}},
+		{core.ModeShadow, []string{"command /ext", "component /extlookup/post/{caller}/{embeds}"}, []string{"antispam", "tags", "autoresp", "sticky", "levels", "github", "extannounce"}},
 		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "levels", "github", "extannounce", "extlookup", "mod", "emoji"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {

@@ -268,10 +268,6 @@
   "@off": {
     "description": "Issue search: the answer while search is off or no GitHub token is configured."
   },
-  "posted_privately": "Posted privately.",
-  "@posted_privately": {
-    "description": "Issue search: above an answer the member asked to post in the channel when it could only be shown to them (not a reference channel, or over the channel's reply limit)."
-  },
   "unknown_repo": "Unknown repository.",
   "@unknown_repo": {
     "description": "Issue search: the repository option names no configured repository or alias."
@@ -426,6 +422,22 @@
   "settings.search.help": "The /issue search command.",
   "@settings.search.help": {
     "description": "Settings form: help under the issue search toggle. /issue search is a command name."
+  },
+  "settings.search_answers.label": "Answers",
+  "@settings.search_answers.label": {
+    "description": "Settings form: label of where /issue search answers: only to the member who asked, or in the channel."
+  },
+  "settings.search_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "@settings.search_answers.help": {
+    "description": "Settings form: help under where /issue search answers. The limit is per channel and per member; past it the answer is private."
+  },
+  "settings.search_answers.private": "Private",
+  "@settings.search_answers.private": {
+    "description": "Settings form: choice: only the member who asked sees the answer to /issue search, with a button to post it."
+  },
+  "settings.search_answers.public": "Public",
+  "@settings.search_answers.public": {
+    "description": "Settings form: choice: /issue search answers in the channel."
   },
   "settings.embed_image.label": "Card image",
   "@settings.embed_image.label": {

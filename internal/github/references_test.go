@@ -629,7 +629,7 @@ func TestReferencesRowsNotInUse(t *testing.T) {
 func TestPermissions(t *testing.T) {
 	t.Parallel()
 	const want = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
-		discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory
+		discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles // Post here (ADR 0033)
 	if Permissions != want {
 		t.Errorf("Permissions = %d, want %d", Permissions, want)
 	}

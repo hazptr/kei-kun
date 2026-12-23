@@ -170,6 +170,42 @@
   "@settings.announce_channel.help": {
     "description": "Settings form: help under the announcement channel."
   },
+  "settings.section.commands": "Commands",
+  "@settings.section.commands": {
+    "description": "Settings form: heading of the section about the /rank and /leaderboard commands."
+  },
+  "settings.rank_answers.label": "/rank answers",
+  "@settings.rank_answers.label": {
+    "description": "Settings form: label of where /rank answers: only to the member who asked, or in the channel."
+  },
+  "settings.rank_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "@settings.rank_answers.help": {
+    "description": "Settings form: help under where /rank answers. The limit is per channel and per member; past it the answer is private."
+  },
+  "settings.rank_answers.private": "Private",
+  "@settings.rank_answers.private": {
+    "description": "Settings form: choice: only the member who asked sees the answer to /rank, with a button to post it."
+  },
+  "settings.rank_answers.public": "Public",
+  "@settings.rank_answers.public": {
+    "description": "Settings form: choice: /rank answers in the channel."
+  },
+  "settings.leaderboard_answers.label": "/leaderboard answers",
+  "@settings.leaderboard_answers.label": {
+    "description": "Settings form: label of where /leaderboard answers: only to the member who asked, or in the channel."
+  },
+  "settings.leaderboard_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "@settings.leaderboard_answers.help": {
+    "description": "Settings form: help under where /leaderboard answers. The limit is per channel and per member; past it the answer is private."
+  },
+  "settings.leaderboard_answers.private": "Private",
+  "@settings.leaderboard_answers.private": {
+    "description": "Settings form: choice: only the member who asked sees the answer to /leaderboard, with a button to post it."
+  },
+  "settings.leaderboard_answers.public": "Public",
+  "@settings.leaderboard_answers.public": {
+    "description": "Settings form: choice: /leaderboard answers in the channel."
+  },
   "settings.exempt_channels.label": "No-XP channels",
   "@settings.exempt_channels.label": {
     "description": "Settings form: label of the channels where messages earn no XP."
@@ -186,11 +222,6 @@
   "opt_member": "Member to show (default: you)",
   "@opt_member": {
     "description": "Discord option description of /rank's member: whose level to show; without it, the member who ran the command.",
-    "x-discord": "description"
-  },
-  "opt_public": "Post the answer in the channel",
-  "@opt_public": {
-    "description": "Discord option description of the public switch of /rank and /leaderboard: the answer is posted for everyone in the channel instead of only to the member.",
     "x-discord": "description"
   },
   "bot": "Bots earn no XP.",
@@ -213,19 +244,6 @@
   "rank.unranked": "Not ranked",
   "@rank.unranked": {
     "description": "/rank answer, rank field: the member has no place (they left the server, or their XP isn't saved yet)."
-  },
-  "public_cooldown": "Public answers: cooldown {until}",
-  "@public_cooldown": {
-    "description": "Line above a /rank or /leaderboard answer shown only to the member who asked for a public one: the channel had a public answer a moment ago. until is a Discord relative timestamp of when the next may go out; keep it as it is.",
-    "placeholders": {
-      "until": {
-        "type": "String"
-      }
-    }
-  },
-  "public_denied": "Public answers: not allowed here.",
-  "@public_denied": {
-    "description": "Line above a /rank or /leaderboard answer shown only to the member who asked for a public one: they can't send messages in this channel."
   },
   "cmd_leaderboard": "Show the members with the most XP",
   "@cmd_leaderboard": {

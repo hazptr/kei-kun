@@ -26,15 +26,16 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // Permissions is what the module's own calls need: posting tags (View Channels, Send Messages,
 // Send Messages in Threads), replying to the message a call answers (Read Message History) and
-// deleting the prefix calls of tags set to (Manage Messages: another member's message).
-const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
-	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory | discord.PermissionManageMessages
+// deleting the prefix calls of tags set to (Manage Messages: another member's message); and what
+// posted answers need.
+const Permissions = posthere.Permissions | discord.PermissionReadMessageHistory | discord.PermissionManageMessages
 
 // indexEvery is how often the index job looks for writes by another process (the import).
 const indexEvery = 30 * time.Second
@@ -78,10 +79,12 @@ type Deps struct {
 	// Global pauses the reply queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
-	Would  shadowLog // keeps what Shadow would have done
-	Now    func() time.Time
-	Pick   func(n int) int // {random:…}'s choice: a number in [0, n); nil is random
-	Log    *slog.Logger
+	// PostHere puts the private answers of /tag, /tags info and /tags list in the channel.
+	PostHere *posthere.Service
+	Would    shadowLog // keeps what Shadow would have done
+	Now      func() time.Time
+	Pick     func(n int) int // {random:…}'s choice: a number in [0, n); nil is random
+	Log      *slog.Logger
 }
 
 // Module is the tags module.
@@ -111,6 +114,9 @@ type Module struct {
 	// registered and fixed for the run: the prefix logs what it would answer, whatever
 	// tags.shadow says.
 	inShadow bool
+	// Post here (ADR 0033): infoPost copies /tags info's answer, tagPost /tag's under the tags'
+	// cooldown too, and listPost posts the list of the tags everyone may use.
+	infoPost, tagPost, listPost *posthere.Poster
 	// accessMisses counts the tags.manage checks the cache couldn't resolve (read as not
 	// holding it); deleteFails the prefix calls a tag set to delete them left in place.
 	accessMisses, deleteFails atomic.Int64
@@ -137,7 +143,7 @@ func New(d Deps) *Module {
 	if pick == nil {
 		pick = rand.IntN
 	}
-	return &Module{
+	m := &Module{
 		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
 		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
 		cool: reply.NewCooldowns[snowflake.ID](maxChannels), quiet: reply.NewCooldowns[snowflake.ID](maxChannels),
@@ -145,6 +151,10 @@ func New(d Deps) *Module {
 		renderer: renderer{now: d.Now, pick: pick}, would: d.Would,
 		now: d.Now, log: log,
 	}
+	m.infoPost = d.PostHere.Poster("tags", "/post", posthere.Options{})
+	m.tagPost = d.PostHere.Poster("tags", "/post-tag", posthere.Options{Cooldown: postCooldown{m}})
+	m.listPost = d.PostHere.Poster("tags", "/post-list", posthere.Options{Answer: m.openList})
+	return m
 }
 
 // Name implements core.Module.

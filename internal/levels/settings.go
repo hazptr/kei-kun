@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -21,6 +22,8 @@ const (
 	keyAnnounceChan   = "announce_channel"
 	keyRewardRoles    = "reward_roles"
 	keyRewardMode     = "reward_mode"
+	keyRankAnswers    = "rank_answers"
+	keyBoardAnswers   = "leaderboard_answers"
 )
 
 // Bounds of the settings (ADR 0015 §2).
@@ -73,12 +76,17 @@ type Settings struct {
 	RewardRoles bool
 	// RewardMode is which reward roles a member holds.
 	RewardMode RewardMode
+	// RankAnswers and LeaderboardAnswers are where /rank and /leaderboard answer.
+	RankAnswers, LeaderboardAnswers posthere.Answers
 }
 
 // DefaultSettings are the defaults: one award of 15–25 XP per member per minute, no role changes, rewards
-// stacking, no announcements.
+// stacking, no announcements, private answers.
 func DefaultSettings() Settings {
-	return Settings{Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff}
+	return Settings{
+		Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff,
+		RankAnswers: posthere.Private, LeaderboardAnswers: posthere.Private,
+	}
 }
 
 // exemptChannelTypes are the channels exempt_channels takes: those members post in, threads
@@ -93,7 +101,7 @@ func exemptChannelTypes() []discord.ChannelType {
 // SettingsSpec describes the module's settings group; levels.no_xp shows as a line closing the
 // exemptions section (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
-	const earning, rewards, announcements, exemptions = "earning", "rewards", "announcements", "exemptions"
+	const earning, rewards, announcements, commands, exemptions = "earning", "rewards", "announcements", "commands", "exemptions"
 	return settings.Spec[Settings]{
 		Name:    "levels",
 		Module:  "levels",
@@ -112,6 +120,8 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
 				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
 			}),
+			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
+			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
 			settings.Channels(keyExemptChannels, func(s *Settings) *[]snowflake.ID { return &s.ExemptChannels }, settings.Opts{
 				Section: exemptions, ChannelTypes: exemptChannelTypes(),
 			}),

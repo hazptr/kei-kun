@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -168,7 +169,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
 		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.now,
-		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		PostHere: postheretest.With(t, c, testLocales{i18ntest.Fixed{Printer: o.printer}}, nil, e.clk.now),
+		Log:      slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if !o.noLoad {
 		e.load()

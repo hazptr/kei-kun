@@ -573,6 +573,14 @@ negative limits, and repeated job names; `Chain` fails for a `Trigger` left out 
 a `Trigger` registered without a chain. A new kind of capability is a new optional interface with its
 own ADR.
 
+### Answers a member may post
+
+A command whose private answer others may see offers *Post here* ([ADR 0033](adr/0033-post-here.md)): take `main`'s
+`posthere.Service` in `New`, keep `posts.Poster(name, "/post", posthere.Options{})`, call its `Mount` in `Components` and its
+`Caps` in `ComponentCaps`, include `posthere.Permissions`, and answer with `Poster.Answer`. A command that may answer in
+public has an *Answers* setting: `settings.Enum` over `posthere.Choices()`, default `posthere.Private`. Refusals, empty and
+staff answers don't go through it. Test a press with `postheretest`.
+
 ### Health
 
 A `Reporter` returns a `core.Health`: what is wrong, its figures and its queues. The host adds its own

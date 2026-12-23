@@ -73,7 +73,7 @@ func newScaleEnv(t *testing.T, f IssueFinder) *scaleEnv {
 	}
 	log := slog.New(slog.DiscardHandler)
 	idx := extindex.New(core.Fixed(s), nil, pool, testGuild, nil, time.Now, log)
-	return &scaleEnv{pool: pool, idx: idx, m: New(idx, pool, f, time.Now)}
+	return &scaleEnv{pool: pool, idx: idx, m: New(core.Fixed(DefaultSettings()), idx, pool, f, nil)}
 }
 
 // search is autocomplete's read of q under filter, as the interaction runs it.

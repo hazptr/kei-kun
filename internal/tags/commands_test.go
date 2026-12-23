@@ -207,7 +207,7 @@ func TestSlashTag(t *testing.T) {
 	}
 	// The channel now cools down: the next answer is private.
 	got := private(t, e.tagCmd("cf", memberID, permsSend, chanA))
-	if got != want+"\n\n-# Posted privately." {
+	if got != want {
 		t.Errorf("cooling answer %q", got)
 	}
 	// A member who can't post there gets it privately too, in a thread by its own permission.

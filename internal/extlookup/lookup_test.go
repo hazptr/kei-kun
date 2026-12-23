@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,6 +28,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/posthere"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -64,41 +67,43 @@ func TestParseID(t *testing.T) {
 
 func TestExtCommand(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, extissues.New(), time.Now)
+	m := New(core.Fixed(DefaultSettings()), nil, nil, extissues.New(), nil)
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "ext" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {
 		t.Fatalf("commands = %+v, want /ext, guild only, for everyone", cmds)
 	}
 	opts := cmds[0].Create.Options
-	if len(opts) != 2 {
+	if len(opts) != 1 {
 		t.Fatalf("options = %+v", opts)
 	}
 	n, ok := opts[0].(discord.ApplicationCommandOptionString)
 	if !ok || n.Name != "name" || !n.Required || !n.Autocomplete || n.MaxLength == nil || *n.MaxLength != maxQuery {
 		t.Errorf("name = %+v", opts[0])
 	}
-	if sh, ok := opts[1].(discord.ApplicationCommandOptionBool); !ok || sh.Name != "show" || sh.Required {
-		t.Errorf("show = %+v", opts[1])
-	}
 }
 
-// commandsOnly is the module's commands alone, so the host runs them without its poll job.
+// commandsOnly is the module's commands and buttons alone, so the host runs them without its poll job.
 type commandsOnly struct{ m *Module }
 
-func (commandsOnly) Name() string               { return Name }
-func (c commandsOnly) Commands() []core.Command { return c.m.Commands() }
+func (commandsOnly) Name() string                           { return Name }
+func (c commandsOnly) Commands() []core.Command             { return c.m.Commands() }
+func (c commandsOnly) Components(r handler.Router)          { c.m.Components(r) }
+func (c commandsOnly) ComponentCaps() map[string]core.CapID { return c.m.ComponentCaps() }
 
 // extEnv is the module's commands on an inline host over a test database.
 type extEnv struct {
 	t      *testing.T
 	m      *Module
 	host   *host.Host
+	rest   *discordtest.Rest
 	client *bot.Client
 	pool   *pgxpool.Pool
 	idx    *extindex.Service
 	set    *liveSettings
-	clk    *clock
+	// answers is the module's own setting.
+	answers *liveAnswers
+	clk     *clock
 }
 
 const testGuild = 42
@@ -110,6 +115,12 @@ type liveSettings struct {
 
 func (l *liveSettings) Current() extindex.Settings { return *l.v.Load() }
 func (l *liveSettings) set(s extindex.Settings)    { l.v.Store(&s) }
+
+// liveAnswers is the module's settings source.
+type liveAnswers struct{ v atomic.Pointer[Settings] }
+
+func (l *liveAnswers) Current() Settings      { return *l.v.Load() }
+func (l *liveAnswers) set(a posthere.Answers) { l.v.Store(&Settings{Answers: a}) }
 
 // clock is a test's clock, moved by hand.
 type clock struct{ t time.Time }
@@ -137,8 +148,11 @@ func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: &clock{t: time.Unix(1_766_000_000, 0)}}
 	e.set.set(extSettings())
 	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.now, slog.New(slog.DiscardHandler))
-	e.m = New(e.idx, e.pool, issues, e.clk.now)
-	e.client = discordtest.Client(&discordtest.Rest{})
+	e.rest = &discordtest.Rest{}
+	e.client = discordtest.Client(e.rest)
+	e.answers = &liveAnswers{}
+	e.answers.set(posthere.Private)
+	e.m = New(e.answers, e.idx, e.pool, issues, postheretest.New(t, e.client, nil, e.clk.now))
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
 		Access: accesstest.New(t, accesstest.Roles(nil, nil)), Members: e.client.Caches,
@@ -184,7 +198,6 @@ func (e *extEnv) id(url, pkg string) string {
 // extOpts are an interaction's options and context.
 type extOpts struct {
 	name    string
-	show    bool
 	channel string               // JSON of the interaction's channel; "" a text channel
 	perms   *discord.Permissions // the member's permissions; nil sendPerms
 	locale  string               // the member's locale; "" en-US
@@ -220,12 +233,9 @@ func extInteraction(typ int, o extOpts) string {
 		panic(err) //nolint:forbidigo // a string always encodes
 	}
 	options := fmt.Sprintf(`{"type":3,"name":"name","value":%s%s}`, name, map[bool]string{true: `,"focused":true`}[typ == 4])
-	if o.show {
-		options += `,{"type":5,"name":"show","value":true}`
-	}
-	return fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel":%s,"locale":%q,
+	return fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel":%s,"locale":%q,"app_permissions":"%d",
 		"member":{"user":{"id":"5","username":"someone"},"roles":[],"permissions":"%d"},
-		"data":{"type":1,"id":"4","name":"ext","options":[%s]}}`, typ, discordtest.GuildID, ch, loc, perms, options)
+		"data":{"type":1,"id":"4","name":"ext","options":[%s]}}`, typ, discordtest.GuildID, ch, loc, postheretest.CanWrite, perms, options)
 }
 
 // ext runs /ext with o and returns its one answer.
@@ -691,76 +701,70 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
-// TestExtShow: show posts in any channel or thread for a member who may send there, at most once
-// per channel per 10 s; otherwise the answer is private with "Posted privately."; Not found is
-// never posted and takes no slot.
-func TestExtShow(t *testing.T) {
+// TestExtPublic: answers Public posts an extension in any channel or thread the member may write in;
+// while the cooldown runs, or where they can't write, it comes privately with Post here, as Private
+// always does. Not found is private without it and starts no cooldown.
+func TestExtPublic(t *testing.T) {
 	t.Parallel()
 	e := newExtEnv(t)
 	e.seedExt()
-	if mc := e.ext(extOpts{name: "zzz", show: true}); isEphemeral(mc) == false || mc.Content != "Not found." {
-		t.Errorf("not found shown: %+v", mc)
+	check := func(name string, mc discord.MessageCreate, public bool) {
+		t.Helper()
+		if isEphemeral(mc) == public || (postheretest.Button(mc.Components) != "") == public || mc.Content != "" || len(mc.Embeds) != 1 {
+			t.Errorf("%s: %+v, want public %v, else with the button", name, mc, public)
+		}
 	}
-	if mc := e.ext(extOpts{name: "night reader", show: true}); isEphemeral(mc) || mc.Content != "" || len(mc.Embeds) != 1 {
-		t.Errorf("show: %+v", mc)
-	}
-	if mc := e.ext(extOpts{name: "night reader", show: true}); !isEphemeral(mc) || mc.Content != "Posted privately." || len(mc.Embeds) != 1 {
-		t.Errorf("show over the limit: %+v", mc)
-	}
+	check("private", e.ext(extOpts{name: "night reader"}), false)
+	e.answers.set(posthere.Public)
 	thread := extChannelJSON(extThread, discord.ChannelTypeGuildPublicThread, extChannel)
-	inThreads := discord.PermissionSendMessagesInThreads
-	if mc := e.ext(extOpts{name: "old example", show: true, channel: thread, perms: &inThreads}); isEphemeral(mc) {
-		t.Errorf("show in a thread: %+v", mc)
+	inThreads, none := discord.PermissionSendMessagesInThreads, discord.Permissions(0)
+	if mc := e.ext(extOpts{name: "zzz"}); !isEphemeral(mc) || mc.Content != "Not found." || len(mc.Components) != 0 {
+		t.Errorf("not found: %+v, want private without the button", mc)
 	}
-	other := extChannelJSON(7003, discord.ChannelTypeGuildText, 0)
-	none := discord.Permissions(0)
-	if mc := e.ext(extOpts{name: "night reader", show: true, channel: other, perms: &none}); !isEphemeral(mc) ||
-		mc.Content != "Posted privately." {
-		t.Errorf("show without Send Messages: %+v", mc)
+	check("can't write", e.ext(extOpts{name: "night reader", perms: &none}), false)
+	check("can write in threads alone", e.ext(extOpts{name: "night reader", perms: &inThreads}), false)
+	check("public", e.ext(extOpts{name: "night reader"}), true)
+	check("again at once", e.ext(extOpts{name: "night reader"}), false)
+	e.clk.t = e.clk.t.Add(30 * time.Second)
+	check("after 30 s, in a thread", e.ext(extOpts{name: "old example", channel: thread, perms: &inThreads}), true)
+}
+
+// TestExtPostHere: the button posts the extension that was shown, for the member who asked alone.
+func TestExtPostHere(t *testing.T) {
+	t.Parallel()
+	e := newExtEnv(t)
+	e.seedExt()
+	mc := e.ext(extOpts{name: "night reader"})
+	press := func(by snowflake.ID) string {
+		ev, got := postheretest.Press(t, e.client, &postheretest.Click{
+			Message: postheretest.Shown(&mc), By: by, Channel: extChannel, Perms: sendPerms, App: postheretest.CanWrite,
+		})
+		e.host.OnEvent(ev)
+		text, _ := postheretest.Refusal(got)
+		return text
 	}
-	if mc := e.ext(extOpts{name: "night reader", show: true, channel: other, perms: &inThreads}); !isEphemeral(mc) {
-		t.Errorf("show with Send Messages in Threads only, outside a thread: %+v", mc)
+	if text := press(6); text != "Not allowed." || len(e.rest.Created()) != 0 {
+		t.Errorf("another member's press %q", text)
 	}
-	admin := discord.PermissionAdministrator
-	if mc := e.ext(extOpts{name: "night reader", show: true, channel: other, perms: &admin}); isEphemeral(mc) {
-		t.Errorf("show as administrator: %+v", mc)
+	if text := press(5); text != "" {
+		t.Errorf("press answered %q", text)
 	}
-	e.clk.t = e.clk.t.Add(showEvery)
-	if mc := e.ext(extOpts{name: "night reader", show: true}); isEphemeral(mc) {
-		t.Errorf("show after 10 s: %+v", mc)
-	}
-	if mc := e.ext(extOpts{name: "night reader"}); !isEphemeral(mc) {
-		t.Errorf("without show: %+v", mc)
+	posts := e.rest.Created()
+	if len(posts) != 1 || posts[0].ChannelID != extChannel || posts[0].Message.Content != "-# Asked by user5" ||
+		len(posts[0].Message.Embeds) != 1 || posts[0].Message.Embeds[0].Title != mc.Embeds[0].Title {
+		t.Errorf("posts %+v, want the answer shown", posts)
 	}
 }
 
-func TestShowLimit(t *testing.T) {
+// TestSettings: private answers by default, the two choices alone.
+func TestSettings(t *testing.T) {
 	t.Parallel()
-	var l showLimit
-	now := time.Unix(1_000_000, 0)
-	for i := range maxShown {
-		if !l.allow(snowflake.ID(i+1), now) {
-			t.Fatalf("channel %d refused", i+1)
-		}
+	if s := DefaultSettings(); s.Answers != posthere.Private || s.Validate() != nil {
+		t.Errorf("defaults %+v", s)
 	}
-	if l.allow(snowflake.ID(maxShown+1), now) {
-		t.Error("allowed past the bound with every entry live")
-	}
-	if !l.allow(snowflake.ID(maxShown+1), now.Add(showEvery)) || len(l.last) != 1 {
-		t.Errorf("expired entries not dropped: %d", len(l.last))
-	}
-	// A post that failed gives its slot back, unless a later answer took it.
-	ch, at := snowflake.ID(maxShown+2), now.Add(time.Hour)
-	if !l.allow(ch, at) {
-		t.Fatal("fresh channel refused")
-	}
-	l.release(ch, at)
-	if !l.allow(ch, at.Add(time.Second)) {
-		t.Error("released slot not free")
-	}
-	l.release(ch, at)
-	if l.allow(ch, at.Add(2*time.Second)) {
-		t.Error("release of an older answer freed a later one's slot")
+	spec := SettingsSpec()
+	if spec.Name != Name || spec.Module != Name || len(spec.Fields) != 1 {
+		t.Errorf("spec %+v", spec)
 	}
 }
 
@@ -848,7 +852,7 @@ func TestAnswerPseudo(t *testing.T) {
 	rm := removedEmbed(p.Text, &removedRow{pkg: f.pkg, repoName: "Repo", at: at})
 	list := listEmbed(p.Text, []listedRow{{pkg: f.pkg, repoName: "Repo"}, {pkg: f.pkg, repoName: "Repo"}}, 12)
 	texts = append(texts, rm.Description, list.Title, list.Description,
-		answerMessage(p.Text, &answer{}).Content, p.Text(msgPostedPrivately()),
+		answerMessage(p.Text, &answer{}).Content,
 		choiceName(p.Text, &choiceRow{pkg: f.pkg, repoName: "Repo"}))
 	i18ntest.NoEnglish(t, texts...)
 	for _, s := range texts {
@@ -858,10 +862,10 @@ func TestAnswerPseudo(t *testing.T) {
 	}
 }
 
-// TestNoPermissions pins that /ext declares none: it only answers interactions (ADR 0009).
-func TestNoPermissions(t *testing.T) {
+// TestPermissions pins what /ext's posted answers need (ADR 0033): the bot's own messages, with embeds.
+func TestPermissions(t *testing.T) {
 	t.Parallel()
-	if _, ok := any(&Module{}).(core.Permissioned); ok {
-		t.Error("extlookup declares permissions")
+	if p := (&Module{}).Permissions(); p != posthere.Permissions {
+		t.Errorf("permissions %v", p)
 	}
 }

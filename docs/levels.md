@@ -73,6 +73,7 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 | `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
+| `rank_answers`, `leaderboard_answers` | `private` | Where [`/rank`](#rank) and [`/leaderboard`](#leaderboard) answer: `private` or `public` ([Post here](commands.md#post-here)). |
 
 The settings page shows `levels.no_xp`'s groups as a read-only line under Exemptions, after
 `exempt_channels`; they are edited in the `access` group.
@@ -394,7 +395,7 @@ Import page, `levels.xp` [`/xp`](#xp) and *Adjust XP*.
 
 ### /rank
 
-`/rank [member] [public]`, for everyone (`core.Public`): a member's level, rank and XP. `member` defaults to the
+`/rank [member]`, for everyone (`core.Public`): a member's level, rank and XP. `member` defaults to the
 member who ran it.
 
 The answer is an image, the member's [card](#cards): their avatar and display name (server ones
@@ -412,19 +413,16 @@ its colour. Its description (alt text) says the same in words. Numbers are in th
   yet.
 - **Refusals**, ephemeral: a bot `Bots earn no XP.`; a member with no XP, stored or unsaved, `No XP
   yet.`
-- **Private by default**: ephemeral, in the member's Discord language. With `public` set the answer
-  is posted in the channel, in the server's language, when the member may send messages there
-  (Send Messages, or Send Messages in Threads in a thread) and the channel has had no public answer
-  for 30 s (a thread is its own channel; in memory, 1,000 channels, the oldest forgotten first).
-  Otherwise it comes ephemerally under `Public answers: cooldown <time>` or `Public answers: not
-  allowed here.` A public answer that fails before anything is posted frees the channel again; one
-  whose card fails later shows an error in the channel, which counts.
+- **Private by default**: ephemeral, in the member's Discord language, with [*Post here*](commands.md#post-here). With
+  `rank_answers` `public` it is posted in the channel, in the server's language, when the member and the bot may write
+  there and the cooldown has ended; otherwise it comes privately with the button. A public answer that fails before
+  anything is posted gives the cooldown back; one whose card fails later shows an error in the channel, which counts.
 - It pings nobody (`allowed_mentions` empty). One database read (2 s at most) finds the member's XP;
   then it defers, and the card follows, usually well within a second and in 15 s at most.
 
 ### /leaderboard
 
-`/leaderboard [public]`, for everyone (`core.Public`, its buttons and menu too): the members in the server with XP, most first, ten a page.
+`/leaderboard`, for everyone (`core.Public`, its buttons and menu too): the members in the server with XP, most first, ten a page.
 
 The answer is an image, a [card](#cards): the heading *Leaderboard*, then a row per member with their
 place, avatar, display name (server ones first), level, XP and progress through the level. Under it
@@ -449,11 +447,9 @@ are the buttons *Previous* and *Next*, each disabled when there is no page that 
   ephemerally. The buttons keep working after a restart: everything a press needs is in the button.
 - **Refusals**, ephemeral: no member with XP, `No one has XP yet.` (to the command and to a
   press).
-- **Private by default**, with `public` as for `/rank`: the same limit of one public answer per
-  channel per 30 s, shared by the two commands, and the same need to be able to send messages
-  there; otherwise the page comes ephemerally under the line saying why. A public page is in the
-  server's language and its presses update it in the server's language; a private one is in the
-  member's.
+- **Private by default**, in the member's language, with [*Post here*](commands.md#post-here), which posts the page
+  shown. `leaderboard_answers` `public` posts it at once as for `/rank`, in the server's language. The buttons of a
+  posted page stay with the member who asked, the menu is for everyone, and turned pages are in the server's language.
 - One database read (2 s at most) for the command and for each press, which defer and then edit in
   the image. A page reads at
   most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
@@ -659,11 +655,10 @@ version, updated_at)`, the [cards'](#cards) look, the uploaded background in it;
 
 ## Permissions
 
-View Channel, Send Messages and Send Messages in Threads, for the announcements.
+View Channel, Send Messages and Send Messages in Threads, for the announcements;
+Embed Links and Attach Files too, for posted cards ([Post here](commands.md#post-here)).
 
 ## Memory
-
-The public answer limit of `/rank` and `/leaderboard` holds at most 1,000 channels: < 1 MiB.
 
 The [cards](#cards): at most 8 MiB of decoded avatars; four drawn backgrounds of at most 2.6 MiB;
 the fonts used so far, 22 MiB with all of them read (Latin and Cyrillic alone ~2 MiB, the CJK font 7.5, the

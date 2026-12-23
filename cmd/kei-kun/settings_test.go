@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -45,6 +46,7 @@ func defaultSettings() botSettings {
 		modlog:      group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
 		extensions:  group[extindex.Settings]{src: core.Fixed(extindex.DefaultSettings())},
 		extannounce: group[extannounce.Settings]{src: core.Fixed(extannounce.DefaultSettings())},
+		extlookup:   group[extlookup.Settings]{src: core.Fixed(extlookup.DefaultSettings())},
 		github:      group[github.Settings]{src: core.Fixed(github.DefaultSettings())},
 		tags:        group[tags.Settings]{src: core.Fixed(tags.DefaultSettings())},
 		levels:      group[levels.Settings]{src: core.Fixed(levels.DefaultSettings())},
@@ -272,6 +274,7 @@ func TestDatabaseWins(t *testing.T) {
 		"modlog":      {"group": "modlog", "version": "1", "seeded": "false", "valid": "true"},
 		"extensions":  {"group": "extensions", "version": "1", "seeded": "false", "valid": "true"},
 		"extannounce": {"group": "extannounce", "version": "1", "seeded": "false", "valid": "true"},
+		"extlookup":   {"group": "extlookup", "version": "1", "seeded": "false", "valid": "true"},
 		"github":      {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 		"filing":      {"group": "filing", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
@@ -286,7 +289,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 13 {
+	if versions != 14 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }

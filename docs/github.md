@@ -553,7 +553,7 @@ custom emoji and timestamps.
 
 | Limit | Bound |
 |---|---|
-| per channel | one reply per 10 s; a thread is its own channel; shared with `/issue search`'s `show` |
+| per channel | one reply per 10 s; a thread is its own channel |
 | per reference | the same reference in the same channel once per 10 minutes; the message's other references still go out |
 | per member | 10 references per 10 minutes across channels, a message cut to the room left (9 in the window and `#4 #5` answers `#4`); members in `github.reference_limit_exempt` (from the caches; a member the cache can't resolve is in no scope) are exempt |
 
@@ -620,9 +620,9 @@ problem (unless hints or fixed replies list it), and the step first checks the b
 the channel from the cache (a thread's from its parent, with Manage Threads in a locked one; Connect
 in a voice channel): where it may not reply, a reference is passed over, with no request, limit or
 log line. A permission the bot lacks in the whole server is one problem, on the *Permissions* row
-([operations.md](operations.md)). What the cache can't tell, Discord's answer and the pause decide. `/issue search`'s
-`show` is the interaction's response and isn't paused. The module declares View Channels, Send
-Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
+([operations.md](operations.md)). What the cache can't tell, Discord's answer and the pause decide. The module declares View Channels, Send
+Messages, Send Messages in Threads, Embed Links, Read Message History and, for posted answers, Attach Files
+(`github.Permissions`).
 
 **Health**, while `references` is on (or `hints`, which share the queue): in Shadow *Would reply* (the
 reference replies logged since the start), then the queue *Replies* and its problems; expired replies
@@ -820,7 +820,6 @@ whose rows aren't in use (any state but `ok` and `renamed`, or not checked yet) 
 | `query` | text, autocomplete, required, at most 100 characters | words of the title, or `#123` |
 | `repo` | text, autocomplete | a repository's `repo` or `alias` (any case); default the first configured |
 | `state` | `Open`, `Closed`, `All` | default `Open` |
-| `show` | true or false | post the answer in the channel; default false |
 
 **Matching**: each word of `query`, as the `simple` text-search configuration splits and folds it
 (language-neutral, no stemming or stop words), must be the start of a word of the title
@@ -842,14 +841,8 @@ text, a stale choice or one of a repository removed from the settings included: 
 10 matches and the total count (`42 matches`, `No matches`). An unknown `repo` answers `Unknown
 repository.`
 
-**`show`** posts the answer as the interaction's response (the bot needs no permission for it, so the
-missing-permissions pause of references doesn't apply) when `references` is on and answered in the
-channel: any with `reference_scope` `all`, else one of `reference_channels` or a thread under one (a thread's parent from the interaction; a channel's
-category doesn't count), the member may post there (Send Messages, or Send Messages in Threads in a
-thread, from the member's channel permissions in the interaction; Administrator counts), the answer
-shows an item, and the channel is under its reply limit: one reply per 10 s per channel, a thread its
-own, kept in memory (`replies.go`) and shared with references. Otherwise the answer is ephemeral, with
-`Posted privately.` above it, and takes no slot of the limit. Without `show` it is ephemeral.
+**Private by default**, with [*Post here*](commands.md#post-here) on an answer that shows an item. `search_answers` `public` posts it
+at once, in any channel the member may write in, whether references are answered there or not.
 
 **Off**: with `search` off, no token or no repository, `/issue search` answers `Off.` (ephemeral) and
 autocomplete offers nothing. The command stays registered (commands are synced at start).

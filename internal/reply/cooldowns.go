@@ -64,6 +64,17 @@ func (c *Cooldowns[K]) Active(key K, ch snowflake.ID, now time.Time) bool {
 	return now.Before(c.held[ch]) || now.Before(c.until[key])
 }
 
+// Until is when key's cooldown in channel ch, or ch's pause, ends: the later one, zero without
+// either.
+func (c *Cooldowns[K]) Until(key K, ch snowflake.ID) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t := c.held[ch]; t.After(c.until[key]) {
+		return t
+	}
+	return c.until[key]
+}
+
 // Release gives back the cooldown d started for key at at, unless a later one took its place:
 // the answer it allowed went out to no one.
 func (c *Cooldowns[K]) Release(key K, at time.Time, d time.Duration) {

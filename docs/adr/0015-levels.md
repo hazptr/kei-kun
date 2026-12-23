@@ -395,6 +395,7 @@ type RankRenderer interface {
   Only the invoker may page (others: `Not allowed.`, ephemeral, as `github`'s Dismiss); the press
   answers `UpdateMessage` after one `db.Read`. A page past the end shows the last page.
 - XP changing between pages may skip or repeat a member: a cursor is a position (ADR 0013 §3).
+- *Superseded 2026-12-23 by [ADR 0033](0033-post-here.md): a setting each and a button instead of `public`, here and in §8.*
 - **Public answers** (`/rank` or `/leaderboard` with `public`): one per channel per 30 s, in memory
   (1,000 channels, oldest evicted); past it, the answer comes ephemerally with `Public answers:
   cooldown <t:…:R>`.

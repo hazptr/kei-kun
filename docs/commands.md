@@ -11,8 +11,8 @@ nothing, the bot still checks the capability. Everyone sees the other commands. 
 `/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank` and `/leaderboard` answer everyone. A member
 without the capability gets `Not allowed.`, or `Missing: <permission>.` when they hold it but lack
 its required Discord permission (`Missing: Ban Members.`). Answers are ephemeral: only the member
-who ran the command sees them, except an `/issue search` or `/ext` answer posted with `show` and a
-`/rank` or `/leaderboard` answer posted with `public`.
+who ran the command sees them, except `/tag` and an answer
+set to be public or posted with [*Post here*](#post-here).
 
 | Command | What it does | Capability | Docs |
 |---|---|---|---|
@@ -36,13 +36,13 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/lockdown start [for] [reason]` | Locks all open channels, after a preview. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/lockdown end` | Unlocks the channels the lockdown locked. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
-| `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
-| `/ext <name> [show]` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |
+| `/issue search <query> [repo] [state]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
+| `/ext <name>` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |
 | `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down). | public | [tags.md](tags.md#using-a-tag) |
 | `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
-| `/rank [member] [public]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
-| `/leaderboard [public]` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
+| `/rank [member]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
+| `/leaderboard` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
 | `/xp set\|add\|remove <member> <amount> <reason>` | Changes a member's XP. | `levels.xp` | [levels.md](levels.md#xp) |
 | `/emoji add <emoji> [name]` | Adds up to 10 custom emoji, or one emoji link (Discord, 7TV, BTTV), to the server. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | `/emoji upload <file> <name>` | Adds an image file (≤ 256 KiB) as an emoji. | `emoji.add` | [emoji.md](emoji.md#adding) |
@@ -50,6 +50,35 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | *Add emoji* (message) | Adds custom emoji of the message: one, or up to 10 picked. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | `/emoji-manage rename <emoji> <name>` | Renames one of the server's emoji (autocomplete). | `emoji.manage` | [emoji.md](emoji.md#managing) |
 | `/emoji-manage delete <emoji>` | Deletes one of the server's emoji after a Delete button. | `emoji.manage` | [emoji.md](emoji.md#managing) |
+
+## Post here
+
+A private answer that others may see has the button *Post here* ([ADR 0033](adr/0033-post-here.md), package
+`internal/posthere`): the bot posts the answer as it was shown, under `Asked by <name>`, pinging nobody. A posted
+leaderboard keeps its page buttons and menu.
+
+| Command | Setting | The button |
+|---|---|---|
+| `/rank` | `levels` `rank_answers` | on the card, the one from a leaderboard's *Member* menu too |
+| `/leaderboard` | `levels` `leaderboard_answers` | posts the page shown |
+| `/issue search` | `github` `search_answers` | on an item or a list |
+| `/ext` | `extlookup` `answers` | on an extension or a list |
+| `/tags info` | always private | not for a tag with allowed roles |
+| `/tags list` | always private | posts the tags everyone may use, whoever presses |
+| `/tag` | posted when it can be | when it couldn't be posted; not for a tag with allowed roles |
+
+- **The setting**, *Answers*: `private` (default) or `public`, used from the next command on. A public answer is posted at
+  once, without the button. Where that isn't possible, the answer comes privately with the button.
+- **Who and where**: only the member who asked may press, anyone else gets `Not allowed.` They and the bot must be able to
+  write in the channel at that moment, the bot with embeds and files when the answer has some; otherwise `Can't post here.`
+- **Cooldown**: one post per 30 seconds in a channel and one per 30 seconds by a member, public answers and presses of
+  all commands together; a thread is its own channel. A press before that gets `Too soon. Try again <time>.` `/tag`'s
+  button is also under the tags' own cooldown.
+- **After the press** the button reads *Posted* and is off. A refused or failed press leaves it usable.
+- **Restarts and storage**: nothing of an answer is stored. Discord sends the message with the press, so the button works
+  after a restart, for as long as Discord shows the message. Once the feature is off, it answers `Expired.`
+
+Refusals, empty answers, errors, moderation and staff answers never have the button.
 
 ## Member actions
 

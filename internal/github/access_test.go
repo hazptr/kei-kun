@@ -8,6 +8,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/posthere"
 )
 
 // testAccess is a real access service over the module's declarations, staff as Staff's roles.
@@ -56,8 +57,9 @@ func TestDeclarations(t *testing.T) {
 			t.Errorf("scope %v, want %v", got, want[i])
 		}
 	}
-	m := &Module{}
-	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/dismiss/{author}/{thread}:public]" {
+	var posts *posthere.Service
+	m := &Module{postHere: posts.Poster("github", "/post", posthere.Options{})}
+	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/dismiss/{author}/{thread}:public /post/{caller}/{embeds}:public]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 	if got := fmt.Sprint(m.Commands()[0].Caps); got != "map[/issue/search:public]" {

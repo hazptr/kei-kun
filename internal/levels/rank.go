@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -19,26 +18,21 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels/internal/queries"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/posthere"
 )
 
 // /rank's command and option names: also its interaction path and data keys.
 const (
 	cmdRank   = "rank"
 	optMember = "member"
-	optPublic = "public"
 )
 
-const (
-	// publicEvery is a channel's limit on public answers (ADR 0015 §9): one per channel per 30 s.
-	publicEvery = 30 * time.Second
-	// cardTimeout bounds making and sending one card: the reads, the names, the avatars
-	// (avatarWait), waiting for a free drawer, drawing and the upload.
-	cardTimeout = 15 * time.Second
-)
+// cardTimeout bounds making and sending one card: the reads, the names, the avatars
+// (avatarWait), waiting for a free drawer, drawing and the upload.
+const cardTimeout = 15 * time.Second
 
 // RankView is what a rank card shows (ADR 0015 §8).
 type RankView struct {
@@ -114,14 +108,12 @@ func (m *Module) Commands() []core.Command {
 	}
 	cmdDesc, cmdLoc := desc(msgCmdRank())
 	memberDesc, memberLoc := desc(msgOptMember())
-	publicDesc, publicLoc := desc(msgOptPublic())
 	return []core.Command{{
 		Create: discord.SlashCommandCreate{
 			Name: cmdRank, Description: cmdDesc, DescriptionLocalizations: cmdLoc,
 			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionUser{Name: optMember, Description: memberDesc, DescriptionLocalizations: memberLoc},
-				discord.ApplicationCommandOptionBool{Name: optPublic, Description: publicDesc, DescriptionLocalizations: publicLoc},
 			},
 		},
 		Caps:  map[string]core.CapID{"/" + cmdRank: core.Public},
@@ -160,10 +152,8 @@ func (m *Module) rankTarget(data discord.SlashCommandInteractionData, e *handler
 	return e.User(), m.memberOf(e.User(), nil)
 }
 
-// slashRank answers /rank [member] [public] (ADR 0015 §8): one read, then the card, deferred.
-// Ephemeral in the member's locale, unless public is set, the member may send messages in the
-// channel and the channel is under its limit (§9): then in the channel, in the server's locale. A
-// refused public answer comes ephemerally under a line saying why.
+// slashRank answers /rank [member] (ADR 0015 §8): one read, then the card, deferred. Private or
+// public as rank_answers says (answerCard).
 func (m *Module) slashRank(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	private := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	user, who := m.rankTarget(data, e)
@@ -177,7 +167,7 @@ func (m *Module) slashRank(data discord.SlashCommandInteractionData, e *handler.
 	if v.XP == 0 {
 		return answer(e, ephemeralText(private.Text(msgNoXp())), "answer /rank")
 	}
-	return m.answerCard(data, e, "/rank", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
+	return m.answerCard(e, m.settings.Current().RankAnswers, "/rank", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
 		return m.rankCard(ctx, p, v, &who)
 	})
 }
@@ -242,32 +232,27 @@ func (m *Module) rewardHeld(rewards []reward, held []snowflake.ID) (discord.Role
 }
 
 // answerCard answers a command with the card build makes: in the channel in the server's locale
-// when its public option is set and mayPost allows it, else ephemerally in the member's, under a
-// refusal's line. It defers first: names, avatars and drawing may take a while.
-func (m *Module) answerCard(data discord.SlashCommandInteractionData, e *handler.CommandEvent, what string,
+// when answers is Public and nothing is in the way (posthere.Poster.Take), else ephemerally in the
+// member's, with the Post here button. It defers first: names, avatars and drawing may take a while.
+func (m *Module) answerCard(e *handler.CommandEvent, answers posthere.Answers, what string,
 	build func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error),
 ) error {
-	public, refusal, at := false, core.Msg{}, time.Time{}
-	if data.Bool(optPublic) {
-		public, refusal, at = m.mayPost(e)
-	}
+	slot, public := m.postHere.Take(e.ApplicationCommandInteraction, answers)
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	if public {
 		p = m.locales.ForServer()
 	}
-	content := ""
-	if refusal.ID != "" {
-		content = p.Text(refusal)
-	}
 	if err := e.DeferCreateMessage(!public); err != nil {
-		if public { // nothing was posted: the channel's slot is given back
-			m.public.release(e.Channel().ID(), at)
-		}
+		slot.Release() // nothing was posted
 		return fmt.Errorf("defer %s: %w", what, err)
 	}
 	// Past here a failure is in the channel too, as the host's error in place of the card.
-	if err := editCard(e.Ctx, e.UpdateInteractionResponse, content, func(ctx context.Context) (discord.MessageUpdate, error) {
-		return build(ctx, p)
+	if err := editCard(e.Ctx, e.UpdateInteractionResponse, "", func(ctx context.Context) (discord.MessageUpdate, error) {
+		mu, err := build(ctx, p)
+		if err == nil && !public {
+			m.addPostHere(&mu, e.ApplicationCommandInteraction)
+		}
+		return mu, err
 	}); err != nil {
 		return fmt.Errorf("answer %s: %w", what, err)
 	}
@@ -299,19 +284,14 @@ func editCard(ctx context.Context, update updater, content string,
 	return err
 }
 
-// mayPost reports whether /rank or /leaderboard may answer in the interaction's channel: the member may send
-// messages there and the channel is under its limit, which this answer then counts against
-// (from at) unless its deferral fails. Otherwise it returns the line saying why.
-func (m *Module) mayPost(e *handler.CommandEvent) (ok bool, refusal core.Msg, at time.Time) {
-	ch := e.Channel()
-	if mem := e.Member(); mem == nil || !core.CanPostIn(ch, mem.Permissions) {
-		return false, msgPublicDenied(), time.Time{}
+// addPostHere puts the Post here button under mu, the private answer to i.
+func (m *Module) addPostHere(mu *discord.MessageUpdate, i discord.Interaction) {
+	var rows []discord.LayoutComponent
+	if mu.Components != nil {
+		rows = *mu.Components
 	}
-	now := m.mono()
-	if wait, ok := m.public.allow(ch.ID(), now); !ok {
-		return false, msgPublicCooldown(discordfmt.Relative(m.now().Add(wait))), time.Time{}
-	}
-	return true, core.Msg{}, now
+	rows = m.postHere.AddTo(rows, i, 0)
+	mu.Components = &rows
 }
 
 // ephemeralText is an ephemeral answer of text, pinging nobody.
@@ -325,39 +305,4 @@ func answer(e *handler.CommandEvent, mc discord.MessageCreate, what string) erro
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
-}
-
-// publicLimit is the channel limit of public answers: one per channel per publicEvery, at most
-// maxLimited channels held (the oldest evicted). A thread is its own channel. In memory: a
-// restart forgets it.
-type publicLimit struct {
-	mu   sync.Mutex
-	last map[snowflake.ID]time.Time // each channel's last public answer (mono)
-}
-
-func newPublicLimit() *publicLimit { return &publicLimit{last: map[snowflake.ID]time.Time{}} }
-
-// allow reports whether ch may get a public answer at now, and if so counts it; if not, how long
-// until it may.
-func (l *publicLimit) allow(ch snowflake.ID, now time.Time) (time.Duration, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && now.Sub(t) < publicEvery {
-		return publicEvery - now.Sub(t), false
-	}
-	if _, ok := l.last[ch]; !ok && len(l.last) >= maxLimited {
-		evict(l.last, func(t time.Time) bool { return now.Sub(t) >= publicEvery })
-	}
-	l.last[ch] = now
-	return 0, true
-}
-
-// release gives back the answer counted for ch at at, unless a later one took its place: the
-// answer it allowed wasn't posted.
-func (l *publicLimit) release(ch snowflake.ID, at time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && t.Equal(at) {
-		delete(l.last, ch)
-	}
 }

@@ -552,14 +552,6 @@ func msgOff() core.Msg {
 	}
 }
 
-// msgPostedPrivately: "Posted privately."
-func msgPostedPrivately() core.Msg {
-	return core.Msg{
-		ID:      "github.posted_privately",
-		Pattern: "Posted privately.",
-	}
-}
-
 // msgRepoChoice: "{repo} · {alias}"
 func msgRepoChoice(repo, alias string) core.Msg {
 	return core.Msg{

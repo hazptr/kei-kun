@@ -151,8 +151,8 @@ word bound after 0.3 s. It writes nothing.
 
 ## /ext
 
-Package `internal/extlookup`, module `extlookup` (no settings of its own: it uses the `extensions`
-group's repositories and filters through the index's calls). `/ext <name> [show]` looks up an
+Package `internal/extlookup`, module `extlookup` (its group `extlookup` has one setting, `answers`; it uses
+the `extensions` group's repositories and filters through the index's calls). `/ext <name>` looks up an
 extension in the stored packages of the configured repositories, for everyone (`core.Public`, its
 autocomplete too; [commands.md](commands.md)). It reads Postgres only: one bounded read
 (`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API.
@@ -160,7 +160,6 @@ autocomplete too; [commands.md](commands.md)). It reads Postgres only: one bound
 | Option | Kind | Meaning |
 |---|---|---|
 | `name` | text, autocomplete, required, at most 100 characters | an extension's name or package |
-| `show` | true or false | post the answer in the channel; default false |
 
 **Names.** Each package stores, with the package (`internal/search`): `name_key`, its name (the `pkg` when
 it has none) as `extmatch.Normalize` folds it (format characters removed, NFKC, case-folded, Latin,
@@ -219,12 +218,9 @@ catalog's cut), and when the call fails (logged at warn; the answer goes out wit
 token doesn't remove it: the module keeps serving its map (github.md, Token). Removed packages, lists
 and `Not found.` don't ask.
 
-**`show`** posts the answer in the channel it ran in (any channel or thread) when the member may send
-messages there (Send Messages, or Send Messages in Threads in a thread, from the interaction's
-permissions), at most one per channel per 10 s (in memory; a thread is its own channel); otherwise the
-answer is private with `Posted privately.`. `Not found.` is always private and takes no slot, and a
-post Discord refuses gives its slot back. Answers
-ping nobody and are in English until the module's i18n slice.
+**Private by default**, with [*Post here*](commands.md#post-here) on an answer that shows an extension or a list. `answers` `public`
+posts it at once. Answers ping nobody and are in English until the module's i18n slice. Posted answers need View Channels,
+Send Messages, Send Messages in Threads, Embed Links and Attach Files.
 
 **Speed**, measured (`TestScaleExtLookup`, 10 repositories × 20 000 packages, with and without
 filters, slowest of 6, on a shared host): autocomplete at most about 0.6 s alone and 0.8 s with 8 at

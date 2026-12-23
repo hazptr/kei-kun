@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -123,16 +124,23 @@ func (m *Module) Commands() []core.Command {
 }
 
 // Components implements core.Interactive: the create and edit modals, custom IDs
-// "/tags/create" and "/tags/edit/<tag id>/<version>" (editModalID).
+// "/tags/create" and "/tags/edit/<tag id>/<version>" (editModalID), and the Post here buttons.
 func (m *Module) Components(r handler.Router) {
+	for _, p := range []*posthere.Poster{m.infoPost, m.tagPost, m.listPost} {
+		p.Mount(r)
+	}
 	r.Modal("/"+subCreate, m.modalCreate)
 	r.Modal("/"+subEdit+"/{id}/{since}", m.modalEdit)
 }
 
 // ComponentCaps implements core.Interactive: both modals are tags.manage, checked again on
-// submit.
-func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/" + subCreate: CapManage, "/" + subEdit + "/{id}/{since}": CapManage}
+// submit; the Post here buttons are public and check their member.
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	caps := map[string]core.CapID{"/" + subCreate: CapManage, "/" + subEdit + "/{id}/{since}": CapManage}
+	for _, p := range []*posthere.Poster{m.infoPost, m.tagPost, m.listPost} {
+		p.Caps(caps)
+	}
+	return caps
 }
 
 // autocomplete offers up to 25 names (primary and aliases) starting with, then containing, the
@@ -171,8 +179,9 @@ func (m *Module) interactionUser(rm *discord.ResolvedMember, u discord.User) *us
 }
 
 // slashTag answers /tag <name>: the tag in the channel when the member may send messages there
-// and the channel isn't cooling down (which this answer then starts), else ephemerally under
-// "Posted privately.". Either way the use is counted. A tag the member may not use answers as an
+// and the channel isn't cooling down (which this answer then starts), else ephemerally with
+// Post here, or for a tag with allowed roles under "Posted privately." without it. Either way the
+// use is counted. A tag the member may not use answers as an
 // unknown name does, and starts no cooldown; one with nothing to send says so privately. The index answers, so it doesn't defer.
 func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	snap, err := m.snapshot()
@@ -198,8 +207,13 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.Allow(who.channelID, who.channelID, now, s.Cooldown)
 	mc := discord.MessageCreate{Content: r.text, Embeds: r.embeds(), AllowedMentions: allowedMentions(r, who)}
 	if !public {
-		mc = ephemeral(privately(p, r.text))
+		mc = ephemeral(r.text)
 		mc.Embeds = r.embeds()
+		if len(t.roles) > 0 {
+			mc.Content = privately(p, r.text)
+		} else {
+			mc.Components = m.tagPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
+		}
 		mc.AllowedMentions = allowedMentions(r, who)
 	}
 	mc.Flags = r.flags(mc.Flags)
@@ -450,7 +464,7 @@ func (m *Module) find(name string) (*entry, bool, error) {
 // slashInfo answers /tags info <name>: its names, owner, uses and dates, from one bounded read;
 // its options too, but a restricted tag's (its roles) only for holders of tags.manage: only that
 // case asks the access check, so an open tag's info never counts a cache miss. A tag the member
-// may not use answers as an unknown name does.
+// may not use answers as an unknown name does. An open tag's has Post here.
 func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	t, ok, err := m.find(data.String(optName))
@@ -478,6 +492,9 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 	options := len(full.AllowedRoles) == 0 || u.manager()
 	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full, options)).WithEphemeral(true).
 		WithAllowedMentions(&discord.AllowedMentions{})
+	if len(full.AllowedRoles) == 0 {
+		mc.Components = m.infoPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
+	}
 	return answer(e.CreateMessage, mc, "answer /tags info")
 }
 
@@ -520,7 +537,8 @@ func infoEmbed(p *i18n.Printer, t *stored, options bool) discord.Embed {
 }
 
 // slashList answers /tags list: the primary names in order, as many as an embed holds, of the
-// tags the member may use; holders of tags.manage get every tag, the restricted ones marked.
+// tags the member may use; holders of tags.manage get every tag, the restricted ones marked. Post
+// here is there when a tag is everyone's, and posts only those (openList).
 func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	snap, err := m.snapshot()
 	if err != nil {
@@ -537,9 +555,54 @@ func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.Com
 			items = append(items, p.Text(msgListName(t.name)))
 		}
 	}
-	embed := discord.NewEmbed().WithTitle(p.Text(msgListTitle())).WithColor(discordfmt.ColorBlue).
+	mc := discord.NewMessageCreate().WithEmbeds(listEmbed(p, items)).WithEphemeral(true)
+	if len(openNames(p, snap)) > 0 {
+		mc.Components = m.listPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
+	}
+	return answer(e.CreateMessage, mc, "answer /tags list")
+}
+
+// openList is the list /tags list's Post here posts: the tags everyone may use as they are now,
+// whoever presses, in the server's language.
+func (m *Module) openList(context.Context) (discord.MessageCreate, error) {
+	snap, err := m.snapshot()
+	if err != nil {
+		return discord.MessageCreate{}, err
+	}
+	p := m.locales.ForServer()
+	return discord.NewMessageCreate().WithEmbeds(listEmbed(p, openNames(p, snap))), nil
+}
+
+// openNames are snap's tags without allowed roles, as the list prints them.
+func openNames(p *i18n.Printer, snap *snapshot) []string {
+	var items []string
+	for _, t := range snap.primaries {
+		if len(t.roles) == 0 {
+			items = append(items, p.Text(msgListName(t.name)))
+		}
+	}
+	return items
+}
+
+// listEmbed is /tags list's embed over items.
+func listEmbed(p *i18n.Printer, items []string) discord.Embed {
+	return discord.NewEmbed().WithTitle(p.Text(msgListTitle())).WithColor(discordfmt.ColorBlue).
 		WithDescription(listText(p, items))
-	return answer(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(embed).WithEphemeral(true), "answer /tags list")
+}
+
+// postCooldown puts posted tags under the tags' cooldown, by channel (posthere.Cooldown).
+type postCooldown struct{ m *Module }
+
+// Take implements posthere.Cooldown.
+func (c postCooldown) Take(ch snowflake.ID, now time.Time) (release func(), until time.Time) {
+	d := c.m.settings.Current().Cooldown
+	if !c.m.cool.Allow(ch, ch, now, d) {
+		if until = c.m.cool.Until(ch, ch); !until.After(now) {
+			until = now.Add(d) // full of other channels' cooldowns
+		}
+		return nil, until
+	}
+	return func() { c.m.cool.Release(ch, now, d) }, now.Add(d)
 }
 
 // listText joins items (each a name as printed) for an embed's description, closing with "and N

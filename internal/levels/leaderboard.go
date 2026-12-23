@@ -386,17 +386,13 @@ func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, c *lbCurso
 	return v, nil
 }
 
-// leaderboardCommand is /leaderboard [public], for everyone.
+// leaderboardCommand is /leaderboard, for everyone.
 func (m *Module) leaderboardCommand() core.Command {
 	desc, loc := msgCmdLeaderboard().English(), m.locales.Descriptions(msgCmdLeaderboard())
-	publicDesc, publicLoc := msgOptPublic().English(), m.locales.Descriptions(msgOptPublic())
 	return core.Command{
 		Create: discord.SlashCommandCreate{
 			Name: cmdLeaderboard, Description: desc, DescriptionLocalizations: loc,
 			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild},
-			Options: []discord.ApplicationCommandOption{
-				discord.ApplicationCommandOptionBool{Name: optPublic, Description: publicDesc, DescriptionLocalizations: publicLoc},
-			},
 		},
 		Caps:  map[string]core.CapID{"/" + cmdLeaderboard: core.Public},
 		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdLeaderboard, m.slashLeaderboard) },
@@ -406,22 +402,26 @@ func (m *Module) leaderboardCommand() core.Command {
 // lbPattern is the page buttons' pattern under the module's mount.
 const lbPattern = lbPath + "/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
 
-// Components implements core.Interactive: the leaderboard's page buttons (lbID) and its menu of
-// members.
+// Components implements core.Interactive: the leaderboard's page buttons (lbID), its menu of
+// members, and the cards' Post here.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent(lbPattern, m.leaderboardPage)
 	r.SelectMenuComponent(lbMemberPath, m.leaderboardMember)
+	m.postHere.Mount(r)
 }
 
 // ComponentCaps implements core.Interactive: the page buttons are public at the gate, their handler
-// answering only the member who ran the command; the menu answers anyone, ephemerally.
-func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{lbPattern: core.Public, lbMemberPath: core.Public}
+// answering only the member who ran the command, as Post here does; the menu answers anyone,
+// ephemerally.
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	caps := map[string]core.CapID{lbPattern: core.Public, lbMemberPath: core.Public}
+	m.postHere.Caps(caps)
+	return caps
 }
 
-// slashLeaderboard answers /leaderboard [public] (ADR 0015 §9) with the first page: one read, then
-// the image, deferred (answerCard), under the channel limit shared with /rank.
-func (m *Module) slashLeaderboard(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+// slashLeaderboard answers /leaderboard (ADR 0015 §9) with the first page: one read, then the
+// image, deferred. Private or public as leaderboard_answers says (answerCard).
+func (m *Module) slashLeaderboard(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	v, err := m.boardView(e.Ctx, e.User().ID, nil)
 	if errors.Is(err, errBoardEmpty) {
 		p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
@@ -430,7 +430,7 @@ func (m *Module) slashLeaderboard(data discord.SlashCommandInteractionData, e *h
 	if err != nil {
 		return fmt.Errorf("/leaderboard: %w", err)
 	}
-	return m.answerCard(data, e, "/leaderboard", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
+	return m.answerCard(e, m.settings.Current().LeaderboardAnswers, "/leaderboard", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
 		return m.boardCard(ctx, p, &v)
 	})
 }
@@ -468,7 +468,7 @@ func (m *Module) nameRows(ctx context.Context, rows []LeaderboardRow) {
 // needs nothing kept in memory, so a message's buttons work across restarts. Only the member who
 // ran the command may press (anyone else: Not allowed., ephemeral); then one read, and the page's
 // image in place of the last, in the server's locale for a public page and the member's for an
-// ephemeral one. A cursor gone stale finds the nearest page: past the end the last, above the top
+// ephemeral one, which keeps its Post here. A posted page keeps the line naming who asked. A cursor gone stale finds the nearest page: past the end the last, above the top
 // the first; with no member left on the leaderboard the message says so and loses its image and
 // controls.
 func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
@@ -480,13 +480,14 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 	if e.User().ID != c.invoker {
 		return answerComponent(e, ephemeralText(p.Text(msgNotAllowed())), "refuse /leaderboard page")
 	}
-	if !e.Message.Flags.Has(discord.MessageFlagEphemeral) {
+	private := e.Message.Flags.Has(discord.MessageFlagEphemeral)
+	if !private {
 		p = m.locales.ForServer()
 	}
 	if err := e.DeferUpdateMessage(); err != nil {
 		return fmt.Errorf("defer /leaderboard page: %w", err)
 	}
-	if err := editCard(e.Ctx, e.UpdateInteractionResponse, "", func(ctx context.Context) (discord.MessageUpdate, error) {
+	if err := editCard(e.Ctx, e.UpdateInteractionResponse, e.Message.Content, func(ctx context.Context) (discord.MessageUpdate, error) {
 		v, err := m.boardView(ctx, c.invoker, &c)
 		if errors.Is(err, errBoardEmpty) {
 			empty := p.Text(msgLbEmpty())
@@ -495,7 +496,11 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 		if err != nil {
 			return discord.MessageUpdate{}, err
 		}
-		return m.boardCard(ctx, p, &v)
+		mu, err := m.boardCard(ctx, p, &v)
+		if err == nil && private {
+			m.addPostHere(&mu, e.ComponentInteraction)
+		}
+		return mu, err
 	}); err != nil {
 		return fmt.Errorf("answer /leaderboard page: %w", err)
 	}
@@ -524,10 +529,14 @@ func (m *Module) leaderboardMember(data discord.SelectMenuInteractionData, e *ha
 			return discord.MessageUpdate{Content: &text}, nil
 		}
 		mu, err := m.rankCard(ctx, p, v, &who)
+		if err != nil {
+			return mu, err
+		}
+		m.addPostHere(&mu, e.ComponentInteraction)
 		// Discord sends the mentioned user along only when the mention is allowed, and an app that
 		// hasn't loaded them can't name them without. An ephemeral edit pings nobody.
 		mu.AllowedMentions = &discord.AllowedMentions{Users: []snowflake.ID{id}}
-		return mu, err
+		return mu, nil
 	}); err != nil {
 		return fmt.Errorf("answer /leaderboard member: %w", err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -174,6 +175,7 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 	h := newHarness(t, enabled(), clk.now, maxHeld)
 	h.m = newModule(deps{
 		would:    &h.would,
+		postHere: postheretest.New(t, h.client, &h.files, clk.now),
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
 		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},

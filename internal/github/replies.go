@@ -8,10 +8,9 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// The channel reply limit (ADR 0011 §6), shared by references and /issue search's show.
+// The channel reply limit of references (ADR 0011 §6).
 const (
-	// showEvery is a channel's reply limit: one reply per channel per 10 s, references and
-	// public search answers together.
+	// showEvery is a channel's reply limit: one reply per channel per 10 s.
 	showEvery = 10 * time.Second
 	// maxLimited bounds the reply limit's map: past it, entries older than showEvery are dropped.
 	maxLimited = 1000

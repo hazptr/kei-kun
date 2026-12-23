@@ -82,12 +82,14 @@ func accessReadExceptions() []string {
 		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",
+		// What the bot needs for Post here (posthere.Permissions), part of what each declares.
+		"extlookup/lookup.go:Permissions: Permissions",
+		"github/github.go:Permissions: Permissions",
+		"levels/levels.go:Permissions: Permissions",
+		"tags/tags.go:Permissions: Permissions",
 		// The reward role a member holds, shown on their rank card (not an access check).
 		"levels/rank.go:memberOf: RoleIDs",
 		// A member's channel permissions before a public answer in their name (core.CanPostIn).
-		"extlookup/lookup.go:memberPermissions: Permissions",
-		"github/search.go:memberPermissions: Permissions",
-		"levels/rank.go:mayPost: Permissions",
 		"tags/commands.go:slashTag: Permissions",
 		// A tag's allowed roles (ADR 0016 amendment tags-options): Discord roles picked per tag,
 		// a deliberate exception to ADR 0018 §5's groups-only scopes.

@@ -507,6 +507,8 @@ wait on Discord, outbound HTTP or sleep), and in its review:*
   that number first.
 - **The answer**: a chosen choice answers with that item's embed (§6). Free text answers with up to 10
   matches in one embed, one line each (`[#123](url) · Open · <title>`), and the total count.
+- *Superseded 2026-12-23 by [ADR 0033](0033-post-here.md): a setting and a button instead of `show`, here and in the amendment to
+  ADR 0010; the answer may be posted in any channel the member can write in.*
 - **`show`**: allowed only in `reference_channels` (or their threads) while `references` is on, and
   under that channel's reply limit (§6, which it counts against); otherwise the answer is ephemeral with
   the line `Posted privately.` Public answers render in the server locale.

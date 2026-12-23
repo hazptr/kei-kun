@@ -31,7 +31,10 @@ func shownTexts(t *testing.T, r discordtest.Response) []string {
 			} `json:"fields"`
 		} `json:"embeds"`
 		Components []struct {
-			Label string `json:"label"`
+			Label      string `json:"label"`
+			Components []struct {
+				Label string `json:"label"`
+			} `json:"components"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
@@ -46,6 +49,9 @@ func shownTexts(t *testing.T, r discordtest.Response) []string {
 	}
 	for _, c := range v.Components {
 		out = append(out, c.Label)
+		for _, b := range c.Components {
+			out = append(out, b.Label)
+		}
 	}
 	return out
 }
@@ -80,7 +86,7 @@ func TestCommandsPseudo(t *testing.T) {
 	n := 0
 	for _, r := range got {
 		for _, text := range shownTexts(t, r) {
-			if text == "" || text == "cf" {
+			if text == "" || text == "cf" || text == "body" {
 				continue
 			}
 			n++

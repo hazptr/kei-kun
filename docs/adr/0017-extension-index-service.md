@@ -155,7 +155,7 @@ first is fixed here.
 |---|---|---|---|
 | `internal/extindex` | **shared service**, also registered as a module (as `logpost` is) | `extensions`, group `extensions` (title "Extensions") | the repositories setting, the filters, polling, fetching, the package list and tombstones, the search columns, the change log, the catalog; tables `extindex_feeds`, `extindex_packages`, `extindex_changes`, `extindex_state` |
 | `internal/extannounce` | feature | `extannounce`, group `extannounce` (title "Extension announcements") | the cursor, the outbox, rendering and sending posts, routes; tables `extannounce_posts`, `extannounce_cursor` |
-| `internal/extlookup` | feature | `extlookup`, no settings group | `/ext`: the command, autocomplete, answers, the `show` limit; no tables |
+| `internal/extlookup` | feature | `extlookup`; no settings group until [ADR 0033](0033-post-here.md) | `/ext`: the command, autocomplete, answers; no tables |
 | `internal/github` | feature (unchanged) | `github` | its `Catalog` now from `extindex` |
 
 - **`extindex`** is a `Worker` (job `poll`), a `Reporter` and nothing else: no Discord calls, no

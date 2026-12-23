@@ -791,6 +791,7 @@ ADR 0011 slice 9's).
   `name · lang · [host](url)` lines added while the field holds them, closed by `and N more`; the
   source URL rule allows parentheses and angle brackets, so they are percent-encoded in the link. The
   embed stays within 6000 − 1074 units, leaving room for ADR 0011 §10's issue field, which goes last.
+- *Superseded 2026-12-23 by [ADR 0033](0033-post-here.md): `/ext` has a setting and a button instead of `show`.*
 - **`show`**: also requires the member's Send Messages (Send Messages in Threads in a thread;
   Administrator passes) from the interaction's permissions, as `/issue search` does. `Not found.` is
   never posted and takes no slot; a post Discord refuses gives its slot back (taken before the call,

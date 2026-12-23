@@ -1412,6 +1412,56 @@
       ]
     },
     {
+      "name": "extlookup",
+      "module": "extlookup",
+      "title": "Extension lookup",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Commands",
+          "fields": [
+            {
+              "key": "answers",
+              "kind": "enum",
+              "label": "Answers",
+              "help": "Public: posted in the channel, at most once every 30 seconds.",
+              "value": "private",
+              "default": "private",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "public",
+                  "label": "Public"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
       "name": "github",
       "module": "github",
       "title": "GitHub",
@@ -1626,6 +1676,37 @@
               "multiline": false,
               "placeholder": "",
               "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "search_answers",
+              "kind": "enum",
+              "label": "Answers",
+              "help": "Public: posted in the channel, at most once every 30 seconds.",
+              "value": "private",
+              "default": "private",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "public",
+                  "label": "Public"
+                }
+              ],
               "channelTypes": [],
               "shadow": false,
               "unsetOff": false,
@@ -2508,6 +2589,74 @@
                 0,
                 5
               ],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        },
+        {
+          "title": "Commands",
+          "fields": [
+            {
+              "key": "rank_answers",
+              "kind": "enum",
+              "label": "/rank answers",
+              "help": "Public: posted in the channel, at most once every 30 seconds.",
+              "value": "private",
+              "default": "private",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "public",
+                  "label": "Public"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "leaderboard_answers",
+              "kind": "enum",
+              "label": "/leaderboard answers",
+              "help": "Public: posted in the channel, at most once every 30 seconds.",
+              "value": "private",
+              "default": "private",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "public",
+                  "label": "Public"
+                }
+              ],
+              "channelTypes": [],
               "shadow": false,
               "unsetOff": false,
               "protected": false,

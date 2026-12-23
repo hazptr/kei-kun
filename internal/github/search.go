@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -33,8 +32,6 @@ const (
 	optRepoDesc    = "Repository (default: the first)"
 	optState       = "state"
 	optStateDesc   = "State (default: open)"
-	optShow        = "show"
-	optShowDesc    = "Post the answer in the channel"
 	choiceOpen     = "Open"
 	choiceClosed   = "Closed"
 	choiceAll      = "All"
@@ -75,7 +72,6 @@ func (m *Module) Commands() []core.Command {
 							{Name: choiceAll, Value: searchStateAll},
 						},
 					},
-					discord.ApplicationCommandOptionBool{Name: optShow, Description: optShowDesc},
 				},
 			}},
 		},
@@ -103,8 +99,8 @@ func (m *Module) searching(s *Settings) bool {
 }
 
 // slashSearch answers /issue search: a chosen choice's item as its embed, free text as the list
-// of matches; Off. while search is off or there is no token. The answer is ephemeral unless show
-// is set and allowed here (canShow); refusals always are. The index only, never GitHub: a bounded
+// of matches; Off. while search is off or there is no token. An answer with an item is private or
+// public as search_answers says (posthere.Poster.Answer); any other is private. The index only, never GitHub: a bounded
 // read before the answer, so it doesn't defer.
 func (m *Module) slashSearch(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	s := m.settings.Current()
@@ -129,15 +125,14 @@ func (m *Module) slashSearch(data discord.SlashCommandInteractionData, e *handle
 	if err != nil {
 		return fmt.Errorf("/issue search: %w", err)
 	}
-	switch show := data.Bool(optShow); {
-	case show && found && m.canShow(&s, e.Channel(), memberPermissions(e.Member()), m.now()):
-	case show:
-		mc.Content = msgPostedPrivately().English()
+	if !found {
 		mc.Flags |= discord.MessageFlagEphemeral
-	default:
-		mc.Flags |= discord.MessageFlagEphemeral
+		return respond(e, mc, "answer /issue search")
 	}
-	return respond(e, mc, "answer /issue search")
+	if err := m.postHere.Answer(e, s.SearchAnswers, mc); err != nil {
+		return fmt.Errorf("answer /issue search: %w", err)
+	}
+	return nil
 }
 
 // answer is the search's answer for query in conf's repository: a choice's value (repo_id#n) of
@@ -193,30 +188,6 @@ func isConfigured(confs []Repository, repo string) bool {
 		}
 	}
 	return false
-}
-
-// memberPermissions are the member's permissions in the interaction's channel, as Discord sent
-// them; none without a member.
-func memberPermissions(mem *discord.ResolvedMember) discord.Permissions {
-	if mem == nil {
-		return 0
-	}
-	return mem.Permissions
-}
-
-// canShow reports whether a public answer may go out in ch: references on and
-// answered in ch (referencesIn, a thread's parent from the interaction), the member allowed
-// to send messages there (perms, their permissions in ch: Send Messages, or Send Messages in
-// Threads in a thread), and ch under its reply limit, which this answer then counts against.
-func (m *Module) canShow(s *Settings, ch discord.InteractionChannel, perms discord.Permissions, now time.Time) bool {
-	if !s.References || !core.CanPostIn(ch, perms) {
-		return false
-	}
-	var parent snowflake.ID
-	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && core.IsThread(gc.Type()) && gc.ParentID() != nil {
-		parent = *gc.ParentID()
-	}
-	return s.referencesIn(ch.ID(), parent) && m.replies.allow(ch.ID(), now)
 }
 
 // autocomplete offers repositories for repo and items for query, up to 25 each; none while

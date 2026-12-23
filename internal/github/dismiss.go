@@ -17,9 +17,11 @@ import (
 )
 
 // Components implements core.Interactive: the hint's Dismiss button, custom ID
-// "/github/dismiss/<author>/<thread>" (dismissID), and filing's components.
+// "/github/dismiss/<author>/<thread>" (dismissID), Post here (ADR 0033) and
+// filing's components.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/dismiss/{author}/{thread}", m.dismiss)
+	m.postHere.Mount(r)
 	if m.filing != nil {
 		m.filing.Components(r)
 	}
@@ -30,6 +32,7 @@ func (m *Module) Components(r handler.Router) {
 // filing's.
 func (m *Module) ComponentCaps() map[string]core.CapID {
 	caps := map[string]core.CapID{"/dismiss/{author}/{thread}": core.Public}
+	m.postHere.Caps(caps)
 	if m.filing != nil {
 		maps.Copy(caps, m.filing.ComponentCaps())
 	}

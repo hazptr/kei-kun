@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,6 +27,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/posthere"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -43,17 +46,20 @@ const (
 	maxRepoID = math.MaxInt64
 )
 
-// commandsOnly is the module's commands alone, so the host runs them without its sync job.
+// commandsOnly is the module's commands and buttons alone, so the host runs them without its sync job.
 type commandsOnly struct{ m *Module }
 
-func (commandsOnly) Name() string               { return "github" }
-func (c commandsOnly) Commands() []core.Command { return c.m.Commands() }
+func (commandsOnly) Name() string                           { return "github" }
+func (c commandsOnly) Commands() []core.Command             { return c.m.Commands() }
+func (c commandsOnly) Components(r handler.Router)          { c.m.Components(r) }
+func (c commandsOnly) ComponentCaps() map[string]core.CapID { return c.m.ComponentCaps() }
 
 // searchEnv is the module's commands on an inline host over a test database.
 type searchEnv struct {
 	t      *testing.T
 	m      *Module
 	host   *host.Host
+	rest   *discordtest.Rest
 	client *bot.Client
 	pool   *pgxpool.Pool
 	set    *liveSettings
@@ -72,8 +78,10 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	t.Helper()
 	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: newClock()}
 	e.set.set(searchSettings())
-	e.m = New(e.set, e.pool, testGuild, nil, token, nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, e.clk.now, slog.New(slog.DiscardHandler))
-	e.client = discordtest.Client(&discordtest.Rest{})
+	e.rest = &discordtest.Rest{}
+	e.client = discordtest.Client(e.rest)
+	e.m = New(e.set, e.pool, testGuild, nil, token, nil, extissues.New(), Discord{PostHere: postheretest.New(t, e.client, nil, e.clk.now)}, nil,
+		&shadowlogtest.Log{}, e.clk.now, slog.New(slog.DiscardHandler))
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
 		Access: hostAccess(t), Members: e.client.Caches,
@@ -142,10 +150,9 @@ func (e *searchEnv) items(repo string, items ...item) {
 	}
 }
 
-// opts are an interaction's options: query, repo, state ("" each to leave it out) and show.
+// opts are an interaction's options: query, repo, state ("" each to leave it out).
 type opts struct {
 	query, repo, state string
-	show               bool
 	channel            string // the interaction's channel JSON; refChannel's when empty
 	// perms are the member's permissions in the channel; Send Messages and Send Messages in
 	// Threads when nil.
@@ -194,9 +201,6 @@ func (o opts) options(focused string) string {
 	if o.state != "" {
 		add(optState, o.state)
 	}
-	if o.show {
-		parts = append(parts, fmt.Sprintf(`{"type":5,"name":%q,"value":true}`, optShow))
-	}
 	return `[{"type":1,"name":"search","options":[` + strings.Join(parts, ",") + `]}]`
 }
 
@@ -212,9 +216,9 @@ func interactionJSON(typ int, o opts, focused string) string {
 	if o.perms != nil {
 		perms = *o.perms
 	}
-	return fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel":%s,
+	return fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel":%s,"app_permissions":"%d",
 		"member":{"user":{"id":"5","username":"someone"},"roles":[],"permissions":"%d"},
-		"data":{"type":1,"id":"4","name":"issue","options":%s}}`, typ, discordtest.GuildID, o.channelJSON(), perms,
+		"data":{"type":1,"id":"4","name":"issue","options":%s}}`, typ, discordtest.GuildID, o.channelJSON(), postheretest.CanWrite, perms,
 		o.options(focused))
 }
 
@@ -306,8 +310,8 @@ func TestSearchCommand(t *testing.T) {
 		t.Fatalf("commands = %+v, want /issue, guild only, for everyone", cmds)
 	}
 	sub, ok := cmds[0].Create.Options[0].(discord.ApplicationCommandOptionSubCommand)
-	if !ok || sub.Name != "search" || len(sub.Options) != 4 {
-		t.Fatalf("options = %+v, want the search subcommand with 4 options", cmds[0].Create.Options)
+	if !ok || sub.Name != "search" || len(sub.Options) != 3 {
+		t.Fatalf("options = %+v, want the search subcommand with 3 options", cmds[0].Create.Options)
 	}
 	q, ok := sub.Options[0].(discord.ApplicationCommandOptionString)
 	if !ok || q.Name != "query" || !q.Required || !q.Autocomplete || q.MaxLength == nil || *q.MaxLength != maxQuery {
@@ -321,9 +325,6 @@ func TestSearchCommand(t *testing.T) {
 	if !ok || st.Name != "state" || len(st.Choices) != 3 || st.Choices[0].Value != "open" || st.Choices[1].Value != "closed" ||
 		st.Choices[2].Value != "all" {
 		t.Errorf("state = %+v", sub.Options[2])
-	}
-	if sh, ok := sub.Options[3].(discord.ApplicationCommandOptionBool); !ok || sh.Name != "show" || sh.Required {
-		t.Errorf("show = %+v", sub.Options[3])
 	}
 }
 
@@ -512,64 +513,68 @@ func TestSearchAnswer(t *testing.T) {
 	}
 }
 
-// TestSearchShow: show posts in a reference channel or a thread under one, under the channel's
-// reply limit; elsewhere, with references off, or over the limit the answer is ephemeral with
-// Posted privately.
-func TestSearchShow(t *testing.T) {
+// TestSearchPublic: search_answers Public posts the answer in any channel the member may write in,
+// references there or not; while the cooldown runs, or where the member can't write, it comes
+// privately with Post here, as Private always does. An answer without an item is private without it.
+func TestSearchPublic(t *testing.T) {
 	t.Parallel()
 	e := newSearchEnv(t, "tok")
 	e.seedApp()
-	public := func(name string, mc discord.MessageCreate) {
+	check := func(name string, mc discord.MessageCreate, public bool) {
 		t.Helper()
-		if ephemeral(mc) || mc.Content != "" || len(mc.Embeds) != 1 || mc.AllowedMentions == nil ||
-			!reflect.DeepEqual(*mc.AllowedMentions, discord.AllowedMentions{}) {
-			t.Errorf("%s = %+v, want posted, pinging nobody", name, mc)
+		if ephemeral(mc) == public || (postheretest.Button(mc.Components) != "") == public || mc.Content != "" || len(mc.Embeds) != 1 ||
+			mc.AllowedMentions == nil || !reflect.DeepEqual(*mc.AllowedMentions, discord.AllowedMentions{}) {
+			t.Errorf("%s = %+v, want public %v, else with the button, pinging nobody", name, mc, public)
 		}
 	}
-	private := func(name string, mc discord.MessageCreate) {
-		t.Helper()
-		if !ephemeral(mc) || mc.Content != "Posted privately." || len(mc.Embeds) != 1 {
-			t.Errorf("%s = %+v, want ephemeral, Posted privately.", name, mc)
-		}
-	}
-	public("reference channel", e.search(opts{query: "crash", show: true}))
-	private("same channel within 10 s", e.search(opts{query: "crash", show: true}))
-	if mc := e.search(opts{query: "crash"}); !ephemeral(mc) || mc.Content != "" {
-		t.Errorf("without show = %+v, want ephemeral without the line", mc)
-	}
-	thread := channelJSON(refThread, discord.ChannelTypeGuildPublicThread, refChannel)
-	public("thread under it (its own limit)", e.search(opts{query: "crash", show: true, channel: thread}))
-	e.clk.add(showEvery)
-	public("reference channel after 10 s", e.search(opts{query: "crash", show: true}))
-	private("channel in a category of the listed ID", e.search(opts{
-		query: "crash", show: true,
-		channel: channelJSON(inCategory, discord.ChannelTypeGuildText, refChannel),
-	}))
-	private("other channel", e.search(opts{query: "crash", show: true, channel: channelJSON(otherChannel, discord.ChannelTypeGuildText, 0)}))
-	e.clk.add(showEvery)
+	check("private", e.search(opts{query: "crash"}), false)
 	s := searchSettings()
-	s.References = false
-	e.set.set(s)
-	private("references off", e.search(opts{query: "crash", show: true}))
-	s.References = true
-	e.set.set(s)
-	noSend := discord.PermissionSendMessagesInThreads | discord.PermissionViewChannel
-	private("member without Send Messages", e.search(opts{query: "crash", show: true, perms: &noSend}))
-	noThreads := discord.PermissionSendMessages
-	private("member without Send Messages in Threads, in a thread", e.search(opts{
-		query: "crash", show: true, channel: thread, perms: &noThreads,
-	}))
-	admin := discord.PermissionAdministrator
-	public("references back on, an administrator", e.search(opts{query: "crash", show: true, perms: &admin}))
-	e.clk.add(showEvery)
-	private("no matches", e.search(opts{query: "qqqq", show: true}))
-	public("no matches took no slot", e.search(opts{query: "crash", show: true}))
-	s.ReferenceScope, s.ReferenceChannels = ReferencesAll, nil
+	s.SearchAnswers, s.References = posthere.Public, false
 	e.set.set(s)
 	other := channelJSON(otherChannel, discord.ChannelTypeGuildText, 0)
-	private("every channel, member without Send Messages", e.search(opts{query: "crash", show: true, channel: other, perms: &noSend}))
-	public("every channel", e.search(opts{query: "crash", show: true, channel: other}))
-	private("every channel, within 10 s", e.search(opts{query: "crash", show: true, channel: other}))
+	noSend := discord.PermissionSendMessagesInThreads | discord.PermissionViewChannel
+	noThreads := discord.PermissionSendMessages
+	thread := channelJSON(refThread, discord.ChannelTypeGuildPublicThread, refChannel)
+	check("can't write", e.search(opts{query: "crash", channel: other, perms: &noSend}), false)
+	check("can't write in threads", e.search(opts{query: "crash", channel: thread, perms: &noThreads}), false)
+	if mc := e.search(opts{query: "qqqq", channel: other}); !ephemeral(mc) || len(mc.Components) != 0 {
+		t.Errorf("no matches = %+v, want private without the button", mc)
+	}
+	check("a channel without references", e.search(opts{query: "crash", channel: other}), true)
+	check("again at once", e.search(opts{query: "crash", channel: other}), false)
+	e.clk.add(30 * time.Second)
+	check("after 30 s, in a thread", e.search(opts{query: "crash", channel: thread}), true)
+}
+
+// TestSearchPostHere: the button posts the list, or the item, that was shown, for the member who
+// asked alone.
+func TestSearchPostHere(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{"crash", "50"} {
+		e := newSearchEnv(t, "tok")
+		e.seedApp()
+		mc := e.search(opts{query: query})
+		press := func(by snowflake.ID) string {
+			ev, got := postheretest.Press(t, e.client, &postheretest.Click{
+				Message: postheretest.Shown(&mc), By: by, Channel: otherChannel, Perms: sendPerms, App: postheretest.CanWrite,
+			})
+			e.host.OnEvent(ev)
+			text, _ := postheretest.Refusal(got)
+			return text
+		}
+		if text := press(6); text != "Not allowed." {
+			t.Errorf("%s: another member's press %q", query, text)
+		}
+		e.items("example-org/app", item{n: 50, title: "Renamed", updated: 99, pr: true})
+		if text := press(5); text != "" {
+			t.Errorf("%s: press answered %q", query, text)
+		}
+		posts := e.rest.Created()
+		if len(posts) != 1 || posts[0].ChannelID != otherChannel || posts[0].Message.Content != "-# Asked by user5" ||
+			len(posts[0].Message.Components) != 0 || !reflect.DeepEqual(posts[0].Message.Embeds, mc.Embeds) {
+			t.Errorf("%s: posts %+v, want the answer shown", query, posts)
+		}
+	}
 }
 
 // TestSearchOff: search off, no token or no repository answers Off. and offers no choice.
@@ -594,7 +599,7 @@ func TestSearchOff(t *testing.T) {
 			e := newSearchEnv(t, tt.token)
 			e.seedApp()
 			e.set.set(tt.s)
-			if mc := e.search(opts{query: "crash", show: true}); mc.Content != "Off." || !ephemeral(mc) || len(mc.Embeds) != 0 {
+			if mc := e.search(opts{query: "crash"}); mc.Content != "Off." || !ephemeral(mc) || len(mc.Embeds) != 0 {
 				t.Errorf("answer = %+v, want Off., ephemeral", mc)
 			}
 			if got := e.choices(opts{query: "crash"}, optQuery); len(got) != 0 {

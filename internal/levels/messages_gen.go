@@ -749,14 +749,6 @@ func msgOptMember() core.Msg {
 	}
 }
 
-// msgOptPublic: "Post the answer in the channel"
-func msgOptPublic() core.Msg {
-	return core.Msg{
-		ID:      "levels.opt_public",
-		Pattern: "Post the answer in the channel",
-	}
-}
-
 // msgOptReason: "Why, for the mod log"
 func msgOptReason() core.Msg {
 	return core.Msg{
@@ -770,23 +762,6 @@ func msgOptXpMember() core.Msg {
 	return core.Msg{
 		ID:      "levels.opt_xp_member",
 		Pattern: "Whose XP",
-	}
-}
-
-// msgPublicCooldown: "Public answers: cooldown {until}"
-func msgPublicCooldown(until string) core.Msg {
-	return core.Msg{
-		ID:      "levels.public_cooldown",
-		Args:    []core.Arg{{Name: "until", Value: until}},
-		Pattern: "Public answers: cooldown {until}",
-	}
-}
-
-// msgPublicDenied: "Public answers: not allowed here."
-func msgPublicDenied() core.Msg {
-	return core.Msg{
-		ID:      "levels.public_denied",
-		Pattern: "Public answers: not allowed here.",
 	}
 }
 

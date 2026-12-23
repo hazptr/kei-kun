@@ -1,13 +1,33 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/extlookup",
+  "settings.title": "Extension lookup",
+  "@settings.title": {
+    "description": "Settings form: heading of the settings group of the extension lookup command, /ext."
+  },
+  "settings.section.commands": "Commands",
+  "@settings.section.commands": {
+    "description": "Settings form: heading of the section about the /ext command."
+  },
+  "settings.answers.label": "Answers",
+  "@settings.answers.label": {
+    "description": "Settings form: label of where /ext answers: only to the member who asked, or in the channel."
+  },
+  "settings.answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "@settings.answers.help": {
+    "description": "Settings form: help under where /ext answers. The limit is per channel and per member; past it the answer is private."
+  },
+  "settings.answers.private": "Private",
+  "@settings.answers.private": {
+    "description": "Settings form: choice: only the member who asked sees the answer to /ext, with a button to post it."
+  },
+  "settings.answers.public": "Public",
+  "@settings.answers.public": {
+    "description": "Settings form: choice: /ext answers in the channel."
+  },
   "not_found": "Not found.",
   "@not_found": {
     "description": "/ext answer: no listed extension has the name or package typed, or the display filters hide it."
-  },
-  "posted_privately": "Posted privately.",
-  "@posted_privately": {
-    "description": "/ext answer: shown only to the member who asked, though they asked to post it in the channel (the channel's limit, or their permissions there)."
   },
   "removed": "**{name}** {version}: removed {date}.",
   "@removed": {

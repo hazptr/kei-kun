@@ -399,6 +399,15 @@ no variables: it starts off and is set with the [settings CLI](#settings-cli) or
 | `extannounce` `channel` | none | text or announcement channel | The default channel: where posts of repositories without a route go. |
 | `extannounce` `routes` | none | at most 10 records | Per-repository channels, one record each: `url` (a repository's index URL as in `extensions` `repositories`, compared after the same normalising; unique), `channel` (text or announcement channel; required). Text form: `'https://example.org/repo/index.json' channel=123`. A route for a URL that is no repository is ignored and shown in health. |
 
+## Extension lookup
+
+The `extlookup` group ([extensions.md](extensions.md#ext)) has no variables: it starts at its defaults and is set with
+the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `extlookup` `answers` | `private` | `private`, `public` | Where `/ext` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
+
 ## GitHub
 
 The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no seed variables: it
@@ -417,6 +426,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `reference_scope` | `selected` | `all`, `selected` | Where references are answered: in every channel, thread and forum post the bot may reply in, later ones included, or only in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on and `reference_scope` is `selected` | Where references are answered; threads under them count too. Kept but not used with `reference_scope` `all`. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
+| `github` `search_answers` | `private` | `private`, `public` | Where `/issue search` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
 | `github` `embed_image` | `true` | | GitHub's card image on the compact embed (references and a picked search choice) ([github.md](github.md#replies)). |
 | `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (shown as Shadow: *Hints: Shadow*; and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
@@ -532,6 +542,8 @@ and reports health.
 | `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. Members who earn none are the scope `levels.no_xp` ([access](access.md)). |
 | `levels` `announce` | `off` | `off`, `here`, `channel` | Level-up announcements: none, in the channel (or thread) where the member's award reached the level, or in `announce_channel`. Each pings only the member. |
 | `levels` `announce_channel` | none | a text or announcement channel; required when `announce` is `channel` | Where level-ups are posted in `channel` mode. |
+| `levels` `rank_answers` | `private` | `private`, `public` | Where `/rank` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
+| `levels` `leaderboard_answers` | `private` | `private`, `public` | The same for `/leaderboard`. |
 
 ## Tests only
 

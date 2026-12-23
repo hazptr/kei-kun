@@ -182,6 +182,7 @@ that may change its groups.
 | `settings.modlog` | settings | Edit Logging settings | staff | – | – |
 | `settings.extensions` | settings | Edit Extensions settings | staff | – | – |
 | `settings.extannounce` | settings | Edit Extension announcements settings | staff | – | – |
+| `settings.extlookup` | settings | Edit Extension lookup settings | staff | – | – |
 | `settings.github` | settings | Edit GitHub settings | staff | – | – |
 | `settings.filing` | settings | Edit Issue filing settings | staff | – | – |
 | `settings.tags` | settings | Edit Tags settings | staff | – | – |

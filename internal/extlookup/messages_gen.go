@@ -102,14 +102,6 @@ func msgPackage(pkg string) core.Msg {
 	}
 }
 
-// msgPostedPrivately: "Posted privately."
-func msgPostedPrivately() core.Msg {
-	return core.Msg{
-		ID:      "extlookup.posted_privately",
-		Pattern: "Posted privately.",
-	}
-}
-
 // msgRemoved: "**{name}** {version}: removed {date}."
 func msgRemoved(name, version, date string) core.Msg {
 	return core.Msg{

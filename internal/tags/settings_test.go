@@ -134,7 +134,8 @@ func unwrap(err error) []error {
 func TestPermissions(t *testing.T) {
 	t.Parallel()
 	want := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
-		discord.PermissionReadMessageHistory | discord.PermissionManageMessages
+		discord.PermissionReadMessageHistory | discord.PermissionManageMessages |
+		discord.PermissionEmbedLinks | discord.PermissionAttachFiles // Post here (ADR 0033)
 	if Permissions != want || (&Module{}).Permissions() != want {
 		t.Errorf("Permissions = %v, want %v", Permissions, want)
 	}

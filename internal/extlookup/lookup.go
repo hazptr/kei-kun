@@ -11,12 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
@@ -25,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/posthere"
 )
 
 // /ext (ADR 0010, the lookup amendment). Command and option names are also the interaction
@@ -34,8 +32,6 @@ const (
 	cmdExtDesc  = "Look up an extension"
 	optName     = "name"
 	optNameDesc = "Extension name or package"
-	optShow     = "show"
-	optShowDesc = "Post the answer in the channel"
 )
 
 // Bounds of /ext.
@@ -43,13 +39,9 @@ const (
 	maxQuery   = 100 // characters of name: a choice's value is at most 100 too
 	maxChoices = 25  // Discord's limit on autocomplete choices
 	maxListed  = 10  // packages a free-text answer lists
-	// showEvery is a channel's limit on public answers: one per channel per 10 s.
-	showEvery = 10 * time.Second
-	// maxShown bounds the limit's map: past it, entries older than showEvery are dropped.
-	maxShown = 1000
 )
 
-// Name is the module's name; it has no settings group (ADR 0017 §2).
+// Name is the module's name and settings group.
 const Name = "extlookup"
 
 // index is what /ext reads of the extension index (extindex.Service).
@@ -68,20 +60,40 @@ type IssueFinder interface {
 
 // Module answers /ext from the extension index.
 type Module struct {
-	idx    index
-	pool   *pgxpool.Pool
-	issues IssueFinder
-	now    func() time.Time
-	// shows is /ext's channel limit on public answers.
-	shows showLimit
+	settings core.Source[Settings]
+	idx      index
+	pool     *pgxpool.Pool
+	issues   IssueFinder
+	postHere *posthere.Poster
 }
 
-var _ core.Commander = (*Module)(nil)
+var (
+	_ core.Commander    = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
+)
 
 // New returns the module. idx is the extension index; pool runs its reads in a read-only
-// transaction; issues finds /ext's open issues; now is the clock.
-func New(idx index, pool *pgxpool.Pool, issues IssueFinder, now func() time.Time) *Module {
-	return &Module{idx: idx, pool: pool, issues: issues, now: now}
+// transaction; issues finds /ext's open issues; posts answers in the channel, at once or when
+// asked to.
+func New(src core.Source[Settings], idx index, pool *pgxpool.Pool, issues IssueFinder, posts *posthere.Service) *Module {
+	return &Module{settings: src, idx: idx, pool: pool, issues: issues, postHere: posts.Poster(Name, "/post", posthere.Options{})}
+}
+
+// Permissions is what the module's posted answers need.
+const Permissions = posthere.Permissions
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
+
+// Components implements core.Interactive: Post here.
+func (m *Module) Components(r handler.Router) { m.postHere.Mount(r) }
+
+// ComponentCaps implements core.Interactive.
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	caps := map[string]core.CapID{}
+	m.postHere.Caps(caps)
+	return caps
 }
 
 // Name implements core.Module.
@@ -103,7 +115,6 @@ func (m *Module) Commands() []core.Command {
 				discord.ApplicationCommandOptionString{
 					Name: optName, Description: optNameDesc, Required: true, Autocomplete: true, MaxLength: &nameLen,
 				},
-				discord.ApplicationCommandOptionBool{Name: optShow, Description: optShowDesc},
 			},
 		},
 		Caps: map[string]core.CapID{"/" + cmdExt: core.Public},
@@ -270,9 +281,9 @@ func parseID(v string) (int64, bool) {
 	return id, err == nil
 }
 
-// slashExt answers /ext: ephemeral unless show is set and allowed here (canShow); an answer
-// that shows no extension always is. The stored packages only: one bounded read before the
-// answer, so it doesn't defer.
+// slashExt answers /ext: with an extension, private or public as answers says
+// (posthere.Poster.Answer); without one, private. The stored packages only: one bounded read before
+// the answer, so it doesn't defer.
 func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	var a answer
 	ctx, cancel := db.Bound(e.Ctx)
@@ -287,20 +298,13 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 	}
 	m.addIssues(&a)
 	mc := answerMessage(core.Msg.English, &a) // English until the module's i18n slice
-	now, public := m.now(), false
-	switch show := data.Bool(optShow); {
-	case show && a.shows() && m.canShow(e.Channel(), memberPermissions(e.Member()), now):
-		public = true
-	case show && a.shows():
-		mc.Content = msgPostedPrivately().English()
+	if a.shows() {
+		err = m.postHere.Answer(e, m.settings.Current().Answers, mc)
+	} else {
 		mc.Flags |= discord.MessageFlagEphemeral
-	default:
-		mc.Flags |= discord.MessageFlagEphemeral
+		err = e.CreateMessage(mc)
 	}
-	if err := e.CreateMessage(mc); err != nil {
-		if public { // nothing was posted: the channel's slot is given back
-			m.shows.release(e.Channel().ID(), now)
-		}
+	if err != nil {
 		return fmt.Errorf("answer /ext: %w", err)
 	}
 	return nil
@@ -314,63 +318,5 @@ func (m *Module) addIssues(a *answer) {
 	}
 	if is, ok := m.issues.OpenIssues(a.found.pkg.Pkg); ok {
 		a.found.issues = &is
-	}
-}
-
-// memberPermissions are the member's permissions in the interaction's channel, as Discord sent
-// them; none without a member.
-func memberPermissions(mem *discord.ResolvedMember) discord.Permissions {
-	if mem == nil {
-		return 0
-	}
-	return mem.Permissions
-}
-
-// canShow reports whether a public answer may go out in ch: the member allowed to send messages
-// there (perms, their permissions in ch: Send Messages, or Send Messages in Threads in a thread),
-// and ch under its limit, which this answer then counts against until its post fails (release). Any channel: /ext answers
-// about the server's own index on a member's request.
-func (m *Module) canShow(ch discord.InteractionChannel, perms discord.Permissions, now time.Time) bool {
-	return core.CanPostIn(ch, perms) && m.shows.allow(ch.ID(), now)
-}
-
-// showLimit is the channel limit of public answers: one per channel per showEvery. A thread is
-// its own channel. In memory: a restart forgets it.
-type showLimit struct {
-	mu   sync.Mutex
-	last map[snowflake.ID]time.Time
-}
-
-// allow reports whether ch may get a public answer at now, and if so counts it.
-func (l *showLimit) allow(ch snowflake.ID, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && now.Sub(t) < showEvery {
-		return false
-	}
-	if l.last == nil {
-		l.last = map[snowflake.ID]time.Time{}
-	}
-	if len(l.last) >= maxShown {
-		for id, t := range l.last {
-			if now.Sub(t) >= showEvery {
-				delete(l.last, id)
-			}
-		}
-	}
-	if len(l.last) >= maxShown {
-		return false
-	}
-	l.last[ch] = now
-	return true
-}
-
-// release gives back the answer counted for ch at at, unless a later one took its place: the
-// answer it allowed wasn't posted.
-func (l *showLimit) release(ch snowflake.ID, at time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && t.Equal(at) {
-		delete(l.last, ch)
 	}
 }

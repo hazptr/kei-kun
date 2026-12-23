@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/pickers"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
@@ -97,6 +98,8 @@ type Discord struct {
 	Global actionq.GlobalLimit
 	// Self is the bot, whose permissions references in every channel check first.
 	Self identity
+	// PostHere puts /issue search's answers in the channel.
+	PostHere *posthere.Service
 }
 
 // identity is the bot's own user ID.

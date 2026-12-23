@@ -37,6 +37,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -59,6 +60,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/permissions"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/secrets"
@@ -269,14 +271,14 @@ func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []co
 	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
 		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, d.shadow.For(extannounce.Name), time.Now, log)
 	})
-	lookup, _ := fb.feature(extlookup.Name, nil, func(discordOut) core.Module {
-		return extlookup.New(idx, pool, issues, time.Now)
+	lookup, _ := fb.feature(extlookup.Name, set.extlookup.problems, func(discordOut) core.Module {
+		return extlookup.New(set.extlookup.src, idx, pool, issues, d.postHere)
 	})
 	mods = append(mods, ann, lookup)
 	var gh *github.Module
 	ghMod, ghBuilt := fb.feature("github", set.github.problems, func(out discordOut) core.Module {
 		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global, Self: botSelf{client}}
+		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global, Self: botSelf{client}, PostHere: d.postHere}
 		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out),
 			d.shadow.For("github"), time.Now, log)
 		return gh
@@ -303,17 +305,26 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 	})
 }
 
+// postDownload bounds one download of a posted answer's file.
+const postDownload = 10 * time.Second
+
+// newPostHere is the one poster behind every feature's Post here buttons.
+func newPostHere(client *bot.Client, pick *i18n.Locales, log *slog.Logger) *posthere.Service {
+	files := cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: postDownload})
+	return posthere.New(posthere.Deps{REST: client.Rest, Files: files, Locales: pick, Now: time.Now, Log: log})
+}
+
 // tagsModule builds the tags module in its mode with its chain step and dashboard section, or
 // its stand-in alone. acc answers tags.manage for the members a restricted tag's roles don't
 // open. The tags are what auto responses answer with, none when the module isn't built.
 func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, shadow *shadowlog.Service, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, shadow *shadowlog.Service, postHere *posthere.Service, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider, tagtext.Source) {
 	var t *tags.Module
 	m, built := fb.feature("tags", set.tags.problems, func(out discordOut) core.Module {
 		t = tags.New(tags.Deps{
 			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
-			Locales: pick, People: ppl, Global: global, Would: shadow.For("tags"), Now: time.Now, Log: log,
+			Locales: pick, People: ppl, Global: global, PostHere: postHere, Would: shadow.For("tags"), Now: time.Now, Log: log,
 		})
 		return t
 	})
@@ -365,12 +376,12 @@ func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provid
 // invalid. acc answers levels.no_xp; global pauses its announcements and role changes; ppl names the
 // members on its cards.
 func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, shadow *shadowlog.Service, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, shadow *shadowlog.Service, postHere *posthere.Service, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	var lv *levels.Module
 	m, built := fb.feature("levels", slices.Concat(set.shared.problems, set.levels.problems), func(out discordOut) core.Module {
 		lv = levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, botSelf{client}, out.posts,
-			pick, global, shadow.For("levels"), levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
+			pick, global, shadow.For("levels"), levels.CardDeps{People: ppl, PostHere: postHere, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
 		return lv
 	})
 	if !built {
@@ -454,7 +465,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
-		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(),
+		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -529,7 +540,10 @@ type featureDeps struct {
 	images *imagetext.Service
 	idx    *extindex.Service
 	shadow *shadowlog.Service
-	issues *extissues.Service // github publishes to it; extlookup and autoresp read it
+	// postHere is the one cooldown and the one poster of every feature's Post here buttons. Its REST
+	// client isn't Shadow's: only a press reaches it, and a module in Shadow registers no button.
+	postHere *posthere.Service
+	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
 	log       *slog.Logger
@@ -564,7 +578,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 		chain = append(chain, as)
 	}
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
-	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.log)
+	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.postHere, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
 	// Auto responses skip what tags claimed (ADR 0023).
 	arMod, arStep, arPages := autorespModule(fb, d, texts)
@@ -575,7 +589,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
 	repoMods, refs, ghPages := repoModules(fb, d)
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
-	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.postHere, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	emMod, emPages := emojiModule(fb, d)
 	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
@@ -702,7 +716,7 @@ func staticModules() []staticModule {
 			Permissions: github.Permissions, Capabilities: github.Capabilities(), Scopes: github.Scopes(),
 		}},
 		{name: extannounce.Name, feature: true, shadow: true, st: settings.Static{Permissions: extannounce.Permissions}},
-		{name: extlookup.Name, feature: true},
+		{name: extlookup.Name, feature: true, st: settings.Static{Permissions: extlookup.Permissions}},
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 	}
 }

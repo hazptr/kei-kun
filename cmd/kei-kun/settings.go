@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -35,6 +36,7 @@ type botSettings struct {
 	modlog      group[modlog.Settings]
 	extensions  group[extindex.Settings]
 	extannounce group[extannounce.Settings]
+	extlookup   group[extlookup.Settings]
 	github      group[github.Settings]
 	filing      group[filing.Settings]
 	tags        group[tags.Settings]
@@ -98,6 +100,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extindex.Settings]{spec: extindex.SettingsSpec(), dst: &s.extensions},
 		&entry[extannounce.Settings]{spec: extannounce.SettingsSpec(), dst: &s.extannounce},
+		&entry[extlookup.Settings]{spec: extlookup.SettingsSpec(), dst: &s.extlookup},
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 		&entry[filing.Settings]{spec: filing.SettingsSpec(), dst: &s.filing},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},

@@ -24,6 +24,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/posthere"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -85,8 +87,8 @@ type rankCall struct {
 	target snowflake.ID // 0: no member option
 	member bool         // the target is in the server (resolved as a member)
 	bot    bool         // the target is a bot
-	public bool
-	fail   bool // every response fails, as a lost interaction would
+	public bool         // rank_answers is Public
+	fail   bool         // every response fails, as a lost interaction would
 }
 
 // userJSON is a user's JSON: a display name with markdown, an avatar for member1.
@@ -117,16 +119,22 @@ func (e *rankEnv) run(c rankCall) answered {
 		}
 		resolved = fmt.Sprintf(`{"users":{"%d":%s}%s}`, c.target, userJSON(c.target, c.bot), members)
 	}
-	if c.public {
-		opts = append(opts, fmt.Sprintf(`{"type":5,"name":%q,"value":true}`, optPublic))
-	}
+	e.h.set.update(func(s *Settings) { s.RankAnswers = answersIn(c.public) })
 	payload := fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
-		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
+		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d",
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
 		"data":{"type":1,"id":"4","name":"rank","options":[%s],"resolved":%s}}`,
-		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, userJSON(c.by, false), c.perms, c.locale,
+		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, postheretest.CanWrite, userJSON(c.by, false), c.perms, c.locale,
 		strings.Join(opts, ","), resolved)
 	return e.slash(payload, c.fail)
+}
+
+// answersIn is the setting that answers in the channel, or only the member.
+func answersIn(public bool) posthere.Answers {
+	if public {
+		return posthere.Public
+	}
+	return posthere.Private
 }
 
 // slash runs a command and returns its answer; fail loses its responses.
@@ -297,56 +305,81 @@ func TestRankAnswers(t *testing.T) {
 	}
 }
 
-// TestRankPublicLimit: a public answer goes in the channel, then the channel's next within 30 s
-// comes ephemerally with the cooldown; another channel isn't limited; after 30 s the channel may
-// again; a member who can't send there gets it ephemerally; a public answer that fails to send
-// gives its slot back.
-func TestRankPublicLimit(t *testing.T) {
+// TestRankPublic: rank_answers Public puts the card in the channel without the button; while the
+// cooldown runs, or where the member can't write, the same card comes privately with it, never an
+// error; Private always does.
+func TestRankPublic(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
 	h := newHarness(t, enabled(), clk.now, maxHeld)
 	h.db.setXP(member1, 300)
+	h.db.setXP(member2, 200)
 	e := newRankEnv(t, h)
-	call := rankCall{by: member1, perms: permSend, public: true}
-
-	if mc := e.run(call); mc.ephemeral || mc.content != "" {
-		t.Fatalf("first: %+v, want public", mc)
+	check := func(name string, a answered, public bool) {
+		t.Helper()
+		if a.rank == nil || a.content != "" || a.ephemeral == public || (postheretest.Button(a.comps) != "") == public {
+			t.Errorf("%s: %+v, want the card, public %v, else with the button", name, a, public)
+		}
 	}
-	clk.add(10 * time.Second)
-	mc := e.run(call)
-	want := fmt.Sprintf("Public answers: cooldown <t:%d:R>", clk.now().Add(20*time.Second).Unix())
-	if !mc.ephemeral || mc.content != want || mc.rank == nil {
-		t.Errorf("second: %+v, want ephemeral under %q", mc, want)
-	}
-	other := call
-	other.ch = chanB
-	if mc := e.run(other); mc.ephemeral {
-		t.Errorf("other channel: %+v, want public", mc)
-	}
-	clk.add(20 * time.Second)
-	if mc := e.run(call); mc.ephemeral {
-		t.Errorf("after 30 s: %+v, want public", mc)
-	}
-	clk.add(time.Minute)
+	call := rankCall{by: member1, perms: permSend}
+	check("private", e.run(call), false)
+	call.public = true
 	denied := call
 	denied.perms = discord.PermissionViewChannel
-	if mc := e.run(denied); !mc.ephemeral || mc.content != "Public answers: not allowed here." {
-		t.Errorf("no send: %+v, want ephemeral, not allowed", mc)
-	}
-	// Not allowed counts nothing: the channel is still free.
-	if _, ok := h.m.public.allow(chanA, h.m.mono()); !ok {
-		t.Error("a refused answer took the channel's slot")
-	}
+	check("can't write", e.run(denied), false)
+	check("public", e.run(call), true)
+	clk.add(10 * time.Second)
+	other := call
+	other.by = member2
+	check("another member, same channel", e.run(other), false)
+	other.ch = chanB
+	check("another member and channel", e.run(other), true)
+	clk.add(20 * time.Second)
+	check("after 30 s", e.run(call), true)
+}
 
-	// A post that fails gives the slot back.
-	at := h.m.mono().Add(time.Hour)
-	if _, ok := h.m.public.allow(chanB, at); !ok {
-		t.Fatal("chanB limited")
+// TestRankPostHere: the button posts the card that was shown, whatever the member's XP is by now,
+// as the bot's message under who asked, and nobody else may press it.
+func TestRankPostHere(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h.db.setXP(member1, 300)
+	e := newRankEnv(t, h)
+	a := e.run(rankCall{by: member1, perms: permSend})
+	h.db.setXP(member1, 9000)
+	if text := e.postHere(&a, member2); text != "Not allowed." || len(h.rest.Created()) != 0 {
+		t.Errorf("another member's press: %q, %d posts", text, len(h.rest.Created()))
 	}
-	h.m.public.release(chanB, at)
-	if _, ok := h.m.public.allow(chanB, at.Add(time.Second)); !ok {
-		t.Error("a released slot still held")
+	if text := e.postHere(&a, member1); text != "" {
+		t.Errorf("press answered %q", text)
 	}
+	posts := h.rest.Created()
+	if len(posts) != 1 || posts[0].ChannelID != chanA || posts[0].Message.Content != "-# Asked by user101" ||
+		len(posts[0].Files) != 1 || posts[0].Files[0].Content != "the card" || posts[0].Message.Files[0].Description != a.alt ||
+		len(posts[0].Message.Components) != 0 {
+		t.Fatalf("posts %+v, want the shown card alone", posts)
+	}
+	if ranks, _, _ := h.draw.take(); len(ranks) != 0 {
+		t.Error("the press drew a new card")
+	}
+}
+
+// postHere presses the Post here button of a as by; it returns the refusal, "" without one.
+func (e *rankEnv) postHere(a *answered, by snowflake.ID) string {
+	e.t.Helper()
+	m := discord.Message{ID: 9, Content: a.content, Components: a.comps, Flags: discord.MessageFlagEphemeral, Attachments: []discord.Attachment{
+		{ID: 1, Filename: "card.png", Description: &a.alt, URL: postheretest.FileURL("card.png")},
+	}}
+	e.h.files.Set(postheretest.FileURL("card.png"), "the card")
+	ev, got := postheretest.Press(e.t, e.h.client, &postheretest.Click{
+		Message: m, By: by, Channel: chanA, Perms: permSend, App: postheretest.CanWrite,
+	})
+	e.host.OnEvent(ev)
+	text, err := postheretest.Refusal(got)
+	if err != nil {
+		return ""
+	}
+	return text
 }
 
 // TestRankPublicSendFails: a public answer whose post fails gives the channel's slot back, so the
@@ -405,30 +438,6 @@ func TestRankViewKeepsMember(t *testing.T) {
 	}
 }
 
-// TestPublicLimitBound: the limit holds at most maxLimited channels, evicting the expired ones,
-// else the oldest; a release after a later answer keeps the later one.
-func TestPublicLimitBound(t *testing.T) {
-	t.Parallel()
-	l := newPublicLimit()
-	t0 := newClock().now()
-	for i := range maxLimited {
-		l.allow(snowflake.ID(i+1), t0.Add(time.Duration(i)*time.Millisecond))
-	}
-	if _, ok := l.allow(snowflake.ID(maxLimited+1), t0.Add(time.Second)); !ok || len(l.last) != maxLimited {
-		t.Fatalf("a new channel at the bound: %d held, want %d", len(l.last), maxLimited)
-	}
-	if _, ok := l.last[1]; ok {
-		t.Error("the oldest channel kept")
-	}
-	if _, ok := l.allow(snowflake.ID(maxLimited+2), t0.Add(publicEvery+500*time.Millisecond)); !ok || len(l.last) != 501 {
-		t.Errorf("after expiry: %d held, want the 500 unexpired and the new one", len(l.last))
-	}
-	l.release(snowflake.ID(maxLimited+2), t0) // not the answer's time: kept
-	if _, ok := l.last[snowflake.ID(maxLimited+2)]; !ok {
-		t.Error("a release of an earlier answer dropped a later one")
-	}
-}
-
 // TestRankLocale: an ephemeral answer is in the member's Discord locale, a public one in the
 // server's, and a refused public one (ephemeral) in the member's again.
 func TestRankLocale(t *testing.T) {
@@ -456,7 +465,7 @@ func TestRankLocale(t *testing.T) {
 		t.Errorf("public, member in en, server de: %+v, want German", mc)
 	}
 	mc := e.run(rankCall{by: member1, perms: permSend, locale: "en-US", public: true})
-	if !mc.ephemeral || !strings.HasPrefix(mc.content, "Public answers: cooldown") || rankOf(t, mc).Level != "Level 2" {
+	if !mc.ephemeral || rankOf(t, mc).Level != "Level 2" {
 		t.Errorf("refused public, member in en, server de: %+v, want English", mc)
 	}
 	if got := h.m.Commands()[0].Create.DescriptionLocalizations; got[discord.LocaleGerman] != "Stufe und Rang zeigen" {

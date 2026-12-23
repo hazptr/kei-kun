@@ -17,11 +17,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // boardCall is one /leaderboard: by whom, in which channel with which permissions, in which
-// client locale, public or not.
+// client locale, leaderboard_answers Public or not.
 type boardCall struct {
 	by     snowflake.ID
 	ch     snowflake.ID
@@ -48,15 +49,12 @@ func (e *rankEnv) board(c boardCall) answered {
 	if c.locale == "" {
 		c.locale = "en-US"
 	}
-	opts := ""
-	if c.public {
-		opts = fmt.Sprintf(`{"type":5,"name":%q,"value":true}`, optPublic)
-	}
+	e.h.set.update(func(s *Settings) { s.LeaderboardAnswers = answersIn(c.public) })
 	payload := fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
-		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
+		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d",
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
-		"data":{"type":1,"id":"5","name":"leaderboard","options":[%s]}}`,
-		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, userJSON(c.by, false), c.perms, c.locale, opts)
+		"data":{"type":1,"id":"5","name":"leaderboard","options":[]}}`,
+		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, postheretest.CanWrite, userJSON(c.by, false), c.perms, c.locale)
 	return e.slash(payload, c.fail)
 }
 
@@ -67,6 +65,7 @@ type boardPress struct {
 	id        string
 	pick      string // the menu's value; a button when ""
 	ephemeral bool
+	content   string // the message's text
 	locale    string
 }
 
@@ -87,11 +86,11 @@ func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	ev, got := discordtest.Interaction(e.h.client, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
 		"guild_id":"%d","channel_id":"%d","channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
-		"message":{"id":"9","channel_id":"%d","type":20,"content":"","flags":%d,"timestamp":"2026-12-13T00:00:00Z",
+		"message":{"id":"9","channel_id":"%d","type":20,"content":%q,"flags":%d,"timestamp":"2026-12-13T00:00:00Z",
 			"author":{"id":"1","username":"kei-kun","bot":true},
 			"components":[{"type":1,"components":[{"type":2,"style":2,"label":"Next","custom_id":%q}]}]},
 		"data":%s}`,
-		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, flags,
+		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, p.content, flags,
 		p.id, data))
 	before := len(e.h.rest.Edits())
 	e.host.OnEvent(ev)
@@ -168,15 +167,15 @@ func menu(t *testing.T, comps []discord.LayoutComponent) []discord.StringSelectM
 	return m.Options
 }
 
-// buttons are a page's Previous and Next buttons.
+// buttons are a page's Previous and Next buttons, on a private one before Post here.
 func buttons(t *testing.T, comps []discord.LayoutComponent) (prev, next discord.ButtonComponent) {
 	t.Helper()
 	if len(comps) != 2 {
 		t.Fatalf("components %+v, want two rows", comps)
 	}
 	row, ok := comps[1].(discord.ActionRowComponent)
-	if !ok || len(row.Components) != 2 {
-		t.Fatalf("components %+v, want two buttons", comps)
+	if !ok || len(row.Components) != 2 && (len(row.Components) != 3 || postheretest.Button(comps[1:]) == "") {
+		t.Fatalf("components %+v, want two buttons, or Post here third", comps)
 	}
 	prev, ok1 := row.Components[0].(discord.ButtonComponent)
 	next, ok2 := row.Components[1].(discord.ButtonComponent)
@@ -475,9 +474,9 @@ func TestReadPagePlaces(t *testing.T) {
 
 // TestLeaderboardPublic: a public leaderboard goes in the channel in the server's locale, its
 // presses update it in the server's locale whatever the member's; an ephemeral one and its
-// presses are in the member's. The channel limit is /rank's: a public /rank then a public
-// /leaderboard within 30 s comes ephemerally under the cooldown; a member who can't send gets
-// it ephemerally; a public answer whose post fails gives its slot back.
+// presses are in the member's. The cooldown is /rank's too: a public /rank then a public
+// /leaderboard within 30 s comes ephemerally with Post here; a member who can't send gets
+// it so too; a public answer whose post fails gives its slot back.
 func TestLeaderboardPublic(t *testing.T) {
 	t.Parallel()
 	cat := i18ntest.Translated(t, "de", map[string]string{
@@ -518,19 +517,58 @@ func TestLeaderboardPublic(t *testing.T) {
 	}
 	clk.add(10 * time.Second)
 	mc = e.board(boardCall{by: member1, perms: permSend, public: true})
-	want := fmt.Sprintf("Public answers: cooldown <t:%d:R>", clk.now().Add(20*time.Second).Unix())
-	if !mc.ephemeral || mc.content != want {
-		t.Errorf("within 30 s of /rank: %+v, want ephemeral under %q", mc, want)
+	if !mc.ephemeral || mc.content != "" || mc.board == nil || postheretest.Button(mc.comps) == "" {
+		t.Errorf("within 30 s of /rank: %+v, want ephemeral with the button", mc)
 	}
 	if mc := e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}); !mc.ephemeral ||
-		mc.content != "Public answers: not allowed here." {
-		t.Errorf("no send: %+v, want ephemeral, not allowed", mc)
+		mc.content != "" || mc.board == nil || postheretest.Button(mc.comps) == "" {
+		t.Errorf("no send: %+v, want ephemeral with the button", mc)
 	}
-	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB, fail: true}); mc.ephemeral {
+	if mc := e.board(boardCall{by: member2, perms: permSend, public: true, ch: chanB, fail: true}); mc.ephemeral {
 		t.Fatalf("failing post: %+v, want a public attempt", mc)
 	}
-	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB}); mc.ephemeral {
+	if mc := e.board(boardCall{by: member2, perms: permSend, public: true, ch: chanB}); mc.ephemeral {
 		t.Errorf("after a failed post: %+v, want public (the slot released)", mc)
+	}
+}
+
+// TestLeaderboardPostHere: the button posts the page shown, with Previous, Next and the menu, which
+// go on working for its caller; a turned private page keeps the button, a turned posted one the line
+// that names who asked; the menu's card has a button for whoever picked.
+func TestLeaderboardPostHere(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	for i := range 22 {
+		h.db.setXP(boardMember(i), int64(100+i))
+	}
+	e := newRankEnv(t, h)
+	first := pageOf(t, e.board(boardCall{by: member1, perms: permSend}))
+	second, _ := e.press(boardPress{by: member1, id: first.next.CustomID, ephemeral: true})
+	if pg := pageOf(t, second); pg.ranks[0] != 11 || postheretest.Button(second.comps) == "" {
+		t.Fatalf("second page %+v, want it with the button", pg)
+	}
+	if text := e.postHere(&second, member2); text != "Not allowed." {
+		t.Errorf("another member's press: %q", text)
+	}
+	if text := e.postHere(&second, member1); text != "" {
+		t.Fatalf("press answered %q", text)
+	}
+	posts := h.rest.Created()
+	if len(posts) != 1 || len(posts[0].Files) != 1 || postheretest.Button(posts[0].Message.Components) != "" {
+		t.Fatalf("posts %+v, want the page without the button", posts)
+	}
+	_, next := buttons(t, posts[0].Message.Components)
+	if n := len(menu(t, posts[0].Message.Components)); n != 10 {
+		t.Errorf("%d entries in the menu, want 10", n)
+	}
+	line := posts[0].Message.Content
+	third, updated := e.press(boardPress{by: member1, id: next.CustomID, content: line})
+	if pg := pageOf(t, third); !updated || pg.ranks[0] != 21 || third.content != line || line == "" || postheretest.Button(third.comps) != "" {
+		t.Errorf("turned: %+v, want the third page under %q without the button", third, line)
+	}
+	picked, _ := e.press(boardPress{by: member2, id: "/levels/lb-member", pick: boardMember(0).String(), content: line})
+	if text := e.postHere(&picked, member1); text != "Not allowed." || !picked.ephemeral || picked.rank == nil {
+		t.Errorf("picked: %+v, pressed by another %q, want a private card, only the picker's to post", picked, text)
 	}
 }
 

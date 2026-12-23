@@ -113,7 +113,7 @@ func TestDeclarations(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities %v, want %v", got, want)
 	}
-	if got := fmt.Sprint((*Module)(nil).ComponentCaps()); got != "map[/lb-member:public /lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
+	if got := fmt.Sprint(newHarness(t, enabled(), newClock().now, maxHeld).m.ComponentCaps()); got != "map[/lb-member:public /lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public /post/{caller}/{embeds}:public]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 	// levels.no_xp: no group by default (staff earn), its editor the module's settings

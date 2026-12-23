@@ -147,7 +147,7 @@ func TestRepoModulesIssues(t *testing.T) {
 
 // TestRepoModulesIndexAlwaysBuilt: the extension index is built and registered whatever its
 // group's state, ahead of its consumers (ADR 0017 §3); extannounce stands down alone while its
-// own group is invalid, and extlookup never does.
+// own group is invalid, and extlookup while its own is.
 func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadConfig(env(base()))
@@ -158,6 +158,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
+	set.extlookup = group[extlookup.Settings]{problems: []core.FieldError{core.ErrText("extlookup.answers", "x")}}
 	mods, _, _ := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, extissues.New()))
 	names := make([]string, len(mods))
 	for i, m := range mods {
@@ -172,6 +173,9 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	}
 	if _, ok := mods[1].(*extannounce.Module); ok {
 		t.Errorf("extannounce built with its group invalid")
+	}
+	if _, ok := mods[2].(*extlookup.Module); ok {
+		t.Errorf("extlookup built with its group invalid")
 	}
 	if h := idx.Health(t.Context()); h.Worst() != core.StateDown {
 		t.Errorf("index health %+v, want Down", h)

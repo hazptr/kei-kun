@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -31,6 +32,7 @@ const (
 	keyHintWaitMemberPkg = "hint_wait_member_extension"
 	keyHintWaitChanPkg   = "hint_wait_channel_extension"
 	keyHintFixedDays     = "hint_fixed_days"
+	keySearchAnswers     = "search_answers"
 	keyEmbedImage        = "embed_image"
 	keyFixed             = "fixed"
 	keyFixedChannels     = "fixed_channels"
@@ -115,7 +117,8 @@ type Settings struct {
 	ReferenceScope    ReferenceScope
 	ReferenceChannels []snowflake.ID // kept but not read with ReferencesAll
 	Search            bool
-	EmbedImage        bool // GitHub's card image on the compact embed
+	SearchAnswers     posthere.Answers // where /issue search answers
+	EmbedImage        bool             // GitHub's card image on the compact embed
 	Hints             HintMode
 	HintChannels      []snowflake.ID
 	HintIgnore        string // names separated by commas
@@ -165,7 +168,7 @@ func (s *Settings) fixedDays() int {
 
 // referencesIn reports whether references are answered in ch, a thread's parent being parent (0
 // for none): anywhere with reference_scope all, else in reference_channels and the threads under
-// them. The one rule for the replies, /issue search's show and health.
+// them. The one rule for the replies and health.
 func (s *Settings) referencesIn(ch, parent snowflake.ID) bool {
 	return s.ReferenceScope == ReferencesAll || slices.Contains(s.ReferenceChannels, ch) ||
 		(parent != 0 && slices.Contains(s.ReferenceChannels, parent))
@@ -174,7 +177,7 @@ func (s *Settings) referencesIn(ch, parent snowflake.ID) bool {
 // DefaultSettings are the defaults: no repositories, so nothing is requested.
 func DefaultSettings() Settings {
 	return Settings{
-		ReferenceScope: ReferencesSelected, Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true,
+		ReferenceScope: ReferencesSelected, Search: true, SearchAnswers: posthere.Private, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true,
 		HintWaitMember: 10 * time.Second, HintWaitMemberPkg: 6 * time.Hour, HintWaitChannelPkg: 2 * time.Minute,
 		HintFixedDays: 7,
 	}
@@ -210,6 +213,7 @@ func SettingsSpec() settings.Spec[Settings] {
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
 			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
+			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search}),
 			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
