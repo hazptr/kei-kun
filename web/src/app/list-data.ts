@@ -233,9 +233,9 @@ function newsLabel<T>(pages: readonly Page<T>[], newest: Page<T>, order: Order<T
 }
 
 /**
- * A list in an order of its own (by name), changed by hand a few times a day: every page loaded is
- * asked for again and changes in place, the less often the more there are, so that a long list
- * makes no more requests than a short one.
+ * A list in an order of its own (by name, by XP): every page loaded is asked for again and changes
+ * in place, the less often the more there are, so that a long list makes no more requests than a
+ * short one.
  */
 export function useSortedList<T, P extends Page<T>>(source: Source<P>): List<T, P> {
   const api = useApi();

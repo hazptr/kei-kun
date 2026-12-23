@@ -778,6 +778,9 @@ const messages = {
   "sticky.deleteTitle": "Delete sticky in {name}?",
   "sticky.empty": "No stickies",
 
+  "levels.board": "Leaderboard",
+  "levels.board.search": "Search members",
+  "levels.board.member": "Member",
   "levels.rewards": "Rewards",
   "levels.level": "Level",
   "levels.role": "Role",

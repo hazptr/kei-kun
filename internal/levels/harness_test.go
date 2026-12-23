@@ -664,6 +664,20 @@ func (b fakeBoard) position(_ context.Context, xp int64, user snowflake.ID) (abo
 	return above, tied, nil
 }
 
+func (b fakeBoard) of(_ context.Context, ids []snowflake.ID, xp int64, user snowflake.ID, n int) ([]lbEntry, error) {
+	var out []lbEntry
+	for _, e := range placeRows(b, lbEntry{lbRow: lbRow{xp: -1}}) {
+		if slices.Contains(ids, e.user) && !ahead(e.lbRow, xp, user) && (e.xp != xp || e.user != user) && len(out) < n {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (fakeBoard) messages(context.Context, []snowflake.ID) (map[snowflake.ID]int64, error) {
+	return map[snowflake.ID]int64{}, nil
+}
+
 // harness is a module over fakes, its clock now (time.Now inside a synctest bubble).
 type harness struct {
 	m       *Module

@@ -6,19 +6,27 @@ import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { CardsPage } from "./cards";
 import { ImportPage } from "./import";
+import { LeaderboardPage } from "./leaderboard";
 import { MemberPanel } from "./member";
-import { capCards, capImport, cardsPage, importPage, rewardsPage } from "./model";
+import { boardPage, capCards, capImport, cardsPage, importPage, rewardsPage } from "./model";
 import { RewardsPage } from "./rewards";
 
 /**
- * The Levels section's entries under its own: Rewards, Cards for levels.cards, and Import for
- * levels.import (Leaderboard comes with its page).
+ * The Levels section's entries under its own: Leaderboard, Rewards, Cards for levels.cards, and
+ * Import for levels.import.
  */
 function LevelsNav({ onNavigate }: SectionNavProps) {
   const { pathname } = useLocation();
   const { me } = useSession();
   return (
     <SidebarMenuSub>
+      <SidebarMenuSubItem>
+        <SidebarMenuSubButton asChild isActive={pathname === boardPage}>
+          <NavLink to={boardPage} onClick={onNavigate}>
+            <span>{t("levels.board")}</span>
+          </NavLink>
+        </SidebarMenuSubButton>
+      </SidebarMenuSubItem>
       <SidebarMenuSubItem>
         <SidebarMenuSubButton asChild isActive={pathname === rewardsPage}>
           <NavLink to={rewardsPage} onClick={onNavigate}>
@@ -49,7 +57,7 @@ function LevelsNav({ onNavigate }: SectionNavProps) {
 }
 
 /**
- * The Levels section (ADR 0015 §11): the role rewards, for all staff; changes for levels.rewards;
+ * The Levels section (ADR 0015 §11): the leaderboard, for all staff; the role rewards, for all staff; changes for levels.rewards;
  * the cards' look for levels.cards; the Amari import for levels.import;
  * the member page's Levels panel, with Adjust XP for levels.xp and Resync roles for levels.rewards.
  */
@@ -67,7 +75,8 @@ export const section: Section = {
     },
   ],
   routes: [
-    { index: true, element: <Navigate to="rewards" replace /> },
+    { index: true, element: <Navigate to="leaderboard" replace /> },
+    { path: "leaderboard", element: <LeaderboardPage /> },
     { path: "rewards", element: <RewardsPage /> },
     { path: "cards", element: <CardsPage /> },
     { path: "import", element: <ImportPage /> },

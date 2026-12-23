@@ -116,6 +116,47 @@ func (q *Queries) BackOffSync(ctx context.Context, db DBTX, arg BackOffSyncParam
 	return result.RowsAffected(), nil
 }
 
+const boardExtras = `-- name: BoardExtras :many
+SELECT x.user_id, x.messages,
+       EXISTS (SELECT 1 FROM xp_changes c
+               WHERE c.guild_id = x.guild_id AND c.user_id = x.user_id AND c.via = 'import')::boolean AS imported
+FROM xp x
+WHERE x.guild_id = $1 AND x.user_id = ANY($2::bigint[])
+`
+
+type BoardExtrasParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+type BoardExtrasRow struct {
+	UserID   int64
+	Messages int64
+	Imported bool
+}
+
+// The messages of a page's members, and whether an import set their XP (then the count, only since,
+// isn't shown).
+func (q *Queries) BoardExtras(ctx context.Context, db DBTX, arg BoardExtrasParams) ([]BoardExtrasRow, error) {
+	rows, err := db.Query(ctx, boardExtras, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardExtrasRow
+	for rows.Next() {
+		var i BoardExtrasRow
+		if err := rows.Scan(&i.UserID, &i.Messages, &i.Imported); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cardImage = `-- name: CardImage :one
 SELECT image FROM level_cards WHERE guild_id = $1 AND image IS NOT NULL
 `
@@ -560,6 +601,68 @@ func (q *Queries) LeaderboardBottom(ctx context.Context, db DBTX, arg Leaderboar
 	for rows.Next() {
 		var i LeaderboardBottomRow
 		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaderboardOf = `-- name: LeaderboardOf :many
+SELECT p.user_id, p.xp, p.rank, p.ordinal FROM (
+  SELECT b.user_id, b.xp,
+         rank() OVER (ORDER BY b.xp DESC) AS rank,
+         row_number() OVER (ORDER BY b.xp DESC, b.user_id) AS ordinal
+  FROM xp b
+  WHERE b.guild_id = $1 AND b.left_at IS NULL AND b.xp > 0
+) p
+WHERE p.user_id = ANY($2::bigint[])
+  AND (p.xp < $3::bigint OR (p.xp = $3::bigint AND p.user_id > $4::bigint))
+ORDER BY p.xp DESC, p.user_id
+LIMIT $5
+`
+
+type LeaderboardOfParams struct {
+	GuildID int64
+	UserIds []int64
+	Xp      int64
+	After   int64
+	N       int32
+}
+
+type LeaderboardOfRow struct {
+	UserID  int64
+	Xp      int64
+	Rank    int64
+	Ordinal int64
+}
+
+// The leaderboard's rows of the members user_ids after (xp, user_id), n at most, each at its place on
+// the whole leaderboard: the window walks xp_rank_idx in its order and stops at the nth match.
+func (q *Queries) LeaderboardOf(ctx context.Context, db DBTX, arg LeaderboardOfParams) ([]LeaderboardOfRow, error) {
+	rows, err := db.Query(ctx, leaderboardOf,
+		arg.GuildID,
+		arg.UserIds,
+		arg.Xp,
+		arg.After,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardOfRow
+	for rows.Next() {
+		var i LeaderboardOfRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Xp,
+			&i.Rank,
+			&i.Ordinal,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

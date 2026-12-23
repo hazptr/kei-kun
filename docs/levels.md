@@ -1,13 +1,13 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1 to L8) counts XP, gives reward roles, announces
+levels on a fixed curve. This version (slices L1 to L9) counts XP, gives reward roles, announces
 level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the dashboard: the
 chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
 reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
 announcements, the Rewards page, health and the notices of dropped XP; and it keeps track of
 members who leave and rejoin; it imports Amari's XP from its leaderboard export; and staff change a
-member's XP with `/xp` or on their page. The dashboard's leaderboard comes in a later slice.
+member's XP with `/xp` or on their page.
 
 ## Earning XP
 
@@ -514,9 +514,14 @@ per member in one message per channel, which an image each would drown out.
 
 ## Dashboard
 
-The Levels section, under `dashboard.use`, with **Rewards** under it in the navigation (`/m/levels`
-opens it). Listed while the module runs (not while it is down for invalid settings).
+The Levels section, under `dashboard.use`, with **Leaderboard** and **Rewards** under it in the
+navigation (`/m/levels` opens the first). Listed while the module runs (not while it is down for invalid settings).
 
+- **Leaderboard** (`/m/levels/leaderboard`): the members `/leaderboard` lists, in its order and with
+  its ranks: place, name (opening the member page), level, XP and, on a wide screen, messages (none
+  for a member whose XP an import set). 50 at a time with *Load more*. **Search members** finds by
+  username, display name, server name or ID, and keeps everyone's place on the whole leaderboard.
+  For every viewer: `/leaderboard` shows the same to anyone in the server.
 - **Rewards** (`/m/levels/rewards`): the rewards by level, each with its role (colour and name;
   "Deleted role <id>" for one gone from the server) and, when the bot can't give it, its state:
   *Above the bot*, *Managed* or *Deleted* (skipped at sync, as [Role rewards](#role-rewards) says).
@@ -563,6 +568,7 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
+| `GET /api/m/levels/leaderboard` | `{"items": [row…], "next", "people"}`: the members in the server with saved XP, most first, ties by ID. A row is `rank` (equal XP, equal rank), `user`, `level`, `xp` and `messages` (`null` after an import); `people` names them. `?limit=` 1 to 100 (50), `?before=` the last page's `next`, `?q=` only members whose name contains it or whose ID (or mention) it is, still at their place among all. The cursor carries the last row's place, so the next page doesn't count. A page reads its own rows through `xp_rank_idx`; a search passes over the ranked members once (50,000 members, a name matching all: under 0.1 s). |
 | `GET /api/m/levels/members/{user}` | `{"xp", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
 | `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |
 | `GET /api/m/levels/cards` | `{"accent", "background", "version", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), how often these two were saved, whether an image is uploaded, and a number that changes with it. |

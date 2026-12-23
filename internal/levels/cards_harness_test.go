@@ -155,6 +155,18 @@ func (f *fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowfl
 	return out
 }
 
+func (f *fakePeople) MatchIDs(q string) []snowflake.ID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []snowflake.ID
+	for id, p := range f.known {
+		if !p.Left && strings.Contains(strings.ToLower(p.Name), strings.ToLower(q)) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // fakeCDN answers avatar requests: with serve when set, else a plain avatar.
 type fakeCDN struct {
 	mu    sync.Mutex

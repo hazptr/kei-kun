@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -24,10 +22,6 @@ const (
 	// departedMin is the shortest q that searches people who left, in characters: the trigram
 	// index's minimum.
 	departedMin = 3
-	// Snowflakes in q are 17 to 19 digits (snowflakes stay below MaxInt64): every Discord ID since
-	// 2015 has at least 17.
-	snowflakeMin = 17
-	snowflakeMax = 19
 )
 
 // directory names people and finds members (people.Resolver).
@@ -70,7 +64,7 @@ func (d *Dashboard) members(w http.ResponseWriter, r *http.Request) error {
 			out = append(out, p)
 		}
 	}
-	if id, ok := snowflakeIn(q); ok {
+	if id, ok := people.ParseID(q); ok {
 		p, err := d.person(r.Context(), id)
 		if err != nil {
 			return err
@@ -131,30 +125,4 @@ func (d *Dashboard) person(ctx context.Context, id snowflake.ID) (people.Person,
 		}
 	}
 	return d.people.Resolve(ctx, []snowflake.ID{id}, hints)[id], nil
-}
-
-// snowflakeIn reads q as a user ID: snowflakeMin to snowflakeMax ASCII digits without a
-// leading zero, at most math.MaxInt64 (the database stores IDs as BIGINT), bare or as a pasted
-// mention (<@id> or <@!id>).
-func snowflakeIn(q string) (snowflake.ID, bool) {
-	if inner, ok := strings.CutPrefix(q, "<@"); ok {
-		inner, ok = strings.CutSuffix(inner, ">")
-		if !ok {
-			return 0, false
-		}
-		q = strings.TrimPrefix(inner, "!")
-	}
-	if len(q) < snowflakeMin || len(q) > snowflakeMax || q[0] == '0' {
-		return 0, false
-	}
-	for _, c := range []byte(q) {
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-	}
-	n, err := strconv.ParseUint(q, 10, 63) // 63 bits: at most math.MaxInt64
-	if err != nil {
-		return 0, false
-	}
-	return snowflake.ID(n), true
 }

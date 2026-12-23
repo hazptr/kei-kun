@@ -252,3 +252,38 @@ func BenchmarkMembers(b *testing.B) {
 		})
 	}
 }
+
+// TestMatchIDs: everyone Members would find, without its limit; nobody for a q without letters.
+func TestMatchIDs(t *testing.T) {
+	t.Parallel()
+	all := []discord.Member{
+		member(1, "ana", nil, nil), member(2, "bob", ptr("Anabel"), nil), member(3, "cy", nil, ptr("Bánana")), member(4, "dan", nil, nil),
+	}
+	r := newResolver(t, newMembers(all...), newUsers(), newClock())
+	for _, tt := range []struct {
+		q    string
+		want []snowflake.ID
+	}{{"ANA", []snowflake.ID{1, 2, 3}}, {"dan", []snowflake.ID{4}}, {"zed", nil}, {"!!", nil}} {
+		got := r.MatchIDs(tt.q)
+		slices.Sort(got)
+		found := ids(r.Members(tt.q, len(all)))
+		slices.Sort(found)
+		if !slices.Equal(got, tt.want) || !slices.Equal(got, found) {
+			t.Errorf("MatchIDs(%q) = %v, Members %v, want %v", tt.q, got, found, tt.want)
+		}
+	}
+}
+
+// TestParseID: an ID bare or as a mention, inside what the database stores.
+func TestParseID(t *testing.T) {
+	t.Parallel()
+	const id = snowflake.ID(1215000000000000500)
+	for q, want := range map[string]snowflake.ID{
+		"1215000000000000500": id, "<@1215000000000000500>": id, "<@!1215000000000000500>": id,
+		"1234567890123456": 0, "9223372036854775808": 0, "0215000000000000500": 0, "<@1215000000000000500": 0, "121500000000000050a": 0, "": 0,
+	} {
+		if got, ok := people.ParseID(q); got != want || ok != (want != 0) {
+			t.Errorf("ParseID(%q) = %d, %v", q, got, ok)
+		}
+	}
+}

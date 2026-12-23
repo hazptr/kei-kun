@@ -1,7 +1,9 @@
 import type { Section } from "@/api/gen/dashboard";
 import type {
+  BoardRow,
   Cards,
   ImportReport,
+  Leaderboard,
   MemberLevels,
   Reward,
   RewardRole,
@@ -119,6 +121,20 @@ export function memberLevels(over: Partial<MemberLevels> = {}): MemberLevels {
     people: { [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false } },
     ...over,
   };
+}
+
+/** The place of member `n`. */
+export function boardRow(n: number, over: Partial<BoardRow> = {}): BoardRow {
+  return { rank: n, user: `12150000000000020${n}`, level: 5, xp: 1500, messages: 100, ...over };
+}
+
+/** A page of the leaderboard, its members named "Member <rank>". */
+export function board(items: BoardRow[], next = ""): Leaderboard {
+  const people = items.map(({ user, rank }) => [
+    user,
+    { id: user, name: `Member ${rank}`, avatar: "", left: false },
+  ]);
+  return { items, next, people: Object.fromEntries(people) };
 }
 
 export const levelsSection: Section = { name: "levels", title: "Levels", cap: "dashboard.use" };

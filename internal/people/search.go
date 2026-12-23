@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"iter"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,56 @@ import (
 func (r *Resolver) Members(q string, limit int) []Person {
 	r.norms.begin(r.now())
 	return search(r.guildID, r.members.Members(r.guildID), q, limit, r.norms)
+}
+
+// MatchIDs returns every member of the server whom Members would find for q, in no order: for a list
+// that shows only the people a search names. nil when q has no letters or digits.
+func (r *Resolver) MatchIDs(q string) []snowflake.ID {
+	r.norms.begin(r.now())
+	s := newScanner(q, r.norms)
+	if s == nil {
+		return nil
+	}
+	var ids []snowflake.ID
+	for m := range r.members.Members(r.guildID) {
+		if s.match(&m) != tierNone {
+			ids = append(ids, m.User.ID)
+		}
+	}
+	return ids
+}
+
+// Snowflakes typed into a search are 17 to 19 digits (snowflakes stay below MaxInt64): every
+// Discord ID since 2015 has at least 17.
+const (
+	snowflakeMin = 17
+	snowflakeMax = 19
+)
+
+// ParseID reads q as a user ID: snowflakeMin to snowflakeMax ASCII digits without a
+// leading zero, at most math.MaxInt64 (the database stores IDs as BIGINT), bare or as a pasted
+// mention (<@id> or <@!id>).
+func ParseID(q string) (snowflake.ID, bool) {
+	if inner, ok := strings.CutPrefix(q, "<@"); ok {
+		inner, ok = strings.CutSuffix(inner, ">")
+		if !ok {
+			return 0, false
+		}
+		q = strings.TrimPrefix(inner, "!")
+	}
+	if len(q) < snowflakeMin || len(q) > snowflakeMax || q[0] == '0' {
+		return 0, false
+	}
+	for _, c := range []byte(q) {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseUint(q, 10, 63) // 63 bits: at most math.MaxInt64
+	if err != nil {
+		return 0, false
+	}
+	return snowflake.ID(n), true
 }
 
 // The store of normalised non-ASCII names: normalising one costs about a microsecond and
@@ -133,13 +184,21 @@ type scanner struct {
 	best   []byte               // the member's best matching name so far, normalised
 }
 
+// newScanner is a search for q; nil when q has no letters or digits, which matches nobody.
+func newScanner(q string, store *norms) *scanner {
+	nq := extmatch.Normalize(q)
+	if nq == "" {
+		return nil
+	}
+	return &scanner{q: []byte(nq), qASCII: isASCII(nq), norms: store, nz: extmatch.NewNormalizer()}
+}
+
 // search is Members over any sequence of members.
 func search(guildID snowflake.ID, members iter.Seq[discord.Member], q string, limit int, store *norms) []Person {
-	nq := extmatch.Normalize(q)
-	if nq == "" || limit <= 0 {
+	s := newScanner(q, store)
+	if s == nil || limit <= 0 {
 		return []Person{}
 	}
-	s := &scanner{q: []byte(nq), qASCII: isASCII(nq), norms: store, nz: extmatch.NewNormalizer()}
 	best := make([]candidate, 0, limit+1)
 	for m := range members {
 		tier := s.match(&m)

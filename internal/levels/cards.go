@@ -44,6 +44,8 @@ type cardDrawer interface {
 // namer names members and people who left (people.Resolver).
 type namer interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
+	// MatchIDs are the members in the server whose names contain q.
+	MatchIDs(q string) []snowflake.ID
 }
 
 // cardLook is how the server's cards look, as stored.

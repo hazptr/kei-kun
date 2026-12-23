@@ -94,6 +94,11 @@ type lbReader interface {
 	bottom(ctx context.Context, n int) ([]lbRow, error)
 	// position is the rows with more XP than xp, and those with xp and a lower ID than user.
 	position(ctx context.Context, xp int64, user snowflake.ID) (above, tiedBefore int64, err error)
+	// of is the first n rows after (xp, user) of the members ids, in order, each at its place among
+	// all.
+	of(ctx context.Context, ids []snowflake.ID, xp int64, user snowflake.ID, n int) ([]lbEntry, error)
+	// messages are the messages counted of the members ids; absent for one whose XP an import set.
+	messages(ctx context.Context, ids []snowflake.ID) (map[snowflake.ID]int64, error)
 }
 
 // leaderboardDB runs fn in one read of the leaderboard.
@@ -143,25 +148,25 @@ func boardRows[R ~struct {
 
 func (t pgBoardTx) top(ctx context.Context, n int) ([]lbRow, error) {
 	return boardRows(queries.New().LeaderboardTop(ctx, t.q, queries.LeaderboardTopParams{
-		GuildID: db.ID64(t.guild), N: int32(n), //nolint:gosec // a page, ≤ 11
+		GuildID: db.ID64(t.guild), N: int32(n), //nolint:gosec // a page, ≤ 101
 	}))
 }
 
 func (t pgBoardTx) after(ctx context.Context, xp int64, user snowflake.ID, n int) ([]lbRow, error) {
 	return boardRows(queries.New().LeaderboardAfter(ctx, t.q, queries.LeaderboardAfterParams{
-		GuildID: db.ID64(t.guild), Xp: xp, UserID: db.ID64(user), N: int32(n), //nolint:gosec // a page, ≤ 11
+		GuildID: db.ID64(t.guild), Xp: xp, UserID: db.ID64(user), N: int32(n), //nolint:gosec // a page, ≤ 101
 	}))
 }
 
 func (t pgBoardTx) before(ctx context.Context, xp int64, user snowflake.ID, n int) ([]lbRow, error) {
 	return boardRows(queries.New().LeaderboardBefore(ctx, t.q, queries.LeaderboardBeforeParams{
-		GuildID: db.ID64(t.guild), Xp: xp, UserID: db.ID64(user), N: int32(n), //nolint:gosec // a page, ≤ 11
+		GuildID: db.ID64(t.guild), Xp: xp, UserID: db.ID64(user), N: int32(n), //nolint:gosec // a page, ≤ 101
 	}))
 }
 
 func (t pgBoardTx) bottom(ctx context.Context, n int) ([]lbRow, error) {
 	return boardRows(queries.New().LeaderboardBottom(ctx, t.q, queries.LeaderboardBottomParams{
-		GuildID: db.ID64(t.guild), N: int32(n), //nolint:gosec // a page, ≤ 11
+		GuildID: db.ID64(t.guild), N: int32(n), //nolint:gosec // a page, ≤ 101
 	}))
 }
 
@@ -173,6 +178,34 @@ func (t pgBoardTx) position(ctx context.Context, xp int64, user snowflake.ID) (a
 		return 0, 0, err //nolint:wrapcheck // wrapped by readBoard
 	}
 	return r.Above, r.TiedBefore, nil
+}
+
+func (t pgBoardTx) of(ctx context.Context, ids []snowflake.ID, xp int64, user snowflake.ID, n int) ([]lbEntry, error) {
+	rows, err := queries.New().LeaderboardOf(ctx, t.q, queries.LeaderboardOfParams{
+		GuildID: db.ID64(t.guild), UserIds: ids64(ids), Xp: xp, After: db.ID64(user), N: int32(n), //nolint:gosec // a page, ≤ 101
+	})
+	if err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by readBoard
+	}
+	out := make([]lbEntry, len(rows))
+	for i, r := range rows {
+		out[i] = lbEntry{lbRow: lbRow{user: db.FromDB(r.UserID), xp: r.Xp}, rank: r.Rank, ordinal: r.Ordinal}
+	}
+	return out, nil
+}
+
+func (t pgBoardTx) messages(ctx context.Context, ids []snowflake.ID) (map[snowflake.ID]int64, error) {
+	rows, err := queries.New().BoardExtras(ctx, t.q, queries.BoardExtrasParams{GuildID: db.ID64(t.guild), UserIds: ids64(ids)})
+	if err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by readBoard
+	}
+	out := make(map[snowflake.ID]int64, len(rows))
+	for _, r := range rows {
+		if !r.Imported {
+			out[db.FromDB(r.UserID)] = r.Messages
+		}
+	}
+	return out, nil
 }
 
 // lbCursor is a page button's position (ADR 0015 §9): Next carries the page's last row, Previous

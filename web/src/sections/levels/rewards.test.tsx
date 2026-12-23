@@ -122,13 +122,6 @@ describe("rewards page", () => {
     expect(within(syncs()).getByText("None waiting")).toBeDefined();
   });
 
-  it("opens Rewards from /m/levels", async () => {
-    const { api } = levelsApi([rewards()]);
-    const { router } = render(api, "/m/levels");
-    await screen.findByRole("heading", { level: 1, name: "Rewards" });
-    expect(router.state.location.pathname).toBe("/m/levels/rewards");
-  });
-
   it("says when there are no rewards", async () => {
     const { api } = levelsApi([rewards({ rewards: [] })]);
     render(api);

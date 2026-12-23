@@ -248,7 +248,8 @@ return <ListState list={list}>{(items) => <CaseTable items={items} people={peopl
 - **`useList`** is for newest first: it polls the first page and works out what goes in and what waits
   (`src/app/pages.ts`). `id` tells rows apart and orders them, higher first; a list in another order also
   gives `newer`. `read` turns an answer that isn't a page into one.
-- **`useSortedList`** is for an order of its own, changed by hand and seldom: every page loaded is polled.
+- **`useSortedList`** is for an order of its own: one changed by hand and seldom, or one whose rows move
+  (the leaderboard). Every page loaded is polled; where rows move, one may be in two pages: show it once.
 - `latest` on `ListState` leaves out Load more: a panel of the latest rows, with `limit` in its path.
 - `useNewest` is the first page alone, of the same query: a header beside the list.
 - Key every row by its ID, and what groups rows by something that stays when a row comes in at either end

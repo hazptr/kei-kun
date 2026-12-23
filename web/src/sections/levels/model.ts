@@ -16,6 +16,7 @@ import {
   PathCards,
   PathImport,
   PathImportDryRun,
+  PathLeaderboard,
   PathMember,
   PathMemberXP,
   PathResync,
@@ -33,6 +34,18 @@ import {
 
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/levels";
+
+/** The app's path of the Leaderboard page. */
+export const boardPage = "/m/levels/leaderboard";
+
+/** The query key of the leaderboard. */
+export const boardKey = ["levels", "leaderboard"] as const;
+
+/** GET /leaderboard's path for a search. */
+export function boardQuery(q: string): string {
+  const path = `${apiBase}${PathLeaderboard}`;
+  return q === "" ? path : `${path}?${new URLSearchParams({ q }).toString()}`;
+}
 
 /** The app's path of the Rewards page. */
 export const rewardsPage = "/m/levels/rewards";

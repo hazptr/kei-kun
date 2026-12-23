@@ -927,6 +927,14 @@ migration is.
    *Done*: the leaderboard and member routes of §11 with their permission tests, the cursor's ranks
    continuing across *Load more*, Vitest for the pages in `en-XA`, the plans.
    *Docs*: `levels.md` (*Dashboard*), `dashboard.md`.
+   *As built* (2026-12-23), the member panel being in L8:
+   - **Search** (`?q=`), not in §11: by name against the member cache, as the member search
+     (`people.MatchIDs`), or by ID. The matches are ranked by one window over `xp_rank_idx`, so
+     each keeps their place among all. A name that matches all of 50,000 members takes under 0.1 s; the
+     cost is one pass over the ranked members, whatever is searched.
+   - **Messages** are `null` after an import, as on the rank card.
+   - **The plans** are checked in the ordinary suite, as for L7, at 50,000 and 250,000 members;
+     `TestScaleLeaderboard` times the route at 50,000.
 10. **L10a `levels-import-dry-run`**, after L8: Amari's API verified and recorded; the fetch, the
     curve check and the mappings; the background job under the advisory lock; `GET
     /api/m/levels/import` and `POST` with `{dryRun: true}`; the Import page's *Dry run* with its

@@ -925,8 +925,8 @@ sticky, a new sticky, editing and deleting. Pages, API and errors: [sticky.md](s
 
 ## Levels
 
-The `levels` module's section, "Levels", under `dashboard.use`, with **Rewards** under it in the
-navigation: the role rewards by level with each role's state and the role syncs waiting, and for
+The `levels` module's section, "Levels", under `dashboard.use`, with **Leaderboard** and
+**Rewards** under it in the navigation: the members by XP, searchable by name or ID; the role rewards by level with each role's state and the role syncs waiting, and for
 holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Resync**, the
 dashboard's `kei-kun levels resync`; on the member page a **Levels** panel with the member's level,
 rank, XP and messages, for holders of `levels.xp` the last changes to their XP and **Adjust XP**, for

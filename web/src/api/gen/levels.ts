@@ -24,6 +24,11 @@ export const PathReward = "/rewards/{role}";
  */
 export const PathResync = "/resync";
 /**
+ * PathLeaderboard is the members in the server with XP, most first (GET: Leaderboard); ?q= those
+ * whose name contains it or whose ID it is, each still at their place among all.
+ */
+export const PathLeaderboard = "/leaderboard";
+/**
  * PathMember is a member's XP, level and rank for the member page, and the last changes staff or an
  * import made (GET: MemberLevels); 404 not_found for what isn't an ID.
  */
@@ -53,6 +58,30 @@ export const MaxXPReason = 512;
  * MaxXPOnce is the longest XPChange.Once.
  */
 export const MaxXPOnce = 64;
+/**
+ * Leaderboard is GET /leaderboard: a webapi.Page of BoardRow (Items, Next) and the people in it.
+ */
+export interface Leaderboard {
+  items: BoardRow[];
+  next: string; // the cursor of the following page (?before=); "" on the last
+  /**
+   * People names each row's member, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * BoardRow is a member's place, by saved XP.
+ */
+export interface BoardRow {
+  rank: number /* int64 */; // equal XP, equal rank (1, 2, 2, 4)
+  user: string;
+  level: number /* int */;
+  xp: number /* int64 */;
+  /**
+   * Messages is as in MemberLevels, saved ones only.
+   */
+  messages: number | null;
+}
 /**
  * MemberLevels is GET /members/{user}: zeros for someone without XP.
  */

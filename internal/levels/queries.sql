@@ -324,6 +324,30 @@ WHERE guild_id = $1 AND user_id = $2
 ORDER BY id DESC
 LIMIT sqlc.arg(n);
 
+-- name: BoardExtras :many
+-- The messages of a page's members, and whether an import set their XP (then the count, only since,
+-- isn't shown).
+SELECT x.user_id, x.messages,
+       EXISTS (SELECT 1 FROM xp_changes c
+               WHERE c.guild_id = x.guild_id AND c.user_id = x.user_id AND c.via = 'import')::boolean AS imported
+FROM xp x
+WHERE x.guild_id = $1 AND x.user_id = ANY(sqlc.arg(user_ids)::bigint[]);
+
+-- name: LeaderboardOf :many
+-- The leaderboard's rows of the members user_ids after (xp, user_id), n at most, each at its place on
+-- the whole leaderboard: the window walks xp_rank_idx in its order and stops at the nth match.
+SELECT p.user_id, p.xp, p.rank, p.ordinal FROM (
+  SELECT b.user_id, b.xp,
+         rank() OVER (ORDER BY b.xp DESC) AS rank,
+         row_number() OVER (ORDER BY b.xp DESC, b.user_id) AS ordinal
+  FROM xp b
+  WHERE b.guild_id = sqlc.arg(guild_id) AND b.left_at IS NULL AND b.xp > 0
+) p
+WHERE p.user_id = ANY(sqlc.arg(user_ids)::bigint[])
+  AND (p.xp < sqlc.arg(xp)::bigint OR (p.xp = sqlc.arg(xp)::bigint AND p.user_id > sqlc.arg(after)::bigint))
+ORDER BY p.xp DESC, p.user_id
+LIMIT sqlc.arg(n);
+
 -- name: CardLook :one
 -- The cards' look, without the image.
 SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev, version

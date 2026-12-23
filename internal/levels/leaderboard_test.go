@@ -668,6 +668,7 @@ func leaderboardPlan(t *testing.T, rows int) {
 		{"leaderboardBefore", []any{g, int64(tieXP), mid, page}, 2 * int64(page), false},
 		{"leaderboardBefore", []any{g, int64(150_000), id(tie + 7), page}, 2 * int64(page), false},
 		{"leaderboardBottom", []any{g, page}, int64(page), false},
+		{"leaderboardOf", []any{g, []int64{mid, id(tie + 7)}, MaxXP + 1, int64(0), page}, int64(rows), true},
 		{"leaderboardPosition", []any{g, int64(199_000), id(tie + 7)}, int64(rows / 50), false}, // the top: ~0.5% above
 		{"leaderboardPosition", []any{g, int64(100_000), id(tie + 7)}, table, true},
 		{"leaderboardPosition", []any{g, int64(tieXP), mid}, table, true},
@@ -681,7 +682,7 @@ func leaderboardPlan(t *testing.T, rows int) {
 			}{{"custom", testdb.Explain, false}, {"generic", testdb.ExplainGeneric, true}} {
 				p := explain.fn(t, tx, q, s.args...)
 				seq, seqOK, maxRead := p.SeqScans("xp"), s.seqOK, s.maxRead
-				if explain.generic && s.name == "leaderboardPosition" {
+				if explain.generic && (s.name == "leaderboardPosition" || s.name == "leaderboardOf") {
 					seqOK, maxRead = true, table
 				}
 				if seq != 0 && !seqOK {

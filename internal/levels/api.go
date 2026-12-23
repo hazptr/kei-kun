@@ -26,6 +26,9 @@ const (
 	// GET counts them through the same code (ResyncPreview), for the confirmation; ?member=<id>
 	// counts the one member.
 	PathResync = "/resync"
+	// PathLeaderboard is the members in the server with XP, most first (GET: Leaderboard); ?q= those
+	// whose name contains it or whose ID it is, each still at their place among all.
+	PathLeaderboard = "/leaderboard"
 	// PathMember is a member's XP, level and rank for the member page, and the last changes staff or an
 	// import made (GET: MemberLevels); 404 not_found for what isn't an ID.
 	PathMember = "/members/{user}"
@@ -50,6 +53,24 @@ const (
 	// MaxXPOnce is the longest XPChange.Once.
 	MaxXPOnce = 64
 )
+
+// Leaderboard is GET /leaderboard: a webapi.Page of BoardRow (Items, Next) and the people in it.
+type Leaderboard struct {
+	Items []BoardRow `json:"items"`
+	Next  string     `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// People names each row's member, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// BoardRow is a member's place, by saved XP.
+type BoardRow struct {
+	Rank  int64        `json:"rank"` // equal XP, equal rank (1, 2, 2, 4)
+	User  snowflake.ID `json:"user"`
+	Level int          `json:"level"`
+	XP    int64        `json:"xp"`
+	// Messages is as in MemberLevels, saved ones only.
+	Messages *int64 `json:"messages" tstype:"number | null,required"`
+}
 
 // MemberLevels is GET /members/{user}: zeros for someone without XP.
 type MemberLevels struct {
