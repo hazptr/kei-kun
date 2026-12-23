@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
@@ -145,6 +146,7 @@ type lockAsked struct {
 	row      channelAction
 	refusal  core.Msg
 	over     bool           // nothing is left to do on Discord
+	endMoved bool           // an active lock has another end now
 	replaced *channelAction // the action the row took the place of
 	wait     <-chan channelAction
 }
@@ -180,7 +182,13 @@ func (m *Module) runLockAction(ctx context.Context, row channelAction, ask askFu
 	case <-wait.C:
 	case <-ctx.Done():
 	}
-	return lockOutcome(asked.row), core.Msg{}, nil
+	out := lockOutcome(asked.row)
+	cause := asked.row.details.Cause
+	ended := cause == string(causeUnknownChannel) || cause == string(causeAlreadyLocked)
+	if asked.endMoved && asked.row.state == StateFailed && !ended {
+		out.Msg = msgLockFailedEnd(cause, lockUntil(asked.row.endsAt))
+	}
+	return out, core.Msg{}, nil
 }
 
 // recordLock is ask in a transaction, once more while the lock it reads is changed by another.
@@ -237,8 +245,22 @@ func (m *Module) askLock(ctx context.Context, tx pgx.Tx, row channelAction) (loc
 	if err != nil {
 		return asked, err
 	}
+	asked.endMoved = row.details.Again && !sameEnd(l.endsAt, row.endsAt)
 	asked.replaced, err = replaced(ctx, tx, l, row.createdAt)
 	return asked, err
+}
+
+// sameEnd reports whether two ends of a lock, nil for none, are the same.
+func sameEnd(a, b *time.Time) bool {
+	return a == b || a != nil && b != nil && a.Equal(*b)
+}
+
+// lockUntil is a lock's end for msgLockFailedEnd.
+func lockUntil(end *time.Time) string {
+	if end == nil {
+		return "none"
+	}
+	return discordfmt.Full(*end)
 }
 
 // askLockEnd gives l, being made, row's end. That changes nothing on Discord, so the row is done at

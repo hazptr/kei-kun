@@ -800,6 +800,11 @@
   "@lock.end_changed": {
     "description": "Reply to /lock in a channel being locked: the lock has another end now, or none."
   },
+  "lock.failed_end": "Lock failed{cause, select, permissions {: missing permissions} archived {: archived} other {}}. {until, select, none {No end now} other {Locked until {until}}}.",
+  "@lock.failed_end": {
+    "description": "Reply to /lock in a locked channel: Discord refused to close it again, but the lock stands and has another end now. cause is why, empty when it is none of those. until is Discord's date-time markup, none without an end.",
+    "placeholders": { "cause": { "type": "String" }, "until": { "type": "String" } }
+  },
   "lock.failing": "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again.",
   "@lock.failing": {
     "description": "Reply to /lock or /unlock: it didn't work and the bot keeps trying. cause is why, empty when it is none of those.",

@@ -318,7 +318,9 @@ deny or neutral) and the state set. It is stored before the first change. Then, 
 **Locking again** an active lock plans anew, from the channel as an unlock would leave it now, and
 stores that as the plan. It closes what a category's sync or a deleted overwrite opened, also
 permissions that were denied before the lock and so weren't in its plan, and the unlock gives back the
-same as before. A permission someone allowed since stays, unless it was allowed before the lock too.
+same as before. A permission someone allowed since stays, unless it was allowed before the lock too;
+one the old plan didn't change is left out of the new one, so that the unlock keeps it however it is
+set by then.
 
 So both can be repeated from any point. The channel is read again right before each `PUT` and every
 other permission is sent back as just read; an edit of the same overwrite between that read and the
@@ -337,7 +339,7 @@ archived meanwhile is opened again by the unlock.
 | `applying` → `active` | all changes made | still `applying` | applied again, nothing left to do | locked; `Locked.` in the channel may be missing |
 | `applying` → `ended` | nothing to change, or channel gone | still `applying` | read again | done |
 | `applying` → `lifting` | Discord **refused** a change | still `applying` | refused again | what was changed is put back |
-| `applying` → `active` | the same, of a lock that was active before | still `applying` | refused again | locked as far as it was, with the new end; the row `failed` |
+| `applying` → `active` | the same, of a lock that was active before | still `applying` | refused again | locked as far as it was, with the new end, which the answer names; the row `failed` |
 | `active` → `applying` | `/lock` | still `active` | locked as it was | closed again |
 | `applying`, `active` → `lifting` | `/unlock`, lockdown end | in either | still locked | the feeder unlocks it |
 | `applying`, `active` → `lifting` | the end has come | in either, `ends_at <= now` | the next sweep | the feeder unlocks it |

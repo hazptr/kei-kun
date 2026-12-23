@@ -231,8 +231,12 @@ func (s lockScene) again(p lockPlan) lockPlan {
 	s.overwrites = p.lifted(now)
 	was, changes := p.byKey(), s.plan().byKey()
 	for key, c := range changes {
-		// Allowed since: in neither of c's states then, so it is kept, both ways.
-		c.Before.Allow &^= now[key].Allow &^ c.Set.Allow &^ was[key].Before.Allow
+		// Allowed since: in neither of c's states then, so it is kept, both ways. One p didn't change
+		// is no part of the plan either: set back by hand, it would look like the lock's own.
+		since := now[key].Allow &^ c.Set.Allow &^ was[key].Before.Allow
+		c.Before.Allow &^= since
+		mine := ^(since &^ was[key].changed())
+		c.Before, c.Set = c.Before.of(mine), c.Set.of(mine)
 		changes[key] = c
 	}
 	for key, old := range was {

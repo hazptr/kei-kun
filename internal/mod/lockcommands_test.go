@@ -580,3 +580,86 @@ func TestLockAgain(t *testing.T) {
 		})
 	}
 }
+
+// TestLockAgainDeniedByHand: what was denied before the lock, allowed during it and denied again by a
+// moderator after another /lock stays denied by the unlock.
+func TestLockAgainDeniedByHand(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, true)
+	everyone := func(allow, deny discord.Permissions) {
+		e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: discordtest.GuildID, Allow: allow, Deny: deny})
+	}
+	do := func(name, want string) {
+		t.Helper()
+		if got := e.command(t, general, name, "", 0); got != want {
+			t.Errorf("/%s: %q, want %q", name, got, want)
+		}
+		<-e.mod.queue.Settled()
+	}
+	everyone(0, send)
+	do("lock", "Locked.")
+	everyone(send, lockPermissions&^send)
+	do("lock", "Partly locked.")
+	if got := e.may(t, general); got != send {
+		t.Errorf("members may %v", got)
+	}
+	everyone(0, lockPermissions)
+	do("unlock", "Unlocked.")
+	if got := e.may(t, general); got.Has(send) || got == 0 {
+		t.Errorf("members may %v after the unlock", got)
+	}
+}
+
+// TestLockAgainOnlyAllowed: with nothing of the lock left and the channel open by what someone allowed
+// since, locking again says so and keeps the lock.
+func TestLockAgainOnlyAllowed(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, true)
+	for _, id := range []snowflake.ID{staffRole, bareMod, botRole} { // so that the lock changes midRole only
+		e.client.Caches.AddRole(discord.Role{ID: id, GuildID: discordtest.GuildID, Position: 10, Permissions: discord.PermissionAdministrator})
+	}
+	for _, o := range e.rest.Overwrites(general) {
+		e.rest.DropOverwrite(general, o.ID())
+	}
+	e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: discordtest.GuildID, Deny: lockPermissions})
+	e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: midRole, Allow: send})
+	if got := e.lock(t, general, ""); got != "Locked." {
+		t.Errorf("answer %q", got)
+	}
+	<-e.mod.queue.Settled()
+	e.rest.DropOverwrite(general, midRole)
+	e.rest.SetOverwrite(general, discord.RolePermissionOverwrite{RoleID: discordtest.GuildID, Allow: send, Deny: lockPermissions &^ send})
+	if got := e.lock(t, general, ""); got != "Partly locked." {
+		t.Errorf("answer %q", got)
+	}
+	<-e.mod.queue.Settled()
+	if got := e.state(t, general); got != lockActive {
+		t.Errorf("lock %q", got)
+	}
+	if got := e.unlock(t, general); got != "Unlocked." {
+		t.Errorf("answer %q", got)
+	}
+}
+
+// TestLockAgainRefusedEnd: refused, the answer names the lock's end if that is another now.
+func TestLockAgainRefusedEnd(t *testing.T) {
+	t.Parallel()
+	until := "Lock failed: missing permissions. Locked until " + discordfmt.Full(testNow().Add(time.Hour)) + "."
+	for _, tt := range []struct{ name, first, second, answer string }{
+		{"an end", "", "1h", until},
+		{"none", "1h", "", "Lock failed: missing permissions. No end now."},
+		{"the same", "1h", "1h", "Lock failed: missing permissions."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newLockEnv(t, true)
+			e.command(t, general, "lock", tt.first, 0)
+			<-e.mod.queue.Settled()
+			e.rest.DropOverwrite(general, staffRole)
+			e.failFrom(0, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction))
+			if got := e.command(t, general, "lock", tt.second, 0); got != tt.answer {
+				t.Errorf("answer %q, want %q", got, tt.answer)
+			}
+		})
+	}
+}

@@ -394,6 +394,15 @@ func TestLockAgainPlan(t *testing.T) {
 		if got := s.open(); got&^allowed != 0 {
 			t.Fatalf("seed %d: open %v, allowed since %v", seed, got, allowed&lockPermissions)
 		}
+		// What was denied to everyone before the lock, allowed since and is denied again by hand stays so.
+		if e := role(rEveryone); original[e].Deny&edited[e].Allow&lockPermissions != 0 {
+			back := maps.Clone(have)
+			denied := original[e].Deny & edited[e].Allow & lockPermissions
+			back[e] = back[e].with(denied, overwriteBits{Deny: denied})
+			if got := q.lifted(back)[e].Deny; !got.Has(denied) {
+				t.Fatalf("seed %d: %v denied by hand, after the unlock %v", seed, denied, got&lockPermissions)
+			}
+		}
 		u := s
 		u.overwrites = want
 		for _, id := range []snowflake.ID{rStaff, rStaff2} {

@@ -239,11 +239,11 @@ func (m *Module) changeChannel(ctx context.Context, l *channelLock) (lockResult,
 // storePlan plans l, or a lock made again, from ch and stores that, before anything is changed; none is
 // why there is nothing to lock.
 func (m *Module) storePlan(ctx context.Context, l *channelLock, ch discord.GuildChannel) (none failCause, err error) {
-	plan, err := m.planLock(ch, l.plan)
+	plan, nothing, err := m.planLock(ch, l.plan)
 	switch {
 	case err != nil:
 		return "", err
-	case plan.empty():
+	case nothing:
 		return causeAlreadyLocked, nil
 	case archived(ch):
 		return causeArchived, nil
@@ -269,18 +269,22 @@ func (m *Module) readChannel(ctx context.Context, id snowflake.ID) (discord.Guil
 }
 
 // planLock is what locking ch changes, or closing it once more when was locked it; nil when none did.
-func (m *Module) planLock(ch discord.GuildChannel, was *lockPlan) (lockPlan, error) {
+// nothing: there is nothing to lock. A plan made again may be empty without that, when all that is
+// open was allowed since.
+func (m *Module) planLock(ch discord.GuildChannel, was *lockPlan) (plan lockPlan, nothing bool, err error) {
 	if th, ok := ch.(discord.GuildThread); ok {
-		return lockPlan{Thread: !th.ThreadMetadata.Locked}, nil
+		return lockPlan{Thread: !th.ThreadMetadata.Locked}, th.ThreadMetadata.Locked, nil
 	}
 	s, err := m.lockScene(ch)
 	if err != nil {
-		return lockPlan{}, err
+		return lockPlan{}, false, err
 	}
 	if was != nil {
-		return s.again(*was), nil
+		plan = s.again(*was)
+		return plan, plan.empty() && s.open() == 0, nil
 	}
-	return s.plan(), nil
+	plan = s.plan()
+	return plan, plan.empty(), nil
 }
 
 // lockScene is ch and the server's roles as they are now.

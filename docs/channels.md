@@ -140,7 +140,7 @@ Otherwise it is told `Locked.` or `Locked until <time>.`, and `Unlocked.` at the
 
 | | |
 |---|---|
-| Discord refuses a change while locking | What was changed is put back: `Lock failed: missing permissions.` A channel that was locked already stays locked, with the new end |
+| Discord refuses a change while locking | What was changed is put back: `Lock failed: missing permissions.` A channel that was locked already stays locked, with the new end, which the answer names if it changed: `Lock failed: missing permissions. Locked until <time>.` |
 | Rate limit, server error, no answer | Tried again after 1, 2, 4 … 60 minutes: `Lock failing: no answer from Discord. Trying again.` |
 | Any failure while unlocking or putting back | The same, without end |
 | The third failure in a row | The mod log says so, once: `Unlock failing: #general, missing permissions.` |
@@ -161,6 +161,7 @@ permission that the bot lacks itself. Taking either from the bot while a channel
 - A lock is on one channel. Locking a channel synced with its category ends the sync, and the category's
   changes meanwhile don't reach it; after the unlock Discord shows it as synced again if both are equal.
 - A member with an allow of their own keeps writing.
+- Changes to *Write in locked channels* reach a locked channel only by `/unlock` and `/lock`.
 - Another bot that locks the same channel restores what it saw. Use one of them.
 
 ## History

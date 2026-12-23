@@ -708,6 +708,15 @@ func msgLockEndedReason() core.Msg {
 	}
 }
 
+// msgLockFailedEnd: "Lock failed{cause, select, permissions {: missing permissions} archived {: archived} other {}}. {until, select, none {No end now} other {Locked until {until}}}."
+func msgLockFailedEnd(cause, until string) core.Msg {
+	return core.Msg{
+		ID:      "mod.lock.failed_end",
+		Args:    []core.Arg{{Name: "cause", Value: cause}, {Name: "until", Value: until}},
+		Pattern: "Lock failed{cause, select, permissions {: missing permissions} archived {: archived} other {}}. {until, select, none {No end now} other {Locked until {until}}}.",
+	}
+}
+
 // msgLockFailing: "{action, select, lock {Lock} other {Unlock}} failing{cause, select, permissions {: missing permissions} rate_limited {: rate limited} no_answer {: no answer from Discord} other {}}. Trying again."
 func msgLockFailing(action, cause string) core.Msg {
 	return core.Msg{
