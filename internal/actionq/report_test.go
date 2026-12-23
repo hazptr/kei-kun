@@ -260,7 +260,7 @@ func TestReportForgetsAdmitted(t *testing.T) {
 		}
 		for range 4 { // the slots free, as workers taking the items would leave them
 			q.mu.Lock()
-			it, ok := q.nextLocked()
+			it, ok := q.nextLocked(q.now())
 			q.mu.Unlock()
 			if !ok {
 				t.Fatal("nothing to take")
@@ -401,7 +401,7 @@ func TestReportShutdown(t *testing.T) {
 			ended, cancel := context.WithCancel(t.Context())
 			cancel()
 			q.mu.Lock()
-			it, _ := q.nextLocked()
+			it, _ := q.nextLocked(q.now())
 			q.mu.Unlock()
 			q.runOne(ended, &it) // as a worker whose context ended after it took the item
 			q.finish(&it)

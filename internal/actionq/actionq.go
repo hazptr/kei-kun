@@ -389,8 +389,7 @@ func (q *Queue) atCapLocked(c Class) bool {
 // nextLocked takes the next item to run: the first ready key's whose head isn't of a class at
 // its cap nor held by a paused route (G3b). A head that lists a probing route with no probe
 // running becomes its probe. q.mu must be held.
-func (q *Queue) nextLocked() (Item, bool) {
-	now := q.now()
+func (q *Queue) nextLocked(now time.Time) (Item, bool) {
 	for i, k := range q.ready {
 		kq := q.keys[k]
 		head := kq.items[0]
@@ -503,11 +502,11 @@ func (q *Queue) expire(ctx context.Context, stale []Item) {
 	q.addPendingLocked(-len(stale))
 }
 
-// expireStaleLocked takes the stale items as expireLocked does at the queue's now; if there are
+// expireStaleLocked takes the stale items as expireLocked does at now; if there are
 // any, it unlocks q.mu, expires them and returns true, else returns false with q.mu still held.
 // q.mu must be held.
-func (q *Queue) expireStaleLocked(ctx context.Context, all bool) bool {
-	stale := q.expireLocked(q.now(), all)
+func (q *Queue) expireStaleLocked(ctx context.Context, now time.Time, all bool) bool {
+	stale := q.expireLocked(now, all)
 	if len(stale) == 0 {
 		return false
 	}
@@ -855,7 +854,8 @@ func (q *Queue) work(ctx context.Context) {
 			return
 		}
 		until := q.pausedLocked()
-		if q.expireStaleLocked(ctx, !until.IsZero()) {
+		now := q.now() // one reading for both: an item not stale here isn't taken as of a later time
+		if q.expireStaleLocked(ctx, now, !until.IsZero()) {
 			continue
 		}
 		if left := q.pausedLeftLocked(until); len(left) > 0 {
@@ -864,7 +864,7 @@ func (q *Queue) work(ctx context.Context) {
 			continue
 		}
 		if until.IsZero() {
-			if it, ok := q.nextLocked(); ok {
+			if it, ok := q.nextLocked(now); ok {
 				q.mu.Unlock()
 				q.runOne(ctx, &it)
 				q.finish(&it)
@@ -875,7 +875,7 @@ func (q *Queue) work(ctx context.Context) {
 			q.mu.Unlock()
 			return
 		}
-		if until.IsZero() && q.expireStaleLocked(ctx, true) { // paused, every item was looked at above
+		if until.IsZero() && q.expireStaleLocked(ctx, q.now(), true) { // paused, every item was looked at above
 			continue
 		}
 		changed := q.changed

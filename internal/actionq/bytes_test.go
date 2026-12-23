@@ -520,7 +520,7 @@ func (a *accounting) expire(ctx context.Context, all bool) {
 func (a *accounting) runNext(ctx context.Context) {
 	a.expire(ctx, false)
 	a.q.mu.Lock()
-	next, ok := a.q.nextLocked()
+	next, ok := a.q.nextLocked(a.q.now())
 	a.q.mu.Unlock()
 	if !ok {
 		return

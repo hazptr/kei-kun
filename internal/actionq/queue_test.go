@@ -467,7 +467,7 @@ func TestQueueRoundRobin(t *testing.T) {
 		t.Helper()
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		a, ok := q.nextLocked()
+		a, ok := q.nextLocked(q.now())
 		if !ok {
 			t.Fatal("nothing to run")
 		}
