@@ -1077,3 +1077,34 @@ func TestAttempt(t *testing.T) {
 		}
 	})
 }
+
+// TestRouteEndsBetweenReadings: a pause that ends between any two of a worker's readings of the
+// clock still ends for the item it holds.
+func TestRouteEndsBetweenReadings(t *testing.T) {
+	t.Parallel()
+	for reading := range int64(12) {
+		synctest.Test(t, func(t *testing.T) {
+			var armed atomic.Bool
+			var readings atomic.Int64
+			now := func() time.Time {
+				if armed.Load() && readings.Add(1) > reading {
+					return time.Now().Add(time.Second)
+				}
+				return time.Now()
+			}
+			q := New(routeConfig(1), now, slog.New(&logRecorder{}))
+			startQueue(t, q)
+			openRoute(t, q, routeA)
+			time.Sleep(testPause.First - time.Second/2)
+			synctest.Wait()
+			armed.Store(true)
+			rec := &recorder{}
+			q.Enqueue(t.Context(), rec.routed(1, "held", onA, nil))
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if got := rec.got(); !slices.Equal(got, []string{"held"}) {
+				t.Errorf("ending after reading %d: ran %v, want the held item", reading, got)
+			}
+		})
+	}
+}

@@ -854,7 +854,7 @@ func (q *Queue) work(ctx context.Context) {
 			return
 		}
 		until := q.pausedLocked()
-		now := q.now() // one reading for both: an item not stale here isn't taken as of a later time
+		now := q.now() // one reading for all: neither an item's end nor a route's falls between two of them
 		if q.expireStaleLocked(ctx, now, !until.IsZero()) {
 			continue
 		}
@@ -875,11 +875,11 @@ func (q *Queue) work(ctx context.Context) {
 			q.mu.Unlock()
 			return
 		}
-		if until.IsZero() && q.expireStaleLocked(ctx, q.now(), true) { // paused, every item was looked at above
+		if until.IsZero() && q.expireStaleLocked(ctx, now, true) { // paused, every item was looked at above
 			continue
 		}
 		changed := q.changed
-		wake := q.wakeLocked(until, q.now())
+		wake := q.wakeLocked(until, now)
 		q.mu.Unlock()
 		q.wait(ctx, changed, wake)
 	}
