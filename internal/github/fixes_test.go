@@ -983,7 +983,7 @@ func TestHintMentions(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
 	h.edit(func(s *Settings) { s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan} })
-	h.say(hintChan, fixA, "Third Source is slow")
+	h.say(hintChan, fixB, "Third Source is slow")
 	if len(h.hints(hintChan)) != 1 {
 		t.Fatal("no hint outside the thread")
 	}

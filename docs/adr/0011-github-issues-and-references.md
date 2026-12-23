@@ -1077,3 +1077,11 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   `hint_channels` and `fixed_channels` stay lists. Health's *Rate limit* is now *Calls left*.
   What `hints` and `fixed` store as `trial` reads Shadow everywhere people see it (*Hints: Shadow*,
   *Fixed replies: Shadow*), as a module's mode does (ADR 0020, 0027); the stored value stays.
+- 2026-12-23, `hint-limits`: **the hints' in-memory limits are settings.** §9's 3 hints an hour per member and
+  one hint per 2 min per channel end: in a busy channel a hint about one extension held back the next
+  member's question about another. Three waits replace them and the fixed 6 h: `hint_wait_member` (10 s, 0 to
+  1 h: a member's next hint, across channels), `hint_wait_member_extension` (6 h, 0 to 7 d) and
+  `hint_wait_channel_extension` (2 min, 0 to 1 d: outside threads, whoever asks); 0 is no limit. They hold at
+  once for hints already given. An extension held back drops out of a message alone, so its other one is
+  still hinted. §2: would-be hints count against each other in `trial`, but are forgotten once hints are on.
+  The limits per thread don't change.

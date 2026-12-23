@@ -77,7 +77,8 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	if m.limits.isPaused(e.ChannelID, now) {
 		return nil
 	}
-	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, named, thread, now)
+	waits := m.hintWaits(s)
+	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, named, thread, waits, now)
 	if len(pickIssues(open, pkgs)) == 0 {
 		return nil
 	}
@@ -93,7 +94,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	}
 	issues := pickIssues(open, pkgs)
 	hinted, _ := hintedPkgs(issues)
-	if len(issues) == 0 || !m.hintLimits.admit(e.ChannelID, author, hinted, thread, now) {
+	if len(issues) == 0 || !m.hintLimits.admit(e.ChannelID, author, hinted, thread, waits, now) {
 		return nil
 	}
 	j := &hintJob{

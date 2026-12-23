@@ -29,7 +29,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
 `form_fields` and `skip_labels`), `references`, `reference_scope` and `reference_channels`, `search`, `embed_image`, `hints`,
-`hint_channels`, `hint_ignore`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`hint_channels`, `hint_ignore`, `hint_wait_member`, `hint_wait_member_extension`, `hint_wait_channel_extension`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
 with `settings.github` (the settings page shows each as a read-only line, the reference limit's
@@ -631,9 +631,12 @@ a channel that is in both lists a message with a reference gets the reference re
 | per thread and extension | once | stored (`github_hint_threads`), across restarts |
 | per thread | 3 hints in total | stored |
 | a dismissed thread | none | stored (`github_hint_dismissals`, written by [Dismiss](#dismiss)) |
-| per member | 3 hints an hour, across channels | in memory |
-| per member and extension | once per 6 h | in memory |
-| per channel, outside threads | one hint per 2 minutes | in memory |
+| per member, across channels | one per `hint_wait_member` (10 s) | in memory |
+| per member and extension | one per `hint_wait_member_extension` (6 h) | in memory |
+| per channel and extension, outside threads, whoever asks | one per `hint_wait_channel_extension` (2 min) | in memory |
+
+The three waits are settings; `0` is no such limit. A changed wait holds at once for the hints already
+given. An extension held back by a limit drops out of a message, which still gets a hint about its other one.
 
 The extensions a hint counts against are those it shows at least one issue for. A thread's hinted
 extensions drop out of a message before its issues are picked, so `Example Scans and Other Reader`
@@ -641,8 +644,8 @@ after a hint about `Example Scans` there is a hint about `Other Reader` alone. A
 to no one (dropped by a full queue or at shutdown, hints no longer `on` or the channel paused by the
 time it runs, waiting at least 1 minute (expired by the queue), refused by the thread's stored limits when it runs, or a send
 that failed) gives back its in-memory limits unless a later hint took their place. The maps are
-bounded: 10 000 members, 10 000 member-extension entries and 1000 channels; expired entries go first;
-past a bound a message gets no hint. Rows older than 90 days are purged ([Index](#index)).
+bounded: 10 000 members, 10 000 member-extension and 10 000 channel-extension entries; full, the entries
+past their wait go; past a bound a message gets no hint. Rows older than 90 days are purged ([Index](#index)).
 
 **The chain step** is the references' step (`OnMessage` gives the message to both; their database
 reads share one `db.Bound`). The hints' part (`hintreply.go`) reads the message, the settings, the
@@ -663,7 +666,8 @@ bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) a
 **Shadow** (the value `trial`, and hints `on` while the module runs in Shadow) does everything but the post and the
 stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
-later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
+later), takes the in-memory limits (forgotten at the first message naming an extension once hints are on, so
+no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
 (*Would hint*: the issues, with a link to the channel, newest first). Nothing is queued.
 
 **Health**, while `hints` is on or in Shadow: the group *Hints* with *Sent* and *Dismissed* (hints

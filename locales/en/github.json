@@ -439,6 +439,30 @@
   "@settings.hint_ignore.help": {
     "description": "Settings form: help under the ignored names."
   },
+  "settings.hint_wait_member.label": "Wait per member",
+  "@settings.hint_wait_member.label": {
+    "description": "Settings form: label of how long a member gets no further support hint after one."
+  },
+  "settings.hint_wait_member.help": "A member's quiet time after a hint, across channels.",
+  "@settings.hint_wait_member.help": {
+    "description": "Settings form: help under \"Wait per member\"."
+  },
+  "settings.hint_wait_member_extension.label": "Same extension, same member",
+  "@settings.hint_wait_member_extension.label": {
+    "description": "Settings form: label of how long a member gets no further support hint about the extension they were hinted about."
+  },
+  "settings.hint_wait_member_extension.help": "Quiet time per member and extension.",
+  "@settings.hint_wait_member_extension.help": {
+    "description": "Settings form: help under \"Same extension, same member\"."
+  },
+  "settings.hint_wait_channel_extension.label": "Same extension, same channel",
+  "@settings.hint_wait_channel_extension.label": {
+    "description": "Settings form: label of how long a channel gets no further support hint about the same extension, whoever asks."
+  },
+  "settings.hint_wait_channel_extension.help": "Quiet time per channel and extension, threads aside.",
+  "@settings.hint_wait_channel_extension.help": {
+    "description": "Settings form: help under \"Same extension, same channel\"."
+  },
   "settings.fixed.label": "Fixed replies",
   "@settings.fixed.label": {
     "description": "Settings form: label of the fixed replies mode."

@@ -1002,7 +1002,7 @@ adds its row in the branch that adds it.
 | `github`: the mentions' limits | 10 000 members (≤ 10 times each) | ~3 MiB |
 | `github`: a matcher and the change sets it reads, while a closed issue waits and a set is new to it | one matcher at the catalog's bound; 5 sets of ≤ 2 MiB of JSON | ≤ 26 MiB and ~20 MiB, for seconds after a publish; 0 otherwise |
 | `github`: the mentions due, while the `fixes` job tells them | 10 000 rows of titles and packages | ≤ ~10 MiB; ~0 normally |
-| `github`: the hints' limits | 10 000 members (≤ 3 times each), 10 000 member-extension entries (a package name and a time), 1000 channels; the last 5 would-be hints in Shadow | ~3 MiB |
+| `github`: the hints' limits | 10 000 members, 10 000 member-extension and 10 000 channel-extension entries (a package name and a time); the last 5 would-be hints in Shadow | ~4 MiB |
 | `github`: the issue forms and a response of the filing client | 10 repositories × 50 forms, each its file, name and problem of ≤ 100 characters, not its text; one form at a time parsed, ≤ 64 KiB, ≤ 5000 YAML nodes and ≤ 256 KiB of text with aliases followed; one response ≤ 4 MiB decompressed, a page of 30 issues looked through ≤ 16 MiB | ≤ ~1 MiB, ≤ ~8 MiB more while a form is parsed, ≤ 16 MiB in flight |
 | `github`: the filings waiting to be told on their card | 200 filings, an interaction's token each; the texts stay in the database, one read at a time | < 1 MiB |
 | `mod`: ban locks | one per ban action in progress | < 100 KiB |

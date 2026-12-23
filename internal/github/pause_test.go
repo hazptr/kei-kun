@@ -279,7 +279,7 @@ func TestHintsHeldWhileSendPaused(t *testing.T) {
 	if got := h.rest.Created(); len(got) != 0 {
 		t.Errorf("sent %d messages, want none", len(got))
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("the dropped hint kept its limits")
 	}
 }

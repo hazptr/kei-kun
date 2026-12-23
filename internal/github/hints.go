@@ -1,6 +1,7 @@
 package github
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"sync"
@@ -13,26 +14,19 @@ import (
 )
 
 // The support hints' limits (ADR 0011 §9; docs/github.md#support-hints). The per-thread ones
-// are stored (github_hint_threads, github_hint_dismissals); the rest are in memory, so a restart
-// forgets them.
+// are stored (github_hint_threads, github_hint_dismissals); the rest are settings (hintWaits), kept
+// in memory, so a restart forgets them.
 const (
 	// maxHintExtensions is how many extensions a message may name and get a hint: three or more
 	// read as a list, not a report.
 	maxHintExtensions = 2
 	// maxThreadHints is how many hints one thread gets in total.
 	maxThreadHints = 3
-	// memberHints hints per memberHintWindow per member, across channels.
-	memberHints      = 3
-	memberHintWindow = time.Hour
-	// memberPkgEvery is how often one member may be hinted about the same extension.
-	memberPkgEvery = 6 * time.Hour
-	// channelHintEvery is a channel's hint limit outside threads.
-	channelHintEvery = 2 * time.Minute
-	// maxHintMembers, maxHintMemberPkgs and maxHintChannels bound the maps: past them, expired
-	// entries are dropped; a member, extension or channel that still finds no room gets no hint.
-	maxHintMembers    = 10000
-	maxHintMemberPkgs = 10000
-	maxHintChannels   = 1000
+	// maxHintMembers, maxHintMemberPkgs and maxHintChannelPkgs bound the maps: past them, expired
+	// entries are dropped; a hint whose entries still find no room isn't given.
+	maxHintMembers     = 10000
+	maxHintMemberPkgs  = 10000
+	maxHintChannelPkgs = 10000
 	// maxTrialShown is how many would-be hints health shows in trial.
 	maxTrialShown = 5
 )
@@ -113,64 +107,70 @@ type memberPkg struct {
 	pkg    string
 }
 
-// hintLimits are the hints' in-memory limits (§9): per member (memberHints an hour, each
-// extension once per memberPkgEvery) and per channel outside threads (one per
-// channelHintEvery). Staff never trigger hints, so no one is exempt.
+// channelPkg is a channel with a hint about an extension.
+type channelPkg struct {
+	channel snowflake.ID
+	pkg     string
+}
+
+// hintWaits are the settings the in-memory limits apply: the waits after a hint (0 none), and
+// whether hints are only logged (Module.trialHints).
+type hintWaits struct {
+	member, memberPkg, channelPkg time.Duration
+	trial                         bool
+}
+
+// hintWaits are s's.
+func (m *Module) hintWaits(s *Settings) hintWaits {
+	return hintWaits{
+		member: s.HintWaitMember, memberPkg: s.HintWaitMemberPkg, channelPkg: s.HintWaitChannelPkg, trial: m.trialHints(s),
+	}
+}
+
+// hintLimits are the hints' in-memory limits (§9): when each member was last hinted, each member
+// about each extension, and each channel, threads aside, about each extension. The waits come with
+// each call, so a changed setting holds for the hints already given. Staff never trigger hints, so
+// no one is exempt.
 type hintLimits struct {
-	mu         sync.Mutex
-	members    map[snowflake.ID][]time.Time // each member's hints in the window, oldest first
-	memberPkgs map[memberPkg]time.Time      // when each member was last hinted about each extension
-	channels   map[snowflake.ID]time.Time   // each channel's last hint, threads aside
+	mu          sync.Mutex
+	members     lastHints[snowflake.ID]
+	memberPkgs  lastHints[memberPkg]
+	channelPkgs lastHints[channelPkg]
+	trial       bool // the last call was in trial
 }
 
 func newHintLimits() *hintLimits {
 	return &hintLimits{
-		members: map[snowflake.ID][]time.Time{}, memberPkgs: map[memberPkg]time.Time{}, channels: map[snowflake.ID]time.Time{},
+		members:     lastHints[snowflake.ID]{limit: maxHintMembers, at: map[snowflake.ID]time.Time{}},
+		memberPkgs:  lastHints[memberPkg]{limit: maxHintMemberPkgs, at: map[memberPkg]time.Time{}},
+		channelPkgs: lastHints[channelPkg]{limit: maxHintChannelPkgs, at: map[channelPkg]time.Time{}},
 	}
 }
 
 // mayAdmit returns the extensions of pkgs a hint by author in ch could still be about at now,
-// counting nothing: those the member wasn't hinted about within memberPkgEvery. None when the
-// member is at memberHints, ch, outside a thread, had a hint within channelHintEvery, or a map
-// has no room for the hint (expired entries are dropped to make it), so a message the limits
-// would refuse costs no database read.
-func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread bool, now time.Time) []string {
+// counting nothing: those past the waits of the member and, outside a thread, of the channel. None
+// when the member's own wait runs or a map has no room for the hint, so a message the limits would
+// refuse costs no database read.
+func (l *hintLimits) mayAdmit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.ready(ch, author, thread, now) {
-		return nil
-	}
-	pkgs = slices.DeleteFunc(slices.Clone(pkgs), func(p string) bool { return !l.freshPkg(author, p, now) })
-	if len(pkgs) == 0 || !l.roomForMember(author, now) || !l.roomForPkgs(len(pkgs), now) ||
-		(!thread && !l.roomForChannel(ch, now)) {
-		return nil
-	}
-	return pkgs
+	return l.free(ch, author, pkgs, thread, w, now)
 }
 
 // admit takes the limits for a hint by author in ch about pkgs at now: false, counting nothing,
-// when mayAdmit would no longer admit every one of pkgs (a message took the room meanwhile) or
-// a map has no room.
-func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, now time.Time) bool {
+// when mayAdmit would no longer admit every one of pkgs (a message took the room meanwhile).
+func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(pkgs) == 0 || !l.ready(ch, author, thread, now) {
+	if len(pkgs) == 0 || len(l.free(ch, author, pkgs, thread, w, now)) != len(pkgs) {
 		return false
 	}
+	l.members.at[author] = now
 	for _, p := range pkgs {
-		if !l.freshPkg(author, p, now) {
-			return false
+		l.memberPkgs.at[memberPkg{author, p}] = now
+		if !thread {
+			l.channelPkgs.at[channelPkg{ch, p}] = now
 		}
-	}
-	if !l.roomForMember(author, now) || !l.roomForPkgs(len(pkgs), now) || (!thread && !l.roomForChannel(ch, now)) {
-		return false
-	}
-	l.members[author] = append(recentHints(l.members[author], now), now)
-	for _, p := range pkgs {
-		l.memberPkgs[memberPkg{author, p}] = now
-	}
-	if !thread {
-		l.channels[ch] = now
 	}
 	return true
 }
@@ -180,87 +180,82 @@ func (l *hintLimits) admit(ch, author snowflake.ID, pkgs []string, thread bool, 
 func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []string, thread bool, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if times := l.members[author]; len(times) > 0 {
-		if i := slices.IndexFunc(times, at.Equal); i >= 0 {
-			l.members[author] = slices.Delete(times, i, i+1)
-		}
-	}
+	l.members.undo(author, at)
 	for _, p := range pkgs {
-		if t, ok := l.memberPkgs[memberPkg{author, p}]; ok && t.Equal(at) {
-			delete(l.memberPkgs, memberPkg{author, p})
+		l.memberPkgs.undo(memberPkg{author, p}, at)
+		if !thread {
+			l.channelPkgs.undo(channelPkg{ch, p}, at)
 		}
 	}
-	if t, ok := l.channels[ch]; !thread && ok && t.Equal(at) {
-		delete(l.channels, ch)
-	}
 }
 
-// ready reports whether author is under memberHints and ch, outside a thread, is past its
-// channel limit at now. l.mu must be held.
-func (l *hintLimits) ready(ch, author snowflake.ID, thread bool, now time.Time) bool {
-	if len(recentHints(l.members[author], now)) >= memberHints {
-		return false
+// free is mayAdmit. The first call after trial forgets every entry: a would-be hint holds back no
+// real one. l.mu must be held.
+func (l *hintLimits) free(ch, author snowflake.ID, pkgs []string, thread bool, w hintWaits, now time.Time) []string {
+	if l.trial && !w.trial {
+		clear(l.members.at)
+		clear(l.memberPkgs.at)
+		clear(l.channelPkgs.at)
 	}
-	if t, ok := l.channels[ch]; !thread && ok && now.Sub(t) < channelHintEvery {
-		return false
+	l.trial = w.trial
+	if l.members.held(author, w.member, now) {
+		return nil
 	}
-	return true
+	var out []string
+	var byMember []memberPkg
+	var byChannel []channelPkg
+	for _, p := range pkgs {
+		mp, cp := memberPkg{author, p}, channelPkg{ch, p}
+		if l.memberPkgs.held(mp, w.memberPkg, now) || (!thread && l.channelPkgs.held(cp, w.channelPkg, now)) {
+			continue
+		}
+		out, byMember = append(out, p), append(byMember, mp)
+		if !thread {
+			byChannel = append(byChannel, cp)
+		}
+	}
+	if !l.members.room([]snowflake.ID{author}, w.member, now) || !l.memberPkgs.room(byMember, w.memberPkg, now) ||
+		!l.channelPkgs.room(byChannel, w.channelPkg, now) {
+		return nil
+	}
+	return out
 }
 
-// freshPkg reports whether author wasn't hinted about pkg within memberPkgEvery. l.mu must be
-// held.
-func (l *hintLimits) freshPkg(author snowflake.ID, pkg string, now time.Time) bool {
-	t, ok := l.memberPkgs[memberPkg{author, pkg}]
-	return !ok || now.Sub(t) >= memberPkgEvery
+// lastHints is when each key last had a hint, for at most limit keys.
+type lastHints[K comparable] struct {
+	limit int
+	at    map[K]time.Time
 }
 
-// recentHints is times within memberHintWindow before now.
-func recentHints(times []time.Time, now time.Time) []time.Time {
-	i := 0
-	for i < len(times) && now.Sub(times[i]) >= memberHintWindow {
-		i++
-	}
-	return times[i:]
+// held reports whether k had a hint less than wait before now.
+func (l *lastHints[K]) held(k K, wait time.Duration, now time.Time) bool {
+	t, ok := l.at[k]
+	return ok && now.Sub(t) < wait
 }
 
-// roomForMember reports whether author is tracked or one more member fits, dropping those with
-// nothing in the window when full. l.mu must be held.
-func (l *hintLimits) roomForMember(author snowflake.ID, now time.Time) bool {
-	if _, ok := l.members[author]; ok || len(l.members) < maxHintMembers {
+// room reports whether keys fit, dropping the entries past wait when they don't.
+func (l *lastHints[K]) room(keys []K, wait time.Duration, now time.Time) bool {
+	if l.fits(keys) {
 		return true
 	}
-	for id, times := range l.members {
-		if len(recentHints(times, now)) == 0 {
-			delete(l.members, id)
-		}
-	}
-	return len(l.members) < maxHintMembers
+	maps.DeleteFunc(l.at, func(_ K, t time.Time) bool { return now.Sub(t) >= wait })
+	return l.fits(keys)
 }
 
-// roomForPkgs reports whether n more member-extension entries fit, dropping expired ones when
-// full. l.mu must be held.
-func (l *hintLimits) roomForPkgs(n int, now time.Time) bool {
-	if len(l.memberPkgs)+n <= maxHintMemberPkgs {
-		return true
-	}
-	for k, t := range l.memberPkgs {
-		if now.Sub(t) >= memberPkgEvery {
-			delete(l.memberPkgs, k)
+// fits reports whether keys, those not held yet added, are within the limit.
+func (l *lastHints[K]) fits(keys []K) bool {
+	n := len(l.at)
+	for _, k := range keys {
+		if _, ok := l.at[k]; !ok {
+			n++
 		}
 	}
-	return len(l.memberPkgs)+n <= maxHintMemberPkgs
+	return n <= l.limit
 }
 
-// roomForChannel reports whether ch is tracked or one more channel fits, dropping expired ones
-// when full. l.mu must be held.
-func (l *hintLimits) roomForChannel(ch snowflake.ID, now time.Time) bool {
-	if _, ok := l.channels[ch]; ok || len(l.channels) < maxHintChannels {
-		return true
+// undo drops k's entry if it is the hint given at at.
+func (l *lastHints[K]) undo(k K, at time.Time) {
+	if t, ok := l.at[k]; ok && t.Equal(at) {
+		delete(l.at, k)
 	}
-	for id, t := range l.channels {
-		if now.Sub(t) >= channelHintEvery {
-			delete(l.channels, id)
-		}
-	}
-	return len(l.channels) < maxHintChannels
 }

@@ -248,7 +248,7 @@ func TestDismissOutsideThread(t *testing.T) {
 	if v := healthFigure(h.m, "Dismissed"); v != "1" {
 		t.Errorf("Hints dismissed = %q", v)
 	}
-	h.clk.add(channelHintEvery)
+	h.clk.add(DefaultSettings().HintWaitChannelPkg)
 	h.post(hintMsg(2, hintChan, otherMember, "Other Reader is broken"))
 	if got := h.hints(hintChan); len(got) != 2 {
 		t.Errorf("hints = %v, want another after the dismissal", got)

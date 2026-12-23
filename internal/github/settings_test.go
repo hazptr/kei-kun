@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -174,6 +175,16 @@ func TestSettingsValidate(t *testing.T) {
 		{"hint_ignore", func(s *Settings) { s.HintIgnore = "Example Scans, Example,, " }, ""},
 		{"200 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("ab,", 200) }, ""},
 		{"201 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("a,", 201) }, keyHintIgnore},
+		{"no hint waits", func(s *Settings) { s.HintWaitMember, s.HintWaitMemberPkg, s.HintWaitChannelPkg = 0, 0, 0 }, ""},
+		{"longest hint waits", func(s *Settings) {
+			s.HintWaitMember, s.HintWaitMemberPkg, s.HintWaitChannelPkg = time.Hour, 7*24*time.Hour, 24*time.Hour
+		}, ""},
+		{"hint_wait_member over 1h", func(s *Settings) { s.HintWaitMember = time.Hour + time.Second }, "hint_wait_member"},
+		{"negative hint_wait_member", func(s *Settings) { s.HintWaitMember = -time.Second }, "hint_wait_member"},
+		{"hint_wait_member_extension over 7d", func(s *Settings) { s.HintWaitMemberPkg = 7*24*time.Hour + time.Second }, "hint_wait_member_extension"},
+		{"negative hint_wait_member_extension", func(s *Settings) { s.HintWaitMemberPkg = -1 }, "hint_wait_member_extension"},
+		{"hint_wait_channel_extension over 1d", func(s *Settings) { s.HintWaitChannelPkg = 24*time.Hour + time.Second }, "hint_wait_channel_extension"},
+		{"negative hint_wait_channel_extension", func(s *Settings) { s.HintWaitChannelPkg = -1 }, "hint_wait_channel_extension"},
 		{"ten repositories", func(s *Settings) {
 			for i := range 8 {
 				add(Repository{Repo: "example-org/r" + string(rune('a'+i)), Match: MatchOn})(s)

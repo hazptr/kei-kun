@@ -123,6 +123,19 @@ func (h *hintsHarness) restart() {
 	h.catalog(0)
 }
 
+// waits are the limits of the settings as they are now.
+func (h *hintsHarness) waits() hintWaits {
+	s := h.set.Current()
+	return h.m.hintWaits(&s)
+}
+
+// change applies f to the live settings.
+func (h *hintsHarness) change(f func(s *Settings)) {
+	s := h.set.Current()
+	f(&s)
+	h.set.set(s)
+}
+
 func (h *hintsHarness) addThread(id, parent snowflake.ID, typ discord.ChannelType, name string) {
 	h.t.Helper()
 	var th discord.GuildThread
@@ -529,15 +542,22 @@ func TestHintsWithReferences(t *testing.T) {
 	}
 }
 
-// TestHintLimits applies the in-memory limits on a pinned clock: per member 3 an hour and each
-// extension once per 6 h, per channel one per 2 minutes outside threads; a hint unsent gives
-// back what it took.
+// defaultWaits are the default settings' limits.
+func defaultWaits() hintWaits {
+	s := DefaultSettings()
+	return (&Module{}).hintWaits(&s)
+}
+
+// TestHintLimits applies the default limits on a pinned clock: 10 s per member across channels, a
+// member's extension once per 6 h, a channel's once per 2 minutes outside threads, whoever asks. Of
+// two extensions the one held back drops out alone.
 func TestHintLimits(t *testing.T) {
 	t.Parallel()
-	l := newHintLimits()
-	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	l, w := newHintLimits(), defaultWaits()
 	const a, b, c = "a.pkg", "b.pkg", "c.pkg"
-	steps := []struct {
+	const third, fourth snowflake.ID = 1215000000000000501, 1215000000000000502
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	for _, s := range []struct {
 		name   string
 		after  time.Duration
 		ch     snowflake.ID
@@ -547,102 +567,226 @@ func TestHintLimits(t *testing.T) {
 		want   []string // what mayAdmit leaves; admitted when not empty
 	}{
 		{"first", 0, hintChan, member, false, []string{a}, []string{a}},
-		{"channel within 2 minutes", time.Minute, hintChan, otherMember, false, []string{b}, nil},
-		{"another channel", 0, hintChan2, otherMember, false, []string{b}, []string{b}},
-		{"a thread has no channel limit", 0, hintThread, owner, true, []string{a}, []string{a}},
-		{"a thread again", 0, hintThread, 1215000000000000501, true, []string{a}, []string{a}},
-		{"channel at 2 minutes", time.Minute, hintChan, otherMember, false, []string{c}, []string{c}},
-		{"member's extension within 6 h", 2 * time.Minute, hintChan, member, false, []string{a, b}, []string{b}},
-		{"member's third", 2 * time.Minute, hintChan, member, false, []string{c}, []string{c}},
-		{"member at 3 an hour", 2 * time.Minute, hintChan2, member, false, []string{snowflakePkg(1)}, nil},
-		{"member's hour passed", time.Hour, hintChan2, member, false, []string{snowflakePkg(1)}, []string{snowflakePkg(1)}},
-		{"member's extension still within 6 h", 2 * time.Minute, hintChan, member, false, []string{a}, nil},
-		{"member's extension after 6 h", 6 * time.Hour, hintChan, member, false, []string{a}, []string{a}},
-	}
-	now := t0
-	for _, s := range steps {
+		{"another member, another extension, at once", 0, hintChan, otherMember, false, []string{b}, []string{b}},
+		{"another member, the channel's extension", time.Second, hintChan, third, false, []string{a}, nil},
+		{"one of two held back by the channel", 0, hintChan, third, false, []string{a, c}, []string{c}},
+		{"the extension in another channel", 0, hintChan2, fourth, false, []string{a}, []string{a}},
+		{"the member's wait, in another channel", 9*time.Second - time.Millisecond, hintChan2, member, false, []string{b}, nil},
+		{"the member's wait, in a thread", 0, hintThread, member, true, []string{b}, nil},
+		{"the member's wait over", time.Millisecond, hintChan2, member, false, []string{b}, []string{b}},
+		{"a thread has no channel limit", time.Minute, hintThread, third, true, []string{a}, []string{a}},
+		{"nor counts for one", 0, hintThread, otherMember, true, []string{a}, []string{a}},
+		{"the channel's extension at 2 minutes", 50 * time.Second, hintChan, 1215000000000000503, false, []string{a}, []string{a}},
+		{"one of two held back by the member's 6 h", 3 * time.Minute, hintChan, member, false, []string{a, c}, []string{c}},
+		{"the member's extension within 6 h", time.Hour, hintChan2, member, false, []string{a}, nil},
+		{"the member's extension after 6 h", 5 * time.Hour, hintChan2, member, false, []string{a}, []string{a}},
+	} {
 		now = now.Add(s.after)
-		got := l.mayAdmit(s.ch, s.author, s.pkgs, s.thread, now)
+		got := l.mayAdmit(s.ch, s.author, s.pkgs, s.thread, w, now)
 		if !slices.Equal(got, s.want) {
 			t.Errorf("%s: mayAdmit = %v, want %v", s.name, got, s.want)
 		}
-		if len(got) > 0 && !l.admit(s.ch, s.author, got, s.thread, now) {
+		if len(got) > 0 && !l.admit(s.ch, s.author, got, s.thread, w, now) {
 			t.Errorf("%s: not admitted", s.name)
 		}
 	}
-	// A hint unsent gives back the channel, the member's hour and the extension.
-	now = now.Add(7 * time.Hour)
-	if !l.admit(hintChan, member, []string{b}, false, now) {
+}
+
+// TestHintLimitsUnsent: a hint unsent gives back what it took and nothing a later or another hint
+// took; a refused one changes nothing.
+func TestHintLimitsUnsent(t *testing.T) {
+	t.Parallel()
+	l, w := newHintLimits(), defaultWaits()
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	t1 := t0.Add(3 * time.Minute)
+	if !l.admit(hintChan, member, []string{"a"}, false, w, t0) || !l.admit(hintChan, member, []string{"b", "c"}, false, w, t1) {
 		t.Fatal("not admitted")
 	}
-	l.unsent(hintChan, member, []string{b}, false, now)
-	if got := l.mayAdmit(hintChan, member, []string{b}, false, now); !slices.Equal(got, []string{b}) {
-		t.Errorf("after unsent: %v", got)
+	// Refused whole: "b" is the channel's still.
+	if l.admit(hintChan, otherMember, []string{"b", "d"}, false, w, t1) {
+		t.Error("admitted an extension within the channel's wait")
 	}
-	// admit refuses what mayAdmit no longer would: the room was taken meanwhile.
-	if !l.admit(hintChan, member, []string{b}, false, now) || l.admit(hintChan, otherMember, []string{c}, false, now) {
-		t.Error("admitted twice in a channel within 2 minutes")
+	if len(l.members.at) != 1 || len(l.memberPkgs.at) != 3 || len(l.channelPkgs.at) != 3 {
+		t.Errorf("a refused hint left %v, %v, %v", l.members.at, l.memberPkgs.at, l.channelPkgs.at)
+	}
+	l.unsent(hintChan, member, []string{"a"}, false, t1) // not when "a" was taken
+	l.unsent(hintChan, member, []string{"b", "c"}, false, t1)
+	if len(l.members.at) != 0 || len(l.memberPkgs.at) != 1 || len(l.channelPkgs.at) != 1 {
+		t.Errorf("after unsent: %v, %v, %v", l.members.at, l.memberPkgs.at, l.channelPkgs.at)
+	}
+	if got := l.mayAdmit(hintChan, member, []string{"a", "b", "c"}, false, w, t1); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("mayAdmit after unsent = %v", got)
 	}
 }
 
-func snowflakePkg(n int) string { return fmt.Sprintf("pkg.%d", n) }
+// TestHintLimitsLive: a changed wait holds for the hints already given, shorter or longer; 0 is no
+// limit, each alone.
+func TestHintLimitsLive(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	now := t0.Add(5 * time.Second)
+	for _, tt := range []struct {
+		name   string
+		ch     snowflake.ID
+		author snowflake.ID
+		pkg    string
+		set    func(w *hintWaits, d time.Duration)
+	}{
+		{"member", hintChan2, member, "other", func(w *hintWaits, d time.Duration) { w.member = d }},
+		{"member and extension", hintChan2, member, "p", func(w *hintWaits, d time.Duration) { w.memberPkg = d }},
+		{"channel and extension", hintChan, otherMember, "p", func(w *hintWaits, d time.Duration) { w.channelPkg = d }},
+	} {
+		l := newHintLimits()
+		var w hintWaits // no limit but the one set
+		if !l.admit(hintChan, member, []string{"p"}, false, w, t0) {
+			t.Fatalf("%s: not admitted", tt.name)
+		}
+		for _, d := range []struct {
+			wait time.Duration
+			ok   bool
+		}{{0, true}, {time.Hour, false}, {5 * time.Second, true}, {6 * time.Second, false}, {0, true}} {
+			tt.set(&w, d.wait)
+			if got := l.mayAdmit(tt.ch, tt.author, []string{tt.pkg}, false, w, now); (len(got) == 1) != d.ok {
+				t.Errorf("%s, wait %v: mayAdmit = %v, want admitted %v", tt.name, d.wait, got, d.ok)
+			}
+		}
+	}
+}
 
-// TestHintLimitsBounds: the maps stay within their bounds, expired entries dropped first; past
-// a bound a hint is refused.
+// TestLastHintsRoom: only keys without an entry need room, all of them or none.
+func TestLastHintsRoom(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	l := lastHints[string]{limit: 3, at: map[string]time.Time{"a": t0, "b": t0.Add(time.Minute)}}
+	for _, tt := range []struct {
+		keys []string
+		want bool
+	}{{[]string{"a", "b"}, true}, {[]string{"a", "c"}, true}, {[]string{"c", "d"}, false}} {
+		if got := l.room(tt.keys, time.Hour, t0.Add(time.Minute)); got != tt.want || len(l.at) != 2 {
+			t.Errorf("room(%v) = %v with %v left, want %v", tt.keys, got, l.at, tt.want)
+		}
+	}
+	if !l.room([]string{"c", "d"}, time.Minute, t0.Add(time.Minute)) || len(l.at) != 1 {
+		t.Errorf("the entry past the wait not dropped alone: %v", l.at)
+	}
+}
+
+// TestHintLimitsBounds: each map stays within its bound. Full, a hint that needs a new entry is
+// refused, and entries past the current wait make room.
 func TestHintLimitsBounds(t *testing.T) {
 	t.Parallel()
-	l := newHintLimits()
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	for i := range maxHintChannels {
-		if !l.admit(snowflake.ID(100000+i), snowflake.ID(1+i), []string{"p"}, false, t0) {
-			t.Fatalf("admit %d refused", i)
-		}
+	const wait = time.Hour
+	id := func(i int) snowflake.ID { return snowflake.ID(1 + i) }
+	pkg := func(i int) string { return fmt.Sprintf("pkg.%d", i) }
+	size := func(l *hintLimits) [3]int {
+		return [3]int{len(l.members.at), len(l.memberPkgs.at), len(l.channelPkgs.at)}
 	}
-	if l.admit(snowflake.ID(200000), snowflake.ID(5000000), []string{"p"}, false, t0) {
-		t.Error("admitted past the channel bound")
-	}
-	if !l.admit(snowflake.ID(200000), snowflake.ID(5000000), []string{"p"}, false, t0.Add(channelHintEvery)) {
-		t.Error("expired channels not dropped")
-	}
-	if len(l.channels) > maxHintChannels || len(l.members) > maxHintMembers || len(l.memberPkgs) > maxHintMemberPkgs {
-		t.Errorf("maps %d, %d, %d", len(l.channels), len(l.members), len(l.memberPkgs))
-	}
-	l = newHintLimits()
-	for i := range maxHintMembers {
-		if !l.admit(hintThread, snowflake.ID(1+i), []string{"p"}, true, t0) {
-			t.Fatalf("admit %d refused", i)
-		}
-	}
-	if l.admit(hintThread, snowflake.ID(5000000), []string{"q"}, true, t0) {
-		t.Error("admitted past the member bound")
-	}
-	if !l.admit(hintThread, snowflake.ID(5000000), []string{"q"}, true, t0.Add(memberPkgEvery)) {
-		t.Error("expired members not dropped")
+	for _, tt := range []struct {
+		name  string
+		wait  hintWaits // the map under test expires after wait, the others at once
+		bound int
+		// admit gives the i-th hint, each a new entry of the map.
+		admit func(l *hintLimits, i int, w hintWaits, now time.Time) bool
+		full  [3]int
+	}{
+		{"members", hintWaits{member: wait}, maxHintMembers, func(l *hintLimits, i int, w hintWaits, now time.Time) bool {
+			return l.admit(hintThread, id(i), []string{"p"}, true, w, now)
+		}, [3]int{maxHintMembers, maxHintMembers, 0}},
+		{"member's extensions", hintWaits{memberPkg: wait}, maxHintMemberPkgs, func(l *hintLimits, i int, w hintWaits, now time.Time) bool {
+			return l.admit(hintThread, member, []string{pkg(i)}, true, w, now)
+		}, [3]int{1, maxHintMemberPkgs, 0}},
+		{"channel's extensions", hintWaits{channelPkg: wait}, maxHintChannelPkgs, func(l *hintLimits, i int, w hintWaits, now time.Time) bool {
+			return l.admit(id(i%25), member, []string{pkg(i)}, false, w, now)
+		}, [3]int{1, maxHintChannelPkgs, maxHintChannelPkgs}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			l := newHintLimits()
+			for i := range tt.bound {
+				if !tt.admit(l, i, tt.wait, t0) {
+					t.Fatalf("hint %d refused", i)
+				}
+			}
+			if got := size(l); got != tt.full {
+				t.Fatalf("entries = %v, want %v", got, tt.full)
+			}
+			if tt.admit(l, tt.bound, tt.wait, t0.Add(wait-1)) {
+				t.Error("admitted past the bound")
+			}
+			// A shorter wait expires the entries at once.
+			short := hintWaits{member: tt.wait.member / 2, memberPkg: tt.wait.memberPkg / 2, channelPkg: tt.wait.channelPkg / 2}
+			if !tt.admit(l, tt.bound, short, t0.Add(wait/2)) {
+				t.Error("entries past the wait not dropped")
+			}
+			for i, n := range size(l) {
+				if n > tt.full[i] {
+					t.Errorf("map %d holds %d", i, n)
+				}
+			}
+		})
 	}
 }
 
-// TestHintsMemberAndChannelLimits: the in-memory limits in the module on a pinned clock.
+// TestHintLimitsAfterTrial: would-be hints count against each other, and none against a hint once
+// hints are on; the hints given while on do.
+func TestHintLimitsAfterTrial(t *testing.T) {
+	t.Parallel()
+	l, on := newHintLimits(), defaultWaits()
+	trial := on
+	trial.trial = true
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	if !l.admit(hintChan, member, []string{"p"}, false, trial, t0) || l.admit(hintChan, member, []string{"p"}, false, trial, t0) {
+		t.Fatal("trial: want the first admitted and the second refused")
+	}
+	if !l.admit(hintChan, member, []string{"p"}, false, on, t0) {
+		t.Error("on: a would-be hint counted")
+	}
+	if l.admit(hintChan, member, []string{"p"}, false, on, t0) {
+		t.Error("on: the hint given didn't count")
+	}
+}
+
+// TestHintsMemberAndChannelLimits: the settings' limits in the module on a pinned clock, a change
+// applied to the hints already given.
 func TestHintsMemberAndChannelLimits(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
-	h.clk.add(time.Minute)
-	h.post(hintMsg(2, hintChan, otherMember, "Other Reader is broken")) // the channel within 2 minutes
-	h.post(hintMsg(3, hintChan2, member, "Example Scans again"))        // the member's extension within 6 h
-	h.post(hintMsg(4, hintChan2, member, "Other Reader too"))           // another extension: hinted
-	h.clk.add(2 * time.Minute)
-	h.post(hintMsg(5, hintChan, otherMember, "Other Reader is broken")) // 2 minutes on
-	if got := len(h.hints(hintChan)); got != 2 {
-		t.Errorf("%d hints in the channel, want 2", got)
+	h.post(hintMsg(2, hintChan, otherMember, "Example Scans and Other Reader")) // the channel had the first
+	if got := h.hints(hintChan); len(got) != 2 || !slices.Equal(got[1], lines("example-org/app#3")) {
+		t.Fatalf("hints in the channel = %v", got)
 	}
-	if got := h.hints(hintChan2); len(got) != 1 || !slices.Equal(got[0], lines("example-org/app#3")) {
-		t.Errorf("hints in the second channel = %v", got)
+	h.post(hintMsg(3, hintChan2, member, "Third Source is broken")) // the member's 10 s
+	h.clk.add(10 * time.Second)
+	h.post(hintMsg(4, hintChan2, member, "Example Scans again")) // the member's 6 h
+	if got := h.hints(hintChan2); len(got) != 0 {
+		t.Fatalf("hints in the second channel = %v", got)
 	}
-	// A restart forgets the in-memory limits.
+	h.change(func(s *Settings) { s.HintWaitMemberPkg = 10 * time.Second })
+	h.post(hintMsg(5, hintChan2, member, "Example Scans again"))
+	if got := len(h.hints(hintChan2)); got != 1 {
+		t.Errorf("shorter wait: %d hints, want 1", got)
+	}
+	// A restart forgets them.
 	h.restart()
 	h.post(hintMsg(6, hintChan2, member, "Example Scans again"))
 	if got := len(h.hints(hintChan2)); got != 2 {
 		t.Errorf("after a restart: %d hints, want 2", got)
+	}
+}
+
+// TestHintsTrialThenOn: a member who got a would-be hint in trial gets the real one once hints are on.
+func TestHintsTrialThenOn(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.change(func(s *Settings) { s.Hints = HintsTrial })
+	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
+	h.change(func(s *Settings) { s.Hints = HintsOn })
+	h.post(hintMsg(2, hintChan, member, "Example Scans is broken"))
+	h.post(hintMsg(3, hintChan, member, "Example Scans is broken"))
+	if got := h.hints(hintChan); len(got) != 1 || strings.Count(h.logs.String(), `msg="would hint"`) != 1 {
+		t.Errorf("hints = %v, logs = %s", got, h.logs.String())
 	}
 }
 
@@ -750,7 +894,7 @@ func TestHintsTrial(t *testing.T) {
 	}
 	h.post(hintMsg(1, hintThread, 1215000000000000801, "Example Scans is broken"))
 	h.post(hintMsg(2, hintChan, 1215000000000000802, "Other Reader is broken"))
-	h.post(hintMsg(3, hintChan, 1215000000000000803, "Third Source is broken")) // the channel within 2 minutes
+	h.post(hintMsg(3, hintChan, 1215000000000000803, "Other Reader is broken")) // the channel within 2 minutes
 	if got := h.rest.Calls(); len(got) != 0 {
 		t.Fatalf("calls = %+v", got)
 	}
@@ -817,7 +961,7 @@ func TestHintsUnknownReferencedMessage(t *testing.T) {
 	if !strings.Contains(h.logs.String(), `msg="action failed" module=github action=hints`) {
 		t.Errorf("logs = %s", h.logs.String())
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, []string{scansPkg}, false, h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, []string{scansPkg}, false, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("a failed hint kept its limits")
 	}
 }
@@ -833,7 +977,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&got), "channel 9001: Missing permissions") {
 		t.Errorf("health = %+v", got)
 	}
-	h.clk.add(channelHintEvery)
+	h.clk.add(DefaultSettings().HintWaitChannelPkg)
 	h.step(hintMsg(2, hintChan, otherMember, "Other Reader is broken"))
 	if got := h.m.queue.Stats(); got.Bytes != 0 {
 		t.Errorf("queued in a paused channel: %+v", got)
@@ -872,7 +1016,7 @@ func TestHintsOffBeforeRun(t *testing.T) {
 			if rows := h.threadRows(hintThread); len(rows) != 0 {
 				t.Errorf("rows = %v", rows)
 			}
-			if got := h.m.hintLimits.mayAdmit(hintThread, member, []string{scansPkg}, true, h.clk.now()); len(got) != 1 {
+			if got := h.m.hintLimits.mayAdmit(hintThread, member, []string{scansPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
 				t.Error("limits kept")
 			}
 		})
@@ -994,7 +1138,7 @@ func TestHintsWorkerThreadTotal(t *testing.T) {
 		t.Errorf("rows = %v", rows)
 	}
 	// The one not sent gave its limits back.
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, []string{fourthPkg}, true, h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, []string{fourthPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("the refused hint kept its limits")
 	}
 }
@@ -1012,7 +1156,7 @@ func TestHintsWorkerPaused(t *testing.T) {
 	if got := h.rest.Calls(); len(got) != 1 {
 		t.Errorf("calls = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, []string{readerPkg}, true, h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, []string{readerPkg}, true, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("the paused hint kept its limits")
 	}
 }
@@ -1029,7 +1173,7 @@ func TestHintsDropped(t *testing.T) {
 	if got := h.m.queue.Stats(); got.Dropped != 1 {
 		t.Fatalf("queue = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.waits(), h.clk.now()); len(got) != 1 {
 		t.Error("a dropped hint kept its limits")
 	}
 	if got := h.rest.Calls(); len(got) != 0 {

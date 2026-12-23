@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,6 +27,9 @@ const (
 	keyHints             = "hints"
 	keyHintChannels      = "hint_channels"
 	keyHintIgnore        = "hint_ignore"
+	keyHintWaitMember    = "hint_wait_member"
+	keyHintWaitMemberPkg = "hint_wait_member_extension"
+	keyHintWaitChanPkg   = "hint_wait_channel_extension"
 	keyEmbedImage        = "embed_image"
 	keyFixed             = "fixed"
 	keyFixedChannels     = "fixed_channels"
@@ -51,6 +55,10 @@ const (
 	maxChannels     = 25
 	maxHintIgnore   = 1000
 	maxIgnoreNames  = 200
+
+	maxHintWaitMember     = time.Hour
+	maxHintWaitMemberPkg  = 7 * 24 * time.Hour
+	maxHintWaitChannelPkg = 24 * time.Hour
 )
 
 // labelSep separates form_fields' and skip_labels' labels; ignoreSep separates hint_ignore's names.
@@ -109,9 +117,14 @@ type Settings struct {
 	Hints             HintMode
 	HintChannels      []snowflake.ID
 	HintIgnore        string // names separated by commas
-	Fixed             FixedMode
-	FixedChannels     []snowflake.ID
-	FixedPing         bool // ping the asker
+	// The waits after a hint, 0 for none: the member's in every channel, the member's about the same
+	// extension, and the channel's (threads aside) about the same extension.
+	HintWaitMember     time.Duration
+	HintWaitMemberPkg  time.Duration
+	HintWaitChannelPkg time.Duration
+	Fixed              FixedMode
+	FixedChannels      []snowflake.ID
+	FixedPing          bool // ping the asker
 }
 
 // Repository is one configured repository. Repo and Alias are lower case (Validate).
@@ -151,6 +164,7 @@ func (s *Settings) referencesIn(ch, parent snowflake.ID) bool {
 func DefaultSettings() Settings {
 	return Settings{
 		ReferenceScope: ReferencesSelected, Search: true, EmbedImage: true, Hints: HintsOff, Fixed: FixedOff, FixedPing: true,
+		HintWaitMember: 10 * time.Second, HintWaitMemberPkg: 6 * time.Hour, HintWaitChannelPkg: 2 * time.Minute,
 	}
 }
 
@@ -195,6 +209,9 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
 				Section: hints, Optional: true, MaxLen: maxHintIgnore,
 			}),
+			settings.Duration(keyHintWaitMember, func(s *Settings) *time.Duration { return &s.HintWaitMember }, settings.Opts{Section: hints}),
+			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints}),
+			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints}),
 			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
 				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
 			}, settings.Opts{Section: fixed, Silent: true}),
@@ -223,6 +240,18 @@ func (s Settings) Validate() error {
 	errs = append(errs, checkChannels(keyFixedChannels, s.FixedChannels, s.Fixed != FixedOff, keyFixed, string(s.Fixed))...)
 	if n := len(s.IgnoreNames()); n > maxIgnoreNames {
 		errs = append(errs, core.ErrAtMostItems(keyHintIgnore, maxIgnoreNames))
+	}
+	for _, w := range []struct {
+		key       string
+		wait, max time.Duration
+	}{
+		{keyHintWaitMember, s.HintWaitMember, maxHintWaitMember},
+		{keyHintWaitMemberPkg, s.HintWaitMemberPkg, maxHintWaitMemberPkg},
+		{keyHintWaitChanPkg, s.HintWaitChannelPkg, maxHintWaitChannelPkg},
+	} {
+		if w.wait < 0 || w.wait > w.max {
+			errs = append(errs, core.ErrBetween(w.key, 0, w.max))
+		}
 	}
 	return errors.Join(errs...)
 }
