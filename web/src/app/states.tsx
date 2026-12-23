@@ -15,6 +15,9 @@ export function Loading({ className }: { readonly className?: string }) {
   );
 }
 
+/** What a proxy in front of the bot answers with while the bot is down or doesn't answer in time. */
+const proxyStatuses: readonly number[] = [502, 503, 504];
+
 /**
  * The text shown for a failure: the server's message as it is (with the request ID of an internal
  * error), the client's wording for a failure that never got the server's envelope, and a generic
@@ -29,6 +32,10 @@ export function errorText(err: unknown, withId = true): string {
     return t("error.network");
   }
   if (err.message === "") {
+    // A proxy answering for a server it can't reach.
+    if (proxyStatuses.includes(err.status)) {
+      return t("error.network");
+    }
     return t("error.badResponse", { status: String(err.status) });
   }
   if (withId && err.requestId !== undefined) {

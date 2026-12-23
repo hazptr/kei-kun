@@ -9,7 +9,15 @@ describe("errorText", () => {
   it.each([
     ["a network failure", err(0, CodeNetwork), "Server unreachable"],
     ["a response that isn't JSON", err(200, CodeBadResponse), "Unexpected response: 200"],
-    ["a 502 without the envelope", err(502, "internal"), "Unexpected response: 502"],
+    ["a proxy's 502", err(502, "internal"), "Server unreachable"],
+    ["a proxy's 503", err(503, "internal"), "Server unreachable"],
+    ["a proxy's 504", err(504, "internal"), "Server unreachable"],
+    ["a 500 without the envelope", err(500, "internal"), "Unexpected response: 500"],
+    [
+      "the server's own 503",
+      err(503, "discord_unavailable", "Discord is down."),
+      "Discord is down.",
+    ],
     ["the server's message", err(409, "conflict", "Changed since."), "Changed since."],
     [
       "an internal error",
