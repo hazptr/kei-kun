@@ -45,7 +45,7 @@ const (
 	nativeTimeout = 30 * time.Second
 	// nativeOverlap is how far before its cursor a reading starts, for entries that showed up late.
 	nativeOverlap = time.Minute
-	// nativeLag is how far behind its start a reading that found nothing more leaves the cursor, so a
+	// nativeLag is how far behind its last request a reading that found nothing more leaves the cursor, so a
 	// quiet server's never grows old, and the bot's clock may be off Discord's by as much.
 	nativeLag = 5 * time.Minute
 	// nativeMaxAge is how far back entries are read.
@@ -62,8 +62,10 @@ type nativeReader struct {
 	retry    time.Time      // no request before it, after a failure
 	pages    int            // requests left until refill
 	refill   time.Time
-	off      bool      // the setting was off at the last look
-	followed time.Time // when the cursors last followed the clock, while off
+	off      bool      // the setting was off, and the cursors aren't yet where it came on
+	on       time.Time // when it came on again, while off is set
+	follow   time.Time // when the cursors follow the clock next, while off
+	blind    bool      // View Audit Log was missing at the last look
 
 	missed atomic.Bool  // an entry's event was lost: read now
 	failed atomic.Int32 // failures in a row
@@ -74,7 +76,6 @@ type auditReading struct {
 	kind   discord.AuditLogEvent
 	cursor snowflake.ID // the stored one
 	after  snowflake.ID // where the next page starts
-	begun  time.Time
 }
 
 // Active implements core.NativeCases: the module runs and the setting is on.
@@ -133,7 +134,9 @@ func (m *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 		m.signal()
 	}
 	if opened {
-		m.postNative(ctx, c)
+		posting, cancel := bookkeeping(ctx) // the commit may have used up the handler's time
+		defer cancel()
+		m.postNative(posting, c)
 	}
 	return nil
 }
@@ -182,9 +185,21 @@ func (m *Module) postNative(ctx context.Context, c cases.Case) {
 }
 
 // nativeStep is one tick of the job: it reads the audit log if a reading is due or under way, as far
-// as this minute's requests go. Failures are logged and tried again later.
+// as this minute's requests go. Failures are logged and tried again later, at once when View Audit Log is
+// back. While the setting is off, and as it comes on, it moves the cursors, which waits for nothing.
 func (m *Module) nativeStep(ctx context.Context) {
 	r, now := &m.native, m.now()
+	if on := m.Active(); !on || r.off {
+		m.followClock(ctx, r, now, on)
+		return
+	}
+	switch {
+	case m.auditLogDenied():
+		r.blind = true
+	case r.blind:
+		r.blind, r.retry = false, time.Time{}
+		r.failed.Store(0)
+	}
 	if m.self.ID() == 0 || now.Before(r.retry) || (m.global != nil && m.global.Until().After(now)) {
 		return
 	}
@@ -201,9 +216,6 @@ func (m *Module) nativeStep(ctx context.Context) {
 }
 
 func (m *Module) nativeWork(ctx context.Context, r *nativeReader, now time.Time) error {
-	if on := m.Active(); !on || r.off {
-		return m.followClock(ctx, r, now, on)
-	}
 	if r.missed.Swap(false) {
 		r.next = now
 	}
@@ -235,20 +247,33 @@ func (m *Module) nativeWork(ctx context.Context, r *nativeReader, now time.Time)
 	return nil
 }
 
-// followClock keeps the cursors at the clock while the setting is off, once a minute, and moves them
-// there when it comes on (on), so the cases start from then.
-func (m *Module) followClock(ctx context.Context, r *nativeReader, now time.Time, on bool) error {
-	if r.off && !on && now.Before(r.followed.Add(time.Minute)) {
-		return nil
+// followClock keeps the cursors at the clock while the setting is off, once a minute, and moves them to
+// where it came on (on), so the cases start from then. A failure is tried again in a minute.
+func (m *Module) followClock(ctx context.Context, r *nativeReader, now time.Time, on bool) {
+	switch {
+	case !on && (!r.off || !r.on.IsZero()): // just switched off
+		r.on, r.follow = time.Time{}, now
+	case on && r.on.IsZero(): // just switched on
+		r.on, r.follow = now, now
 	}
 	r.off, r.readings, r.next = true, nil, now
+	if now.Before(r.follow) {
+		return
+	}
+	r.follow = now.Add(time.Minute)
+	at := now
+	if on {
+		at = r.on
+	}
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
-	if err := m.skipNative(ctx, now); err != nil {
-		return err
+	if err := m.skipNative(ctx, at); err != nil {
+		m.log.WarnContext(ctx, "native cases: cursors not moved", slog.Any("err", err))
+		return
 	}
-	r.off, r.followed = !on, now
-	return nil
+	if on {
+		r.off, r.on = false, time.Time{}
+	}
 }
 
 // skipNative has the next reading start at now, past what is in the audit log.
@@ -285,7 +310,7 @@ func (m *Module) startReadings(ctx context.Context, now time.Time) ([]auditReadi
 				}
 			}
 			out = append(out, auditReading{
-				kind: kind, cursor: cursor, after: snowflake.New(cursor.Time().Add(-nativeOverlap)), begun: now,
+				kind: kind, cursor: cursor, after: snowflake.New(cursor.Time().Add(-nativeOverlap)),
 			})
 		}
 		return nil
@@ -303,6 +328,7 @@ func (m *Module) startReadings(ctx context.Context, now time.Time) ([]auditReadi
 func (m *Module) readNative(ctx context.Context, rd auditReading) (auditReading, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, nativeTimeout)
 	defer cancel()
+	asked := m.now()
 	log, err := m.rest.GetAuditLog(m.guild, 0, rd.kind, 0, rd.after, nativePage, rest.WithCtx(ctx))
 	if err != nil {
 		return rd, false, fmt.Errorf("audit log entries of type %d: %w", rd.kind, err)
@@ -311,7 +337,7 @@ func (m *Module) readNative(ctx context.Context, rd auditReading) (auditReading,
 	slices.SortFunc(entries, func(a, b discord.AuditLogEntry) int { return cmp.Compare(a.ID, b.ID) })
 	next := rd
 	if len(entries) == 0 {
-		next.cursor = max(rd.cursor, snowflake.New(rd.begun.Add(-nativeLag)))
+		next.cursor = max(rd.cursor, snowflake.New(asked.Add(-nativeLag)))
 	} else {
 		next.after = entries[len(entries)-1].ID
 		next.cursor = max(rd.cursor, next.after)
@@ -392,15 +418,20 @@ func (m *Module) postGroupLines(ctx context.Context, all bool) {
 	}
 }
 
+// auditLogDenied reports whether the bot lacks View Audit Log, by the cache; false before READY has filled it.
+func (m *Module) auditLogDenied() bool {
+	refusal, err := core.BotCanAct(m.caches, m.guild, m.self.ID(), discord.PermissionViewAuditLog, core.ActTarget{})
+	return err == nil && refusal == core.ActLacksPermission
+}
+
 // nativeHealth says what keeps native cases from being opened.
 func (m *Module) nativeHealth(h *core.Health) {
 	if !m.Active() {
 		return
 	}
 	// Without it Discord sends no entries either.
-	refusal, err := core.BotCanAct(m.caches, m.guild, m.self.ID(), discord.PermissionViewAuditLog, core.ActTarget{})
 	switch {
-	case err == nil && refusal == core.ActLacksPermission: // err: not cached, before READY
+	case m.auditLogDenied():
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNativePermission(core.PermissionName(discord.PermissionViewAuditLog))})
 	case m.native.failed.Load() >= failingAfter:
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNativeUnread()})

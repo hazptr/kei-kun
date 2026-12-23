@@ -450,11 +450,13 @@ A ban, unban, kick or timeout made outside the bot, by a person or another bot, 
   - *Amended (`mod-native-cases`):* only the start of a reading goes back the minute; the next pages, in the
     next minute too, go on after the last entry read. Starting each minute's pages a minute back, more
     than 1,000 entries in a minute would be read over and over. A reading of a type ends at an empty
-    page and leaves its cursor 5 minutes before its start, or at its last entry if that is later: a
+    page and leaves its cursor 5 minutes before that page's request, or at its last entry if that is later: a
     quiet server's cursor would otherwise grow older than 7 days and announce a gap that isn't one. The
     5 minutes allow for a clock that runs ahead of Discord's.
-  - A failed request or page is tried again after 1 minute, then 2, 4, up to 15; a failed handler has
-    the log read at once, as dropped events do.
+  - The 7 days count from the start of a reading. One that keeps failing while the bot runs goes on where
+    it was, so after more than 7 days of that, cases older than 7 days open and nothing is announced.
+  - A failed request or page is tried again after 1 minute, then 2, 4, up to 15, and at once when View
+    Audit Log is back; a failed handler has the log read at once, as dropped events do.
   - No cursor yet, or the module back from Off or Down (`Resume`): it starts at now. History isn't
     imported, and `modlog` has posted what happened meanwhile. A cursor set to now is written one
     minute ahead, so the overlap adds nothing older.

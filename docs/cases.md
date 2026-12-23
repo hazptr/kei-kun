@@ -215,7 +215,8 @@ timeouts have entries of their own and open no case.
 - An entry has one case and one number, however often the bot sees it. Its event opens the case at once; the
   bot also reads the audit log at start, after missed events and every 15 minutes, for the entries whose
   event never came. What was done while the bot was down gets its cases at the next start, up to 7
-  days back; if it was down longer, the mod log says `Native actions before <date>: not recorded.` It
+  days back; if it was down longer, the mod log says `Native actions before <date>: not recorded.` A bot that ran but
+  couldn't read the log for longer than that opens the older cases too. It
   reads at most 1,000 entries a minute, one kind after another, so those cases aren't numbered in the
   order of what happened.
 - The post and the dashboard show the entry's time. The date filters go by when the case was opened.
@@ -246,7 +247,7 @@ Log.
 - A failed case insert is the opening feature's error (anti-spam logs it and carries on with its alert).
 - Without View Audit Log no native case is opened, and `/status` says `Native cases: missing View Audit Log`. When
   the audit log can't be read three times in a row, it says `Native cases: audit log not read`; the bot keeps
-  trying, after 1 minute, 2, 4, up to 15, and goes on where it was.
+  trying, after 1 minute, 2, 4, up to 15, at once when the permission is back, and goes on where it was.
 - A post or edit that fails is logged at error level by the log queue and counted in its `/status` row;
   it is not retried. A post that never went out leaves the case without a post, so later reason edits
   edit nothing.

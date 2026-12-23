@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 // otherBot is another moderation bot.
@@ -849,5 +850,153 @@ func TestNativeRow(t *testing.T) {
 	}
 	if last := ppl.calls[len(ppl.calls)-1]; !slices.Equal(last, []snowflake.ID{memberID}) {
 		t.Errorf("resolved %v, want the member alone", last)
+	}
+}
+
+// readFails has every request for the audit log fail until the points are reset.
+func (e nativeEnv) readFails() {
+	e.p.set(func(point string) error {
+		if point == before+discordtest.MethodGetAuditLog {
+			return discordError(http.StatusForbidden, 0)
+		}
+		return nil
+	})
+}
+
+// TestNativeSwitchUnseen: the setting switched off and on while the job waits, after a failure or for a
+// global rate limit: what happened in between has no case, what comes after has, also over a restart.
+func TestNativeSwitchUnseen(t *testing.T) {
+	t.Parallel()
+	for _, wait := range []string{"backoff", "rate limit", "backoff and restart"} {
+		t.Run(wait, func(t *testing.T) {
+			t.Parallel()
+			limit := &movedLimit{}
+			e := newNativeEnv(t, envOpts{global: limit})
+			e.read(t)
+			e.clock.add(nativeEvery)
+			if wait == "rate limit" {
+				limit.until = e.clock.now().Add(8 * time.Minute)
+			} else {
+				e.readFails()
+				for range 4 {
+					e.read(t)
+					e.clock.add(nativeEvery)
+				}
+				e.read(t)
+				e.p.set(nil)
+			}
+			e.set.off.Store(true)
+			e.clock.add(time.Second)
+			e.read(t)
+			e.rest.AddAuditEntries(entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, e.clock.now(), 0))
+			e.clock.add(5 * time.Minute)
+			e.set.off.Store(false)
+			e.read(t)
+			if wait == "backoff and restart" {
+				e = e.restarted()
+			}
+			all := bans(e.clock.now().Add(time.Second), 1)
+			e.rest.AddAuditEntries(all...)
+			e.clock.add(2 * nativeEvery)
+			e.read(t)
+			e.wantEntries(t, all)
+			if n := e.casePosts(t); n != 1 {
+				t.Errorf("%d posts, want one", n)
+			}
+		})
+	}
+}
+
+// movedLimit is a global rate limit the test sets.
+type movedLimit struct{ until time.Time }
+
+func (l *movedLimit) Until() time.Time { return l.until }
+
+// TestNativeSwitchFailed: a cursor that couldn't be moved as the setting came on is moved to then, not to
+// when it could be.
+func TestNativeSwitchFailed(t *testing.T) {
+	t.Parallel()
+	e := started(t)
+	e.set.off.Store(true)
+	e.read(t)
+	e.clock.add(time.Minute)
+	e.set.off.Store(false)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	e.mod.nativeStep(ctx)
+	all := bans(e.clock.now().Add(time.Second), 1) // its event lost
+	e.rest.AddAuditEntries(all...)
+	e.clock.add(time.Minute)
+	e.read(t)
+	e.read(t)
+	e.wantEntries(t, all)
+}
+
+// TestNativeLongFailure: ten days in which the log couldn't be read lose nothing, so the mod log isn't
+// told of a gap; the oldest cases are past nativeMaxAge.
+func TestNativeLongFailure(t *testing.T) {
+	t.Parallel()
+	e := started(t)
+	e.clock.add(nativeEvery)
+	e.readFails()
+	e.read(t)
+	start := e.clock.now()
+	all := append(bans(start.Add(24*time.Hour), 1), bans(start.Add(9*24*time.Hour), 1)...)
+	e.rest.AddAuditEntries(all...)
+	for range 10 * 24 {
+		e.clock.add(time.Hour)
+		e.read(t)
+	}
+	e.p.set(nil)
+	for range 3 {
+		e.clock.add(nativeEvery)
+		e.read(t)
+	}
+	e.wantEntries(t, all)
+	if lines := e.logLines(t); len(lines) != 0 {
+		t.Errorf("mod log %q", lines)
+	}
+}
+
+// TestNativePermissionBack: once View Audit Log is back the log is read at once, and Health is fine.
+func TestNativePermissionBack(t *testing.T) {
+	t.Parallel()
+	e := started(t)
+	role := func(p discord.Permissions) {
+		e.client.Caches.AddRole(discord.Role{ID: botRole, GuildID: discordtest.GuildID, Position: 10, Permissions: p})
+	}
+	role(botPermissions &^ discord.PermissionViewAuditLog)
+	e.readFails()
+	all := bans(e.clock.now(), 1)
+	e.rest.AddAuditEntries(all...)
+	for range 5 {
+		e.clock.add(nativeEvery)
+		e.read(t)
+	}
+	role(botPermissions)
+	e.p.set(nil)
+	e.clock.add(time.Second)
+	e.read(t)
+	e.wantEntries(t, all)
+	if h := e.mod.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("health %+v", h.Problems)
+	}
+}
+
+// slowPost posts only once a handler's time is over.
+type slowPost struct{ caseStore }
+
+func (s slowPost) Post(ctx context.Context, id int64, with logpost.Post) {
+	time.Sleep(2100 * time.Millisecond)
+	s.caseStore.Post(ctx, id, with)
+}
+
+// TestNativePostLate: a case committed at the end of the handler's time still has its post.
+func TestNativePostLate(t *testing.T) {
+	t.Parallel()
+	e := newEnvWith(t, envOpts{own: core.Fixed(Settings{NativeCases: true}), wrap: func(s caseStore) caseStore { return slowPost{s} }})
+	e.host.OnEvent(discordtest.AuditLogEntry(e.client, discordtest.GuildID, bans(testNow(), 1)[0]))
+	if n := e.casePosts(t); n != 1 {
+		t.Errorf("%d posts, want one", n)
 	}
 }
