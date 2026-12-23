@@ -91,7 +91,8 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: testGuild,
-		Scopes:  noScopes{},
+		Scopes:    noScopes{},
+		Revisions: reg, People: newPeople(slog.New(slog.DiscardHandler), memberCache{}, fakeUsers{}),
 		Locales: i18n.NewLocales(catalog, core.Fixed(settings.DefaultShared())),
 	})
 	if err != nil {
@@ -420,4 +421,42 @@ type noScopes struct{}
 
 func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
 	return core.ScopeAssignment{}, false
+}
+
+// TestSettingsHistory: a save shows in the history with its author, and an earlier revision's
+// values saved again are the next revision; a stale one is refused as any change.
+func TestSettingsHistory(t *testing.T) {
+	t.Parallel()
+	h := newSettingsHarness(t, locales.FS)
+	const user snowflake.ID = 601
+	ck := h.signIn(user, false)
+	const historyPath = "/api/m/settings/history"
+	expect(t, "signed out", h.do(req{method: http.MethodGet, path: historyPath}), 401, webapi.CodeUnauthenticated)
+	save := func(body string, status int, code string) {
+		t.Helper()
+		expect(t, body, h.do(req{method: http.MethodPatch, path: thingsPath, ck: ck, body: body}), status, code)
+	}
+	save(`{"baseVersion":1,"values":{"count":7,"steps":[{"action":"warn"}]}}`, 200, "")
+	save(`{"baseVersion":2,"values":{"count":8}}`, 200, "")
+
+	rec := h.do(req{method: http.MethodGet, path: thingsPath + "/revisions/2", ck: ck})
+	expect(t, "revision", rec, 200, "")
+	old := decodeAs[settingsapi.Revision](t, rec.Body.Bytes())
+	if string(old.Values["count"]) != "7" || len(old.Lost) != 0 {
+		t.Fatalf("revision 2 = %+v", old)
+	}
+	save(`{"baseVersion":2,"values":{"count":7}}`, 409, webapi.CodeConflict)
+	save(`{"baseVersion":3,"values":{"count":7}}`, 200, "")
+
+	rec = h.do(req{method: http.MethodGet, path: historyPath + "?group=things&user=601&limit=1", ck: ck})
+	expect(t, "history", rec, 200, "")
+	page := decodeAs[settingsapi.History](t, rec.Body.Bytes())
+	if len(page.Items) != 1 || page.Next == "" || page.Items[0].Revision != 4 || page.Items[0].By != "601" ||
+		len(page.Items[0].Changes) != 1 || page.Items[0].Changes[0].Before.Text[0] != "8" || page.Items[0].Changes[0].After.Text[0] != "7" {
+		t.Errorf("history = %s", rec.Body)
+	}
+	rec = h.do(req{method: http.MethodGet, path: historyPath + "?group=things&before=" + page.Next, ck: ck})
+	if page = decodeAs[settingsapi.History](t, rec.Body.Bytes()); len(page.Items) != 3 || page.Items[2].Via != "seed" {
+		t.Errorf("next page = %s", rec.Body)
+	}
 }

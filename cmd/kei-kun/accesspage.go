@@ -25,7 +25,7 @@ import (
 func ownPages(guild snowflake.ID, set botSettings, pick *i18n.Locales, acc *access.Service, fb *featureBuild,
 	client *bot.Client, ppl *people.Resolver, posts *logpost.Poster, sync *cmdsync.Module, log *slog.Logger,
 ) (webapi.Provider, *accessapi.API, error) {
-	sapi, err := settingsSection(guild, set, pick, client.Caches, acc, fb.running)
+	sapi, err := settingsSection(guild, set, pick, client.Caches, acc, ppl, fb.running)
 	if err != nil {
 		return nil, nil, err
 	}

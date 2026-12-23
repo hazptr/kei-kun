@@ -1047,8 +1047,8 @@ the audit wrapper on state-changing routes.
     refused before `Set` (`400`, `403`) installs nothing, and one whose `baseVersion` already
     names the CLI's version saves on top of it. Applying them only on success would leave the
     running bot behind the row the dashboard shows. The audit row records it (above).
-  - **Not built yet**: `POST …/check` (slice `settings-check`) and `GET …/history` (ADR 0013
-    slice 16); see the ADR 0019 amendment below.
+  - **Not built yet**: `POST …/check` (slice `settings-check`); see the ADR 0019 amendment below. The
+    history is built as `GET /api/m/settings/history?group=` (ADR 0013 Amendments, `audit-settings`).
 - 2026-12-12, `dashboard-brand` (the bot's name and avatar instead of a fixed name):
   - **A second public API route** (§3, amends `perms-web`'s "one public API route"): `GET
     /api/brand` answers `{"known", "id", "name", "avatar", "discriminator"}`, the bot's own user,

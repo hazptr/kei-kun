@@ -77,7 +77,8 @@ one of a group's variables is invalid, none of its variables are compared with t
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   seed, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`), when, and the
-  document written. The first start's seed is revision 1. `kei-kun settings history` lists them.
+  document written. The first start's seed is revision 1. `kei-kun settings history` lists them, and so does the
+  dashboard, which can also [restore one](dashboard.md#settings-history).
 - **A variable that differs from the stored value** is logged at every start as a warning and
   ignored: `settings: env differs from stored value, ignored`, with the `variable`,
   its `group` and `key`, and a `fix`: the [settings CLI](#settings-cli) command,

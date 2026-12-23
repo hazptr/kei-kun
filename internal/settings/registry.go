@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -64,6 +65,49 @@ func (r *Registry) Group(name string) (*Group, bool) {
 func (r *Registry) Stored(ctx context.Context, name string) (bool, error) {
 	_, ok, err := readRow(ctx, r.pool, r.guild, name)
 	return ok, err
+}
+
+// HistoryFilter picks revisions of every group, newest first. Zero fields don't filter.
+type HistoryFilter struct {
+	Group    string       // one group's
+	Except   []string     // but not these groups'
+	Actor    snowflake.ID // one member's
+	From, To *time.Time   // saved at From or later, before To
+	Before   *Position    // older than this row
+	Limit    int          // 1 to 1000
+}
+
+// Position is a revision's place in the history of every group: by time, then group, then version.
+type Position struct {
+	At      time.Time
+	Group   string
+	Version int64
+}
+
+// GroupChange is one revision of a group, as History lists them.
+type GroupChange struct {
+	Group string // its name, a group no longer added included
+	Change
+	// Unreadable: its document or the one it replaced isn't a JSON object; both are nil.
+	Unreadable bool
+}
+
+// History reads the groups' revisions from the audit table (db.Read), newest first, each with the
+// document it replaced.
+func (r *Registry) History(ctx context.Context, f HistoryFilter) ([]GroupChange, error) {
+	if f.Limit < 1 || f.Limit > maxHistory {
+		return nil, fmt.Errorf("settings history: limit %d, want 1 to %d", f.Limit, maxHistory)
+	}
+	var out []GroupChange
+	err := db.Read(ctx, r.pool, func(q db.DBTX) error {
+		var readErr error
+		out, readErr = listRevisions(ctx, q, r.guild, f)
+		return readErr
+	})
+	if err != nil {
+		return nil, fmt.Errorf("settings history: %w", err)
+	}
+	return out, nil
 }
 
 func (r *Registry) add(g *Group) error {

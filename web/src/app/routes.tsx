@@ -37,6 +37,17 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
               children: [
                 { index: true, element: <DashboardAudit /> },
                 { path: "binding", element: <BindingAudit /> },
+                ...sections.flatMap((s): RouteObject[] =>
+                  s.auditTab === undefined
+                    ? []
+                    : [
+                        {
+                          path: s.name,
+                          element: <SectionGate section={s} />,
+                          children: [{ index: true, element: <s.auditTab.component /> }],
+                        },
+                      ],
+                ),
                 { path: "*", element: <NotFound /> },
               ],
             },

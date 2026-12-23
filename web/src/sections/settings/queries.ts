@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { Channels, Group, Index, Roles } from "@/api/gen/settingsapi";
+import type { Channels, Group, Index, Revision, Roles } from "@/api/gen/settingsapi";
 import { type Api, useApi } from "@/app/api";
 import { useInstall, useReread } from "@/app/form-base";
 import { pollEvery, sessionPollMs, slowPollMs } from "@/app/query";
@@ -9,6 +9,7 @@ import {
   groupsKey,
   groupsPath,
   type Names,
+  revisionPath,
   rolesKey,
   rolesPath,
   withGroup,
@@ -26,6 +27,18 @@ export function groupsQuery(api: Api) {
 /** Every settings group. */
 export function useGroups() {
   return useQuery(groupsQuery(useApi()));
+}
+
+/** A group's document at a revision, which never changes; null asks nothing. */
+export function useRevision(name: string, revision: number | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["settings", "revision", name, revision],
+    queryFn: ({ signal }) => api.get<Revision>(revisionPath(name, revision ?? 0), signal),
+    enabled: revision !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
 }
 
 /** Puts a group, a save's or a refusal's answer, in the index, unless that holds a later revision

@@ -115,6 +115,14 @@ func msgSectionTitle() core.Msg {
 	}
 }
 
+// msgSepParts: ", "
+func msgSepParts() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.sep_parts",
+		Pattern: ", ",
+	}
+}
+
 // msgSetAndReset: "Set and reset: {key}."
 func msgSetAndReset(key string) core.Msg {
 	return core.Msg{
@@ -130,5 +138,39 @@ func msgUnknownSetting(key string) core.Msg {
 		ID:      "settingsapi.unknown_setting",
 		Args:    []core.Arg{{Name: "key", Value: key}},
 		Pattern: "Unknown setting: {key}.",
+	}
+}
+
+// msgValueNamed: "{name} ({id})"
+func msgValueNamed(name, id string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.value_named",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "id", Value: id}},
+		Pattern: "{name} ({id})",
+	}
+}
+
+// msgValueOff: "Off"
+func msgValueOff() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.value_off",
+		Pattern: "Off",
+	}
+}
+
+// msgValueOn: "On"
+func msgValueOn() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.value_on",
+		Pattern: "On",
+	}
+}
+
+// msgValuePart: "{name}: {value}"
+func msgValuePart(name, value string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.value_part",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "value", Value: value}},
+		Pattern: "{name}: {value}",
 	}
 }

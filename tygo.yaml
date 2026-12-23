@@ -32,7 +32,9 @@ packages:
     type_mappings:
       <<: *types
       webapi.FieldError: webapi.FieldError
+      people.Person: people.Person
     frontmatter: |
+      import type * as people from "./people";
       import type * as webapi from "./webapi";
   - path: github.com/hazptr/kei-kun/internal/access/accessapi
     include_files: [api.go]

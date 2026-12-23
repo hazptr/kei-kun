@@ -135,6 +135,99 @@ func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) (
 	return items, nil
 }
 
+const listRevisions = `-- name: ListRevisions :many
+SELECT page.grp, page.version, page.value, prev.value AS before, page.actor_id, page.via, page.at
+FROM (
+    SELECT a.grp, a.version, a.value, a.actor_id, a.via, a.at
+    FROM guild_settings_audit a
+    WHERE a.guild_id = $1
+      AND a.grp <> ALL ($2::text[])
+      AND ($3::text IS NULL OR a.grp = $3::text)
+      AND ($4::bigint IS NULL OR a.actor_id = $4::bigint)
+      AND ($5::timestamptz IS NULL OR a.at >= $5::timestamptz)
+      AND ($6::timestamptz IS NULL OR a.at < $6::timestamptz)
+      AND ($7::timestamptz IS NULL
+           OR (a.at, a.grp COLLATE "C", a.version)
+              < ($7::timestamptz, $8::text COLLATE "C", $9::bigint))
+    ORDER BY a.at DESC, a.grp COLLATE "C" DESC, a.version DESC
+    LIMIT $10
+) page
+LEFT JOIN LATERAL (
+    SELECT p.value
+    FROM guild_settings_audit p
+    WHERE p.guild_id = $1 AND p.grp = page.grp AND p.version < page.version
+    ORDER BY p.version DESC
+    LIMIT 1
+) prev ON true
+ORDER BY page.at DESC, page.grp COLLATE "C" DESC, page.version DESC
+`
+
+type ListRevisionsParams struct {
+	GuildID       int64
+	LeftOut       []string
+	Grp           *string
+	ActorID       *int64
+	FromAt        *time.Time
+	ToAt          *time.Time
+	BeforeAt      *time.Time
+	BeforeGrp     string
+	BeforeVersion int64
+	MaxRows       int32
+}
+
+type ListRevisionsRow struct {
+	Grp     string
+	Version int64
+	Value   []byte
+	Before  []byte
+	ActorID *int64
+	Via     string
+	At      time.Time
+}
+
+// Every group's versions but those of the groups in left_out, newest first, each with the document
+// it replaced (NULL for a group's first); every filter is optional, and before_at with before_grp
+// and before_version continue below that row. The page's rows are picked before their predecessors
+// are looked up.
+func (q *Queries) ListRevisions(ctx context.Context, db DBTX, arg ListRevisionsParams) ([]ListRevisionsRow, error) {
+	rows, err := db.Query(ctx, listRevisions,
+		arg.GuildID,
+		arg.LeftOut,
+		arg.Grp,
+		arg.ActorID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.BeforeAt,
+		arg.BeforeGrp,
+		arg.BeforeVersion,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRevisionsRow
+	for rows.Next() {
+		var i ListRevisionsRow
+		if err := rows.Scan(
+			&i.Grp,
+			&i.Version,
+			&i.Value,
+			&i.Before,
+			&i.ActorID,
+			&i.Via,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSettings = `-- name: LockSettings :one
 SELECT s.value, s.version, s.updated_at, s.updated_by,
        coalesce((SELECT a.via FROM guild_settings_audit a

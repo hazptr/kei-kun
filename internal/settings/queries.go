@@ -149,19 +149,60 @@ func listAudit(ctx context.Context, q db.DBTX, guild snowflake.ID, grp string, b
 	}
 	out := make([]Change, len(rows))
 	for i, r := range rows {
-		c := Change{Version: r.Version, Via: r.Via, At: r.At}
-		if c.After, err = decodeDocument(r.Value); err != nil {
-			return nil, fmt.Errorf("read history of settings group %s version %d: %w", grp, r.Version, err)
+		if out[i], err = newChange(grp, r.Version, r.Value, r.Before, r.ActorID, r.Via, r.At); err != nil {
+			return nil, err
 		}
-		if r.Before != nil {
-			if c.Before, err = decodeDocument(r.Before); err != nil {
-				return nil, fmt.Errorf("read history of settings group %s version %d: %w", grp, r.Version, err)
-			}
+	}
+	return out, nil
+}
+
+// newChange converts the columns the history queries return; with an error, what isn't a document.
+func newChange(grp string, version int64, value, before []byte, actor *int64, via string, at time.Time) (Change, error) {
+	c := Change{Version: version, Via: via, At: at}
+	if actor != nil {
+		c.ActorID = db.FromDB(*actor)
+	}
+	after, err := decodeDocument(value)
+	if err != nil {
+		return c, fmt.Errorf("read history of settings group %s version %d: %w", grp, version, err)
+	}
+	if before != nil {
+		if c.Before, err = decodeDocument(before); err != nil {
+			return c, fmt.Errorf("read history of settings group %s before version %d: %w", grp, version, err)
 		}
-		if r.ActorID != nil {
-			c.ActorID = db.FromDB(*r.ActorID)
+	}
+	c.After = after
+	return c, nil
+}
+
+// listRevisions reads the revisions f picks, newest first. The table takes any JSON, so a row that
+// isn't a document comes back Unreadable instead of failing the list.
+func listRevisions(ctx context.Context, q db.DBTX, guild snowflake.ID, f HistoryFilter) ([]GroupChange, error) {
+	p := queries.ListRevisionsParams{
+		GuildID: db.ID64(guild), LeftOut: f.Except, ActorID: optionalID(f.Actor), FromAt: f.From, ToAt: f.To,
+		MaxRows: int32(f.Limit), //nolint:gosec // at most maxHistory (Registry.History)
+	}
+	if p.LeftOut == nil {
+		p.LeftOut = []string{} // NULL would exclude every row
+	}
+	if f.Group != "" {
+		p.Grp = &f.Group
+	}
+	if f.Before != nil {
+		p.BeforeAt, p.BeforeGrp, p.BeforeVersion = &f.Before.At, f.Before.Group, f.Before.Version
+	}
+	rows, err := queries.New().ListRevisions(ctx, q, p)
+	if err != nil {
+		return nil, fmt.Errorf("list revisions: %w", err)
+	}
+	out := make([]GroupChange, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		c, err := newChange(r.Grp, r.Version, r.Value, r.Before, r.ActorID, r.Via, r.At)
+		out[i] = GroupChange{Group: r.Grp, Change: c}
+		if err != nil || string(r.Value) == "null" || string(r.Before) == "null" {
+			out[i].Before, out[i].After, out[i].Unreadable = nil, nil, true
 		}
-		out[i] = c
 	}
 	return out, nil
 }

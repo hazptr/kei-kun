@@ -1,19 +1,26 @@
 import { useMutation } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, History } from "lucide-react";
 import { type ComponentType, Fragment, useEffect, useId, useRef, useState } from "react";
-import { Navigate, NavLink, useBlocker, useLocation, useParams } from "react-router";
+import {
+  Navigate,
+  NavLink,
+  useBlocker,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router";
 import type { FeatureModule, Modules } from "@/api/gen/dashboard";
-import type { Field, Group, Patch } from "@/api/gen/settingsapi";
+import type { Field, Group, Patch, Revision } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
 import { useNow } from "@/app/clock";
-import { useFormBase } from "@/app/form-base";
+import { newer, useFormBase } from "@/app/form-base";
 import { formatStarted } from "@/app/format";
 import { modeLabel } from "@/app/health";
 import type { SectionNavProps } from "@/app/sections";
 import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
-import { t } from "@/app/strings";
+import { list, t } from "@/app/strings";
 import { ConflictNotice } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -32,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { FieldRow } from "./fields";
+import { HistoryLink } from "./history-link";
 import { HoneypotCard } from "./honeypot-card";
 import {
   afterSave,
@@ -49,8 +57,11 @@ import {
   type RowsChange,
   rebase,
   remapItems,
+  restoreOnto,
+  restoring,
   sameBut,
   sameValue,
+  takenBack,
   wireValue,
   withoutKey,
   withoutPaths,
@@ -69,7 +80,7 @@ import {
   Written,
 } from "./modes";
 import { ModulesPage } from "./modules-page";
-import { useGroups, useInstallGroup, usePickers, useRereadGroup } from "./queries";
+import { useGroups, useInstallGroup, usePickers, useRereadGroup, useRevision } from "./queries";
 import { ScopeRow } from "./scope-row";
 
 /** The groups a section's own page edits, when the viewer has the section: its path. */
@@ -78,7 +89,7 @@ const ownPages: Readonly<Record<string, { readonly section: string; readonly pat
 };
 
 /** A group's page: its section's own, else the generated form. */
-function useGroupPath(): (name: string) => string {
+export function useGroupPath(): (name: string) => string {
   const { me } = useSession();
   return (name) => {
     const own = Object.hasOwn(ownPages, name) ? ownPages[name] : undefined;
@@ -137,7 +148,19 @@ export function SettingsIndex() {
 export function GroupPage() {
   const { group: name = "" } = useParams();
   const groups = useGroups();
+  const { me } = useSession();
   const path = useGroupPath()(name);
+  const [params, setParams] = useSearchParams();
+  const wanted = Number(params.get("restore") ?? "");
+  const revision =
+    Number.isSafeInteger(wanted) &&
+    wanted > 0 &&
+    path === `/m/settings/${name}` &&
+    name !== modulesGroup &&
+    me.caps.includes(`settings.${name}`)
+      ? wanted
+      : null;
+  const restore = useRevision(name, revision);
   if (path !== `/m/settings/${name}`) {
     return <Navigate to={path} replace />;
   }
@@ -155,7 +178,22 @@ export function GroupPage() {
   if (group === undefined) {
     return <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>;
   }
-  return <GroupForm key={group.name} current={group} />;
+  if (revision !== null && restore.data === undefined) {
+    return restore.isPending ? (
+      <FormSkeleton />
+    ) : (
+      <ErrorState error={restore.error} onRetry={() => void restore.refetch()} />
+    );
+  }
+  return (
+    <GroupForm
+      key={group.name}
+      current={group}
+      restore={restore.data}
+      // Filled in: the address goes back to the group's, so a reload doesn't fill it in again.
+      onRestored={() => setParams({}, { replace: true })}
+    />
+  );
 }
 
 function FormSkeleton() {
@@ -249,6 +287,15 @@ interface Saved {
   readonly noChange: boolean;
 }
 
+/** An earlier revision filled in. */
+interface Restored {
+  readonly from: Revision;
+  /** The group it was last filled in on. */
+  readonly base: Group;
+  /** Its settings taken back by hand before a Reload. */
+  readonly out: readonly string[];
+}
+
 const empty = (base: Group): Draft => ({ base, values: {}, reset: [], elsewhere: {} });
 
 function isCode(err: unknown, status: number, code: string): err is ApiError {
@@ -264,14 +311,22 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  * their fields (following records items as they move), the rest in a summary, and focus moves to
  * the first.
  *
+ * `restore`, an earlier revision, is filled in as changes to save (restoring); onRestored then
+ * drops it. Until a save or Discard, moving onto a newer revision adds what restoring takes since
+ * (restoreOnto).
+ *
  * On a section's own page `without` names the settings that page edits itself; the form is then a
  * part of it, without a heading.
  */
 export function GroupForm({
   current,
+  restore,
+  onRestored,
   without,
 }: {
   readonly current: Group;
+  readonly restore?: Revision | undefined;
+  readonly onRestored?: () => void;
   readonly without?: readonly string[];
 }) {
   const api = useApi();
@@ -280,6 +335,7 @@ export function GroupForm({
   const [problems, setProblems] = useState<Problems | null>(null);
   const [fromSave, setFromSave] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [restored, setRestored] = useState<Restored | null>(null);
   const [showKeys, setShowKeys] = useShowKeys();
   const [focusError, setFocusError] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -305,6 +361,7 @@ export function GroupForm({
       form.edit((d) => afterSave(d, sent, g));
       setProblems(null);
       setFromSave(false);
+      setRestored(null);
       setSaved({ version: g.version, noChange: g.version === sent.base.version });
     },
     onError: async (err, sent) => {
@@ -335,7 +392,10 @@ export function GroupForm({
     version: (g) => g.version,
     save,
     reread,
-    onto: (d, theirs) => rebase(d, theirs, true),
+    onto: (d, theirs) =>
+      restored === null
+        ? rebase(d, theirs, true)
+        : restoreOnto(d, theirs, restored.from, restored.out),
     // What the page changed of its own settings is no conflict.
     ...(without !== undefined && { same: (d, now) => sameBut(d.base, now, without) }),
   });
@@ -375,6 +435,38 @@ export function GroupForm({
   }, [focusError]);
 
   useLinkedSetting();
+
+  // Once: onRestored takes the revision away.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs for a revision, not for what the form does since
+  useEffect(() => {
+    if (restore === undefined) {
+      return;
+    }
+    form.edit(() => restoring(current, restore).draft);
+    setProblems(null);
+    setFromSave(false);
+    setSaved(null);
+    setRestored({ from: restore, base: current, out: [] });
+    onRestored?.();
+  }, [restore]);
+
+  // The revision was what the group held, so there are no changes for a Reload to move: a newer
+  // group is filled in at once.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: form.edit is new with each render
+  useEffect(() => {
+    if (restored === null || draft !== null || save.isPending || current === restored.base) {
+      return;
+    }
+    const { from, base, out } = restored;
+    const none = empty(base);
+    if (
+      newer(current.version, base.version) &&
+      takenBack(none, from).every((k) => out.includes(k))
+    ) {
+      form.edit(() => restoreOnto(none, current, from, out));
+      setRestored({ from, base: current, out });
+    }
+  }, [restored, draft, save.isPending, current]);
 
   const fieldValue = (f: Field): FormValue => {
     if (draft !== null && Object.hasOwn(draft.values, f.key)) {
@@ -431,12 +523,17 @@ export function GroupForm({
 
   const discard = () => {
     form.discard();
+    setRestored(null);
     setProblems(null);
     setFromSave(false);
   };
 
   const reload = async () => {
-    await form.reload();
+    const back = restored !== null && draft !== null ? takenBack(draft, restored.from) : [];
+    const theirs = await form.reload();
+    if (theirs !== undefined) {
+      setRestored((r) => r && { ...r, base: theirs, out: [...r.out, ...back] });
+    }
     setProblems(null);
     setFromSave(false);
   };
@@ -455,6 +552,8 @@ export function GroupForm({
     !isCode(save.error, 422, CodeValidation)
       ? save.error
       : null;
+
+  const notRestored = restored === null ? [] : restoring(group, restored.from).kept;
 
   const embedded = without !== undefined;
   const sections = embedded
@@ -483,6 +582,7 @@ export function GroupForm({
                 {group.title}
               </h1>
               <div className="flex items-center gap-2">
+                <HistoryLink group={group} />
                 <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
                 <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
                   {t("settings.showKeys")}
@@ -507,6 +607,22 @@ export function GroupForm({
         action={t("settings.reload")}
         onReload={reload}
       />
+
+      {restored !== null && (
+        <Alert role="status">
+          <History aria-hidden />
+          <AlertTitle>
+            {t(draft === null ? "settings.restoredSame" : "settings.restored", {
+              revision: restored.from.revision,
+            })}
+          </AlertTitle>
+          {notRestored.length > 0 && (
+            <AlertDescription>
+              {t("settings.notRestored", { settings: list(notRestored) })}
+            </AlertDescription>
+          )}
+        </Alert>
+      )}
 
       {shown.count > 0 && (
         <Alert

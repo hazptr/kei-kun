@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
@@ -13,10 +14,13 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/locales"
@@ -189,7 +193,8 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: discordtest.GuildID,
-		Scopes:  noScopes{},
+		Scopes:    noScopes{},
+		Revisions: reg, People: noPeople{},
 		Locales: i18ntest.Fixed{Printer: p},
 	})
 	if err != nil {
@@ -285,4 +290,11 @@ type noScopes struct{}
 
 func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
 	return core.ScopeAssignment{}, false
+}
+
+// noPeople names nobody.
+type noPeople struct{}
+
+func (noPeople) Resolve(context.Context, []snowflake.ID, map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
+	return map[snowflake.ID]people.Person{}
 }

@@ -389,8 +389,9 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   of To's day (or now), so a 31-day range across a clock change is an hour longer or shorter,
   and may be refused.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
-  **Dashboard** and **Binding**, the latter only with `dashboard.setup` (absent otherwise, and its
-  path goes to Dashboard).
+  **Dashboard** (`dashboard.audit`), **Settings** (`settings.view`, the [settings
+  history](#settings-history)) and **Binding** (`dashboard.setup`; its path goes to Dashboard
+  otherwise). A tab the viewer may not open is absent; `/audit` opens the first they may.
 - **Lists** (the audit's tabs, the case list, and the history pages to come): newest first,
   **Load more** at the end while there is a next page, a table from `md` up and one card per row
   on phones (Messages is a chat log on both). Filters live
@@ -432,7 +433,7 @@ takes over 16 s has failed; one more than 30 s old reads "Not updating" until th
 that was hidden or after a new version of the app. New problems at the top of the overview don't move what someone reads further down:
 the focused or selected line, or the first in view once scrolled, stays where it is. A page that never loaded isn't asked for again by itself: it has Retry. Relative times move on every 30 s.
 
-**Lists newest first** (cases, messages, honeypot hits, both audit tabs, access history, a member's cases, messages and
+**Lists newest first** (cases, messages, honeypot hits, the audit tabs, access history, a member's cases, messages and
 history) never move what someone reads. A row on screen changes in place: an edited reason, a new name.
 New rows go in on top while nobody reads; else a button at the top of the list, in view wherever it is
 scrolled, says **3 new**, or **50+ new** when there may be more than the page the server sent. It shows
@@ -523,6 +524,8 @@ The audit row of a refused attempt that did so ends `; installed revision 6 (cli
 |---|---|
 | `GET /api/m/settings/groups` | `{"groups": [group…]}`, in registration order. |
 | `PATCH /api/m/settings/groups/{group}` | Changes one group: `{"baseVersion", "values": {key: value}, "reset": [key]}`. `200` with the group as it is now. |
+| `GET /api/m/settings/history` | The revisions of every group, newest first ([Settings history](#settings-history)). |
+| `GET /api/m/settings/groups/{group}/revisions/{revision}` | What restoring a revision fills in: `revision`, `values` by key (JSON as `value` below, still valid or not; in canonical form when valid) and `lost`, what it can't bring back: the keys of settings the group no longer has and of values of another kind than the setting's now, and `key.part` for a part a list setting's entries no longer have. A setting in neither followed its default. `404` `not_found` without such a revision. |
 | `GET /api/m/settings/guild/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels from the bot's cache that the viewer may see, threads aside, by position. `type` is Discord's channel type number; `parentId` is the category, `null` for none. |
 | `GET /api/m/settings/guild/roles` | `{"roles": [{"id", "name", "color", "position", "managed"}]}`: the server's roles from the bot's cache, highest first, `@everyone` included. |
 
@@ -596,6 +599,47 @@ the body decodes, the keys it tried (`settings shared: log_mod` on a `403`, `set
 antispam: bad request`, `settings "nope": no such group`). A body that isn't one JSON value (a
 member given twice too) is refused before the group is read, with no summary.
 
+## Settings history
+
+Every save of a settings group is a revision (`guild_settings_audit`), kept. `GET
+/api/m/settings/history` (`settings.view`) lists those of every group but `access`, whose history is on
+the [Access page](#access-page): `items`, `next` and `people`. An item is `group`, `title`, `revision`,
+`at`, `by` (a member ID; `""` for the first start or a CLI write naming nobody), `via` and `changes`:
+each changed setting's `key` and `label` with `before` and `after`, a `text` list (`[]` not set) and
+`default` (the revision didn't hold the setting; the text is today's default). Of a list setting only
+the entries that went and came are sent, with `entries` true; a list only reordered is sent whole.
+`unreadable` is true, without changes, where the stored row or the one before it isn't a settings
+document (a JSON object).
+
+- Values are worded for the viewer: choices and switches by label, roles and channels by name (the
+  bare ID for one that is gone, or a channel the viewer can't see; name and ID where two in the change
+  share a name), durations as written in the form.
+- What the bot no longer knows still shows: a removed setting or group by its key, a removed choice
+  and a value of an older form as stored.
+- A revision that changed no value (stored forms rewritten) has no `changes`; nor has a group's first.
+- Filters, each at most once: `group`, `user` (an ID), `from` (inclusive) and `to` (exclusive) as RFC
+  3339 times; with `before` and `limit`. Keyset on time, group and revision.
+
+The app shows it as the Audit page's **Settings** tab (`/audit/settings`), filtered by group, member
+and days; **History** on each settings page, the Modules page and GitHub's setup opens it for that
+group. A long change starts collapsed (**More**).
+
+**Restore** on a revision opens the group's form with that revision's values filled in as unsaved
+changes ("Revision 5: filled in, not saved"), each marked with the value in use. Nothing is saved until
+**Save**, an ordinary change: the same validation, conflict check, capabilities and new revision.
+
+- A value that is no longer valid is filled in as it was, and Save names the problem. A channel or
+  role that no longer exists shows as its ID.
+- A setting the revision didn't hold is reset to its default.
+- "Not restored" names what stays as it is: settings the group no longer has or whose kind changed,
+  protected ones for a viewer without `settings.protected`, and the parts a list setting's entries no
+  longer have (`steps.level`).
+- When the group is saved elsewhere meanwhile, **Reload** also fills in the settings changed there that
+  the revision held otherwise, marked; those taken back by hand stay out. With nothing left to save the
+  notice says "no changes".
+- It is offered with `settings.<group>`, for every readable revision before the one in use. The Modules page and
+  the issue filing group (edited on GitHub's setup page) have forms of their own and no Restore.
+
 ## Settings pages
 
 The Settings entry in the navigation lists every group `GET /api/m/settings/groups` returns, in its
@@ -605,7 +649,7 @@ descriptions: the app has no validation rules of its own.
 
 - **Header**: the group's title, its revision ("Revision 7"), how that revision was written
   (`seed`, `cli`, `dashboard`) and how long ago (`cli · 2 days ago`, the full time on hover).
-  **Show keys** adds each setting's key under its label (kept in the browser where it allows
+  **History** opens its [revisions](#settings-history). **Show keys** adds each setting's key under its label (kept in the browser where it allows
   storage); labels name settings everywhere else, problems included.
 - **Mode** (a feature module's own group): a card with the module's mode control (Off, Shadow where
   it has one, On), the [Modules page](#modules-page)'s, with "<mode> at restart" when the saved mode
@@ -1049,7 +1093,8 @@ gets a row of its own. Rows are kept. A summary is written in the server's langu
 at the time and kept as written: a later change of `shared.locale` doesn't rewrite older rows, and
 rows written before summaries were translated stay English. Group names, setting keys and
 revisions in it read the same in every language. A row that can't be written is logged at error and turns the health
-row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
+row Degraded for 5 minutes; the change itself stands. Settings keep their own
+[history](#settings-history) as well.
 
 The Audit page's **Dashboard** tab reads it through `GET /api/audit`, under `dashboard.audit`: rows (`id`,
 `userId`, `method`, `route`, `section`, `status`, `summary`, `at`) in `items`, newest first, keyset
@@ -1187,7 +1232,8 @@ serves viewers without it: they see neither the entry nor the pages), a navigati
 first, by default 100; then by section name), an optional `cap` (shown only to viewers holding that
 capability; the panel's routes still check it) and a `component` given `userId`, `hasSection(name)`
 (whether the viewer has that section, for links into it) and `can(cap)`. A panel calls its own section's endpoints;
-the page adds its heading, card, phone tab and error boundary. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
+the page adds its heading, card, phone tab and error boundary. `auditTab` (`title`, `component`) is a
+tab of the section's own on the [Audit page](#audit-trail), at `/audit/<name>`. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
 failures into `ApiError`.
 

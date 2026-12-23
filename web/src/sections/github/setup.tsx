@@ -5,6 +5,7 @@ import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { HistoryLink } from "@/sections/settings/history-link";
 import { GroupForm } from "@/sections/settings/page";
 import { useGroups } from "@/sections/settings/queries";
 import { AccountCard } from "./account";
@@ -24,9 +25,13 @@ export function SetupPage() {
     queryFn: ({ signal }) => api.get<Account>(accountPath, signal),
     refetchInterval: pollEvery(pollAccount),
   });
+  const group = useGroups().data?.groups.find((g) => g.name === filingGroup);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("github.setup")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-semibold text-2xl">{t("github.setup")}</h1>
+        {group !== undefined && <HistoryLink group={group} />}
+      </div>
       {query.data === undefined ? (
         query.isPending ? (
           <Loading />

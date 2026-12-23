@@ -728,10 +728,11 @@ func (v bindingLogView) BindingLog(ctx context.Context, guild snowflake.ID, befo
 
 // settingsSection is the dashboard's settings section over the registered groups (every
 // group stays editable, a down module's too), their text and field errors rendered in each
-// request's locale (pick), their scope lines named by acc, a group whose module's mode is
+// request's locale (pick), their scope lines named by acc, their
+// history's members by ppl, a group whose module's mode is
 // stored other than running flagged for a restart.
 func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c settingsapi.Cache, acc settingsapi.Scopes,
-	running map[string]core.Mode,
+	ppl settingsapi.Directory, running map[string]core.Mode,
 ) (*settingsapi.API, error) {
 	eds := make([]settingsapi.Editor, len(set.groups))
 	for i, g := range set.groups {
@@ -739,6 +740,7 @@ func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c 
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: c, GuildID: guild, Locales: pick, Scopes: acc,
+		Revisions: set.registry, People: ppl,
 		Running: func(module string) core.Mode { return running[module] },
 	})
 	if err != nil {

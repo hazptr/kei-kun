@@ -236,7 +236,9 @@ func newAPIOn(t *testing.T, c settingsapi.Cache, p *i18n.Printer, groups ...sett
 // newAPIWith is the section over groups, cache c and the locale picker l.
 func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
-	a, err := settingsapi.New(settingsapi.Deps{Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}})
+	a, err := settingsapi.New(settingsapi.Deps{
+		Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}, Revisions: &revisions{}, People: named{},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1019,6 +1021,7 @@ func TestRoutes(t *testing.T) {
 	}
 	want := map[string]webapi.Kind{
 		"GET /groups": webapi.KindRead, "PATCH /groups/{group}": webapi.KindChange,
+		"GET /history": webapi.KindRead, "GET /groups/{group}/revisions/{revision}": webapi.KindRead,
 		"GET /guild/channels": webapi.KindRead, "GET /guild/roles": webapi.KindRead,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -1029,12 +1032,15 @@ func TestRoutes(t *testing.T) {
 func TestNew(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Fixed{Printer: english(t)}
+	rev := &revisions{}
 	for _, d := range []settingsapi.Deps{
-		{GuildID: guild, Locales: p, Scopes: scopeNames{}},
-		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}},
-		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}},
-		{Cache: testCache(t), GuildID: guild, Locales: p},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Groups: []settingsapi.Editor{nil}},
+		{GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
+		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
+		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}, Revisions: rev, People: named{}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Revisions: rev, People: named{}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, People: named{}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Groups: []settingsapi.Editor{nil}},
 	} {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)

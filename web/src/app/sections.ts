@@ -22,6 +22,14 @@ export interface Section {
   readonly nav?: ComponentType<SectionNavProps>;
   /** The section's panels on the member page (/members/<id>, ADR 0013 §8). */
   readonly memberPanels?: readonly MemberPanel[];
+  /** The section's tab on the audit page, at /audit/<name>. */
+  readonly auditTab?: AuditTab;
+}
+
+/** A tab of the audit page, for the viewers of its section. */
+export interface AuditTab {
+  readonly title: MessageId;
+  readonly component: ComponentType;
 }
 
 /**

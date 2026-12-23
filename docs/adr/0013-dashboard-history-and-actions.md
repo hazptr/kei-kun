@@ -1385,7 +1385,7 @@ accrue before their pages.
 - **15. `audit-dashboard`** (done 2026-12-13, branch `adr13-audit`; Amendments), after 1: `GET /api/audit`, `GET /api/binding` (`BindingLog`), the audit
   index migration, the Audit page with its Dashboard and Binding tabs. *Done*: database tests of
   both lists and their keysets; Binding refused to staff (`403` `admin_only`); Vitest; screenshots.
-- **16. `audit-settings`**, after 15: `GET /api/m/settings/history?group=&user=&from=&to=` and
+- **16. `audit-settings`** (done 2026-12-23, branch `settings-history`; Amendments), after 15: `GET /api/m/settings/history?group=&user=&from=&to=` and
   `GET /api/m/settings/groups/{group}/history` (ADR 0006 §8's route, on this ADR's cursor), both
   under `settings.view` with `access` excluded; the Settings tab and a *History* link in each
   settings page's header opening it filtered to the group. *Done*: per-key old and new text across
@@ -1951,3 +1951,27 @@ sections (§13) are amendments with their modules.
     of 100,000 took 97,051 rows a page, now 51. From and To have none.
   - **App messages**: a hit keeps the user-installed app and a failed delete of its message (not in
     `error`, which the ban counter reads), and the page shows both as the alert does.
+- 2026-12-23, `audit-settings` (slice 16), with restore:
+  - **One route**, `GET /api/m/settings/history?group=`: the per-group `GET …/groups/{group}/history` of
+    ADR 0006 §8 isn't built, since the *History* links open the tab filtered to the group. Rows name
+    their groups, settings and people; `via` is `seed`, `cli` or `dashboard`, the ways a group is written.
+  - **Who** (§4, §10's "staff"): `settings.view`, as the settings pages. The tab belongs to the settings
+    section (`Section.auditTab`, like `memberPanels`), so it shows with the section, also to a viewer
+    without `dashboard.audit`.
+  - **Values are worded**, not `FormatText`'s text: labels, names, and for a list the entries that went
+    and came. A channel the viewer can't see is its ID, as on the settings pages. A revision's
+    predecessor is the row before it, whatever its number. Removed groups, settings and choices show as stored.
+  - **No index**: rows are picked by the primary key's guild prefix and sorted by `(at, grp, version)`;
+    a few thousand revisions at most.
+  - **Live** ([ADR 0029](0029-live-dashboard.md) §4): a `useList`, its rows told apart by group and
+    revision and ordered as the server orders them.
+  - **Restore**: no ADR described going back to a revision; the operator asked for it on 2026-12-12.
+    There is no restore route. *Restore* opens the group's form with the revision's values as unsaved
+    changes (`GET /groups/{group}/revisions/{revision}`), and *Save* is the ordinary `PATCH`: its
+    validation, version check, capabilities and new revision. The form marks each change, so it is the
+    preview. A value no longer valid is filled in as it was and refused on save; settings that are gone, of
+    another kind now or read-only for the viewer keep their value and are named. A *Reload* onto a newer
+    revision works out the restore again, without what was taken back by hand. Offered with
+    `settings.<group>`; not for `modules` and `filing`, which other forms edit.
+  - **Secrets**: no setting holds one (they are environment variables or tables of their own), and the
+    history shows only what the settings pages show.

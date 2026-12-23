@@ -346,9 +346,6 @@ describe("binding tab", () => {
     await screen.findByText("No results.");
     expect(router.state.location.pathname).toBe("/audit");
     expect(screen.queryByRole("link", { name: "Binding" })).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Audit logs" }).className).toContain(
-      "grid-cols-1",
-    );
     expect(calls).not.toContain("/api/binding");
   });
 });

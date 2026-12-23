@@ -45,3 +45,33 @@ SELECT version, value, before, actor_id, via, at FROM (
 WHERE sqlc.narg(before_version)::bigint IS NULL OR version < sqlc.narg(before_version)::bigint
 ORDER BY version DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: ListRevisions :many
+-- Every group's versions but those of the groups in left_out, newest first, each with the document
+-- it replaced (NULL for a group's first); every filter is optional, and before_at with before_grp
+-- and before_version continue below that row. The page's rows are picked before their predecessors
+-- are looked up.
+SELECT page.grp, page.version, page.value, prev.value AS before, page.actor_id, page.via, page.at
+FROM (
+    SELECT a.grp, a.version, a.value, a.actor_id, a.via, a.at
+    FROM guild_settings_audit a
+    WHERE a.guild_id = sqlc.arg(guild_id)
+      AND a.grp <> ALL (sqlc.arg(left_out)::text[])
+      AND (sqlc.narg(grp)::text IS NULL OR a.grp = sqlc.narg(grp)::text)
+      AND (sqlc.narg(actor_id)::bigint IS NULL OR a.actor_id = sqlc.narg(actor_id)::bigint)
+      AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.at >= sqlc.narg(from_at)::timestamptz)
+      AND (sqlc.narg(to_at)::timestamptz IS NULL OR a.at < sqlc.narg(to_at)::timestamptz)
+      AND (sqlc.narg(before_at)::timestamptz IS NULL
+           OR (a.at, a.grp COLLATE "C", a.version)
+              < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_grp)::text COLLATE "C", sqlc.arg(before_version)::bigint))
+    ORDER BY a.at DESC, a.grp COLLATE "C" DESC, a.version DESC
+    LIMIT sqlc.arg(max_rows)
+) page
+LEFT JOIN LATERAL (
+    SELECT p.value
+    FROM guild_settings_audit p
+    WHERE p.guild_id = sqlc.arg(guild_id) AND p.grp = page.grp AND p.version < page.version
+    ORDER BY p.version DESC
+    LIMIT 1
+) prev ON true
+ORDER BY page.at DESC, page.grp COLLATE "C" DESC, page.version DESC;

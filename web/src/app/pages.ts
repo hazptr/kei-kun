@@ -6,9 +6,12 @@ import type { Page } from "@/api/gen/webapi";
 /** The pages a list has loaded, newest first. */
 export type Pages<P> = InfiniteData<P, string>;
 
+/** What tells a row from the others: its number, or a text the list orders by `newer`. */
+export type RowId = number | string;
+
 /** What tells a list's rows apart and orders them. */
 export interface Order<T> {
-  readonly id: (row: T) => number;
+  readonly id: (row: T) => RowId;
   /** Whether the list has `a` before `b`; default: a higher ID. */
   readonly newer?: ((a: T, b: T) => boolean) | undefined;
 }
@@ -79,14 +82,14 @@ export function mergePages<T, P extends Page<T>>(
 }
 
 /** Each row as `now` has it; the same object when nothing changed. */
-function updated<T>(rows: readonly T[], now: ReadonlyMap<number, T>, id: Order<T>["id"]): T[] {
+function updated<T>(rows: readonly T[], now: ReadonlyMap<RowId, T>, id: Order<T>["id"]): T[] {
   return rows.map((r) => {
     const n = now.get(id(r));
     return n === undefined ? r : replaceEqualDeep(r, n);
   });
 }
 
-function byId<T>(rows: readonly T[], id: Order<T>["id"]): Map<number, T> {
+function byId<T>(rows: readonly T[], id: Order<T>["id"]): Map<RowId, T> {
   return new Map(rows.map((r) => [id(r), r]));
 }
 

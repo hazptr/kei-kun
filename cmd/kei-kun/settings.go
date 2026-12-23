@@ -43,6 +43,8 @@ type botSettings struct {
 	emoji       group[emoji.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
+	// registry holds them, for the settings history.
+	registry *settings.Registry
 	// modes are the feature modules' modes, the modules group read key by key at start
 	// (settings.ModesOf: a value that doesn't read is Off), modeProblems what didn't read, and
 	// modulesGroup the group, which the Modules page and the start's post read (nil in tests that
@@ -176,7 +178,7 @@ func loadSettings(ctx context.Context, reg *settings.Registry, locales []setting
 			return botSettings{}, err
 		}
 	}
-	s.groups = reg.Groups()
+	s.groups, s.registry = reg.Groups(), reg
 	g, ok := reg.Group(settings.ModulesGroup)
 	if !ok {
 		return botSettings{}, errors.New("settings group modules: not found after Register")

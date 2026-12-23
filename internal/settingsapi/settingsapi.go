@@ -1,7 +1,8 @@
 // Package settingsapi is the dashboard's settings section (ADR 0006 §8): it lists every settings
 // group with its fields for the form, saves a change to one group through settings.Group.Set (so
-// it is validated, stored, audited and live as every editor's is), and lists the server's
-// channels and roles from the bot's cache for the pickers. An editor, like settingscli: it
+// it is validated, stored, audited and live as every editor's is), lists the groups' revisions
+// with what each changed, and lists the server's channels and roles from the bot's cache for the
+// pickers. An editor, like settingscli: it
 // imports shared packages only, and only cmd/kei-kun imports it.
 package settingsapi
 
@@ -23,6 +24,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -38,6 +40,17 @@ type Editor interface {
 	Defaults() (map[string]json.RawMessage, error)
 	Snapshot() settings.Doc
 	Set(ctx context.Context, a settings.Actor, p settings.Patch) (settings.Doc, error)
+	History(ctx context.Context, before int64, limit int) ([]settings.Change, error)
+}
+
+// Revisions lists every group's revisions (*settings.Registry).
+type Revisions interface {
+	History(ctx context.Context, f settings.HistoryFilter) ([]settings.GroupChange, error)
+}
+
+// Directory names people (people.Resolver).
+type Directory interface {
+	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
 // Cache is what the section reads from the bot's gateway caches (the client's Caches): channels
@@ -72,6 +85,9 @@ type Deps struct {
 	Locales locales
 	// Scopes names the groups of each group's scope lines; required.
 	Scopes Scopes
+	// Revisions lists the groups' history and People names its members; required.
+	Revisions Revisions
+	People    Directory
 	// Running is the mode each feature module runs in (ADR 0020 §5), "" for a name that is no
 	// feature module: a group's Restart is also set when the modules group stores another mode
 	// for its module, and the modules group's when it does for any. nil: no mode applies.
@@ -85,6 +101,8 @@ type API struct {
 	guildID snowflake.ID
 	locales locales
 	scopes  Scopes
+	history Revisions
+	people  Directory
 	running func(module string) core.Mode
 }
 
@@ -101,6 +119,10 @@ func New(deps Deps) (*API, error) {
 		return nil, errors.New("settingsapi: no locales")
 	case deps.Scopes == nil:
 		return nil, errors.New("settingsapi: no scopes")
+	case deps.Revisions == nil:
+		return nil, errors.New("settingsapi: no revisions")
+	case deps.People == nil:
+		return nil, errors.New("settingsapi: no directory")
 	}
 	groups := make([]Editor, 0, len(deps.Groups))
 	for _, g := range deps.Groups {
@@ -113,7 +135,7 @@ func New(deps Deps) (*API, error) {
 	}
 	return &API{
 		groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales, scopes: deps.Scopes,
-		running: deps.Running,
+		history: deps.Revisions, people: deps.People, running: deps.Running,
 	}, nil
 }
 
@@ -135,6 +157,8 @@ func (a *API) API(r *webapi.Router) {
 	view := r.Need(CapView)
 	webapi.Get(view, PathGroups, a.index)
 	webapi.Patch(view, PathGroup, a.patch)
+	webapi.Get(view, PathHistory, a.revisions)
+	webapi.Get(view, PathRevision, a.revision)
 	webapi.Get(view, PathChannels, a.channels)
 	webapi.Get(view, PathRoles, a.roles)
 }

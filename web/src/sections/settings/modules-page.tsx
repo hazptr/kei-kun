@@ -12,6 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { HistoryLink } from "./history-link";
 import {
   changedModules,
   ModeControl,
@@ -32,9 +33,13 @@ import { useGroups } from "./queries";
  */
 export function ModulesPage() {
   const modules = useModules();
+  const group = modulesGroupOf(useGroups().data);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 pb-4">
-      <h1 className="font-semibold text-2xl">{t("modes.title")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-semibold text-2xl">{t("modes.title")}</h1>
+        {group !== undefined && <HistoryLink group={group} />}
+      </div>
       {modules.data !== undefined ? (
         <ModulesView modules={modules.data} />
       ) : modules.isPending ? (

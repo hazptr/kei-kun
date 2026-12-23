@@ -119,6 +119,7 @@ function answers(): Record<string, unknown> {
         modulesGroupFixture(),
       ],
     },
+    "/api/m/settings/history": { items: [], next: "", people: {} },
     "/api/m/settings/guild/channels": { channels },
     "/api/m/settings/guild/roles": { roles },
     "/api/m/antispam/notice": notice,
@@ -282,6 +283,7 @@ describe("a minute of each page", () => {
       { "/api/access": 6, "/api/access/history": 6, [`/api/access/check/${ana}`]: 1 },
     ],
     ["/audit", { "/api/audit": 6 }],
+    ["/audit/settings?group=antispam", { "/api/m/settings/history": 6 }],
     ["/audit/binding", { "/api/binding": 6 }],
     [
       `/members/${ana}`,

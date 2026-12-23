@@ -107,7 +107,7 @@ export interface AccessRecord<V> {
   /** Saves a change of the row, unless the record changed elsewhere; what it saved is no edit
    * any more. */
   readonly save: (change: AccessChange) => void;
-  readonly reload: () => Promise<void>;
+  readonly reload: () => Promise<unknown>;
   readonly discard: () => void;
 }
 

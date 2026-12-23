@@ -76,5 +76,29 @@
   "cap_protected_help": "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories.",
   "@cap_protected_help": {
     "description": "Capability help (settings.protected)."
+  },
+  "value_on": "On",
+  "@value_on": {
+    "description": "Settings history: a switch's value."
+  },
+  "value_off": "Off",
+  "@value_off": {
+    "description": "Settings history: a switch's value, or no channel for a feature an unset channel turns off."
+  },
+  "value_part": "{name}: {value}",
+  "@value_part": {
+    "description": "Settings history: one part of an entry of a list setting. name is the part's label (Duration), value its value (10 minutes, #news).",
+    "placeholders": { "name": { "type": "String" }, "value": { "type": "String" } },
+    "example": { "name": "Duration", "value": "10m" }
+  },
+  "value_named": "{name} ({id})",
+  "@value_named": {
+    "description": "Settings history: a role or channel whose name another one in the same change has. name has its @ or #.",
+    "placeholders": { "name": { "type": "String" }, "id": { "type": "String" } },
+    "example": { "name": "#general", "id": "1188000000000000472" }
+  },
+  "sep_parts": ", ",
+  "@sep_parts": {
+    "description": "Settings history: separator between the parts of an entry of a list setting (Action: Warn, Duration: 10m)."
   }
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -26,6 +27,12 @@ const PathChannels = "/guild/channels"
 
 // PathRoles is GET: the role picker (Roles).
 const PathRoles = "/guild/roles"
+
+// PathHistory is GET: every group's revisions (History).
+const PathHistory = "/history"
+
+// PathRevision is GET: one group's document at a revision, for restoring it (Revision).
+const PathRevision = "/groups/{group}/revisions/{revision}"
 
 // Index is GET /api/m/settings/groups: every settings group, in registration order.
 type Index struct {
@@ -221,6 +228,63 @@ type Role struct {
 	// Managed: owned by an integration (a bot's own role, a booster role); no member can be
 	// given it by hand.
 	Managed bool `json:"managed"`
+}
+
+// History is GET /api/m/settings/history: a page of the groups' revisions, newest first, the
+// access group's left out (the Access page lists them). ?group=, ?user=, ?from= and ?to= filter,
+// each given once; ?before= and ?limit= page.
+type History struct {
+	Items []HistoryEntry `json:"items"`
+	Next  string         `json:"next"`
+	// People name the members of the page's revisions, by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// HistoryEntry is one revision of a group.
+type HistoryEntry struct {
+	Group    string    `json:"group"` // the group's key, a group the bot no longer has included
+	Title    string    `json:"title"` // its title; the key for a group the bot no longer has
+	Revision int64     `json:"revision"`
+	At       time.Time `json:"at"`
+	// By is the member who saved it; "" for the first start or a CLI write that named nobody.
+	By  string `json:"by"`
+	Via string `json:"via"` // as Group.Via
+	// Changes are the settings it changed: those the group has in form order, then the keys it no
+	// longer has. [] for the first start and for a revision that changed no value.
+	Changes []SettingChange `json:"changes"`
+	// Unreadable: what is stored isn't a settings document, so Changes is [] and nothing is known of them.
+	Unreadable bool `json:"unreadable"`
+}
+
+// SettingChange is one setting's old and new value, rendered for the viewer.
+type SettingChange struct {
+	Key   string `json:"key"`
+	Label string `json:"label"` // the key for a setting the group no longer has
+	// Entries: the value is a list, and Before and After hold only the entries that went and came.
+	Entries bool         `json:"entries"`
+	Before  SettingValue `json:"before"`
+	After   SettingValue `json:"after"`
+}
+
+// SettingValue is a setting's value in a revision.
+type SettingValue struct {
+	// Text is the value as text: a list's entries, else one text; [] when it isn't set.
+	Text []string `json:"text"`
+	// Default: the revision didn't hold the setting, so it followed its default (Text is today's).
+	Default bool `json:"default"`
+}
+
+// Revision is GET /api/m/settings/groups/{group}/revisions/{revision}: what the form fills in to
+// restore the revision; a PATCH saves it like any change.
+type Revision struct {
+	Revision int64 `json:"revision"`
+	// Values are the revision's values by key, as Field.Value describes, whether or not they are
+	// still valid. A setting in neither Values nor Lost followed its default.
+	Values map[string]jsontext.Value `json:"values"`
+	// Lost are what it can't bring back, sorted: the keys of settings the group no longer has and of
+	// values of another kind than the setting's now, and "key.part" for a part a list setting's
+	// entries no longer have.
+	Lost []string `json:"lost"`
 }
 
 // Error codes of this section, besides webapi's.

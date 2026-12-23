@@ -121,8 +121,9 @@ export interface FormBase<T, E extends Edits<T>> {
   readonly base: T;
   /** Set while the edits can't be saved: show it (ConflictNotice) and keep Save off. */
   readonly conflict: Conflict<T> | null;
-  /** Takes the newer record, fetched when it isn't at hand. */
-  readonly reload: () => Promise<void>;
+  /** Takes the newer record, fetched when it isn't at hand, and answers it; undefined when that
+   * failed. */
+  readonly reload: () => Promise<T | undefined>;
   /** Drops the edits. */
   readonly discard: () => void;
 }
@@ -164,6 +165,7 @@ export function useFormBase<T, E extends Edits<T>>(o: BaseOptions<T, E>): FormBa
       setEdits((e) => (e === null ? null : (onto?.(e, theirs) ?? null)));
       save.reset();
     }
+    return theirs;
   };
   const discard = () => {
     setEdits(null);

@@ -49,7 +49,7 @@ export function ConflictNotice<T>({
   readonly detail?: (theirs: T) => ReactNode;
   /** The button's label: what becomes of the edits. */
   readonly action?: string;
-  readonly onReload: () => Promise<void>;
+  readonly onReload: () => Promise<unknown>;
 }) {
   if (conflict === null) {
     return null;

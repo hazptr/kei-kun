@@ -7,6 +7,7 @@ import {
   BindingBound,
   type BindingEntry,
   BindingUnbound,
+  CapAudit,
   CapSetup,
   PathAudit,
   PathBinding,
@@ -31,31 +32,45 @@ import {
 } from "./list";
 import { useList } from "./list-data";
 import { memberPath, nameOf, type People, PersonName, usePagePeople } from "./people";
-import { SectionsContext } from "./sections";
+import { SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
 
-// The audit page (ADR 0013 §10): the dashboard's audit trail for staff, the binding log for
-// holders of dashboard.setup. Its filters live in the URL.
+// The audit page (ADR 0013 §10): the dashboard's audit trail for staff, the sections' own tabs
+// (the settings history), the binding log for holders of dashboard.setup. Its filters live in the URL.
 
-/** The page: title, the tabs (Binding with dashboard.setup only) and the open tab. */
+/** The tabs of the sections the viewer has: their name and title. */
+function useSectionTabs(): { readonly name: string; readonly title: MessageId }[] {
+  const { me } = useSession();
+  const bundled = useContext(SectionsContext);
+  return visibleSections(me).flatMap((s) => {
+    const tab = bundled.find((b) => b.name === s.name)?.auditTab;
+    return tab === undefined ? [] : [{ name: s.name, title: tab.title }];
+  });
+}
+
+/** The page: title, the tabs the viewer may open and the open one. */
 export function AuditPage() {
   const { me } = useSession();
-  const binding = me.caps.includes(CapSetup);
+  const tabs = useSectionTabs();
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("audit.title")}</h1>
       <nav
         aria-label={t("audit.tabs")}
-        className={cn(
-          "grid w-full rounded-lg bg-muted p-1 sm:w-fit",
-          binding ? "grid-cols-2 sm:min-w-80" : "grid-cols-1 sm:min-w-40",
-        )}
+        className="grid w-full auto-cols-fr grid-flow-col rounded-lg bg-muted p-1 sm:w-fit sm:auto-cols-[10rem]"
       >
-        <Tab to="/audit" end>
-          {t("audit.dashboard")}
-        </Tab>
-        {binding && <Tab to="/audit/binding">{t("audit.binding")}</Tab>}
+        {me.caps.includes(CapAudit) && (
+          <Tab to="/audit" end>
+            {t("audit.dashboard")}
+          </Tab>
+        )}
+        {tabs.map((s) => (
+          <Tab key={s.name} to={`/audit/${s.name}`}>
+            {t(s.title)}
+          </Tab>
+        ))}
+        {me.caps.includes(CapSetup) && <Tab to="/audit/binding">{t("audit.binding")}</Tab>}
       </nav>
       <Outlet />
     </div>
@@ -153,8 +168,19 @@ function filterSearch(f: AuditFilters): URLSearchParams {
 
 const noFilters: AuditFilters = { member: "", section: "", failed: false, from: "", to: "" };
 
-/** The dashboard tab: filters, chips and the audit trail. */
+/** The dashboard tab; without dashboard.audit, the first tab the viewer has. */
 export function DashboardAudit() {
+  const { me } = useSession();
+  const [first] = useSectionTabs();
+  return me.caps.includes(CapAudit) || first === undefined ? (
+    <AuditTrail />
+  ) : (
+    <Navigate to={`/audit/${first.name}`} replace />
+  );
+}
+
+/** The audit trail: filters, chips and rows. */
+function AuditTrail() {
   const [params, setParams] = useSearchParams();
   const filters = auditFilters(params);
   const isMobile = useIsMobile();

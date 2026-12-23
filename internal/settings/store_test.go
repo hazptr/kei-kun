@@ -835,3 +835,110 @@ func TestStored(t *testing.T) {
 		t.Errorf("another guild: %v, %v", ok, err)
 	}
 }
+
+// TestRegistryHistory: every group's revisions in one list, newest first, each with the document
+// it replaced; the filters; paging row by row, revisions of one moment included; another server's
+// left out.
+func TestRegistryHistory(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	other := newRegistry(t, pool, guild+1)
+	registerSample(t, other, nil)
+	r := newRegistry(t, pool, guild)
+	registerSample(t, r, nil)
+	add := func(grp string, version int, doc, actor, via, at string) {
+		t.Helper()
+		if version == 1 {
+			if _, err := pool.Exec(t.Context(), `INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, $2, '{}', 1)`,
+				int64(guild), grp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO guild_settings_audit (guild_id, grp, version, value, actor_id, via, at)
+			VALUES ($1, $2, $3, $4::jsonb, nullif($5, '')::bigint, $6, $7::timestamptz)`,
+			int64(guild), grp, version, doc, actor, via, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE guild_settings_audit SET at = '2026-01-01T00:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	add("gone", 1, `{"a":1}`, "", "seed", "2026-01-02T00:00:00Z")
+	add("gone", 3, `{"a":2}`, "7", "dashboard", "2026-01-04T00:00:00Z") // version 2's row is missing
+	add("sample", 2, `{"count":9}`, "7", "dashboard", "2026-01-04T00:00:00Z")
+	add("sample", 3, `{"count":10}`, "", "cli", "2026-01-04T00:00:00Z")
+	add("access", 1, `{}`, "", "seed", "2026-01-05T00:00:00Z")
+
+	list := func(f HistoryFilter) []string {
+		t.Helper()
+		if f.Limit == 0 {
+			f.Limit = 100
+		}
+		rows, err := r.History(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, 0, len(rows))
+		for _, c := range rows {
+			out = append(out, c.Group+" "+strconv.FormatInt(c.Version, 10)+" "+string(c.Before["a"])+string(c.Before["count"]))
+		}
+		return out
+	}
+	day := func(d int) *time.Time {
+		at := time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC)
+		return &at
+	}
+	all := []string{"sample 3 9", "sample 2 " + strconv.Itoa(sampleDefault().Count), "gone 3 1", "gone 1 ", "sample 1 "}
+	for _, tt := range []struct {
+		name string
+		f    HistoryFilter
+		want []string
+	}{
+		{"all but access", HistoryFilter{Except: []string{"access"}}, all},
+		{"a group", HistoryFilter{Group: "gone"}, all[2:4]},
+		{"a group left out", HistoryFilter{Group: "access", Except: []string{"access"}}, []string{}},
+		{"a member", HistoryFilter{Actor: 7}, all[1:3]},
+		{"dates, To exclusive", HistoryFilter{From: day(2), To: day(4)}, all[3:4]},
+		{"a limit", HistoryFilter{Except: []string{"access"}, Limit: 2}, all[:2]},
+	} {
+		if got := list(tt.f); !slices.Equal(got, tt.want) {
+			t.Errorf("%s = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	var paged []string
+	f := HistoryFilter{Except: []string{"access"}, Limit: 1}
+	for {
+		rows, err := r.History(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		paged = append(paged, list(f)...)
+		f.Before = &Position{At: rows[0].At, Group: rows[0].Group, Version: rows[0].Version}
+	}
+	if !slices.Equal(paged, all) {
+		t.Errorf("row by row = %q, want %q", paged, all)
+	}
+	if _, err := r.History(t.Context(), HistoryFilter{}); err == nil {
+		t.Error("limit 0 accepted")
+	}
+	// Rows that aren't documents, and the one after them, come without their documents.
+	add("gone", 4, `[1]`, "7", "cli", "2026-01-06T00:00:00Z")
+	add("gone", 5, `null`, "", "cli", "2026-01-07T00:00:00Z")
+	add("gone", 6, `{"a":3}`, "", "cli", "2026-01-08T00:00:00Z")
+	add("gone", 7, `{"a":4}`, "", "cli", "2026-01-09T00:00:00Z")
+	rows, err := r.History(t.Context(), HistoryFilter{Group: "gone", Limit: 100})
+	if err != nil || len(rows) != 6 {
+		t.Fatalf("with unreadable rows: %d rows, %v", len(rows), err)
+	}
+	for i, want := range []bool{false, true, true, true, false, false} {
+		if c := rows[i]; c.Unreadable != want || want && (c.Before != nil || c.After != nil) || !want && c.After == nil {
+			t.Errorf("version %d = %+v, unreadable want %v", c.Version, c, want)
+		}
+	}
+	if rows[3].ActorID != 7 || rows[3].Via != ViaCLI {
+		t.Errorf("unreadable row = %+v", rows[3])
+	}
+}

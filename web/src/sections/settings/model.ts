@@ -1,5 +1,12 @@
-import type { Channel, Field, Group, Index, Item, Role } from "@/api/gen/settingsapi";
-import { PathChannels, PathGroup, PathGroups, PathRoles } from "@/api/gen/settingsapi";
+import type { Channel, Field, Group, Index, Item, Revision, Role } from "@/api/gen/settingsapi";
+import {
+  PathChannels,
+  PathGroup,
+  PathGroups,
+  PathHistory,
+  PathRevision,
+  PathRoles,
+} from "@/api/gen/settingsapi";
 import type { FieldError } from "@/api/gen/webapi";
 import { list, type MessageId, relativeTime, t } from "@/app/strings";
 
@@ -13,6 +20,24 @@ export const rolesPath = `${base}${PathRoles}`;
 /** PATCH's path for one group. */
 export function groupPath(name: string): string {
   return `${base}${PathGroup.replace("{group}", encodeURIComponent(name))}`;
+}
+
+/** GET's path for the groups' revisions. */
+export const historyPath = `${base}${PathHistory}`;
+
+/** GET's path for one group's document at a revision. */
+export function revisionPath(name: string, revision: number): string {
+  return `${base}${PathRevision.replace("{group}", encodeURIComponent(name)).replace("{revision}", String(revision))}`;
+}
+
+/** The settings history's page, of one group. */
+export function historyPage(name: string): string {
+  return `/audit/settings?group=${encodeURIComponent(name)}`;
+}
+
+/** The form's page with a revision to fill in (GroupPage). */
+export function restorePage(name: string, revision: number): string {
+  return `/m/settings/${name}?restore=${revision}`;
 }
 
 export const groupsKey = ["settings", "groups"] as const;
@@ -357,6 +382,65 @@ export interface Draft {
 
 export function draftSize(d: Draft | null): number {
   return d === null ? 0 : Object.keys(d.values).length + d.reset.length;
+}
+
+/**
+ * The changes that bring `g` back to `r`: the old value of each setting that differs now, whether or
+ * not it is still valid, and a reset for one that followed its default. `kept` are the labels of
+ * the settings that stay as they are though the revision held something else: gone or of another
+ * kind since (by key when gone), or read-only for this viewer.
+ */
+export function restoring(
+  g: Group,
+  r: Revision,
+): { readonly draft: Draft | null; readonly kept: readonly string[] } {
+  const fields = fieldsOf(g);
+  const kept: string[] = [];
+  const values: Record<string, FormValue> = {};
+  const reset: string[] = [];
+  for (const [k, f] of fields) {
+    if (r.lost.includes(k)) {
+      kept.push(f.label);
+      continue;
+    }
+    const held = Object.hasOwn(r.values, k);
+    const old = held ? formValue(f, r.values[k]) : null;
+    if (held ? sameValue(f, old, formValue(f, f.value)) : !f.stored) {
+      continue;
+    }
+    if (f.readOnly) {
+      kept.push(f.label);
+    } else if (held) {
+      values[k] = old;
+    } else {
+      reset.push(k);
+    }
+  }
+  kept.push(...r.lost.filter((k) => !fields.has(k)));
+  const draft: Draft = { base: g, values, reset, elsewhere: {} };
+  return { draft: draftSize(draft) === 0 ? null : draft, kept };
+}
+
+const keysOf = (d: Draft | null): string[] =>
+  d === null ? [] : [...Object.keys(d.values), ...d.reset];
+
+/** The settings `r` changes on `d`'s base that `d` doesn't: taken back by hand. */
+export function takenBack(d: Draft, r: Revision): string[] {
+  const held = keysOf(d);
+  return keysOf(restoring(d.base, r).draft).filter((k) => !held.includes(k));
+}
+
+/**
+ * `d`, changes that restore `r`, moved onto `g` (rebase, marking): with those `r` needs only since
+ * `g`, but for the settings taken back by hand, now or before (`out`).
+ */
+export function restoreOnto(d: Draft, g: Group, r: Revision, out: readonly string[]): Draft | null {
+  const { draft: all } = restoring(g, r);
+  const skip = new Set([...keysOf(d), ...takenBack(d, r), ...out]);
+  const added = Object.entries(all?.values ?? {}).filter(([k]) => !skip.has(k));
+  const values = { ...d.values, ...Object.fromEntries(added) };
+  const reset = [...d.reset, ...(all?.reset ?? []).filter((k) => !skip.has(k))];
+  return rebase({ ...d, values, reset }, g, true);
 }
 
 /** `d` without what `sent` carried: the changes made while a save was in flight. */

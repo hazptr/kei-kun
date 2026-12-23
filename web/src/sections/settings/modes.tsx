@@ -359,7 +359,7 @@ interface SaveBarProps {
   /** Offer Save and restart (settings.protected and dashboard.setup, a restart policy). */
   readonly canRestart: boolean;
   readonly onDiscard: () => void;
-  readonly onReload: () => Promise<void>;
+  readonly onReload: () => Promise<unknown>;
   readonly onSave: (restart: boolean) => void;
 }
 

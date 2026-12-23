@@ -125,6 +125,9 @@ func (a *API) names(sees channelView) settings.Names {
 	return func(kind settings.Kind, id snowflake.ID) (string, bool) {
 		switch kind {
 		case settings.KindRole, settings.KindRoles:
+			if id == a.guildID {
+				return "@everyone", true // the role's own name has the "@"
+			}
 			if r, ok := a.cache.Role(a.guildID, id); ok {
 				return "@" + r.Name, true
 			}
