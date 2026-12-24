@@ -68,7 +68,8 @@ records is readable only through Discord (`/case`, `/history`, the log channels)
   (not one of the log channels, not in `modlog.ignored_channels`; `messageLogged` compares the
   event's channel ID only, so a thread under an ignored channel is logged today), and the author passes the
   *author rule* (not a bot or webhook, not the bot itself; for a delete the author is known only
-  when cached, so an uncached delete passes). An edit is logged when the cached text differs, or,
+  when cached, so an uncached delete passes). An edit is logged when the cached text differs (since
+  `attachments` also when a file was taken off, see the amendments), or,
   uncached, when Discord's edit time is within a minute (`freshEdit`). Whether a log channel is set
   decides only whether a post goes out. Bulk deletes follow the channel rule; their transcript lists
   every author, bots included.
@@ -968,6 +969,8 @@ Every slice that adds a list or a write is checked against these; its *Done* nam
    budget counted by distinct file and a 2 GB floor (§16).
 
 ### 16. Attachment copies
+
+As built, with what differs from this section: amendment `attachments`, 2026-12-24.
 
 Discord's attachment files go from the CDN soon after their message is deleted, and every link
 expires within about a day, so a copy has to be taken when the message arrives.
@@ -1975,3 +1978,30 @@ sections (§13) are amendments with their modules.
     `settings.<group>`; not for `modules` and `filing`, which other forms edit.
   - **Secrets**: no setting holds one (they are environment variables or tables of their own), and the
     history shows only what the settings pages show.
+- 2026-12-24, `attachments` (slices 6c, 6d), the copies themselves:
+  - **Off by default**, not on once the directory is set: compose sets the directory for everyone, so an
+    upgrade would have begun to keep members' files unasked. Migration 00065 turns a stored `true`, the
+    old default, off.
+  - **No `protected_until`** (dropped by migration 00064). A copy is kept exactly while a `message_cache` or
+    `message_log` row of its message lists its file; the hourly purge asks that of every copy, after it
+    has purged both tables. So the delete and edit writes stay as they are, a download that ends after
+    the delete needs no second look, a changed `message_log_ttl` moves copies and rows alike, and a file
+    is never kept without a message to show it on. Cost: one pass over the copies an hour, by primary key
+    in batches (some 45,000 rows at 7 days).
+  - **Eviction** takes the files of no logged message first, then the oldest by newest attachment, as before.
+  - **Nothing is copied without a dashboard**: nothing could show it.
+  - **The switch and the channel** are read again when a file's turn comes, and after its wait for the byte
+    bucket: turning copies off or ignoring a channel also stops what is queued.
+  - **A file taken off a message is an edit** (§6): it gets a row and a post, with the text as it was too, so
+    its copy is kept as long as a deleted message's. Told by the attachments' IDs: the signed URLs differ from
+    event to event. Without this, taking the file off was the way round the copies.
+  - **Deletes that fail half-way** (the rows gone, the file not) are noted in memory by hash, and every
+    purge deletes those no stored row names; a crash is the start sweep's. A file that can't be deleted stops
+    neither the purge nor eviction, and eviction doesn't count it: on a disk gone read-only it would drop every row. An entry the sweep can't delete is
+    logged and passed over, and a sweep that fails shows on the health row.
+  - **The start's re-enqueue** looks no further back than when the copies were switched on, by the settings'
+    history: files posted while they were off are never fetched.
+  - **Only the files a message is sent with**: Discord lets an edit take files away, not add them.
+  - **`forwarded`** marks a forwarded message's files in `message_cache`, so the start's re-enqueue leaves
+    them out as `onCreate` does.
+  - **Logging Off** runs no purge, for copies as for the cache and the log.

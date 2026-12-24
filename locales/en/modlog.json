@@ -146,6 +146,10 @@
   "@cap_messages_help": {
     "description": "Capability help (modlog.messages)."
   },
+  "post_files_off": "Files removed",
+  "@post_files_off": {
+    "description": "Mod log: heading over the files an edit took off a message."
+  },
   "health.unreadable": "Kept messages can't be read",
   "@health.unreadable": {
     "description": "Health problem of message logging: edits and deletes are logged without the message's text."
@@ -166,5 +170,70 @@
   "health.not_counted": "Not counted yet",
   "@health.not_counted": {
     "description": "Health figure's value: the cached messages were not counted since the bot started."
+  },
+  "health.copies": "Attachment copies",
+  "@health.copies": {
+    "description": "Health figure and the subject of its problems: the copies of files posted in logged channels."
+  },
+  "health.copies_used": "{used} / {budget}",
+  "@health.copies_used": {
+    "description": "Health figure's value: the disk space the attachment copies use, and the most they may use.",
+    "placeholders": {
+      "used": {
+        "type": "Size"
+      },
+      "budget": {
+        "type": "Size"
+      }
+    }
+  },
+  "health.downloads": "File downloads",
+  "@health.downloads": {
+    "description": "Health: the queue of files waiting to be copied."
+  },
+  "health.dir_unset": "No directory set",
+  "@health.dir_unset": {
+    "description": "Health problem of attachment copies: they are on, but the bot has no directory to keep them in (MODLOG_ATTACHMENT_DIR)."
+  },
+  "health.dir_missing": "Directory missing",
+  "@health.dir_missing": {
+    "description": "Health problem of attachment copies: their directory doesn't exist."
+  },
+  "health.dir_not_dir": "Not a directory",
+  "@health.dir_not_dir": {
+    "description": "Health problem of attachment copies: their path isn't a directory."
+  },
+  "health.dir_foreign": "Directory holds other files",
+  "@health.dir_foreign": {
+    "description": "Health problem of attachment copies: their directory has files that aren't the bot's, so it isn't used."
+  },
+  "health.dir_not_writable": "Directory not writable",
+  "@health.dir_not_writable": {
+    "description": "Health problem of attachment copies: the bot may not write to their directory."
+  },
+  "health.dir_unusable": "Directory can't be opened",
+  "@health.dir_unusable": {
+    "description": "Health problem of attachment copies: their directory can't be used, for another reason than the ones that have a message."
+  },
+  "health.no_dashboard": "No dashboard to show them",
+  "@health.no_dashboard": {
+    "description": "Health problem of attachment copies: they are on, but the dashboard, the only place that shows them, is off, so nothing is copied."
+  },
+  "health.low_disk": "Paused: under {free} free",
+  "@health.low_disk": {
+    "description": "Health problem of attachment copies: the disk is nearly full, so no file is copied until there is room.",
+    "placeholders": {
+      "free": {
+        "type": "Size"
+      }
+    }
+  },
+  "health.sweep_failed": "Start check failed",
+  "@health.sweep_failed": {
+    "description": "Health problem of attachment copies: their directory couldn't be compared with the database at the start, so nothing is copied, shown or deleted until it works; the bot keeps trying."
+  },
+  "health.files_dropped": "Full: files not copied",
+  "@health.files_dropped": {
+    "description": "Health problem of attachment copies: more files came than the queue holds, so some weren't copied."
   }
 }

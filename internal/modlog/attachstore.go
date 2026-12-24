@@ -10,8 +10,10 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -56,13 +58,17 @@ var (
 	ErrAttachDirNotWritable = errors.New("attachment directory not writable")
 )
 
+// errUnlink is a file that couldn't be deleted. Its rows are gone and it is loose, so whoever deletes
+// several goes on with the next.
+var errUnlink = errors.New("unlink attachment file")
+
 // ErrCopyExists is a commit for an attachment that already has a row: nothing changed.
 var ErrCopyExists = errors.New("attachment already recorded")
 
 // CopyState is an attachment_copies row's state.
 type CopyState string
 
-// The states of ADR 0013 §16.
+// The states of ADR 0013 §16. A stored row whose file is gone from the disk reads failed.
 const (
 	CopyStored   CopyState = "stored"
 	CopyTooLarge CopyState = "too_large"
@@ -112,9 +118,13 @@ type AttachmentStore struct {
 	// lockTimeout is lockedDBTimeout; tests shorten it.
 	lockTimeout time.Duration
 
-	mu    sync.Mutex // guards files and bytes
+	mu    sync.Mutex // guards files, bytes and loose
 	files int64
 	bytes int64
+	// loose are the files whose rows and file may be out of step: a delete or an insert failed half-way.
+	// settle puts them right; a crash is the start sweep's. The value is the size of a file that
+	// couldn't be deleted, else 0.
+	loose map[fileHash]int64
 }
 
 // OpenAttachmentStore opens dir as the attachment directory. It is refused, with copies off and
@@ -138,7 +148,7 @@ func OpenAttachmentStore(dir string, q db.DBTX) (*AttachmentStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open attachment directory: %w", err)
 	}
-	s := &AttachmentStore{root: root, db: q, lockTimeout: lockedDBTimeout}
+	s := &AttachmentStore{root: root, db: q, lockTimeout: lockedDBTimeout, loose: map[fileHash]int64{}}
 	if err := s.claim(); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -301,6 +311,63 @@ func (s *AttachmentStore) addTotals(files, bytes int64) {
 	s.mu.Unlock()
 }
 
+// mark notes sum as loose when err says a change to its file and rows didn't finish, and returns err.
+func (s *AttachmentStore) mark(sum fileHash, err error) error {
+	if err != nil {
+		s.mu.Lock()
+		if _, ok := s.loose[sum]; !ok {
+			s.loose[sum] = 0
+		}
+		s.mu.Unlock()
+	}
+	return err
+}
+
+// strand notes the size of a loose file that couldn't be deleted.
+func (s *AttachmentStore) strand(sum fileHash, size int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.loose[sum]; ok {
+		s.loose[sum] = size
+	}
+}
+
+// evictableBytes are the totals' bytes without the files that couldn't be deleted: dropping others
+// to make up for those would cost every copy on a disk that turned read-only.
+func (s *AttachmentStore) evictableBytes() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.bytes
+	for _, size := range s.loose {
+		n -= size
+	}
+	return n
+}
+
+// settle deletes the loose files no stored row names, each under its lock. One it can't settle stays
+// for the next time; a failed statement or an ended context leaves the rest for it too.
+func (s *AttachmentStore) settle(ctx context.Context) error {
+	s.mu.Lock()
+	sums := slices.Collect(maps.Keys(s.loose))
+	s.mu.Unlock()
+	var stuck error
+	n := 0
+	for _, sum := range sums {
+		err := s.drop(ctx, sum, nil)
+		if err != nil && !errors.Is(err, errUnlink) {
+			return err
+		}
+		if err != nil {
+			stuck = err
+			n++
+		}
+	}
+	if n > 0 {
+		return fmt.Errorf("%d attachment files can't be deleted, the last: %w", n, stuck)
+	}
+	return nil
+}
+
 func (s *AttachmentStore) lock(sum fileHash) *sync.Mutex { return &s.locks[sum[0]] }
 
 // TempFile is a download in progress: written to <2 hex>/.tmp-<16 hex> while hashing, then
@@ -415,7 +482,10 @@ func (t *TempFile) Commit(ctx context.Context, m CopyMeta) (CopyState, error) {
 	defer cancel()
 	state, err := t.commitLocked(ctx, sum, row)
 	t.done = true
-	return state, err
+	if errors.Is(err, ErrCopyExists) && !errors.Is(err, errUnlink) {
+		return state, err // nothing changed
+	}
+	return state, t.s.mark(sum, err)
 }
 
 // commitLocked is Commit's part under the hash's lock; the temp file is closed.
@@ -433,6 +503,9 @@ func (t *TempFile) commitLocked(ctx context.Context, sum fileHash, row copyRow) 
 		return s.insert(ctx, row)
 	}
 	linked, err := s.link(t.name, sum)
+	if errors.Is(err, errUnlink) {
+		s.addTotals(1, row.size) // still on the disk
+	}
 	if err != nil {
 		return "", errors.Join(err, s.removeTemp(t.name))
 	}
@@ -443,7 +516,7 @@ func (t *TempFile) commitLocked(ctx context.Context, sum fileHash, row copyRow) 
 	ok, err := insertCopy(ctx, s.db, row)
 	if err != nil {
 		// The insert may have committed all the same (a connection lost after COMMIT): the file
-		// stays rather than a stored row losing its file; the start sweep settles it.
+		// stays rather than a stored row losing its file; settle looks again.
 		return "", err
 	}
 	if !ok {
@@ -510,7 +583,7 @@ func (s *AttachmentStore) unlinkLocked(sum fileHash, size int64, counted bool) e
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("unlink attachment file: %w", err)
+		return fmt.Errorf("%w: %w", errUnlink, err)
 	}
 	if counted {
 		s.addTotals(-1, -size)
@@ -519,7 +592,7 @@ func (s *AttachmentStore) unlinkLocked(sum fileHash, size int64, counted bool) e
 }
 
 // evict deletes every stored row of sum's file and then the file, under its lock: the budget's
-// eviction and, with its own rows, Remove file. It returns the rows deleted.
+// eviction. It returns the rows deleted.
 func (s *AttachmentStore) evict(ctx context.Context, sum fileHash) (int64, error) {
 	l := s.lock(sum)
 	l.Lock()
@@ -528,18 +601,55 @@ func (s *AttachmentStore) evict(ctx context.Context, sum fileHash) (int64, error
 	defer cancel()
 	n, err := deleteStoredCopies(ctx, s.db, sum)
 	if err != nil {
-		return 0, err
+		return 0, s.mark(sum, err)
 	}
+	return n, s.mark(sum, s.unlinkPresent(sum))
+}
+
+// drop deletes the rows ids of sum's file, and the file once no stored row names it.
+func (s *AttachmentStore) drop(ctx context.Context, sum fileHash, ids []int64) error {
+	l := s.lock(sum)
+	l.Lock()
+	defer l.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, s.lockTimeout) // from the lock, as in Commit
+	defer cancel()
+	return s.mark(sum, s.dropLocked(ctx, sum, ids))
+}
+
+func (s *AttachmentStore) dropLocked(ctx context.Context, sum fileHash, ids []int64) error {
+	if len(ids) > 0 {
+		if err := deleteCopies(ctx, s.db, ids); err != nil {
+			return err
+		}
+	}
+	stored, err := attachmentStored(ctx, s.db, sum)
+	if err != nil {
+		return err
+	}
+	if !stored {
+		if uerr := s.unlinkPresent(sum); uerr != nil {
+			return uerr
+		}
+	}
+	s.mu.Lock()
+	delete(s.loose, sum) // in step again
+	s.mu.Unlock()
+	return nil
+}
+
+// unlinkPresent deletes sum's file if it is there, whatever its size, under its lock once no
+// stored row names it.
+func (s *AttachmentStore) unlinkPresent(sum fileHash) error {
 	fi, err := s.root.Lstat(sum.finalName())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return n, nil
+		return nil
 	case err != nil:
-		return n, fmt.Errorf("stat attachment file: %w", err)
+		return fmt.Errorf("%w: stat: %w", errUnlink, err)
 	case !fi.Mode().IsRegular():
-		return n, fmt.Errorf("attachment file %s: not a regular file", sum.finalName())
+		return fmt.Errorf("%w: %s: not a regular file", errUnlink, sum.finalName())
 	}
-	return n, s.unlinkLocked(sum, fi.Size(), true)
+	return s.unlinkLocked(sum, fi.Size(), true)
 }
 
 // Record writes the row of an attachment that wasn't stored: too_large, skipped, failed or gone,

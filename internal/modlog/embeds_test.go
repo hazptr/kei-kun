@@ -108,6 +108,13 @@ func TestEditEmbed(t *testing.T) {
 			t.Errorf("%s: description %q", c.name, e.Description)
 		}
 	}
+	old := &CachedMessage{Content: "same", Attachments: []Attachment{
+		{ID: 1, Filename: "kept.png"}, {ID: 2, Filename: "off.png", URL: "u"}, {ID: 3, Filename: "forwarded.png", Forwarded: true},
+	}}
+	off, _ := field(EditEmbed(old, CachedMessage{Content: "same", Attachments: []Attachment{{ID: 1}}}, "u", at()), "Files removed")
+	if off.Value != "[off.png](u) (0 B)\n" {
+		t.Errorf("files removed %q", off.Value)
+	}
 	long := strings.Repeat("z", 5000)
 	e := EditEmbed(&CachedMessage{Content: long}, CachedMessage{Content: long}, "u", at())
 	for _, f := range e.Fields {

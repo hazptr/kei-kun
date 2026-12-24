@@ -297,6 +297,47 @@ func (q *Queries) SeedSettings(ctx context.Context, db DBTX, arg SeedSettingsPar
 	return i, err
 }
 
+const settingSince = `-- name: SettingSince :many
+SELECT a.at
+FROM guild_settings_audit a
+WHERE a.guild_id = $1 AND a.grp = $2 AND a.version > coalesce((
+    SELECT max(b.version)
+    FROM guild_settings_audit b
+    JOIN guild_settings s ON s.guild_id = b.guild_id AND s.grp = b.grp
+    WHERE b.guild_id = $1 AND b.grp = $2
+      AND b.value -> $3::text IS DISTINCT FROM s.value -> $3::text), 0)
+ORDER BY a.version
+LIMIT 1
+`
+
+type SettingSinceParams struct {
+	GuildID int64
+	Grp     string
+	Key     string
+}
+
+// When a setting took the value it has: the first version after the last with another value, or
+// without one. No row for a group without history.
+func (q *Queries) SettingSince(ctx context.Context, db DBTX, arg SettingSinceParams) ([]time.Time, error) {
+	rows, err := db.Query(ctx, settingSince, arg.GuildID, arg.Grp, arg.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []time.Time
+	for rows.Next() {
+		var at time.Time
+		if err := rows.Scan(&at); err != nil {
+			return nil, err
+		}
+		items = append(items, at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateSettings = `-- name: UpdateSettings :one
 UPDATE guild_settings
 SET value = $1::jsonb, version = version + 1, updated_at = now(), updated_by = $2::bigint

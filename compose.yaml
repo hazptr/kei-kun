@@ -51,7 +51,7 @@ services:
       # The dashboard (when DASHBOARD_BASE_URL is set) listens on :8080 inside the container;
       # no port is published.
       DASHBOARD_LISTEN: ":8080"
-      # The attachments volume; unset, attachment copies are off.
+      # The attachments volume. Copies are off until turned on in the dashboard.
       MODLOG_ATTACHMENT_DIR: /data/attachments
       # The image reader's socket; without the ocr profile nothing answers there.
       OCR_SOCKET: /run/ocr/ocr.sock

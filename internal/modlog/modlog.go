@@ -68,7 +68,9 @@ type Module struct {
 	pause func(ctx context.Context) error
 	batch int32
 	pages Pages
-	log   *slog.Logger
+	// copies keeps the files of logged messages (ADR 0013 §16).
+	copies *copier
+	log    *slog.Logger
 }
 
 var (
@@ -83,16 +85,19 @@ var (
 // for who acted and why. Its posts and transcripts need logpost's.
 const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditLog
 
-// New returns the module. native says who posts what is done outside the bot; now is the clock; pages is what the dashboard section reads through.
+// New returns the module. native says who posts what is done outside the bot; now is the clock; pages is what the dashboard section reads through;
+// copies is what the attachment copies run on.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	c caches, self identity, native core.NativeCases, now func() time.Time, pages Pages, log *slog.Logger,
+	c caches, self identity, native core.NativeCases, now func() time.Time, pages Pages, copies CopyConfig, log *slog.Logger,
 ) *Module {
-	return &Module{
+	s := &Module{
 		settings: settings, shared: shared, db: q, posts: posts, caches: c,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
 		self: self, native: native, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
 		log: log.With(slog.String("module", Name)),
 	}
+	s.copies = newCopier(s, copies)
+	return s
 }
 
 // Name implements core.Module.
@@ -117,17 +122,18 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 }
 
 // Jobs implements core.Worker: the hourly purge of cached messages, recorded edits and deletes and
-// member history past their TTLs (with the folding of names recorded before migration 00023),
-// and the settling of parked mod actions.
+// member history past their TTLs (with the folding of names recorded before migration 00023) and of
+// the attachment copies none of them lists, the settling of parked mod actions, and the attachment
+// copies' own jobs.
 func (s *Module) Jobs() []core.Job {
-	return []core.Job{
+	return append([]core.Job{
 		core.Every("purge", func() time.Duration { return purgeEvery }, s.purge),
 		{Name: "settle", Run: s.settleLoop},
-	}
+	}, s.copies.coreJobs()...)
 }
 
-// Health implements core.Reporter: the estimated number of cached messages. A failed read is
-// Down: without the cache, delete and edit logs have no content.
+// Health implements core.Reporter: the estimated number of cached messages, and the attachment
+// copies. A failed read is Down: without the cache, delete and edit logs have no content.
 func (s *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
 	n, ok, err := estimateMessages(ctx, s.db)
@@ -140,6 +146,7 @@ func (s *Module) Health(ctx context.Context) core.Health {
 	default:
 		h.Headline(msgHealthCached(), msgHealthNotCounted())
 	}
+	s.copies.health(ctx, &h)
 	return h
 }
 
@@ -240,7 +247,11 @@ func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 		if content == "" {
 			content = snap.Content
 		}
+		own := len(atts)
 		atts = toAttachments(atts, snap.Attachments)
+		for i := own; i < len(atts); i++ {
+			atts[i].Forwarded = true
+		}
 	}
 	created := m.CreatedAt
 	if created.IsZero() {
@@ -263,7 +274,8 @@ func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 	}
 }
 
-// onCreate caches the message, unless its channel's messages are never logged.
+// onCreate caches the message, unless its channel's messages are never logged, and queues its files
+// for copying when its delete would be recorded.
 func (s *Module) onCreate(ctx context.Context, e *events.GuildMessageCreate) error {
 	sc := s.scope(e.ChannelID)
 	if !sc.logged {
@@ -271,8 +283,12 @@ func (s *Module) onCreate(ctx context.Context, e *events.GuildMessageCreate) err
 	}
 	qctx, cancel := db.Bound(ctx)
 	defer cancel()
-	if err := upsertMessage(qctx, s.db, toCached(&e.Message, e.GuildID, sc.parent)); err != nil {
+	m := toCached(&e.Message, e.GuildID, sc.parent)
+	if err := upsertMessage(qctx, s.db, m); err != nil {
 		return fmt.Errorf("cache message: %w", err)
+	}
+	if sc.record && !s.unlogged(m.AuthorID, m.AuthorBot) {
+		s.copies.enqueue(ctx, &m)
 	}
 	return nil
 }
@@ -283,7 +299,7 @@ func (s *Module) unlogged(authorID snowflake.ID, bot bool) bool {
 	return bot || authorID == s.self.ID()
 }
 
-// onEdit refreshes the cache, records a text change and posts it, in that order: the statement
+// onEdit refreshes the cache, records a change of the text or a file taken off and posts it, in that order: the statement
 // that refreshes the cache writes the record (ADR 0013 §6). If it fails, the edit is posted as an
 // uncached one; the cache and the record change together or not at all, but after a timeout either
 // may have happened (pgx returns at the deadline; Postgres may still finish the statement).
@@ -305,8 +321,8 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 	}
 	var oldPtr *CachedMessage
 	if ok {
-		if old.Content == cur.Content {
-			return err // embed unfurl, pin, ...: no text change
+		if old.Content == cur.Content && len(takenOff(&old, &cur)) == 0 {
+			return err // embed unfurl, pin, ...: nobody changed the message
 		}
 		oldPtr = &old
 	} else if !fresh {
@@ -487,8 +503,9 @@ func (s *Module) settle(ctx context.Context) {
 	s.postActions(ctx, s.pending.expired(s.now().Add(-s.parkWait)))
 }
 
-// purge deletes cached messages, message_log rows and member_events rows older than their TTLs,
-// in that order, each table in batches (ADR 0013 §6, §7), then writes names_folded of the
+// purge deletes cached messages and message_log rows older than their TTLs, the attachment copies
+// neither lists any more, and member_events rows older than theirs, in that order, each table in
+// batches (ADR 0013 §6, §7, §16), then writes names_folded of the
 // member_events rows recorded before migration 00023, in batches, so the search over people who
 // left finds them. A failure is logged and the next run tries again; at shutdown (ctx ended) it is
 // expected and not logged; the rows deleted before it are.
@@ -511,6 +528,9 @@ func (s *Module) purge(ctx context.Context) error {
 		if err != nil && ctx.Err() == nil {
 			s.log.ErrorContext(ctx, "purge message log", slog.Any("err", err))
 		}
+	}
+	if ctx.Err() == nil {
+		s.copies.expire(ctx) // after the cache and the log, whose rows keep them
 	}
 	if ctx.Err() == nil {
 		n, err = s.purgeMemberEvents(ctx, now.Add(-set.MemberEventsTTL))

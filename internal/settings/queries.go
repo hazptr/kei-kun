@@ -156,6 +156,18 @@ func listAudit(ctx context.Context, q db.DBTX, guild snowflake.ID, grp string, b
 	return out, nil
 }
 
+// settingSince reads when key of a group took the value it has; zero for a group without history.
+func settingSince(ctx context.Context, q db.DBTX, guild snowflake.ID, grp, key string) (time.Time, error) {
+	rows, err := queries.New().SettingSince(ctx, q, queries.SettingSinceParams{GuildID: db.ID64(guild), Grp: grp, Key: key})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read since when %s.%s is as it is: %w", grp, key, err)
+	}
+	if len(rows) == 0 {
+		return time.Time{}, nil
+	}
+	return rows[0], nil
+}
+
 // newChange converts the columns the history queries return; with an error, what isn't a document.
 func newChange(grp string, version int64, value, before []byte, actor *int64, via string, at time.Time) (Change, error) {
 	c := Change{Version: version, Via: via, At: at}

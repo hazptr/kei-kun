@@ -39,7 +39,7 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 	posts := logpost.New(r, clock, log)
 	cfg := baseConfig()
 	m := New(core.Fixed(cfg.Channels.in(Settings{CacheTTL: cfg.CacheTTL})), cfg.Channels.shared(), pool, posts,
-		c.Caches, c, nativeCases(false), clock, Pages{}, log)
+		c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages | gateway.IntentGuildMembers |
 		gateway.IntentGuildModeration}, log)
 	if err := h.Register(listener{m: m}); err != nil {
@@ -85,7 +85,7 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 
 func TestListenKeys(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{}), nil, nil, nil, nil, nil, clock, Pages{}, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{}), nil, nil, nil, nil, nil, clock, Pages{}, CopyConfig{}, slog.New(slog.DiscardHandler))
 	s := &core.Subscriptions{}
 	m.Listen(s)
 	user := discord.User{ID: authorID}
@@ -142,9 +142,9 @@ func TestHealth(t *testing.T) {
 	}
 	counted := m.Health(t.Context())
 	h.breakCache(t)
-	healthtest.Golden(t, []healthtest.Case{
+	healthtest.Golden(t, append([]healthtest.Case{
 		{Name: "before ANALYZE", Health: fresh},
 		{Name: "counted", Health: counted},
 		{Name: "no cache table", Health: m.Health(t.Context())},
-	})
+	}, copyHealth(t)...))
 }

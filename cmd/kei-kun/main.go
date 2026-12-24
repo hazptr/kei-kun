@@ -313,6 +313,13 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 	})
 }
 
+// copyDownload bounds one try at downloading an attachment to copy, and copyRetryWait is the pause
+// before its one retry.
+const (
+	copyDownload  = 30 * time.Second
+	copyRetryWait = 5 * time.Second
+)
+
 // postDownload bounds one download of a posted answer's file.
 const postDownload = 10 * time.Second
 
@@ -572,7 +579,13 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	var ml *modlog.Module
 	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
 		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
-			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs}, d.log)
+			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs}, modlog.CopyConfig{
+				Dir: d.cfg.AttachmentDir, Dashboard: d.cfg.Dashboard.BaseURL,
+				OnSince: func(ctx context.Context) (time.Time, error) {
+					return d.set.registry.Since(ctx, "modlog", modlog.KeyAttachmentCopies)
+				},
+				Fetch: cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: copyDownload, RetryWait: copyRetryWait}),
+			}, d.log)
 		return ml
 	})
 	mods = append(mods, mlMod)

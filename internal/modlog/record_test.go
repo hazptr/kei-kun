@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,49 @@ func editRow(n int, channel snowflake.ID, before, after string) logRow {
 		Kind: "edited", MessageID: int64(messageID(n)), ChannelID: int64(channel), AuthorID: int64Ptr(authorID),
 		AuthorName: authorName, Cached: true, Content: before, After: strPtr(after), Attachments: "[]",
 		AfterAttachments: strPtr("[]"), SentAt: sentAt(n),
+	}
+}
+
+// TestRecordFileTakenOff: an edit that takes a file off is recorded and posted with the text as it
+// was; the same files with new signed URLs, and a forwarded message's files going, are not.
+func TestRecordFileTakenOff(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	file := func(id snowflake.ID, sig string) discord.Attachment {
+		return discord.Attachment{ID: id, Filename: "f.png", URL: "https://cdn.example/f.png?hm=" + sig, Size: 1}
+	}
+	stored := func(id snowflake.ID, sig string) string {
+		return fmt.Sprintf(`{"id": "%d", "url": "https://cdn.example/f.png?hm=%s", "size": 1, "filename": "f.png"}`, id, sig)
+	}
+	update := func(n int, atts ...discord.Attachment) {
+		m := message(n, chanA, "same")
+		m.Attachments = atts
+		h.svc.OnEvent(discordtest.GuildMessageUpdate(h.client, m, discord.Message{}))
+	}
+	m := message(1, chanA, "same")
+	m.Attachments = []discord.Attachment{file(1, "a"), file(2, "a")}
+	h.create(m)
+	update(1, file(2, "b"), file(1, "b"))
+	checkRecorded(t, h, nil)
+	fwd := message(2, chanA, "")
+	fwd.MessageSnapshots = []discord.MessageSnapshot{{Message: discord.PartialMessage{
+		Content: "same", Attachments: []discord.Attachment{file(3, "a")},
+	}}}
+	h.create(fwd)
+	update(2)
+	checkRecorded(t, h, nil)
+
+	update(1, file(2, "c"))
+	row := editRow(1, chanA, "same", "same")
+	row.Attachments = "[" + stored(2, "b") + ", " + stored(1, "b") + "]"
+	row.AfterAttachments = strPtr("[" + stored(2, "c") + "]")
+	checkRecorded(t, h, []logRow{row})
+	posts := h.rest.Created()
+	if len(posts) != 1 {
+		t.Fatalf("%d posts, want 1", len(posts))
+	}
+	if f, ok := field(posts[0].Message.Embeds[0], "Files removed"); !ok || !strings.Contains(f.Value, "f.png?hm=b") {
+		t.Errorf("files removed %+v", f)
 	}
 }
 
@@ -292,7 +336,8 @@ func TestPurgeStopsWithContext(t *testing.T) {
 	}
 }
 
-// TestPurgeLogFails: a failing message log purge is logged; the cache's purge still ran.
+// TestPurgeLogFails: a failing message log purge is logged, and so is the attachment copies', which
+// reads the log to know what to keep; the cache's purge still ran.
 func TestPurgeLogFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
@@ -304,8 +349,8 @@ func TestPurgeLogFails(t *testing.T) {
 	if got := h.count(t, "message_cache"); got != 0 {
 		t.Errorf("cached messages left = %d, want none", got)
 	}
-	if n := h.logs.errors(); n != 1 {
-		t.Errorf("%d error logs, want the message log's once", n)
+	if n := h.logs.errors(); n != 2 {
+		t.Errorf("%d error logs, want the message log's and the copies'", n)
 	}
 }
 

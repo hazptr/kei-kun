@@ -142,7 +142,7 @@ func TestSettingsMemberEventsTTL(t *testing.T) {
 func TestSettingsAttachments(t *testing.T) {
 	t.Parallel()
 	d := DefaultSettings()
-	if !d.AttachmentCopies || d.AttachmentMaxBytes() != 8<<20 || d.AttachmentBudgetBytes() != 20<<30 {
+	if d.AttachmentCopies || d.AttachmentMaxBytes() != 8<<20 || d.AttachmentBudgetBytes() != 20<<30 {
 		t.Errorf("defaults: copies %v, max %d B, budget %d B", d.AttachmentCopies, d.AttachmentMaxBytes(), d.AttachmentBudgetBytes())
 	}
 	s := DefaultSettings()

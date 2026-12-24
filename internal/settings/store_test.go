@@ -240,6 +240,31 @@ func TestSetInstalls(t *testing.T) {
 	}
 }
 
+// TestSince: when a setting took the value it has, whatever else the group's versions changed.
+func TestSince(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	reg := newRegistry(t, pool, guild)
+	_, _, g := registerSample(t, reg, nil)
+	for i, v := range []string{"7", "8", "7"} {
+		if _, err := g.Set(t.Context(), Actor{UserID: 9, Via: ViaDashboard}, Patch{BaseVersion: int64(i + 1), Values: values("count", v)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := g.History(t.Context(), 0, 10)
+	if err != nil || len(h) != 4 {
+		t.Fatalf("history %+v, %v", h, err)
+	}
+	for key, want := range map[string]time.Time{"count": h[0].At, "never": h[3].At} {
+		if got, err := reg.Since(t.Context(), g.Name(), key); err != nil || !got.Equal(want) {
+			t.Errorf("%s since %v, %v, want %v", key, got, err, want)
+		}
+	}
+	if got, err := reg.Since(t.Context(), "nothing", "count"); err != nil || !got.IsZero() {
+		t.Errorf("no group: %v, %v", got, err)
+	}
+}
+
 func TestHistory(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)

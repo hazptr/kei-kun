@@ -7,3 +7,54 @@
 == no cache table: down
 ! down Kept messages can't be read
 
+== copies: on: ok
+* Attachment copies: 616 B / 20 GiB
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== copies: queue full: degraded
+! degraded Attachment copies: Full: files not copied
+* Attachment copies: 616 B / 20 GiB
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: queue full a while ago: ok
+* Attachment copies: 616 B / 20 GiB
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: disk full: degraded
+! degraded Attachment copies: Paused: under 2 GiB free
+* Attachment copies: 616 B / 20 GiB
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: no dashboard: degraded
+! degraded Attachment copies: No dashboard to show them
+* Attachment copies: 616 B / 20 GiB
+
+== copies: sweep failed: degraded
+! degraded Attachment copies: Start check failed
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: attachment directory missing: degraded
+! degraded Attachment copies: Directory missing
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: attachment directory not a directory: degraded
+! degraded Attachment copies: Not a directory
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: attachment directory not empty and has no marker: degraded
+! degraded Attachment copies: Directory holds other files
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: attachment directory not writable: degraded
+! degraded Attachment copies: Directory not writable
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: input/output error: degraded
+! degraded Attachment copies: Directory can't be opened
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== copies: no directory: degraded
+! degraded Attachment copies: No directory set
+
+== copies: switched off: ok
+

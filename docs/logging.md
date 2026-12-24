@@ -48,7 +48,7 @@ every message it sees in `message_cache`:
   batches of 5,000 with a 100 ms pause between them, each batch its own transaction.
 
 Only messages sent while the bot was running are in the cache. Attachment URLs are Discord CDN links and
-expire after a while; the files themselves are not kept.
+expire after a while; the files themselves are kept only with [attachment copies](#attachment-copies) on.
 
 ## Messages
 
@@ -66,8 +66,8 @@ Bulk deletes follow the channel rule; their post lists every author, while their
 rule too.
 
 **Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (each a code block
-up to 1024 characters), message ID in the footer. Skipped when the cached text equals the new text
-(link previews unfurling, pins). When the message isn't cached, *Before* reads `(not kept)`, and the
+up to 1024 characters), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off. Skipped when
+the text is the same and no file went (link previews unfurling, pins). When the message isn't cached, *Before* reads `(not kept)`, and the
 update is logged only if Discord's edit time is within a minute of the event: pins and late link
 previews resend a message with its old edit time.
 
@@ -94,8 +94,9 @@ name and avatar as the cache or the event had them, whether the old text was cac
 from a bulk delete, the text and attachments (for an edit, before and after), when the message was
 sent and when the row was written.
 
-- **Edit**: a row when the cached text differs from the new one, or, uncached, when Discord's edit
-  time is within a minute (the post's rule). Every logged edit is a row, so the first row of a
+- **Edit**: a row when the cached text differs from the new one or a file was taken off (told by the
+  attachments' IDs; a forwarded message's files don't count), or, uncached, when Discord's edit time is
+  within a minute (the post's rule). Every logged edit is a row, so the first row of a
   message edited three times holds its original text.
 - **Delete**: a row for a cached message unless a bot, a webhook or this bot wrote it; for an
   uncached one, a row without author or text. The thread parent is the channel cache's at the delete
@@ -116,8 +117,39 @@ pause between them, until a batch deletes fewer or the bot shuts down. Each batc
 100,000 messages a day.
 
 The dashboard reads it through the Messages section's API ([dashboard.md](dashboard.md#messages-api)),
-under the capability `modlog.messages` (Staff by default, sensitive; [access.md](access.md#catalog));
-its page is a later change.
+under the capability `modlog.messages` (Staff by default, sensitive; [access.md](access.md#catalog)).
+
+## Attachment copies
+
+Discord drops a message's files soon after the message is deleted, and its links to them run out within
+about a day. With *Attachment copies* on (off by default) the bot downloads each file when its message
+arrives, so the files of a deleted or edited message can still be seen. Settings and the directory:
+[configuration.md](configuration.md#attachment-copies); the disk: [operations.md](operations.md#attachment-copies).
+
+- **What is copied**: the files a person's message is sent with, in a channel whose edits and deletes are
+  logged ([the channel rule](#messages); an unknown channel is not). Not bots' or webhooks' files, not
+  those of a forwarded message, not embeds or stickers. Both the switch and the channel are looked at
+  again when a waiting file's turn comes.
+- **How long**: as long as `message_cache` or `message_log` lists the file: `message_cache_ttl` for every
+  message, `message_log_ttl` from the edit or delete for a logged one. The hourly `purge` job drops the
+  copies nothing lists any more, after it has purged both. A file taken off a message is
+  an edit in the log, so its copy stays as long as a deleted message's. Turning copies off stops new ones;
+  those there run out as before. A file that couldn't be deleted is tried again by every run;
+  it holds up no other file, and no other goes to make up for its size.
+- **Limits**: a file over `attachment_max_size` isn't downloaded. All downloads together stay under 200 MB
+  a minute, and one author's under 50 MB an hour (a file past that isn't copied). Past
+  `attachment_budget` the copies shrink to 95% of it: files of no logged message first, oldest first. Under
+  2 GB free on the disk, downloads wait.
+- **Load**: a message's event only queues its files (2,000 at most; past that they are dropped, counted and
+  the health row is Degraded for 10 minutes). Three workers download, 30 seconds a file, and try once more
+  5 seconds after a transient failure. The same file posted many times is stored once.
+- **At start** the directory is compared with the database before anything is downloaded: files no row names
+  are deleted, rows whose file is gone become `failed`; then files of the last hour's messages that weren't
+  copied are queued, but none from before the copies were switched on. A file the start can't delete is
+  logged and passed over; when the comparison itself fails, nothing is copied, the health row says so and
+  it is tried again.
+- **Only Discord's addresses** (`cdn.discordapp.com`, `media.discordapp.net`, over HTTPS) are fetched, without
+  redirects ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §16).
 
 ## Members
 

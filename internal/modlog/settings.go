@@ -26,7 +26,6 @@ const (
 	keyMessageCacheTTL = "message_cache_ttl"
 	keyMessageLogTTL   = "message_log_ttl"
 	keyMemberEventsTTL = "member_events_ttl"
-	keyAttachCopies    = "attachment_copies"
 	keyAttachMaxSize   = "attachment_max_size"
 	keyAttachBudget    = "attachment_budget"
 )
@@ -44,6 +43,9 @@ const (
 	minMemberEventsTTL = 30 * duration.Day
 	maxMemberEventsTTL = 3650 * duration.Day
 )
+
+// KeyAttachmentCopies is the switch of the attachment copies; main asks the settings since when it is on.
+const KeyAttachmentCopies = "attachment_copies"
 
 // The bounds of attachment_max_size, in MB (ADR 0013 §16): Discord's free upload limit is 10 MB,
 // larger files come with boosts and Nitro.
@@ -104,12 +106,12 @@ func (s Settings) Validate() error {
 }
 
 // DefaultSettings are modlog's defaults: a week of cached messages, 30 days of recorded edits and
-// deletes, three years of member history, no log channel, none ignored; attachment copies on (they still
-// need MODLOG_ATTACHMENT_DIR), up to 8 MB a file and 20 GB in all.
+// deletes, three years of member history, no log channel, none ignored; attachment copies off (members'
+// files are kept only once an admin says so), up to 8 MB a file and 20 GB in all once on.
 func DefaultSettings() Settings {
 	return Settings{
 		CacheTTL: 7 * 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: 3 * 365 * duration.Day,
-		AttachmentCopies: true, AttachmentMaxSize: 8, AttachmentBudget: 20,
+		AttachmentMaxSize: 8, AttachmentBudget: 20,
 	}
 }
 
@@ -147,11 +149,11 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: "member_history", Protected: true,
 			}),
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
-			settings.Bool(keyAttachCopies, func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
+			settings.Bool(KeyAttachmentCopies, func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
 				Section: attachments, Protected: true,
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
-				Section: attachments, Protected: true, When: settings.When{Key: keyAttachCopies},
+				Section: attachments, Protected: true, When: settings.When{Key: KeyAttachmentCopies},
 			}),
 			// Without When: it limits the copies already kept too.
 			settings.Int(keyAttachBudget, func(s *Settings) *int { return &s.AttachmentBudget }, settings.Opts{

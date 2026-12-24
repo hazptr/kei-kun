@@ -28,6 +28,79 @@ func msgHealthCached() core.Msg {
 	}
 }
 
+// msgHealthCopies: "Attachment copies"
+func msgHealthCopies() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.copies",
+		Pattern: "Attachment copies",
+	}
+}
+
+// msgHealthCopiesUsed: "{used} / {budget}"
+func msgHealthCopiesUsed(used, budget core.Size) core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.copies_used",
+		Args:    []core.Arg{{Name: "used", Value: used}, {Name: "budget", Value: budget}},
+		Pattern: "{used} / {budget}",
+	}
+}
+
+// msgHealthDirForeign: "Directory holds other files"
+func msgHealthDirForeign() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_foreign",
+		Pattern: "Directory holds other files",
+	}
+}
+
+// msgHealthDirMissing: "Directory missing"
+func msgHealthDirMissing() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_missing",
+		Pattern: "Directory missing",
+	}
+}
+
+// msgHealthDirNotDir: "Not a directory"
+func msgHealthDirNotDir() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_not_dir",
+		Pattern: "Not a directory",
+	}
+}
+
+// msgHealthDirNotWritable: "Directory not writable"
+func msgHealthDirNotWritable() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_not_writable",
+		Pattern: "Directory not writable",
+	}
+}
+
+// msgHealthDirUnset: "No directory set"
+func msgHealthDirUnset() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_unset",
+		Pattern: "No directory set",
+	}
+}
+
+// msgHealthDirUnusable: "Directory can't be opened"
+func msgHealthDirUnusable() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.dir_unusable",
+		Pattern: "Directory can't be opened",
+	}
+}
+
+// msgHealthDownloads: "File downloads"
+func msgHealthDownloads() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.downloads",
+		Pattern: "File downloads",
+	}
+}
+
 // msgHealthEstimate: "~{n, number}"
 func msgHealthEstimate(n int) core.Msg {
 	return core.Msg{
@@ -37,11 +110,44 @@ func msgHealthEstimate(n int) core.Msg {
 	}
 }
 
+// msgHealthFilesDropped: "Full: files not copied"
+func msgHealthFilesDropped() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.files_dropped",
+		Pattern: "Full: files not copied",
+	}
+}
+
+// msgHealthLowDisk: "Paused: under {free} free"
+func msgHealthLowDisk(free core.Size) core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.low_disk",
+		Args:    []core.Arg{{Name: "free", Value: free}},
+		Pattern: "Paused: under {free} free",
+	}
+}
+
+// msgHealthNoDashboard: "No dashboard to show them"
+func msgHealthNoDashboard() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.no_dashboard",
+		Pattern: "No dashboard to show them",
+	}
+}
+
 // msgHealthNotCounted: "Not counted yet"
 func msgHealthNotCounted() core.Msg {
 	return core.Msg{
 		ID:      "modlog.health.not_counted",
 		Pattern: "Not counted yet",
+	}
+}
+
+// msgHealthSweepFailed: "Start check failed"
+func msgHealthSweepFailed() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.sweep_failed",
+		Pattern: "Start check failed",
 	}
 }
 
@@ -94,6 +200,14 @@ func msgMissedTitleShutdown() core.Msg {
 	return core.Msg{
 		ID:      "modlog.missed_title_shutdown",
 		Pattern: "Events missed at shutdown",
+	}
+}
+
+// msgPostFilesOff: "Files removed"
+func msgPostFilesOff() core.Msg {
+	return core.Msg{
+		ID:      "modlog.post_files_off",
+		Pattern: "Files removed",
 	}
 }
 

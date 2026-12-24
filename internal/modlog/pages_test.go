@@ -72,7 +72,7 @@ func pagesModule(tb testing.TB, pool *pgxpool.Pool, set Settings, n namer) *Modu
 		read = func(ctx context.Context, fn func(db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	}
 	return New(core.Fixed(baseConfig().Channels.in(set)), baseConfig().Channels.shared(), q, logpost.New(r, clock, log),
-		c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID, Read: read, People: n}, log)
+		c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID, Read: read, People: n}, CopyConfig{}, log)
 }
 
 // serve sends GET path?query to m's section and returns the recorder, and the error a typed
@@ -610,7 +610,7 @@ func TestChannels(t *testing.T) {
 	}
 	log := slog.New(slog.DiscardHandler)
 	m := New(core.Fixed(baseConfig().Channels.in(Settings{IgnoredChannels: []snowflake.ID{ignoredCh}})), baseConfig().Channels.shared(),
-		discardDB{}, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID}, log)
+		discardDB{}, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID}, CopyConfig{}, log)
 	w, err := serve(t, m, PathChannels, "")
 	if err != nil {
 		t.Fatal(err)

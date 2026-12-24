@@ -70,7 +70,7 @@ func TestCacheOnCreate(t *testing.T) {
 				Attachments: []discord.Attachment{{ID: 503, Filename: "f.png", URL: "https://cdn.example/f.png", Size: 9}},
 			}}}
 		}, func(r *cachedRow) {
-			r.Attachments = `[{"id": "503", "url": "https://cdn.example/f.png", "size": 9, "filename": "f.png"}]`
+			r.Attachments = `[{"id": "503", "url": "https://cdn.example/f.png", "size": 9, "filename": "f.png", "forwarded": true}]`
 		}},
 		{"attachments", func(m *discord.Message) {
 			m.Attachments = []discord.Attachment{{

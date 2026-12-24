@@ -34,7 +34,7 @@ func newObserver(tb testing.TB, r *discordtest.Rest, mod snowflake.ID) (*Module,
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: mod}}), nil, posts,
-		c.Caches, c, nativeCases(false), clock, Pages{}, log)
+		c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
 	return m, posts, logs
 }
 
@@ -252,7 +252,7 @@ func TestEventsDroppedAtShutdown(t *testing.T) {
 		slow := &slowRest{Rest: r}
 		posts := logpost.New(slow, time.Now, log)
 		m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), nil, posts,
-			c.Caches, c, nativeCases(false), time.Now, Pages{}, log)
+			c.Caches, c, nativeCases(false), time.Now, Pages{}, CopyConfig{}, log)
 		jobCtx, stopJob := context.WithCancel(t.Context())
 		jobDone := make(chan struct{})
 		go func() {

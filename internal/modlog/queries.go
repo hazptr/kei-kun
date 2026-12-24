@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,8 @@ type Attachment struct {
 	ProxyURL    string       `json:"proxy_url,omitempty"`
 	Size        int          `json:"size"`
 	ContentType string       `json:"content_type,omitempty"`
+	// Forwarded is a file of the message this one forwards: it isn't copied.
+	Forwarded bool `json:"forwarded,omitempty"`
 }
 
 // CachedMessage is one row of message_cache.
@@ -136,7 +139,7 @@ func oneMessage(r queries.DeleteMessageRow, err error) (CachedMessage, bool, err
 
 // editMessage refreshes the cache with cur and returns the row it replaced; ok is false when the
 // message wasn't cached. With rec.on, the same statement records the edit in message_log when the
-// cached text differs from cur's or, uncached, when fresh. One statement: the cache and the record
+// cached text differs from cur's, when a file was taken off (takenOff) or, uncached, when fresh. One statement: the cache and the record
 // change together or not at all (after a timeout, either may have happened).
 func editMessage(ctx context.Context, q db.DBTX, cur CachedMessage, rec record, fresh bool) (CachedMessage, bool, error) {
 	att, err := encodeAttachments(cur.Attachments)
@@ -155,6 +158,17 @@ func editMessage(ctx context.Context, q db.DBTX, cur CachedMessage, rec record, 
 		return CachedMessage{}, false, fmt.Errorf("edit cached message %d: %w", cur.MessageID, err)
 	}
 	return m, ok, nil
+}
+
+// takenOff are the files of old that cur no longer has, by ID. A forwarded message's aren't its own.
+func takenOff(old, cur *CachedMessage) []Attachment {
+	var out []Attachment
+	for _, a := range old.Attachments {
+		if !a.Forwarded && !slices.ContainsFunc(cur.Attachments, func(b Attachment) bool { return b.ID == a.ID }) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // deleted names a deleted message from its event: what the row of an uncached one holds.
@@ -325,7 +339,7 @@ func insertCopy(ctx context.Context, q db.DBTX, r copyRow) (bool, error) {
 	return n == 1, nil
 }
 
-// attachmentRemoved reports whether an Admin removed the file with hash sum.
+// attachmentRemoved reports whether someone removed the file with hash sum.
 func attachmentRemoved(ctx context.Context, q db.DBTX, sum fileHash) (bool, error) {
 	ok, err := queries.New().AttachmentRemoved(ctx, q, sum[:])
 	if err != nil {
@@ -341,6 +355,152 @@ func deleteStoredCopies(ctx context.Context, q db.DBTX, sum fileHash) (int64, er
 		return 0, fmt.Errorf("delete stored attachment copies: %w", err)
 	}
 	return n, nil
+}
+
+// deleteCopies deletes the rows of these attachments, whatever their state.
+func deleteCopies(ctx context.Context, q db.DBTX, ids []int64) error {
+	if err := queries.New().DeleteAttachmentCopies(ctx, q, ids); err != nil {
+		return fmt.Errorf("delete attachment copies: %w", err)
+	}
+	return nil
+}
+
+// attachmentStored reports whether a stored row names the file with hash sum.
+func attachmentStored(ctx context.Context, q db.DBTX, sum fileHash) (bool, error) {
+	ok, err := queries.New().AttachmentStored(ctx, q, sum[:])
+	if err != nil {
+		return false, fmt.Errorf("read stored attachment copies: %w", err)
+	}
+	return ok, nil
+}
+
+// storedHashes are the files stored rows name whose hash starts with first.
+func storedHashes(ctx context.Context, q db.DBTX, first byte) (map[fileHash]bool, error) {
+	p := queries.StoredHashesParams{Lo: []byte{first}}
+	if first < math.MaxUint8 {
+		p.Hi = []byte{first + 1}
+	}
+	sums, err := queries.New().StoredHashes(ctx, q, p)
+	if err != nil {
+		return nil, fmt.Errorf("list stored attachment copies: %w", err)
+	}
+	out := make(map[fileHash]bool, len(sums))
+	for _, b := range sums {
+		out[fileHash(b)] = true
+	}
+	return out, nil
+}
+
+// failMissing marks the stored rows of files that aren't on the disk failed.
+func failMissing(ctx context.Context, q db.DBTX, sums [][]byte) error {
+	if err := queries.New().FailMissingAttachments(ctx, q, sums); err != nil {
+		return fmt.Errorf("mark missing attachment files: %w", err)
+	}
+	return nil
+}
+
+// heldCopy is a copy as the purge sees it.
+type heldCopy struct {
+	id   int64
+	sum  []byte // nil unless stored or removed
+	file bool   // stored: it has a file
+	size int64  // the file's
+	kept bool   // its message's cache row or a message_log row lists it
+}
+
+// copiesPage reads up to lim copies with an ID above after, by ID.
+func copiesPage(ctx context.Context, q db.DBTX, after int64, lim int32) ([]heldCopy, error) {
+	rows, err := queries.New().CopiesPage(ctx, q, queries.CopiesPageParams{After: after, Lim: lim})
+	if err != nil {
+		return nil, fmt.Errorf("list attachment copies: %w", err)
+	}
+	out := make([]heldCopy, len(rows))
+	for i, r := range rows {
+		out[i] = heldCopy{id: r.AttachmentID, sum: r.Sha256, file: r.State == string(CopyStored), size: r.Size, kept: r.Kept}
+	}
+	return out, nil
+}
+
+// evictable is a file the budget may drop.
+type evictable struct {
+	sum  fileHash
+	size int64
+}
+
+// evictionOrder is the next lim files the budget drops: those of no logged message first, then the
+// one whose newest attachment is oldest.
+func evictionOrder(ctx context.Context, q db.DBTX, lim int32) ([]evictable, error) {
+	rows, err := queries.New().EvictionOrder(ctx, q, lim)
+	if err != nil {
+		return nil, fmt.Errorf("list attachment copies to evict: %w", err)
+	}
+	out := make([]evictable, len(rows))
+	for i, r := range rows {
+		out[i] = evictable{sum: fileHash(r.Sum), size: r.Size}
+	}
+	return out, nil
+}
+
+// uncopiedFiles are the files without a row of cached messages by people sent from from up to
+// before, of at most lim messages, the newest first.
+func uncopiedFiles(ctx context.Context, q db.DBTX, from, before time.Time, selfID snowflake.ID, lim int32) ([]copyJob, error) {
+	rows, err := queries.New().UncopiedMessages(ctx, q, queries.UncopiedMessagesParams{
+		FromID: db.ID64(snowflake.New(from)), Before: db.ID64(snowflake.New(before)), SelfID: db.ID64(selfID), Lim: lim,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list cached messages with files: %w", err)
+	}
+	var jobs []copyJob
+	var ids []snowflake.ID
+	for i := range rows {
+		r := &rows[i]
+		m := CachedMessage{
+			MessageID: db.FromDB(r.MessageID), GuildID: db.FromDB(r.GuildID), ChannelID: db.FromDB(r.ChannelID),
+			AuthorID: db.FromDB(r.AuthorID),
+		}
+		if jerr := json.Unmarshal(r.Attachments, &m.Attachments); jerr != nil {
+			return nil, fmt.Errorf("decode attachments: %w", jerr)
+		}
+		for _, j := range copyJobs(&m) {
+			jobs, ids = append(jobs, j), append(ids, j.meta.AttachmentID)
+		}
+	}
+	have, err := copiesOf(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(jobs, func(j copyJob) bool { _, ok := have[j.meta.AttachmentID]; return ok }), nil
+}
+
+// copyInfo is what a message list shows of a copy.
+type copyInfo struct {
+	messageID   snowflake.ID
+	state       CopyState
+	size        int64 // -1 for not known
+	contentType string
+}
+
+// copiesOf reads the rows of these attachments, by attachment.
+func copiesOf(ctx context.Context, q db.DBTX, ids []snowflake.ID) (map[snowflake.ID]copyInfo, error) {
+	if len(ids) == 0 {
+		return map[snowflake.ID]copyInfo{}, nil
+	}
+	rows, err := queries.New().CopiesOf(ctx, q, ids64(ids))
+	if err != nil {
+		return nil, fmt.Errorf("read attachment copies: %w", err)
+	}
+	out := make(map[snowflake.ID]copyInfo, len(rows))
+	for _, r := range rows {
+		c := copyInfo{messageID: db.FromDB(r.MessageID), state: CopyState(r.State), size: -1}
+		if r.Size != nil {
+			c.size = *r.Size
+		}
+		if r.ContentType != nil {
+			c.contentType = *r.ContentType
+		}
+		out[db.FromDB(r.AttachmentID)] = c
+	}
+	return out, nil
 }
 
 // logFilter is a list of message_log rows (ADR 0013 §6): every set field narrows it.

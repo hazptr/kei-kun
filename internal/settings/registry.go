@@ -67,6 +67,12 @@ func (r *Registry) Stored(ctx context.Context, name string) (bool, error) {
 	return ok, err
 }
 
+// Since is when the setting key of the group name took the value it has now, by the group's
+// history; zero without one.
+func (r *Registry) Since(ctx context.Context, name, key string) (time.Time, error) {
+	return settingSince(ctx, r.pool, r.guild, name, key)
+}
+
 // HistoryFilter picks revisions of every group, newest first. Zero fields don't filter.
 type HistoryFilter struct {
 	Group    string       // one group's

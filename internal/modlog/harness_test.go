@@ -161,7 +161,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
 	m := New(core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
-		cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, log)
+		cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
 		rest:   r,

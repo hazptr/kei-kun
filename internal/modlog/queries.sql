@@ -14,7 +14,8 @@ ON CONFLICT (message_id) DO UPDATE SET
 -- name: EditMessage :one
 -- Refreshes the cache and records the edit in one statement (ADR 0013 §6), returning the row as it
 -- was before: every part of a statement sees the snapshot taken before any of its writes. A
--- cached edit is recorded when the text changed; an uncached one when fresh says the edit is new.
+-- cached edit is recorded when the text changed or a file was taken off (by ID: its signed URL
+-- changes from event to event); an uncached one when fresh says the edit is new.
 WITH old AS (
     SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
            author_bot, content, attachments, created_at, edited_at
@@ -42,7 +43,10 @@ WITH old AS (
            sqlc.arg(author_id), sqlc.arg(author_name), sqlc.narg(author_avatar), true, old.content,
            old.attachments, sqlc.arg(content), sqlc.arg(attachments), sqlc.arg(created_at)
     FROM old
-    WHERE sqlc.arg(record)::boolean AND old.content <> sqlc.arg(content)
+    WHERE sqlc.arg(record)::boolean AND (old.content <> sqlc.arg(content) OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(old.attachments) AS o
+        WHERE NOT coalesce((o ->> 'forwarded')::boolean, false)
+          AND NOT sqlc.arg(attachments)::jsonb @> jsonb_build_array(jsonb_build_object('id', o ->> 'id'))))
     UNION ALL
     SELECT sqlc.arg(guild_id), 'edited', sqlc.arg(message_id), sqlc.arg(channel_id), sqlc.narg(parent_id),
            sqlc.arg(author_id), sqlc.arg(author_name), sqlc.narg(author_avatar), false, '', '[]'::jsonb,
@@ -244,7 +248,7 @@ DELETE FROM member_events
 WHERE id = ANY(ARRAY(SELECT e.id FROM member_events AS e WHERE e.id < sqlc.arg(below) ORDER BY e.id LIMIT sqlc.arg(lim)));
 
 -- name: AttachmentRemoved :one
--- Whether an Admin removed the file with this hash (ADR 0013 §16): it is never stored again.
+-- Whether someone removed the file with this hash (ADR 0013 §16): it is never stored again.
 SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = sqlc.arg(sha256));
 
 -- name: InsertAttachmentCopy :execrows
@@ -257,6 +261,65 @@ ON CONFLICT (attachment_id) DO NOTHING;
 -- name: DeleteStoredAttachments :execrows
 -- Every stored row of the file with this hash, before the file is unlinked.
 DELETE FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored';
+
+-- name: DeleteAttachmentCopies :exec
+DELETE FROM attachment_copies WHERE attachment_id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: AttachmentStored :one
+-- Whether a stored row still names the file with this hash.
+SELECT EXISTS (SELECT 1 FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored');
+
+-- name: StoredHashes :many
+-- The files stored rows name, with a hash from lo up to (not including) hi; without hi to the end.
+SELECT DISTINCT a.sha256::bytea AS sum FROM attachment_copies AS a
+WHERE a.state = 'stored' AND a.sha256 IS NOT NULL AND a.sha256 >= sqlc.arg(lo)::bytea
+  AND (sqlc.narg(hi)::bytea IS NULL OR a.sha256 < sqlc.narg(hi)::bytea);
+
+-- name: FailMissingAttachments :exec
+-- The stored rows of files that aren't on the disk any more.
+UPDATE attachment_copies SET state = 'failed', sha256 = NULL
+WHERE sha256 = ANY(sqlc.arg(sums)::bytea[]) AND state = 'stored';
+
+-- name: CopiesPage :many
+-- The next copies by ID, each with whether it is still kept: while its message's cache row or one of
+-- its message_log rows lists the file.
+SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
+       (EXISTS (SELECT 1 FROM message_cache AS c WHERE c.message_id = p.message_id
+            AND c.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text)))
+        OR EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = p.message_id
+            AND (l.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))
+                 OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))))
+       )::boolean AS kept
+FROM (
+    SELECT a.attachment_id, a.message_id, a.sha256, a.state, a.size FROM attachment_copies AS a
+    WHERE a.attachment_id > sqlc.arg(after) ORDER BY a.attachment_id LIMIT sqlc.arg(lim)
+) AS p
+ORDER BY p.attachment_id;
+
+-- name: EvictionOrder :many
+-- The files the budget drops next: those no logged message has first, then by their newest attachment.
+SELECT a.sha256::bytea AS sum, coalesce(max(a.size), 0)::bigint AS size
+FROM attachment_copies AS a
+WHERE a.state = 'stored' AND a.sha256 IS NOT NULL
+GROUP BY a.sha256
+ORDER BY bool_or(EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = a.message_id)), max(a.attachment_id)
+LIMIT sqlc.arg(lim);
+
+-- name: UncopiedMessages :many
+-- Cached messages of people with files, sent from from_id up to (not including) before, newest first,
+-- for the start's second try; CopiesOf says which files have a row.
+SELECT m.message_id, m.guild_id, m.channel_id, m.author_id, m.attachments
+FROM message_cache AS m
+WHERE m.message_id >= sqlc.arg(from_id) AND m.message_id < sqlc.arg(before)
+  AND NOT m.author_bot AND m.author_id <> sqlc.arg(self_id) AND m.attachments <> '[]'::jsonb
+ORDER BY m.message_id DESC
+LIMIT sqlc.arg(lim);
+
+-- name: CopiesOf :many
+-- The rows of these attachments.
+SELECT attachment_id, message_id, state, size, content_type
+FROM attachment_copies
+WHERE attachment_id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: ListMessageLog :many
 -- A page of the message log, newest first: ids in [from_id, before), the optional filters checked

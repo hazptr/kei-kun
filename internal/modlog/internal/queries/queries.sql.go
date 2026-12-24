@@ -14,12 +14,130 @@ const attachmentRemoved = `-- name: AttachmentRemoved :one
 SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = $1)
 `
 
-// Whether an Admin removed the file with this hash (ADR 0013 §16): it is never stored again.
+// Whether someone removed the file with this hash (ADR 0013 §16): it is never stored again.
 func (q *Queries) AttachmentRemoved(ctx context.Context, db DBTX, sha256 []byte) (bool, error) {
 	row := db.QueryRow(ctx, attachmentRemoved, sha256)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const attachmentStored = `-- name: AttachmentStored :one
+SELECT EXISTS (SELECT 1 FROM attachment_copies WHERE sha256 = $1 AND state = 'stored')
+`
+
+// Whether a stored row still names the file with this hash.
+func (q *Queries) AttachmentStored(ctx context.Context, db DBTX, sha256 []byte) (bool, error) {
+	row := db.QueryRow(ctx, attachmentStored, sha256)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const copiesOf = `-- name: CopiesOf :many
+SELECT attachment_id, message_id, state, size, content_type
+FROM attachment_copies
+WHERE attachment_id = ANY($1::bigint[])
+`
+
+type CopiesOfRow struct {
+	AttachmentID int64
+	MessageID    int64
+	State        string
+	Size         *int64
+	ContentType  *string
+}
+
+// The rows of these attachments.
+func (q *Queries) CopiesOf(ctx context.Context, db DBTX, ids []int64) ([]CopiesOfRow, error) {
+	rows, err := db.Query(ctx, copiesOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CopiesOfRow
+	for rows.Next() {
+		var i CopiesOfRow
+		if err := rows.Scan(
+			&i.AttachmentID,
+			&i.MessageID,
+			&i.State,
+			&i.Size,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copiesPage = `-- name: CopiesPage :many
+SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
+       (EXISTS (SELECT 1 FROM message_cache AS c WHERE c.message_id = p.message_id
+            AND c.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text)))
+        OR EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = p.message_id
+            AND (l.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))
+                 OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))))
+       )::boolean AS kept
+FROM (
+    SELECT a.attachment_id, a.message_id, a.sha256, a.state, a.size FROM attachment_copies AS a
+    WHERE a.attachment_id > $1 ORDER BY a.attachment_id LIMIT $2
+) AS p
+ORDER BY p.attachment_id
+`
+
+type CopiesPageParams struct {
+	After int64
+	Lim   int32
+}
+
+type CopiesPageRow struct {
+	AttachmentID int64
+	Sha256       []byte
+	State        string
+	Size         int64
+	Kept         bool
+}
+
+// The next copies by ID, each with whether it is still kept: while its message's cache row or one of
+// its message_log rows lists the file.
+func (q *Queries) CopiesPage(ctx context.Context, db DBTX, arg CopiesPageParams) ([]CopiesPageRow, error) {
+	rows, err := db.Query(ctx, copiesPage, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CopiesPageRow
+	for rows.Next() {
+		var i CopiesPageRow
+		if err := rows.Scan(
+			&i.AttachmentID,
+			&i.Sha256,
+			&i.State,
+			&i.Size,
+			&i.Kept,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteAttachmentCopies = `-- name: DeleteAttachmentCopies :exec
+DELETE FROM attachment_copies WHERE attachment_id = ANY($1::bigint[])
+`
+
+func (q *Queries) DeleteAttachmentCopies(ctx context.Context, db DBTX, ids []int64) error {
+	_, err := db.Exec(ctx, deleteAttachmentCopies, ids)
+	return err
 }
 
 const deleteMessage = `-- name: DeleteMessage :one
@@ -247,7 +365,10 @@ WITH old AS (
            $5, $7, $8, true, old.content,
            old.attachments, $10, $11, $12
     FROM old
-    WHERE $14::boolean AND old.content <> $10
+    WHERE $14::boolean AND (old.content <> $10 OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(old.attachments) AS o
+        WHERE NOT coalesce((o ->> 'forwarded')::boolean, false)
+          AND NOT $11::jsonb @> jsonb_build_array(jsonb_build_object('id', o ->> 'id'))))
     UNION ALL
     SELECT $2, 'edited', $1, $3, $4,
            $5, $7, $8, false, '', '[]'::jsonb,
@@ -295,7 +416,8 @@ type EditMessageRow struct {
 
 // Refreshes the cache and records the edit in one statement (ADR 0013 §6), returning the row as it
 // was before: every part of a statement sees the snapshot taken before any of its writes. A
-// cached edit is recorded when the text changed; an uncached one when fresh says the edit is new.
+// cached edit is recorded when the text changed or a file was taken off (by ID: its signed URL
+// changes from event to event); an uncached one when fresh says the edit is new.
 func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParams) (EditMessageRow, error) {
 	row := db.QueryRow(ctx, editMessage,
 		arg.MessageID,
@@ -343,6 +465,52 @@ func (q *Queries) EstimateMessages(ctx context.Context, db DBTX) (float32, error
 	var reltuples float32
 	err := row.Scan(&reltuples)
 	return reltuples, err
+}
+
+const evictionOrder = `-- name: EvictionOrder :many
+SELECT a.sha256::bytea AS sum, coalesce(max(a.size), 0)::bigint AS size
+FROM attachment_copies AS a
+WHERE a.state = 'stored' AND a.sha256 IS NOT NULL
+GROUP BY a.sha256
+ORDER BY bool_or(EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = a.message_id)), max(a.attachment_id)
+LIMIT $1
+`
+
+type EvictionOrderRow struct {
+	Sum  []byte
+	Size int64
+}
+
+// The files the budget drops next: those no logged message has first, then by their newest attachment.
+func (q *Queries) EvictionOrder(ctx context.Context, db DBTX, lim int32) ([]EvictionOrderRow, error) {
+	rows, err := db.Query(ctx, evictionOrder, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EvictionOrderRow
+	for rows.Next() {
+		var i EvictionOrderRow
+		if err := rows.Scan(&i.Sum, &i.Size); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const failMissingAttachments = `-- name: FailMissingAttachments :exec
+UPDATE attachment_copies SET state = 'failed', sha256 = NULL
+WHERE sha256 = ANY($1::bytea[]) AND state = 'stored'
+`
+
+// The stored rows of files that aren't on the disk any more.
+func (q *Queries) FailMissingAttachments(ctx context.Context, db DBTX, sums [][]byte) error {
+	_, err := db.Exec(ctx, failMissingAttachments, sums)
+	return err
 }
 
 const insertAttachmentCopy = `-- name: InsertAttachmentCopy :execrows
@@ -1129,6 +1297,95 @@ WHERE e.id = s.id AND e.names_folded IS NULL
 func (q *Queries) SetNamesFolded(ctx context.Context, db DBTX, rows []byte) error {
 	_, err := db.Exec(ctx, setNamesFolded, rows)
 	return err
+}
+
+const storedHashes = `-- name: StoredHashes :many
+SELECT DISTINCT a.sha256::bytea AS sum FROM attachment_copies AS a
+WHERE a.state = 'stored' AND a.sha256 IS NOT NULL AND a.sha256 >= $1::bytea
+  AND ($2::bytea IS NULL OR a.sha256 < $2::bytea)
+`
+
+type StoredHashesParams struct {
+	Lo []byte
+	Hi []byte
+}
+
+// The files stored rows name, with a hash from lo up to (not including) hi; without hi to the end.
+func (q *Queries) StoredHashes(ctx context.Context, db DBTX, arg StoredHashesParams) ([][]byte, error) {
+	rows, err := db.Query(ctx, storedHashes, arg.Lo, arg.Hi)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var sum []byte
+		if err := rows.Scan(&sum); err != nil {
+			return nil, err
+		}
+		items = append(items, sum)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const uncopiedMessages = `-- name: UncopiedMessages :many
+SELECT m.message_id, m.guild_id, m.channel_id, m.author_id, m.attachments
+FROM message_cache AS m
+WHERE m.message_id >= $1 AND m.message_id < $2
+  AND NOT m.author_bot AND m.author_id <> $3 AND m.attachments <> '[]'::jsonb
+ORDER BY m.message_id DESC
+LIMIT $4
+`
+
+type UncopiedMessagesParams struct {
+	FromID int64
+	Before int64
+	SelfID int64
+	Lim    int32
+}
+
+type UncopiedMessagesRow struct {
+	MessageID   int64
+	GuildID     int64
+	ChannelID   int64
+	AuthorID    int64
+	Attachments []byte
+}
+
+// Cached messages of people with files, sent from from_id up to (not including) before, newest first,
+// for the start's second try; CopiesOf says which files have a row.
+func (q *Queries) UncopiedMessages(ctx context.Context, db DBTX, arg UncopiedMessagesParams) ([]UncopiedMessagesRow, error) {
+	rows, err := db.Query(ctx, uncopiedMessages,
+		arg.FromID,
+		arg.Before,
+		arg.SelfID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UncopiedMessagesRow
+	for rows.Next() {
+		var i UncopiedMessagesRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.AuthorID,
+			&i.Attachments,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unfoldedMemberEvents = `-- name: UnfoldedMemberEvents :many

@@ -353,8 +353,9 @@ its name, avatar and banner are set in Discord's developer portal.
 ## Attachment copies
 
 Copies of the files attached to messages in logged channels, kept so a deleted or edited message's
-files stay viewable after Discord drops them ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
-§16). Off unless `MODLOG_ATTACHMENT_DIR` is set; the volume: [operations.md](operations.md#attachment-copies).
+files stay viewable after Discord drops them ([logging.md](logging.md#attachment-copies)). Off by default.
+They need `MODLOG_ATTACHMENT_DIR` ([operations.md](operations.md#attachment-copies)) and the dashboard,
+the only place that shows them.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -365,7 +366,7 @@ The settings have no variables: they start at their defaults and are set on the 
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `modlog` `attachment_copies` | `true` | `true`, `false` | Copy attachments, when `MODLOG_ATTACHMENT_DIR` is set. |
+| `modlog` `attachment_copies` | `false` | `true`, `false` | Copy attachments. Applies at once; turned off, the copies there stay until they run out. |
 | `modlog` `attachment_max_size` | `8` | `1` to `25` (MB) | Larger files aren't downloaded; their row says `too_large`. |
 | `modlog` `attachment_budget` | `20` | `1` to `500` (GB) | Disk the copies may use, counted by distinct file (a file posted many times counts once). |
 

@@ -51,7 +51,7 @@ func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL string, now time.T
 	if old != nil {
 		before = discordfmt.Quote(old.Content, maxFieldValue)
 	}
-	return discord.NewEmbed().
+	e := discord.NewEmbed().
 		WithTitle("Message edited").
 		WithColor(discordfmt.ColorYellow).
 		WithDescription(fmt.Sprintf("%s in <#%d> · [jump](%s)", discordfmt.UserLine(cur.AuthorID, cur.AuthorTag), cur.ChannelID, jumpURL)).
@@ -59,6 +59,12 @@ func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL string, now time.T
 		AddField("After", discordfmt.Quote(cur.Content, maxFieldValue), false).
 		WithFooterText(fmt.Sprintf("Message %d", cur.MessageID)).
 		WithTimestamp(now)
+	if old != nil {
+		if off := takenOff(old, &cur); len(off) > 0 {
+			e = e.AddField(msgPostFilesOff().English(), attachmentLines(off), false)
+		}
+	}
+	return e
 }
 
 // DeleteEmbed logs a deleted message. m is nil when it wasn't cached.

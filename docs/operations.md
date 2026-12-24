@@ -59,6 +59,10 @@ everything but what moved or went. An unreadable
 channel value, which kept Anti-spam and Moderation down too, now stops only Logging. To go back, see
 [Rolling back](#rolling-back).
 
+**Upgrading to attachment copies.** Versions before migration `00065` stored `modlog.attachment_copies` as on
+by default and copied nothing. The upgrade turns it off, as a revision of its own, so members' files are kept
+only once an administrator turns *Attachment copies* on ([what that keeps](logging.md#attachment-copies)).
+
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text
@@ -223,13 +227,19 @@ member logs. In a checkout that has the migration, with the old version as `KEIK
 ```sh
 docker compose stop kei-kun &&
   sed '1,/^-- +goose Down/d' internal/db/migrations/00063_one_switch.sql > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id = 63;' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65);' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction, and running it twice changes nothing more. It moves the log channels back and turns the old switches on
-where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates again.
+where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates `00063` to `00065` again.
+`00064` and `00065` stand being run twice, but `00065` turns *Attachment copies* off again: switch it back on afterwards
+if you want it. A migration after them needs its own Down in `rollback.sql`, before this
+one, and its number in the list: left out, the later upgrade fails and the bot doesn't start.
+
+**To a version from before [attachment copies](#attachment-copies)** (migration `00064`): it doesn't delete the files, so
+they stay on the disk for good. Empty the directory first, with the bot stopped.
 
 Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
 A version from before the [shadow log](shadowlog.md) doesn't trim it either: the members' texts in it stay until a version that does
@@ -277,9 +287,19 @@ per distinct file. compose keeps them in the `attachments` volume at `/data/atta
 - **Ownership**: the bot runs as the image's nonroot user, uid and gid 65532. Docker creates the
   named volume owned by it (the image's `/data/attachments` is). A bind mount or another volume must
   be writable by 65532: `chown 65532:65532 <dir>`, mode `0700`.
-- **Size**: up to `attachment_budget` (20 GB by default), counted by distinct file.
+- **Size**: up to `attachment_budget` (20 GB by default), counted by distinct file. 100,000 messages a day
+  bring about 6,000 files and 4 GB, so 20 GB hold the last five days, plus what was deleted or edited.
+  Under 2 GB free on the disk the bot stops copying until there is room.
+- **Who can read them**: anyone with access to the volume; the files are not encrypted.
+- **Deleting them all**: stop the bot, empty the directory, start it. The rows of the files become `failed`.
+  With *Attachment copies* off first, nothing new comes.
+- **Unsetting `MODLOG_ATTACHMENT_DIR`** leaves the files on the disk with nothing to delete them. Empty the directory
+  first, with the bot stopped.
+- **Logging Off** ([modes](architecture.md#module-modes)) stops the purge with everything else, so the copies, like the
+  stored messages, stay on disk until it runs again. To be rid of them, delete them as above.
 - **Not backed up**: the volume is outside the database and its `pg_dump`; a restored database
-  brings back the copies' rows, not their files.
+  brings back the copies' rows, not their files. After a restore the next start deletes the files the restored
+  database doesn't name, all of them with an empty one.
 - **The marker**: `.kei-kun-attachments` in the directory's root says the directory is the bot's.
   A non-empty directory without it is refused (copies off, nothing deleted). Don't add other files
   to the directory: names that aren't the bot's are left alone, and use space the budget doesn't see.

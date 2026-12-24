@@ -75,3 +75,17 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) prev ON true
 ORDER BY page.at DESC, page.grp COLLATE "C" DESC, page.version DESC;
+
+-- name: SettingSince :many
+-- When a setting took the value it has: the first version after the last with another value, or
+-- without one. No row for a group without history.
+SELECT a.at
+FROM guild_settings_audit a
+WHERE a.guild_id = sqlc.arg(guild_id) AND a.grp = sqlc.arg(grp) AND a.version > coalesce((
+    SELECT max(b.version)
+    FROM guild_settings_audit b
+    JOIN guild_settings s ON s.guild_id = b.guild_id AND s.grp = b.grp
+    WHERE b.guild_id = sqlc.arg(guild_id) AND b.grp = sqlc.arg(grp)
+      AND b.value -> sqlc.arg(key)::text IS DISTINCT FROM s.value -> sqlc.arg(key)::text), 0)
+ORDER BY a.version
+LIMIT 1;
