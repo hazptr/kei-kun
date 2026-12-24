@@ -155,13 +155,16 @@ func forms(name string) []string {
 
 // Find returns the packages text names, in order of first appearance. Names match whole words.
 // Where found forms overlap (blockers included), the longest in letters and digits wins, then
-// the earliest; the others don't count. A nil Matcher finds nothing.
+// the earliest; the others don't count. A name's joined form also matches written as 2 to maxSplit
+// words where the text shows that a name is meant (splitNames), unless a name is spelled as those
+// words. A nil Matcher finds nothing.
 func (m *Matcher) Find(text string) []string {
 	if m == nil {
 		return nil
 	}
 	var out []string
-	for _, s := range m.find(matchWords(text)) {
+	t := readText(text)
+	for _, s := range m.find(&t) {
 		for _, p := range s.n.pkgs {
 			if !slices.Contains(out, p) {
 				out = append(out, p)
@@ -248,19 +251,21 @@ func otherSpelling(w string) (string, bool) {
 }
 
 // find returns the spans that win over overlapping ones, in text order.
-func (m *Matcher) find(ws []string) []span {
+func (m *Matcher) find(t *text) []span {
 	if m.root == nil {
 		return nil
 	}
+	ws := t.words
 	var all []span
 	for i := range ws {
-		n := m.root
+		n, first := m.root, len(all)
 		for j := i; j < len(ws) && n != nil; j++ {
 			if f := m.formEnding(n, ws[i:j+1]); f != nil {
 				all = append(all, span{start: i, end: j + 1, n: f})
 			}
 			n = n.next[ws[j]]
 		}
+		all = append(all, m.splitNames(t, i, all[first:])...)
 	}
 	slices.SortStableFunc(all, func(a, b span) int {
 		return b.n.size - a.n.size // all is in start order already: ties keep the earliest

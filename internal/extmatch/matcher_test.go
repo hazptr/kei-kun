@@ -191,6 +191,8 @@ func FuzzFind(f *testing.F) {
 		f.Add(s, "Exampleapp: Fuzz Name", "Common Word")
 	}
 	f.Add("fuzz name", "Fuzz Name", "fuzzname")
+	f.Add("the Fuzz Name", "Fuzzname", "")
+	f.Add("ᾳ Fuzz\nfuzz-name source", "Fuzzname", "")
 	f.Add("shared name", "Shared Name", "")
 	f.Fuzz(func(t *testing.T, text, name, ignore string) {
 		exts := append(fixture(), Extension{Pkg: "z.fuzz", Names: Names(name, []string{name})})
@@ -203,12 +205,26 @@ func FuzzFind(f *testing.F) {
 				t.Fatalf("Find(%q) = %q: %q twice", text, got, p)
 			}
 			if !slices.ContainsFunc(surviving[p], func(f string) bool {
-				return strings.Contains(padded, " "+f+" ")
+				return strings.Contains(padded, " "+f+" ") || containsSplit(padded, f)
 			}) {
 				t.Fatalf("Find(%q) = %q: no form of %q in %q", text, got, p, padded)
 			}
 		}
 	})
+}
+
+// containsSplit reports whether the words of padded, one space around each, hold f written as 2 to
+// maxSplit words.
+func containsSplit(padded, f string) bool {
+	ws := strings.Fields(padded)
+	for i := range ws {
+		for j := i + 2; j <= min(i+maxSplit, len(ws)); j++ {
+			if strings.Join(ws[i:j], "") == f {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // oracle lists each package's forms that survive the rules, computed apart from New.

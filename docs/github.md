@@ -345,6 +345,14 @@ An ignored name is ignored in both, except a spelling that is another extension'
 version glued to a name (`Examplescans1.4.24`: numbers joined by dots, right after a letter) is
 split off first. No other typo is corrected.
 
+**A one-word name written as several** (`Sample Reader` for `SampleReader`; two to four words, with spaces, a
+hyphen or an underscore between them) is found when each word starts with a capital or a digit (in a line where
+half the words or more have a small letter), when `extension`, `ext` or `source` stands right before or after them
+(a version or a language in brackets may stand between), or when the last is
+`scan`, `scanlation`, `scantrad`, `fansub` or `translation` (also with `s`) after 4 letters or more. Words that are
+all everyday ones or numbers (`All Manga`, `read manga`) name nothing. An extension whose name is spelled as typed
+wins, and ignoring either spelling ignores both.
+
 **Bounds** (`extmatch.MaxCatalog`, `MaxCatalogWords`, `MaxCatalogBytes`): at most 20 000
 extensions, and names whose forms come to at most 100 000 words (a multi-word name's joined form
 counting as one) and whose bytes, as given plus their forms, come to at most 4 MiB. The catalog

@@ -31,7 +31,13 @@ func referenceNormalize(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.Join(words(norm.NFC.String(b.String())), " ")
+	folded := norm.NFC.String(b.String())
+	spans := wordSpans(folded)
+	ws := make([]string, 0, len(spans))
+	for _, sp := range spans {
+		ws = append(ws, folded[sp[0]:sp[1]])
+	}
+	return strings.Join(ws, " ")
 }
 
 // normalizerCorpus mixes scripts, marks, expansions and invisible characters, long before

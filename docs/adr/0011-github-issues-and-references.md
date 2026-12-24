@@ -618,7 +618,7 @@ Latin, Greek and Cyrillic letters (NFD, nonspacing marks after a base letter of 
 NFC), so `Cafe` matches `Café`; other scripts keep their marks. Split into words: a word starts with a
 letter or digit and continues through letters, digits and marks (Devanagari and Thai vowels are marks);
 anything else separates. A name is its word sequence; a multi-word name also matches its words joined
-as one word (`Example Scans` matches `examplescans`; `ExampleScans` doesn't match `example scans`).
+as one word (`Example Scans` matches `examplescans`; `ExampleScans` matches `example scans` only as the amendment `split-names` says).
 Names match whole words, so names inside unspaced Chinese, Japanese or Thai text are missed; accepted.
 Callers remove §6's skipped text before matching.
 
@@ -1115,3 +1115,21 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   - Limits, *Dismiss*, the exempt scope, `hint_ignore`, `skip_labels` and Shadow hold for both kinds. A thread doesn't
     wait for a fixed issue (ADR 0027 §2): its version is out.
   - `/ext` and the auto responses' line still show open issues only.
+- 2026-12-24, `split-names`: **§8's matcher finds a one-word name written as several.** `SampleReader` is found as
+  `Sample Reader`: two to four words in a row, with only spaces, a hyphen or an underscore between them, that joined
+  are a name's joined form. Ordinary sentences hold such words too (`the manga here`), so something has to say that a
+  name is meant, one of:
+  - each of the words starts with a capital or a digit, one at least with a capital, in a line where
+    half the words or more have a small letter;
+  - `extension`, `ext` or `source` stands right before or after them in the same sentence; a version or a
+    language in brackets may stand between (`sample reader 1.4.2 extension`);
+  - the last is `scan`, `scanlation`, `scantrad`, `fansub` or `translation`, with or without an `s`, and those before
+    have 4 letters or more together.
+  - Words that are all everyday ones (`all`, `read`, `top`, `manga`, a number: `everyday` in `split.go`) name nothing
+    in any of these cases: people write `All Manga` and `any good manga source`. A name made of such words only is
+    found as one word. This is the one word list in the matcher, English only; `hint_ignore` covers the rest.
+  - Words ending in `a`, `an` or `the` name nothing: the article belongs to what follows (`a source`).
+  - A name spelled as the words typed wins over a joined one. The longest match, blockers, `hint_ignore` in either
+    spelling, the limit of 3 extensions and the last word's other spelling hold as before.
+  - A title with a capital on every word can still name one by accident (`Where Can I Read Sample Here`). Accepted:
+    leaving such titles out would lose the names in them, which are far more common.

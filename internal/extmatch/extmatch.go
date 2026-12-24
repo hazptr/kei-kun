@@ -126,12 +126,15 @@ func (n *Normalizer) fold(s string) {
 // gluedVersion is a version, numbers joined by dots, right after a letter.
 var gluedVersion = regexp.MustCompile(`(\p{L}\p{M}*)(\d+(?:\.\d+)+)`)
 
+// splitVersions is normalised text b with a version glued to a word split off it.
+func splitVersions(b []byte) string {
+	return gluedVersion.ReplaceAllString(string(b), "${1} ${2}")
+}
+
 // matchWords is the words of s as names are matched: Normalize's, a version glued to a word
 // split off it first ("Examplescans1.4.24").
 func matchWords(s string) []string {
-	n := NewNormalizer()
-	n.fold(s)
-	return words(gluedVersion.ReplaceAllString(string(n.nfc), "${1} ${2}"))
+	return readText(s).words
 }
 
 // stripAccents drops the nonspacing marks on Latin, Greek and Cyrillic letters of n.folded into
@@ -190,11 +193,11 @@ func appendWords(dst, b []byte) []byte {
 	return dst
 }
 
-// words splits folded text into words: a letter or digit, then letters, digits and marks. Marks
-// continue a word but never start one; scripts such as Devanagari write vowels as marks that
-// NFKC can't compose into the letter.
-func words(s string) []string {
-	var out []string
+// wordSpans are the bounds of the words of normalised text: a letter or digit, then letters, digits
+// and marks. Marks continue a word but never start one; scripts such as Devanagari write vowels as
+// marks that NFKC can't compose into the letter.
+func wordSpans(s string) [][2]int {
+	var out [][2]int
 	start := -1
 	for i, r := range s {
 		switch {
@@ -207,12 +210,12 @@ func words(s string) []string {
 			continue
 		}
 		if start >= 0 {
-			out = append(out, s[start:i])
+			out = append(out, [2]int{start, i})
 			start = -1
 		}
 	}
 	if start >= 0 {
-		out = append(out, s[start:])
+		out = append(out, [2]int{start, len(s)})
 	}
 	return out
 }
