@@ -83,6 +83,7 @@ Filled in one pass (text a placeholder brings in is never read again), the same 
 | `{args:text}` | `{args}`, or `text` without arguments |
 | `{args_url}`, `{args_url:text}` | The same, encoded for a link: `https://example.org/search?q={args_url}` |
 | `{date}` | Today, shown by Discord in each reader's own time zone and language |
+| `{date:format}` | Now, in a [format](#dates): `{date:short}`, `{date:YYYY-MM-DD}` |
 | `{random:a\|b\|c}` | One of the choices, picked at each use. An empty choice is allowed (a tag left with nothing to send isn't sent). |
 | `{avatar}` | A link to the caller's avatar (their server avatar, else their own); for an embed's icons and images |
 
@@ -97,14 +98,37 @@ around them dropped; `{random:…}` needs at least two choices.
   can't hide where it leads, also when the body opens or closes the bracket. In an embed's link they
   stay as typed; inside the body's own code the backslashes show. `{args}` shows them as typed
   everywhere, `[text](link)` included.
-- **`{date}`** is Discord's timestamp. An embed's author and footer hold no Markdown, so it shows as
-  `<t:…:D>` there.
 - **Needs review**: a tag flagged for review reads only `{user}`, `{mention}`, `{channel}`, `{args}` and
   `{avatar}`, and sends the others as written, until someone saves an edit. That keeps the meaning of
   an [import](#import) written for another bot. Tags stored before the other placeholders existed were
   flagged once if they held one.
 - **Rolling back**: a tag an older version saves with a later placeholder as text fills it in after the
   next upgrade; after `goose down` and up again, a tag that used one sends it as text until edited.
+
+### Dates
+
+A format is a name or a pattern. For 23 December 2026, 20:15 UTC:
+
+| Name | In a text (the reader's language decides the form) | In an embed's author and footer |
+|---|---|---|
+| `{date:short}` | 23/12/2026 | `23/12/2026` |
+| `{date}`, `{date:long}` | 23 December 2026 | `23 December 2026` |
+| `{date:time}` | 20:15 | `20:15 UTC` |
+| `{date:full}` | Wednesday, 23 December 2026 20:15 | `Wednesday, 23 December 2026 20:15 UTC` |
+
+- **Names** are Discord's timestamps, in each reader's own time zone and language. An embed's author and
+  footer show no Markdown, so they get plain text in UTC. A link gets the timestamp's code: use a pattern there.
+- **Patterns** are plain text everywhere, links included, in UTC with English names:
+  `{date:D MMMM YYYY}` is `23 December 2026`, `https://example.org/{date:YYYY/MM}` ends in `2026/12`.
+
+| Part | | Part | |
+|---|---|---|---|
+| `YYYY`, `YY` | 2026, 26 | `DD`, `D` | 02, 2 |
+| `MMMM`, `MMM`, `MM` | December, Dec, 12 | `dddd` | Wednesday |
+| `HH` | hour, 00 to 23 | `mm` | minute |
+
+A pattern has at least one part and up to 40 characters; between the parts goes anything but letters and
+braces. Any other format (`{date:foo}`, `{date:HH:mm:ss}`) is sent as written.
 
 ## In auto responses
 
@@ -327,11 +351,12 @@ lists them in the report (`translated: …`):
 | `{user(mention)}` | `{mention}` |
 | `{user(avatar)}`, `{user(icon)}`, `{target(avatar)}` | `{avatar}` |
 | `{=():}`, `{override}` (without a command block) | dropped |
+| `{strf:…}` of `%Y %y %B %b %m %d %-d %A %H %M` | `{date:…}` with the [pattern](#dates): `%Y-%m-%d` becomes `YYYY-MM-DD` |
 | `role_wl` | Allowed roles (narrowed by `{require}`) |
 
 Carl's `{target}` means the member mentioned in the call; kei-kun has no such placeholder, so it
 becomes the caller (noted in the report). Everything else (conditions, `{random}` even where kei-kun has one, `{range}`,
-variables, `{c:…}` commands, `{strf}`, a `{require}` naming channels or roles the server lacks, …)
+variables, `{c:…}` commands, any other `{strf}`, a `{require}` naming channels or roles the server lacks, …)
 stays as written: the report gives a one-line reason per block, and the tag is flagged "Needs
 review" with those reasons as its review notes. kei-kun runs no TagScript.
 

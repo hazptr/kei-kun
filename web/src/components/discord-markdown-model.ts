@@ -38,13 +38,13 @@ export interface MdList {
   readonly items: readonly (readonly MdNode[])[];
 }
 
-/** What a text may hold: an embed's title and field names take marks only. */
+/** What a text may hold: an embed's title and field names take less (titleRules). */
 export interface MdRules {
   /** Headings, subtext, quotes and lists, where the text is at a line's start. */
   readonly lines: boolean;
   readonly codeBlocks: boolean;
-  /** User, role and channel mentions. */
-  readonly mentions: boolean;
+  /** User, role and channel mentions, or the channels' alone. */
+  readonly mentions: boolean | "channels";
   readonly links: boolean;
 }
 
@@ -57,7 +57,7 @@ export const fullRules: MdRules = {
 export const titleRules: MdRules = {
   lines: false,
   codeBlocks: false,
-  mentions: false,
+  mentions: "channels",
   links: true,
 };
 
@@ -256,7 +256,7 @@ function inline(s: string, i: number, rules: MdRules, depth: number): Found | nu
     case "H":
       return rules.links ? bareLink(s, i) : null;
     case "@": {
-      const m = rules.mentions ? at(everyone, s, i) : null;
+      const m = rules.mentions === true ? at(everyone, s, i) : null;
       return m === null ? null : { node: { type: "tagged", text: m[0] }, end: i + m[0].length };
     }
     default:
@@ -295,8 +295,8 @@ function angle(s: string, i: number, rules: MdRules): Found | null {
 }
 
 function angleNode(s: string, i: number, rules: MdRules): MdNode | null {
-  const m = rules.mentions ? at(mention, s, i) : null;
-  if (m !== null) {
+  const m = rules.mentions === false ? null : at(mention, s, i);
+  if (m !== null && (rules.mentions === true || m[1] === "#")) {
     const type = m[1] === "#" ? "channel" : m[1] === "@&" ? "role" : "user";
     return { type, id: m[2] ?? "" };
   }
@@ -312,7 +312,7 @@ function angleNode(s: string, i: number, rules: MdRules): MdNode | null {
   if (e !== null) {
     return { type: "emoji", moves: e[1] === "a", name: e[2] ?? "", id: e[3] ?? "" };
   }
-  const c = rules.mentions ? at(command, s, i) : null;
+  const c = rules.mentions === true ? at(command, s, i) : null;
   if (c !== null) {
     return { type: "tagged", text: c[1] ?? "" };
   }

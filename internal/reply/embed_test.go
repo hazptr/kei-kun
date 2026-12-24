@@ -50,7 +50,7 @@ func TestLinkOK(t *testing.T) {
 
 func TestRender(t *testing.T) {
 	t.Parallel()
-	if Render(nil, strings.ToUpper, strings.ToUpper) != nil {
+	if Render(nil, Fill{Text: strings.ToUpper, Plain: strings.ToUpper, Link: strings.ToUpper}) != nil {
 		t.Error("nil embed rendered")
 	}
 	fill := strings.NewReplacer("{user}", "Kei", "{avatar}", "https://cdn.example/a.png", "{args}", "two words").Replace
@@ -66,7 +66,7 @@ func TestRender(t *testing.T) {
 		Thumbnail: &EmbedImage{URL: "https://example.com/t.png"},
 	}
 	fillEmpty := func(s string) string { return strings.ReplaceAll(fill(s), "{empty}", "") }
-	got := Render(e, fillEmpty, fillEmpty)
+	got := Render(e, Fill{Text: fillEmpty, Plain: fillEmpty, Link: fillEmpty})
 	switch {
 	case got.Title != "Hi Kei" || got.Color != 0x123456:
 		t.Errorf("title %q color %x", got.Title, got.Color)
@@ -88,7 +88,7 @@ func TestRender(t *testing.T) {
 		t.Errorf("total %d, description cut %v", total, strings.HasSuffix(got.Description, "…"))
 	}
 	// Every part filled with nothing: no embed.
-	if Render(&Embed{Title: "{empty}", Fields: []EmbedField{{Name: "x", Value: "{empty}"}}}, fillEmpty, fillEmpty) != nil {
+	if Render(&Embed{Title: "{empty}", Fields: []EmbedField{{Name: "x", Value: "{empty}"}}}, Fill{Text: fillEmpty, Plain: fillEmpty, Link: fillEmpty}) != nil {
 		t.Error("empty embed rendered")
 	}
 }
@@ -132,7 +132,7 @@ func TestRenderKeepsTheTotal(t *testing.T) {
 	for _, n := range []int{2000, 3000} {
 		args := strings.Repeat("x", n)
 		fill := func(s string) string { return strings.ReplaceAll(s, "{args}", args) }
-		out := Render(e, fill, fill)
+		out := Render(e, Fill{Text: fill, Plain: fill, Link: fill})
 		if out == nil || total(out) > MaxEmbedTotal {
 			t.Fatalf("args %d: total %d", n, total(out))
 		}
@@ -178,6 +178,29 @@ func TestShown(t *testing.T) {
 	}{{"", nil, ""}, {"hi", nil, "hi"}, {"hi", e, "hi\nT\nn\nv\nw"}, {"", &discord.Embed{Description: "d"}, "d"}} {
 		if got := Shown(tt.text, tt.e); got != tt.want {
 			t.Errorf("Shown(%q, %+v) = %q, want %q", tt.text, tt.e, got, tt.want)
+		}
+	}
+}
+
+func TestRenderFillsByPart(t *testing.T) {
+	t.Parallel()
+	as := func(name string) func(string) string { return func(string) string { return name } }
+	img := &EmbedImage{URL: "x"}
+	got := Render(&Embed{
+		Title: "x", Description: "x", URL: "x", Image: img, Thumbnail: img, Fields: []EmbedField{{Name: "x", Value: "x"}},
+		Author: &EmbedAuthor{Name: "x", URL: "x", IconURL: "x"}, Footer: &EmbedFooter{Text: "x", IconURL: "x"},
+	}, Fill{Text: as("text"), Plain: as("plain"), Link: as("https://example.org")})
+	for i, s := range []string{got.Title, got.Description, got.Fields[0].Name, got.Fields[0].Value} {
+		if s != "text" {
+			t.Errorf("text %d: %q", i, s)
+		}
+	}
+	if got.Author.Name != "plain" || got.Footer.Text != "plain" {
+		t.Errorf("author %q, footer %q", got.Author.Name, got.Footer.Text)
+	}
+	for i, s := range []string{got.URL, got.Image.URL, got.Thumbnail.URL, got.Author.URL, got.Author.IconURL, got.Footer.IconURL} {
+		if s != "https://example.org" {
+			t.Errorf("link %d: %q", i, s)
 		}
 	}
 }

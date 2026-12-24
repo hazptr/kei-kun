@@ -79,7 +79,8 @@ func ReadFile(data []byte, format string) (File, []string, error) {
 		if err != nil {
 			return File{}, nil, err //nolint:wrapcheck // carl names the export
 		}
-		f := File{Tags: make([]FileTag, len(ts))}
+		// Its notes name every block that needs review; what was translated is this version's.
+		f := File{Version: fileVersion, Tags: make([]FileTag, len(ts))}
 		for i := range ts {
 			t := &ts[i]
 			f.Tags[i] = FileTag{

@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/url"
 	"os"
@@ -61,6 +62,68 @@ func TestPlaceholders(t *testing.T) {
 	} {
 		if got := renderBody(Body{Content: c.body}, caller{name: "Ann", args: c.args}); got.text != c.want {
 			t.Errorf("%q with %q = %q, want %q", c.body, c.args, got.text, c.want)
+		}
+	}
+}
+
+// TestDates: the formats of {date} in every text of a tag, and as written while it needs review.
+// web/src/sections/tags/placeholders.test.ts reads the same cases for the previews.
+func TestDates(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("tagdate/testdata/dates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Text  string    `json:"text"`
+		At    time.Time `json:"at"`
+		Body  string    `json:"body"`
+		Plain string    `json:"plain"` // in an embed's author and footer
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatal(len(cases), err)
+	}
+	for _, c := range cases {
+		rd := renderer{now: func() time.Time { return c.At }}
+		en := &entry{content: c.Text, embed: &Embed{
+			Title: c.Text, Description: c.Text, Fields: []reply.EmbedField{{Name: c.Text, Value: c.Text}},
+			Author: &reply.EmbedAuthor{Name: c.Text}, Footer: &reply.EmbedFooter{Text: c.Text},
+		}}
+		check := func(when, body, plain string) {
+			r := rd.call(en, caller{})
+			e := r.embed
+			for part, got := range map[string]string{
+				"body": r.text, "template": r.template, "title": e.Title, "description": e.Description,
+				"field name": e.Fields[0].Name, "field value": e.Fields[0].Value,
+			} {
+				if got != body {
+					t.Errorf("%s%q in the %s = %q, want %q", when, c.Text, part, got, body)
+				}
+			}
+			for part, got := range map[string]string{"author": e.Author.Name, "footer": e.Footer.Text} {
+				if got != plain {
+					t.Errorf("%s%q in the %s = %q, want %q", when, c.Text, part, got, plain)
+				}
+			}
+		}
+		check("", c.Body, c.Plain)
+		en.review = true
+		check("in review: ", c.Text, c.Text)
+	}
+}
+
+// TestDateInLinks: a pattern fills a link; a link is no footer, so {date} there stays Discord's.
+func TestDateInLinks(t *testing.T) {
+	t.Parallel()
+	const pattern = "https://example.org/{date:YYYY/MM-DD}.png"
+	const want = "https://example.org/2026/12-13.png"
+	e := renderBody(Body{Embed: &Embed{
+		Title: "t", URL: pattern, Image: &reply.EmbedImage{URL: pattern}, Thumbnail: &reply.EmbedImage{URL: pattern},
+		Author: &reply.EmbedAuthor{Name: "a", IconURL: pattern}, Footer: &reply.EmbedFooter{Text: "f", IconURL: pattern},
+	}}, caller{}).embed
+	for i, got := range []string{e.URL, e.Image.URL, e.Thumbnail.URL, e.Author.IconURL, e.Footer.IconURL} {
+		if got != want {
+			t.Errorf("link %d = %q", i, got)
 		}
 	}
 }
@@ -285,6 +348,8 @@ func TestImportNewPlaceholders(t *testing.T) {
 		{"export", `{"version":2,"tags":[{"name":"t","content":"` + body + `"}]}`, false},
 		{"flagged export", `{"version":2,"tags":[{"name":"t","content":"` + body + `","review_notes":["n"]}]}`, true},
 		{"carl", `{"guild_roles":[],"tags":[{"name":"t","content":"` + body + `","owner_id":"1215000000000000020"}]}`, true},
+		// A "{" never closed makes the rest text to Carl, and placeholders to the bot.
+		{"carl, unclosed", `{"guild_roles":[],"tags":[{"name":"t","content":"{ ` + body + `","owner_id":"1215000000000000020"}]}`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -301,7 +366,7 @@ func TestImportNewPlaceholders(t *testing.T) {
 			e.m.renderer = testRenderer()
 			want := "b " + testDate
 			if c.review {
-				want = body
+				want = f.Tags[0].Content
 			}
 			id := tagIDByName(t, e, "t")
 			if a, _ := e.m.Source().Answer(id, tagtext.Caller{}); a.Content != want {
@@ -312,10 +377,34 @@ func TestImportNewPlaceholders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if f, _, err = ReadFile(out, FormatAuto); err != nil || (len(reviewNotes(&f.Tags[0], Body{Content: body}, f.Version)) > 0) != c.review {
+			if f, _, err = ReadFile(out, FormatAuto); err != nil || (len(reviewNotes(&f.Tags[0], Body{Content: f.Tags[0].Content}, f.Version)) > 0) != c.review {
 				t.Errorf("export %s, %v", out, err)
 			}
 		})
+	}
+}
+
+// TestImportCarlDate: Carl's {strf:…} the bot has a pattern for needs no review and is filled.
+func TestImportCarlDate(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const file = `{"guild_roles":[],"tags":[{"name":"t","content":"{strf:%Y-%m-%d}","owner_id":"1215000000000000020"},` +
+		`{"name":"u","content":"{strf:%I %p}","owner_id":"1215000000000000020"}]}`
+	f, _, err := ReadFile([]byte(file), FormatAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(t.Context(), e.pool, discordtest.GuildID, &f, ImportOptions{Owner: staffID}); err != nil {
+		t.Fatal(err)
+	}
+	e.load()
+	e.m.renderer = testRenderer()
+	for name, want := range map[string]string{"t": "2026-12-13", "u": "{strf:%I %p}"} {
+		id := tagIDByName(t, e, name)
+		tg, _ := e.tag(id)
+		if a, _ := e.m.Source().Answer(id, tagtext.Caller{}); a.Content != want || tg.Review != (name == "u") {
+			t.Errorf("%s: %q, review %v", name, a.Content, tg.Review)
+		}
 	}
 }
 

@@ -100,10 +100,10 @@ describe("Discord's Markdown", () => {
     expect(show(parseMarkdown(text))).toBe(want);
   });
 
-  it("takes marks only in a title", () => {
-    const text = "# **a** <@1> <#2> <t:1:D>\n- x ```c```";
+  it("takes marks, times and channels in a title, no other mention", () => {
+    const text = "# **a** <@1> <@&3> @here <#2> <t:1:D>\n- x ```c```";
     expect(show(parseMarkdown(text, titleRules))).toBe(
-      "# <bold>a</> <@1> <#2> <time 1 D>\n- x <code>c</>",
+      "# <bold>a</> <@1> <@&3> @here <channel 2> <time 1 D>\n- x <code>c</>",
     );
     expect(show(parseMarkdown("https://e.org", { ...titleRules, links: false }))).toBe(
       "https://e.org",

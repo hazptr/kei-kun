@@ -157,7 +157,7 @@ describe("tags section in en-XA", () => {
     const abouts = tagFills.map((f) => f.about());
     expectNoEnglish(abouts);
     for (const about of abouts) {
-      screen.getByText(about);
+      screen.getAllByText(about);
     }
   });
 

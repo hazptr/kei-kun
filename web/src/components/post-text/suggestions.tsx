@@ -120,7 +120,7 @@ function Sample({ fill }: { readonly fill: FillIn }) {
   }
   const people = { [who.id]: { id: who.id, name: who.name, avatar: "", left: false } };
   return (
-    <span className="min-w-0 truncate text-xs">
+    <span className="line-clamp-2 min-w-0 break-words text-right text-xs">
       <Markdown text={text} rules={sampleRules} names={{ people }} />
     </span>
   );

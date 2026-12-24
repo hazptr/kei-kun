@@ -14,7 +14,7 @@ import {
   MaxEmbedTotal,
 } from "@/api/gen/reply";
 import { t } from "@/app/strings";
-import { embedFills, withoutMentions } from "@/components/fill-ins";
+import { embedFills, linkFills, plainFills, titleFills } from "@/components/fill-ins";
 import { Counter } from "@/components/form";
 import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Button } from "@/components/ui/button";
@@ -50,15 +50,20 @@ interface TextProps {
 }
 
 /** What an embed's parts take of what its message's text does: its description and field values all (a
- * mention there pings no one), its title and field names no mentions (Discord shows their code), its author and footer characters only,
- * its links placeholders alone. */
+ * mention there pings no one), its title and field names no member or role (Discord shows their code), its
+ * author and footer characters only, its links placeholders alone. */
 function partOffers(text: Offers) {
-  const { roles: _, channels: __, fills, ...rest } = text;
-  const title: Offers = fills === undefined ? rest : { ...rest, fills: withoutMentions(fills) };
-  const body: Offers = fills === undefined ? text : { ...text, fills: embedFills(fills) };
-  const { emoji: ___, ...link } = title;
-  const plain: Offers = { ...link, emoji: "standard" };
-  return { text: body, title, plain, link };
+  const { fills, ...rest } = text;
+  const filled = (by: typeof embedFills): Offers =>
+    fills === undefined ? {} : { fills: by(fills) };
+  const { roles: _, ...title } = rest;
+  const plain: Offers = { emoji: "standard", ...filled(plainFills) };
+  return {
+    plain,
+    text: { ...rest, ...filled(embedFills) },
+    title: { ...title, ...filled(titleFills) },
+    link: filled(linkFills),
+  };
 }
 
 /** One of the embed's texts or links: its label, the input and, with a limit, its length, which

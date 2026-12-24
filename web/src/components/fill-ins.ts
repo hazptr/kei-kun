@@ -2,6 +2,7 @@ import { avatarUrl, defaultAvatarUrl } from "@/app/avatar";
 import { useNow } from "@/app/clock";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
+import { dateText } from "./date-format";
 
 // The {…} a posted text may hold: each one's description, what a preview shows for it and what a field
 // puts in for it. A section's set is a list of these; what the bot fills is in internal/tags/placeholders.go
@@ -24,13 +25,15 @@ export interface FillIn {
   /** What it becomes, in a few words. */
   readonly about: () => string;
   /** The texts it fills, whole; `insert` alone without one. */
-  readonly token?: RegExp;
+  readonly token?: Pick<RegExp, "test">;
   /** What a preview shows for `token`; without one, or undefined, it can't know. */
   readonly value?: (token: string, who: Caller) => string | undefined;
   /** `about` in an embed, if another. */
   readonly aboutEmbed?: () => string;
-  /** It becomes a mention, whose code shows where Discord shows none. */
-  readonly mentions?: true;
+  /** It becomes a mention of one, whose code shows where Discord shows none. */
+  readonly mentions?: "member" | "channel";
+  /** `value` where no Markdown shows, if another. */
+  readonly plain?: FillIn["value"];
   /** Read, but not listed: what it becomes doesn't show there. */
   readonly unlisted?: true;
   /** A tag flagged for review sends it as written. */
@@ -50,10 +53,39 @@ const mention: FillIn = {
   about: () => t("fill.mention"),
   // Only a message's own text pings.
   aboutEmbed: () => t("fill.mentionEmbed"),
-  mentions: true,
+  mentions: "member",
   value: (_, who) => `<@${who.id}>`,
 };
-const channel: FillIn = { insert: "{channel}", about: () => t("fill.channel"), mentions: true };
+const channel: FillIn = {
+  insert: "{channel}",
+  about: () => t("fill.channel"),
+  mentions: "channel",
+};
+
+/** {date} in a format, or alone. */
+function date(format: string | null, about: () => string): FillIn {
+  const text = (token: string, now: number, plain: boolean) =>
+    dateText(token.includes(":") ? inner(token) : "long", now, plain);
+  return {
+    insert: format === null ? "{date}" : `{date:${format}}`,
+    about,
+    value: (token, who) => text(token, who.now, false),
+    plain: (token, who) => text(token, who.now, true),
+    later: true,
+  };
+}
+
+/** A pattern as an example of all of them: it reads any. */
+function datePattern(format: string): FillIn {
+  return {
+    ...date(format, () => t("fill.datePattern")),
+    theirs: format,
+    token: {
+      test: (token) =>
+        /^\{date:[^{}\n]*\}$/.test(token) && dateText(inner(token), 0, false) !== undefined,
+    },
+  };
+}
 
 /** What a tag fills, in its body and its embed. */
 export const tagFills: readonly FillIn[] = [
@@ -65,12 +97,13 @@ export const tagFills: readonly FillIn[] = [
     about: () => t("fill.avatar"),
     value: (_, who) => who.avatar,
   },
-  {
-    insert: "{date}",
-    about: () => t("fill.date"),
-    value: (_, who) => `<t:${Math.floor(who.now / 1000)}:D>`,
-    later: true,
-  },
+  date(null, () => t("fill.date")),
+  date("short", () => t("fill.dateShort")),
+  date("long", () => t("fill.dateLong")),
+  date("time", () => t("fill.dateTime")),
+  date("full", () => t("fill.dateFull")),
+  datePattern("YYYY-MM-DD"),
+  datePattern("D MMMM YYYY"),
   { insert: "{args}", about: () => t("fill.args") },
   {
     insert: "{args:text}",
@@ -104,10 +137,29 @@ export function embedFills(fills: readonly FillIn[]): readonly FillIn[] {
   return fills.map((f) => ({ ...f, about: f.aboutEmbed ?? f.about }));
 }
 
-/** `fills` where Discord shows no mentions: an embed's other texts and its links. */
-export function withoutMentions(fills: readonly FillIn[]): readonly FillIn[] {
-  return fills.map((f) => (f.mentions === true ? { ...f, unlisted: true } : f));
+/** `fills` in an embed's title and field names, which show a channel's mention but no member's. */
+export function titleFills(fills: readonly FillIn[]): readonly FillIn[] {
+  return unlist(fills, (f) => f.mentions === "member");
 }
+
+/** `fills` in an embed's author and footer, where Discord shows no Markdown. */
+export function plainFills(fills: readonly FillIn[]): readonly FillIn[] {
+  return unlist(fills, (f) => f.mentions !== undefined).map((f) =>
+    f.plain === undefined ? f : { ...f, value: f.plain },
+  );
+}
+
+/** `fills` in a link: of what depends on Markdown, the dates' patterns alone are listed. */
+export function linkFills(fills: readonly FillIn[]): readonly FillIn[] {
+  const stamp = (f: FillIn) => f.value?.(f.insert, noOne)?.startsWith("<t:") === true;
+  return unlist(fills, (f) => f.mentions !== undefined || stamp(f));
+}
+
+function unlist(fills: readonly FillIn[], which: (f: FillIn) => boolean): readonly FillIn[] {
+  return fills.map((f) => (which(f) ? { ...f, unlisted: true } : f));
+}
+
+const noOne: Caller = { id: "", name: "", avatar: "", now: 0 };
 
 /** What an auto response fills; `pattern` is its regex, null for another match type. */
 export function responseFills(pattern: string | null): readonly FillIn[] {

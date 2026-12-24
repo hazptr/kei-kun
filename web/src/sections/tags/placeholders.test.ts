@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import datesJson from "../../../../internal/tags/tagdate/testdata/dates.json?raw";
 import { fillEmbed, fillPlaceholders } from "./placeholders";
 
 const who = { id: "1", name: "*Ann*", avatar: "https://cdn.example/a.png", now: 1797156000500 };
@@ -17,6 +18,31 @@ describe("the preview's placeholders", () => {
     ["{User} {date:x}", "{User} {date:x}"],
   ])("fills %j", (text, want) => {
     expect(fillPlaceholders(text, who, true)).toBe(want);
+  });
+
+  // The bot's cases (TestDates in internal/tags).
+  const dates: readonly { text: string; at: string; body: string; plain: string }[] =
+    JSON.parse(datesJson);
+  it.each(dates)("shows the date in $text as the bot does", ({ text, at, body, plain }) => {
+    const then = { ...who, now: Date.parse(at) + 999 };
+    const embed = {
+      title: text,
+      description: text,
+      url: text,
+      fields: [{ name: text, value: text }],
+      author: { name: text, icon_url: text },
+      footer: { text, icon_url: text },
+    };
+    expect(fillPlaceholders(text, then, true)).toBe(body);
+    expect(fillEmbed(embed, then, true)).toEqual({
+      title: body,
+      description: body,
+      url: body,
+      fields: [{ name: body, value: body }],
+      author: { name: plain, icon_url: body },
+      footer: { text: plain, icon_url: body },
+    });
+    expect(fillEmbed(embed, then, false)).toEqual(embed);
   });
 
   it("fills only the first ones for a tag that needs review", () => {

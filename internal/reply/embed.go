@@ -135,16 +135,22 @@ func sentLink(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.Hostname() != ""
 }
 
+// Fill is what fills an embed's texts: Text those Discord shows Markdown in, Plain the author's name
+// and the footer's text, which show none, Link its links.
+type Fill struct {
+	Text, Plain, Link func(string) string
+}
+
 // Render is e (nil: none) as sent: its texts filled by fill and cut to Discord's limits, each to
 // its own and to what is left of the 6,000 total, in the order title, author, footer, fields,
-// description (fields stop once the total is spent), its links filled by fillLink and dropped when they make no
+// description (fields stop once the total is spent), its links filled and dropped when they make no
 // link Discord takes, a field or part filled with nothing left out; nil when nothing is left
 // (Discord refuses an empty embed).
-func Render(e *Embed, fill, fillLink func(string) string) *discord.Embed {
+func Render(e *Embed, fill Fill) *discord.Embed {
 	if e == nil {
 		return nil
 	}
-	f := &filler{fill: fill, fillLink: fillLink, left: MaxEmbedTotal}
+	f := &filler{Fill: fill, left: MaxEmbedTotal}
 	out := &discord.Embed{Title: f.cut(e.Title, MaxEmbedTitle), URL: f.link(e.URL), Color: e.Color}
 	out.Author = f.author(e.Author)
 	out.Footer = f.footer(e.Footer)
@@ -161,18 +167,20 @@ func Render(e *Embed, fill, fillLink func(string) string) *discord.Embed {
 // total (MaxEmbedTotal): each text is cut to its own limit or what is left, whichever is less,
 // in the order Render fills them (title, author, footer, fields, description).
 type filler struct {
-	fill     func(string) string
-	fillLink func(string) string
-	left     int
+	Fill
+	left int
 }
 
-// cut is s filled and cut to n units or what is left of the total; "" once nothing is.
-func (f *filler) cut(s string, n int) string {
+// cut is s filled as a text with Markdown, and fitted.
+func (f *filler) cut(s string, n int) string { return f.fit(f.Text, s, n) }
+
+// fit is s filled by fill and cut to n units or what is left of the total; "" once nothing is.
+func (f *filler) fit(fill func(string) string, s string, n int) string {
 	n = min(n, f.left)
 	if n <= 0 {
 		return ""
 	}
-	out := discordfmt.Cut(f.fill(s), n, func(s string) string { return s })
+	out := discordfmt.Cut(fill(s), n, func(s string) string { return s })
 	f.left -= discordfmt.Units(out)
 	return out
 }
@@ -182,7 +190,7 @@ func (f *filler) link(s string) string {
 	if s == "" {
 		return ""
 	}
-	if out := f.fillLink(s); sentLink(out) {
+	if out := f.Link(s); sentLink(out) {
 		return out
 	}
 	return ""
@@ -215,7 +223,7 @@ func (f *filler) author(a *EmbedAuthor) *discord.EmbedAuthor {
 		return nil
 	}
 	save := f.left
-	name := f.cut(a.Name, MaxEmbedAuthor)
+	name := f.fit(f.Plain, a.Name, MaxEmbedAuthor)
 	if strings.TrimSpace(name) == "" {
 		f.left = save
 		return nil
@@ -229,7 +237,7 @@ func (f *filler) footer(ft *EmbedFooter) *discord.EmbedFooter {
 		return nil
 	}
 	save := f.left
-	text := f.cut(ft.Text, MaxEmbedFooter)
+	text := f.fit(f.Plain, ft.Text, MaxEmbedFooter)
 	if strings.TrimSpace(text) == "" {
 		f.left = save
 		return nil

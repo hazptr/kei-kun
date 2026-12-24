@@ -195,7 +195,8 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   and numbers are plain inputs. What a typed character opens is a row of `triggers.ts`, what it lists a case
   in `suggestions.tsx`; text goes in through `replaceText` (`caret.ts`) alone, which keeps the undo.
 - **A new placeholder** is an entry of `src/components/fill-ins.ts` beside the bot's code for it: what the
-  list says of it and what the previews show (`fill-ins.test.ts` compares a tag's with the bot's).
+  list says of it and what the previews show (`fill-ins.test.ts` compares a tag's with the bot's). A
+  date's format is read in `date-format.ts` and `internal/tags/tagdate`, both tested with its `testdata/dates.json`.
 - **Standard emoji:** `src/components/post-text/emoji-data.ts` is generated and committed: Discord's names
   from the package `emojibase-data` (MIT), a chunk loaded with the first emoji list. To update it, set
   the version and its checksum in `scripts/emoji-data.mjs` and run `scripts/web-pnpm run emoji-data`.

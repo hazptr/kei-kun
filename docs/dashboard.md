@@ -1053,13 +1053,15 @@ typing goes on behind what is back. A pasted text is never changed.
 - **`@` and `#`** with a letter list up to ten of the server's roles and channels, without @everyone and
   the categories, and put in the mention; `#123` stays an issue. They come from the lists the pages read
   anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
-  pings, which the list says. Not in reasons, GitHub's texts, or an embed's title, field names, author and
-  footer, where Discord shows the code.
+  pings, which the list says. Not in reasons, GitHub's texts, or an embed's author and footer, where Discord
+  shows the code; an embed's title and field names take channels only.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
   becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)
-  selected. A tag's and an auto response's sets are in `web/src/components/fill-ins.ts`, a regex's groups
-  among them; an embed's links have theirs too; a sticky fills none. `{mention}` and `{channel}` are filled
-  everywhere, but listed only where Discord shows a mention: not in an embed's other texts and links.
+  selected. A [date](tags.md#dates)'s formats show what each gives now: the names and two patterns to change, in an
+  embed's author and footer as the plain text they become, in its links the patterns alone. A tag's and an auto
+  response's sets are in `web/src/components/fill-ins.ts`, a regex's groups among them; an embed's links have
+  theirs too; a sticky fills none. `{mention}` and `{channel}` are filled everywhere, but listed only where Discord
+  shows them: neither in an embed's author, footer and links, `{mention}` not in its title and field names either.
   What reads like a placeholder but isn't one there is named under the field: "Sent as written: {usr}".
 
 ### Embeds
@@ -1072,7 +1074,7 @@ Tags and sticky messages share an embed editor, and with the Test of an auto res
   over its limit, a field without its name or value, a color that doesn't read, a refused save).
   A folded part says what it holds. What a save would drop can't be saved: an author or footer icon asks
   for its text, a title link or color alone for a title (`Required`).
-- **Preview**: Discord's Markdown in the title and the field names (marks, code, links and times) and in
+- **Preview**: Discord's Markdown in the title and the field names (marks, code, links, times and channel mentions) and in
   the description and field values (also code blocks, headings, subtext, lists, quotes and mentions).
   Author and footer show as typed, as in Discord. A spoiler opens when pressed. Times are in the viewer's zone.
 - **Mentions** show names: the viewer, the people the page names, at most five more members through the

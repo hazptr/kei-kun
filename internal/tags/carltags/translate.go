@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/carl"
+	"github.com/hazptr/kei-kun/internal/tags/tagdate"
 )
 
 // The translation (docs/tags.md#carl): Carl's TagScript is not run. Each top-level block of a body
@@ -40,6 +41,7 @@ func translate(content string, embed *Embed, wl []snowflake.ID, v *env) translat
 		t.embedTexts()
 	}
 	pieces := carl.Split(content)
+	t.unclosed(pieces)
 	commands := slices.ContainsFunc(pieces, func(p carl.Piece) bool { return p.Block && carl.IsCommand(carl.Parse(p.Text)) })
 	var b strings.Builder
 	for i := 0; i < len(pieces); i++ {
@@ -144,7 +146,9 @@ func (t *translation) embedTexts() {
 // inline is s with the substitutions made, every other block kept and a review reason.
 func (t *translation) inline(s string) string {
 	var b strings.Builder
-	for _, p := range carl.Split(s) {
+	pieces := carl.Split(s)
+	t.unclosed(pieces)
+	for _, p := range pieces {
 		if !p.Block {
 			b.WriteString(p.Text)
 			continue
@@ -160,9 +164,36 @@ func (t *translation) inline(s string) string {
 	return b.String()
 }
 
+// textBlock is a block on one line, without another in it.
+var textBlock = regexp.MustCompile(`\{[^{}\n]+\}`)
+
+// unclosed notes the blocks in pieces' text, which a "{" never closed before them made text: kei-kun
+// reads its placeholders there all the same.
+func (t *translation) unclosed(pieces []carl.Piece) {
+	for _, p := range pieces {
+		if p.Block {
+			continue
+		}
+		for _, s := range textBlock.FindAllString(p.Text, -1) {
+			if !slices.Contains([]string{"{user}", "{mention}", "{channel}", "{args}", "{avatar}"}, s) {
+				t.review = append(t.review, carl.Reason(carl.Parse(s)))
+			}
+		}
+	}
+}
+
 // substitute is the kei-kun placeholder for a Carl variable with one, and true; a kei-kun
 // placeholder stays.
 func (t *translation) substitute(b carl.Block) (string, bool) {
+	if b.LName == "strf" && !b.HasParam {
+		format, ok := tagdate.FromStrftime(b.Payload)
+		if !ok {
+			return "", false
+		}
+		to := "{date:" + format + "}"
+		t.translated = append(t.translated, "{strf:"+b.Payload+"} → "+to)
+		return to, true
+	}
 	if b.HasPayload {
 		return "", false
 	}

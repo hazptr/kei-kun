@@ -224,7 +224,16 @@ func TestTranslate(t *testing.T) {
 			review: []string{"{random}: random choice", "{range}: random number"},
 		},
 		{name: "variables", content: "{=(x):1}{x}", want: "{=(x):1}{x}", review: []string{"variables", "{x}: no equivalent"}},
-		{name: "server and strf", content: "{server} {strf:%Y}", want: "{server} {strf:%Y}", review: []string{"{server}: no equivalent", "{strf}: time formatting"}},
+		{name: "server and strf", content: "{server} {strf:%Y}", want: "{server} {date:YYYY}", review: []string{"{server}: no equivalent"}},
+		{name: "strf", content: "{strf:%A, %-d %B %Y}", want: "{date:dddd, D MMMM YYYY}"},
+		{
+			name: "strf without a pattern", content: "{strf:%I %p} {strf} {strf(x):%Y}", want: "{strf:%I %p} {strf} {strf(x):%Y}",
+			review: []string{"{strf}: time formatting"},
+		},
+		{
+			name: "unclosed brace before blocks", content: "{ {user} {date} {strf:%Y}", want: "{ {user} {date} {strf:%Y}",
+			review: []string{"{date}: no equivalent", "{strf}: time formatting"},
+		},
 		{name: "unclosed brace", content: "a { b", want: "a { b"},
 		{name: "blank lines", content: "{delete}\n\n\nA\n\n\n\nB  \n{=():}\n", want: "A\n\nB", del: true},
 	} {
@@ -254,7 +263,7 @@ func sorted(ids []snowflake.ID) []snowflake.ID {
 func TestTranslateEmbed(t *testing.T) {
 	t.Parallel()
 	embed := `{"color": 3833813, "title": "Guide", "url": "https://example.com/guide",
-		"description": "Read it, {user}.", "fields": [{"name": "Step", "value": "{strf:%Y}", "inline": true}],
+		"description": "Read it, {user}.", "fields": [{"name": "Step", "value": "{strf:%Y} {strf:%p}", "inline": true}],
 		"footer": {"text": "Sent by {user(name)}", "icon_url": "{user(icon)}"},
 		"author": {"name": "{target(user)}", "icon_url": "{target(icon)}"},
 		"thumbnail": {"url": "https://example.com/t.png"}, "image": {"url": "https://example.com/i.png"},
@@ -264,7 +273,7 @@ func TestTranslateEmbed(t *testing.T) {
 	if e == nil || e.Color != 0x2e8b57 || e.Title != "Fixed" || e.Description != "Read it, {user}." ||
 		e.Footer.Text != "Sent by {user}" || e.Footer.IconURL != "{avatar}" || e.Author.Name != "{user}" ||
 		e.Author.IconURL != "{avatar}" || e.Thumbnail.URL == "" || e.Image.URL == "" || e.URL == "" ||
-		len(e.Fields) != 1 || !e.Fields[0].Inline || e.Fields[0].Value != "{strf:%Y}" {
+		len(e.Fields) != 1 || !e.Fields[0].Inline || e.Fields[0].Value != "{date:YYYY} {strf:%p}" {
 		t.Fatalf("embed %+v", e)
 	}
 	if got.Content != "{embed(description):{args}}" || !got.DeleteCall {
@@ -274,7 +283,7 @@ func TestTranslateEmbed(t *testing.T) {
 	if !slices.Equal(got.Review, want) {
 		t.Errorf("review %q, want %q", got.Review, want)
 	}
-	for _, w := range []string{"{embed(color)}: embed color", "{embed(title)}: embed title", "{user(icon)} → {avatar}"} {
+	for _, w := range []string{"{embed(color)}: embed color", "{embed(title)}: embed title", "{user(icon)} → {avatar}", "{strf:%Y} → {date:YYYY}"} {
 		if !slices.Contains(got.Translated, w) {
 			t.Errorf("translated %q lacks %q", got.Translated, w)
 		}

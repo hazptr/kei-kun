@@ -25,6 +25,9 @@ function page(Page: ComponentType) {
       if (path === "/roles") {
         return Promise.resolve({ roles: [{ id: "7", name: "Helper", color: 0 }] } as T);
       }
+      if (path === "/channels") {
+        return Promise.resolve({ channels: [{ id: "8", name: "help", type: 0 }] } as T);
+      }
       return Promise.resolve({
         items: [{ id: ana, name: "ana", avatar: "", left: false }],
       } as T);
@@ -74,6 +77,17 @@ describe("embed preview", () => {
     const f = await figure();
     await waitFor(() => expect(f.textContent).toBe("@Rowan @ana @Helper #rules #9"));
     expect(asked.filter((p) => p.includes("q="))).toHaveLength(1);
+  });
+
+  it("names a channel in the title and field names, and shows other mentions' code", async () => {
+    const text = "<#8> <@100>";
+    preview(
+      { title: text, fields: [{ name: text, value: "v" }], author: { name: text } },
+      { channels: [{ id: "8", name: "rules" }] },
+    );
+    const f = await figure();
+    expect(within(f).getAllByText("#rules")).toHaveLength(2);
+    expect(f.textContent).toBe("<#8> <@100>#rules <@100>#rules <@100>v");
   });
 
   it("draws a role's mention in its color", async () => {
@@ -233,11 +247,11 @@ describe("embed editor", () => {
       expect([name, await shows(name)]).toEqual([name, false]);
     }
     // Mentions only where Discord shows their names.
-    const mentions = async (name: string) => {
+    const mentions = async (name: string, typed = "@help", option = "@Helper") => {
       const field = screen.getByLabelText(name);
-      await user.type(field, "@help");
+      await user.type(field, typed);
       await settled();
-      const found = screen.queryByRole("option", { name: "@Helper" }) !== null;
+      const found = screen.queryByRole("option", { name: option }) !== null;
       await user.clear(field);
       return found;
     };
@@ -246,6 +260,12 @@ describe("embed editor", () => {
     }
     for (const name of ["Title", "Field name", "Author", "Footer", "Title link"]) {
       expect([name, await mentions(name)]).toEqual([name, false]);
+    }
+    for (const name of ["Title", "Description", "Field name", "Field value"]) {
+      expect([name, await mentions(name, "#he", "help")]).toEqual([name, true]);
+    }
+    for (const name of ["Author", "Footer", "Title link"]) {
+      expect([name, await mentions(name, "#he", "help")]).toEqual([name, false]);
     }
     // One button for each text, none for a link.
     expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);
@@ -273,8 +293,15 @@ describe("embed editor", () => {
       expect([name, mention]).toEqual([name, expect.stringContaining("mentions the member")]);
       expect(channel).toBeDefined();
     }
-    for (const name of ["Title", "Field name", "Author", "Footer", "Title link"]) {
-      expect([name, await listed(name)]).toEqual([name, []]);
+    const channel = expect.stringContaining("the channel");
+    for (const [name, want] of [
+      ["Title", [channel]],
+      ["Field name", [channel]],
+      ["Author", []],
+      ["Footer", []],
+      ["Title link", []],
+    ] as const) {
+      expect([name, await listed(name)]).toEqual([name, want]);
       // One already there is filled in, so not "Sent as written".
       await user.type(screen.getByLabelText(name), "{{mention}");
       await settled();

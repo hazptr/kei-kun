@@ -3,12 +3,12 @@ package tags
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/tags/tagdate"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 )
 
@@ -22,7 +22,8 @@ const (
 	phArgs    = "{args}"
 	phAvatar  = "{avatar}" // amendment tags-carl: the caller's avatar link
 
-	phDate = "{date}"
+	// {date} is today; {date:format} is it in a format (tagdate), other text after the colon stays as written.
+	openDate = "{date:"
 	// {args:text} is {args} with a default for a call without arguments; {args_url} and
 	// {args_url:text} are the same, encoded for a link; {random:a|b|c} is one of its choices.
 	openArgs    = "{args:"
@@ -35,9 +36,9 @@ const (
 // encoding makes a text up to twelve times as long.
 const maxArgsURL = 500
 
-// placeholder is a placeholder, or a {random:…} that may lack a second choice. A default and a
-// choice are one line without braces, so nothing nests.
-var placeholder = regexp.MustCompile(`\{(?:user|mention|channel|avatar|date|args(?:_url)?(?::[^{}\n]*)?|random:[^{}\n]*)\}`)
+// placeholder is a placeholder, or a {random:…} that may lack a second choice or a {date:…} of no
+// format. A default, a choice and a format are one line without braces, so nothing nests.
+var placeholder = regexp.MustCompile(`\{(?:user|mention|channel|avatar|date(?::[^{}\n]*)?|args(?:_url)?(?::[^{}\n]*)?|random:[^{}\n]*)\}`)
 
 // argsDefault is {args} with a default.
 var argsDefault = regexp.MustCompile(`\{args:[^{}\n]*\}`)
@@ -60,6 +61,7 @@ type filler struct {
 	// asWritten leaves all but the first five placeholders as written: the tag needs review.
 	asWritten bool
 	link      bool // the text is a link, whole: nothing in it is Markdown (unmask)
+	plain     bool // the text shows no Markdown: an embed's author or footer
 }
 
 // fill is s with its placeholders filled in one pass (text a placeholder brings in is never read
@@ -97,6 +99,13 @@ func (f *filler) linkText(s string) string {
 	return g.text(s)
 }
 
+// plainText is text for an embed's author and footer.
+func (f *filler) plainText(s string) string {
+	g := *f
+	g.plain = true
+	return g.text(s)
+}
+
 // value is what token becomes after the text before; token itself where it isn't read.
 func (f *filler) value(token, before string) string {
 	switch token {
@@ -116,8 +125,8 @@ func (f *filler) value(token, before string) string {
 	}
 	inner := strings.TrimSuffix(token, "}")
 	switch {
-	case token == phDate:
-		return "<t:" + strconv.FormatInt(f.now().Unix(), 10) + ":D>"
+	case strings.HasPrefix(token, "{date"):
+		return f.date(token)
 	case token == phArgsURL:
 		return encodeArgs(f.typed)
 	case strings.HasPrefix(token, openArgsURL):
@@ -139,6 +148,18 @@ func (f *filler) value(token, before string) string {
 		return token
 	}
 	return strings.TrimSpace(choices[f.pick(len(choices))])
+}
+
+// date is what {date} or a {date:format} becomes; token itself without a format there is.
+func (f *filler) date(token string) string {
+	format, ok := strings.CutPrefix(strings.TrimSuffix(token, "}"), openDate)
+	if !ok {
+		format = tagdate.Default
+	}
+	if out, ok := tagdate.Text(format, f.now(), f.plain); ok {
+		return out
+	}
+	return token
 }
 
 // unmask is s, its brackets escaped when it holds an address, so no [text](address) that s opens,

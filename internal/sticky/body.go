@@ -52,7 +52,7 @@ func hash(s string) string {
 // answers nobody.
 func (b body) embeds() []discord.Embed {
 	same := func(s string) string { return s }
-	e := reply.Render(b.Embed, same, same)
+	e := reply.Render(b.Embed, reply.Fill{Text: same, Plain: same, Link: same})
 	if e == nil {
 		return []discord.Embed{}
 	}

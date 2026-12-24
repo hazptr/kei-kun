@@ -77,7 +77,7 @@ func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
 		text:     text,
 		own:      text,
 		template: template,
-		embed:    reply.Render(t.embed, f.text, f.linkText),
+		embed:    reply.Render(t.embed, reply.Fill{Text: f.text, Plain: f.plainText, Link: f.linkText}),
 		mention:  strings.Contains(t.content, phMention),
 		noEmbeds: (link || host) && t.embed == nil,
 	}
