@@ -320,7 +320,7 @@ from the order Carl-bot answered in.
 The module's mode (`modules` `autoresp`: Off, Shadow or On, Off by default, applied at the next
 start; [architecture.md](architecture.md#module-modes)):
 
-- **Off**: nothing runs and the Auto responses pages are gone. The rules are kept.
+- **Off**: nothing runs. The pages, the test and the import work, so rules can be prepared.
 - **Shadow**: a message On would answer (not in the rule's cooldown, nor with an empty response) is logged as `would answer`, with the rule, channel and
   member (one line a minute, the rest at debug and counted), and passes on. Images are read too, logged
   with `source=image`. `extension` names the extension of a rule with *Show extension*. The pages and changes

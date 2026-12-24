@@ -244,6 +244,8 @@ func roleText(id snowflake.ID, name string) string {
 // syncsState is what role syncs do under s.
 func (m *Module) syncsState(s *Settings) SyncsState {
 	switch {
+	case m.off:
+		return SyncsFeatureOff
 	case m.inShadow:
 		return SyncsShadow
 	case m.rolesDropped(s):
@@ -279,15 +281,15 @@ func (m *Module) resyncPreview(r *http.Request) (ResyncPreview, error) {
 // resync answers POST /resync: a full sync queued for every member in the server whose XP reaches
 // the lowest reward, or for req.Member alone whatever their XP, as `levels resync [--member]`
 // (Resync) does, rolesync woken to take them; the count and the outbox after. Allowed while levels
-// is in Shadow, where the rows are logged; refused with reward_roles off, where they'd be deleted.
+// is in Shadow, where the rows are logged; refused with reward_roles off, where they'd be deleted,
+// and while levels is Off.
 func (m *Module) resync(r *http.Request, req ResyncRequest) (Resynced, error) {
 	ctx := r.Context()
+	if m.off {
+		return Resynced{}, m.fieldRefused(r, "", msgFeatureOff())
+	}
 	if s := m.settings.Current(); m.rolesDropped(&s) {
-		msg := msgResyncOff()
-		return Resynced{}, &webapi.Error{
-			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msg,
-			Fields: []webapi.FieldError{{Code: string(msg.ID), Message: m.locales.ForRequest(r).Text(msg)}},
-		}
+		return Resynced{}, m.fieldRefused(r, "", msgResyncOff())
 	}
 	n, err := m.roles.resync(ctx, req.Member)
 	if err != nil {

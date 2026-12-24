@@ -119,6 +119,8 @@ type Module struct {
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: the prefix logs what it would answer.
 	inShadow bool
+	// off: only the dashboard section is there (ADR 0032 §7), set by EnterOff: the index stays empty.
+	off bool
 	// Post here (ADR 0033): infoPost copies /tags info's answer, tagPost /tag's under the tags'
 	// cooldown too, and listPost posts the list of the tags everyone may use.
 	infoPost, tagPost, listPost *posthere.Poster
@@ -169,6 +171,10 @@ func (*Module) Name() string { return "tags" }
 // EnterShadow implements core.Shadowable: from here the prefix answers nothing and logs what it
 // would (the host registers neither /tag nor /tags). Called once, before the host starts it.
 func (m *Module) EnterShadow() { m.inShadow = true }
+
+// EnterOff leaves the module its dashboard section alone, for a feature that is Off: nothing keeps the
+// tags in memory. Called once, instead of registering the module.
+func (m *Module) EnterOff(context.Context) { m.off = true }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }

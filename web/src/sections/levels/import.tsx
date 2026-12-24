@@ -20,6 +20,7 @@ import {
   ProblemGuild,
   ProblemImported,
   ProblemIncomplete,
+  SyncsFeatureOff,
   SyncsOff,
 } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
@@ -299,7 +300,7 @@ function Flag({
 /**
  * The import that runs, or the last one and what is still to do after it: marking the members who
  * left (the bot does it), then a sync of the reward roles. `importing` is this page's own, its
- * members, before the server says so.
+ * members, before the server says so. Both wait while Levels is Off.
  */
 function ImportStatus({ importing }: { readonly importing: number | undefined }) {
   const api = useApi();
@@ -309,7 +310,9 @@ function ImportStatus({ importing }: { readonly importing: number | undefined })
     queryKey: importKey,
     queryFn: ({ signal }) => api.get<ImportState>(importPath, signal),
     refetchInterval: pollEvery((s: ImportState) =>
-      s.running !== null || s.last?.marked === false ? importPollMs : sessionPollMs,
+      s.running !== null || (s.last?.marked === false && s.syncs !== SyncsFeatureOff)
+        ? importPollMs
+        : sessionPollMs,
     ),
   });
   const members = importing ?? data?.running?.members;
@@ -330,24 +333,30 @@ function ImportStatus({ importing }: { readonly importing: number | undefined })
   }
   const { at, insert, change, marked, synced } = data.last;
   const off = data.syncs === SyncsOff;
+  const waits = data.syncs === SyncsFeatureOff;
   return (
     <Alert role="status" className="border-emerald-500/40 bg-emerald-500/10">
       <CircleCheck aria-hidden className="text-emerald-600 dark:text-emerald-400" />
       <AlertTitle>{t("levels.import.last", { time: relativeTime(at, now) })}</AlertTitle>
       <AlertDescription className="flex flex-col gap-3">
         <span>{t("levels.import.lastCounts", { insert, change })}</span>
-        {!marked && (
+        {waits && !synced && (
+          <span className="font-medium text-amber-700 dark:text-amber-400">
+            {t("levels.import.featureOff")}
+          </span>
+        )}
+        {!waits && !marked && (
           <span className="flex items-center gap-2 font-medium text-foreground">
             <LoaderCircle aria-hidden className="size-4 animate-spin" />
             {t("levels.import.marking")}
           </span>
         )}
-        {marked && !synced && (
+        {!waits && marked && !synced && (
           <span className="font-medium text-amber-700 dark:text-amber-400">
             {t(off ? "levels.import.rewardsOff" : "levels.import.notSynced")}
           </span>
         )}
-        {marked && !synced && off ? (
+        {waits ? null : marked && !synced && off ? (
           <Button asChild size="sm" className="self-start">
             <Link to={rewardsPage} className="no-underline!">
               {t("levels.rewards")}

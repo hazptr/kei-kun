@@ -489,6 +489,10 @@
     "description": "Dashboard, adding a role reward: the role is already given at another (or the same) level; a role can be the reward of one level only.",
     "placeholders": { "level": { "type": "int" } }
   },
+  "feature_off": "Levels: Off.",
+  "@feature_off": {
+    "description": "Dashboard, Resync and Adjust XP: refused while the feature Levels is Off, so nothing would come of it."
+  },
   "resync.off": "Give reward roles: off.",
   "@resync.off": {
     "description": "Dashboard, Resync (matching every member's reward roles to their level): refused while the setting \"Give reward roles\" is off."

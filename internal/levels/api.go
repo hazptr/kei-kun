@@ -200,7 +200,8 @@ type Rewards struct {
 	// highest reached only).
 	Mode string `json:"mode"`
 	// Syncs is whether role syncs make their changes: SyncsOn, SyncsOff (dropped: the setting
-	// reward_roles is off) or SyncsShadow (computed and logged: the module in Shadow).
+	// reward_roles is off), SyncsShadow (computed and logged: the module in Shadow) or
+	// SyncsFeatureOff (none made: the module Off).
 	Syncs SyncsState `json:"syncs"`
 	// Outbox is the role syncs waiting.
 	Outbox Outbox `json:"outbox"`
@@ -215,6 +216,8 @@ const (
 	SyncsOn     SyncsState = "on"
 	SyncsOff    SyncsState = "off"
 	SyncsShadow SyncsState = "shadow"
+	// SyncsFeatureOff: the module is Off. Syncs wait, and none can be asked for.
+	SyncsFeatureOff SyncsState = "feature_off"
 )
 
 // Outbox is the role syncs waiting in level_role_syncs, one per member at most.

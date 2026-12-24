@@ -293,3 +293,38 @@ func TestPreview(t *testing.T) {
 		t.Error("likeEscape")
 	}
 }
+
+// TestSectionOff: with tags Off (ADR 0032 §7) the section reads and changes the tags with no job started
+// and nothing kept in memory or written to Discord; the next run answers with them.
+func TestSectionOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, envOpts{noLoad: true})
+	e.m.EnterOff(t.Context())
+	made := decode[Tag](t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "cf", Content: "x"}, staffID), http.StatusOK)
+	decode[Tag](t, e.serve(http.MethodPost, PathAliases, idVar(made.ID), "", AddAlias{Alias: "cloudflare"}, staffID), http.StatusOK)
+	got := decode[Tag](t, e.serve(http.MethodGet, PathTag, idVar(made.ID), "", nil, staffID), http.StatusOK)
+	decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(made.ID), "", EditTag{BaseUpdatedAt: got.UpdatedAt, Content: "Cloudflare"}, staffID), http.StatusOK)
+	if rep := decode[ImportReport](t, e.upload([2]string{ImportFile, carlBody}, [2]string{ImportDryRun, "false"}), http.StatusOK); rep.Created != 2 {
+		t.Errorf("import %+v", rep)
+	}
+	gone := decode[Tag](t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "gone", Content: "x"}, staffID), http.StatusOK)
+	decode[Deleted](t, e.serve(http.MethodDelete, PathTag, idVar(gone.ID), "", nil, staffID), http.StatusOK)
+	if l := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "", nil, staffID), http.StatusOK); len(l.Items) != 3 {
+		t.Errorf("list %+v", l)
+	}
+	decode[Roles](t, e.serve(http.MethodGet, PathRoles, nil, "", nil, staffID), http.StatusOK)
+	if rec := e.serve(http.MethodGet, PathExport, nil, "", nil, staffID); rec.Code != http.StatusOK {
+		t.Errorf("export %d", rec.Code)
+	}
+	if _, ok := e.m.index.get().lookup("cf"); ok {
+		t.Error("the tags are kept in memory")
+	}
+	if calls := e.rest.Calls(); len(calls) != 0 {
+		t.Errorf("Discord calls %+v", calls)
+	}
+
+	e.load() // as the next run's job does
+	if hit, ok := e.m.index.get().lookup("cloudflare"); !ok || hit.id != made.ID {
+		t.Error("the next run doesn't know the tag")
+	}
+}

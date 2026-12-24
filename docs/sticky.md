@@ -56,11 +56,12 @@ channel may be a hidden one: the section answers "Discord unavailable".
 | Failed | Discord refuses it, or permissions are missing (named); tried again within 10 minutes, or at once after a change |
 | Channel deleted | Nothing is posted; delete the sticky |
 | Shadow | The module runs in Shadow |
+| Feature off | The module is Off: posted, or its copy removed when switched off, once it runs |
 | Off | Switched off |
 
 | Route | What |
 |---|---|
-| `GET /api/m/sticky/stickies` | The list: `{"items": [row…]}`. A row is `post`, `kind` (`embed`, `text`), `title`, `preview` (the first 200 characters on one line), `color`, `enabled` and `updatedAt`. `post` is `channelId`, `channel` (its name, `""` when deleted), `state` (`off`, `removing`, `pending`, `posted`, `retrying`, `failed`, `no_channel`, `shadow`), `problem`, `postedAt` and `url`. |
+| `GET /api/m/sticky/stickies` | The list: `{"items": [row…]}`. A row is `post`, `kind` (`embed`, `text`), `title`, `preview` (the first 200 characters on one line), `color`, `enabled` and `updatedAt`. `post` is `channelId`, `channel` (its name, `""` when deleted), `state` (`off`, `removing`, `pending`, `posted`, `retrying`, `failed`, `no_channel`, `shadow`, `feature_off`), `problem`, `postedAt` and `url`. |
 | `POST /api/m/sticky/stickies` | Creates a sticky and answers it: `{"channelId", "sticky"}`, `sticky` being `kind`, `content` or `embed`, `quiet` (`"30s"`), `every` and `enabled`. |
 | `GET /api/m/sticky/stickies/{channel}` | The sticky: `post`, `input` (those fields), `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
 | `PATCH /api/m/sticky/stickies/{channel}` | Replaces every field: `{"sticky", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
@@ -85,7 +86,8 @@ The module's mode (`modules` `sticky`: Off, Shadow or On, Off by default, applie
   minute, the rest at Debug) and calls Discord for nothing. The section works; its changes are
   stored. Copies posted by an earlier run stay. Each post is in the dashboard's [shadow log](shadowlog.md).
 - **Off** leaves the posted copies where they are; the mode control says so. Switch the stickies off
-  first to remove them.
+  first to remove them. The section works, so stickies can be prepared: what was changed, switched off
+  or deleted meanwhile is posted, edited or removed once the module runs.
 
 ## Permissions
 

@@ -342,6 +342,14 @@ describe("import page", () => {
     );
     cleanup();
 
+    const featureOff = await shown(
+      importState({ last: lastImport({ marked: false, synced: false }), syncs: "feature_off" }),
+    );
+    expect(featureOff.box.textContent).toBe(
+      `Imported 2 hours ago${(1100).toLocaleString()} added, 140 changedNot synced: Levels is Off`,
+    );
+    cleanup();
+
     const mayNot = await shown(importState({ last: lastImport({ synced: false }) }), [
       "levels.import",
     ]);

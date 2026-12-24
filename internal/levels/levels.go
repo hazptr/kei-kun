@@ -150,7 +150,7 @@ type Module struct {
 	// base is the flush job's context without its cancellation, for the not-recorded notice
 	// posted from its period's timer; context.Background() until the job starts.
 	base atomic.Pointer[context.Context]
-	// jobs is the flush job's context: a written import ends with it (importsection.go);
+	// jobs is the flush job's context, or EnterOff's: a written import ends with it (importsection.go);
 	// context.Background() until the job starts.
 	jobs atomic.Pointer[context.Context]
 
@@ -194,6 +194,9 @@ type Module struct {
 	// registered and fixed for the run: XP counts, role changes and announcements are logged and
 	// not made, whatever levels.reward_roles says.
 	inShadow bool
+	// off: only the dashboard section is there (ADR 0032 §7), set by EnterOff: XP changes and role
+	// syncs are refused.
+	off bool
 }
 
 var (
@@ -328,6 +331,13 @@ func (*Module) Name() string { return "levels" }
 // not made (the host registers none of its commands). Called once, before the host
 // starts it.
 func (m *Module) EnterShadow() { m.inShadow = true }
+
+// EnterOff leaves the module its dashboard section alone, for a feature that is Off. ctx ends with the
+// bot, and an import with it. Called once, instead of registering the module.
+func (m *Module) EnterOff(ctx context.Context) {
+	m.off = true
+	m.jobs.Store(&ctx)
+}
 
 // OnMessage implements core.Trigger, last in the chain (ADR 0015 §4): it decides the award in
 // memory, with no statement and no Discord call, and always passes. A claimed message counts;

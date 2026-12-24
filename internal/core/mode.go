@@ -7,8 +7,8 @@ import "context"
 type Mode string
 
 const (
-	// ModeOff is the mode where the module isn't built. A stand-in keeps its name, its static
-	// permissions and its access declarations.
+	// ModeOff is the mode where nothing of the module runs. A stand-in keeps its name, its static
+	// permissions and its access declarations; some modules keep their dashboard section (ADR 0032 §7).
 	ModeOff Mode = "off"
 	// ModeShadow is the mode where the module runs without commands or components, its chain
 	// verdict is Pass, and its writes to Discord are refused but for posts to the mod log: it

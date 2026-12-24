@@ -202,7 +202,7 @@ This changes ADR 0020 §1, "Off: the module isn't built". For `tags`, `autoresp`
 read and write their own rows, `buildHost` builds the module over the write-refusing Shadow clients and mounts its
 dashboard section **only**. The host still gets the stand-in: no listener, chain step, job, command or health of it. Other
 features get no source from it (`tagtext.Off` as now). Actions that need the running module (*Sync roles*) are hidden and
-refused.
+refused; so is *Adjust XP*, which posts to the mod log.
 
 A section must then work before any job ran. Sticky's list refuses until its job has loaded the rows and has to load them
 itself. GitHub is left out: its forms and account are read by its job.

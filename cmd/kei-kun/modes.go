@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // exitRestart is the exit status of a restart asked for on the dashboard (ADR 0020 §4): a
@@ -85,7 +86,7 @@ type discordOut struct {
 // records what it built, for the host's Config.Modules, the runs saved once the host started, and
 // the dashboard's feature pages.
 type featureBuild struct {
-	ctx     context.Context //nolint:containedctx // buildHost's, for Resume, during buildHost only
+	ctx     context.Context //nolint:containedctx // buildHost's, for Resume and EnterOff, during buildHost only
 	set     botSettings
 	runs    map[string]modes.Run
 	out     discordOut // the bot's own
@@ -128,11 +129,7 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 	}
 	out := b.out
 	if mode == core.ModeShadow {
-		log := b.log.With(slog.String("module", name))
-		out = discordOut{
-			rest:  modes.ShadowREST(b.out.rest, log),
-			posts: modes.NewShadowPoster(b.out.posts, orEmpty(b.set.shared.src), log),
-		}
+		out = b.refusing(name, orEmpty(b.set.shared.src))
 	}
 	m = build(out)
 	if mode == core.ModeShadow {
@@ -152,6 +149,32 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 	}
 	b.built[name] = true
 	return m, true
+}
+
+// refusing is name's Discord access without writes, but for posts to the mod log shared names.
+func (b *featureBuild) refusing(name string, shared core.Source[core.Shared]) discordOut {
+	log := b.log.With(slog.String("module", name))
+	return discordOut{rest: modes.ShadowREST(b.out.rest, log), posts: modes.NewShadowPoster(b.out.posts, shared, log)}
+}
+
+// offFeature is a feature module whose dashboard section works while the feature is Off (ADR 0032
+// §7): EnterOff is called once instead of registering the module, whose jobs, listeners and commands
+// then never start. ctx ends with the bot.
+type offFeature interface {
+	webapi.Provider
+	EnterOff(ctx context.Context)
+}
+
+// offPages is the dashboard section of name, a feature module that is Off: build's module on Discord
+// access that refuses every write, the mod log's too, and nothing of it but the section. None while
+// it isn't Off, or while its settings have problems: fixing those comes first.
+func (b *featureBuild) offPages(name string, problems []core.FieldError, build func(out discordOut) offFeature) []webapi.Provider {
+	if b.running[name] != core.ModeOff || len(problems) > 0 {
+		return nil
+	}
+	m := build(b.refusing(name, core.Fixed(core.Shared{})))
+	m.EnterOff(b.ctx)
+	return []webapi.Provider{m}
 }
 
 func (b *featureBuild) lastRun(name string) (modes.Run, bool) {

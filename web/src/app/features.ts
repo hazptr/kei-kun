@@ -33,7 +33,8 @@ export function hasSection(me: Me, name: string): boolean {
   return visibleSections(me).some((s) => s.name === name);
 }
 
-/** The tabs of `section` the viewer has. A feature that is Off or down has no section. */
+/** The tabs of `section` the viewer has. A feature that is down has no section, nor has one that is
+ * Off, unless its content can be prepared meanwhile (ADR 0032 §7). */
 function tabsOf(me: Me, feature: Feature, section: Section): TabLink[] {
   const settings = hasSection(me, settingsTab);
   const open = hasSection(me, section.name) && opens(me, section);

@@ -411,3 +411,5 @@ extensions.repositories      # the repositories the three repo modules read
   Extension announcements On without a channel or route are Degraded; their posts wait, at most 7 days. Logging's own
   channels (`log_messages`, `log_members`, `log_member_updates`) move from `shared` to `modlog` with their env seeds.
   A purge and the honeypot notice, which stay out of every log channel, get them all from `main`, Logging Off too.
+- 2026-12-24, [ADR 0032](0032-feature-pages.md) §7: **`tags`, `autoresp`, `sticky` and `levels` keep their dashboard
+  section while Off** (§1): built for it alone, on write-refusing clients, nothing of them started.

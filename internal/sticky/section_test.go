@@ -395,7 +395,7 @@ func TestNotLoaded(t *testing.T) {
 	if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Stickies not loaded: none posted yet" {
 		t.Errorf("health %+v", h)
 	}
-	if _, err := e.m.listStickies(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)); !errors.Is(err, errNotYet) {
+	if _, err := e.m.listStickies(httptest.NewRequestWithContext(ctx, http.MethodGet, "/", http.NoBody)); !errors.Is(err, context.Canceled) {
 		t.Errorf("list error %v", err)
 	}
 	e.after(reloadEvery - time.Second)
@@ -409,5 +409,50 @@ func TestNotLoaded(t *testing.T) {
 	e.m.loaded = false
 	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health before the first tick %+v", h)
+	}
+}
+
+// TestSectionOff: with sticky messages Off (ADR 0032 §7) the section reads and changes the stickies with no
+// job started, and touches Discord for nothing; the next run posts them, and removes what was
+// posted of those deleted meanwhile.
+func TestSectionOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.add(chanB, embedInput("Old"))
+	e.tick()
+	e.wantOne("before", chanB, "Old")
+	calls := e.calls(func() {
+		e.build()
+		e.m.EnterOff(t.Context())
+		// The first request loads them.
+		old, _ := get[Sticky](e, request{method: "GET", pattern: PathSticky, channel: chanB})
+		if old.Post.State != StateFeatureOff {
+			t.Errorf("state %q", old.Post.State)
+		}
+		made, _ := get[Sticky](e, request{method: "POST", pattern: PathStickies, body: CreateSticky{ChannelID: chanA, Sticky: embedInput("Rulse")}})
+		edited, _ := get[Sticky](e, request{method: "PATCH", pattern: PathSticky, channel: chanA, body: EditSticky{Sticky: embedInput("Rules"), BaseUpdatedAt: made.UpdatedAt}})
+		off, _ := get[Sticky](e, request{method: "PATCH", pattern: PathEnabled, channel: chanA, body: SetEnabled{BaseUpdatedAt: edited.UpdatedAt}})
+		if made.Post.State != StateFeatureOff || off.Post.State != StateOff {
+			t.Errorf("states %q, %q", made.Post.State, off.Post.State)
+		}
+		get[Sticky](e, request{method: "PATCH", pattern: PathEnabled, channel: chanA, body: SetEnabled{Enabled: true, BaseUpdatedAt: off.UpdatedAt}})
+		get[Deleted](e, request{method: "DELETE", pattern: PathSticky, channel: chanB})
+		get[pickers.Channels](e, request{method: "GET", pattern: PathChannels})
+
+		e.build()
+		e.m.EnterOff(t.Context())
+		if l, _ := get[Stickies](e, request{method: "GET", pattern: PathStickies}); len(l.Items) != 1 || l.Items[0].Post.ChannelID != chanA {
+			t.Errorf("list %+v", l)
+		}
+	})
+	if len(calls) != 0 {
+		t.Errorf("Discord calls %q", calls)
+	}
+
+	e.start(false)
+	e.tick()
+	e.wantOne("the next run", chanA, "Rules")
+	if len(e.copies(chanB)) != 0 {
+		t.Error("the deleted sticky's copy stays")
 	}
 }

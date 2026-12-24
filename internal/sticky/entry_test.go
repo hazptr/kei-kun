@@ -6,6 +6,8 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // start is when the pure tests' sticky was posted.
@@ -209,25 +211,30 @@ func TestPlace(t *testing.T) {
 func TestState(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name           string
-		set            func(e *entry)
-		cached, shadow bool
-		want           State
+		name   string
+		set    func(e *entry)
+		cached bool
+		mode   core.Mode
+		want   State
 	}{
-		{"posted", func(*entry) {}, true, false, StatePosted},
-		{"changed", func(e *entry) { e.sum = "b" }, true, false, StatePending},
-		{"not yet", func(e *entry) { e.posted = posted{} }, true, false, StatePending},
-		{"off", func(e *entry) { e.enabled, e.posted = false, posted{} }, true, false, StateOff},
-		{"off, copy left", func(e *entry) { e.enabled = false }, true, false, StateRemoving},
-		{"channel gone", func(e *entry) { e.problem = &problem{} }, false, false, StateNoChannel},
-		{"refused", func(e *entry) { e.problem = &problem{definite: true} }, true, false, StateFailed},
-		{"trying again", func(e *entry) { e.problem = &problem{} }, true, false, StateRetrying},
-		{"shadow", func(*entry) {}, true, true, StateShadow},
-		{"shadow, off", func(e *entry) { e.enabled = false }, true, true, StateOff},
+		{"posted", func(*entry) {}, true, core.ModeOn, StatePosted},
+		{"changed", func(e *entry) { e.sum = "b" }, true, core.ModeOn, StatePending},
+		{"not yet", func(e *entry) { e.posted = posted{} }, true, core.ModeOn, StatePending},
+		{"off", func(e *entry) { e.enabled, e.posted = false, posted{} }, true, core.ModeOn, StateOff},
+		{"off, copy left", func(e *entry) { e.enabled = false }, true, core.ModeOn, StateRemoving},
+		{"channel gone", func(e *entry) { e.problem = &problem{} }, false, core.ModeOn, StateNoChannel},
+		{"refused", func(e *entry) { e.problem = &problem{definite: true} }, true, core.ModeOn, StateFailed},
+		{"trying again", func(e *entry) { e.problem = &problem{} }, true, core.ModeOn, StateRetrying},
+		{"shadow", func(*entry) {}, true, core.ModeShadow, StateShadow},
+		{"shadow, off", func(e *entry) { e.enabled = false }, true, core.ModeShadow, StateOff},
+		{"feature off, copy left", func(*entry) {}, true, core.ModeOff, StateFeatureOff},
+		{"feature off, channel gone", func(*entry) {}, false, core.ModeOff, StateFeatureOff},
+		{"feature off, off with a copy left", func(e *entry) { e.enabled = false }, true, core.ModeOff, StateFeatureOff},
+		{"feature off, off", func(e *entry) { e.enabled, e.posted = false, posted{} }, true, core.ModeOff, StateOff},
 	} {
 		e := placed()
 		tt.set(e)
-		if got := e.state(tt.cached, tt.shadow); got != tt.want {
+		if got := e.state(tt.cached, tt.mode == core.ModeShadow, tt.mode == core.ModeOff); got != tt.want {
 			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
 		}
 	}

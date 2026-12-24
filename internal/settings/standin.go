@@ -16,7 +16,7 @@ type Static struct {
 	Scopes       []core.Scope
 }
 
-// StandIn stands in for a feature module that isn't built (ADR 0020 §1): Off, or Down because
+// StandIn stands in for a feature module that isn't registered (ADR 0020 §1): Off, or Down because
 // its settings are invalid (HealthProblems) or its Resume failed. It keeps the module's name, its
 // permissions (so the invite link and the required set don't change with the mode) and its access
 // declarations (so its grants stay configurable and its overrides aren't stale; it registers no

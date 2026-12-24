@@ -273,8 +273,11 @@ func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) {
 
 // Reload reloads the index after a change Run made, on its own bounded context from ctx, so
 // prefix calls and autocomplete see it. A failure is logged: the index job catches up within
-// 30 s.
+// 30 s. Nothing while the feature is Off.
 func (m *Module) Reload(ctx context.Context) {
+	if m.off {
+		return
+	}
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
 	if err := m.index.load(ctx); err != nil {

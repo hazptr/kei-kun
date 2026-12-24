@@ -379,6 +379,14 @@ func msgCmdXpSet() core.Msg {
 	}
 }
 
+// msgFeatureOff: "Levels: Off."
+func msgFeatureOff() core.Msg {
+	return core.Msg{
+		ID:      "levels.feature_off",
+		Pattern: "Levels: Off.",
+	}
+}
+
 // msgHealthAnnounceDropped: "Announcements dropped"
 func msgHealthAnnounceDropped() core.Msg {
 	return core.Msg{

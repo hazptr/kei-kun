@@ -671,13 +671,15 @@ whoever may open at least one of its tabs or has `settings.view`:
   it is about instead, and only what belongs to none above them.
 - **Tabs**: the feature's first own tab, **Settings** (`settings.view`), **Shadow log** (`shadowlog.view`; while
   the feature or a part of it is in Shadow), then its other tabs. `/m/<module>` opens the first, and
-  Settings while the feature is Off or isn't running after a problem; then it has no other tab but
-  GitHub's Filing and Anti-spam's Honeypot hits. A tab
-  the viewer may not open is absent and its address says "Page unavailable"; while the feature is Off
-  or isn't running, the addresses of its tabs and of what they lead to open its Settings (Sticky
+  Settings while the feature is Off or isn't running after a problem. While Off, Tags, Auto responses,
+  Sticky messages and Levels keep every tab, if their settings were valid at the start, so their content can be prepared: what needs the feature
+  running says so or isn't there. The others, and any feature that isn't running after a problem, have no other tab
+  but GitHub's Filing and, while Off, Anti-spam's Honeypot hits. A tab
+  the viewer may not open is absent and its address says "Page unavailable"; those of tabs that
+  aren't there meanwhile, and of what they lead to, open the feature's Settings (Sticky
   messages, which has none, its header alone). With a single tab there is no bar.
-- **Settings of a tab that isn't there** (Rewards while Levels is Off, say) are on the Settings tab
-  meanwhile. A tab with unsaved changes stays open, and with it
+- **Settings of a tab that isn't there** (Rewards while Levels isn't running after a problem, say) are
+  on the Settings tab meanwhile. A tab with unsaved changes stays open, and with it
   what was typed, when a restart elsewhere takes it away.
 
 | Feature | Tabs (besides Settings and Shadow log) |
@@ -1162,7 +1164,7 @@ sticky, a new sticky, editing and deleting. Pages, API and errors: [sticky.md](s
 The `levels` module's section, "Levels", under `dashboard.use`, with **Leaderboard** and
 **Rewards** under it in the navigation: the members by XP, searchable by name or ID; the role rewards by level with each role's state and the role syncs waiting, and for
 holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Sync roles**, the
-dashboard's `kei-kun levels resync`; on the member page a **Levels** panel with the member's level,
+dashboard's `kei-kun levels resync`; on the member page, unless Levels is Off, a **Levels** panel with the member's level,
 rank, XP and messages, for holders of `levels.xp` the last changes to their XP and **Adjust XP**, for
 those of `levels.rewards` **Sync roles**; for holders of `levels.cards`, **Cards**: the colour and
 background of the rank and leaderboard images with a live preview
@@ -1357,7 +1359,7 @@ one of settings alone), `featureTab` (a tab on every feature's page: Settings an
 `memberPanels`, the section's panels on the [member page](#member-page): each an `id`, a `title`
 (a catalog message), a `place` (`header`, `side`, `main` or `actions`, beside the page's buttons without a heading; by default `main`), an `order` (lower
 first, by default 100; then by section name), an optional `cap` (shown only to viewers holding that
-capability; the panel's routes still check it) and a `component` given `userId`, `hasSection(name)`
+capability; the panel's routes still check it), an optional `running` (left out while the feature is Off, where its section is there then) and a `component` given `userId`, `hasSection(name)`
 (whether the viewer has that section, for links into it) and `can(cap)`. A panel calls its own section's endpoints;
 the page adds its heading, card, phone tab and error boundary. `auditTab` (`title`, `component`) is a
 tab of the section's own on the [Audit page](#audit-trail), at `/audit/<name>`. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API

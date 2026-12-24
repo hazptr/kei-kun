@@ -435,3 +435,42 @@ func TestSectionChannels(t *testing.T) {
 		}
 	}
 }
+
+// TestSectionOff: with auto responses Off (ADR 0032 §7) the section reads, changes, tests and imports rules
+// with no job started and none kept in memory, and writes nothing to Discord; the next run answers
+// with them.
+func TestSectionOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.m.rules.Store(nil) // as built, before any job
+	e.m.EnterOff(t.Context())
+	in := input("help", "help", "Hi")
+	made, _ := get[Rule](e, request{method: http.MethodPost, pattern: PathRules, body: in})
+	in.Response = "Hello"
+	edited, _ := get[Rule](e, request{method: http.MethodPatch, pattern: PathRule, id: made.ID, body: EditRule{Rule: in, BaseUpdatedAt: made.UpdatedAt}})
+	off, _ := get[Rule](e, request{method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{BaseUpdatedAt: edited.UpdatedAt}})
+	get[Rule](e, request{method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{Enabled: true, BaseUpdatedAt: off.UpdatedAt}})
+	gone, _ := get[Rule](e, request{method: http.MethodPost, pattern: PathRules, body: input("gone", "gone", "x")})
+	get[Deleted](e, request{method: http.MethodDelete, pattern: PathRule, id: gone.ID})
+	rec, _ := e.upload([2]string{ImportFile, string(carlFile(t, carlTrig(1, "guide", "x", nil)))}, [2]string{ImportDryRun, "false"}, [2]string{ImportReplace, "false"})
+	decode[ImportReport](t, rec, http.StatusOK)
+	if l, _ := get[Rules](e, request{method: http.MethodGet, pattern: PathRules}); len(l.Items) != 2 {
+		t.Errorf("list %+v", l)
+	}
+	for _, p := range []string{PathImageReader, PathChannels, PathRoles, PathTags} {
+		if rec, _ := e.serve(request{method: http.MethodGet, pattern: p}); rec.Code != http.StatusOK {
+			t.Errorf("GET %s: %d %s", p, rec.Code, rec.Body)
+		}
+	}
+	if set := e.m.rules.Load(); set != nil {
+		t.Errorf("%d rules kept in memory", len(set.rules))
+	}
+	if calls := e.rest.Calls(); len(calls) != 0 {
+		t.Errorf("Discord calls %+v", calls)
+	}
+
+	if err := e.m.refresh(t.Context()); err != nil { // as the next run's job does
+		t.Fatal(err)
+	}
+	e.wantActive("the next run", "help", "guide")
+}

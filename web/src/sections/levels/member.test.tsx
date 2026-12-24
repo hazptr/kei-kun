@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MemberLevels } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, refetched, renderApp } from "@/test/app";
+import type { Section } from "@/app/sections";
+import { fakeApi, feature, me, refetched, renderApp } from "@/test/app";
 import { levelsSection, memberLevels, xpChange } from "./fixtures";
 import { memberLevelsPath, memberXPPath, resyncPath } from "./model";
 import { section } from "./routes";
@@ -20,16 +21,23 @@ function memberApi({
   caps = ["levels.rewards"],
   levels = memberLevels,
   answer = (): unknown => ({ queued: 1, outbox: { due: 1, retrying: 0 } }),
+  mode = "on",
+  sections = [levelsSection.name],
 }: {
   caps?: string[];
   levels?: () => MemberLevels | Error;
   answer?: () => unknown;
+  mode?: string;
+  sections?: string[];
 } = {}) {
   const gets: string[] = [];
   const sent: Sent[] = [];
   const api = fakeApi({
     me: () => {
-      const m = me({ sections: [levelsSection] });
+      const m = me({
+        sections: sections.map((name) => ({ ...levelsSection, name })),
+        features: [feature({ name: "levels", mode })],
+      });
       return Promise.resolve({ ...m, caps: [...m.caps, ...caps] });
     },
     get: <T,>(path: string) => {
@@ -51,6 +59,10 @@ function memberApi({
   return { api, gets, sent };
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("member page's Levels panel", () => {
   it("resyncs the member after confirming the count of 1", async () => {
     const { api, gets, sent } = memberApi();
@@ -62,6 +74,40 @@ describe("member page's Levels panel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect((await screen.findByRole("status")).textContent).toBe("Queued: 1");
     expect(sent).toEqual([{ method: "POST", path: resyncPath, body: { member: ana } }]);
+  });
+
+  /** Shows the member page beside another section's panel, on a phone with `width` 390. */
+  async function shown(mode: string, width: number) {
+    vi.stubGlobal("innerWidth", width);
+    const other: Section = {
+      name: "other",
+      memberPanels: [
+        { id: "other", title: "levels.board", place: "main", component: () => <p>Other panel</p> },
+      ],
+    };
+    const { api, gets } = memberApi({ mode, sections: ["levels", "other"] });
+    renderApp(api, { path: `/members/${ana}`, sections: [section, other] });
+    return gets;
+  }
+
+  it.each(["shadow", "on"])("is there while Levels is %s", async (mode) => {
+    await shown(mode, 1280);
+    expect(await screen.findByRole("region", { name: "Levels" })).toBeDefined();
+    cleanup();
+    await shown(mode, 390);
+    expect(await screen.findByRole("tab", { name: "Levels" })).toBeDefined();
+  });
+
+  it("isn't there while Levels is Off", async () => {
+    const gets = await shown("off", 1280);
+    await screen.findByText("Other panel");
+    expect(screen.queryByRole("region", { name: "Levels" })).toBeNull();
+    expect(gets).not.toContain(memberLevelsPath(ana));
+    cleanup();
+    await shown("off", 390);
+    await screen.findByText("Other panel");
+    expect(screen.queryByRole("tab", { name: "Levels" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Levels" })).toBeNull();
   });
 
   it("shows only their level without levels.xp and levels.rewards", async () => {

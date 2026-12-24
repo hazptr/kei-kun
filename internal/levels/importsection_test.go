@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -340,19 +341,35 @@ func TestResyncOfItsImport(t *testing.T) {
 	}
 }
 
-// TestImportEndsWithJobs: an import that runs ends with the module's jobs, so a shutdown doesn't wait for it.
+// TestImportEndsWithJobs: an import that runs ends with the module's jobs, or with the bot while
+// levels is Off, so a shutdown doesn't wait for it.
 func TestImportEndsWithJobs(t *testing.T) {
 	t.Parallel()
+	for _, off := range []bool{false, true} {
+		t.Run(fmt.Sprintf("off %v", off), func(t *testing.T) {
+			t.Parallel()
+			importEndsWithJobs(t, off)
+		})
+	}
+}
+
+func importEndsWithJobs(t *testing.T, off bool) {
+	t.Helper()
 	h := newSectionHarness(t)
 	b := &blockedImport{started: make(chan struct{}), release: make(chan struct{})}
 	h.m.imports = b
 	h.m.locales = fixedLocales(i18ntest.Catalog(t).Printer())
 	jobs, stop := context.WithCancel(t.Context())
-	flush := h.m.Jobs()[0]
 	stopped := make(chan error, 1)
-	go func() { stopped <- flush.Run(jobs) }()
-	for *h.m.jobs.Load() != jobs {
-		time.Sleep(time.Millisecond)
+	if off {
+		h.m.EnterOff(jobs)
+		stopped <- nil
+	} else {
+		flush := h.m.Jobs()[0]
+		go func() { stopped <- flush.Run(jobs) }()
+		for *h.m.jobs.Load() != jobs {
+			time.Sleep(time.Millisecond)
+		}
 	}
 	body, ct := form(t, []byte(amariDoc(discordtest.GuildID, "", amari(0, 1655))))
 	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), ownerViewer()), http.MethodPost, "/x", bytes.NewReader(body))
@@ -462,5 +479,57 @@ func TestImportOutlivesItsRequest(t *testing.T) {
 	}
 	if run := h.importState(t).Running; run != nil {
 		t.Errorf("still running %+v", run)
+	}
+}
+
+// TestPreparedOff: a reward and an import made while levels is Off queue no role sync, and the next
+// run On gives nobody a role; its reconcile marks the member who left, and the import with it.
+func TestPreparedOff(t *testing.T) {
+	t.Parallel()
+	pool, guild := testdb.Pool(t), discordtest.GuildID
+	stays, gone := amari(0, 1655), amari(1, 40)
+	run := func() *harness {
+		h := pgModule(t, pool, guild, newClock())
+		h.set.update(func(s *Settings) { s.RewardRoles = true })
+		cacheRoles(h)
+		cacheMembers(h, 2, stays.id)
+		return h
+	}
+	noSync := func(when string) {
+		t.Helper()
+		for _, u := range []snowflake.ID{stays.id, gone.id} {
+			if s, ok := storedSync(t, pool, guild, u); ok {
+				t.Errorf("%s: a role sync of %d queued: %+v", when, u, s)
+			}
+		}
+	}
+
+	off := run()
+	off.m.EnterOff(t.Context())
+	rec, _ := off.serve(t, sectionCall{method: http.MethodPost, pattern: PathRewards, body: AddReward{Role: rLow, Level: 1}, viewer: ownerViewer()})
+	decodeAs[Rewards](t, rec, http.StatusOK)
+	body, ct := form(t, []byte(amariDoc(guild, "", stays, gone)))
+	if rep := decodeAs[ImportReport](t, first(off.upload(t, PathImport, body, ct, nil)), http.StatusOK); !rep.Written {
+		t.Fatalf("import %+v", rep)
+	}
+	noSync("while Off")
+
+	on := run()
+	on.m.reconcile(t.Context())
+	on.m.rolesync(t.Context())
+	noSync("On")
+	if got := on.rest.RoleChanges(); len(got) != 0 {
+		t.Errorf("roles changed: %+v", got)
+	}
+	if xp := allXP(t, pool, guild); xp[stays.id][2] != 0 || xp[gone.id][2] != 1 {
+		t.Errorf("xp, messages, left: %v; want only %d left", xp, gone.id)
+	}
+	if last := on.importState(t).Last; last == nil || !last.Marked || last.Synced {
+		t.Errorf("import %+v, want its leavers marked, not synced", last)
+	}
+	// Sync roles then finds the reward and the member.
+	rec, _ = on.serve(t, sectionCall{method: http.MethodPost, pattern: PathResync, body: ResyncRequest{}, viewer: ownerViewer()})
+	if got := decodeAs[Resynced](t, rec, http.StatusOK); got.Queued != 1 {
+		t.Errorf("resync queued %d, want 1", got.Queued)
 	}
 }

@@ -7,6 +7,7 @@ import { ApiError } from "@/app/api";
 import { sections } from "@/app/sections";
 import { account } from "@/sections/github/fixtures";
 import { accountPath } from "@/sections/github/model";
+import * as stickies from "@/sections/sticky/fixtures";
 import { problem, settled } from "@/test/app";
 import { adminCaps, features, open, type ServerOpts, server, viewer } from "@/test/features";
 import { field, group } from "@/test/settings";
@@ -126,6 +127,9 @@ describe("old addresses", () => {
   });
 });
 
+/** The features whose content is prepared while they are Off. */
+const prepared = ["tags", "autoresp", "sticky", "levels"];
+
 describe("a feature that is Off or down", () => {
   /** Every address of a feature's own: its tabs, their old ones and what they lead to. */
   const addresses = sections
@@ -136,7 +140,8 @@ describe("a feature that is Off or down", () => {
         ...(s.routes ?? []).map((r) => (r.path ?? "").replace(/:\w+/, "5")),
       ].map((path) => [s.name, path] as const),
     );
-  /** Where `path` ends: Filing stays without the feature, Anti-spam's hits while it is Off. */
+  /** Where `path` of a feature without its section ends: Filing stays, and Anti-spam's hits while it
+   * is Off. */
   const end = (name: string, path: string, off: boolean) => {
     if (name === "sticky") {
       return "/m/sticky";
@@ -148,7 +153,7 @@ describe("a feature that is Off or down", () => {
   };
 
   it.each(addresses)("%s/%s opens what is there of it", async (name, path) => {
-    for (const off of [true, false]) {
+    for (const off of prepared.includes(name) ? [false] : [true, false]) {
       const s = off ? site({ [name]: "off" }) : site({}, [], { down: [name] });
       const { router, unmount } = open(`/m/${name}/${path}`, s);
       await screen.findByRole("heading", { level: 1 });
@@ -219,7 +224,6 @@ describe("a feature's tabs", () => {
 });
 
 describe("a feature that is Off", () => {
-  // Sticky messages has no settings and, while Off, no list: its page is the switch alone.
   it.each(Object.entries(features()).map(([, f]) => [f.name, f.title]))(
     "%s has a page to turn it on",
     async (name, title) => {
@@ -234,6 +238,28 @@ describe("a feature that is Off", () => {
       expect(within(mode).getByRole("radio", { name: "On" })).toBeDefined();
     },
   );
+
+  it.each([
+    ["tags", "Tags", ["Tags", "[Settings]", "Import"]],
+    ["autoresp", "Auto responses", ["Rules", "[Settings]", "Import"]],
+    ["levels", "Levels", ["Leaderboard", "[Settings]", "Rewards", "Cards", "Import"]],
+  ])("%s has every tab, its settings first", async (name, title, want) => {
+    const { router } = open(`/m/${name}`, site({ [name]: "off" }));
+    await waitFor(async () => expect(await tabs(title)).toEqual(want));
+    const first = sections.find((s) => s.name === name)?.tabs?.[0]?.path;
+    await router.navigate(`/m/${name}/${first}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/m/${name}/${first}`));
+    expect(screen.queryByText("Page unavailable")).toBeNull();
+  });
+
+  it("Sticky messages has its list", async () => {
+    const s = site({ sticky: "off" }, [], {
+      gets: { [stickies.list]: stickies.stickies(stickies.row({}, { state: "feature_off" })) },
+    });
+    const { router } = open("/m/sticky", s);
+    expect(await screen.findByText("Feature off")).toBeDefined();
+    expect(router.state.location.pathname).toBe("/m/sticky/list");
+  });
 
   it("shows Anti-spam's hits, which answer in every mode", async () => {
     open("/m/antispam", site({ antispam: "off" }));
@@ -370,11 +396,8 @@ describe("the settings another tab holds", () => {
   const at = ({ router }: ReturnType<typeof open>) =>
     `${router.state.location.pathname}${router.state.location.hash}`;
 
-  it.each([
-    ["Off", site({ levels: "off" })],
-    ["down", site({}, [], { down: ["levels"] })],
-  ])("are on the Settings tab while the feature is %s, and so are their links", async (_, s) => {
-    const app = open("/m/levels", s);
+  it("are on the Settings tab while the feature is down, and so are their links", async () => {
+    const app = open("/m/levels", site({}, [], { down: ["levels"] }));
     await screen.findByRole("form", { name: "Levels" });
     expect(cards()).toEqual(all);
     expect(screen.queryByRole("link", { name: "Rewards" })).toBeNull();
@@ -436,12 +459,13 @@ describe("the settings another tab holds", () => {
 });
 
 describe("a restart by someone else", () => {
-  /** The server came back with `modes`. */
+  /** The server came back with `modes`, and `down` not working. */
   async function restarted(
     { state, queryClient }: ReturnType<typeof open>,
     modes: Readonly<Record<string, string>>,
+    down: readonly string[] = [],
   ) {
-    state.me = viewer(features(modes));
+    state.me = viewer(features(modes), adminCaps, down);
     await queryClient.invalidateQueries();
     await settled();
   }
@@ -461,11 +485,11 @@ describe("a restart by someone else", () => {
     expect(screen.getByText("Unsaved changes: 1")).toBeDefined();
   });
 
-  it("that turns Levels Off keeps what is unsaved on Rewards, then goes to Settings", async () => {
+  it("that finds Levels down keeps what is unsaved on Rewards, then goes to Settings", async () => {
     const app = open("/m/levels/rewards", site());
     await form("Levels");
     await app.user.click(screen.getByRole("switch", { name: "reward_roles" }));
-    await restarted(app, { levels: "off" });
+    await restarted(app, {}, ["levels"]);
     expect(on("reward_roles")).not.toBeNull();
     await app.user.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(app.router.state.location.pathname).toBe("/m/levels/settings"));
@@ -491,7 +515,7 @@ describe("a restart by someone else", () => {
       const app = open("/m/levels/rewards", site({}, [], saves));
       await form("Levels");
       await app.user.click(screen.getByRole("switch", { name: "reward_roles" }));
-      await restarted(app, { levels: "off" });
+      await restarted(app, {}, ["levels"]);
       const went: string[] = [];
       app.router.subscribe((s) => went.push(s.location.pathname));
       await app.user.click(screen.getByRole("link", { name: "Audit" }));
@@ -505,7 +529,10 @@ describe("a restart by someone else", () => {
   );
 
   it("that moves the address's setting is followed once it is saved, without asking", async () => {
-    const app = open("/m/levels/settings#reward_roles", site({ levels: "off" }, [], saves));
+    const app = open(
+      "/m/levels/settings#reward_roles",
+      site({}, [], { ...saves, down: ["levels"] }),
+    );
     await form("Levels");
     await app.user.click(screen.getByRole("switch", { name: "reward_roles" }));
     await restarted(app, {});

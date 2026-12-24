@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/binding"
@@ -28,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/modes"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // fakeFeature is a feature module with nothing to shadow or resume; it keeps the Discord access
@@ -599,5 +601,125 @@ func TestShadowFeatures(t *testing.T) {
 	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "levels:levels", "github:github", "extannounce:extannounce"}
 	if !slices.Equal(got, want) {
 		t.Errorf("features %q, want %q", got, want)
+	}
+}
+
+// offFake is a feature module whose dashboard section works while it is Off.
+type offFake struct {
+	webapi.Provider
+	ended context.Context //nolint:containedctx // what EnterOff was given
+}
+
+func (f *offFake) EnterOff(ctx context.Context) { f.ended = ctx }
+
+// TestOffPages: featureBuild.offPages builds a feature's section only while the feature is Off with
+// valid settings (ADR 0032 §7), on Discord access that refuses every write, a post to the mod log
+// too, and calls EnterOff with the bot's context.
+func TestOffPages(t *testing.T) {
+	t.Parallel()
+	const modLog snowflake.ID = 1215000000000000777
+	bad := []core.FieldError{core.ErrText("tags.x", "bad")}
+	for _, tt := range []struct {
+		name     string
+		mode     core.Mode
+		problems []core.FieldError
+		want     bool
+	}{
+		{"off", core.ModeOff, nil, true},
+		{"off with problems", core.ModeOff, bad, false},
+		{"on, not built", core.ModeOn, bad, false},
+		{"shadow, not built", core.ModeShadow, bad, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})}
+			r, posts := &discordtest.Rest{}, &postLog{}
+			b := &featureBuild{
+				ctx: t.Context(), set: set, out: discordOut{rest: r, posts: posts}, log: slog.New(slog.DiscardHandler),
+				running: map[string]core.Mode{"tags": tt.mode},
+			}
+			f := &offFake{}
+			var out discordOut
+			pages := b.offPages("tags", tt.problems, func(o discordOut) offFeature { out = o; return f })
+			if got := len(pages) == 1 && pages[0] == webapi.Provider(f) && f.ended == t.Context(); got != tt.want {
+				t.Fatalf("pages %v, EnterOff %v; want a section: %v", pages, f.ended, tt.want)
+			}
+			if !tt.want {
+				if out.rest != nil {
+					t.Error("built")
+				}
+				return
+			}
+			out.posts.Enqueue(t.Context(), modLog, logpost.Post{})
+			if _, err := out.rest.CreateMessage(modLog, discord.MessageCreate{Content: "x"}); err == nil {
+				t.Error("a message was sent")
+			}
+			if calls := r.Calls(); len(calls) != 0 || len(posts.posts) != 0 {
+				t.Errorf("Discord calls %+v, posts %+v", calls, posts.posts)
+			}
+		})
+	}
+}
+
+// TestOffSections: with every feature Off the dashboard has the sections of the four whose content is
+// prepared while Off, and of no other but anti-spam's cases; of the features themselves the host has stand-ins only, with
+// no command and no chain step. One with invalid settings has no section.
+func TestOffSections(t *testing.T) {
+	t.Parallel()
+	// Anti-spam's is its cases, which are there in every mode.
+	prepared := []string{"antispam", "autoresp", "levels", "sticky", "tags"}
+	for _, tt := range []struct {
+		name    string
+		invalid func(s *botSettings)
+		want    []string
+	}{
+		{"valid", func(*botSettings) {}, prepared},
+		{"tags invalid", func(s *botSettings) { s.tags.problems = []core.FieldError{core.ErrText("tags.prefix", "bad")} }, []string{"antispam", "autoresp", "levels", "sticky"}},
+		{"levels invalid", func(s *botSettings) { s.levels.problems = []core.FieldError{core.ErrText("levels.x", "bad")} }, []string{"antispam", "autoresp", "sticky", "tags"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pool, r := testdb.Pool(t), &discordtest.Rest{}
+			set := registeredSettings(t, pool, core.ModeOff)
+			tt.invalid(&set)
+			built, err := buildHost(t.Context(), dashboardConfig(t), discordtest.GuildID, set, pool, i18ntest.Catalog(t), discordtest.Client(r),
+				readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, mod := range built.host.Modules() {
+				switch m := mod.(type) {
+				case *dashboard.Dashboard:
+					for _, route := range m.Routes() {
+						rest, isSection := strings.CutPrefix(route.Path, webapi.SectionPrefix)
+						name, _, _ := strings.Cut(rest, "/")
+						if _, isFeature := set.modes[name]; isSection && isFeature && !slices.Contains(got, name) {
+							got = append(got, name)
+						}
+					}
+				case offFeature:
+					t.Errorf("%s is registered while Off", mod.Name())
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("sections of features %q, want %q", got, tt.want)
+			}
+			for _, step := range built.chain {
+				if _, ok := step.(offFeature); ok {
+					t.Errorf("chain step %T of a feature that is Off", step)
+				}
+			}
+			for _, g := range built.host.Gates() {
+				if _, isFeature := set.modes[g.Module]; isFeature {
+					t.Errorf("%s %s of %s, which is Off", g.Kind, g.Key, g.Module)
+				}
+			}
+			if calls := r.Calls(); len(calls) != 0 {
+				t.Errorf("Discord calls %+v", calls)
+			}
+		})
 	}
 }

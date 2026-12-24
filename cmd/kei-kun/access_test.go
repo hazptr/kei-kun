@@ -191,7 +191,8 @@ func TestEveryRouteGated(t *testing.T) {
 	}
 }
 
-func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
+// dashboardConfig is a config with the dashboard on.
+func dashboardConfig(t *testing.T) Config {
 	t.Helper()
 	m := base()
 	m["DASHBOARD_BASE_URL"] = "http://localhost:8080"
@@ -203,6 +204,12 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	return cfg
+}
+
+func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
+	t.Helper()
+	cfg := dashboardConfig(t)
 	pool := testdb.Pool(t)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, mode), pool, i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())

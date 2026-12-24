@@ -39,12 +39,16 @@ const viewed: Readonly<Record<string, string>> = {
   shadowlog: "shadowlog.view",
 };
 
+/** The features whose section is there while they are Off: Anti-spam's answers in every mode, the
+ * others' content is prepared meanwhile. */
+const whileOff: readonly string[] = ["antispam", "autoresp", "levels", "sticky", "tags"];
+
 /** Who is signed in, with `features` and every section but those of the features that are Off or
- * `down`, as the server lists them; Anti-spam's answers in every mode. */
+ * `down`, as the server lists them. */
 export function viewer(features: Feature[], caps = adminCaps, down: readonly string[] = []): Me {
   const off = new Set([
     ...down,
-    ...features.filter((f) => f.mode === "off" && f.name !== "antispam").map((f) => f.name),
+    ...features.filter((f) => f.mode === "off" && !whileOff.includes(f.name)).map((f) => f.name),
   ]);
   return me({
     caps: [...caps],

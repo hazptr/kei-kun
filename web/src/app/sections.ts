@@ -42,9 +42,9 @@ export interface FeatureTab {
   /** Settings groups besides the feature's own that are edited here. */
   readonly groups?: readonly string[];
   /** Settings of the feature's own group that are edited here instead of on the Settings tab, for
-   * who has this tab: without it (the feature is Off or down) they are on the Settings tab. */
+   * who has this tab: without it (the feature is down) they are on the Settings tab. */
   readonly settings?: readonly string[];
-  /** It is there without the feature's section (which is Off or down) too, for who sees the
+  /** It is there without the feature's section (of one that is Off or down) too, for who sees the
    * settings: its page then shows those alone. */
   readonly alone?: boolean;
 }
@@ -81,6 +81,8 @@ export interface MemberPanel {
   readonly place?: MemberPanelPlace;
   /** The order within its place, lower first; ties by section name. Default 100. */
   readonly order?: number;
+  /** Left out while the section's feature is Off, for a section that is there then. */
+  readonly running?: boolean;
   /** The capability the viewer needs for the panel to show; every viewer of the section when unset. */
   readonly cap?: string;
   readonly component: ComponentType<MemberPanelProps>;

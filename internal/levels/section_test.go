@@ -638,3 +638,71 @@ func TestRewardsStore(t *testing.T) {
 		t.Errorf("outbox: %d due, %d retrying, %v", due, retrying, err)
 	}
 }
+
+// TestSectionOff: with levels Off (ADR 0032 §7) the rewards, the card's look and an import can be
+// prepared with no job started; XP changes and role syncs are refused, and nothing is posted or
+// changed on Discord.
+func TestSectionOff(t *testing.T) {
+	t.Parallel()
+	h, pool := importHarness(t)
+	h.set.update(func(s *Settings) { s.RewardRoles = true })
+	h.db.setXP(member1, Cum(5))
+	h.m.EnterOff(t.Context())
+	staff := func(method, pattern string, body any) sectionCall {
+		return sectionCall{method: method, pattern: pattern, body: body, viewer: staffViewer()}
+	}
+	if rec, _ := h.serve(t, staff(http.MethodPost, PathRewards, AddReward{Role: rFree, Level: 7})); rec.Code != http.StatusOK {
+		t.Errorf("add a reward: %d %s", rec.Code, rec.Body)
+	}
+	remove := staff(http.MethodDelete, PathReward, nil)
+	remove.vars = map[string]string{"role": rLow.String()}
+	if rec, _ := h.serve(t, remove); rec.Code != http.StatusOK {
+		t.Errorf("remove a reward: %d %s", rec.Code, rec.Body)
+	}
+	rec, _ := h.serve(t, staff(http.MethodGet, PathRewards, nil))
+	list := decodeAs[Rewards](t, rec, http.StatusOK)
+	has := func(role snowflake.ID) bool {
+		return slices.ContainsFunc(list.Rewards, func(r Reward) bool { return r.Role == role })
+	}
+	if list.Syncs != SyncsFeatureOff || !has(rFree) || has(rLow) {
+		t.Errorf("rewards %+v", list)
+	}
+	rec, _ = h.serve(t, staff(http.MethodGet, PathResync, nil))
+	if got := decodeAs[ResyncPreview](t, rec, http.StatusOK); got.Syncs != SyncsFeatureOff {
+		t.Errorf("resync preview %+v", got)
+	}
+	rec, _ = h.serve(t, staff(http.MethodGet, PathCards, nil))
+	cards := decodeAs[Cards](t, rec, http.StatusOK)
+	rec, _ = h.serve(t, staff(http.MethodPost, PathCards, SaveCards{BaseVersion: cards.Version, Accent: "#112233", Background: cards.Background}))
+	if got := decodeAs[Cards](t, rec, http.StatusOK); got.Accent != "#112233" {
+		t.Errorf("cards %+v", got)
+	}
+
+	for name, c := range map[string]sectionCall{
+		"resync": staff(http.MethodPost, PathResync, ResyncRequest{}),
+		"xp":     h.adjust(member1, XPChange{Op: XPAdd, Amount: 100, Once: "a"}),
+	} {
+		rec, summary := h.serve(t, c)
+		env := decodeAs[webapi.Envelope](t, rec, http.StatusUnprocessableEntity)
+		if len(env.Error.Fields) != 1 || env.Error.Fields[0].Message != "Levels: Off." || summary != "" {
+			t.Errorf("%s: %+v, summary %q", name, env, summary)
+		}
+	}
+	if _, ok := h.db.sync(member1); ok {
+		t.Error("a role sync queued")
+	}
+
+	body, ct := form(t, []byte(amariDoc(discordtest.GuildID, "", amari(0, 1655), amari(1, 40))))
+	if rep := decodeAs[ImportReport](t, first(h.upload(t, PathImport, body, ct, nil)), http.StatusOK); !rep.Written {
+		t.Errorf("import %+v", rep)
+	}
+	if n := len(allXP(t, pool, discordtest.GuildID)); n != 2 {
+		t.Errorf("%d members imported, want 2", n)
+	}
+	if st := h.importState(t); st.Last == nil || st.Last.Marked {
+		t.Errorf("import state %+v, want its leavers unmarked", st)
+	}
+	if calls, posts := h.rest.Calls(), h.posts.all(); len(calls) != 0 || len(posts) != 0 {
+		t.Errorf("Discord calls %+v, posts %+v", calls, posts)
+	}
+}

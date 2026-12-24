@@ -98,8 +98,12 @@ func (m *Module) refuseXP(r *http.Request, field string, msg core.Msg) error {
 	}
 }
 
-// adjustXP answers POST /members/{user}/xp: the change /xp makes, by the viewer.
+// adjustXP answers POST /members/{user}/xp: the change /xp makes, by the viewer. Refused while levels
+// is Off: a change is posted to the mod log.
 func (m *Module) adjustXP(r *http.Request, req XPChange) (XPChanged, error) {
+	if m.off {
+		return XPChanged{}, m.refuseXP(r, "", msgFeatureOff())
+	}
 	switch req.Op {
 	case XPSet, XPAdd, XPRemove:
 	default:

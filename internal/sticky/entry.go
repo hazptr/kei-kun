@@ -189,9 +189,20 @@ func (e *entry) due(now time.Time, cached bool) bool {
 	return ok && !now.Before(at)
 }
 
-// state is what the dashboard shows of the sticky.
-func (e *entry) state(cached, shadow bool) State {
+// stateOff is state while the feature is Off: one switched off, no copy of it left, is done.
+func (e *entry) stateOff() State {
+	if !e.enabled && e.posted.none() {
+		return StateOff
+	}
+	return StateFeatureOff
+}
+
+// state is what the dashboard shows of the sticky: cached is whether its channel exists, shadow and off
+// whether the feature is in Shadow or Off.
+func (e *entry) state(cached, shadow, off bool) State {
 	switch {
+	case off:
+		return e.stateOff()
 	case shadow && e.enabled:
 		return StateShadow
 	case !e.enabled && (shadow || e.posted.none()):

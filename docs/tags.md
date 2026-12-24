@@ -276,8 +276,9 @@ import with its summary (`tags import: 3 created, …`, `; preview` for one).
 The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next start;
 [architecture.md](architecture.md#module-modes)):
 
-- **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered. Auto responses
-  that answer with a tag send nothing.
+- **Off**: nothing runs; `/tag` and `/tags` aren't registered. The Tags pages work, import and export
+  too, so tags can be prepared. Auto responses that answer with a tag send nothing, and a rule can't
+  be given one.
 - **Shadow**: prefix commands On would answer (by the cooldown, and with something to send) are logged as `would answer tag`: at Info at most
   once a minute, with `unlogged` counting the calls since the previous Info line, and each call at Debug. They get no reply (nor a deleted
   call), and pass on (a `github` reference in the same message may still be answered). `/tag` and

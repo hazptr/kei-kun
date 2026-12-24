@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { CapUse } from "./access-model";
+import { modeOff } from "./features";
 import { isId } from "./list";
 import { PersonName } from "./people";
 import {
@@ -30,7 +31,8 @@ interface Placed {
 const defaultOrder = 100;
 
 /**
- * The panels of the sections /api/me lists for the viewer, by place, then order, then section;
+ * The panels of the sections /api/me lists for the viewer, but for those that need their feature
+ * running while it is Off, by place, then order, then section;
  * and whether the viewer has a section.
  */
 function usePanels(): [Record<MemberPanelPlace, Placed[]>, (name: string) => boolean] {
@@ -45,8 +47,10 @@ function usePanels(): [Record<MemberPanelPlace, Placed[]>, (name: string) => boo
   const visible = visibleSections(me);
   for (const s of visible) {
     const local = bundled.find((b) => b.name === s.name);
+    const off = me.features.find((f) => f.name === s.name)?.mode === modeOff;
     for (const panel of local?.memberPanels ?? []) {
-      if (panel.cap === undefined || me.caps.includes(panel.cap)) {
+      const there = panel.running !== true || !off;
+      if (there && (panel.cap === undefined || me.caps.includes(panel.cap))) {
         out[panel.place ?? "main"].push({ section: s.name, panel });
       }
     }

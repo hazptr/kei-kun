@@ -955,7 +955,12 @@ applies at start:
 - **Off**: the module isn't built. A stand-in (`settings.StandIn`) keeps its name, its static
   permissions (the invite asks for every module's; the permissions row checks only running ones)
   and its access declarations; it registers no command, component, chain step or dashboard section,
-  and its health row reads Off (never Down, never unhealthy). What Off leaves behind (anti-spam's
+  and its health row reads Off (never Down, never unhealthy). Of `tags`, `autoresp`, `sticky` and
+  `levels`, whose content can be prepared while they are Off, `featureBuild.offPages` builds the module
+  for its dashboard section only ([ADR 0032](adr/0032-feature-pages.md) §7): on Discord access that
+  refuses every write, the mod log's too, with `EnterOff` called and the host still given the
+  stand-in, so none of its jobs, listeners or commands starts and what those keep in memory isn't
+  loaded; with invalid settings there is no section. What Off leaves behind (anti-spam's
   posted honeypot notice, the posted stickies) is its `staticModules()` entry's `offNote`, a catalog message the Modules
   API serves and the mode control shows at Off; its `onNote`, shown at On, says what starts with it (tags, extension
   announcements).

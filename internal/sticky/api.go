@@ -70,6 +70,9 @@ const (
 	StateNoChannel State = "no_channel"
 	// StateShadow is the module in Shadow: nothing is posted.
 	StateShadow State = "shadow"
+	// StateFeatureOff is the module Off: nothing is posted, nor the copy of a sticky switched off
+	// removed, until it runs.
+	StateFeatureOff State = "feature_off"
 )
 
 // Stickies is GET /stickies: at most MaxStickies, by channel position.

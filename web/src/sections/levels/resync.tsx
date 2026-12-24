@@ -6,6 +6,7 @@ import {
   type ResyncPreview,
   type ResyncRequest,
   type Rewards,
+  SyncsFeatureOff,
   SyncsOff,
 } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
@@ -94,7 +95,7 @@ export function ResyncButton({
 }
 
 /** Resync's confirmation: the members it would queue, counted by the server when it opens; none to
- * confirm while reward roles are off, when the syncs would be dropped. */
+ * confirm while reward roles are off, when the syncs would be dropped, or while Levels is Off. */
 function ResyncConfirm({
   member,
   onConfirm,
@@ -112,13 +113,18 @@ function ResyncConfirm({
     gcTime: 0,
     refetchInterval: false,
   });
-  const off = count.data?.syncs === SyncsOff;
+  const off =
+    count.data?.syncs === SyncsOff
+      ? "levels.syncs.off"
+      : count.data?.syncs === SyncsFeatureOff
+        ? "levels.syncs.featureOff"
+        : undefined;
   return (
     <AlertDialogContent>
       <AlertDialogTitle>{t("levels.resyncTitle")}</AlertDialogTitle>
       <AlertDialogDescription className="tabular-nums">
         {count.isSuccess
-          ? t(off ? "levels.syncs.off" : "levels.resyncMembers", { count: count.data.members })
+          ? t(off ?? "levels.resyncMembers", { count: count.data.members })
           : count.isError
             ? errorText(count.error)
             : t("levels.resyncCounting")}
@@ -126,7 +132,7 @@ function ResyncConfirm({
       <AlertDialogFooter>
         <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
         <AlertDialogAction
-          disabled={!count.isSuccess || off || count.data.members === 0}
+          disabled={!count.isSuccess || off !== undefined || count.data.members === 0}
           onClick={onConfirm}
         >
           {t("levels.resyncConfirm")}

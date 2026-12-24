@@ -21,8 +21,8 @@ import (
 )
 
 // The dashboard's Sticky messages section (ADR 0024): the stickies of the channels a staff member
-// may see (dashboard.use), read from memory; their changes under sticky.manage. A sticky of a
-// hidden channel is 404; while the server isn't cached whole, one whose channel is missing is 503,
+// may see (dashboard.use), read from memory, loaded by the first request if the job hasn't; their
+// changes under sticky.manage. A sticky of a hidden channel is 404; while the server isn't cached whole, one whose channel is missing is 503,
 // as it may be hidden. A refused sticky is 422 validation naming its fields; one changed since
 // the editor opened it is 409 conflict.
 
@@ -50,7 +50,6 @@ func (m *Module) API(r *webapi.Router) {
 var (
 	errGone    = errors.New("no such sticky")
 	errStale   = errors.New("sticky changed since the editor loaded it")
-	errNotYet  = errors.New("stickies not loaded")
 	errNoActor = errors.New("no viewer")
 )
 
@@ -101,6 +100,9 @@ func (m *Module) sees(r *http.Request) func(p place) bool {
 // listStickies answers GET /stickies: the visible ones by channel position, deleted channels last;
 // 503 when it can't tell for one.
 func (m *Module) listStickies(r *http.Request) (Stickies, error) {
+	if err := m.ready(r.Context()); err != nil {
+		return Stickies{}, err
+	}
 	sees := m.sees(r)
 	type placed struct {
 		row Row
@@ -108,7 +110,6 @@ func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 	}
 	var rows []placed
 	m.mu.Lock()
-	loaded := m.loaded
 	entries := make([]entry, 0, len(m.stickies))
 	for _, e := range m.stickies {
 		if !e.deleted {
@@ -116,9 +117,6 @@ func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 		}
 	}
 	m.mu.Unlock()
-	if !loaded {
-		return Stickies{}, errNotYet
-	}
 	for i := range entries {
 		e := &entries[i]
 		at, err := m.placeOf(e.channel)
@@ -151,7 +149,7 @@ func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 
 // post is what became of e in its channel, at.
 func (m *Module) post(r *http.Request, e *entry, at place) Post {
-	p := Post{ChannelID: e.channel, State: e.state(at.ch != nil, m.inShadow)}
+	p := Post{ChannelID: e.channel, State: e.state(at.ch != nil, m.inShadow, m.off)}
 	if at.ch != nil {
 		p.Channel = at.ch.Name()
 	}
@@ -174,6 +172,9 @@ func (m *Module) post(r *http.Request, e *entry, at place) Post {
 func (m *Module) getSticky(r *http.Request) (Sticky, error) {
 	at, err := m.pathChannel(r)
 	if err != nil {
+		return Sticky{}, err
+	}
+	if err := m.ready(r.Context()); err != nil {
 		return Sticky{}, err
 	}
 	return m.view(r, at)

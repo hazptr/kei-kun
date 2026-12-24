@@ -139,6 +139,8 @@ type Module struct {
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run.
 	inShadow bool
+	// off: only the dashboard section is there (ADR 0032 §7), set by EnterOff: no rules are loaded.
+	off bool
 	// accessMisses counts the exemptions the cache couldn't resolve (read as not exempt);
 	// deleteFails the matched messages a rule set to delete them left in place.
 	accessMisses, deleteFails atomic.Int64
@@ -176,6 +178,10 @@ func (*Module) Name() string { return Name }
 // EnterShadow implements core.Shadowable: from here the step logs what it would answer and
 // answers nothing. Called once, before the host starts the module.
 func (m *Module) EnterShadow() { m.inShadow = true }
+
+// EnterOff leaves the module its dashboard section alone, for a feature that is Off: nothing keeps the
+// rules in memory. Called once, instead of registering the module.
+func (m *Module) EnterOff(context.Context) { m.off = true }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -242,7 +248,8 @@ func (m *Module) endCooldowns(old, set *ruleset) {
 
 // write runs fn in a transaction, one write at a time in the process (which holds the caps: no
 // other process writes the table), and reloads the rules once it committed, before it returns, so
-// the caller's answer describes what the step does. A failed reload is the job's to retry.
+// the caller's answer describes what the step does. A failed reload is the job's to retry. While the
+// feature is Off nothing is reloaded.
 func (m *Module) write(ctx context.Context, fn func(q db.DBTX) error) error {
 	select {
 	case m.writing <- struct{}{}:
@@ -260,6 +267,9 @@ func (m *Module) write(ctx context.Context, fn func(q db.DBTX) error) error {
 			m.stale.Store(true)
 		}
 		return err
+	}
+	if m.off {
+		return nil
 	}
 	ctx, cancel := db.Bound(context.WithoutCancel(ctx))
 	defer cancel()

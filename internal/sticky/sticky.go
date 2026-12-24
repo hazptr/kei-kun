@@ -122,7 +122,9 @@ type Module struct {
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run.
 	inShadow bool
-	shadow   reply.Throttle // Shadow's "would post" lines
+	// off: only the dashboard section is there (ADR 0032 §7), set by EnterOff.
+	off    bool
+	shadow reply.Throttle // Shadow's "would post" lines
 
 	// writing holds one token: what reads or writes the definitions and then changes them in
 	// memory (a load, a change, the removal of a deleted row) holds it, so memory follows the
@@ -164,6 +166,10 @@ func (*Module) Name() string { return Name }
 // EnterShadow implements core.Shadowable: from here the module logs what it would post and calls
 // Discord for nothing. Called once, before the host starts the module.
 func (m *Module) EnterShadow() { m.inShadow = true }
+
+// EnterOff leaves the module its dashboard section alone, for a feature that is Off: nothing is posted,
+// edited or removed until it runs again. Called once, instead of registering the module.
+func (m *Module) EnterOff(context.Context) { m.off = true }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -320,6 +326,18 @@ func (m *Module) current(ctx context.Context) bool {
 		return true
 	}
 	return loaded // what is in memory still runs
+}
+
+// ready loads the stickies for a request unless they are loaded and as stored: the job may not have
+// yet, and doesn't run while the feature is Off.
+func (m *Module) ready(ctx context.Context) error {
+	m.mu.Lock()
+	loaded := m.loaded
+	m.mu.Unlock()
+	if loaded && !m.stale.Load() {
+		return nil
+	}
+	return m.load(ctx)
 }
 
 // hold takes the writing token; release gives it back.

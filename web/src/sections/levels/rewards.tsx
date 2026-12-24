@@ -11,6 +11,7 @@ import {
   StateAboveBot,
   StateDeleted,
   StateManaged,
+  SyncsFeatureOff,
   SyncsOff,
   SyncsShadow,
 } from "@/api/gen/levels";
@@ -184,7 +185,7 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
   );
 }
 
-/** The role syncs waiting, whether they run, and for levels.rewards Resync. */
+/** The role syncs waiting, whether they run, and for levels.rewards Resync, unless Levels is Off. */
 function SyncsPanel({
   rewards,
   canEdit,
@@ -204,8 +205,11 @@ function SyncsPanel({
         </span>
         {syncs === SyncsShadow && <Badge variant="secondary">{t("levels.syncs.shadow")}</Badge>}
         {syncs === SyncsOff && <Badge variant="secondary">{t("levels.syncs.off")}</Badge>}
+        {syncs === SyncsFeatureOff && (
+          <Badge variant="secondary">{t("levels.syncs.featureOff")}</Badge>
+        )}
       </div>
-      {canEdit && <ResyncButton label="levels.resync" />}
+      {canEdit && syncs !== SyncsFeatureOff && <ResyncButton label="levels.resync" />}
     </section>
   );
 }

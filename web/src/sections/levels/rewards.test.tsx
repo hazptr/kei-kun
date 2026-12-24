@@ -316,6 +316,16 @@ describe("rewards page", () => {
     expect(within(syncs()).queryByText("Shadow")).toBeNull();
   });
 
+  it("while Levels is Off keeps the rewards to edit and offers no sync", async () => {
+    const { api } = levelsApi([rewards({ syncs: "feature_off", outbox: { due: 4, retrying: 0 } })]);
+    render(api);
+    await screen.findByText("Regular");
+    expect(within(syncs()).getByText("Levels: Off")).toBeDefined();
+    expect(within(syncs()).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("form", { name: "Add reward" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Remove reward Regular" })).toBeDefined();
+  });
+
   it("has the settings of the rewards over them, and says when they give none", async () => {
     const levels = group({
       name: "levels",

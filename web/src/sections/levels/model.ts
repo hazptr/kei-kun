@@ -24,6 +24,7 @@ import {
   PathReward,
   PathRewards,
   type Rewards,
+  SyncsFeatureOff,
   XPAdd,
   type XPOp,
   XPRemove,
@@ -102,9 +103,9 @@ export const resyncPath = `${apiBase}${PathResync}`;
 /** How often the page reloads the rewards while syncs are due, to show them draining. */
 export const outboxPollMs = 3000;
 
-/** Whether rolesync works through the outbox: syncs due. */
+/** Whether rolesync works through the outbox: syncs due, in a feature that runs. */
 export function draining(r: Rewards): boolean {
-  return r.outbox.due > 0;
+  return r.outbox.due > 0 && r.syncs !== SyncsFeatureOff;
 }
 
 /** How many role syncs wait. */

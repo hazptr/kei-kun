@@ -179,15 +179,21 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// start runs a new module over the env, as a restart does, its queue's workers until the test ends.
-func (e *env) start(shadow bool) {
+// build makes the module, with nothing of it loaded or running.
+func (e *env) build() {
 	e.t.Helper()
-	m := New(Deps{
+	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Self: e.client,
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Would: &e.would, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
-	e.m = m
+}
+
+// start runs a new module over the env, as a restart does, its queue's workers until the test ends.
+func (e *env) start(shadow bool) {
+	e.t.Helper()
+	e.build()
+	m := e.m
 	if shadow {
 		m.EnterShadow()
 	}

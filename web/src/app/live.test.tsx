@@ -406,6 +406,32 @@ describe("a minute of each page", () => {
     expect(most * 5).toBeLessThan(readCap);
   });
 
+  it.each<[string, string, unknown, number]>([
+    [
+      "/m/levels/rewards",
+      "/api/m/levels/rewards",
+      levels.rewards({ syncs: "feature_off", outbox: { due: 4, retrying: 0 } }),
+      6,
+    ],
+    [
+      "/m/levels/import",
+      "/api/m/levels/import",
+      levels.importState({ last: levels.lastImport({ marked: false }), syncs: "feature_off" }),
+      2,
+    ],
+    [
+      "/m/sticky/list",
+      "/api/m/sticky/stickies",
+      sticky.stickies(sticky.row({}, { state: "feature_off" })),
+      6,
+    ],
+  ])("%s doesn't hurry for what waits for its feature", async (path, api, state, want) => {
+    const { calls } = await open(path, { ...answers(), [api]: state });
+    calls.length = 0;
+    await pass(60_500);
+    expect(counts(calls)[api]).toBe(want);
+  });
+
   it("reads the bot's description from Discord once", async () => {
     const { calls } = await open("/m/settings/shared");
     expect(counts(calls)["/api/m/settings/bot/description"]).toBe(1);

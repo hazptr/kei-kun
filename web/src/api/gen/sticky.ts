@@ -92,9 +92,14 @@ export const StateNoChannel = "no_channel";
  */
 export const StateShadow = "shadow";
 /**
+ * StateFeatureOff is the module Off: nothing is posted, nor the copy of a sticky switched off
+ * removed, until it runs.
+ */
+export const StateFeatureOff = "feature_off";
+/**
  * The states.
  */
-export type State = typeof StateOff | typeof StateRemoving | typeof StatePending | typeof StatePosted | typeof StateRetrying | typeof StateFailed | typeof StateNoChannel | typeof StateShadow;
+export type State = typeof StateOff | typeof StateRemoving | typeof StatePending | typeof StatePosted | typeof StateRetrying | typeof StateFailed | typeof StateNoChannel | typeof StateShadow | typeof StateFeatureOff;
 /**
  * Stickies is GET /stickies: at most MaxStickies, by channel position.
  */

@@ -27,6 +27,7 @@ export const section: Section = {
       title: "levels.member",
       place: "side",
       order: 50,
+      running: true,
       component: MemberPanel,
     },
   ],
