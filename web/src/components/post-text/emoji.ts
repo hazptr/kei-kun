@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { type EmojiChoice, type EmojiChoices, PathEmoji } from "@/api/gen/dashboard";
 import { useApi } from "@/app/api";
 import { slowPollMs } from "@/app/query";
@@ -75,15 +76,31 @@ export function useEmoji(needed: boolean, withServer: boolean) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  const settled = !standard.isPending && (!withServer || !server.isPending);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!needed || settled) {
+      return;
+    }
+    const timer = window.setTimeout(() => setWaited(true), serverWaitMs);
+    return () => window.clearTimeout(timer);
+  }, [needed, settled]);
   return {
     standard: standard.data,
+    /** The standard ones couldn't be read. */
+    standardFailed: standard.data === undefined && standard.isError,
     server: withServer ? (server.data ?? none) : none,
     /** The server's couldn't be read. */
     serverFailed: withServer && server.data === undefined && server.isError,
-    /** Both are in, or failed: what is shown won't move. */
-    settled: !standard.isPending && (!withServer || !server.isPending),
+    /** Both are in, or failed. */
+    settled,
+    /** There is something to show: a slow answer of the server's isn't waited for. */
+    shown: settled || (waited && !standard.isPending),
   };
 }
+
+/** How long a list waits for the server's, so that it seldom changes under a finger. */
+const serverWaitMs = 500;
 
 const none: readonly Emoji[] = [];
 

@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CodeRefused, type LockdownStatus } from "@/api/gen/mod";
+import { CodeRefused, type LockdownStatus, MaxReason } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
 import {
@@ -94,6 +94,17 @@ describe("Lockdown", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Lockdown" })).toBeNull();
     expect(view.sent).toEqual([[`${base}/lockdown`, { version: "v1" }]]);
+  });
+
+  it("doesn't start with a reason over the limit", async () => {
+    const view = setup({ answers: [started] });
+    const dialog = await opened(view);
+    await dialog.findByText("Channels: 80");
+    const reason = dialog.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(reason, { target: { value: "x".repeat(MaxReason + 1) } });
+    expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(true);
+    fireEvent.change(reason, { target: { value: "raid" } });
+    expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(false);
   });
 
   it("keeps what is typed through a refetch, and sends it", async () => {

@@ -2,12 +2,19 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type FormEvent, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EmojiChoice } from "@/api/gen/dashboard";
 import { ApiContext } from "@/app/api";
 import { createQueryClient } from "@/app/query";
+import { tagFills } from "@/components/fill-ins";
 import { apiError, deferred, fakeApi } from "@/test/app";
 import { type Offers, PostText, type PostTextProps } from "./post-text";
+
+// The placeholders' examples name the viewer.
+vi.mock("@/app/session", async (original) => ({
+  ...(await original<typeof import("@/app/session")>()),
+  useSession: () => ({ me: { user: { id: "100", name: "Rowan", avatar: "" } } }),
+}));
 
 const server: EmojiChoice[] = [
   { id: "11", name: "smug_cat", animated: false },
@@ -154,14 +161,20 @@ describe("typing a colon", () => {
     closed();
   });
 
-  it("is a text box, and a combobox while the list is there", async () => {
-    const { user, el } = setup();
+  it("is a text box; one of a single line a combobox while the list is there", async () => {
+    const { user, el } = setup({ field: { multiline: false } });
     expect(el).toBe(screen.getByRole("textbox", { name: "Text" }));
     await user.type(el, ":smi");
     const box = await list();
     expect(el).toBe(screen.getByRole("combobox", { name: "Text" }));
     expect(el.getAttribute("aria-expanded")).toBe("true");
     expect(el.getAttribute("aria-controls")).toBe(box.id);
+    cleanup();
+    // A text area may have no other role.
+    const area = setup();
+    await area.user.type(area.el, ":smi");
+    expect(area.el.getAttribute("aria-controls")).toBe((await list()).id);
+    expect(area.el).toBe(screen.getByRole("textbox", { name: "Text" }));
   });
 });
 
@@ -394,10 +407,164 @@ describe("the emoji button", () => {
   });
 });
 
-it("puts in nothing that a length limit would cut", async () => {
-  const { user, el, state } = setup({ field: { multiline: false, maxLength: 6 } });
-  await user.type(el, ":wav");
-  await list();
+describe("the names can't be loaded", () => {
+  afterEach(() => vi.doUnmock("./emoji-data"));
+
+  it("keeps the field and its text, and says so in the picker", async () => {
+    vi.doMock("./emoji-data", () => ({
+      get emojiData() {
+        throw new TypeError("Failed to fetch dynamically imported module");
+      },
+    }));
+    const { user, el } = setup({ text: "typed" });
+    await user.click(screen.getByRole("button", { name: "Emoji" }));
+    await screen.findByText("Emoji unavailable");
+    expect(el.isConnected).toBe(true);
+    expect(el.value).toBe("typed");
+    // The server's are there all the same.
+    screen.getByRole("option", { name: ":smug_cat:" });
+  });
+});
+
+describe("after an undo", () => {
+  /** What the browser does: the text is back, and selected. */
+  const undo = async (el: HTMLTextAreaElement, text: string, from: number, to = text.length) => {
+    fireEvent.input(el, { target: { value: text }, inputType: "historyUndo" });
+    el.setSelectionRange(from, to);
+    await settle();
+  };
+
+  it("typing goes on behind the text that is back, not over it", async () => {
+    const { user, el, state } = setup();
+    await user.type(el, "hello :smile:");
+    await waitFor(() => expect(state()).toBe("hello 😄|"));
+    await undo(el, "hello :smile:", 6);
+    await user.keyboard(" ok");
+    expect(state()).toBe("hello :smile: ok|");
+  });
+
+  it("does so behind what a list's pick took the place of", async () => {
+    const { user, el, state } = setup();
+    await user.type(el, "hello :smi");
+    await list();
+    await user.keyboard("{Enter}");
+    await undo(el, "hello :smi", 6);
+    await user.keyboard("x");
+    expect(state()).toBe("hello :smix|");
+  });
+
+  it("leaves another selection alone", async () => {
+    const { user, el } = setup({ text: "one two" });
+    await user.click(el);
+    await undo(el, "one two", 4);
+    expect([el.selectionStart, el.selectionEnd]).toEqual([4, 7]);
+  });
+});
+
+describe("a pasted text", () => {
+  it("is never changed, and opens no list", async () => {
+    const { user, el, state } = setup({ offers: { emoji: "all", fills: tagFills } });
+    await user.click(el);
+    for (const text of ["step 1 :x:", " :smi", " {us"]) {
+      await user.paste(text);
+      await settle();
+      closed();
+    }
+    expect(state()).toBe("step 1 :x: :smi {us|");
+    // Nor does deleting in it open one; typing does.
+    await user.keyboard("{Backspace}");
+    await settle();
+    closed();
+    await user.keyboard("s");
+    await screen.findByRole("option", { name: /^\{user\}/ });
+    await user.keyboard("{Backspace}");
+    await screen.findByRole("option", { name: /^\{user\}/ });
+  });
+
+  it("isn't changed when it is dropped", async () => {
+    const { el, state } = setup();
+    el.focus();
+    fireEvent.input(el, { target: { value: "a :x:" }, inputType: "insertFromDrop" });
+    await settle();
+    expect(state()).toBe("a :x:|");
+  });
+});
+
+describe("the placeholder button", () => {
+  const offers = { fills: tagFills };
+  const pick = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Placeholders" }));
+    await user.click(await screen.findByRole("option", { name: /^\{user\}/ }));
+  };
+
+  it.each([
+    ["at the caret within another's braces", "{args:}", 6, 6, "{args:{user}|}"],
+    ["over a name selected between its braces", "hi {usr}!", 4, 7, "hi {user}|!"],
+    ["over a placeholder selected whole", "hi {usr}!", 3, 8, "hi {user}|!"],
+    ["behind a brace typed before", "hi {us}", 6, 6, "hi {user}|"],
+    ["within a name", "hi {usr}", 5, 5, "hi {user}|"],
+    ["over a word without braces", "hi usr}", 3, 6, "hi {user}|}"],
+  ])("keeps the braces paired: %s", async (_, text, from, to, want) => {
+    const { user, el, state } = setup({ text, offers });
+    await user.click(el);
+    act(() => el.setSelectionRange(from, to));
+    await pick(user);
+    expect(state()).toBe(want);
+  });
+
+  it("isn't there when none is listed", () => {
+    setup({ offers: { fills: tagFills.map((f) => ({ ...f, unlisted: true as const })) } });
+    expect(screen.queryByRole("button", { name: "Placeholders" })).toBeNull();
+  });
+});
+
+describe("the Enter that ends a composition in Safari", () => {
+  // compositionend first, then a keydown told by its code alone.
+  it("chooses nothing in the list", async () => {
+    const { user, el, state } = setup();
+    await user.click(el);
+    fireEvent.compositionStart(el);
+    fireEvent.input(el, { target: { value: ":smi" }, inputType: "insertCompositionText" });
+    fireEvent.compositionEnd(el);
+    await list();
+    fireEvent.keyDown(el, { key: "Enter", keyCode: 229, isComposing: false });
+    expect(state()).toBe(":smi|");
+    fireEvent.keyDown(el, { key: "Enter", keyCode: 13 });
+    expect(state()).not.toBe(":smi|");
+  });
+
+  it("picks nothing in the picker", async () => {
+    const { user, state } = setup();
+    await user.click(screen.getByRole("button", { name: "Emoji" }));
+    const search = await screen.findByRole("combobox", { name: "Search emoji" });
+    await screen.findByRole("option", { name: ":grinning:" });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: false });
+    await settle();
+    screen.getByRole("dialog", { name: "Emoji" });
+    expect(state()).toBe("|");
+  });
+});
+
+it("opens the picker as a sheet for fingers, however wide the screen", async () => {
+  const none = window.matchMedia;
+  window.matchMedia = (q) => ({ ...none(q), matches: q === "(pointer: coarse)" });
+  window.innerWidth = 844;
+  const { user } = setup();
+  await user.click(screen.getByRole("button", { name: "Emoji" }));
+  const search = await screen.findByRole("combobox", { name: "Search emoji" });
+  expect(screen.getByRole("dialog", { name: "Emoji" }).dataset.slot).toBe("sheet-content");
+  expect(document.activeElement).not.toBe(search);
+});
+
+it("shows the standard emoji while the server's are slow, and keeps the marked one", async () => {
+  const slow = deferred<unknown>();
+  const { user, el, state } = setup({ get: () => slow.promise });
+  await user.type(el, ":smi");
+  expect((await options())[0]).toBe(":smiley:");
+  const on = () => document.getElementById(el.getAttribute("aria-activedescendant") ?? "");
+  await act(async () => slow.resolve({ emoji: [{ id: "9", name: "smi", animated: false }] }));
+  await waitFor(async () => expect((await options())[0]).toBe(":smi:"));
+  expect(on()?.textContent).toBe("😃:smiley:");
   await user.keyboard("{Enter}");
-  expect(state()).toBe(":wav|");
+  expect(state()).toBe("😃|");
 });

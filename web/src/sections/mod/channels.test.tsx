@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Channel, type ChannelAction, CodeRefused } from "@/api/gen/mod";
+import { type Channel, type ChannelAction, CodeRefused, MaxReason } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { pollMs } from "@/app/query";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
@@ -239,6 +239,21 @@ describe("Lock", () => {
     expect(view.sent).toEqual([
       ["POST", `${base}/channels/${general}/lock`, { for: "2h", reason: "raid" }],
     ]);
+  });
+
+  it("counts a reason, and doesn't send one over the limit", async () => {
+    const view = setup({ answers: [done()], list: open });
+    const dialog = await openDialog(view, "Lock general");
+    const reason = dialog.getByRole("textbox", { name: "Reason" });
+    const lock = dialog.getByRole<HTMLButtonElement>("button", { name: "Lock" });
+    fireEvent.change(reason, { target: { value: "x".repeat(MaxReason + 1) } });
+    expect(dialog.getByText(`${MaxReason + 1} / ${MaxReason}`)).toBeDefined();
+    expect(reason.getAttribute("aria-invalid")).toBe("true");
+    expect(lock.disabled).toBe(true);
+    await view.user.type(reason, "{Enter}");
+    expect(view.sent).toEqual([]);
+    fireEvent.change(reason, { target: { value: "x".repeat(MaxReason) } });
+    expect(lock.disabled).toBe(false);
   });
 
   it("without a time or reason sends neither, and says when it was locked already", async () => {

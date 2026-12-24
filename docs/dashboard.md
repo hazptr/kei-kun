@@ -1032,19 +1032,22 @@ and delete it, and the import (dry run, then import) for holders of `tags.import
 ### Text fields
 
 Every field whose text the bot posts is one component (`web/src/components/post-text/`): the text of
-tags, auto responses and stickies, an embed's texts, moderation reasons, and the reason and closing
-comment of GitHub filings. What is put in is what is stored, so a limit counts it whole, and one Ctrl+Z
-takes it back.
+tags, auto responses and stickies, an embed's texts, moderation reasons, the reason and closing
+comment of GitHub filings, and the bot's status text and description. What is put in is what is stored,
+so a limit counts it whole; the limit never cuts it, the form refuses. One Ctrl+Z takes it back, and
+typing goes on behind what is back. A pasted text is never changed.
 
 - **Emoji button**: a search over what this browser used last, the server's emoji and the standard ones
-  in Discord's groups; on a phone a sheet. The pick replaces the selection, and the focus returns to the text.
+  in Discord's groups; on a narrow screen and for fingers a sheet. The pick replaces the selection, and
+  the focus returns to the text.
 - **`:` and two characters** list up to ten emoji at the caret: the one of that name, then names starting
   with it, then names holding it, the server's first in each. Up and Down choose, Enter or Tab puts it in,
   Escape closes the list for that word. A finished `:name:` becomes its emoji by itself. Never within a
   word, a time, a link, code or a `<:name:id>`, nor while an input method composes (a phone's keyboard,
   which composes every word, aside).
 - **The server's emoji** are offered where Discord shows them: not in an embed's author and footer, nor in
-  reasons and GitHub's texts, which are plain. When they can't be read, the standard ones still work.
+  reasons, GitHub's texts and the bot's profile, which are plain. While they are slow, or can't be read,
+  the standard ones still work.
 - **`@` and `#`** with a letter list up to ten of the server's roles and channels, without @everyone and
   the categories, and put in the mention; `#123` stays an issue. They come from the lists the pages read
   anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
@@ -1053,8 +1056,9 @@ takes it back.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
   becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)
   selected. A tag's and an auto response's sets are in `web/src/components/fill-ins.ts`, a regex's groups
-  among them; an embed's links have theirs too; a sticky fills none. What reads like a placeholder but isn't
-  one there is named under the field: "Sent as written: {usr}".
+  among them; an embed's links have theirs too; a sticky fills none. `{mention}` and `{channel}` are filled
+  everywhere, but listed only where Discord shows a mention: not in an embed's other texts and links.
+  What reads like a placeholder but isn't one there is named under the field: "Sent as written: {usr}".
 
 ### Embeds
 

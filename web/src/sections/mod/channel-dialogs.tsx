@@ -30,7 +30,7 @@ import { fullTime } from "@/app/list";
 import { MemberPicker, nameOf, useNames } from "@/app/people";
 import { pollEvery } from "@/app/query";
 import { t } from "@/app/strings";
-import { ConflictNotice, Labelled, Problem } from "@/components/form";
+import { ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
 import { ChannelIcon } from "@/components/picker";
 import { PostText } from "@/components/post-text/post-text";
 import {
@@ -183,6 +183,14 @@ export function termsOf(f: LockTerms): Lock {
   return { ...(time !== "" && { for: time }), ...(reason !== "" && { reason }) };
 }
 
+/** How long the reason is, in characters, as it is sent. */
+const reasonLength = (f: LockTerms) => [...f.reason.trim()].length;
+
+/** Whether the fields can be sent. */
+export function termsFit(f: LockTerms): boolean {
+  return reasonLength(f) <= MaxReason;
+}
+
 /** How long a lock, or a lockdown, lasts, and why. */
 export function LockFields({
   fields,
@@ -215,12 +223,18 @@ export function LockFields({
           onChange={(e) => onChange({ for: e.target.value })}
         />
       </Labelled>
-      <Labelled id={`${id}-reason`} label={t("mod.reason")} errors={undefined}>
+      <Labelled
+        id={`${id}-reason`}
+        label={t("mod.reason")}
+        aside={<Counter id={`${id}-reason-aside`} count={reasonLength(fields)} max={MaxReason} />}
+        errors={undefined}
+      >
         <PostText
           id={`${id}-reason`}
           offers={reasonOffers}
           multiline={false}
-          maxLength={MaxReason}
+          aria-describedby={`${id}-reason-aside`}
+          aria-invalid={!termsFit(fields)}
           value={fields.reason}
           onChange={(reason) => onChange({ reason })}
         />
@@ -233,6 +247,7 @@ export function LockFields({
 export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
   const [fields, setFields] = useState(noTerms);
   const { change, reload } = useLocking<Lock>(lockPath(channel.id), onClose);
+  const ready = termsFit(fields) && !change.isPending;
   // As it was opened: the lock appears in the channel while the request runs.
   const [title] = useState(() => t(hasLock(channel) ? "mod.lockAgain" : "mod.lock"));
   const frame = { title, channel, pending: change.isPending, trigger, onClose };
@@ -246,11 +261,11 @@ export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
   return (
     <Dialog
       {...frame}
-      onSubmit={() => !change.isPending && change.mutate(termsOf(fields))}
+      onSubmit={() => ready && change.mutate(termsOf(fields))}
       footer={
         <>
           <Cancel pending={change.isPending} />
-          <Button type="submit" disabled={change.isPending}>
+          <Button type="submit" disabled={!ready}>
             {title}
           </Button>
         </>

@@ -51,6 +51,8 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       output: {
+        // The notices of what is copied into the source (emoji-data.ts) go along with it.
+        comments: { legal: true },
         // Dependencies apart from the app, cached across app-only releases: React and the router
         // (which move together) in one chunk, the rest in another.
         codeSplitting: {

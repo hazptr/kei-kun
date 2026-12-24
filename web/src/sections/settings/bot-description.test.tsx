@@ -101,6 +101,19 @@ describe("the bot's description", () => {
   });
 });
 
+it("offers the standard emoji in the status text and the description, without asking for the server's", async () => {
+  // open's API refuses any other path than the page's own.
+  const { user } = await open({ bot_status_type: "watching" });
+  for (const name of ["Status text", "Description"]) {
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name });
+    await user.type(field, ":thumbs");
+    await user.click(await screen.findByRole("option", { name: ":thumbsup:" }));
+    expect(field.value).toBe("👍");
+  }
+  expect(screen.getAllByRole("button", { name: pseudo("Emoji") })).toHaveLength(2);
+  expect(screen.queryByText(pseudo("Server emoji unavailable"))).toBeNull();
+});
+
 describe("the bot's status", () => {
   const text = () => screen.queryByRole("textbox", { name: "Status text" });
 

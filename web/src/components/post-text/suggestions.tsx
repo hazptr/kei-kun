@@ -50,7 +50,7 @@ export function suggestions(
 ): Suggestions | null {
   switch (trigger?.kind) {
     case "emoji": {
-      if (!emoji.settled) {
+      if (!emoji.shown) {
         return null;
       }
       const lists = [emoji.server, ...Object.values(emoji.standard ?? {})];
@@ -87,11 +87,12 @@ export function suggestions(
           label: item.name,
         })),
       };
-    case "fill":
+    case "fill": {
+      const listed = fills.filter((f) => f.unlisted !== true);
       return {
         label: t("post.fills"),
         // All of them: the list is where they are explained.
-        options: searchNames(fills, fillName, trigger.query, fills.length).map(({ item }) => ({
+        options: searchNames(listed, fillName, trigger.query, listed.length).map(({ item }) => ({
           key: item.insert,
           insert: item.insert,
           select: item.theirs,
@@ -99,6 +100,7 @@ export function suggestions(
           fill: item,
         })),
       };
+    }
     default:
       return null;
   }

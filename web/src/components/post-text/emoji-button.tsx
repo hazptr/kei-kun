@@ -1,14 +1,13 @@
-import { lazy, type ReactElement, Suspense, useRef, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 import { t } from "@/app/strings";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { EmojiPicker } from "./emoji-picker";
 import { useKeyboardInset } from "./keyboard-inset";
 
-const EmojiPicker = lazy(() => import("./emoji-picker"));
-
-/** `children`, a button, opening the emoji picker: over the page, on a phone as a sheet. What is
- * picked goes to `onPick` once the picker let go of the focus. */
+/** `children`, a button, opening the emoji picker: over the page, or as a sheet on a narrow
+ * screen and for fingers. What is picked goes to `onPick` once the picker let go of the focus. */
 export function EmojiButton({
   withServer,
   onPick,
@@ -19,20 +18,19 @@ export function EmojiButton({
   readonly children: ReactElement<{ "aria-label"?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const phone = useIsMobile();
+  const narrow = useIsMobile();
+  const phone = narrow || window.matchMedia("(pointer: coarse)").matches;
   const keyboard = useKeyboardInset(open && phone);
   const picked = useRef<string | null>(null);
   const picker = (
-    <Suspense fallback={<p className="p-3 text-muted-foreground text-sm">{t("state.loading")}</p>}>
-      <EmojiPicker
-        withServer={withServer}
-        phone={phone}
-        onPick={(text) => {
-          picked.current = text;
-          setOpen(false);
-        }}
-      />
-    </Suspense>
+    <EmojiPicker
+      withServer={withServer}
+      phone={phone}
+      onPick={(text) => {
+        picked.current = text;
+        setOpen(false);
+      }}
+    />
   );
   const onCloseAutoFocus = (e: Event) => {
     if (picked.current !== null) {

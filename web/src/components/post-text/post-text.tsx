@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { charRect, replaceText } from "./caret";
+import { inComposition } from "./composition";
 import { emojiNamed, rememberEmoji, useEmoji } from "./emoji";
 import { EmojiButton } from "./emoji-button";
 import { type MentionLists, useChannelNames, useRoleNames } from "./mentions";
@@ -52,7 +53,6 @@ export interface PostTextProps {
   readonly offers: Offers;
   readonly multiline?: boolean;
   readonly ref?: Ref<HTMLElement>;
-  readonly maxLength?: number;
   readonly className?: string;
   readonly "aria-invalid"?: boolean;
   readonly "aria-describedby"?: string | undefined;
@@ -83,7 +83,7 @@ export function PostText({
   ];
   // The trigger the caret stands behind while its list may show, and the option the keys are on.
   const [trigger, setTrigger] = useState<Trigger | null>(null);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState("");
   const [finished, setFinished] = useState<Finished | null>(null);
   // What was asked for once stays read, so a list opens at once the next time.
   const [needed, setNeeded] = useState<ReadonlySet<TriggerKind>>(new Set());
@@ -92,6 +92,8 @@ export function PostText({
   // Between a composition's start and end nothing opens and nothing is chosen (see typing).
   const composing = useRef(false);
   const virtualKeyboard = useRef(false);
+  // The typed texts that gave way to something: an undo brings them back selected.
+  const replaced = useRef(new Set<string>());
   // Before its first focus a browser puts the caret of a field anywhere; the end is meant then.
   const touched = useRef(false);
 
@@ -109,8 +111,19 @@ export function PostText({
   const written = offers.fills === undefined ? [] : sentAsWritten(value, offers.fills);
   const options = suggestions?.options ?? [];
   const open = options.length > 0;
-  const current = Math.min(active, options.length - 1);
+  const current = Math.max(
+    0,
+    options.findIndex((o) => o.key === active),
+  );
+  const activate = (i: number) => setActive(options[i]?.key ?? "");
   const optionId = (i: number) => `${listId}-${i}`;
+  // The first is marked by its key, so Enter still takes it when the server's emoji come in above it.
+  const first = options[0]?.key ?? "";
+  useEffect(() => {
+    if (active === "" && first !== "") {
+      setActive(first);
+    }
+  }, [active, first]);
 
   const need = (kind: TriggerKind) => {
     if (!needed.has(kind)) {
@@ -119,7 +132,7 @@ export function PostText({
   };
   const show = (next: Trigger | null) => {
     if (next?.from !== trigger?.from || next?.query !== trigger?.query) {
-      setActive(0);
+      setActive("");
     }
     setTrigger(next);
   };
@@ -131,8 +144,20 @@ export function PostText({
   /** Reads what the caret stands behind after something was typed. */
   const typing = (el: HTMLTextAreaElement | HTMLInputElement, inputType: string) => {
     const caret = el.selectionStart ?? 0;
-    // Undoing an insertion brings its trigger back: not to be filled in again.
-    if (composing.current || inputType.startsWith("history") || caret !== el.selectionEnd) {
+    if (inputType.startsWith("history")) {
+      // Typing on after an undo goes behind the text that is back, not over it.
+      window.setTimeout(() => {
+        const end = el.selectionEnd ?? 0;
+        if (replaced.current.has(el.value.slice(el.selectionStart ?? end, end))) {
+          el.setSelectionRange(end, end);
+        }
+      });
+    }
+    // Only what is typed opens the list or is filled in: not what an undo or a paste brings. Deleting
+    // keeps an open list.
+    const typed = inputType === "insertText" || inputType === "insertCompositionText";
+    const deleted = inputType.startsWith("delete") && trigger !== null;
+    if (composing.current || caret !== el.selectionEnd || !(typed || deleted)) {
       show(null);
       return;
     }
@@ -144,7 +169,7 @@ export function PostText({
       need(next.kind);
     }
     show(next !== null && opens(next) && closedAt.current === null ? next : null);
-    if (offers.emoji !== undefined && inputType.startsWith("insert")) {
+    if (offers.emoji !== undefined && typed) {
       const done = findFinished(el.value, caret);
       if (done !== null) {
         need("emoji");
@@ -175,6 +200,7 @@ export function PostText({
         return;
       }
       const caret = el.selectionStart ?? finished.to;
+      replaced.current.add(`:${finished.name}:`);
       if (replaceText(el, finished.from, finished.to, found.text)) {
         const moved = caret - (finished.to - finished.from) + found.text.length;
         el.setSelectionRange(moved, moved); // where they typed on, meanwhile
@@ -190,9 +216,12 @@ export function PostText({
       return;
     }
     show(null);
-    // A brace already closed is closed once.
-    const closed = trigger.kind === "fill" && el.value[trigger.to] === "}" ? 1 : 0;
-    if (!replaceText(el, trigger.from, trigger.to + closed, option.insert)) {
+    // Behind a brace of its own, the rest of its word and the closing one go too.
+    const own = trigger.kind === "fill" && el.value.slice(trigger.from, trigger.to).startsWith("{");
+    const rest = own ? (/^[\p{L}\p{N}_]*\}/u.exec(el.value.slice(trigger.to))?.[0].length ?? 0) : 0;
+    const to = trigger.to + rest;
+    replaced.current.add(el.value.slice(trigger.from, to));
+    if (!replaceText(el, trigger.from, to, option.insert)) {
       return;
     }
     if (option.select !== undefined) {
@@ -213,8 +242,7 @@ export function PostText({
   /** Puts the emoji `text` there. */
   const insert = (text: string) => {
     const el = field.current;
-    if (el !== null) {
-      replaceText(el, ...selection(el), text);
+    if (el !== null && replaceText(el, ...selection(el), text)) {
       rememberEmoji(text);
     }
   };
@@ -229,7 +257,12 @@ export function PostText({
       show(null);
       return;
     }
-    const [from, to] = selection(el);
+    let [from, to] = selection(el);
+    // What is selected between two braces goes with them.
+    if (from < to && el.value[from - 1] === "{" && el.value[to] === "}") {
+      from--;
+      to++;
+    }
     el.focus();
     el.setSelectionRange(from, to);
     // Behind a brace typed before, the list is that one's.
@@ -239,13 +272,13 @@ export function PostText({
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     virtualKeyboard.current = e.key === "Unidentified";
-    if (!open || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+    if (!open || inComposition(e) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
       return;
     }
     const last = options.length - 1;
     const keys: Record<string, () => void> = {
-      ArrowDown: () => setActive(current >= last ? 0 : current + 1),
-      ArrowUp: () => setActive(current <= 0 ? last : current - 1),
+      ArrowDown: () => activate(current >= last ? 0 : current + 1),
+      ArrowUp: () => activate(current <= 0 ? last : current - 1),
       Enter: () => choose(options[current]),
       Tab: () => choose(options[current]),
     };
@@ -267,9 +300,8 @@ export function PostText({
       undefined,
     "aria-autocomplete": "list",
     ...(open && {
-      // Only while the list is there: a text area is a text box otherwise.
-      role: "combobox",
-      "aria-expanded": true,
+      // Only while the list is there. A text area may have no other role than its own.
+      ...(!multiline && { role: "combobox", "aria-expanded": true }),
       "aria-controls": listId,
       "aria-activedescendant": optionId(current),
     }),
@@ -308,7 +340,7 @@ export function PostText({
     },
   } as const;
 
-  const hasFills = offers.fills !== undefined && offers.fills.length > 0;
+  const hasFills = offers.fills?.some((f) => f.unlisted !== true) === true;
   return (
     <>
       <div
@@ -359,7 +391,7 @@ export function PostText({
               ? new DOMRect()
               : charRect(field.current, trigger.from)
           }
-          onActive={setActive}
+          onActive={activate}
           onChoose={(i) => choose(options[i])}
           onClose={close}
         />

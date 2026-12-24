@@ -74,14 +74,10 @@ export function charRect(field: Field, index: number): DOMRect {
 
 /**
  * Puts `text` in place of what stands from `from` to `to`, as if typed: the browser's own undo takes
- * it back, and the field's input event tells its form. The caret ends behind it. Text that wouldn't
- * fit the field's maxlength isn't put in at all: the browser would cut it.
+ * it back, and the field's input event tells its form. The caret ends behind it. A field has no maxlength,
+ * which would cut it: a form counts and refuses instead.
  */
 export function replaceText(field: Field, from: number, to: number, text: string): boolean {
-  const room = field.maxLength < 0 ? Number.POSITIVE_INFINITY : field.maxLength;
-  if (field.value.length - (to - from) + text.length > room) {
-    return false;
-  }
   field.focus();
   field.setSelectionRange(from, to);
   // Nothing else goes into a field's undo history.

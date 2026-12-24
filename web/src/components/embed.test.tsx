@@ -6,6 +6,7 @@ import type { Offers } from "@/components/post-text/post-text";
 import { fakeApi, me, renderApp, settled } from "@/test/app";
 import type { MentionNames } from "./discord-markdown";
 import { EmbedEditor, EmbedPreview } from "./embed";
+import { tagFills } from "./fill-ins";
 
 afterEach(cleanup);
 
@@ -248,5 +249,36 @@ describe("embed editor", () => {
     }
     // One button for each text, none for a link.
     expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);
+  });
+
+  it("lists a mention only in the description and field values, and never as a ping", async () => {
+    const all = { title: "t", url: "https://example.org", author: { name: "a" } };
+    const first = { ...all, footer: { text: "f" }, fields: [{ name: "n", value: "v" }] };
+    const { user } = page(() => {
+      const [value, setValue] = useState<Embed>(first);
+      const text = { fills: tagFills };
+      return <EmbedEditor id="e" value={value} offers={text} refused={false} onChange={setValue} />;
+    });
+    const listed = async (name: string) => {
+      const field = screen.getByLabelText(name);
+      await user.clear(field);
+      await user.type(field, "{{");
+      const found = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+      await user.clear(field);
+      return found.filter((x) => /^\{(mention|channel)\}/.test(x));
+    };
+    await part("Footer");
+    for (const name of ["Description", "Field value"]) {
+      const [mention, channel] = await listed(name);
+      expect([name, mention]).toEqual([name, expect.stringContaining("mentions the member")]);
+      expect(channel).toBeDefined();
+    }
+    for (const name of ["Title", "Field name", "Author", "Footer", "Title link"]) {
+      expect([name, await listed(name)]).toEqual([name, []]);
+      // One already there is filled in, so not "Sent as written".
+      await user.type(screen.getByLabelText(name), "{{mention}");
+      await settled();
+      expect(screen.queryByText(/^Sent as written/)).toBeNull();
+    }
   });
 });

@@ -2,11 +2,12 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { type MessageId, t } from "@/app/strings";
 import { Input } from "@/components/ui/input";
+import { inComposition } from "./composition";
 import { type Emoji, emojiGroups, recentEmoji, searchEmoji, useEmoji } from "./emoji";
 import { step } from "./grid";
 import { EmojiMark } from "./suggestions";
 
-// The emoji picker's inside, a chunk of its own: a search over a grid of the recent, the server's and
+// The emoji picker's inside: a search over a grid of the recent, the server's and
 // the standard emoji. The search keeps the focus; the arrow keys move over the grid.
 
 interface Shown {
@@ -37,27 +38,36 @@ function shownGroups(all: ReturnType<typeof useEmoji>, query: string): readonly 
   ].filter((g) => g.emoji.length > 0);
 }
 
-export default function EmojiPicker({
+export function EmojiPicker({
   withServer,
   phone,
   onPick,
 }: {
   readonly withServer: boolean;
-  /** Its search isn't focused by itself: the keyboard would cover the grid. */
+  /** In the sheet: its search isn't focused by itself, as the keyboard would cover the grid. */
   readonly phone: boolean;
   readonly onPick: (text: string) => void;
 }) {
   const all = useEmoji(true, withServer);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The one the keys are on, by group and text: the server's may come in above it.
+  const [active, setActive] = useState("");
   const base = useId();
   const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const groups = all.settled ? shownGroups(all, query) : [];
+  const groups = all.shown ? shownGroups(all, query) : [];
   const flat = groups.flatMap((g) => g.emoji);
-  const current = Math.min(active, flat.length - 1);
+  const keys = groups.flatMap((g) => g.emoji.map((e) => `${g.id} ${e.text}`));
+  const current = Math.max(0, keys.indexOf(active));
   const on = flat[current];
   const optionId = (i: number) => `${base}-${i}`;
+  // Named at once, so it stays when the server's come in above it.
+  const top = keys[0] ?? "";
+  useEffect(() => {
+    if (active === "" && top !== "") {
+      setActive(top);
+    }
+  }, [active, top]);
 
   useEffect(() => {
     if (!phone) {
@@ -66,11 +76,14 @@ export default function EmojiPicker({
   }, [phone]);
 
   const pick = useCallback((i: number) => onPick(flatRef.current[i]?.text ?? ""), [onPick]);
+  const activate = useCallback((i: number) => setActive(keysRef.current[i] ?? ""), []);
   const flatRef = useRef(flat);
+  const keysRef = useRef(keys);
   flatRef.current = flat;
+  keysRef.current = keys;
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing || on === undefined) {
+    if (inComposition(e) || on === undefined) {
       return;
     }
     if (e.key === "Enter") {
@@ -91,7 +104,7 @@ export default function EmojiPicker({
     );
     if (next !== null) {
       e.preventDefault();
-      setActive(next);
+      activate(next);
       document.getElementById(optionId(next))?.scrollIntoView?.({ block: "nearest" });
     }
   };
@@ -117,18 +130,21 @@ export default function EmojiPicker({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setActive(0);
+            setActive("");
             grid.current?.scrollTo?.({ top: 0 });
           }}
           onKeyDown={onKeyDown}
-          className="pl-8 max-md:h-11"
+          className="pl-8 max-md:h-11 pointer-coarse:h-11"
         />
       </div>
-      {!all.settled && <p className="px-1 text-muted-foreground text-sm">{t("state.loading")}</p>}
+      {!all.shown && <p className="px-1 text-muted-foreground text-sm">{t("state.loading")}</p>}
       {all.serverFailed && (
         <p className="px-1 text-muted-foreground text-xs">{t("post.serverFailed")}</p>
       )}
-      {all.settled && flat.length === 0 && (
+      {all.standardFailed && (
+        <p className="px-1 text-muted-foreground text-xs">{t("post.emojiFailed")}</p>
+      )}
+      {all.shown && !all.standardFailed && flat.length === 0 && (
         <p className="px-1 text-muted-foreground text-sm">{t("settings.noMatches")}</p>
       )}
       <div
@@ -136,7 +152,7 @@ export default function EmojiPicker({
         id={`${base}-list`}
         role="listbox"
         aria-label={t("post.emoji")}
-        className="h-72 min-h-0 shrink overflow-y-auto overscroll-contain max-md:h-[50svh]"
+        className="h-72 min-h-0 shrink overflow-y-auto overscroll-contain max-md:h-[50svh] pointer-coarse:h-[50svh]"
       >
         {groups.map((g) => {
           const from = first;
@@ -154,7 +170,7 @@ export default function EmojiPicker({
               <div
                 data-row
                 role="presentation"
-                className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] max-md:grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]"
+                className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] max-md:grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] pointer-coarse:grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]"
               >
                 {g.emoji.map((e, i) => (
                   <Cell
@@ -164,7 +180,7 @@ export default function EmojiPicker({
                     emoji={e}
                     active={from + i === current}
                     onPick={pick}
-                    onActive={setActive}
+                    onActive={activate}
                   />
                 ))}
               </div>
@@ -205,7 +221,7 @@ const Cell = memo(function Cell({
       tabIndex={-1}
       onMouseMove={() => onActive(index)}
       onClick={() => onPick(index)}
-      className="flex h-9 cursor-pointer items-center justify-center rounded-md aria-selected:bg-muted max-md:h-11"
+      className="flex h-9 cursor-pointer items-center justify-center rounded-md aria-selected:bg-muted max-md:h-11 pointer-coarse:h-11"
     >
       <EmojiMark emoji={emoji} className="size-6 text-2xl" />
     </div>

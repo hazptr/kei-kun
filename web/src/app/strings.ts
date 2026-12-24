@@ -561,6 +561,7 @@ const messages = {
   "post.channels": "Channels",
   "post.fills": "Placeholders",
   "post.asWritten": "Sent as written: {list}",
+  "post.emojiFailed": "Emoji unavailable",
   "post.serverFailed": "Server emoji unavailable",
   "post.found": "Found",
   "post.recent": "Recent",
@@ -576,6 +577,7 @@ const messages = {
 
   "fill.user": "the member's name",
   "fill.mention": "pings the member",
+  "fill.mentionEmbed": "mentions the member",
   "fill.channel": "the channel",
   "fill.avatar": "the member's avatar link",
   "fill.date": "today's date",

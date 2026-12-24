@@ -27,6 +27,12 @@ export interface FillIn {
   readonly token?: RegExp;
   /** What a preview shows for `token`; without one, or undefined, it can't know. */
   readonly value?: (token: string, who: Caller) => string | undefined;
+  /** `about` in an embed, if another. */
+  readonly aboutEmbed?: () => string;
+  /** It becomes a mention, whose code shows where Discord shows none. */
+  readonly mentions?: true;
+  /** Read, but not listed: what it becomes doesn't show there. */
+  readonly unlisted?: true;
   /** A tag flagged for review sends it as written. */
   readonly later?: true;
 }
@@ -42,9 +48,12 @@ const user: FillIn = {
 const mention: FillIn = {
   insert: "{mention}",
   about: () => t("fill.mention"),
+  // Only a message's own text pings.
+  aboutEmbed: () => t("fill.mentionEmbed"),
+  mentions: true,
   value: (_, who) => `<@${who.id}>`,
 };
-const channel: FillIn = { insert: "{channel}", about: () => t("fill.channel") };
+const channel: FillIn = { insert: "{channel}", about: () => t("fill.channel"), mentions: true };
 
 /** What a tag fills, in its body and its embed. */
 export const tagFills: readonly FillIn[] = [
@@ -89,6 +98,16 @@ export const tagFills: readonly FillIn[] = [
     later: true,
   },
 ];
+
+/** `fills` in an embed's description and field values. */
+export function embedFills(fills: readonly FillIn[]): readonly FillIn[] {
+  return fills.map((f) => ({ ...f, about: f.aboutEmbed ?? f.about }));
+}
+
+/** `fills` where Discord shows no mentions: an embed's other texts and its links. */
+export function withoutMentions(fills: readonly FillIn[]): readonly FillIn[] {
+  return fills.map((f) => (f.mentions === true ? { ...f, unlisted: true } : f));
+}
 
 /** What an auto response fills; `pattern` is its regex, null for another match type. */
 export function responseFills(pattern: string | null): readonly FillIn[] {

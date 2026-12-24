@@ -21,7 +21,7 @@ import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { ChannelIcon } from "@/components/picker";
 import { Button } from "@/components/ui/button";
-import { Cancel, Dialog, LockFields, noTerms, termsOf } from "./channel-dialogs";
+import { Cancel, Dialog, LockFields, noTerms, termsFit, termsOf } from "./channel-dialogs";
 import {
   activeChannelsKey,
   capLockdown,
@@ -124,7 +124,8 @@ function LockdownDialog({
   });
   const { data } = preview;
   const changed = isConflict(start.error);
-  const ready = data !== undefined && !start.isPending && !(changed && preview.isFetching);
+  const ready =
+    data !== undefined && termsFit(fields) && !start.isPending && !(changed && preview.isFetching);
   return (
     <Dialog
       title={t("mod.lockdown")}
