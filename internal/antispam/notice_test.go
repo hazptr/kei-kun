@@ -145,6 +145,7 @@ type noticeOpts struct {
 	store  *memNotices       // likewise
 	cfg    func(*Settings)
 	shared core.Shared
+	logs   []snowflake.ID // the channels the bot logs to
 	// overwrites is the honeypot channel's permission overwrites as JSON; "" none.
 	overwrites string
 	// stopped: neither the queue's workers nor the job start.
@@ -211,7 +212,8 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	live := &liveSettings{v: set}
 	shared := &noticeShared{v: o.shared}
 	logs, would := &logRecorder{}, &shadowlogtest.Log{}
-	m := New(guildID, live, shared, i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
+	m := New(guildID, live, shared, func() []snowflake.ID { return o.logs },
+		i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
 		nopCases{}, r, c.Caches, c, nopPoster{}, would, nil, time.Now, slog.New(logs))
 	m.notices = store
 	if o.shadow {
@@ -486,8 +488,8 @@ type noticeStep struct {
 	msgs    []discord.Message
 	fail    map[string]error // method: the error of all its calls
 	cfg     func(*Settings)
-	shared  core.Shared
-	over    string // the honeypot channel's permission overwrites
+	logs    []snowflake.ID // the channels the bot logs to
+	over    string         // the honeypot channel's permission overwrites
 	calls   []string
 	wantRow *noticeRow // nil: none, and the server never had a notice
 	status  string
@@ -611,7 +613,7 @@ func noticeSteps(t *testing.T) []noticeStep {
 			shadowCalls: []string{mScan}, shadowStatus: "Not posted",
 		},
 		{
-			name: "log channel", shared: core.Shared{Logs: core.LogChannels{Mod: honeypotCh}},
+			name: "log channel", logs: []snowflake.ID{chanA, honeypotCh},
 			status: "Not posted", degr: "Honeypot notice: Honeypot is a log channel. Choose another",
 			shadowStatus: "Not posted",
 		},
@@ -661,7 +663,7 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 	if tt.row != nil {
 		store.set(*tt.row)
 	}
-	e := newNoticeEnv(t, noticeOpts{shadow: shadow, rest: r, store: store, cfg: tt.cfg, shared: tt.shared, overwrites: tt.over})
+	e := newNoticeEnv(t, noticeOpts{shadow: shadow, rest: r, store: store, cfg: tt.cfg, logs: tt.logs, overwrites: tt.over})
 	want, status, wantRow, degr := tt.calls, tt.status, tt.wantRow, tt.degr
 	if shadow {
 		want, status, wantRow = tt.shadowCalls, tt.shadowStatus, tt.row
@@ -731,21 +733,21 @@ func TestNoticeSettles(t *testing.T) {
 		name                 string
 		shadow               bool
 		cfg                  func(*Settings)
-		shared               core.Shared
+		logs                 []snowflake.ID
 		status               string
 		unverified, afterSet []string // the calls of the item an unverify and a change make
 	}{
 		{name: "posted", status: postedFigure(honeypotCh, 1), unverified: []string{mGet}, afterSet: []string{mEdit}},
 		{name: "shadow", shadow: true, status: "Would post", unverified: []string{mScan}, afterSet: []string{mScan}},
 		{name: "unsupported", cfg: func(s *Settings) { s.HoneypotChannel = forumCh }, status: "Not in a forum"},
-		{name: "log channel", shared: core.Shared{Logs: core.LogChannels{Messages: honeypotCh}}, status: "Not posted"},
+		{name: "log channel", logs: []snowflake.ID{honeypotCh}, status: "Not posted"},
 		{name: "channel not found", cfg: func(s *Settings) { s.HoneypotChannel = chanB }, status: "Not posted"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				e := newNoticeEnv(t, noticeOpts{shadow: tt.shadow, cfg: tt.cfg, shared: tt.shared})
+				e := newNoticeEnv(t, noticeOpts{shadow: tt.shadow, cfg: tt.cfg, logs: tt.logs})
 				if got := e.status(); got != tt.status {
 					t.Fatalf("status = %q, want %q", got, tt.status)
 				}

@@ -189,7 +189,7 @@ func sendHarness(t *testing.T, channels ...snowflake.ID) *harness {
 	h := newHarness(t)
 	ix := h.ix.Current()
 	ix.Repositories = nil
-	s := Settings{Enabled: true}
+	s := Settings{}
 	for i, ch := range channels {
 		u := repoURL(i)
 		ix.Repositories = append(ix.Repositories, extindex.Repository{URL: u, Link: extindex.LinkAPK})

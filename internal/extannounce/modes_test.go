@@ -22,7 +22,7 @@ func (h *harness) pollIndex(code int64) {
 
 // TestShadowWouldAnnounce: in Shadow (ADR 0020 §1) the handoff runs and each post is rendered,
 // logged as would announce and deleted unsent: no Discord call, the cursor past the change, the
-// count in health. With posts off it logs nothing and deletes the rows, as On does.
+// count in health.
 func TestShadowWouldAnnounce(t *testing.T) {
 	t.Parallel()
 	h := seeded(t)
@@ -49,11 +49,6 @@ func TestShadowWouldAnnounce(t *testing.T) {
 	if got := logged.String(); !strings.Contains(got, "embeds=1 partial=true") {
 		t.Errorf("logged %q", got)
 	}
-	h.set.set(Settings{Channel: 7})
-	h.publish(7)
-	if len(h.dc.calls) != 0 || h.outbox() != 0 || h.m.wouldAnnounce.Load() != 2 {
-		t.Errorf("posts off: %d calls, %d rows, %d would", len(h.dc.calls), h.outbox(), h.m.wouldAnnounce.Load())
-	}
 }
 
 // TestResume: after a time the module didn't run, Resume deletes the unsent posts and moves the
@@ -68,8 +63,7 @@ func TestResume(t *testing.T) {
 	}
 	// A row handed off and never sent, then the module goes Off and the index moves on.
 	h.pollIndex(7)
-	s := h.set.Current()
-	if err := h.m.handoff(h.ctx, &s); err != nil {
+	if err := h.m.handoff(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if h.outbox() != 2 {

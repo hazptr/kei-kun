@@ -275,12 +275,12 @@ func TestSeedLogChannelFallback(t *testing.T) {
 	m["LOG_CHANNEL_ID"] = "1"
 	m["LOG_CHANNEL_MOD"] = "2"
 	m["STAFF_ROLE_IDS"] = "10, 11"
-	sh, _, _, err := seedAll(m)
+	sh, _, ml, err := seedAll(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l := sh.Logs; l.Messages != 1 || l.Members != 1 || l.MemberUpdates != 1 || l.Mod != 2 {
-		t.Errorf("logs: %+v", l)
+	if ml.LogMessages != 1 || ml.LogMembers != 1 || ml.LogMemberUpdates != 1 || sh.Logs.Mod != 2 {
+		t.Errorf("logs: %+v, mod %d", ml, sh.Logs.Mod)
 	}
 	ac, err := seedAccess(testGuild)(env(m))
 	if err != nil {
@@ -314,9 +314,9 @@ func TestEnvSettingsDocumented(t *testing.T) {
 	}
 	// LOG_CHANNEL_ID is the one fallback, of the four log channels.
 	fallbacks := map[string][]string{
-		"shared log_messages":       {"LOG_CHANNEL_MESSAGES", "LOG_CHANNEL_ID"},
-		"shared log_members":        {"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"},
-		"shared log_member_updates": {"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"},
+		"modlog log_messages":       {"LOG_CHANNEL_MESSAGES", "LOG_CHANNEL_ID"},
+		"modlog log_members":        {"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"},
+		"modlog log_member_updates": {"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"},
 		"shared log_mod":            {"LOG_CHANNEL_MOD", "LOG_CHANNEL_ID"},
 	}
 	got := map[string][]string{}
@@ -370,9 +370,9 @@ func TestEnvVariable(t *testing.T) {
 	m := map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "HONEYPOT_CHANNEL_ID": " ", "LOG_CHANNEL_MEMBER_UPDATES": "0"}
 	for _, c := range []struct{ group, key, want string }{
 		{"shared", "log_mod", "LOG_CHANNEL_MOD"},
-		{"shared", "log_members", "LOG_CHANNEL_ID"},
+		{"modlog", "log_members", "LOG_CHANNEL_ID"},
 		{"antispam", "honeypot_channel", ""},                           // blank is unset
-		{"shared", "log_member_updates", "LOG_CHANNEL_MEMBER_UPDATES"}, // 0 counts as set: the seed refuses it
+		{"modlog", "log_member_updates", "LOG_CHANNEL_MEMBER_UPDATES"}, // 0 counts as set: the seed refuses it
 		{"antispam", "nope", ""},
 	} {
 		if got := envVariable(env(m), c.group, c.key); got != c.want {
@@ -450,7 +450,12 @@ func TestLoadConfigErrors(t *testing.T) {
 			t.Errorf("%s: no error", c.name)
 			continue
 		}
-		if n := len(leaves(err)); n != 1 {
+		// LOG_CHANNEL_ID seeds two groups, which both refuse it.
+		texts := map[string]bool{}
+		for _, e := range leaves(err) {
+			texts[e.Error()] = true
+		}
+		if n := len(texts); n != 1 {
 			t.Errorf("%s: want exactly one error, got %d: %v", c.name, n, err)
 		}
 		if !strings.Contains(err.Error(), c.key) {

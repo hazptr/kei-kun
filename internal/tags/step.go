@@ -80,7 +80,7 @@ type replyJob struct {
 // channel; in the channel's cooldown or pause, or with nothing to send, it claims and sends nothing. A tag the author may
 // not use (its allowed roles) is passed like an unknown name: no claim, no cooldown, no log line
 // at Info. It reads the settings, the index, the cooldowns and the gateway caches only: no
-// database, no Discord (ADR 0014 §1). In Shadow, and with tags.shadow on, it logs what it would
+// database, no Discord (ADR 0014 §1). In Shadow it logs what it would
 // post (throttled: shadowHit), by the same cooldown, and passes without claiming, so a later step
 // (references) may answer the message.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
@@ -97,9 +97,8 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if !ok {
 		return core.Pass, nil
 	}
-	silent := m.silentPrefix(&s)
 	verdict := core.Claim
-	if silent {
+	if m.inShadow {
 		verdict = core.Pass
 	}
 	who := m.callerOf(e.ChannelID, dm, args)
@@ -113,12 +112,12 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		pings := m.mentioned(args, dm.Author.ID, replied)
 		r = r.pinging(pings, m.senderLine(t, dm, who.name, pings))
 	}
-	if !m.mayAnswer(e.ChannelID, now, s.Cooldown, silent) {
+	if !m.cool.Allow(e.ChannelID, e.ChannelID, now, s.Cooldown) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
 			slog.Uint64("channel", uint64(e.ChannelID)))
 		return verdict, nil
 	}
-	if silent {
+	if m.inShadow {
 		m.shadowHit(ctx, t, dm, who, r)
 		return verdict, nil
 	}
@@ -149,15 +148,6 @@ func (m *Module) callerOf(ch snowflake.ID, dm *discord.Message, args string) cal
 		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: ch, args: args,
 		avatar: reply.AvatarURL(dm.Author, dm.Member, m.guild),
 	}
-}
-
-// mayAnswer reports whether ch may get an answer at now, and if so starts its cooldown. A silent one
-// starts one of its own: the shared one would keep a real /tag from answering in public.
-func (m *Module) mayAnswer(ch snowflake.ID, now time.Time, cooldown time.Duration, silent bool) bool {
-	if silent {
-		return !m.cool.Active(ch, ch, now) && m.quiet.Allow(ch, ch, now, cooldown)
-	}
-	return m.cool.Allow(ch, ch, now, cooldown)
 }
 
 // shadowHit logs who's call dm of t, which shadow mode doesn't answer with r, throttled at Info, and records it

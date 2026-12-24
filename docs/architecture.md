@@ -691,6 +691,7 @@ created up front:
 | `00060_levels_reward_roles.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: rewrites the `levels` documents and every audit row of them, `shadow` becoming `reward_roles` and, where it was on, `announce` `off` ([ADR 0020](adr/0020-module-modes.md)) |
 | `00061_extindex_top_at.sql` | `extindex` | `extindex_packages` | `top_at`, when the highest version code so far was first listed, and `top_since`, when the index was last known to be current before that; `first_at`, when the package itself was first listed; filled from `version_at` and the change log for what is stored ([ADR 0011](adr/0011-github-issues-and-references.md), amendment `fixed-hints`) |
 | `00062_github_hint_open.sql` | `github` | `github_hint_threads` | `open`, whether the hint showed an open issue for the extension, now part of the key: one with only fixed issues doesn't hold back a later one ([ADR 0011](adr/0011-github-issues-and-references.md), amendment `fixed-hints`) |
+| `00063_one_switch.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: `tags.shadow` and `extannounce.enabled` go, a module On they kept silent becomes Shadow; `log_messages`, `log_members` and `log_member_updates` move from `shared` to `modlog`. Each group changed gets a version by `upgrade`, a new `via`; those before stay as written ([ADR 0020](adr/0020-module-modes.md)) |
 
 Rules the tables carry (the migrations' tests in `internal/db` pin them):
 
@@ -851,16 +852,16 @@ list of records with no identity of their own, or identified by a natural key of
 read and written as one value (a ladder's steps, ADR 0004 amendments `settings-records` and
 `records-strings`); records staff add, remove or edit one at a time are feature data with their own
 tables. Settings come in groups: `shared`
-(`core.Shared`: log channels, language and bot profile, spec in `settings`), `access` (`access.Settings`:
+(`core.Shared`: the mod log's channel, language and bot profile, spec in `settings`), `access` (`access.Settings`:
 the groups, grant overrides and scope overrides; [access.md](access.md)), and one per module that has
 settings (`antispam`, `modlog`, `extensions`, `extannounce`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`), each declared next to its `Settings` struct
 ([ADR 0004](adr/0004-settings-in-database.md)).
 
 - **Spec.** A group's `settings.Spec` lists one field per leaf of its struct, built with the
-  constructors `Bool`, `Int`, `Duration`, `String`, `Enum`, `Channel`, `Channels`, `Role`, `Roles`,
+  constructors `Bool`, `Int`, `Duration`, `String`, `Enum`, `Channel`, `Channels`, `Role`, `Roles` and
   `Records` (at most `MaxItems` records whose fields are `Enum`s, `Duration`s, `String`s and
   `Channel`s, one of them optionally the natural key, described by
-  `FieldInfo.Items`) and `Shadow` (a fixed key), each with a key (`[a-z][a-z0-9_]*`), an accessor (`func(*T) *V`) and form options (section
+  `FieldInfo.Items`), each with a key (`[a-z][a-z0-9_]*`), an accessor (`func(*T) *V`) and form options (section
   key, optional, maximum length, channel types); every field has a section, a section's fields
   listed together. One list drives encoding, decoding, text input
   and the dashboard form. `Spec.Scopes` (`ScopeRef`: a scope of the module and a section key)
@@ -869,8 +870,7 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `github`, `filing`,
 - **Text.** The title, sections, labels, help and choice labels aren't in the spec: each is a
   catalog message in the group's namespace whose ID the keys derive (`<group>.settings.title`,
   `<group>.settings.section.<section>`, `<group>.settings.<key>.label`, `.help`,
-  `<group>.settings.<key>.<value>`, record fields under `<group>.settings.<key>.<item>.`; `Shadow`'s
-  and its section's in the `settings` namespace; ADR 0007 §5 and its
+  `<group>.settings.<key>.<value>`, record fields under `<group>.settings.<key>.<item>.`; ADR 0007 §5 and its
   `i18n-settings` amendment). `main` loads the catalogs once and gives `settings.NewRegistry` their
   English (`Catalog.English`); `Describe` and `Register` resolve each `FieldInfo`'s and the title's
   `core.Msg` through it and refuse a spec whose messages it lacks (`CheckSpec`). The CLI loads the
@@ -900,7 +900,7 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `github`, `filing`,
   for the whole setting.
 - **Store.** `guild_settings` holds one row per guild and group: the document and a version.
   `guild_settings_audit` keeps every version written, with who (`actor_id`: the staff member, or
-  the user a CLI write names with `--by`) and how (`via`: `seed`, `cli`, `dashboard`); a change's old value is the previous version's row (`Group.History` pairs
+  the user a CLI write names with `--by`) and how (`via`: `seed`, `cli`, `dashboard`, `upgrade`); a change's old value is the previous version's row (`Group.History` pairs
   them). A write is one transaction: lock the row, check the base version (`ErrConflict` if it
   moved), patch, decode and validate the whole document (`ValidationError`), write version + 1 and
   its audit row. A patch sets keys (`null` clears an ID or list) and resets keys, which removes
@@ -953,7 +953,8 @@ applies at start:
   and its access declarations; it registers no command, component, chain step or dashboard section,
   and its health row reads Off (never Down, never unhealthy). What Off leaves behind (anti-spam's
   posted honeypot notice, the posted stickies) is its `staticModules()` entry's `offNote`, a catalog message the Modules
-  API serves and the mode control shows at Off.
+  API serves and the mode control shows at Off; its `onNote`, shown at On, says what starts with it (tags, extension
+  announcements).
 - **Shadow** (only modules that implement `core.Shadowable`: anti-spam, tags, auto responses, sticky messages, levels, GitHub and
   extension announcements): the module is built on `modes.ShadowREST` (reads pass, every other
   request is refused with a warning) and `modes.ShadowPoster` (only posts to the current
@@ -971,11 +972,11 @@ A module that runs (Shadow or On) after a run that was Off, Down or absent is `R
 implements `core.Resumer`; a failed Resume gives the stand-in Down and saves no run, so the next start
 retries. The runs are saved (`module_runs`) only once the host started; then one embed on the mod log
 names each module whose mode changed, with who saved it and when (the `modules` group's history).
-Inner switches that keep a running feature silent (`tags.shadow`, `github.hints` and
-`github.fixed` `trial`) stay their modules' own settings, live, and have no effect in Shadow. A module On reports
+Inner switches that keep a running feature silent (`github.hints` and `github.fixed`
+at `trial`) stay their modules' own settings, live, and have no effect in Shadow. A module On reports
 each that is silent in its health row's `Silent` (setting keys); `/status`, the Overview and the
 Modules page show them by the setting's silent label from the catalog (`settings.Opts.Silent`:
-"Prefix: silent", "Hints: Shadow"). A change of mode takes a restart: the
+"Hints: Shadow"). A change of mode takes a restart: the
 dashboard's Modules page offers one ([dashboard.md](dashboard.md#modules-page),
 [operations.md](operations.md#restart)). Anti-spam's behaviour: [antispam.md](antispam.md#shadow-mode).
 

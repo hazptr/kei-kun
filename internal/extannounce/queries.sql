@@ -52,11 +52,8 @@ DELETE FROM extannounce_posts
 WHERE guild_id = $1 AND url = $2 AND sent_at IS NULL AND created_at < sqlc.arg(seeded_at)::timestamptz;
 
 -- name: DeleteUnsent :execrows
--- Every unsent row, while posts are off.
+-- Every unsent row, when the module runs again after a time it didn't.
 DELETE FROM extannounce_posts WHERE guild_id = $1 AND sent_at IS NULL;
-
--- name: CountUnsent :one
-SELECT count(*)::int FROM extannounce_posts WHERE guild_id = $1 AND sent_at IS NULL;
 
 -- name: DeleteUnsentOf :execrows
 -- A removed repository's unsent rows.

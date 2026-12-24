@@ -66,7 +66,7 @@ func sampleSpec() Spec[sample] {
 		Name: "sample", Module: "sample",
 		Default: sampleDefault,
 		Fields: []Field[sample]{
-			Shadow(func(s *sample) *bool { return &s.Shadow }),
+			Bool("shadow", func(s *sample) *bool { return &s.Shadow }, Opts{Section: "main"}),
 			Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "main"}),
 			Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main"}),
 			Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main"}),
@@ -418,10 +418,6 @@ func TestInfo(t *testing.T) {
 	if got := c.Info(); got.ChannelTypes[0] != discord.ChannelTypeGuildText || !got.Optional {
 		t.Errorf("channel Info = %+v, want its own text-channel filter, optional", got)
 	}
-	sh := Shadow(func(s *sample) *bool { return &s.Shadow }).Info()
-	if sh.Key != "shadow" || !sh.Shadow || sh.Kind != KindBool || sh.section != sectionMode || sh.Label.ID != "" {
-		t.Errorf("Shadow info = %+v", sh)
-	}
 }
 
 // TestSilentField: an Opts.Silent field's silent state is its <group>.settings.<key>.silent
@@ -444,8 +440,7 @@ func TestSilentField(t *testing.T) {
 }
 
 // TestFields: resolved text: the title's, sections', labels', help's and choices' IDs with the
-// English pattern; Shadow's from its group, its silent state its label, its section from the
-// settings namespace; a scope line's section, its own or a field's.
+// English pattern; a scope line's section, its own or a field's.
 func TestFields(t *testing.T) {
 	t.Parallel()
 	s := sampleSpec()
@@ -455,16 +450,12 @@ func TestFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := func(id core.MsgID, pattern string) core.Msg { return core.Msg{ID: id, Pattern: pattern} }
-	sh, mode := fields[0], fields[6]
+	mode := fields[6]
 	scopes := resolve(s, testEnglish(t)).scopes
 	checks := []struct {
 		name      string
 		got, want core.Msg
 	}{
-		{"shadow label", sh.Label, msg("sample.settings.shadow.label", "Shadow")},
-		{"shadow help", sh.Help, msg("sample.settings.shadow.help", "Shadow help.")},
-		{"shadow silent", sh.Silent, msg("sample.settings.shadow.label", "Shadow")},
-		{"shadow section", sh.Section, msg("settings.settings.section.mode", "Silent")},
 		{"mode not silent", mode.Silent, core.Msg{}},
 		{"mode label", mode.Label, msg("sample.settings.mode.label", "Mode")},
 		{"mode help", mode.Help, msg("sample.settings.mode.help", "Mode help.")},

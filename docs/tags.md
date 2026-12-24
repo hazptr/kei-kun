@@ -60,7 +60,7 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
   and a member the cache can't resolve is treated as not holding it (health: *Access cache
   misses*).
 - **Delete prefix call** (off by default): once the tag's reply was sent, the `!name` message is
-  deleted. Never for `/tag`, and never when the call got no reply: in cooldown, a silent prefix,
+  deleted. Never for `/tag`, and never when the call got no reply: in cooldown, in
   Shadow, not allowed, or a failed send. A reply to another message references that message, not
   the call, so it stands once the call is gone. Deleting needs Manage Messages; a refused or failed
   delete is counted (health: *Calls not deleted*) and logged, the warnings at most one a minute
@@ -251,24 +251,20 @@ The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next star
 
 - **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered. Auto responses
   that answer with a tag send nothing.
-- **Shadow**: prefix calls On would answer (by the cooldown, and with something to send) are logged as `would answer tag` and get no reply (nor a deleted
-  call), whatever `shadow` says, and pass on (a `github` reference in the same message may still be answered). `/tag` and
+- **Shadow**: prefix calls On would answer (by the cooldown, and with something to send) are logged as `would answer tag`: at Info at most
+  once a minute, with `unlogged` counting the calls since the previous Info line, and each call at Debug. They get no reply (nor a deleted
+  call), and pass on (a `github` reference in the same message may still be answered). `/tag` and
   `/tags` aren't registered, so the old bot's stay the live ones. The Tags page and its edits, the
   export and the import work. Each would-be answer is in the dashboard's [shadow log](shadowlog.md).
-- **On**: `/tag` and `/tags` answer; prefix calls follow `shadow`.
+- **On**: `/tag`, `/tags` and prefix calls answer, from the restart on; beside an older bot with the same prefix use Shadow.
 
 ## Settings
 
 The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md#tags).
 
-- `shadow` (on), labelled *Prefix: silent*: in a module On, prefix calls get no reply, so this
-  bot and the old one never both answer, while `/tag` answers. They are logged as
-  `would answer tag`: at Info at most once a minute, with `unlogged` counting the calls since the
-  previous Info line, and each call at Debug. No effect in Shadow (prefix calls are silent
-  anyway).
 - `prefix` (`!`), labelled *Prefixes*: one or several, separated by spaces (`! ?`): at most 5, of at most
   5 characters each. A save drops extra spaces and repeats. Empty turns the prefix form off. `?`, `??`,
-  `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#restart)
+  `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#rolling-back)
   with several needs a change first.
 - `cooldown` (`5s`): from 0 to 10 minutes.
 - `reply_ping` (on), labelled *Ping members*: a prefix call pings the members it [mentions](#using-a-tag), and one sent as a reply the author
@@ -393,8 +389,7 @@ within 30 s.
   write gets the same refusal as at the check, and nothing is written.
 
 **Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Calls not deleted*,
-*Paused channels* and *Access cache misses*; and the queue *Replies*. On with `shadow` on, the row's silent switches name it (*Prefix: silent*); in
-Shadow the row shows the mode instead.
+*Paused channels* and *Access cache misses*; and the queue *Replies*.
 
 ## Permissions
 

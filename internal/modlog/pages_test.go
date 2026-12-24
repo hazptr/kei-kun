@@ -71,7 +71,7 @@ func pagesModule(tb testing.TB, pool *pgxpool.Pool, set Settings, n namer) *Modu
 		q = pool
 		read = func(ctx context.Context, fn func(db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	}
-	return New(core.Fixed(set), core.Fixed(core.Shared{Logs: baseConfig().Channels}), q, logpost.New(r, clock, log),
+	return New(core.Fixed(baseConfig().Channels.in(set)), baseConfig().Channels.shared(), q, logpost.New(r, clock, log),
 		c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID, Read: read, People: n}, log)
 }
 
@@ -609,7 +609,7 @@ func TestChannels(t *testing.T) {
 		addChannel(t, c, js)
 	}
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(Settings{IgnoredChannels: []snowflake.ID{ignoredCh}}), core.Fixed(core.Shared{Logs: baseConfig().Channels}),
+	m := New(core.Fixed(baseConfig().Channels.in(Settings{IgnoredChannels: []snowflake.ID{ignoredCh}})), baseConfig().Channels.shared(),
 		discardDB{}, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID}, log)
 	w, err := serve(t, m, PathChannels, "")
 	if err != nil {

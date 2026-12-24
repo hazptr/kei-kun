@@ -28,7 +28,7 @@ function show(path: string, as: Me) {
                 module: "tags",
                 label: "Tags",
                 mode: "on",
-                silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
+                silent: [{ key: "github.hints", label: "Hints: Shadow" }],
               }),
               moduleRow({ module: "levels", label: "Levels", mode: "on" }),
               moduleRow({

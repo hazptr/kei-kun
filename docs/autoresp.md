@@ -146,7 +146,7 @@ rename, and an edit of the tag counts from the next answer.
 - Pings are as for a text. A link in the author's name shows no preview.
 - **Deleted tag, or the `tags` module Off**: the rule still takes the message, sends nothing, deletes
   nothing and starts no cooldown. The list and health say `Tag missing` or `Tags off`. Pick another tag,
-  or switch the rule off to let later rules answer. Tags in Shadow, or with *Prefix: silent*, still
+  or switch the rule off to let later rules answer. Tags in Shadow still
   answer here.
 - An editor can pick the tags they may use on the Tags page: those without allowed roles or with one of
   theirs, and all with `tags.manage`. A rule keeps the tag it has, whoever edits it, and shows its name

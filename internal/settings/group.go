@@ -49,6 +49,7 @@ const (
 	ViaSeed      = "seed"      // the bot's first start, from the seed or the defaults
 	ViaCLI       = "cli"       // kei-kun settings set
 	ViaDashboard = "dashboard" // the web dashboard
+	ViaUpgrade   = "upgrade"   // a migration that changed the stored settings
 )
 
 // Actor is who writes a change.
@@ -77,8 +78,8 @@ type Doc struct {
 	Version   int64
 	Values    map[string]json.RawMessage // every stored key, unknown ones too; read-only
 	UpdatedAt time.Time
-	UpdatedBy snowflake.ID // 0: the seed, or a CLI write naming nobody
-	// Via is how the version was written: ViaSeed, ViaCLI or ViaDashboard ("" when its audit row
+	UpdatedBy snowflake.ID // 0: the seed, an upgrade, or a CLI write naming nobody
+	// Via is how the version was written: ViaSeed, ViaCLI, ViaDashboard or ViaUpgrade ("" when its audit row
 	// is missing).
 	Via string
 	// Problems are the document's decode and Validate problems, all of them; Field "" is about
@@ -97,8 +98,8 @@ type Change struct {
 	Version int64
 	// Before is the document this version replaced; nil for the seed (version 1).
 	Before, After map[string]json.RawMessage
-	ActorID       snowflake.ID // 0: the seed, or a CLI write naming nobody
-	Via           string       // ViaSeed, ViaCLI or ViaDashboard
+	ActorID       snowflake.ID // 0: the seed, an upgrade, or a CLI write naming nobody
+	Via           string       // ViaSeed, ViaCLI, ViaDashboard or ViaUpgrade
 	At            time.Time
 }
 

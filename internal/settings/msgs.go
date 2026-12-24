@@ -11,15 +11,12 @@ import (
 // ((*i18n.Catalog).English): the source of settings text, which has no accessors (ADR 0007 §5).
 type English func(id core.MsgID) (pattern string, ok bool)
 
-// The namespace of the section Shadow comes with, owned by this package; no group may take its
-// name (CheckSpec).
+// builtinNamespace holds this package's own messages; no group may take its name (CheckSpec).
 const builtinNamespace = "settings"
 
 // MessageIDs are the IDs of s's text, each once, in spec order: the title
-// <group>.settings.title; each section <group>.settings.section.<key> (section "mode"
-// settings.settings.section.mode), a scope line's section among them; each field's
-// <group>.settings.<key>.label and .help, a silent field's .silent (none for Shadow, whose label
-// it is), a field with a placeholder's .placeholder, an enum's choices
+// <group>.settings.title; each section <group>.settings.section.<key>, a scope line's section among them; each field's
+// <group>.settings.<key>.label and .help, a silent field's .silent, a field with a placeholder's .placeholder, an enum's choices
 // <group>.settings.<key>.<value> (none for a LiteralEnum's), and a records field's record fields
 // <group>.settings.<key>.<item>.label, .help and .<value>. The English catalog must have each
 // (CheckSpec).
@@ -63,16 +60,9 @@ func resolve[T core.Settings](s Spec[T], english English) resolution {
 	fields := make([]FieldInfo, len(s.Fields))
 	for i, f := range s.Fields {
 		info := f.Info()
-		section := s.Name
-		if info.section == sectionMode {
-			section = builtinNamespace
-		}
-		info.Section = r.msg(core.MsgID(section + ".settings.section." + info.section))
+		info.Section = r.msg(core.MsgID(s.Name + ".settings.section." + info.section))
 		fields[i] = r.field(s.Name+".settings."+info.Key, info)
-		switch {
-		case info.Shadow:
-			fields[i].Silent = fields[i].Label
-		case info.silent:
+		if info.silent {
 			fields[i].Silent = r.msg(core.MsgID(s.Name + ".settings." + info.Key + ".silent"))
 		}
 		if info.placeholder {

@@ -65,7 +65,7 @@ func valueRows() healthRows {
 					{State: core.StateDegraded, Subject: core.RoleID(6), Text: core.Literal("x"), Fix: core.FixSetting("levels", "rewards")},
 					{State: core.StateDegraded, Text: core.Literal("y"), Fix: &core.Fix{Invite: testInvite, Join: true}},
 				},
-				Silent: []string{"tags.shadow"},
+				Silent: []string{"github.hints"},
 				Groups: []core.Group{
 					{Figures: []core.Figure{
 						{Label: core.Literal("Count"), Value: core.Count(12345), Headline: true},
@@ -135,7 +135,7 @@ func TestStatusOrder(t *testing.T) {
 			{Module: "binding"},
 			{Module: "levels", Mode: core.ModeOff},
 			{Module: "access"},
-			{Module: "tags", Mode: core.ModeOn},
+			{Module: "github", Mode: core.ModeOn},
 			{Module: "antispam", Mode: core.ModeShadow},
 			{Module: "router"},
 		}
@@ -150,7 +150,7 @@ func TestStatusOrder(t *testing.T) {
 	for i := range st.Modules {
 		got[i] = st.Modules[i].Module
 	}
-	if want := []string{"antispam", "tags", "levels", "binding", "access", "router"}; !slices.Equal(got, want) {
+	if want := []string{"antispam", "github", "levels", "binding", "access", "router"}; !slices.Equal(got, want) {
 		t.Errorf("modules = %v, want %v", got, want)
 	}
 }

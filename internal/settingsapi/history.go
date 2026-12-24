@@ -2,6 +2,7 @@ package settingsapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
@@ -454,10 +455,17 @@ func (a *API) revision(r *http.Request) (Revision, error) {
 		return Revision{}, notFound
 	}
 	doc, fields := found[0].After, g.Fields()
+	added, err := upgradedKeys(r.Context(), g, n)
+	if err != nil {
+		return Revision{}, err
+	}
 	out := Revision{Revision: n, Values: map[string]jsontext.Value{}, Lost: goneKeys(fields, doc)}
 	for i := range fields {
 		value, stored := doc[fields[i].Key]
 		if !stored {
+			if added[fields[i].Key] {
+				out.Lost = append(out.Lost, fields[i].Key)
+			}
 			continue
 		}
 		if v, ok := formValue(&fields[i], value); ok {
@@ -472,6 +480,37 @@ func (a *API) revision(r *http.Request) (Revision, error) {
 		out.Lost = []string{}
 	}
 	return out, nil
+}
+
+// upgradedKeys are the keys an upgrade brought into g after revision n (a setting moved from another
+// group): a revision before it says nothing of them, so restoring it leaves them as they are.
+func upgradedKeys(ctx context.Context, g Editor, n int64) (map[string]bool, error) {
+	const page = 100
+	out := map[string]bool{}
+	for before := int64(0); ; {
+		changes, err := g.History(ctx, before, page)
+		if err != nil {
+			return nil, fmt.Errorf("read revisions of settings group %s after %d: %w", g.Name(), n, err)
+		}
+		for i := range changes {
+			c := &changes[i]
+			if c.Version <= n {
+				return out, nil
+			}
+			if c.Via != settings.ViaUpgrade {
+				continue
+			}
+			for key := range c.After {
+				if _, had := c.Before[key]; !had {
+					out[key] = true
+				}
+			}
+		}
+		if len(changes) < page {
+			return out, nil
+		}
+		before = changes[len(changes)-1].Version
+	}
 }
 
 // goneParts are the parts value's entries hold that f, a list setting, no longer has: "key.part".

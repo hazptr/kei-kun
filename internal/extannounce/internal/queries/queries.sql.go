@@ -35,17 +35,6 @@ func (q *Queries) CapListedPosts(ctx context.Context, db DBTX, arg CapListedPost
 	return result.RowsAffected(), nil
 }
 
-const countUnsent = `-- name: CountUnsent :one
-SELECT count(*)::int FROM extannounce_posts WHERE guild_id = $1 AND sent_at IS NULL
-`
-
-func (q *Queries) CountUnsent(ctx context.Context, db DBTX, guildID int64) (int32, error) {
-	row := db.QueryRow(ctx, countUnsent, guildID)
-	var column_1 int32
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const cursor = `-- name: Cursor :one
 SELECT coalesce((SELECT last_change FROM extannounce_cursor WHERE guild_id = $1), 0)::bigint
 `
@@ -141,7 +130,7 @@ const deleteUnsent = `-- name: DeleteUnsent :execrows
 DELETE FROM extannounce_posts WHERE guild_id = $1 AND sent_at IS NULL
 `
 
-// Every unsent row, while posts are off.
+// Every unsent row, when the module runs again after a time it didn't.
 func (q *Queries) DeleteUnsent(ctx context.Context, db DBTX, guildID int64) (int64, error) {
 	result, err := db.Exec(ctx, deleteUnsent, guildID)
 	if err != nil {

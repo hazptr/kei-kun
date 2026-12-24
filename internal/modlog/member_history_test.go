@@ -182,7 +182,7 @@ func TestMemberEventsRecorded(t *testing.T) {
 				t.Parallel()
 				cfg := baseConfig()
 				if !logsOn {
-					cfg.Channels = core.LogChannels{}
+					cfg.Channels = logChannels{}
 				}
 				h := newHarness(t, cfg)
 				h.svc.OnEvent(tt.event(h.client))

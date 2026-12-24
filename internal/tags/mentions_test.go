@@ -306,7 +306,7 @@ func TestStepMentionsShadow(t *testing.T) {
 		{"!rule " + staff + " 10", "rule-10", staff + " Ten", false},
 		{"!gone " + staff, "gone", staff + " Gone\n-# Sent by someone", true},
 	} {
-		e.set.change(func(s *Settings) { s.Shadow = true })
+		e.m.EnterShadow()
 		if v := e.step(chanA, tt.content); v != core.Pass {
 			t.Errorf("%s: verdict %v", tt.content, v)
 		}
@@ -314,7 +314,7 @@ func TestStepMentionsShadow(t *testing.T) {
 			Kind: shadowlog.KindTag, Channel: chanA, Message: shadowlogtest.AnyMessage, Content: tt.content, Users: []snowflake.ID{memberID},
 			Detail: shadowlog.Detail{Name: tt.name, Text: tt.want, Deletes: tt.deletes},
 		})
-		e.set.change(func(s *Settings) { s.Shadow = false })
+		e.m.inShadow = false
 		if got := e.call(tt.content, msgOpts{}).Content; got != tt.want {
 			t.Errorf("%s: On posts %q, want %q", tt.content, got, tt.want)
 		}

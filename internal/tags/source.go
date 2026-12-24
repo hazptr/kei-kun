@@ -14,8 +14,8 @@ type source struct {
 
 var _ tagtext.Source = source{}
 
-// Source is m's tags for other features, whatever m's mode and tags.shadow: those silence what the
-// module answers itself.
+// Source is m's tags for other features, whatever m's mode: Shadow silences what the module
+// answers itself.
 func (m *Module) Source() tagtext.Source { return source{index: m.index, renderer: m.renderer} }
 
 // State implements tagtext.Source.

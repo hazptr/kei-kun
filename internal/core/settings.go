@@ -77,12 +77,10 @@ const (
 	KeyBotDescription = "bot_description"
 )
 
-// LogChannels are the log channels; a zero channel turns that log off.
+// LogChannels are the log channels several modules post to; a zero channel turns that log off.
+// Logging's own are its settings.
 type LogChannels struct {
-	Messages      snowflake.ID // edits, deletes, bulk deletes
-	Members       snowflake.ID // joins, leaves
-	MemberUpdates snowflake.ID // nickname, role, server avatar changes
-	Mod           snowflake.ID // bans, unbans, kicks, timeouts, cases and anti-spam alerts
+	Mod snowflake.ID // bans, unbans, kicks, timeouts, cases and anti-spam alerts
 }
 
 // Validate checks that a status has its text; every value by itself is checked on decode.

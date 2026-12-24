@@ -73,7 +73,7 @@ func ladderSpec() Spec[ladder] {
 		Name: "ladder", Module: "ladder",
 		Default: ladderDefault,
 		Fields: []Field[ladder]{
-			Shadow(func(l *ladder) *bool { return &l.Shadow }),
+			Bool("shadow", func(l *ladder) *bool { return &l.Shadow }, Opts{Section: "escalation"}),
 			Records("steps", func(l *ladder) *[]step { return &l.Steps }, stepFields(),
 				Opts{Section: "escalation", MaxItems: 3}),
 			Duration("window", func(l *ladder) *time.Duration { return &l.Window }, Opts{Section: "escalation"}),

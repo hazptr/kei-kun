@@ -61,8 +61,8 @@ export interface Group {
    */
   updatedBy: string;
   /**
-   * Via is how the version was written: "seed" (the first start), "cli" or "dashboard"; ""
-   * when the version has no history row (written before history was kept).
+   * Via is how the version was written: "seed" (the first start), "cli", "dashboard" or "upgrade"
+   * (a migration); "" when the version has no history row (written before history was kept).
    */
   via: string;
   /**
@@ -200,11 +200,6 @@ export interface Field {
    * ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
    */
   channelTypes: number /* int */[];
-  /**
-   * Shadow: the module's shadow toggle, an inner switch that keeps part of the running module
-   * silent (ADR 0020 §1).
-   */
-  shadow: boolean;
   /**
    * UnsetOff: unset turns the feature off (a log channel), so the form shows Off.
    */
@@ -392,8 +387,8 @@ export interface Revision {
    */
   values: { [key: string]: unknown};
   /**
-   * Lost are what it can't bring back, sorted: the keys of settings the group no longer has and of
-   * values of another kind than the setting's now, and "key.part" for a part a list setting's
+   * Lost are what it can't bring back, sorted: the keys of settings the group no longer has, of
+   * those an upgrade brought in later and of values of another kind than the setting's now, and "key.part" for a part a list setting's
    * entries no longer have.
    */
   lost: string[];

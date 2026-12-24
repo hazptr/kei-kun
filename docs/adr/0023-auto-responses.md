@@ -165,7 +165,7 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
     prefix call*, cooldown and uses are the call's and play no part.
   - **No tag, no answer**: `tags` Off, or the tag deleted: the rule claims and sends nothing, as with an
     empty result, and starts no cooldown. The list and health (Degraded, by rule) say `Tags off` or `Tag
-    missing`. A tag may be deleted while rules use it. `tags` in Shadow, or silent (`tags.shadow`),
+    missing`. A tag may be deleted while rules use it. `tags` in Shadow, or silent (`tags.shadow`, gone since 2026-12-24),
     still lends its texts: whether a rule answers is `autoresp`'s mode.
   - **Lines go in the content**, above the embed, and take their room from the content only. A link that
     the member's name brings into the content goes in `<…>` when there is an embed, which

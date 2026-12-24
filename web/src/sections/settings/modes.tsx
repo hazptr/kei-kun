@@ -210,14 +210,16 @@ interface ModeControlProps {
   readonly onChange: (mode: string) => void;
   /** What Off leaves behind, shown under the control while it shows Off; "" for nothing. */
   readonly offNote?: string;
+  /** What the module does, shown while it shows On; "" for nothing. */
+  readonly onNote?: string;
 }
 
 /** A feature module's mode: one toggle per mode it offers; read-only shows them disabled. Under
- * Off, the module's Off note. */
+ * Off and On, the module's note for it. */
 export function ModeControl(p: ModeControlProps) {
   const { module, label, modes, value, readOnly, onChange } = p;
-  const note = value === "off" && p.offNote ? p.offNote : "";
-  const noteId = `mode-off-note-${module}`;
+  const note = (value === "off" ? p.offNote : value === "on" ? p.onNote : "") ?? "";
+  const noteId = `mode-note-${module}`;
   const group = (
     <ToggleGroup
       type="single"
@@ -242,7 +244,7 @@ export function ModeControl(p: ModeControlProps) {
       ))}
     </ToggleGroup>
   );
-  // One tree with or without the note, so choosing Off doesn't remount the group (and lose focus).
+  // One tree with or without the note, so choosing a mode doesn't remount the group (and lose focus).
   return (
     <div className="flex flex-col items-start gap-1">
       {group}

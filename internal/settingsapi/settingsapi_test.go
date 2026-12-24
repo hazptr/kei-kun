@@ -69,7 +69,7 @@ func sampleSpec() settings.Spec[sample] {
 		Name: "sample", Module: "sample",
 		Default: func() sample { return sample{Shadow: true, Count: 3, Wait: time.Minute, Mode: "a"} },
 		Fields: []settings.Field[sample]{
-			settings.Shadow(func(s *sample) *bool { return &s.Shadow }),
+			settings.Bool("shadow", func(s *sample) *bool { return &s.Shadow }, settings.Opts{Section: "limits"}),
 			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{
 				Section: "limits",
 			}),
@@ -419,7 +419,7 @@ func TestIndex(t *testing.T) {
 			keys = append(keys, f.Key)
 		}
 	}
-	if want := []string{"Silent", "Limits", "Behaviour"}; !slices.Equal(sections, want) {
+	if want := []string{"Limits", "Behaviour"}; !slices.Equal(sections, want) {
 		t.Errorf("sections = %v, want %v", sections, want)
 	}
 	if want := []string{"shadow", "count", "wait", "mode", "boss", "room", "steps", "feeds"}; !slices.Equal(keys, want) {
@@ -461,7 +461,7 @@ func TestIndex(t *testing.T) {
 		!slices.Equal(f.ChannelTypes, []int{int(discord.ChannelTypeGuildText)}) {
 		t.Errorf("room = %+v", f)
 	}
-	if f := field("shadow"); !f.Shadow || f.Label != "Shadow mode" || f.Help == "" {
+	if f := field("shadow"); f.Kind != settingsapi.KindBool || f.Label != "Shadow mode" || f.Help == "" {
 		t.Errorf("shadow = %+v", f)
 	}
 	if f := field("count"); f.Choices == nil || f.ChannelTypes == nil || f.Label != "Count" || f.Help != "How many." {
@@ -693,7 +693,7 @@ func TestPatchConflict(t *testing.T) {
 	if body.Error.Code != webapi.CodeConflict || body.Error.Message != "Conflict." || body.Error.Data == nil {
 		t.Fatalf("envelope = %s", rec.Body)
 	}
-	if d := body.Error.Data; d.Version != 6 || string(d.Sections[1].Fields[0].Value) != "9" {
+	if d := body.Error.Data; d.Version != 6 || string(d.Sections[0].Fields[1].Value) != "9" {
 		t.Errorf("data = %+v", d)
 	}
 }
@@ -821,7 +821,7 @@ func TestPatchAdmin(t *testing.T) {
 		shared      bool
 		body, group string
 	}{
-		{admin, true, `{"baseVersion":1,"values":{"log_members":"5","log_mod":"12"}}`, "shared"},
+		{admin, true, `{"baseVersion":1,"values":{"log_mod":"12"}}`, "shared"},
 		{admin, false, `{"baseVersion":1,"values":{"boss":"5"}}`, "sample"},
 		{staff, false, `{"baseVersion":1,"values":{"count":4},"reset":["wait"]}`, "sample"},
 	} {

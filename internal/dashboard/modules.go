@@ -39,6 +39,8 @@ type ModuleMode struct {
 	// OffNote is what its mode control shows under Off: what switching it off leaves behind;
 	// zero for none.
 	OffNote core.Msg
+	// OnNote is what it shows under On: what the module does from the restart on; zero for none.
+	OnNote core.Msg
 }
 
 // modulesView gives the Modules page the feature modules, in the modules group's order, and
@@ -96,6 +98,9 @@ func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.Mo
 	}
 	if m.OffNote.ID != "" || m.OffNote.Pattern != "" {
 		f.OffNote = p.Text(m.OffNote)
+	}
+	if m.OnNote.ID != "" || m.OnNote.Pattern != "" {
+		f.OnNote = p.Text(m.OnNote)
 	}
 	if m.Posting != nil {
 		posting := make([]string, len(m.Posting))

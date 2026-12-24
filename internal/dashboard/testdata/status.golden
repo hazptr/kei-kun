@@ -60,8 +60,8 @@
       ],
       "silent": [
         {
-          "key": "tags.shadow",
-          "label": "Prefix: silent"
+          "key": "github.hints",
+          "label": "Hints: Shadow"
         }
       ],
       "groups": [

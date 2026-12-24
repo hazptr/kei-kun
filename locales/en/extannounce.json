@@ -248,6 +248,10 @@
       }
     }
   },
+  "on_note": "Posts extension changes.",
+  "@on_note": {
+    "description": "Dashboard, under the extension announcements' Off/Shadow/On mode control when On is chosen: from the restart on the bot posts new, updated and removed extensions."
+  },
   "settings.title": "Extension announcements",
   "@settings.title": {
     "description": "Settings form: heading of the settings group for posts announcing new and updated extensions."
@@ -259,14 +263,6 @@
   "settings.section.routes": "Routes",
   "@settings.section.routes": {
     "description": "Settings form: heading of the section sending a repository's posts to its own channel."
-  },
-  "settings.enabled.label": "Enabled",
-  "@settings.enabled.label": {
-    "description": "Settings form: label of the switch that turns announcement posts on."
-  },
-  "settings.enabled.help": "Post new, updated and removed extensions.",
-  "@settings.enabled.help": {
-    "description": "Settings form: help under the switch that turns announcement posts on."
   },
   "settings.channel.label": "Default channel",
   "@settings.channel.label": {
@@ -299,18 +295,6 @@
   "settings.routes.channel.help": "Where this repository's posts go.",
   "@settings.routes.channel.help": {
     "description": "Settings form: help under a route's channel."
-  },
-  "health.posts": "Posts",
-  "@health.posts": {
-    "description": "Health figure: whether extension changes are posted; shown only while they aren't."
-  },
-  "health.off": "Off",
-  "@health.off": {
-    "description": "Health figure's value: posting extension changes is off."
-  },
-  "health.deleting": "Unsent posts being deleted",
-  "@health.deleting": {
-    "description": "Health figure: posts left when posting was switched off, which the bot deletes."
   },
   "health.would": "Would announce",
   "@health.would": {

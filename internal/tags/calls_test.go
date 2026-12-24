@@ -219,7 +219,7 @@ func TestStepChild(t *testing.T) {
 	if got := methods(e); len(got) != 4 || !strings.HasPrefix(got[3], discordtest.MethodDeleteMessage) {
 		t.Errorf("calls %q, want only the parent's call deleted", got)
 	}
-	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.m.EnterShadow()
 	e.step(chanA, "!rule 10")
 	if !strings.Contains(e.logs.String(), `msg="would answer tag" module=tags tag=rule-10`) {
 		t.Errorf("Shadow doesn't name the child:\n%s", e.logs)

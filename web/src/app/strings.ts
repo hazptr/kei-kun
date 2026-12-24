@@ -93,6 +93,7 @@ const messages = {
   "settings.via.seed": "seed",
   "settings.via.cli": "cli",
   "settings.via.dashboard": "dashboard",
+  "settings.via.upgrade": "upgrade",
   "settings.viaWhen": "{via} · {when}",
   "settings.history": "History",
   "settings.historyOf": "History of {group}",

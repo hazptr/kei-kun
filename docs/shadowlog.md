@@ -10,7 +10,7 @@ An entry is written each time a feature would have acted:
 | Feature | When | Kinds |
 |---|---|---|
 | Anti-spam | Shadow | `ban`, `softban`, `timeout`, `delete`, `notice_post`, `notice_edit`, `notice_delete` |
-| Tags | Shadow, or On with *Prefix: silent* | `tag` |
+| Tags | Shadow | `tag` |
 | Auto responses | Shadow | `auto_response` |
 | Sticky messages | Shadow | `sticky` |
 | Levels | Shadow | `level_up`, `roles` |

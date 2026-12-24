@@ -200,10 +200,8 @@ func TestSettingsSection(t *testing.T) {
 		idx.Groups[0].Via != "seed" {
 		t.Fatalf("index = %+v", idx)
 	}
-	for _, key := range []string{"log_members", "log_mod"} {
-		if f := field(t, idx.Groups[1], key); !f.Protected || !f.ReadOnly {
-			t.Errorf("%s for staff = %+v, want read-only", key, f)
-		}
+	if f := field(t, idx.Groups[1], "log_mod"); !f.Protected || !f.ReadOnly {
+		t.Errorf("log_mod for staff = %+v, want read-only", f)
 	}
 
 	// A change: stored with the member as author, installed for the running bot, audited.
@@ -301,10 +299,9 @@ func TestSettingsSection(t *testing.T) {
 	}
 
 	// Shared fields: protected. Staff are refused (audited with what they tried); an Admin saves.
-	patch("staff moves members", sharedPath, `{"baseVersion":1,"values":{"log_members":"9"}}`, 403, webapi.CodeMissingCapability)
 	patch("staff moves a log", sharedPath, `{"baseVersion":1,"values":{"log_mod":"9"}}`, 403, webapi.CodeMissingCapability)
-	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":1,"values":{"log_members":"9"}}`})
-	expect(t, "admin moves members", rec, 200, "")
+	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":1,"values":{"log_mod":"9"}}`})
+	expect(t, "admin moves a log", rec, 200, "")
 	if want := []string{"1 0 seed", "2 602 dashboard"}; !slices.Equal(h.history("shared"), want) {
 		t.Errorf("shared history = %v, want %v", h.history("shared"), want)
 	}
@@ -312,7 +309,7 @@ func TestSettingsSection(t *testing.T) {
 	// No longer an Admin: once the change's recheck (older than 30 s) says so, refused.
 	h.access.set(func(f *fakeAccess) { f.admin = map[snowflake.ID]bool{} })
 	h.clock.advance(31 * time.Second)
-	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":2,"values":{"log_members":"10"}}`})
+	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":2,"values":{"log_mod":"10"}}`})
 	expect(t, "demoted admin", rec, 403, webapi.CodeMissingCapability)
 	if len(h.history("shared")) != 2 {
 		t.Error("a demoted Admin's patch was saved")
@@ -338,10 +335,9 @@ func TestSettingsSection(t *testing.T) {
 		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 4: room",
 		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 5: count, room",
 		"601 PATCH /api/m/settings/groups/{group} settings 409 settings things: count; installed revision 6 (cli)",
-		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_members",
 		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_mod",
-		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: revision 2: log_members",
-		"602 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_members",
+		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: revision 2: log_mod",
+		"602 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_mod",
 		"601 PATCH /api/m/settings/groups/{group} settings 401 Access revoked",
 	}
 	var got []string

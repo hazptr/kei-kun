@@ -16,7 +16,7 @@ vi.mock("@/app/strings", async (importOriginal) =>
 const values = [
   formatStarted("2026-12-18T10:00:00Z"), // modes.since's title: a date as the locale writes it
   "bogus is not a setting",
-  "Prefix: silent",
+  "Hints: Shadow",
   "Off leaves the honeypot notice posted.",
   "Mod log",
   "Messages",

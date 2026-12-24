@@ -125,7 +125,8 @@ type Module struct {
 	locales locales
 	posts   poster
 	shared  core.Source[core.Shared]
-	global  actionq.GlobalLimit // nil: never waits for it
+	logs    func() []snowflake.ID // Deps.LogChannels
+	global  actionq.GlobalLimit   // nil: never waits for it
 	locks   *banLocks
 	woken   chan struct{} // holds one token: the unban loop should look again
 	section Section
@@ -175,7 +176,9 @@ type Deps struct {
 	Self    identity     // the bot (the client)
 	Locales locales
 	Posts   poster                   // the mod log's lines about temporary bans and channel actions
-	Shared  core.Source[core.Shared] // its channel, and the other log channels, which are never purged
+	Shared  core.Source[core.Shared] // its channel
+	// LogChannels are the channels the bot logs to as set now, which are never purged.
+	LogChannels func() []snowflake.ID
 	// Global has the end of temporary bans, the purges and the locks wait while a global rate-limit reset is
 	// pending (main's restlimit.Limiter); nil never waits.
 	Global  actionq.GlobalLimit
@@ -215,7 +218,7 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", "mod"))
 	return &Module{
 		settings: d.Settings, guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
-		locales: d.Locales, posts: d.Posts, shared: d.Shared, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
+		locales: d.Locales, posts: d.Posts, shared: d.Shared, logs: d.LogChannels, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
 		locking: newLockDesk(),

@@ -61,7 +61,7 @@ With compose, the variables come from `.env` (copy `.env.example`).
 
 Invalid process values are reported all at once, and the bot exits with status 1 before connecting
 to anything. Settings variables are read once the database is reached, and each group
-is checked by its owner (the shared group, `core.Shared`: log channels, language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
+is checked by its owner (the shared group, `core.Shared`: the mod log's channel, language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 `antispam.Settings`; logging's, `modlog.Settings`): a value that doesn't parse is reported by its
 variable, one that parses but breaks a group's rule by the setting's key. An ID must be from 1 to
 9223372036854775807; leave the variable empty for none. On a group's first start an invalid
@@ -76,7 +76,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   `levels`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
-  seed, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`), when, and the
+  seed, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
   document written. The first start's seed is revision 1. `kei-kun settings history` lists them, and so does the
   dashboard, which can also [restore one](dashboard.md#settings-history).
 - **A variable that differs from the stored value** is logged at every start as a warning and
@@ -92,8 +92,8 @@ one of a group's variables is invalid, none of its variables are compared with t
   container's health check, with each problem naming its setting and leading to it, and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
-- Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
-  whether it is `valid`, and for tags its `shadow` switch.
+- Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now
+  and whether it is `valid`.
 - The [settings CLI](#settings-cli) changes a stored group. A development database can also be recreated (`docker compose down
   -v`) to seed again from `.env`; that also recreates development databases made before the store
   (its migration was edited in place before the first deployment).
@@ -295,9 +295,9 @@ early): changing them needs `settings.protected`, the owner and Administrators b
 | Variable | Setting | Default | Description |
 |---|---|---|---|
 | `LOG_CHANNEL_ID` | seeds the four below | none | Fallback for every category below, when seeding. |
-| `LOG_CHANNEL_MESSAGES` | `shared` `log_messages` | `LOG_CHANNEL_ID` | Message edits, deletes and bulk deletes. |
-| `LOG_CHANNEL_MEMBERS` | `shared` `log_members` | `LOG_CHANNEL_ID` | Joins and leaves. |
-| `LOG_CHANNEL_MEMBER_UPDATES` | `shared` `log_member_updates` | `LOG_CHANNEL_ID` | Nickname, role and server avatar changes. |
+| `LOG_CHANNEL_MESSAGES` | `modlog` `log_messages` | `LOG_CHANNEL_ID` | Message edits, deletes and bulk deletes. |
+| `LOG_CHANNEL_MEMBERS` | `modlog` `log_members` | `LOG_CHANNEL_ID` | Joins and leaves. |
+| `LOG_CHANNEL_MEMBER_UPDATES` | `modlog` `log_member_updates` | `LOG_CHANNEL_ID` | Nickname, role and server avatar changes. |
 | `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Case posts ([cases.md](cases.md)), those for bans, unbans, kicks and timeouts done outside the bot included, and anti-spam alerts. |
 | `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
 | `MESSAGE_CACHE_TTL` | `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
@@ -416,11 +416,10 @@ Process configuration:
 ## Extension announcements
 
 The `extannounce` group ([extannounce.md](extannounce.md), Settings → Extension announcements) has
-no variables: it starts off and is set with the [settings CLI](#settings-cli) or the dashboard.
+no variables and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `extannounce` `enabled` | `false` | `true`, `false` | Whether the extension index's changes are posted. On needs `channel` or a route. While off, changes are passed over, not kept for later. |
 | `extannounce` `channel` | none | text or announcement channel | The default channel: where posts of repositories without a route go. |
 | `extannounce` `routes` | none | at most 10 records | Per-repository channels, one record each: `url` (a repository's index URL as in `extensions` `repositories`, compared after the same normalising; unique), `channel` (text or announcement channel; required). Text form: `'https://example.org/repo/index.json' channel=123`. A route for a URL that is no repository is ignored and shown in health. |
 
@@ -506,7 +505,7 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. Off, temporary bans, channel locks and lockdowns don't end; those due end at the next start with it On. |
 | `modules` `modlog` | `off` | `off`, `on` | Logging: message and member logs. |
 | `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
-| `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). On, `tags.shadow` keeps prefix calls silent. |
+| `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; On answers prefix calls and `/tag` right after the restart; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). |
 | `modules` `autoresp` | `off` | `off`, `shadow`, `on` | Auto responses; Shadow logs each message a rule would answer and sends nothing ([autoresp.md](autoresp.md#modes)). The rules are made on the dashboard; the module has no other settings. |
 | `modules` `sticky` | `off` | `off`, `shadow`, `on` | Sticky messages; Shadow logs each post that is due and sends nothing; Off leaves the posted copies ([sticky.md](sticky.md#modes)). The stickies are made on the dashboard; the module has no other settings. |
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
@@ -525,7 +524,6 @@ with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `tags` `shadow` | `true` | | *Prefix: silent*. In a module On, prefix calls are logged (`would answer tag`) and get no reply; `/tag` answers. No effect in Shadow. |
 | `tags` `prefix` | `!` | at most 5 prefixes of at most 5 characters, separated by spaces (`! ?`); empty: off | *Prefixes*. Each starts a tag call in a message (`!cf`, `?cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `reply_ping` | `true` | | *Ping members*. A prefix call pings the author of the message it replies to and the first 3 members it mentions; never a bot, a webhook, a system message or the caller. Off: no ping, and no mention added. |

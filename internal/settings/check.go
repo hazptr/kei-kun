@@ -16,8 +16,7 @@ import (
 // values only non-blank and unique, its labels non-blank); each field's
 // options fitting its kind (a records field's MaxItems 1 to 25, its record fields
 // checkItems'); sections (checkSections); every leaf of T, and of a record type, reached by
-// exactly one field (by reflection, here only); at most one Shadow field and its default true;
-// every message of MessageIDs in english, its pattern not empty or blank; and a default that validates and survives encoding
+// exactly one field (by reflection, here only); every message of MessageIDs in english, its pattern not empty or blank; and a default that validates and survives encoding
 // and decoding unchanged (checked once the fields are sound). Describe and Register call it,
 // and each group's tests, with the shipped English (i18ntest.English).
 func CheckSpec[T core.Settings](s Spec[T], english English) error {
@@ -26,7 +25,7 @@ func CheckSpec[T core.Settings](s Spec[T], english English) error {
 	case !validName(s.Name, '-'):
 		errs = append(errs, fmt.Errorf("group name %q: want [a-z0-9-]+", s.Name))
 	case s.Name == builtinNamespace:
-		errs = append(errs, fmt.Errorf("group name %q: the namespace of the shadow section's heading", s.Name))
+		errs = append(errs, fmt.Errorf("group name %q: this package's namespace", s.Name))
 	}
 	if !validName(s.Module, '-') {
 		errs = append(errs, fmt.Errorf("module %q: want [a-z0-9-]+", s.Module))
@@ -84,7 +83,6 @@ func validName(s string, sep rune) bool {
 func checkFields[T any](fields []Field[T]) []error {
 	var errs []error
 	seen := make(map[string]bool, len(fields))
-	shadows := 0
 	infos := make([]FieldInfo, len(fields))
 	for n, f := range fields {
 		i := f.Info()
@@ -96,9 +94,6 @@ func checkFields[T any](fields []Field[T]) []error {
 			errs = append(errs, fmt.Errorf("key %q: listed twice", i.Key))
 		}
 		seen[i.Key] = true
-		if i.Shadow {
-			shadows++
-		}
 		for _, err := range checkOpts(i) {
 			errs = append(errs, fmt.Errorf("key %q: %w", i.Key, err))
 		}
@@ -108,17 +103,11 @@ func checkFields[T any](fields []Field[T]) []error {
 			}
 		}
 	}
-	if shadows > 1 {
-		errs = append(errs, fmt.Errorf("%d shadow fields, want at most one", shadows))
-	}
 	return append(errs, checkSections(infos)...)
 }
 
-// sectionMode is the section Shadow comes with.
-const sectionMode = "mode"
-
 // checkScopes checks a spec's scope lines: each names one of module's scopes, once, under a
-// section whose key is a key part, not mode.
+// section whose key is a key part.
 func checkScopes(module string, refs []ScopeRef) []error {
 	var errs []error
 	seen := map[core.ScopeID]bool{}
@@ -130,9 +119,7 @@ func checkScopes(module string, refs []ScopeRef) []error {
 			errs = append(errs, fmt.Errorf("scope %q: listed twice", r.Scope))
 		}
 		seen[r.Scope] = true
-		if r.Section == sectionMode {
-			errs = append(errs, fmt.Errorf("scope %q: section %q holds the shadow toggle alone", r.Scope, sectionMode))
-		} else if err := checkKeyPart("section", r.Section, reservedParts()...); err != nil {
+		if err := checkKeyPart("section", r.Section, reservedParts()...); err != nil {
 			errs = append(errs, fmt.Errorf("scope %q: %w", r.Scope, err))
 		}
 	}
@@ -140,8 +127,7 @@ func checkScopes(module string, refs []ScopeRef) []error {
 }
 
 // checkSections checks the form's headings: every field has a section (checkOpts), its key a
-// key part other than label, help and section; a section's fields are listed together; section
-// mode holds the Shadow field alone and comes first.
+// key part other than label, help and section; a section's fields are listed together.
 func checkSections(fields []FieldInfo) []error {
 	var errs []error
 	var order []string // sections in the order they start
@@ -158,12 +144,6 @@ func checkSections(fields []FieldInfo) []error {
 			}
 			order = append(order, i.section)
 		}
-		if (i.section == sectionMode) != i.Shadow {
-			errs = append(errs, fmt.Errorf("key %q: section %q holds the shadow toggle alone", i.Key, sectionMode))
-		}
-	}
-	if k := slices.Index(order, sectionMode); k > 0 {
-		errs = append(errs, fmt.Errorf("section %q: want it first", sectionMode))
 	}
 	return errs
 }
@@ -308,7 +288,7 @@ func checkItem(i *FieldInfo) []error {
 
 // formOnly reports whether i has an option only a group's own field may have.
 func formOnly(i *FieldInfo) bool {
-	return i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow || i.silent || i.UnsetOff || i.Multiline || i.placeholder || i.words
+	return i.section != "" || i.MaxItems != 0 || i.Protected || i.silent || i.UnsetOff || i.Multiline || i.placeholder || i.words
 }
 
 // checkNaturalKey checks a natural key is a required enum, duration or string.
@@ -461,11 +441,6 @@ func checkDefault[T core.Settings](s Spec[T]) []error {
 	}
 	if len(problems) == 0 && !reflect.DeepEqual(got, def) {
 		errs = append(errs, fmt.Errorf("default decodes as %+v, want %+v (empty lists must be nil)", got, def))
-	}
-	for _, f := range s.Fields {
-		if f.Info().Shadow && string(doc[f.Info().Key]) != "true" {
-			errs = append(errs, errors.New("shadow must default to true"))
-		}
 	}
 	return errs
 }

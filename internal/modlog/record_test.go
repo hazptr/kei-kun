@@ -11,7 +11,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
@@ -324,7 +323,7 @@ func TestPauseBetweenBatches(t *testing.T) {
 // as well as its own ID.
 func TestMessageLogged(t *testing.T) {
 	t.Parallel()
-	logs := core.LogChannels{Messages: messagesLog, Mod: modLog}
+	logs := []snowflake.ID{messagesLog, 0, modLog}
 	ignored := []snowflake.ID{ignoredCh}
 	tests := []struct {
 		name            string

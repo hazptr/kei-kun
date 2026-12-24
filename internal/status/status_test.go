@@ -25,10 +25,10 @@ import (
 
 func started() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
 
-// testSilent names tags.shadow as the settings do (its label); other keys read as themselves.
+// testSilent names github.hints as the settings do (its label); other keys read as themselves.
 func testSilent(key string) core.Msg {
-	if key == "tags.shadow" {
-		return core.Msg{ID: "tags.settings.shadow.label", Pattern: "Prefix: silent"}
+	if key == "github.hints" {
+		return core.Msg{ID: "github.settings.hints.silent", Pattern: "Hints: Shadow"}
 	}
 	return core.Literal(key)
 }

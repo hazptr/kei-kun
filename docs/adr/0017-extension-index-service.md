@@ -729,3 +729,10 @@ repositories list given packages, and at which version code) and `Interval`.
 
 A `Change` gains `Seen`: its package was listed with that code or a higher one before
 (`extindex_packages.top_code`), so it brings no new version.
+
+## Amendment (2026-12-24): no posts switch (`one-switch`)
+
+- Status: Accepted (2026-12-24), with [ADR 0020](0020-module-modes.md)'s amendment of the same name.
+
+`extannounce.enabled` is gone (§5, §7): the module's mode is the switch. The handoff always inserts rows, and unsent rows
+go only when the module resumes after a time it didn't run, or after 7 days.

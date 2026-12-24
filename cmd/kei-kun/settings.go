@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -242,32 +243,34 @@ func (e *entry[T]) register(ctx context.Context, reg *settings.Registry, get fun
 		log.LogAttrs(ctx, slog.LevelInfo, "settings loaded", append(attrs, slog.Bool("valid", false))...)
 		return nil
 	}
-	if a, ok := shadowAttr(g, snap); ok {
-		attrs = append(attrs, a)
-	}
 	*e.dst = group[T]{src: live}
 	log.LogAttrs(ctx, slog.LevelInfo, "settings loaded", append(attrs, slog.Bool("valid", true))...)
 	return nil
 }
 
-// shadowAttr is the valid document snap's shadow mode, if g has one: its stored value, or the
-// default (always on, settings.CheckSpec) when the key isn't stored.
-func shadowAttr(g *settings.Group, snap settings.Doc) (slog.Attr, bool) {
-	fields := g.Fields()
-	for i := range fields {
-		f := &fields[i]
-		if !f.Shadow {
-			continue
+// logChannels gives the channels the bot logs to, as set now: the mod log's and Logging's own,
+// whatever Logging's mode. No feature may purge one or post a notice in it. Logging's are read key
+// by key, so another setting that doesn't read leaves them known.
+func (s botSettings) logChannels() func() []snowflake.ID {
+	shared := orEmpty(s.shared.src)
+	i := slices.IndexFunc(s.groups, func(g *settings.Group) bool { return g.Name() == modlog.Name })
+	return func() []snowflake.ID {
+		var out []snowflake.ID
+		if id := shared.Current().Logs.Mod; id != 0 {
+			out = append(out, id)
 		}
-		on := true
-		if raw, ok := snap.Values[f.Key]; ok {
-			if err := json.Unmarshal(raw, &on); err != nil {
-				return slog.Any("shadow", err), true
+		if i < 0 { // tests that build settings by hand
+			return out
+		}
+		values := s.groups[i].Snapshot().Values
+		for _, key := range []string{modlog.KeyLogMessages, modlog.KeyLogMembers, modlog.KeyLogMemberUpdates} {
+			var id snowflake.ID
+			if err := json.Unmarshal(values[key], &id); err == nil && id != 0 {
+				out = append(out, id)
 			}
 		}
-		return slog.Bool("shadow", on), true
+		return out
 	}
-	return slog.Attr{}, false
 }
 
 // fix is the command that changes one of spec's settings now that the database holds them.

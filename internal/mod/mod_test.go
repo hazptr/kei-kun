@@ -112,9 +112,9 @@ type envOpts struct {
 	now     func() time.Time
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
-	shared  core.Source[core.Shared] // the settings; the mod log alone when nil
-	own     core.Source[Settings]    // the module's own; no native cases when nil
-	wait    time.Duration            // how long a purge or lock waits for its result, the module's own when 0
+	logs    func() []snowflake.ID // the channels the bot logs to; the mod log alone when nil
+	own     core.Source[Settings] // the module's own; no native cases when nil
+	wait    time.Duration         // how long a purge or lock waits for its result, the module's own when 0
 	// lockless: the locks' work isn't done but by the test.
 	lockless bool
 }
@@ -157,9 +157,9 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	})
 	r.SetMember(staffMember())
 	log := slog.New(slog.DiscardHandler)
-	shared := o.shared
-	if shared == nil {
-		shared = core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})
+	shared := core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})
+	if o.logs == nil {
+		o.logs = func() []snowflake.ID { return []snowflake.ID{modLog} }
 	}
 	posts := logpost.New(r, time.Now, log)
 	svc := cases.NewService(pool, shared, posts, r, time.Now, log)
@@ -197,7 +197,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	}
 	deps := Deps{
 		Settings: o.own, GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
-		Posts: posts, Shared: shared, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
+		Posts: posts, Shared: shared, LogChannels: o.logs, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
 	}
 	m := New(deps)
 	if o.wait != 0 {

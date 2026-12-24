@@ -33,6 +33,7 @@ var (
 	sqlKeyword  = regexp.MustCompile(`\b(SELECT|INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|MERGE|COPY|LOCK|` +
 		`WITH|FROM|JOIN|USING|INTO|TABLE|RETURNING)\b`)
 	sqlComment = regexp.MustCompile(`--[^\n]*`)
+	sqlWord    = regexp.MustCompile(`'[a-z_]+'`)
 	references = regexp.MustCompile(`(?i)\bREFERENCES\s+[\w."]+`)
 )
 
@@ -84,9 +85,10 @@ func tablesNamed(s string, known map[string]string) []string {
 }
 
 // migrationViolations returns the tables a migration of owner names that another package owns,
-// apart from foreign keys (REFERENCES).
+// apart from foreign keys (REFERENCES). A quoted word ('tags') is a value, not a table.
 func migrationViolations(owner, body string, known map[string]string) []string {
 	body = references.ReplaceAllString(sqlComment.ReplaceAllString(body, ""), "")
+	body = sqlWord.ReplaceAllString(body, "")
 	var out []string
 	for _, table := range tablesIn(body, known) {
 		if known[table] != owner {
@@ -446,6 +448,7 @@ func TestMigrationViolations(t *testing.T) {
 		{"own table", "CREATE TABLE honeypot_hits (id BIGINT);\nDROP TABLE honeypot_hits;", nil},
 		{"foreign key", "CREATE TABLE honeypot_hits (case_id BIGINT REFERENCES cases (id));", nil},
 		{"comment", "-- one per cases row\nCREATE TABLE honeypot_hits (id BIGINT);", nil},
+		{"a value", "DELETE FROM honeypot_hits WHERE grp = 'cases';", nil},
 		{"other owner's table", "CREATE TABLE honeypot_hits (id BIGINT);\nALTER TABLE cases ADD COLUMN x INT;", []string{"cases"}},
 		{"index on another table", "CREATE INDEX x_idx ON message_cache (channel_id);", []string{"message_cache"}},
 	}

@@ -50,6 +50,15 @@ Shadow, which then logs no announcements until `announce` is set. An image from 
 silent, and XP counts on. What that image saves as `shadow` is ignored after the next upgrade, which finds
 `reward_roles` and `announce` as they were stored.
 
+**Upgrading to one switch per feature.** Migration `00063` removes `tags.shadow` and `extannounce.enabled`: a
+feature's mode is its only switch. Nothing that was silent starts posting. Tags On with *Prefix: silent* on (its
+default) and Extension announcements On with *Enabled* off (its default) become Shadow, and the mod log's start post
+names the change. There `/tag` and `/tags` stop too, until the mode is On again. The channels of the message, member
+and member update logs move from Shared to Logging with their values. A revision from before the upgrade restores
+everything but what moved or went. An unreadable
+channel value, which kept Anti-spam and Moderation down too, now stops only Logging. To go back, see
+[Rolling back](#rolling-back).
+
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text
@@ -82,7 +91,7 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 field per module with a problem, worst first: what is wrong, a line each, naming what it is about,
 when it is tried again, and the invite link where that fixes it. Then every feature module that runs,
 a line each, with its mode in Shadow, the inner switches that keep it silent by their settings labels
-(`Prefix: silent`) and its most telling figures; the core services that are OK, by name; and the
+(`Hints: Shadow`) and its most telling figures; the core services that are OK, by name; and the
 modules that are Off. At most 15 modules with problems are shown, a field ending `and N more` where it is
 cut; the footer counts the modules that didn't fit. Every figure, queue and counter is on the
 dashboard's overview. Members without the capability get `Not allowed.`
@@ -94,7 +103,7 @@ Log posts · Degraded
 The last log post couldn't be sent
 
 Features
-Tags · Prefix: silent · Tags: 47
+Tags · Tags: 47
 Mod log · Cached messages: ~12
 
 Services
@@ -204,6 +213,23 @@ and Docker starts it again. That needs a restart policy that does: compose.yaml 
 restart). `on-failure:N` is accepted but hides the button too: Docker doesn't reset its restart
 count while the container runs, so the (N+1)th restart would leave the bot down. The bot also refuses one in its first minute, so a stale tab or a crash loop can't keep
 restarting it. By hand: `docker compose restart kei-kun`.
+
+### Rolling back
+
+**To a version from before one switch per feature** (migration `00063`), take the migration back with the bot stopped. That
+version alone would start healthy but silent: no answers to prefix calls, no extension announcements, no message or
+member logs. In a checkout that has the migration, with the old version as `KEIKUN_VERSION` in `.env`:
+
+```sh
+docker compose stop kei-kun &&
+  sed '1,/^-- +goose Down/d' internal/db/migrations/00063_one_switch.sql > rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id = 63;' >> rollback.sql &&
+  docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
+  docker compose up -d
+```
+
+It is one transaction, and running it twice changes nothing more. It moves the log channels back and turns the old switches on
+where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates again.
 
 Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
 A version from before the [shadow log](shadowlog.md) doesn't trim it either: the members' texts in it stay until a version that does

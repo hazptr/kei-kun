@@ -205,7 +205,7 @@ func waitUpTo(d time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// TestTagsShadowThroughHost: tags on the host main builds, tags.shadow off, the tag set to
+// TestTagsShadowThroughHost: tags on the host main builds, the tag set to
 // delete its calls. In Shadow a prefix call reaches Discord with no write (no reply, no delete;
 // only reads and mod log posts get through) and /tag isn't registered; On, the same call is
 // answered in the channel and then deleted, so the test sees the writes it guards against.
@@ -215,7 +215,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
 			set := defaultSettings()
-			set.tags.src = core.Fixed(tags.Settings{Shadow: false, Prefix: "!"})
+			set.tags.src = core.Fixed(tags.Settings{Prefix: "!"})
 			s := startShadowHost(t, "tags", mode, set, nil)
 			s.checkRegistered(t, "tags", mode, "tag", "tags")
 			addTag(t, s, "cf", "Cloudflare")

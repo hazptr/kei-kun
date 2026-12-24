@@ -55,8 +55,8 @@ type Group struct {
 	// UpdatedBy is the member who saved the version; "" for the first start or a CLI write
 	// that named nobody.
 	UpdatedBy string `json:"updatedBy"`
-	// Via is how the version was written: "seed" (the first start), "cli" or "dashboard"; ""
-	// when the version has no history row (written before history was kept).
+	// Via is how the version was written: "seed" (the first start), "cli", "dashboard" or "upgrade"
+	// (a migration); "" when the version has no history row (written before history was kept).
 	Via string `json:"via"`
 	// Restart: a saved change applies on the next restart: the module has been down since start
 	// (the stored group was invalid), or the modules group stores another mode for the group's
@@ -150,9 +150,6 @@ type Field struct {
 	Choices     []Choice `json:"choices"` // an enum's values, in order
 	// ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
 	ChannelTypes []int `json:"channelTypes"`
-	// Shadow: the module's shadow toggle, an inner switch that keeps part of the running module
-	// silent (ADR 0020 §1).
-	Shadow bool `json:"shadow"`
 	// UnsetOff: unset turns the feature off (a log channel), so the form shows Off.
 	UnsetOff bool `json:"unsetOff"`
 	// Protected: changing it needs settings.protected besides the group's capability.
@@ -290,8 +287,8 @@ type Revision struct {
 	// Values are the revision's values by key, as Field.Value describes, whether or not they are
 	// still valid. A setting in neither Values nor Lost followed its default.
 	Values map[string]jsontext.Value `json:"values"`
-	// Lost are what it can't bring back, sorted: the keys of settings the group no longer has and of
-	// values of another kind than the setting's now, and "key.part" for a part a list setting's
+	// Lost are what it can't bring back, sorted: the keys of settings the group no longer has, of
+	// those an upgrade brought in later and of values of another kind than the setting's now, and "key.part" for a part a list setting's
 	// entries no longer have.
 	Lost []string `json:"lost"`
 }

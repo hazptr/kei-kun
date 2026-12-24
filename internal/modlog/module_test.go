@@ -38,7 +38,7 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, clock, log)
 	cfg := baseConfig()
-	m := New(core.Fixed(Settings{CacheTTL: cfg.CacheTTL}), core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts,
+	m := New(core.Fixed(cfg.Channels.in(Settings{CacheTTL: cfg.CacheTTL})), cfg.Channels.shared(), pool, posts,
 		c.Caches, c, nativeCases(false), clock, Pages{}, log)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages | gateway.IntentGuildMembers |
 		gateway.IntentGuildModeration}, log)

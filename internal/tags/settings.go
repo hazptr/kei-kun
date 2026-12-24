@@ -27,8 +27,6 @@ const (
 
 // Settings are the module's settings.
 type Settings struct {
-	// Shadow logs what the prefix form would answer and answers nothing; the commands work.
-	Shadow bool
 	// Prefix holds the prefixes that start a tag call in a message ("!cf"), separated by a space;
 	// "" turns the prefix form off.
 	Prefix string
@@ -38,9 +36,9 @@ type Settings struct {
 	ReplyPing bool
 }
 
-// DefaultSettings are the defaults: shadow mode, the "!" prefix, a 5 s cooldown, reply pings on.
+// DefaultSettings are the defaults: the "!" prefix, a 5 s cooldown, reply pings on.
 func DefaultSettings() Settings {
-	return Settings{Shadow: true, Prefix: "!", Cooldown: 5 * time.Second, ReplyPing: true}
+	return Settings{Prefix: "!", Cooldown: 5 * time.Second, ReplyPing: true}
 }
 
 // SettingsSpec describes the module's settings group.
@@ -51,7 +49,6 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "tags",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.String(keyPrefix, func(s *Settings) *string { return &s.Prefix }, settings.Opts{
 				Section: calls, Optional: true, Words: true,
 			}),
@@ -76,3 +73,6 @@ func (s Settings) Validate() error {
 	}
 	return errors.Join(errs...)
 }
+
+// OnNote is the note the module's mode control shows under On.
+func OnNote() core.Msg { return msgOnNote() }

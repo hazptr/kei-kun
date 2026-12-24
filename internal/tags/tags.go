@@ -101,7 +101,6 @@ type Module struct {
 	index    *index
 	prefixes prefixes                       // tags.prefix, split
 	cool     *reply.Cooldowns[snowflake.ID] // by channel
-	quiet    *reply.Cooldowns[snowflake.ID] // of the answers only logged, by channel
 	shadow   reply.Throttle                 // shadow mode's "would answer tag" lines
 	deletes  reply.Throttle                 // the "tag call not deleted" warnings
 	queue    *actionq.Queue                 // the prefix replies, off the chain, keyed by channel
@@ -111,8 +110,7 @@ type Module struct {
 	now      func() time.Time
 	log      *slog.Logger
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
-	// registered and fixed for the run: the prefix logs what it would answer, whatever
-	// tags.shadow says.
+	// registered and fixed for the run: the prefix logs what it would answer.
 	inShadow bool
 	// Post here (ADR 0033): infoPost copies /tags info's answer, tagPost /tag's under the tags'
 	// cooldown too, and listPost posts the list of the tags everyone may use.
@@ -146,7 +144,7 @@ func New(d Deps) *Module {
 	m := &Module{
 		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
 		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
-		cool: reply.NewCooldowns[snowflake.ID](maxChannels), quiet: reply.NewCooldowns[snowflake.ID](maxChannels),
+		cool:  reply.NewCooldowns[snowflake.ID](maxChannels),
 		queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
 		renderer: renderer{now: d.Now, pick: pick}, would: d.Would,
 		now: d.Now, log: log,
@@ -163,10 +161,6 @@ func (*Module) Name() string { return "tags" }
 // EnterShadow implements core.Shadowable: from here the prefix answers nothing and logs what it
 // would (the host registers neither /tag nor /tags). Called once, before the host starts it.
 func (m *Module) EnterShadow() { m.inShadow = true }
-
-// silentPrefix reports whether the prefix logs instead of answering: the module in Shadow, or
-// tags.shadow (s) while it is On.
-func (m *Module) silentPrefix(s *Settings) bool { return m.inShadow || s.Shadow }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -194,16 +188,12 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the tag count, tags.shadow as silent while it keeps the prefix
-// silent in a module On (ADR 0020 §1; in Shadow the host shows the mode), the prefix off, the
+// Health implements core.Reporter: the tag count, the prefix off, the
 // paused channels, the prefix calls left undeleted, the access checks the cache missed and the
 // reply queue. It loads the tags if the index job hasn't yet; a problem while they can't be.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	var h core.Health
-	if s.Shadow && !m.inShadow {
-		h.Silent = []string{"tags.shadow"}
-	}
 	snap := m.index.get()
 	if snap == nil {
 		if err := m.index.load(ctx); err != nil {

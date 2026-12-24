@@ -8,13 +8,15 @@ Unused routes: https://gone.example.org/index.json
 * Would announce: 0
 Unsent posts: 1
 
-== posts off: ok
-* Posts: Off
-Unsent posts being deleted: 1
+== no channel at all: degraded
+! degraded No channel. Choose one
+  fix: extannounce/channel
+* Would announce: 0
+Unsent posts: 1
 
 == database down: degraded
 ! degraded Status not available
-* Posts: Off
+* Would announce: 0
 
 == none waiting: ok
 

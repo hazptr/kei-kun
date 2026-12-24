@@ -999,12 +999,14 @@ func TestPurgeQueued(t *testing.T) {
 	}
 }
 
-// liveShared is a shared settings group a test changes.
-type liveShared struct{ v atomic.Pointer[core.Shared] }
+// liveLogs are the log channels, which a test changes.
+type liveLogs struct {
+	v atomic.Pointer[[]snowflake.ID]
+}
 
-func (l *liveShared) Current() core.Shared { return *l.v.Load() }
+func (l *liveLogs) current() []snowflake.ID { return *l.v.Load() }
 
-func (l *liveShared) set(logs core.LogChannels) { l.v.Store(&core.Shared{Logs: logs}) }
+func (l *liveLogs) set(ids ...snowflake.ID) { l.v.Store(&ids) }
 
 // TestPurgeRechecked: what a purge finds when its turn comes. Pinned meanwhile: kept. Waited too long
 // (what it picked may have grown too old for a bulk delete), no longer allowed, or the pins can't be
@@ -1013,66 +1015,66 @@ func TestPurgeRechecked(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name         string
-		change       func(e testEnv, c *clock, s *liveShared, ids []snowflake.ID)
+		change       func(e testEnv, c *clock, s *liveLogs, ids []snowflake.ID)
 		state, cause string
 		kept         int // of ids, one of them kept though the purge ran
 		result       string
 	}{
-		{"nothing changed", func(testEnv, *clock, *liveShared, []snowflake.ID) {}, StateDone, "", -1, "3 deleted"},
-		{"waited two minutes", func(_ testEnv, c *clock, _ *liveShared, _ []snowflake.ID) { c.add(maxQueued) }, StateDone, "", -1, "3 deleted"},
+		{"nothing changed", func(testEnv, *clock, *liveLogs, []snowflake.ID) {}, StateDone, "", -1, "3 deleted"},
+		{"waited two minutes", func(_ testEnv, c *clock, _ *liveLogs, _ []snowflake.ID) { c.add(maxQueued) }, StateDone, "", -1, "3 deleted"},
 		{
-			"waited longer", func(_ testEnv, c *clock, _ *liveShared, _ []snowflake.ID) { c.add(maxQueued + 1) },
+			"waited longer", func(_ testEnv, c *clock, _ *liveLogs, _ []snowflake.ID) { c.add(maxQueued + 1) },
 			StateFailed, "busy", 0, "Failed: busy",
 		},
 		{
-			"one pinned", func(e testEnv, _ *clock, _ *liveShared, ids []snowflake.ID) { e.rest.Pin(ids[1], testNow()) },
+			"one pinned", func(e testEnv, _ *clock, _ *liveLogs, ids []snowflake.ID) { e.rest.Pin(ids[1], testNow()) },
 			StateDone, "", 1, "2 of 3 deleted",
 		},
 		{
-			"pins without an answer", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"pins without an answer", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.rest.Fail(discordtest.MethodGetChannelPins, errors.New("connection reset"))
 			}, StateFailed, "pins", 0, "Failed: pins unreadable",
 		},
 		{
-			"pins refused", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"pins refused", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.rest.Fail(discordtest.MethodGetChannelPins, refusal(rest.JSONErrorCodeMissingAccess))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the moderator's role taken", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"the moderator's role taken", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.client.Caches.AddMember(discord.Member{User: discord.User{ID: staffID}, GuildID: discordtest.GuildID})
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the moderator gone", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"the moderator gone", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.client.Caches.RemoveMember(discordtest.GuildID, staffID)
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"denied in the channel", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"denied in the channel", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.cacheChannel(strings.ReplaceAll(channelJSON(noManage), noManage.String(), general.String()))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the bot without the history", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) {
+			"the bot without the history", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
 				e.cacheChannel(strings.ReplaceAll(channelJSON(botBlind), botBlind.String(), general.String()))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"channel deleted", func(e testEnv, _ *clock, _ *liveShared, _ []snowflake.ID) { e.client.Caches.RemoveChannel(general) },
+			"channel deleted", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) { e.client.Caches.RemoveChannel(general) },
 			StateFailed, "unknown_channel", 0, "Failed: channel deleted",
 		},
 		{
-			"a log channel now", func(_ testEnv, _ *clock, s *liveShared, _ []snowflake.ID) {
-				s.set(core.LogChannels{Mod: modLog, Messages: general})
+			"a log channel now", func(_ testEnv, _ *clock, s *liveLogs, _ []snowflake.ID) {
+				s.set(modLog, general)
 			}, StateFailed, "log_channel", 0, "Failed: log channel",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			gate, c, shared := newGate(), newClock(), &liveShared{}
-			shared.set(core.LogChannels{Mod: modLog})
-			e := newChannelEnv(t, envOpts{rest: gate.wrap, wait: time.Nanosecond, now: c.now, shared: shared})
+			gate, c, logs := newGate(), newClock(), &liveLogs{}
+			logs.set(modLog)
+			e := newChannelEnv(t, envOpts{rest: gate.wrap, wait: time.Nanosecond, now: c.now, logs: logs.current})
 			e.fill(general, 2)
 			ids := make([]snowflake.ID, 3)
 			for i := range ids {
@@ -1084,7 +1086,7 @@ func TestPurgeRechecked(t *testing.T) {
 			if got := e.purgeIn(t, general, purgeArgs{count: 3, member: 9}); got != "Queued." {
 				t.Fatalf("answer %q", got)
 			}
-			tt.change(e, c, shared, ids)
+			tt.change(e, c, logs, ids)
 			close(gate.release)
 			<-e.mod.queue.Settled()
 			want := ids
@@ -1178,15 +1180,10 @@ func TestPurgeReason(t *testing.T) {
 // TestLogChannels: none of them can be purged, nor their threads.
 func TestLogChannels(t *testing.T) {
 	t.Parallel()
-	for name, logs := range map[string]core.LogChannels{
-		"messages":       {Messages: general},
-		"members":        {Members: general},
-		"member updates": {MemberUpdates: general},
-		"mod":            {Mod: general},
-	} {
+	for name, logs := range map[string][]snowflake.ID{"first": {general, modLog}, "last": {modLog, general}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newChannelEnv(t, envOpts{shared: core.Fixed(core.Shared{Logs: logs})})
+			e := newChannelEnv(t, envOpts{logs: func() []snowflake.ID { return logs }})
 			for _, ch := range []snowflake.ID{general, thread} {
 				e.fill(ch, 1)
 				if got := e.purgeIn(t, ch, purgeArgs{count: 1}); got != "Log channel." {

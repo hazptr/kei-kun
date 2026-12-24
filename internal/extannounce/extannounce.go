@@ -170,12 +170,11 @@ func (m *Module) Jobs() []core.Job {
 	return []core.Job{core.Every("send", func() time.Duration { return runEvery }, m.run)}
 }
 
-// run is one run: the change log handed off, the outbox sent (while posts are off, its unsent
-// rows deleted instead, so turning posts on again posts only what changes from then on), then
-// the daily purge. Only the database's errors are returned.
+// run is one run: the change log handed off, the outbox sent, then the daily
+// purge. Only the database's errors are returned.
 func (m *Module) run(ctx context.Context) error {
 	s := m.settings.Current()
-	if err := m.handoff(ctx, &s); err != nil {
+	if err := m.handoff(ctx); err != nil {
 		return err
 	}
 	if err := m.send(ctx, &s); err != nil && !errors.Is(err, errBudget) {
@@ -189,14 +188,14 @@ func (m *Module) run(ctx context.Context) error {
 
 // handoff moves change log rows into the outbox (ADR 0017 §5), a transaction of at most
 // handoffRows change sets at a time (handOne), until fewer come back or the budget is spent.
-func (m *Module) handoff(ctx context.Context, s *Settings) error {
+func (m *Module) handoff(ctx context.Context) error {
 	budget, cancel := m.handoffCtx(ctx)
 	defer cancel()
 	for budget.Err() == nil {
 		var n int
 		err := db.InTx(budget, m.pool, func(tx pgx.Tx) error {
 			var err error
-			n, err = m.handOne(ctx, budget, tx, s)
+			n, err = m.handOne(ctx, budget, tx)
 			return err
 		})
 		if err != nil {
@@ -213,11 +212,11 @@ func (m *Module) handoff(ctx context.Context, s *Settings) error {
 }
 
 // handOne is one handoff transaction: it reads the cursor and the next handoffRows change sets
-// after it, inserts a row per set while posts are on (none while off) and moves the cursor to
+// after it, inserts a row per set and moves the cursor to
 // the last set read, or past the purged IDs when rows after it expired unread, so an expiry is
 // noted once and the cursor doesn't stay behind the purge. The cursor and the rows commit
 // together, so a failure leaves both as they were. It returns the number of sets read.
-func (m *Module) handOne(ctx, budget context.Context, tx pgx.Tx, s *Settings) (int, error) {
+func (m *Module) handOne(ctx, budget context.Context, tx pgx.Tx) (int, error) {
 	cursor, err := readCursor(budget, tx, m.guild)
 	if err != nil {
 		return 0, err
@@ -231,34 +230,19 @@ func (m *Module) handOne(ctx, budget context.Context, tx pgx.Tx, s *Settings) (i
 		m.noteExpired(ctx, cursor)
 		next = purged
 	}
-	if len(cs) > 0 && s.Enabled {
+	if len(cs) > 0 {
 		due := m.now()
 		for i := range cs {
 			if err := insertPost(budget, tx, m.guild, &cs[i], due); err != nil {
 				return 0, err
 			}
 		}
-	}
-	if len(cs) > 0 {
 		next = max(next, cs[len(cs)-1].ID)
 	}
 	if next == cursor {
 		return 0, nil
 	}
 	return len(cs), setCursor(budget, tx, m.guild, next)
-}
-
-// dropUnsent deletes every unsent outbox row while posts are off, logged at info with their
-// number.
-func (m *Module) dropUnsent(ctx context.Context) error {
-	n, err := deleteUnsentPosts(ctx, m.pool, m.guild)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		m.log.InfoContext(ctx, "unsent posts deleted: posts are off", slog.Int64("posts", n))
-	}
-	return nil
 }
 
 // noteExpired records that change log rows after cursor were purged before they were handed
@@ -292,10 +276,9 @@ func (m *Module) purge(ctx context.Context) error {
 	return nil
 }
 
-// Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): Off while posts are off, with the
-// unsent posts the next run deletes; otherwise the unsent posts, in Shadow those logged as would
+// Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): the unsent posts, in Shadow those logged as would
 // announce, a group per channel whose next post waits after a failed attempt and each route whose
-// URL is no repository; a problem per repository whose posts have no channel, per channel that
+// URL is no repository; a problem while no channel is set at all, else per repository whose posts have none, per channel that
 // keeps failing, and for an hour after posts were dropped or changes expired.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
@@ -308,14 +291,6 @@ func (m *Module) Health(ctx context.Context) core.Health {
 
 func (m *Module) report(ctx context.Context, h *core.Health) error {
 	s := m.settings.Current()
-	if !s.Enabled {
-		h.Headline(msgHealthPosts(), msgHealthOff())
-		n, err := countUnsent(ctx, m.pool, m.guild)
-		if err == nil && n > 0 {
-			h.Figure(msgHealthDeleting(), core.Count(n))
-		}
-		return err
-	}
 	if m.inShadow {
 		h.Headline(msgHealthWould(), core.Count(m.wouldAnnounce.Load()))
 	}
@@ -327,6 +302,10 @@ func (m *Module) report(ctx context.Context, h *core.Health) error {
 	routes := s.routes()
 	chans := map[string]snowflake.ID{}
 	var noChannel []core.Problem
+	anywhere := s.Channel != 0 || len(s.Routes) > 0
+	if !anywhere {
+		noChannel = []core.Problem{{State: core.StateDegraded, Text: msgHealthNoChannel(), Fix: core.FixSetting(Name, keyChannel)}}
+	}
 	for _, hd := range heads {
 		unsent += hd.Pending
 		r, _, state, err := m.idx.Repository(ctx, m.pool, hd.URL)
@@ -338,12 +317,12 @@ func (m *Module) report(ctx context.Context, h *core.Health) error {
 		}
 		if ch := s.channelFor(routes, hd.URL); ch != 0 {
 			chans[hd.URL] = ch
-			continue
+		} else if anywhere {
+			noChannel = append(noChannel, core.Problem{
+				State: core.StateDegraded, Subject: core.Literal(extindex.ShownRepo(r)), Text: msgHealthNoChannel(),
+				Fix: core.FixSetting(Name, "routes"),
+			})
 		}
-		noChannel = append(noChannel, core.Problem{
-			State: core.StateDegraded, Subject: core.Literal(extindex.ShownRepo(r)), Text: msgHealthNoChannel(),
-			Fix: core.FixSetting(Name, "routes"),
-		})
 	}
 	var unused []core.Value
 	for _, rt := range s.Routes {

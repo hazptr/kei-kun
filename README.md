@@ -34,7 +34,7 @@ in Go with Postgres, as one container.
   an owner, a uses counter, an optional embed and placeholders for the caller, the channel, the
   arguments, the date and a random choice. Managers edit them with `/tags` or in the dashboard; the
   dashboard's import and `kei-kun tags import` read Carl-bot's tags, translating its common
-  TagScript idioms. Starts in shadow mode.
+  TagScript idioms. Off by default, with a shadow mode.
 - **Auto responses** ([docs](docs/autoresp.md)): rules answering messages that match an exact text, a
   start, a word, a part or a regular expression, with captures and placeholders in the response,
   channel lists and a cooldown, and optionally deleting the message. The answer can also be a tag. Made on the dashboard, with a
@@ -65,7 +65,7 @@ docker compose logs -f kei-kun
 Open the dashboard, **Add to server**, and pick the server (without the dashboard: the
 `invite_url` of the log's `binding: not bound`): the bot binds to it and starts serving it. Setup
 continues in the dashboard: channels, roles and each module's settings on its Settings pages
-([dashboard](docs/dashboard.md)). Anti-spam starts in shadow mode. Intents, permissions and going
+([dashboard](docs/dashboard.md)). Every module starts off. Intents, permissions and going
 live: [docs/setup.md](docs/setup.md).
 
 ## Documentation

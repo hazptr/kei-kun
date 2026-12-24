@@ -78,10 +78,10 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 	}
 }
 
-// testSilent is main's silent labels: tags.shadow's, and the key itself for the rest.
+// testSilent is main's silent labels: github.hints', and the key itself for the rest.
 func testSilent(key string) core.Msg {
-	if key == "tags.shadow" {
-		return core.Msg{ID: "tags.settings.shadow.label", Pattern: "Prefix: silent"}
+	if key == "github.hints" {
+		return core.Msg{ID: "github.settings.hints.silent", Pattern: "Hints: Shadow"}
 	}
 	return core.Literal(key)
 }
@@ -121,7 +121,7 @@ type fakeHealth struct{}
 func (fakeHealth) Health(context.Context) []core.ModuleHealth {
 	return []core.ModuleHealth{
 		{Module: "antispam", Mode: core.ModeShadow, Label: core.Literal("Anti-spam"), Group: "antispam", Host: core.HostStats{Handled: 3, QueuedBytes: 2048, DroppedProtected: 1}},
-		{Module: "tags", Label: core.Literal("Tags"), Group: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow"}}},
+		{Module: "github", Label: core.Literal("GitHub"), Group: "github", Mode: core.ModeOn, Health: core.Health{Silent: []string{"github.hints"}}},
 		{Module: "levels", Label: core.Literal("Levels"), Group: "levels", Mode: core.ModeOff},
 		{Module: "dashboard", Label: core.Literal("Dashboard"), State: core.StateDegraded, Health: core.Health{
 			Problems: []core.Problem{{State: core.StateDegraded, Text: core.Literal("Not reachable")}},

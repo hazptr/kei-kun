@@ -89,6 +89,7 @@ type Module struct {
 	guildID  snowflake.ID
 	settings core.Source[Settings]
 	shared   core.Source[core.Shared]
+	logs     func() []snowflake.ID // the channels the bot logs to, as set now
 	locales  serverLocale
 	access   scopeChecker
 	db       db.DBTX
@@ -144,18 +145,19 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionManageMess
 	discord.PermissionBanMembers | discord.PermissionModerateMembers |
 	discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 
-// New returns the module for the server guildID. acc answers antispam.exempt; locales renders the
-// honeypot notice's default text in the server locale. would keeps what Shadow skips.
-// global pauses its actions while a global
-// rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
-func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared], locales serverLocale,
-	acc scopeChecker, q db.DBTX, cs caseService, r discordREST, caches guildCache, self identity, posts poster,
+// New returns the module for the server guildID. logs are the channels the bot logs to as set now,
+// which get no honeypot notice. acc answers antispam.exempt; locales renders the honeypot notice's
+// default text in the server locale. would keeps what Shadow skips. global pauses its actions while a
+// global rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
+func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared],
+	logs func() []snowflake.ID, locales serverLocale, acc scopeChecker, q db.DBTX, cs caseService,
+	r discordREST, caches guildCache, self identity, posts poster,
 	would shadowLog, global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	s := &Module{
-		guildID: guildID, settings: settings, shared: shared, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
+		guildID: guildID, settings: settings, shared: shared, logs: logs, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
 		cases: cs, rest: r, caches: caches, self: self, posts: posts, would: would,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(),

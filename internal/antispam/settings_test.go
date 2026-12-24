@@ -189,7 +189,7 @@ func TestSettingsSpec(t *testing.T) {
 			choices = append(choices, c.Value+"="+c.Label.English())
 		}
 		got := field{f.Key, f.Kind, f.Optional, f.Section.English(), choices}
-		if w := want[i]; !reflect.DeepEqual(got, w) || f.Shadow {
+		if w := want[i]; !reflect.DeepEqual(got, w) {
 			t.Errorf("field %d = %+v, want %+v", i, got, w)
 		}
 	}

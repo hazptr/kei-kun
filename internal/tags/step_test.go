@@ -171,7 +171,8 @@ func TestStepShadow(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
-	e.set.change(func(s *Settings) { s.Shadow, s.Cooldown = true, 0 })
+	e.m.EnterShadow()
+	e.set.change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	if v := e.step(chanA, "!CF"); v != core.Pass {
 		t.Errorf("shadow verdict %v", v)
@@ -205,19 +206,19 @@ func TestStepShadow(t *testing.T) {
 	if !strings.Contains(e.logs.String(), `unlogged=3`) {
 		t.Errorf("no summary of the unlogged calls:\n%s", e.logs)
 	}
-	if h := e.m.Health(t.Context()); !slices.Equal(h.Silent, []string{"tags.shadow"}) {
+	if h := e.m.Health(t.Context()); len(h.Silent) != 0 {
 		t.Errorf("health %+v", h)
 	}
 }
 
-// TestStepShadowAsOn: a silent call is recorded only where On would answer: not in its own cooldown or
-// that of an answer in the channel, in a paused channel, or with nothing to send. It holds no answer up.
+// TestStepShadowAsOn: a call in Shadow is recorded only where On would answer: not in the channel's
+// cooldown, in a paused channel, or with nothing to send.
 func TestStepShadowAsOn(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
 	e.create("args", "{args}")
-	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.m.EnterShadow()
 	e.start()
 	step := func(name string, ch snowflake.ID, content string, want int) {
 		t.Helper()
@@ -234,45 +235,11 @@ func TestStepShadowAsOn(t *testing.T) {
 	step("another channel", chanB, "!cf", 1)
 	e.clk.advance(5 * time.Second)
 	step("after it", chanA, "!cf", 1)
-	if !e.m.cool.Allow(chanA, chanA, e.clk.now(), 10*time.Second) {
-		t.Error("a silent call holds an answer up")
-	}
-	e.clk.advance(5 * time.Second)
-	step("in an answer's cooldown", chanA, "!cf", 0)
 	e.m.cool.Pause(chanB, e.clk.now())
 	step("paused", chanB, "!cf", 0)
 	e.settle()
 	if len(e.sent()) != 0 {
 		t.Error("sent a message")
-	}
-}
-
-// TestStepModuleShadow: in module Shadow (ADR 0020 §1) the prefix logs and passes whatever
-// tags.shadow says (here off), and health names no silent switch: the host shows the mode.
-func TestStepModuleShadow(t *testing.T) {
-	t.Parallel()
-	for _, inner := range []bool{false, true} {
-		e := newEnv(t)
-		e.create("cf", "Cloudflare")
-		e.set.change(func(s *Settings) { s.Shadow = inner })
-		e.m.EnterShadow()
-		e.start()
-		if v := e.step(chanA, "!cf"); v != core.Pass {
-			t.Errorf("tags.shadow %v: verdict %v, want pass", inner, v)
-		}
-		e.settle()
-		if len(e.sent()) != 0 {
-			t.Errorf("tags.shadow %v: Shadow sent a message", inner)
-		}
-		if !strings.Contains(e.logs.String(), `msg="would answer tag"`) {
-			t.Errorf("tags.shadow %v: log lacks the shadow line:\n%s", inner, e.logs)
-		}
-		if n := len(e.would.Take()); n != 1 {
-			t.Errorf("tags.shadow %v: %d shadow log entries", inner, n)
-		}
-		if h := e.m.Health(t.Context()); len(h.Silent) != 0 {
-			t.Errorf("tags.shadow %v: silent %q in Shadow", inner, h.Silent)
-		}
 	}
 }
 
@@ -577,7 +544,7 @@ func TestStepNeverCallsDiscord(t *testing.T) {
 	e.step(chanA, "!cf")
 	e.step(chanB, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: 5})
 	e.step(chanB, "!nope")
-	e.set.change(func(s *Settings) { s.Shadow = true })
+	e.m.EnterShadow()
 	e.step(threadA, "!cf")
 	done()
 	if n := len(e.rest.Calls()); n != 0 {
@@ -597,11 +564,11 @@ func TestHealth(t *testing.T) {
 	e.create("cf", "x")
 	e.set.change(func(s *Settings) { s.Prefix = "" })
 	cases := []healthtest.Case{{Name: "prefix off", Health: e.m.Health(t.Context())}}
-	e.set.change(func(s *Settings) { s.Prefix, s.Shadow = "!", true })
+	e.set.change(func(s *Settings) { s.Prefix = "!" })
 	e.m.queue.Enqueue(t.Context(), actionq.Item{Key: 1, Size: 1 << 10})
 	e.m.deleteFails.Add(2)
 	e.m.accessMisses.Add(1)
-	cases = append(cases, healthtest.Case{Name: "prefix silent, a reply waiting", Health: e.m.Health(t.Context())})
+	cases = append(cases, healthtest.Case{Name: "a reply waiting", Health: e.m.Health(t.Context())})
 	e.m.index = newIndex(discordtest.GuildID, func(context.Context, func(db.DBTX) error) error { return errors.New("database down") })
 	healthtest.Golden(t, append(cases, healthtest.Case{Name: "not loaded", Health: e.m.Health(t.Context())}))
 }

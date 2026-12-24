@@ -261,8 +261,8 @@ export interface HealthQueue {
  * SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
  */
 export interface SilentSwitch {
-  key: string; // its setting key, "<group>.<key>" ("tags.shadow")
-  label: string; // its silent state as the settings name it ("Prefix: silent")
+  key: string; // its setting key, "<group>.<key>" ("github.hints")
+  label: string; // its silent state as the settings name it ("Hints: Shadow")
 }
 /**
  * HostStats is what the host counted for a module since start.
@@ -387,6 +387,10 @@ export interface FeatureModule {
    * none.
    */
   offNote: string;
+  /**
+   * OnNote is shown under its On: what the module does once it runs; "" none.
+   */
+  onNote: string;
 }
 /**
  * ServiceModule is a core service's health row: no mode controls it.

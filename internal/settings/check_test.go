@@ -44,9 +44,7 @@ func TestCheckSpec(t *testing.T) {
 		{"valid", func(*Spec[sample]) {}, ""},
 		{"unlisted struct field", func(s *Spec[sample]) { s.Fields = s.Fields[:len(s.Fields)-1] }, "settings.sample.Inner.Limit has no field"},
 		{"unlisted first field", func(s *Spec[sample]) { s.Fields = s.Fields[1:] }, "settings.sample.Shadow has no field"},
-		{"shadow default false", withDefault(func(v *sample) { v.Shadow = false }), "shadow must default to true"},
 		{"duplicate keys", replace("limit", Int("count", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "main"})), `key "count": listed twice`},
-		{"two shadows", replace("on", Shadow(func(s *sample) *bool { return &s.On })), "2 shadow fields, want at most one"},
 		{"one leaf, two fields", add(Int("count2", func(s *sample) *int { return &s.Count }, Opts{Section: "main"})), `keys "count" and "count2" both set Count`},
 		{"accessor outside T", add(Int("ext", func(*sample) *int { return &outside }, Opts{Section: "main"})), `key "ext": accessor doesn't reach a field of settings.sample`},
 		{"accessor nil", add(Int("nil", func(*sample) *int { return nil }, Opts{Section: "main"})), `key "nil": accessor returns nil`},
@@ -68,7 +66,7 @@ func TestCheckSpec(t *testing.T) {
 		{"placeholder duration", replace("wait", Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main", Placeholder: true})), `key "wait": Opts.Placeholder is for a string`},
 		{"placeholder channel", replace("room", Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", Placeholder: true})), `key "room": Opts.Placeholder is for a string`},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},
-		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of the shadow section's heading`},
+		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": this package's namespace`},
 		{"no module", func(s *Spec[sample]) { s.Module = "" }, `module ""`},
 		{"no default", func(s *Spec[sample]) { s.Default = nil }, "no default"},
 		{"default invalid", withDefault(func(v *sample) { v.Count = -1 }), "default doesn't validate: count: must not be negative"},
@@ -128,11 +126,6 @@ func TestCheckSpec(t *testing.T) {
 		{"section label", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "label"})), `key "limit": section "label": reserved for message IDs`},
 		{"section help", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "help"})), `key "limit": section "help": reserved for message IDs`},
 		{"section section", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "section"})), `key "limit": section "section": reserved for message IDs`},
-		{
-			"another field in mode", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "mode"})),
-			`key "on": section "mode" holds the shadow toggle alone`,
-		},
-		{"mode not first", func(s *Spec[sample]) { s.Fields = append(s.Fields[1:], s.Fields[0]) }, `section "mode": want it first`},
 		{"scope in a field's section", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}} }, ""},
 		{"scope in a section of its own", func(s *Spec[sample]) {
 			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "exempt"}, {Scope: "sample.quiet", Section: "exempt"}}
@@ -142,7 +135,6 @@ func TestCheckSpec(t *testing.T) {
 		{"scope twice", func(s *Spec[sample]) {
 			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}, {Scope: "sample.exempt", Section: "main"}}
 		}, `scope "sample.exempt": listed twice`},
-		{"scope in mode", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "mode"}} }, `scope "sample.exempt": section "mode" holds the shadow toggle alone`},
 		{"scope section not a key part", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "Main"}} }, `scope "sample.exempt": section "Main": want [a-z][a-z0-9_]*`},
 		{"section of its own", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "other"})), ""},
 	}
@@ -215,9 +207,6 @@ func TestCheckSpecMessages(t *testing.T) {
 		}},
 		{"help", without("sample.settings.wait.help"), []string{"message sample.settings.wait.help: not in"}},
 		{"section", without("sample.settings.section.main"), []string{"message sample.settings.section.main: not in"}},
-		{"builtin", without("sample.settings.shadow.label", "settings.settings.section.mode"), []string{
-			"message settings.settings.section.mode: not in", "message sample.settings.shadow.label: not in",
-		}},
 		{"empty label", with(map[core.MsgID]string{"sample.settings.count.label": ""}), []string{"message sample.settings.count.label: empty"}},
 		{"blank help", with(map[core.MsgID]string{"sample.settings.wait.help": " \t"}), []string{"message sample.settings.wait.help: empty"}},
 		{"empty title and choice", with(map[core.MsgID]string{"sample.settings.title": "", "sample.settings.mode.a": ""}), []string{
@@ -250,8 +239,7 @@ func TestCheckSpecMessages(t *testing.T) {
 	}
 }
 
-// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's
-// section's in the settings namespace (its label and help its group's), record fields under their setting, then a scope line's
+// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, record fields under their setting, then a scope line's
 // section when no field names it.
 func TestMessageIDs(t *testing.T) {
 	t.Parallel()
@@ -260,8 +248,8 @@ func TestMessageIDs(t *testing.T) {
 	got := MessageIDs(s)
 	want := []core.MsgID{
 		"ladder.settings.title",
-		"settings.settings.section.mode", "ladder.settings.shadow.label", "ladder.settings.shadow.help",
-		"ladder.settings.section.escalation", "ladder.settings.steps.label", "ladder.settings.steps.help",
+		"ladder.settings.section.escalation", "ladder.settings.shadow.label", "ladder.settings.shadow.help",
+		"ladder.settings.steps.label", "ladder.settings.steps.help",
 		"ladder.settings.steps.action.label", "ladder.settings.steps.action.help",
 		"ladder.settings.steps.action.warn", "ladder.settings.steps.action.timeout", "ladder.settings.steps.action.ban",
 		"ladder.settings.steps.span.label", "ladder.settings.steps.span.help",

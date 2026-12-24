@@ -91,12 +91,12 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 		settings: settings, shared: shared, db: q, posts: posts, caches: c,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
 		self: self, native: native, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
-		log: log.With(slog.String("module", "modlog")),
+		log: log.With(slog.String("module", Name)),
 	}
 }
 
 // Name implements core.Module.
-func (s *Module) Name() string { return "modlog" }
+func (s *Module) Name() string { return Name }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -150,14 +150,18 @@ func (s *Module) post(ctx context.Context, channelID snowflake.ID, embeds ...dis
 // messageLogged is the channel rule: message events in channelID are logged unless it, or parent
 // (the thread's parent channel; 0 for none or not known), is a log channel or ignored. So a thread
 // or forum post is judged by its channel.
-func messageLogged(logs core.LogChannels, ignored []snowflake.ID, channelID, parent snowflake.ID) bool {
-	all := []snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod}
+func messageLogged(logs, ignored []snowflake.ID, channelID, parent snowflake.ID) bool {
 	for _, id := range []snowflake.ID{channelID, parent} {
-		if id != 0 && (slices.Contains(all, id) || slices.Contains(ignored, id)) {
+		if id != 0 && (slices.Contains(logs, id) || slices.Contains(ignored, id)) {
 			return false
 		}
 	}
 	return true
+}
+
+// logChannels are the channels the logs post to under set, the mod log's included; 0 for one unset.
+func (s *Module) logChannels(set *Settings) []snowflake.ID {
+	return []snowflake.ID{set.LogMessages, set.LogMembers, set.LogMemberUpdates, s.shared.Current().Logs.Mod}
 }
 
 // scope is what the rules decide for message events in one channel.
@@ -178,9 +182,9 @@ func (s *Module) scope(channelID snowflake.ID) scope {
 	if th, ok := ch.(discord.GuildThread); known && ok && th.ParentID() != nil {
 		parent = *th.ParentID()
 	}
-	logs := s.shared.Current().Logs
-	logged := messageLogged(logs, s.settings.Current().IgnoredChannels, channelID, parent)
-	return scope{logged: logged, record: logged && known, parent: parent, logCh: logs.Messages}
+	set := s.settings.Current()
+	logged := messageLogged(s.logChannels(&set), set.IgnoredChannels, channelID, parent)
+	return scope{logged: logged, record: logged && known, parent: parent, logCh: set.LogMessages}
 }
 
 // record is how events under sc are recorded in message_log.
@@ -361,7 +365,7 @@ func (s *Module) onBulkDelete(ctx context.Context, e *gwext.GuildMessageDeleteBu
 // a log channel is set, and post it when one is.
 
 func (s *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
-	s.post(ctx, s.shared.Current().Logs.Members, JoinEmbed(e.Member.User, s.now()))
+	s.post(ctx, s.settings.Current().LogMembers, JoinEmbed(e.Member.User, s.now()))
 	qctx, cancel := db.Bound(ctx)
 	defer cancel()
 	return insertMemberEvent(qctx, s.db, joinedEvent(e.GuildID, e.Member, s.now()))
@@ -373,14 +377,14 @@ func (s *Module) onLeave(ctx context.Context, e *events.GuildMemberLeave) error 
 	if p, ok := s.pending.take(e.User.ID); ok {
 		s.postAction(ctx, p, e.User.Username)
 	}
-	s.post(ctx, s.shared.Current().Logs.Members, LeaveEmbed(e.User, e.Member, s.now()))
+	s.post(ctx, s.settings.Current().LogMembers, LeaveEmbed(e.User, e.Member, s.now()))
 	qctx, cancel := db.Bound(ctx)
 	defer cancel()
 	return insertMemberEvent(qctx, s.db, ev)
 }
 
 func (s *Module) onMemberUpdate(ctx context.Context, e *events.GuildMemberUpdate) error {
-	s.post(ctx, s.shared.Current().Logs.MemberUpdates, MemberUpdateEmbeds(e.OldMember, e.Member, s.now())...)
+	s.post(ctx, s.settings.Current().LogMemberUpdates, MemberUpdateEmbeds(e.OldMember, e.Member, s.now())...)
 	if ev, ok := renamedEvent(e.GuildID, e.OldMember, e.Member, s.now()); ok {
 		qctx, cancel := db.Bound(ctx)
 		defer cancel()

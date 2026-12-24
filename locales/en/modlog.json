@@ -38,6 +38,34 @@
   "@settings.title": {
     "description": "Settings form: heading of the logging settings group (message, member and moderation logs)."
   },
+  "settings.section.log_channels": "Log channels",
+  "@settings.section.log_channels": {
+    "description": "Settings form: heading of the section with the channels the logs post to."
+  },
+  "settings.log_messages.label": "Messages",
+  "@settings.log_messages.label": {
+    "description": "Settings form: label of the channel the message log (edits, deletes) posts to."
+  },
+  "settings.log_messages.help": "Edits, deletes and bulk deletes. No channel: off.",
+  "@settings.log_messages.help": {
+    "description": "Settings form: help under the message log channel: what it logs."
+  },
+  "settings.log_members.label": "Members",
+  "@settings.log_members.label": {
+    "description": "Settings form: label of the channel the member log (joins, leaves) posts to."
+  },
+  "settings.log_members.help": "Joins and leaves. No channel: off.",
+  "@settings.log_members.help": {
+    "description": "Settings form: help under the member log channel: what it logs."
+  },
+  "settings.log_member_updates.label": "Member updates",
+  "@settings.log_member_updates.label": {
+    "description": "Settings form: label of the channel the member update log posts to."
+  },
+  "settings.log_member_updates.help": "Nickname, role and server avatar changes. No channel: off.",
+  "@settings.log_member_updates.help": {
+    "description": "Settings form: help under the member update log channel: what it logs."
+  },
   "settings.section.message_logging": "Message logging",
   "@settings.section.message_logging": {
     "description": "Settings form: heading of the section about logging message edits and deletes."

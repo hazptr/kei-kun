@@ -35,9 +35,6 @@ type envSetting struct {
 func envSettings() []envSetting {
 	return []envSetting{
 		{"access", "staff_roles", []string{"STAFF_ROLE_IDS"}},
-		{"shared", "log_messages", []string{"LOG_CHANNEL_MESSAGES", "LOG_CHANNEL_ID"}},
-		{"shared", "log_members", []string{"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"}},
-		{"shared", "log_member_updates", []string{"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"}},
 		{"shared", "log_mod", []string{"LOG_CHANNEL_MOD", "LOG_CHANNEL_ID"}},
 		{"antispam", "honeypot_channel", []string{"HONEYPOT_CHANNEL_ID"}},
 		{"antispam", "honeypot_action", []string{"HONEYPOT_ACTION"}},
@@ -47,8 +44,11 @@ func envSettings() []envSetting {
 		{"antispam", "duplicate_min_text_length", []string{"DUPLICATE_MIN_TEXT_LENGTH"}},
 		{"antispam", "duplicate_timeout", []string{"DUPLICATE_TIMEOUT"}},
 		{"antispam", "alert_role", []string{"ANTISPAM_ALERT_ROLE_ID"}},
-		{"modlog", "ignored_channels", []string{"LOG_IGNORED_CHANNEL_IDS"}},
-		{"modlog", "message_cache_ttl", []string{"MESSAGE_CACHE_TTL"}},
+		{modlog.Name, modlog.KeyLogMessages, []string{"LOG_CHANNEL_MESSAGES", "LOG_CHANNEL_ID"}},
+		{modlog.Name, modlog.KeyLogMembers, []string{"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"}},
+		{modlog.Name, modlog.KeyLogMemberUpdates, []string{"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"}},
+		{modlog.Name, "ignored_channels", []string{"LOG_IGNORED_CHANNEL_IDS"}},
+		{modlog.Name, "message_cache_ttl", []string{"MESSAGE_CACHE_TTL"}},
 	}
 }
 
@@ -109,26 +109,21 @@ func seedAccess(guild snowflake.ID) func(get func(string) string) (access.Settin
 	}
 }
 
-// seedShared reads the shared group: the log channels, each from its own variable or else
-// LOG_CHANNEL_ID.
+// seedShared reads the shared group: the mod log's channel.
 func seedShared(get func(string) string) (core.Shared, error) {
 	r := &envReader{get: get}
 	s := settings.DefaultShared()
-	fallback := r.id("LOG_CHANNEL_ID")
-	pick := func(key string) snowflake.ID {
-		if id := r.id(key); id != 0 {
-			return id
-		}
-		return fallback
-	}
-	s.Logs = core.LogChannels{
-		Messages:      pick("LOG_CHANNEL_MESSAGES"),
-		Members:       pick("LOG_CHANNEL_MEMBERS"),
-		MemberUpdates: pick("LOG_CHANNEL_MEMBER_UPDATES"),
-		Mod:           pick("LOG_CHANNEL_MOD"),
-	}
+	s.Logs.Mod = r.logChannel("LOG_CHANNEL_MOD", r.id("LOG_CHANNEL_ID"))
 	r.validate(s)
 	return s, errors.Join(r.errs...)
+}
+
+// logChannel is the log channel variable names, or else fallback, LOG_CHANNEL_ID's.
+func (r *envReader) logChannel(variable string, fallback snowflake.ID) snowflake.ID {
+	if id := r.id(variable); id != 0 {
+		return id
+	}
+	return fallback
 }
 
 // seedAntispam reads anti-spam's group. Whether anti-spam acts is its module mode, Off on a fresh
@@ -164,7 +159,12 @@ func seedAntispam(get func(string) string) (antispam.Settings, error) {
 func seedModlog(get func(string) string) (modlog.Settings, error) {
 	r := &envReader{get: get}
 	d := modlog.DefaultSettings()
+	fallback := r.id("LOG_CHANNEL_ID")
 	s := modlog.Settings{
+		LogMessages:      r.logChannel("LOG_CHANNEL_MESSAGES", fallback),
+		LogMembers:       r.logChannel("LOG_CHANNEL_MEMBERS", fallback),
+		LogMemberUpdates: r.logChannel("LOG_CHANNEL_MEMBER_UPDATES", fallback),
+
 		IgnoredChannels: r.ids("LOG_IGNORED_CHANNEL_IDS"),
 		CacheTTL:        r.duration("MESSAGE_CACHE_TTL", d.CacheTTL),
 		LogTTL:          d.LogTTL,          // no variable: set on the dashboard or with the CLI

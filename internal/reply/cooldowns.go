@@ -56,14 +56,6 @@ func (c *Cooldowns[K]) Allow(key K, ch snowflake.ID, now time.Time, d time.Durat
 	return true
 }
 
-// Active reports whether key would get no answer in channel ch at now: its cooldown runs or the channel
-// is paused.
-func (c *Cooldowns[K]) Active(key K, ch snowflake.ID, now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return now.Before(c.held[ch]) || now.Before(c.until[key])
-}
-
 // Until is when key's cooldown in channel ch, or ch's pause, ends: the later one, zero without
 // either.
 func (c *Cooldowns[K]) Until(key K, ch snowflake.ID) time.Time {

@@ -120,13 +120,7 @@ func TestCooldownsByKey(t *testing.T) {
 	if !c.Allow("a", 1, now, time.Minute) || !c.Allow("b", 1, now, time.Minute) || c.Allow("a", 1, now, time.Minute) {
 		t.Error("keys share a cooldown")
 	}
-	if !c.Active("a", 1, now) || c.Active("a", 1, now.Add(time.Minute)) || c.Active("c", 1, now) {
-		t.Error("active: want a's alone, for a minute")
-	}
 	c.Pause(1, now)
-	if !c.Active("c", 1, now) || c.Active("c", 2, now) {
-		t.Error("active: want the paused channel's")
-	}
 	if c.Allow("c", 1, now, 0) || !c.Allow("c", 2, now, 0) {
 		t.Error("the pause isn't the channel's")
 	}

@@ -149,7 +149,7 @@ func newHarness(t *testing.T) *harness {
 	s := extindex.DefaultSettings()
 	s.Repositories = []extindex.Repository{{URL: testURL, Link: extindex.LinkAPK}}
 	h.ix.set(s)
-	h.set.set(Settings{Enabled: true, Channel: 1})
+	h.set.set(Settings{Channel: 1})
 	h.restart()
 	return h
 }

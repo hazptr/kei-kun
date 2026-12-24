@@ -247,7 +247,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
 	// No printer: these tests never start the notice's job.
-	m := New(guildID, settings, core.Fixed(core.Shared{}), i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c,
+	m := New(guildID, settings, core.Fixed(core.Shared{}), noLogs, i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c,
 		nopPoster{}, &shadowlogtest.Log{}, nil, now, slog.New(logs))
 	if size != nil {
 		m.size = size

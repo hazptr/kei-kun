@@ -174,7 +174,7 @@ type sharedSource struct {
 func (s *sharedSource) Current() core.Shared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return core.Shared{Logs: core.LogChannels{Mod: s.mod, Messages: 9}}
+	return core.Shared{Logs: core.LogChannels{Mod: s.mod}}
 }
 
 func (s *sharedSource) set(mod snowflake.ID) {

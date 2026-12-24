@@ -126,15 +126,6 @@ func deleteUnsentPosts(ctx context.Context, q db.DBTX, guild snowflake.ID) (int6
 	return n, nil
 }
 
-// countUnsent counts the unsent rows.
-func countUnsent(ctx context.Context, q db.DBTX, guild snowflake.ID) (int, error) {
-	n, err := queries.New().CountUnsent(ctx, q, db.ID64(guild))
-	if err != nil {
-		return 0, fmt.Errorf("count unsent posts: %w", err)
-	}
-	return int(n), nil
-}
-
 // deleteSentPosts deletes the rows sent before cutoff.
 func deleteSentPosts(ctx context.Context, q db.DBTX, guild snowflake.ID, cutoff time.Time) (int64, error) {
 	n, err := queries.New().DeleteSentPosts(ctx, q, queries.DeleteSentPostsParams{GuildID: db.ID64(guild), Cutoff: cutoff})

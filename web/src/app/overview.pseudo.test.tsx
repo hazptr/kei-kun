@@ -40,7 +40,7 @@ const modules: ModuleStatus[] = [
         fix: { invite: "https://example.com", join: false, group: "", key: "", title: "" },
       }),
     ],
-    silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
+    silent: [{ key: "github.hints", label: "Hints: Shadow" }],
     queues: [
       {
         label: "Replies",
@@ -83,7 +83,7 @@ const values = [
   "73",
   "74",
   "75",
-  "Prefix: silent",
+  "Hints: Shadow",
   "HTTP 404",
   "Slow",
   "Replies",

@@ -155,10 +155,8 @@ func (m *Module) purgeKindRefusal(p place) core.Msg {
 
 // inLogs reports whether p is a log channel, or a thread of one.
 func (m *Module) inLogs(p place) bool {
-	logs := m.shared.Current().Logs
-	return slices.ContainsFunc([]snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod}, func(id snowflake.ID) bool {
-		return id != 0 && (id == p.ch.ID() || id == p.perms.ID())
-	})
+	logs := m.logs()
+	return slices.Contains(logs, p.ch.ID()) || slices.Contains(logs, p.perms.ID())
 }
 
 // purgeQueryOf reads o. Its Before and After must be messages of p: a wrong ID would move the bound

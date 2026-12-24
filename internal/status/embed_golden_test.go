@@ -47,7 +47,7 @@ func wellRows() []core.ModuleHealth {
 		rows = append(rows, row(fmt.Sprintf("F%d", i), core.ModeOn, core.Health{Groups: headline("Value", v)}))
 	}
 	return append(rows,
-		row("Tags", core.ModeShadow, core.Health{Silent: []string{"tags.shadow", "tags.x"}, Groups: headline("Tags", core.Count(47))}),
+		row("Tags", core.ModeShadow, core.Health{Silent: []string{"github.hints", "tags.x"}, Groups: headline("Tags", core.Count(47))}),
 		row("Levels", core.ModeOff, core.Health{}), row("Emoji", core.ModeOff, core.Health{}), row("Commands", "", core.Health{}))
 }
 

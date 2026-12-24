@@ -38,14 +38,14 @@ import (
 
 // defaultSettings is every group at its defaults, as fixed sources.
 func defaultSettings() botSettings {
-	return botSettings{
+	return botSettings{ // extannounce needs a channel to be healthy
 		modes:       allModes(core.ModeOn),
 		shared:      group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
 		access:      group[access.Settings]{src: core.Fixed(access.SettingsSpec(0).Default())},
 		antispam:    group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
 		modlog:      group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
 		extensions:  group[extindex.Settings]{src: core.Fixed(extindex.DefaultSettings())},
-		extannounce: group[extannounce.Settings]{src: core.Fixed(extannounce.DefaultSettings())},
+		extannounce: group[extannounce.Settings]{src: core.Fixed(extannounce.Settings{Channel: 7})},
 		extlookup:   group[extlookup.Settings]{src: core.Fixed(extlookup.DefaultSettings())},
 		github:      group[github.Settings]{src: core.Fixed(github.DefaultSettings())},
 		tags:        group[tags.Settings]{src: core.Fixed(tags.DefaultSettings())},
@@ -187,9 +187,9 @@ func TestSeedEquivalence(t *testing.T) {
 		{
 			"log channel fallback",
 			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11"},
-			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
+			core.Shared{Logs: core.LogChannels{Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			asDefault,
-			mlDefault,
+			withModlog(mlDefault, func(s *modlog.Settings) { s.LogMessages, s.LogMembers, s.LogMemberUpdates = 1, 1, 1 }),
 		},
 		{
 			"every variable",
@@ -201,9 +201,12 @@ func TestSeedEquivalence(t *testing.T) {
 				"ANTISPAM_ALERT_ROLE_ID": "41", "LOG_IGNORED_CHANNEL_IDS": "30 31",
 				"MESSAGE_CACHE_TTL": "24h",
 			},
-			core.Shared{Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en", Bot: settings.DefaultShared().Bot},
+			core.Shared{Logs: core.LogChannels{Mod: 23}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			full,
-			withModlog(mlDefault, func(s *modlog.Settings) { s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour }),
+			withModlog(mlDefault, func(s *modlog.Settings) {
+				s.LogMessages, s.LogMembers, s.LogMemberUpdates = 20, 21, 22
+				s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour
+			}),
 		},
 	}
 	// STAFF_ROLE_IDS seeds access.staff_roles.
@@ -277,7 +280,7 @@ func TestDatabaseWins(t *testing.T) {
 		"extlookup":   {"group": "extlookup", "version": "1", "seeded": "false", "valid": "true"},
 		"github":      {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 		"filing":      {"group": "filing", "version": "1", "seeded": "false", "valid": "true"},
-		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
+		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true"},
 		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true"},
 		"mod":         {"group": "mod", "version": "1", "seeded": "false", "valid": "true"},
 		"emoji":       {"group": "emoji", "version": "1", "seeded": "false", "valid": "true"},
@@ -308,10 +311,10 @@ func TestEnvVariablesSetTheirKeys(t *testing.T) {
 	}
 	want := map[string][]string{ // variable -> "group key", spec order
 		"STAFF_ROLE_IDS":             {"access staff_roles"},
-		"LOG_CHANNEL_ID":             {"shared log_messages", "shared log_members", "shared log_member_updates", "shared log_mod"},
-		"LOG_CHANNEL_MESSAGES":       {"shared log_messages"},
-		"LOG_CHANNEL_MEMBERS":        {"shared log_members"},
-		"LOG_CHANNEL_MEMBER_UPDATES": {"shared log_member_updates"},
+		"LOG_CHANNEL_ID":             {"shared log_mod", "modlog log_messages", "modlog log_members", "modlog log_member_updates"},
+		"LOG_CHANNEL_MESSAGES":       {"modlog log_messages"},
+		"LOG_CHANNEL_MEMBERS":        {"modlog log_members"},
+		"LOG_CHANNEL_MEMBER_UPDATES": {"modlog log_member_updates"},
 		"LOG_CHANNEL_MOD":            {"shared log_mod"},
 		"HONEYPOT_CHANNEL_ID":        {"antispam honeypot_channel"},
 		"HONEYPOT_ACTION":            {"antispam honeypot_action"},
@@ -488,21 +491,21 @@ func TestInvalidStoredGroup(t *testing.T) {
 	}
 
 	// Shared invalid too: the modules using it are down, each listing every group's problems.
-	setStored(t, pool, "shared", `{"log_members": "y", "log_mod": "x"}`)
+	setStored(t, pool, "shared", `{"locale": 5, "log_mod": "x"}`)
 	set, _ = load(t, pool, base())
 	set.modes = allModes(core.ModeOn)
 	if set.shared.src != nil || set.modlog.src == nil {
 		t.Fatalf("shared %+v, modlog %v", set.shared, set.modlog.src)
 	}
 	rows, _ = health(t, set, pool)
-	if ml := rows["modlog"]; ml.Worst() != core.StateDown || !slices.Equal(fixes(ml), []string{"shared.log_members", "shared.log_mod"}) {
+	if ml := rows["modlog"]; ml.Worst() != core.StateDown || !slices.Equal(fixes(ml), []string{"shared.log_mod", "shared.locale"}) {
 		t.Errorf("modlog health = %+v", ml)
 	}
-	want := []string{"shared.log_members", "shared.log_mod", "antispam.duplicate_channels"}
+	want := []string{"shared.log_mod", "shared.locale", "antispam.duplicate_channels"}
 	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), want) {
 		t.Errorf("antispam health = %+v", as)
 	}
-	if md := rows["mod"]; md.Worst() != core.StateDown || !slices.Equal(fixes(md), []string{"shared.log_members", "shared.log_mod"}) {
+	if md := rows["mod"]; md.Worst() != core.StateDown || !slices.Equal(fixes(md), []string{"shared.log_mod", "shared.locale"}) {
 		t.Errorf("mod health = %+v", md)
 	}
 	for _, m := range []string{"logpost", "access", "tags", "status"} {
@@ -610,15 +613,17 @@ func TestSeedEnvByBinding(t *testing.T) {
 	}{
 		{
 			"adopted", binding.ViaAdopt,
-			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
+			core.Shared{Logs: core.LogChannels{Mod: 2}, Locale: "en", Bot: settings.DefaultShared().Bot},
 			antispam.DefaultSettings(),
-			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) { s.CacheTTL = 24 * time.Hour }),
+			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) {
+				s.LogMessages, s.LogMembers, s.LogMemberUpdates, s.CacheTTL = 1, 1, 1, 24*time.Hour
+			}),
 			nil,
 		},
 		{
 			"joined", binding.ViaJoin,
 			settings.DefaultShared(), antispam.DefaultSettings(), modlog.DefaultSettings(),
-			[]string{"LOG_CHANNEL_ID", "LOG_CHANNEL_MOD", "MESSAGE_CACHE_TTL"},
+			[]string{"LOG_CHANNEL_MOD", "LOG_CHANNEL_ID", "MESSAGE_CACHE_TTL"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

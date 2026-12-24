@@ -519,6 +519,14 @@ func msgNothing() core.Msg {
 	}
 }
 
+// msgOnNote: "Answers prefix calls and /tag."
+func msgOnNote() core.Msg {
+	return core.Msg{
+		ID:      "tags.on_note",
+		Pattern: "Answers prefix calls and /tag.",
+	}
+}
+
 // msgOptAlias: "The new alias"
 func msgOptAlias() core.Msg {
 	return core.Msg{

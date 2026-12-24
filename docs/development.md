@@ -636,13 +636,12 @@ module:
    (not pointer), joined with `errors.Join`; a cross-field rule names the field to change. An ID or
    list that must be set is a `Validate` rule: the kinds themselves allow unset. See
    [Field errors](#field-errors) for the message.
-2. `DefaultSettings()`: safe values, shadow on. Empty lists are `nil`; each call returns fresh
+2. `DefaultSettings()`: safe values. Empty lists are `nil`; each call returns fresh
    slices, since the value becomes a read-only snapshot.
 3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z][a-z0-9_]*`, each in a section
    (`Opts.Section`, the key of the form's heading), a section's fields listed together;
-   `settings.Shadow` if one feature of the module should be able to stay silent while it runs (an
-   inner switch, section `mode`, listed first; the module's own Off/Shadow/On is its mode in the
-   `modules` group, [architecture.md](architecture.md#module-modes)). Its
+   no on/off or shadow switch for the module, whose mode in the `modules` group is the only one
+   ([architecture.md](architecture.md#module-modes)). Their
    text goes in the module's catalog file ([Settings text](#settings-text)). Bounds stay in
    `Validate`, not in the field's help.
 4. A test: `settings.CheckSpec(SettingsSpec(), i18ntest.English(t))`, plus `Validate` cases checking
@@ -662,9 +661,7 @@ module:
 **Sections.** Every field has a section key (`CheckSpec` refuses a missing one, and a section
 whose fields are split by another): the dashboard groups the form by it, in spec order, under the
 section's message. Name it after what the fields do, in a word or two (`honeypot`, `duplicates`,
-`log_channels`; their titles `Honeypot`, `Duplicate messages`, `Log channels`). `settings.Shadow`
-comes with section `mode`, which holds nothing else and comes first (`CheckSpec` enforces it), as
-anti-spam does (Mode, Honeypot, Duplicate messages, Alerts, Exemptions).
+`log_channels`; their titles `Honeypot`, `Duplicate messages`, `Log channels`).
 
 **Access and scopes.** Who may do what is the access service
 ([access.md](access.md), [ADR 0018](adr/0018-access-control.md)): a feature declares capabilities
@@ -681,14 +678,13 @@ section's heading after its fields, or a heading of its own; the groups are edit
 scope is, in the `access` group.
 
 ```go
-func DefaultSettings() Settings { return Settings{Shadow: true, Reply: "pong"} }
+func DefaultSettings() Settings { return Settings{Reply: "pong"} }
 
 func SettingsSpec() settings.Spec[Settings] {
 	return settings.Spec[Settings]{
 		Name: "ping", Module: "ping",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.String("reply", func(s *Settings) *string { return &s.Reply },
 				settings.Opts{Section: "reply", MaxLen: 2000}),
 		},
@@ -811,8 +807,8 @@ are owned by `internal/settings`), with IDs the spec's keys derive ([ADR
 | Text | Message ID |
 |---|---|
 | Title | `<group>.settings.title` |
-| Section | `<group>.settings.section.<section>` (`mode`: `settings.settings.section.mode`), a scope line's too |
-| Label, help | `<group>.settings.<key>.label`, `.help` (`settings.Shadow`: `settings.settings.shadow.…`) |
+| Section | `<group>.settings.section.<section>`, a scope line's too |
+| Label, help | `<group>.settings.<key>.label`, `.help` |
 | Choice | `<group>.settings.<key>.<value>` (none for a `settings.LiteralEnum`) |
 | Record field | `<group>.settings.<key>.<item>.label`, `.help`, `.<value>` |
 

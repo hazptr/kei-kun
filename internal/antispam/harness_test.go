@@ -181,7 +181,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	would := &shadowlogtest.Log{}
 	live := &liveSettings{v: settings}
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
-	m := New(guildID, live, core.Fixed(shared), i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
+	m := New(guildID, live, core.Fixed(shared), noLogs, i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
 		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, posts, would, nil, tc.now, log)
 	if cfg.Shadow {
 		m.EnterShadow()
@@ -612,3 +612,6 @@ func (l *liveSettings) set(f func(*Settings)) {
 	defer l.mu.Unlock()
 	f(&l.v)
 }
+
+// noLogs is a bot that logs nowhere.
+func noLogs() []snowflake.ID { return nil }

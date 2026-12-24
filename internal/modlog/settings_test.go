@@ -106,11 +106,9 @@ func TestSettingsSpec(t *testing.T) {
 		if want := i.Key != "message_cache_ttl"; i.Protected != want {
 			t.Errorf("%s: protected %v, want %v", i.Key, i.Protected, want)
 		}
-		if i.Shadow {
-			t.Errorf("%s: modlog only observes, it has no shadow mode", i.Key)
-		}
 	}
 	want := []string{
+		"log_messages channel Log channels", "log_members channel Log channels", "log_member_updates channel Log channels",
 		"ignored_channels channels Message logging", "message_cache_ttl duration Message logging",
 		"message_log_ttl duration Message logging", "member_events_ttl duration Member history",
 		"attachment_copies bool Attachment copies", "attachment_max_size int Attachment copies",

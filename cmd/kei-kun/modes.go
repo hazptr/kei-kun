@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -277,8 +278,8 @@ func newFieldText(catalog *i18n.Catalog, guild snowflake.ID) (fieldText, error) 
 	return t, nil
 }
 
-// silentLabel names an inner switch by its setting key ("tags.shadow") as its silent state reads
-// ("Prefix: silent"): what core.Health.Silent's keys show as on /status, the Overview and the
+// silentLabel names an inner switch by its setting key ("github.hints") as its silent state reads
+// ("Hints: Shadow"): what core.Health.Silent's keys show as on /status, the Overview and the
 // Modules page (ADR 0020 §1). A key that is no inner switch reads as itself.
 func (t fieldText) silentLabel(key string) core.Msg {
 	if m, ok := t.silent[key]; ok {
@@ -290,7 +291,7 @@ func (t fieldText) silentLabel(key string) core.Msg {
 // title is the group's title.
 func (t fieldText) title(group string) core.Msg { return t.titles[group] }
 
-// label is the label of the setting key ("shared.log_messages"), or the key itself.
+// label is the label of the setting key ("shared.log_mod"), or the key itself.
 func (t fieldText) label(key string) core.Msg {
 	if m, ok := t.labels[key]; ok {
 		return m
@@ -298,27 +299,9 @@ func (t fieldText) label(key string) core.Msg {
 	return core.Literal(key)
 }
 
-// modlogCategories are modlog's log categories: the shared log channels it posts to, with
-// each one's setting key, in the shared group's order (ADR 0020 §5: the Modules page's
-// "Posting").
-func modlogCategories() []struct {
-	key string
-	ch  func(core.LogChannels) snowflake.ID
-} {
-	return []struct {
-		key string
-		ch  func(core.LogChannels) snowflake.ID
-	}{
-		{"shared.log_messages", func(l core.LogChannels) snowflake.ID { return l.Messages }},
-		{"shared.log_members", func(l core.LogChannels) snowflake.ID { return l.Members }},
-		{"shared.log_member_updates", func(l core.LogChannels) snowflake.ID { return l.MemberUpdates }},
-		{"shared.log_mod", func(l core.LogChannels) snowflake.ID { return l.Mod }},
-	}
-}
-
 // modesView gives the dashboard's Modules page the feature modules: their modes offered, the mode
 // each runs in and the one stored now (the modules group, read per call), since when each runs
-// so, its settings group, modlog's log categories that post (shared, read per call), and the
+// so, its settings group, the logs modlog posts (its settings and shared, read per call), and the
 // group's problems.
 type modesView struct {
 	features []settings.Feature
@@ -327,6 +310,7 @@ type modesView struct {
 	since    map[string]time.Time
 	groups   map[string]string // a feature module's settings group, by module: the first it registered
 	shared   core.Source[core.Shared]
+	modlog   core.Source[modlog.Settings]
 	text     fieldText
 }
 
@@ -334,7 +318,8 @@ type modesView struct {
 func newModesView(b *featureBuild, set botSettings, text fieldText) modesView {
 	v := modesView{
 		features: features(), group: set.modulesGroup, running: b.running,
-		since: map[string]time.Time{}, groups: map[string]string{}, shared: orEmpty(set.shared.src), text: text,
+		since: map[string]time.Time{}, groups: map[string]string{}, shared: orEmpty(set.shared.src),
+		modlog: set.modlog.src, text: text,
 	}
 	for _, f := range v.features {
 		v.since[f.Name] = b.since(f.Name)
@@ -371,9 +356,10 @@ func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 		}
 		m := dashboard.ModuleMode{
 			Name: f.Name, Label: label, Modes: offered, Running: v.running[f.Name], Stored: stored[f.Name],
-			Since: v.since[f.Name], Group: v.groups[f.Name], OffNote: offNoteOf(f.Name),
+			Since: v.since[f.Name], Group: v.groups[f.Name],
 		}
-		if f.Name == "modlog" {
+		m.OffNote, m.OnNote = notesOf(f.Name)
+		if f.Name == modlog.Name {
 			m.Posting = v.posting()
 		}
 		out = append(out, m)
@@ -404,27 +390,33 @@ func shadowFeatures(text fieldText) []shadowlog.FeatureInfo {
 	return out
 }
 
-// offNoteOf is the note name's mode control shows under Off (staticModules); zero for none.
-func offNoteOf(name string) core.Msg {
+// notesOf are the notes name's mode control shows under Off and On (staticModules); zero for none.
+func notesOf(name string) (off, on core.Msg) {
 	mods := staticModules()
 	for i := range mods {
 		if mods[i].name == name {
-			return mods[i].offNote
+			return mods[i].offNote, mods[i].onNote
 		}
 	}
-	return core.Msg{}
+	return core.Msg{}, core.Msg{}
 }
 
-// posting are the labels of modlog's log categories whose channel is set now; empty, not nil,
-// when none is.
+// posting are the labels of the log channels modlog posts to that are set now, its own, then the mod
+// log's; empty, not nil, when none is.
 func (v modesView) posting() []core.Msg {
-	logs := v.shared.Current().Logs
 	out := []core.Msg{}
-	for _, c := range modlogCategories() {
-		if c.ch(logs) != 0 {
-			out = append(out, v.text.label(c.key))
+	add := func(id snowflake.ID, key string) {
+		if id != 0 {
+			out = append(out, v.text.label(key))
 		}
 	}
+	if v.modlog != nil { // nil: its group is invalid, so it is Down
+		set := v.modlog.Current()
+		add(set.LogMessages, modlog.Name+"."+modlog.KeyLogMessages)
+		add(set.LogMembers, modlog.Name+"."+modlog.KeyLogMembers)
+		add(set.LogMemberUpdates, modlog.Name+"."+modlog.KeyLogMemberUpdates)
+	}
+	add(v.shared.Current().Logs.Mod, "shared.log_mod")
 	return out
 }
 

@@ -20,7 +20,7 @@ type row struct {
 	version   int64
 	updatedAt time.Time
 	updatedBy snowflake.ID // 0: the seed, or a CLI write naming nobody
-	via       string       // how the version was written (ViaSeed, ViaCLI, ViaDashboard); "" unknown
+	via       string       // how the version was written (ViaSeed, ViaCLI, ViaDashboard, ViaUpgrade); "" unknown
 }
 
 // newRow converts the columns every row query returns.

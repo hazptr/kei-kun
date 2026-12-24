@@ -179,8 +179,8 @@ func messageFiles(atts []Attachment, now time.Time) []MessageFile {
 // channels answers GET /channels: the logged channels that hold messages (text, announcement,
 // forum, media, and voice and stage channels for their text chat), by position.
 func (s *Module) channels(*http.Request) (Channels, error) {
-	logs := s.shared.Current().Logs
-	ignored := s.settings.Current().IgnoredChannels
+	set := s.settings.Current()
+	logs := s.logChannels(&set)
 	out := Channels{Channels: []Channel{}}
 	for c := range s.caches.ChannelsForGuild(s.pages.GuildID) {
 		switch c.Type() {
@@ -189,7 +189,7 @@ func (s *Module) channels(*http.Request) (Channels, error) {
 		default: // categories, directories and threads (found under their channel)
 			continue
 		}
-		if !messageLogged(logs, ignored, c.ID(), 0) {
+		if !messageLogged(logs, set.IgnoredChannels, c.ID(), 0) {
 			continue
 		}
 		ch := Channel{ID: c.ID(), Name: c.Name(), Type: int(c.Type()), Position: c.Position()}
@@ -232,9 +232,9 @@ func (s *Module) parseMessages(r *http.Request) (logFilter, error) {
 // channels and the log channels, the set the channel rule refuses (messageLogged). Rows recorded
 // before a channel was ignored are hidden with it, and shown again if it is un-ignored.
 func (s *Module) hiddenChannels() []snowflake.ID {
-	logs := s.shared.Current().Logs
-	out := slices.Clone(s.settings.Current().IgnoredChannels)
-	for _, id := range []snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod} {
+	set := s.settings.Current()
+	out := slices.Clone(set.IgnoredChannels)
+	for _, id := range s.logChannels(&set) {
 		if id != 0 {
 			out = append(out, id)
 		}

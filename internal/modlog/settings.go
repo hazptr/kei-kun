@@ -11,6 +11,16 @@ import (
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
+// Name is the module's name and settings group.
+const Name = "modlog"
+
+// The keys of the log channels, which main reads for the channels no feature may purge.
+const (
+	KeyLogMessages      = "log_messages"
+	KeyLogMembers       = "log_members"
+	KeyLogMemberUpdates = "log_member_updates"
+)
+
 // The setting keys Validate names.
 const (
 	keyMessageCacheTTL = "message_cache_ttl"
@@ -47,8 +57,13 @@ const (
 	maxAttachBudget = 500
 )
 
-// Settings are modlog's settings. The log channels are shared (core.Shared.Logs).
+// Settings are modlog's settings. The mod log's channel is shared (core.Shared.Logs).
 type Settings struct {
+	// The channel each log posts to; 0 turns the log off.
+	LogMessages      snowflake.ID // edits, deletes, bulk deletes
+	LogMembers       snowflake.ID // joins, leaves
+	LogMemberUpdates snowflake.ID // nickname, role, server avatar changes
+
 	IgnoredChannels []snowflake.ID // no message logging (log channels are always ignored)
 	CacheTTL        time.Duration
 	LogTTL          time.Duration // how long recorded edits and deletes are kept (message_log)
@@ -88,7 +103,7 @@ func (s Settings) Validate() error {
 }
 
 // DefaultSettings are modlog's defaults: a week of cached messages, 30 days of recorded edits and
-// deletes, three years of member history, no channel ignored; attachment copies on (they still
+// deletes, three years of member history, no log channel, none ignored; attachment copies on (they still
 // need MODLOG_ATTACHMENT_DIR), up to 8 MB a file and 20 GB in all.
 func DefaultSettings() Settings {
 	return Settings{
@@ -103,11 +118,20 @@ func SettingsSpec() settings.Spec[Settings] {
 		section     = "message_logging"
 		attachments = "attachment_copies"
 	)
+	logChannel := func(key string, f func(*Settings) *snowflake.ID) settings.Field[Settings] {
+		// Admin-only: staff could otherwise send logged message content elsewhere.
+		return settings.Channel(key, f, settings.Opts{
+			Section: "log_channels", ChannelTypes: settings.LogChannelTypes(), Protected: true, UnsetOff: true,
+		})
+	}
 	return settings.Spec[Settings]{
-		Name:    "modlog",
-		Module:  "modlog",
+		Name:    Name,
+		Module:  Name,
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
+			logChannel(KeyLogMessages, func(s *Settings) *snowflake.ID { return &s.LogMessages }),
+			logChannel(KeyLogMembers, func(s *Settings) *snowflake.ID { return &s.LogMembers }),
+			logChannel(KeyLogMemberUpdates, func(s *Settings) *snowflake.ID { return &s.LogMemberUpdates }),
 			// Admin-only, like the log channels: staff could otherwise turn logging off for a channel.
 			settings.Channels("ignored_channels", func(s *Settings) *[]snowflake.ID { return &s.IgnoredChannels }, settings.Opts{
 				Section: section, Protected: true,

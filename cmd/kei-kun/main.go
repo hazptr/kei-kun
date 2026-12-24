@@ -577,7 +577,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	}
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
-		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
+		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.set.logChannels(), d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
 			botSelf{d.client}, out.posts, d.shadow.For("antispam"), d.global, time.Now, d.log)
 		return as
 	})
@@ -691,14 +691,15 @@ func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, 
 
 // staticModule is a module's static declarations: its permissions and access, whether it is a
 // feature module the modules group sets the mode of (ADR 0020 §2), whether it offers Shadow
-// (a built one implements core.Shadowable exactly then), and the note its mode control shows
-// under Off (zero: none).
+// (a built one implements core.Shadowable exactly then), and the notes its mode control shows
+// under Off and On (zero: none).
 type staticModule struct {
 	name    string
 	st      settings.Static
 	feature bool
 	shadow  bool
 	offNote core.Msg
+	onNote  core.Msg
 }
 
 // noNativeCases is core.NativeCases while the mod module isn't built.
@@ -716,7 +717,7 @@ func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.
 	sm, built := fb.feature("mod", slices.Concat(set.shared.problems, set.mod.problems), func(out discordOut) core.Module {
 		m = mod.New(mod.Deps{
 			Settings: set.mod.src, GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
-			Locales: pick, Posts: out.posts, Shared: set.shared.src, Global: global, Section: sec, Now: time.Now, Log: log,
+			Locales: pick, Posts: out.posts, Shared: set.shared.src, LogChannels: set.logChannels(), Global: global, Section: sec, Now: time.Now, Log: log,
 		})
 		return m
 	})
@@ -740,7 +741,7 @@ func staticModules() []staticModule {
 		{name: "antispam", feature: true, shadow: true, offNote: antispam.OffNote(), st: settings.Static{
 			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
 		}},
-		{name: "tags", feature: true, shadow: true, st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
+		{name: "tags", feature: true, shadow: true, onNote: tags.OnNote(), st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
 		{name: autoresp.Name, feature: true, shadow: true, st: settings.Static{
 			Permissions: autoresp.Permissions, Capabilities: autoresp.Capabilities(), Scopes: autoresp.Scopes(),
 		}},
@@ -753,7 +754,7 @@ func staticModules() []staticModule {
 		{name: "github", feature: true, shadow: true, st: settings.Static{
 			Permissions: github.Permissions, Capabilities: github.Capabilities(), Scopes: github.Scopes(),
 		}},
-		{name: extannounce.Name, feature: true, shadow: true, st: settings.Static{Permissions: extannounce.Permissions}},
+		{name: extannounce.Name, feature: true, shadow: true, onNote: extannounce.OnNote(), st: settings.Static{Permissions: extannounce.Permissions}},
 		{name: extlookup.Name, feature: true, st: settings.Static{Permissions: extlookup.Permissions}},
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 	}
@@ -808,7 +809,7 @@ func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c 
 	return api, nil
 }
 
-// orEmpty is src, or the empty shared group (every log off, English) when shared is
+// orEmpty is src, or the empty shared group (no mod log, English) when shared is
 // invalid and src is nil.
 func orEmpty(src core.Source[core.Shared]) core.Source[core.Shared] {
 	if src == nil {

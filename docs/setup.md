@@ -229,6 +229,7 @@ detects, records and posts alerts titled `… skipped (shadow mode)`, and takes 
 GitHub and extension announcements have a Shadow too, for running beside an older bot: they log
 what they would send and send nothing, and register no commands ([tags.md](tags.md#modes),
 [autoresp.md](autoresp.md#modes), [sticky.md](sticky.md#modes), [levels.md](levels.md#modes), [github.md](github.md#modes), [extannounce.md](extannounce.md#modes)).
+On, they answer and post right after the restart, so beside an older bot use Shadow.
 Without the dashboard:
 
 ```sh

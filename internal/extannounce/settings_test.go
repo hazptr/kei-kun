@@ -17,10 +17,10 @@ func TestSettingsSpec(t *testing.T) {
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
-	if d := DefaultSettings(); d.Enabled || d.Channel != 0 || len(d.Routes) != 0 {
-		t.Errorf("defaults = %+v, want off", d)
+	if d := DefaultSettings(); d.Channel != 0 || len(d.Routes) != 0 {
+		t.Errorf("defaults = %+v, want no channel", d)
 	}
-	routes := SettingsSpec().Fields[2].Info()
+	routes := SettingsSpec().Fields[1].Info()
 	if routes.Key != keyRoutes || routes.MaxItems != maxRoutes || !routes.Items[0].NaturalKey || routes.Items[0].Key != fieldURL {
 		t.Errorf("routes = %+v", routes)
 	}
@@ -44,10 +44,8 @@ func TestSettingsValidate(t *testing.T) {
 		keys []string
 	}{
 		{"defaults", DefaultSettings(), nil},
-		{"off without a channel", Settings{Routes: nil}, nil},
-		{"on with a channel", Settings{Enabled: true, Channel: 7}, nil},
-		{"on with a route only", Settings{Enabled: true, Routes: []Route{route("https://a.example/i.json", 8)}}, nil},
-		{"on with neither", Settings{Enabled: true}, []string{keyChannel}},
+		{"a channel", Settings{Channel: 7}, nil},
+		{"a route only", Settings{Routes: []Route{route("https://a.example/i.json", 8)}}, nil},
 		{"route http", Settings{Routes: []Route{route("http://a.example/i.json", 8)}}, []string{"routes.1.url"}},
 		{"route without a channel", Settings{Routes: []Route{route("https://a.example/i.json", 0)}}, []string{"routes.1.channel"}},
 		{"same route after normalising", Settings{Routes: []Route{

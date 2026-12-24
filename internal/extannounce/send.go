@@ -131,14 +131,10 @@ func nextPost(heads []head, chans map[string]snowflake.ID, now time.Time) (chanH
 
 // send sends due outbox rows, oldest first per channel, for at most sendRows messages and
 // sendBudget, after dropping the rows past 7 days unsent and resolving each repository with
-// unsent rows (resolve). While posts are off it sends nothing and deletes the unsent rows
-// instead; in Shadow it renders them, logs each as would announce and deletes it (wouldSend).
+// unsent rows (resolve). In Shadow it renders them, logs each as would announce and deletes it (wouldSend).
 // Only the database's errors are returned, and errBudget when the budget ended during a read; a
 // row's failure is its state.
 func (m *Module) send(ctx context.Context, s *Settings) error {
-	if !s.Enabled {
-		return m.dropUnsent(ctx)
-	}
 	if err := m.dropExpired(ctx); err != nil {
 		return err
 	}

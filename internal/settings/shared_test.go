@@ -24,8 +24,8 @@ func TestSharedSpec(t *testing.T) {
 	}
 	got := make([]string, 0, len(fields))
 	for _, i := range fields {
-		if (!i.Optional && i.Kind != KindEnum) || i.Shadow {
-			t.Errorf("%s: want optional, no shadow", i.Key)
+		if !i.Optional && i.Kind != KindEnum {
+			t.Errorf("%s: want optional", i.Key)
 		}
 		// Where logs go and their language: staff mustn't change them for themselves.
 		if !i.Protected {
@@ -34,8 +34,7 @@ func TestSharedSpec(t *testing.T) {
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section.English())
 	}
 	want := []string{
-		"log_messages channel Log channels", "log_members channel Log channels",
-		"log_member_updates channel Log channels", "log_mod channel Log channels", "locale enum Language",
+		"log_mod channel Log channels", "locale enum Language",
 		"bot_status_type enum Bot profile", "bot_status_text string Bot profile", "bot_presence enum Bot profile",
 		"bot_description string Bot profile",
 	}
@@ -49,11 +48,10 @@ func TestSharedSpec(t *testing.T) {
 
 func TestSharedDecode(t *testing.T) {
 	t.Parallel()
-	doc := parseDoc(t, `{"log_messages": "1", "log_members": "2",
-		"log_member_updates": "3", "log_mod": "4"}`)
+	doc := parseDoc(t, `{"log_mod": "4"}`)
 	got, unknown, _, problems := load(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), doc)
 	want := core.Shared{
-		Logs:   core.LogChannels{Messages: 1, Members: 2, MemberUpdates: 3, Mod: 4},
+		Logs:   core.LogChannels{Mod: 4},
 		Locale: "en",
 		Bot:    core.BotProfile{StatusType: core.BotStatusNone, Presence: core.BotOnline},
 	}

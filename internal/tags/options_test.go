@@ -225,7 +225,7 @@ func TestStepDeleteCall(t *testing.T) {
 	}
 }
 
-// TestStepDeleteCallSkipped: no reply, no deletion: a call in cooldown, a silent prefix, the
+// TestStepDeleteCallSkipped: no reply, no deletion: a call in cooldown, the
 // module in Shadow, a member the tag isn't open to, a refused or failed send.
 func TestStepDeleteCallSkipped(t *testing.T) {
 	t.Parallel()
@@ -242,17 +242,6 @@ func TestStepDeleteCallSkipped(t *testing.T) {
 		e.settle()
 		if got := methods(e); len(got) != 2 || got[1] != fmt.Sprintf("%s %d 1", discordtest.MethodDeleteMessage, chanA) {
 			t.Errorf("calls %q, want only the first call answered and deleted", got)
-		}
-	})
-	t.Run("silent prefix", func(t *testing.T) {
-		t.Parallel()
-		e := deleteEnv(t)
-		e.set.change(func(s *Settings) { s.Shadow = true })
-		e.start()
-		e.step(chanA, "!cf")
-		e.settle()
-		if n := len(e.rest.Calls()); n != 0 {
-			t.Errorf("calls %q", methods(e))
 		}
 	})
 	t.Run("module shadow", func(t *testing.T) {

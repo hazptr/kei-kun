@@ -64,7 +64,7 @@ type noticeWant struct {
 	channel snowflake.ID // the honeypot channel
 	found   bool         // the channel is in the cache
 	forum   bool         // the channel is a forum: unsupported
-	log     bool         // the channel is one of shared's log channels
+	log     bool         // the channel is one the bot logs to
 	look    noticeLook   // the card's inputs
 }
 
@@ -194,12 +194,7 @@ func (s *Module) noticeWanted() (noticeWant, bool) {
 	if ch, ok := s.caches.Channel(cfg.HoneypotChannel); ok {
 		w.found, w.forum = true, ch.Type() == discord.ChannelTypeGuildForum
 	}
-	logs := shared.Logs
-	for _, id := range []snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod} {
-		if id == w.channel {
-			w.log = true
-		}
-	}
+	w.log = slices.Contains(s.logs(), w.channel)
 	return w, true
 }
 

@@ -49,7 +49,7 @@ func sampleSpec() settings.Spec[sample] {
 		Name: "sample", Module: "sample",
 		Default: func() sample { return sample{Shadow: true, Name: "hello", Mode: "a", Wait: 30 * time.Second, Count: 3} },
 		Fields: []settings.Field[sample]{
-			settings.Shadow(func(s *sample) *bool { return &s.Shadow }),
+			settings.Bool("shadow", func(s *sample) *bool { return &s.Shadow }, settings.Opts{Section: "main"}),
 			settings.String("name", func(s *sample) *string { return &s.Name }, settings.Opts{Section: "main"}),
 			settings.Enum("mode", func(s *sample) *mode { return &s.Mode },
 				[]settings.Choice{{Value: "a"}, {Value: "b"}}, settings.Opts{Section: "main"}),

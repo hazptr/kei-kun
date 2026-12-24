@@ -16,7 +16,6 @@ const Name = "extannounce"
 
 // Setting keys that Validate names, and the route record's fields.
 const (
-	keyEnabled = "enabled"
 	keyChannel = "channel"
 	keyRoutes  = "routes"
 
@@ -30,10 +29,9 @@ const (
 	maxURL    = 500
 )
 
-// Settings are the extannounce group (ADR 0017 §4): posts on or off, the default channel, and
-// per-repository routes.
+// Settings are the extannounce group (ADR 0017 §4): the default channel and per-repository
+// routes. Whether posts go out is the module's mode.
 type Settings struct {
-	Enabled bool
 	Channel snowflake.ID // posts of repositories without a route; 0 unset
 	Routes  []Route
 }
@@ -44,7 +42,7 @@ type Route struct {
 	Channel snowflake.ID
 }
 
-// DefaultSettings are the defaults: off, so a fresh install posts nothing.
+// DefaultSettings are the defaults: no channel, so nothing is posted.
 func DefaultSettings() Settings { return Settings{} }
 
 // textChannels are the channels posts can go to: text and announcement (ADR 0010 §2, §10).
@@ -64,7 +62,6 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  Name,
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Bool(keyEnabled, func(s *Settings) *bool { return &s.Enabled }, settings.Opts{Section: posts}),
 			settings.Channel(keyChannel, func(s *Settings) *snowflake.ID { return &s.Channel }, settings.Opts{
 				Section: posts, ChannelTypes: textChannels(),
 			}),
@@ -77,12 +74,9 @@ func SettingsSpec() settings.Spec[Settings] {
 
 // Validate reports what the module can't work with, by setting key; a route's problems are
 // named by record field (routes.2.url). It can't see the extensions group, so a route for a URL
-// that isn't a repository is health's to name.
+// that isn't a repository is health's to name, as is no channel at all.
 func (s Settings) Validate() error {
 	var errs []error
-	if s.Enabled && s.Channel == 0 && len(s.Routes) == 0 {
-		errs = append(errs, core.ErrRequiredWithout(keyChannel, keyRoutes))
-	}
 	first := make(map[string]int, len(s.Routes))
 	for i := range s.Routes {
 		r := &s.Routes[i]
@@ -120,3 +114,6 @@ func (s *Settings) channelFor(routes map[string]snowflake.ID, url string) snowfl
 	}
 	return s.Channel
 }
+
+// OnNote is the note the module's mode control shows under On.
+func OnNote() core.Msg { return msgOnNote() }

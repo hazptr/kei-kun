@@ -405,3 +405,9 @@ extensions.repositories      # the repositories the three repo modules read
   the module's Shadow. The inner silent switches are `tags.shadow`, `github.hints` and `github.fixed`. The rewards API's
   `syncs` is `on`, `off` or `shadow`. With `reward_roles` off the role syncs waiting are deleted, so turning it on
   gives nothing for the time before; *Resync*, refused while off, does. Migration `00060` keeps silent what was silent.
+- 2026-12-24, `one-switch`: **`tags.shadow` and `extannounce.enabled` are gone** (§1): On works, a trial is the module's
+  Shadow. The inner silent switches left are `github.hints` and `github.fixed`. Migration `00063` turns a module On that
+  one of them kept silent into Shadow, so there `/tag` and `/tags`, which `tags.shadow` left answering, stop until it is On.
+  Extension announcements On without a channel or route are Degraded; their posts wait, at most 7 days. Logging's own
+  channels (`log_messages`, `log_members`, `log_member_updates`) move from `shared` to `modlog` with their env seeds.
+  A purge and the honeypot notice, which stay out of every log channel, get them all from `main`, Logging Off too.

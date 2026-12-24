@@ -62,14 +62,6 @@ func msgHealthAttempts() core.Msg {
 	}
 }
 
-// msgHealthDeleting: "Unsent posts being deleted"
-func msgHealthDeleting() core.Msg {
-	return core.Msg{
-		ID:      "extannounce.health.deleting",
-		Pattern: "Unsent posts being deleted",
-	}
-}
-
 // msgHealthDropped: "{n, plural, one {# unsent post dropped: too old} other {# unsent posts dropped: too old}}"
 func msgHealthDropped(n int) core.Msg {
 	return core.Msg{
@@ -108,22 +100,6 @@ func msgHealthNoChannel() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.health.no_channel",
 		Pattern: "No channel. Choose one",
-	}
-}
-
-// msgHealthOff: "Off"
-func msgHealthOff() core.Msg {
-	return core.Msg{
-		ID:      "extannounce.health.off",
-		Pattern: "Off",
-	}
-}
-
-// msgHealthPosts: "Posts"
-func msgHealthPosts() core.Msg {
-	return core.Msg{
-		ID:      "extannounce.health.posts",
-		Pattern: "Posts",
 	}
 }
 
@@ -276,6 +252,14 @@ func msgNsfw() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.nsfw",
 		Pattern: "18+",
+	}
+}
+
+// msgOnNote: "Posts extension changes."
+func msgOnNote() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.on_note",
+		Pattern: "Posts extension changes.",
 	}
 }
 

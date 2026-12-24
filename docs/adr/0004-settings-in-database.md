@@ -696,3 +696,9 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   invalid only its feature is off, and the module runs.
 - 2026-12-23, `levels-split`: **shape migrations rewrite every audit row of the group**, not only the latest:
   versions can be restored now, and a restored revision must mean what it meant.
+- 2026-12-24, `one-switch`: **a removed or moved key leaves its old revisions as written.** Migration `00063`
+  gives each group it changes a new version, `via` `upgrade` with no actor, and doesn't rewrite the ones before
+  (`levels-split` did: there a key changed its meaning, here none does). The history shows what was stored; restoring
+  names the keys the group no longer has under "Not restored", and the ones a later upgrade brought into it, which stay
+  as they are instead of taking their default. The `settings.Shadow` builtin (§9), its section `mode`, `FieldInfo.Shadow`
+  and its rules in `CheckSpec` are gone: a module's mode is its only switch. `shared` keeps `log_mod`.

@@ -843,6 +843,7 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
               readOnly={readOnly || draft.save.isPending}
               onChange={(m) => draft.set(feature, m)}
               offNote={feature.offNote}
+              onNote={feature.onNote}
             />
             {readOnly && <Badge variant="secondary">{t("modes.readOnly")}</Badge>}
             {changed && (

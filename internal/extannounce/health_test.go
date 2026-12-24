@@ -33,20 +33,20 @@ func TestHealth(t *testing.T) {
 		return h
 	}
 	e := sendHarness(t, 7)
-	e.set.set(Settings{Enabled: true, Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
+	e.set.set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
 	e.queue(testURL, update("Alpha"))
 	noChannel := e.m.Health(e.ctx)
 	e.m.EnterShadow()
-	e.set.set(Settings{Enabled: true, Channel: 7})
+	e.set.set(Settings{Channel: 7})
 	shadow := e.m.Health(e.ctx)
 	e.set.set(Settings{})
-	off := e.m.Health(e.ctx)
+	nowhere := e.m.Health(e.ctx)
 	ctx, cancel := context.WithCancel(e.ctx)
 	cancel()
 	healthtest.Golden(t, []healthtest.Case{
 		{Name: "no channel, a route not used", Health: noChannel},
 		{Name: "shadow", Health: shadow},
-		{Name: "posts off", Health: off},
+		{Name: "no channel at all", Health: nowhere},
 		{Name: "database down", Health: e.m.Health(ctx)},
 		{Name: "none waiting", Health: waiting(0, "")},
 		{Name: "the channel's own problem", Health: waiting(1, reasonMissingAccess)},
@@ -61,7 +61,7 @@ func TestHealth(t *testing.T) {
 func TestHealthHeld(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	h.set.set(Settings{Enabled: true, Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
+	h.set.set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
 	h.queue(testURL, update("Alpha"))
 	h.invalidIndex()
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unused routes") != "" {

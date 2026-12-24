@@ -57,8 +57,7 @@ func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID
 
 // TestSettingsMessagesUsed: every settings message of the shipped English names a title,
 // section, field, record field or choice of a group in settingsList (settings.MessageIDs), the
-// reverse of CheckSpec's check. The settings namespace holds Shadow's and its section's only: no
-// group may be named settings, so no other spec names its messages.
+// reverse of CheckSpec's check. The settings namespace holds that package's own: no group names one.
 func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
@@ -75,10 +74,8 @@ func TestSettingsMessagesUsed(t *testing.T) {
 		t.Errorf("settings message %s: no group of settingsList has it", id)
 	}
 	for id := range named {
-		if ns, _, _ := strings.Cut(string(id), "."); ns == "settings" && !slices.Contains([]string{
-			"settings.settings.section.mode", "settings.settings.shadow.label", "settings.settings.shadow.help",
-		}, string(id)) {
-			t.Errorf("settings namespace message %s: not Shadow's", id)
+		if ns, _, _ := strings.Cut(string(id), "."); ns == "settings" {
+			t.Errorf("settings namespace message %s: a group's", id)
 		}
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -520,7 +521,8 @@ func TestModesView(t *testing.T) {
 	setStored(t, pool, settings.ModulesGroup, `{"antispam": "shadow", "levels": "loud", "bogus": "on"}`)
 	set, _ := load(t, pool, base())
 	set.modes = allModes(core.ModeOff) // as the bot started, before the change
-	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Messages: 1, Mod: 2}})}
+	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: 2}})}
+	set.modlog = group[modlog.Settings]{src: core.Fixed(modlog.Settings{LogMessages: 1})}
 	text := testText(t)
 	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), text, slog.New(slog.DiscardHandler))
 	mods, problems := newModesView(b, set, text).Modules()
@@ -549,6 +551,7 @@ func TestModesView(t *testing.T) {
 	// modlog On with no log channel set (ADR 0020 §7's rollout state) posts nothing: empty, not
 	// nil, so the page reads "Posting: off".
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{})}
+	set.modlog = group[modlog.Settings]{src: core.Fixed(modlog.Settings{})}
 	unset, _ := newModesView(b, set, text).Modules()
 	for _, m := range unset {
 		if m.Name == "modlog" && (m.Posting == nil || len(m.Posting) != 0) {
@@ -564,7 +567,7 @@ func TestModesView(t *testing.T) {
 	}
 }
 
-// TestSilentLabels: the inner switches (settings.FieldInfo.Silent) are tags.shadow,
+// TestSilentLabels: the inner switches (settings.FieldInfo.Silent) are
 // github.hints and github.fixed, each named by its settings text in English and from the catalog in en-XA;
 // a key that is no switch reads as itself.
 func TestSilentLabels(t *testing.T) {
@@ -574,7 +577,7 @@ func TestSilentLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"tags.shadow": "Prefix: silent", "github.hints": "Hints: Shadow",
+		"github.hints": "Hints: Shadow",
 		"github.fixed": "Fixed replies: Shadow",
 	}
 	if got := slices.Sorted(maps.Keys(text.silent)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {

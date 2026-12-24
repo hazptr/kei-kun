@@ -26,7 +26,7 @@ func withModes(tb testing.TB, deps *dashboard.Deps) {
 }
 
 // fakeModes is main's modules view: antispam running in Shadow and saved On with a note under
-// Off, tags On, levels Off, mod Off without a group, modlog On posting two categories, and one
+// Off, github On, levels Off, mod Off without a group, modlog On posting two categories, and one
 // unknown key.
 type fakeModes struct{}
 
@@ -39,7 +39,7 @@ func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 			Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Since: since, Group: "antispam",
 			OffNote: core.Literal("Off leaves the honeypot notice posted."),
 		},
-		{Name: "tags", Label: core.Literal("Tags"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "tags"},
+		{Name: "github", Label: core.Literal("GitHub"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "github", OnNote: core.Literal("Answers right away.")},
 		{Name: "levels", Label: core.Literal("Levels"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff, Group: "levels"},
 		{Name: "mod", Label: core.Literal("Moderation"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff},
 		{Name: "modlog", Label: core.Literal("Mod log"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Posting: []core.Msg{core.Literal("Messages"), core.Literal("Moderation")}},
@@ -79,15 +79,15 @@ func TestModulesRoute(t *testing.T) {
 	const want = `{"features":[` +
 		`{"name":"antispam","label":"Anti-spam","modes":["off","shadow","on"],"running":"shadow","stored":"on",` +
 		`"since":"2026-12-20T10:00:00Z","state":"ok","problems":[],"silent":[],"posting":null,"group":"antispam",` +
-		`"offNote":"Off leaves the honeypot notice posted."},` +
-		`{"name":"tags","label":"Tags","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"problems":[],"silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags","offNote":""},` +
+		`"offNote":"Off leaves the honeypot notice posted.","onNote":""},` +
+		`{"name":"github","label":"GitHub","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
+		`"problems":[],"silent":[{"key":"github.hints","label":"Hints: Shadow"}],"posting":null,"group":"github","offNote":"","onNote":"Answers right away."},` +
 		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":null,"group":"levels","offNote":""},` +
+		`"problems":[],"silent":[],"posting":null,"group":"levels","offNote":"","onNote":""},` +
 		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":null,"group":"","offNote":""},` +
+		`"problems":[],"silent":[],"posting":null,"group":"","offNote":"","onNote":""},` +
 		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":""}],` +
+		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":"","onNote":""}],` +
 		`"problems":["bogus is not a setting"],` +
 		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null}]}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`

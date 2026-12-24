@@ -33,7 +33,7 @@ func (h *harness) publish(code int64) {
 func seeded(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
-	h.set.set(Settings{Enabled: true, Channel: 7})
+	h.set.set(Settings{Channel: 7})
 	h.serve(testURL, v2Body("Repo", pkgAlpha5()))
 	h.poll(0)
 	return h
@@ -87,7 +87,7 @@ func TestHandoffPosts(t *testing.T) {
 func TestHandoffListed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.set.set(Settings{Enabled: true, Channel: 7})
+	h.set.set(Settings{Channel: 7})
 	pkgs := make([]tpkg, 30, 31)
 	for i := range pkgs {
 		pkgs[i] = tpkg{id: fmt.Sprintf("sample%02d", i), name: fmt.Sprintf("Sample %02d", i), code: 5}
@@ -102,66 +102,6 @@ func TestHandoffListed(t *testing.T) {
 	sent := h.dc.sent()
 	if len(sent) != 1 || len(sent[0].mc.Embeds) != 2 || sent[0].mc.Embeds[1].Title != "All 30 extensions updated" {
 		t.Errorf("sent %+v", sent)
-	}
-}
-
-// While posts are off the handoff moves the cursor past every change set without a row; turned
-// on, only changes from then on are posted.
-func TestHandoffOff(t *testing.T) {
-	t.Parallel()
-	h := seeded(t)
-	h.set.set(Settings{Channel: 7})
-	h.publish(6)
-	h.publish(7)
-	if h.changes() != 2 || h.outbox() != 0 || len(h.dc.sent()) != 0 {
-		t.Fatalf("off: %d changes, %d rows, %d sent", h.changes(), h.outbox(), len(h.dc.sent()))
-	}
-	cs := extindextest.Changes(t, h.pool, testGuild)
-	if last := cs[len(cs)-1].ID; h.cursor() != last {
-		t.Errorf("cursor %d, want %d", h.cursor(), last)
-	}
-	h.set.set(Settings{Enabled: true, Channel: 7})
-	h.poll(runEvery)
-	if h.outbox() != 0 || len(h.dc.sent()) != 0 {
-		t.Errorf("turned on: %d rows, %d sent from before", h.outbox(), len(h.dc.sent()))
-	}
-	h.publish(8)
-	if got := h.posted(); len(got) != 1 || !strings.Contains(got[0], "1.6.8") {
-		t.Errorf("posted %q", got)
-	}
-}
-
-// Turning posts off stops the rows already queued: the next run sends none and deletes them,
-// health showing them until it does, so turning posts on again posts only what changes after.
-func TestHandoffOffQueued(t *testing.T) {
-	t.Parallel()
-	h := seeded(t)
-	h.failChannel()
-	h.publish(6)
-	h.publish(7)
-	if h.outbox() != 2 || len(h.dc.sent()) != 0 {
-		t.Fatalf("queued %d rows, sent %d", h.outbox(), len(h.dc.sent()))
-	}
-	h.dc.fail = nil
-	h.set.set(Settings{Channel: 7})
-	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsent posts being deleted") != "2" {
-		t.Errorf("health off with a queue = %+v", hl)
-	}
-	h.poll(time.Hour)
-	if h.outbox() != 0 || len(h.dc.sent()) != 0 {
-		t.Fatalf("off: %d rows, %d sent", h.outbox(), len(h.dc.sent()))
-	}
-	if hl := h.m.Health(h.ctx); healthtest.Text(&hl) != "* Posts: Off\n" {
-		t.Errorf("health off = %+v", hl)
-	}
-	h.set.set(Settings{Enabled: true, Channel: 7})
-	h.poll(runEvery)
-	if len(h.dc.sent()) != 0 {
-		t.Errorf("turned on: %d sent from before", len(h.dc.sent()))
-	}
-	h.publish(8)
-	if got := h.posted(); len(got) != 1 || !strings.Contains(got[0], "1.6.8") {
-		t.Errorf("posted %q", got)
 	}
 }
 

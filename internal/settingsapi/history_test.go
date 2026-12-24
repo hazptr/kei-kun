@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,6 +365,56 @@ func TestRevision(t *testing.T) {
 	for _, p := range [][2]string{{"sample", "1"}, {"sample", "3"}, {"sample", "x"}, {"access", "2"}, {"nope", "2"}} {
 		if rec := get(p[0], p[1]); rec.Code != http.StatusNotFound {
 			t.Errorf("%v: %d %s", p, rec.Code, rec.Body)
+		}
+	}
+}
+
+// historyGroup is a group with a history, newest first.
+type historyGroup struct {
+	*fakeGroup
+	changes []settings.Change
+}
+
+func (g historyGroup) History(_ context.Context, before int64, limit int) ([]settings.Change, error) {
+	var out []settings.Change
+	for _, c := range g.changes {
+		if (before == 0 || c.Version < before) && len(out) < limit {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// TestRevisionBeforeUpgrade: a revision older than the upgrade that brought a setting in names it as
+// one restoring leaves alone, however far back; one that merely lacks a setting doesn't, nor does the
+// upgrade's own.
+func TestRevisionBeforeUpgrade(t *testing.T) {
+	t.Parallel()
+	staff, _ := viewers()
+	changes := []settings.Change{
+		{Version: 1, After: raw("count", "1"), Via: settings.ViaSeed},
+		{Version: 2, Before: raw("count", "1"), After: raw("count", "1", "room", `"11"`, "boss", "null"), Via: settings.ViaUpgrade},
+	}
+	for v := int64(3); v <= 250; v++ {
+		changes = append(changes, settings.Change{Version: v, Before: changes[v-2].After, After: raw("count", "2", "wait", `"1m"`), Via: settings.ViaDashboard})
+	}
+	slices.Reverse(changes)
+	g := historyGroup{sampleGroup(t), changes}
+	for revision, want := range map[string]string{"1": "boss room", "2": "", "3": "", "250": ""} {
+		a := newAPI(t, english(t), g)
+		r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), staff), http.MethodGet, "/x", nil)
+		r.SetPathValue("group", "sample")
+		r.SetPathValue("revision", revision)
+		rec := httptest.NewRecorder()
+		if err := endpoint(t, a, http.MethodGet, settingsapi.PathRevision).Serve(rec, r); err != nil {
+			t.Fatal(err)
+		}
+		var got settingsapi.Revision
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got.Lost, " ") != want {
+			t.Errorf("revision %s: lost %v, want %q", revision, got.Lost, want)
 		}
 	}
 }

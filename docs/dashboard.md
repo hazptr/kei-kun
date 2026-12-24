@@ -125,7 +125,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/emoji` | The server's emoji the bot can use, by name, for the [text fields](#text-fields): `emoji` (each `id`, `name`, `animated`), those available and not limited to roles the bot lacks; `dashboard.use`. Listed over Discord's REST API at most once a minute for everyone together, as the bot caches no emoji ([ADR 0022](adr/0022-emoji.md)); a failure answers with the last list, or `503` `discord_unavailable` without one. Works with the Emoji module Off. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
+| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote` and `onNote`: what Off leaves behind and what On does, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's, `/api/m/antispam/…` [Anti-spam](#anti-spam)'s. |
@@ -145,7 +145,7 @@ every row whole for every viewer:
   it adds the bot to the server), or `{"group", "key", "title"}`, a settings group, its key (`""`: the
   group) and its title; `null` none;
 - `silent`: the inner switches that keep a running feature silent, each `{"key", "label"}`: the setting
-  key, `tags.shadow`, and its silent state as the settings name it, "Prefix: silent";
+  key, `github.hints`, and its silent state as the settings name it, "Hints: Shadow";
 - `groups`: its figures, `{"title", "state", "figures": [{"label", "value", "headline"}]}`; `title` is
   `null` for the module's own;
 - `queues`: `{"label", "waiting", "max", "bytes", "oldestAt", "dropped", "droppedProtected", "failed",
@@ -347,7 +347,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
     still shows missing is granted by editing the bot's role in *Server Settings → Roles*. A gateway
     that isn't connected and a Moderators group without roles are rows here too.
   - *Features*: every feature module in the order of the Modules page, whatever its state: **Off** or
-    **Shadow**, its state when not OK, its silent switches ("Prefix: silent"), its headline figures and what
+    **Shadow**, its state when not OK, its silent switches ("Hints: Shadow"), its headline figures and what
     its queues dropped or failed. The row opens the module's own page, else its settings, else the
     Modules page; the button on its right opens the details.
   - *Services*: the core services, "10 / 11 OK"; closed at first on a phone.
@@ -535,13 +535,13 @@ The audit row of a refused attempt that did so ends `; installed revision 6 (cli
 
 A **group** is `name`, `module`, `title`, `version` (its revision: a number each save raises),
 `updatedAt` (`null` for a group never saved: version 0), `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
-(how that revision was written: `seed`, `cli` or `dashboard`; `""` for a revision with no
+(how that revision was written: `seed`, `cli`, `dashboard` or `upgrade`, a migration; `""` for a revision with no
 history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title`, its `fields` in the spec's order and its `scopes` (the module's scopes placed there: `scope`, `label`, `groups`, the names of the groups assigned to it, and `isDefault`, no override in the `access` group; `[]` none). A section may hold only scopes. A
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of several lines),
 `placeholder` (what the empty input shows, rendered in the request's locale; `""` none), `choices` (`[{"value", "label"}]`, enums),
-`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `unsetOff`
+`channelTypes` (Discord type numbers a channel picker offers; empty any), `unsetOff`
 (unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
 `readOnly` (this viewer can't change it: no `settings.<group>`, or a protected field without
 `settings.protected`), and for a records field `items` (each item field's
@@ -608,7 +608,7 @@ member given twice too) is refused before the group is read, with no summary.
 Every save of a settings group is a revision (`guild_settings_audit`), kept. `GET
 /api/m/settings/history` (`settings.view`) lists those of every group but `access`, whose history is on
 the [Access page](#access-page): `items`, `next` and `people`. An item is `group`, `title`, `revision`,
-`at`, `by` (a member ID; `""` for the first start or a CLI write naming nobody), `via` and `changes`:
+`at`, `by` (a member ID; `""` for the first start, an upgrade or a CLI write naming nobody), `via` and `changes`:
 each changed setting's `key` and `label` with `before` and `after`, a `text` list (`[]` not set) and
 `default` (the revision didn't hold the setting; the text is today's default). Of a list setting only
 the entries that went and came are sent, with `entries` true; a list only reordered is sent whole.
@@ -636,7 +636,8 @@ changes ("Revision 5: filled in, not saved"), each marked with the value in use.
   role that no longer exists shows as its ID.
 - A setting the revision didn't hold is reset to its default.
 - "Not restored" names what stays as it is: settings the group no longer has or whose kind changed,
-  protected ones for a viewer without `settings.protected`, and the parts a list setting's entries no
+  protected ones for a viewer without `settings.protected`, those a later upgrade brought into the group
+  (the log channels, for a revision from before they moved), and the parts a list setting's entries no
   longer have (`steps.level`).
 - When the group is saved elsewhere meanwhile, **Reload** also fills in the settings changed there that
   the revision held otherwise, marked; those taken back by hand stay out. With nothing left to save the
@@ -755,13 +756,14 @@ change to the one being edited stops its save. How a form is built on this:
 
 - **Feature modules**: one row per module, in the `modules` group's order: its label, the mode it
   runs in (badge for Off and Shadow), its health state and its problems with their links while it runs, its silent
-  switches ("Prefix: silent"), for `modlog` the categories that post ("Posting: Messages, Mod
+  switches ("Hints: Shadow"), for `modlog` the categories that post ("Posting: Messages, Mod
   actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
   group's page, a **Shadow log** link to its entries while it is in Shadow or has a silent switch (for viewers
   with `shadowlog.view`), and its mode control: a toggle per mode it offers. While a control shows Off, the
   module's Off note (`offNote`) is shown under it and names what Off leaves behind (anti-spam:
-  "Off leaves the honeypot notice posted."); the group page's Mode card shows the same. The
+  "Off leaves the honeypot notice posted."), and while it shows On, the On note (`onNote`), what the module does from the
+  restart on (tags: "Answers prefix calls and /tag."); the group page's Mode card shows the same. The
   controls are read-only without `settings.modules` and `settings.protected` (the keys are
   Protected).
 - **Saving**: picked modes collect in a bar under the list ("Unsaved changes: N", **Discard**,

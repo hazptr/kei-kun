@@ -18,19 +18,16 @@ buttons and menu and `kept.go` keeps the posts opened last. `settings.go` has th
 Every 30 s:
 
 1. **Handoff.** In one transaction: read the cursor (none: 0), take the next 5 change sets after it
-   (`extindex.Changes`), insert one outbox row per set while posts are on (none while off; a set
-   already in the outbox is skipped, one row per change), and move the cursor to the last set
+   (`extindex.Changes`), insert one outbox row per set (a set already in the outbox is skipped, one
+   row per change), and move the cursor to the last set
    read. The cursor and the rows commit together, so a crash leaves both
    as they were and the next run reads the same sets again. It repeats while it gets 5, for at most
    60 s. A row keeps the change's ID and time (`created_at`, the database's clock).
-   - **Off**: the cursor moves on without rows.
    - **Expired**: when the index has purged change sets past the cursor (kept 7 days, so the module
      was away longer), it logs `changes expired before they were announced` at warn once and health
      is Degraded for an hour. The cursor moves past the purged IDs even when nothing newer is
      logged, so the expiry is reported once.
-2. **Send** ([Sending](#sending)). While posts are off nothing is sent: the unsent posts are
-   deleted instead (logged at info), so turning posts on again posts only what changes from then
-   on. Until that run, health shows *Unsent posts being deleted*.
+2. **Send** ([Sending](#sending)).
 3. **Once a day**, sent posts older than 30 days are deleted, and of those whose list can still be
    opened (their `diff` kept) all but the newest 500.
 
@@ -44,11 +41,11 @@ The module's mode (`modules` `extannounce`: Off, Shadow or On, applied at the ne
 [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs; the change log fills and the index purges it after 7 days.
-- **Shadow**: the handoff runs as On (rows while `enabled` is on); the send step renders each due
+- **Shadow**: the handoff runs as On; the send step renders each due
   post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`, `partial`), counts it in
   health (*Would announce*) and deletes it unsent. A post of a repository without a channel waits,
   as On. Nothing is posted. Each post is in the dashboard's [shadow log](shadowlog.md).
-- **On**: posts go out while `enabled` is on.
+- **On**: posts go out. One of a repository without a channel waits for one, at most 7 days.
 
 **Resume.** A start after the module didn't run (its last run Off or Down, or none) deletes the
 outbox's unsent posts and moves the cursor to the change log's head (`extindex.Head`: the newest
@@ -147,7 +144,7 @@ post's.
   exists: 30 days, or less past 500 posts. After that, or once the repository is removed, the answer
   is `Expired.`
 - While the repository is Unknown the list shows no links, the URL as its name and safe extensions only.
-- `enabled` off leaves the buttons of sent posts working. In Shadow and Off the module's components
+- In Shadow and Off the module's components
   aren't registered, and the host answers `Expired.`; nothing is purged while the module is Off.
 - The posts opened last stay in memory, at most 4 and 4 MiB of stored JSON (at most about 14 MiB
   decoded), so many readers of one post cost one read. One post is read at a time; a press
@@ -163,8 +160,8 @@ post's.
 ## Settings
 
 Group `extannounce`, Settings → Extension announcements
-([configuration.md](configuration.md#extension-announcements)): `enabled` (default off), `channel`
-(the default), `routes` (per-repository channels). On needs `channel` or a route. A route for a URL
+([configuration.md](configuration.md#extension-announcements)): `channel`
+(the default) and `routes` (per-repository channels). A route for a URL
 that is no repository is ignored and shown in health. The repositories, their links and the filters
 are the `extensions` group's ([extensions.md](extensions.md#settings)).
 
@@ -172,9 +169,10 @@ are the `extensions` group's ([extensions.md](extensions.md#settings)).
 
 Never Down.
 
-- *Would announce* in Shadow: the posts logged since the start. *Posts*: `Off` with `enabled` off.
+- *Would announce* in Shadow: the posts logged since the start.
   *Unsent posts*, when there are any.
-- Each present repository whose posts have no channel (no route, no default): Degraded, `No channel.
+- Neither `channel` nor a route set: Degraded, `No channel. Choose one`, leading to `channel`.
+- Else each present repository whose posts have no channel (no route, no default): Degraded, `No channel.
   Choose one`, leading to `routes`.
 - Each channel whose next post waits after a failed attempt: a group with its *Unsent posts*, the
   *Error*, *Attempts* and *Next try*. **Degraded** for a channel that is gone, the wrong type or

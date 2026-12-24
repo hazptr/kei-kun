@@ -72,16 +72,30 @@ func clock() time.Time { return time.Date(2026, 12, 1, 12, 30, 0, 0, time.UTC) }
 // module's Settings, the shared log channels and the host's guild.
 type Config struct {
 	GuildID         snowflake.ID
-	Channels        core.LogChannels
+	Channels        logChannels
 	IgnoredChannels []snowflake.ID
 	CacheTTL        time.Duration
 	LogTTL          time.Duration
 }
 
+// logChannels are the channel of each log: the module's own three and shared's mod log.
+type logChannels struct{ Messages, Members, MemberUpdates, Mod snowflake.ID }
+
+// in is s with the module's own.
+func (l logChannels) in(s Settings) Settings {
+	s.LogMessages, s.LogMembers, s.LogMemberUpdates = l.Messages, l.Members, l.MemberUpdates
+	return s
+}
+
+// shared is the shared group with the mod log.
+func (l logChannels) shared() core.Source[core.Shared] {
+	return core.Fixed(core.Shared{Logs: core.LogChannels{Mod: l.Mod}})
+}
+
 func baseConfig() Config {
 	return Config{
 		GuildID:         guildID,
-		Channels:        core.LogChannels{Messages: messagesLog, Members: membersLog, MemberUpdates: updatesLog, Mod: modLog},
+		Channels:        logChannels{Messages: messagesLog, Members: membersLog, MemberUpdates: updatesLog, Mod: modLog},
 		IgnoredChannels: []snowflake.ID{ignoredCh},
 		CacheTTL:        time.Hour,
 		LogTTL:          24 * time.Hour,
@@ -146,8 +160,8 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
-	m := New(core.Fixed(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL}),
-		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, log)
+	m := New(core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
+		cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
 		rest:   r,

@@ -118,7 +118,7 @@ function featureRows() {
 
 describe("Modules page", () => {
   it("opens from /modules and shows each module's modes, health and the services", async () => {
-    renderApp(modesApi(), { path: "/modules", sections: [section] });
+    const { user } = renderApp(modesApi(), { path: "/modules", sections: [section] });
     await screen.findByRole("heading", { level: 1, name: "Modules" });
     const [spam, tags, modlog] = await waitFor(() => featureRows());
     expect(within(spam as HTMLElement).getAllByText("Shadow").length).toBe(2); // badge and toggle
@@ -129,8 +129,12 @@ describe("Modules page", () => {
     ).toBeDefined();
     expect(tags?.textContent).toContain("Degraded");
     expect(tags?.textContent).toContain("slow");
-    expect(tags?.textContent).toContain("Prefix: silent");
-    expect(tags?.textContent).not.toContain("tags.shadow");
+    expect(tags?.textContent).toContain("Hints: Shadow");
+    expect(tags?.textContent).not.toContain("Answers prefix calls and /tag."); // shows Off
+    await user.click(within(tags as HTMLElement).getByRole("radio", { name: "On" }));
+    expect(tags?.textContent).toContain("Answers prefix calls and /tag.");
+    await user.click(within(tags as HTMLElement).getByRole("radio", { name: "Off" }));
+    expect(tags?.textContent).not.toContain("github.hints");
     expect(tags?.textContent).not.toContain("Posting");
     expect(modlog?.textContent).toContain("Posting: Messages, Moderation");
     expect(tags?.textContent).toContain("Off at restart");

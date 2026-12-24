@@ -41,7 +41,7 @@ func ladderSpec() settings.Spec[ladder] {
 		Name: "ladder", Module: "ladder",
 		Default: func() ladder { return ladder{Shadow: true, Steps: []step{{Action: "warn"}}} },
 		Fields: []settings.Field[ladder]{
-			settings.Shadow(func(l *ladder) *bool { return &l.Shadow }),
+			settings.Bool("shadow", func(l *ladder) *bool { return &l.Shadow }, settings.Opts{Section: "escalation"}),
 			settings.Records("steps", func(l *ladder) *[]step { return &l.Steps }, []settings.Field[step]{
 				settings.Enum("action", func(s *step) *mode { return &s.Action },
 					[]settings.Choice{{Value: "warn"}, {Value: "timeout"}}, settings.Opts{}),

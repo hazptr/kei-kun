@@ -37,7 +37,7 @@ func (s State) String() string {
 type Health struct {
 	// Problems are what is wrong; nil when OK. Add and AddAll append.
 	Problems []Problem
-	// Silent lists the setting keys ("tags.shadow", "github.hints") of the module's inner
+	// Silent lists the setting keys ("github.hints") of the module's inner
 	// switches that keep a feature silent while the module is On: it records or logs what it
 	// would do and sends nothing (ADR 0020 §1). nil when none.
 	Silent []string

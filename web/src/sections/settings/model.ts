@@ -195,6 +195,7 @@ const viaLabels: Readonly<Record<string, MessageId>> = {
   seed: "settings.via.seed",
   cli: "settings.via.cli",
   dashboard: "settings.via.dashboard",
+  upgrade: "settings.via.upgrade",
 };
 
 /** How a revision was written, as shown: "Seed", "CLI", "Dashboard"; "" for none, a new value
