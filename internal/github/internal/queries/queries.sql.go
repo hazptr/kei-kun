@@ -1624,40 +1624,50 @@ const similarItems = `-- name: SimilarItems :many
 WITH words AS (
     SELECT array_agg(lexeme) AS list,
            string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || '''', ' | ')::tsquery AS query
-    FROM unnest(to_tsvector('simple', $5::text))
+    FROM unnest(to_tsvector('simple', $7::text))
     WHERE length(lexeme) >= 3
 )
-SELECT i.number, i.title, i.state
+SELECT i.number, i.title, i.state, i.state_reason
 FROM github_items i, words w
-WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr AND i.title_tsv @@ w.query
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
   AND (i.state = 'open' OR i.closed_at > $3::timestamptz)
-  AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list)
-ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
+  AND (i.state = 'open' AND i.number = ANY($4::integer[])
+    OR i.title_tsv @@ w.query
+      AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list))
+ORDER BY i.state = 'open' DESC, CASE WHEN $5::boolean THEN i.number = ANY($4::integer[])
+              ELSE 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list) END DESC,
+         cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
          ts_rank(i.title_tsv, w.query) DESC, i.updated_at DESC, i.number DESC
-LIMIT $4
+LIMIT $6
 `
 
 type SimilarItemsParams struct {
 	GuildID     int64
 	Repo        string
-	ClosedAfter time.Time
+	ClosedAfter *time.Time
+	Same        []int32
+	SameFirst   bool
 	MaxRows     int32
 	Title       string
 }
 
 type SimilarItemsRow struct {
-	Number int32
-	Title  string
-	State  string
+	Number      int32
+	Title       string
+	State       string
+	StateReason string
 }
 
-// Issues, open or closed after then, whose title has at least half of the words of title (of three
-// letters and more), the most shared words first.
+// Issues, open or (with closed_after) closed after then, whose title has at least half of the words of
+// title (of three letters and more), and the open ones among same. Open ones come first: of those the
+// ones among same with same_first, else the title's matches; then the most shared words.
 func (q *Queries) SimilarItems(ctx context.Context, db DBTX, arg SimilarItemsParams) ([]SimilarItemsRow, error) {
 	rows, err := db.Query(ctx, similarItems,
 		arg.GuildID,
 		arg.Repo,
 		arg.ClosedAfter,
+		arg.Same,
+		arg.SameFirst,
 		arg.MaxRows,
 		arg.Title,
 	)
@@ -1668,7 +1678,12 @@ func (q *Queries) SimilarItems(ctx context.Context, db DBTX, arg SimilarItemsPar
 	var items []SimilarItemsRow
 	for rows.Next() {
 		var i SimilarItemsRow
-		if err := rows.Scan(&i.Number, &i.Title, &i.State); err != nil {
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.State,
+			&i.StateReason,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

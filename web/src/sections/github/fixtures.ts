@@ -19,7 +19,7 @@ import type { Api } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
 import { channels, field, group, item } from "@/test/settings";
 import { capFiling } from "./filings-model";
-import { capConnect, capForms } from "./model";
+import { capConnect, capForms, type FormRecord } from "./model";
 
 // The GitHub setup tests' data and fake API.
 
@@ -101,7 +101,10 @@ export function forms(...items: Form[]): Forms {
   return { items, readAt: checkedAt, failed: [] };
 }
 
-export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {}): Group {
+export function filingGroup(
+  on: readonly (string | FormRecord)[] = [],
+  over: Partial<Group> = {},
+): Group {
   return group({
     name: "filing",
     module: "github",
@@ -157,9 +160,12 @@ export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {
             key: "forms",
             kind: "records",
             label: "Forms",
-            value: on.map((f) => ({ form: f })),
+            value: on.map((f) => (typeof f === "string" ? { form: f, closed_within: "0" } : f)),
             default: [],
-            items: [item({ key: "form", kind: "string", label: "Form", naturalKey: true })],
+            items: [
+              item({ key: "form", kind: "string", label: "Form", naturalKey: true }),
+              item({ key: "closed_within", kind: "duration", label: "Closed duplicates" }),
+            ],
           }),
         ],
       },

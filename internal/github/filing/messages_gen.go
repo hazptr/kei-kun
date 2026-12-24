@@ -339,12 +339,12 @@ func msgDuplicate(link, title string) core.Msg {
 	}
 }
 
-// msgDuplicateClosed: "{link} {title} (closed)"
-func msgDuplicateClosed(link, title string) core.Msg {
+// msgDuplicateClosed: "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})"
+func msgDuplicateClosed(link, title, reason string) core.Msg {
 	return core.Msg{
 		ID:      "filing.duplicate_closed",
-		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}},
-		Pattern: "{link} {title} (closed)",
+		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}, {Name: "reason", Value: reason}},
+		Pattern: "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})",
 	}
 }
 

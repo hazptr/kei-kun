@@ -137,6 +137,30 @@ func cliGroup(t *testing.T, pool *pgxpool.Pool, group string) (*settings.Group, 
 	return reg.Group(group)
 }
 
+// TestCLIForms: forms stored before they had closed duplicates have 0, and setting one's
+// keeps the others.
+func TestCLIForms(t *testing.T) {
+	t.Parallel()
+	pool, get := cliDB(t, base())
+	setStored(t, pool, "filing", `{"forms": [{"form": "example/app/bug.yml"}, {"form": "example/app/idea.yml", "closed_within": "90d"}]}`)
+	code, out, errOut := cli(t, get, "show", "filing")
+	if code != 0 || !strings.Contains(out, `"'example/app/bug.yml' closed_within=0; 'example/app/idea.yml' closed_within=90d"`) {
+		t.Errorf("show = %d, %q:\n%s", code, errOut, out)
+	}
+	code, out, errOut = cli(t, get, "set", "filing", "forms", "example/app/bug.yml closed_within=7d; example/app/idea.yml closed_within=90d")
+	if code != 0 {
+		t.Fatalf("set = %d, %q, %q", code, out, errOut)
+	}
+	want := `[{"form": "example/app/bug.yml", "closed_within": "1w"}, {"form": "example/app/idea.yml", "closed_within": "90d"}]`
+	if got := string(stored(t, pool, "filing").Values["forms"]); strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(want, " ", "") {
+		t.Errorf("stored %s, want %s", got, want)
+	}
+	code, _, errOut = cli(t, get, "set", "filing", "forms", "example/app/bug.yml closed_within=366d")
+	if code == 0 || !strings.Contains(errOut, "forms.1.closed_within: must be between 0 and 365d") {
+		t.Errorf("366d = %d, %q", code, errOut)
+	}
+}
+
 // TestCLIShowSetResetHistory goes through the commands against the database: what set and reset
 // store, what show and history print about it.
 func TestCLIShowSetResetHistory(t *testing.T) {

@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { type Account, type Forms, StateNone } from "@/api/gen/filing";
-import type { Group, Patch } from "@/api/gen/settingsapi";
-import { useApi } from "@/app/api";
+import type { Group, Index, Patch } from "@/api/gen/settingsapi";
+import { ApiError, useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
 import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { DurationInput } from "@/components/duration-input";
+import { fieldErrors } from "@/components/field-errors";
 import { Problem } from "@/components/form";
 import { ProblemText } from "@/components/problem-text";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,10 @@ import { groupPath, groupsKey } from "@/sections/settings/model";
 import { useGroups, useInstallGroup } from "@/sections/settings/queries";
 import {
   capForms,
+  closedWithin,
+  type FormRecord,
   filingGroup,
+  formsField,
   formsKey,
   formsPath,
   missingForms,
@@ -27,6 +32,8 @@ import {
   readingForms,
   refreshPath,
   switchedOn,
+  typedWithin,
+  withClosed,
   withForm,
 } from "./model";
 import { GitHubLink } from "./parts";
@@ -40,13 +47,35 @@ interface Item {
   readonly problem: string;
 }
 
+/** Saves a change of the forms switched on, at once. Changes made while one is saved wait for it, and
+ * each is made to what is stored by then. */
+function useSaveForms<T>(change: (on: readonly FormRecord[], v: T) => readonly FormRecord[]) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: { id: formsField },
+    mutationFn: (v: T) => {
+      const group = queryClient
+        .getQueryData<Index>(groupsKey)
+        ?.groups.find((g) => g.name === filingGroup);
+      const body: Patch = {
+        baseVersion: group?.version ?? 0,
+        values: { [formsField]: change(switchedOn(group), v) },
+        reset: [],
+      };
+      return api.send<Group>("PATCH", groupPath(filingGroup), body);
+    },
+    onSuccess: useInstallGroup(),
+    // A conflict shows what is stored now; making the change again saves on top of it.
+    onError: () => queryClient.invalidateQueries({ queryKey: groupsKey }),
+  });
+}
+
 /** The repositories' issue forms, each with its switch, saved as it is flipped, and why one can't be
  * offered. A form switched on that is gone stays listed, to be switched off. */
 export function FormsCard({ account }: { readonly account: Account }) {
   const api = useApi();
-  const queryClient = useQueryClient();
   const install = useInstall();
-  const installGroup = useInstallGroup();
   const canEdit = useSession().me.caps.includes(capForms);
   const groups = useGroups();
   const query = useQuery({
@@ -60,19 +89,10 @@ export function FormsCard({ account }: { readonly account: Account }) {
   });
   const group = groups.data?.groups.find((g) => g.name === filingGroup);
   const on = switchedOn(group);
-  const toggle = useMutation({
-    mutationFn: ({ form, enable }: { readonly form: string; readonly enable: boolean }) => {
-      const body: Patch = {
-        baseVersion: group?.version ?? 0,
-        values: withForm(on, form, enable),
-        reset: [],
-      };
-      return api.send<Group>("PATCH", groupPath(filingGroup), body);
-    },
-    onSuccess: installGroup,
-    // A conflict shows what is stored now; flipping the switch again saves on top of it.
-    onError: () => queryClient.invalidateQueries({ queryKey: groupsKey }),
-  });
+  const toggle = useSaveForms(
+    (stored, { form, enable }: { readonly form: string; readonly enable: boolean }) =>
+      withForm(stored, form, enable),
+  );
 
   const failed = query.error ?? groups.error;
   const forms = query.data;
@@ -144,7 +164,8 @@ export function FormsCard({ account }: { readonly account: Account }) {
         <ul className="divide-y rounded-lg border">
           {items.map((f) => {
             const flipping = toggle.isPending && toggle.variables.form === f.form;
-            const enabled = flipping ? toggle.variables.enable : on.includes(f.form);
+            const record = on.find((r) => r.form === f.form);
+            const enabled = flipping ? toggle.variables.enable : record !== undefined;
             return (
               <li key={f.form} className="flex items-center gap-3 px-3 py-2 text-sm">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -158,6 +179,13 @@ export function FormsCard({ account }: { readonly account: Account }) {
                     id={`form-${f.form}`}
                     messages={f.problem === "" ? undefined : [f.problem]}
                   />
+                  {enabled && record !== undefined && (
+                    <ClosedDuplicates
+                      record={record}
+                      name={f.name === "" ? f.form : f.name}
+                      disabled={!canEdit}
+                    />
+                  )}
                 </div>
                 <Switch
                   aria-label={t("github.offer", { form: f.name === "" ? f.form : f.name })}
@@ -178,6 +206,86 @@ export function FormsCard({ account }: { readonly account: Account }) {
         </p>
       )}
     </FormsFrame>
+  );
+}
+
+/** How far back a form's possible duplicates include closed issues, saved on Enter or on leaving the
+ * field. A refused value stays with the reason and isn't sent again before it is edited; after a
+ * conflict the field has what is stored now. Only Enter tries a failed save again. */
+function ClosedDuplicates({
+  record,
+  name,
+  disabled,
+}: {
+  readonly record: FormRecord;
+  readonly name: string;
+  readonly disabled: boolean;
+}) {
+  const id = useId();
+  const stored = closedWithin(record);
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = useSaveForms((on, within: string) => withClosed(on, record.form, within));
+  const refused = Object.values(fieldErrors(save.error)).flat();
+  const commit = (enter: boolean) => {
+    if (typed === null) {
+      return;
+    }
+    const sent = save.variables === typedWithin(typed);
+    if (sent && (save.isPending || (save.isError && (!enter || refused.length > 0)))) {
+      return;
+    }
+    if (typedWithin(typed) === stored) {
+      setTyped(null);
+      save.reset();
+      return;
+    }
+    save.mutate(typedWithin(typed), {
+      onSuccess: () => setTyped((now) => (now === typed ? null : now)),
+      // Runs once what is stored now was read.
+      onError: (err) => {
+        if (err instanceof ApiError && err.status === 409) {
+          setTyped(null);
+        }
+      },
+    });
+  };
+  const edit = (v: string) => {
+    if (save.isError) {
+      save.reset();
+    }
+    setTyped(v);
+  };
+  const problems = refused.length > 0 ? refused : undefined;
+  return (
+    <div className="mt-1 flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <label htmlFor={id} className="text-muted-foreground">
+          {t("github.closedDuplicates")}
+        </label>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the field's Enter and blur */}
+        <div
+          className="w-36"
+          onBlur={() => commit(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              commit(true);
+            }
+          }}
+        >
+          <DurationInput
+            id={id}
+            label={t("github.closedDuplicatesOf", { form: name })}
+            value={typed ?? stored}
+            onChange={edit}
+            disabled={disabled}
+            invalid={problems !== undefined}
+            describedBy={problems && `${id}-problem`}
+          />
+        </div>
+      </div>
+      <ProblemText id={`${id}-problem`} messages={problems} />
+      {save.isError && problems === undefined && <Problem error={save.error} />}
+    </div>
   );
 }
 

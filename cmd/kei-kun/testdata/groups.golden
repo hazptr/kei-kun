@@ -2621,6 +2621,18 @@
                   "channelTypes": [],
                   "naturalKey": true,
                   "when": null
+                },
+                {
+                  "key": "closed_within",
+                  "kind": "duration",
+                  "label": "Closed duplicates",
+                  "help": "How far back, up to 365d; 0: open issues only.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
                 }
               ],
               "maxItems": 50,

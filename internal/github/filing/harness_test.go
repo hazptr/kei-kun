@@ -515,12 +515,12 @@ type fakeIndex struct {
 	found    []Duplicate
 	searched bool
 	why      core.Msg
-	asked    string // the last title
+	asked    Look // the last
 }
 
-func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, _ int64, title string, _ time.Time, _ int) ([]Duplicate, bool, error) {
-	f.asked = title
-	return f.found, f.searched, nil
+func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate, bool, error) {
+	f.asked = *l
+	return slices.Clone(f.found), f.searched, nil
 }
 
 func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }

@@ -924,6 +924,79 @@ func (q *Queries) IssueTaken(ctx context.Context, db DBTX, arg IssueTakenParams)
 	return exists, err
 }
 
+const knownIssues = `-- name: KnownIssues :many
+SELECT f.issue::integer AS issue, f.title,
+       (f.user_id <> $3 AND f.submitted_at > $4 AND f.removed_at IS NULL AND lower(f.title) = lower($5::text))::boolean AS same_title,
+       (f.removed_at IS NOT NULL)::boolean AS removed,
+       (CASE WHEN i.updated_at > coalesce(f.closed_at, '-infinity') THEN i.state = 'closed' ELSE f.closed_at IS NOT NULL END)::boolean AS closed,
+       coalesce(i.state_reason, '') AS reason
+FROM github_filings f
+LEFT JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo_id = f.repo_id
+LEFT JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo AND i.number = f.issue
+WHERE f.guild_id = $1 AND f.repo_id = $2 AND f.status = 'filed'
+  AND (f.issue = ANY($6::integer[])
+    OR f.user_id <> $3 AND f.submitted_at > $4 AND f.removed_at IS NULL AND lower(f.title) = lower($5::text))
+ORDER BY f.issue = ANY($6::integer[]) DESC, closed, f.submitted_at DESC
+LIMIT $7
+`
+
+type KnownIssuesParams struct {
+	GuildID int64
+	RepoID  int64
+	UserID  int64
+	Since   time.Time
+	Title   string
+	Numbers []int32
+	MaxRows int32
+}
+
+type KnownIssuesRow struct {
+	Issue     int32
+	Title     string
+	SameTitle bool
+	Removed   bool
+	Closed    bool
+	Reason    string
+}
+
+// What the bot knows of issues filed in the repository: of those among numbers, and of those other members
+// filed since then under the same title, open ones first. Closed is as the index has it, unless the bot
+// closed the issue after what the index saw.
+func (q *Queries) KnownIssues(ctx context.Context, db DBTX, arg KnownIssuesParams) ([]KnownIssuesRow, error) {
+	rows, err := db.Query(ctx, knownIssues,
+		arg.GuildID,
+		arg.RepoID,
+		arg.UserID,
+		arg.Since,
+		arg.Title,
+		arg.Numbers,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KnownIssuesRow
+	for rows.Next() {
+		var i KnownIssuesRow
+		if err := rows.Scan(
+			&i.Issue,
+			&i.Title,
+			&i.SameTitle,
+			&i.Removed,
+			&i.Closed,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listForms = `-- name: ListForms :many
 SELECT repo_id, file, sha, size
 FROM github_forms
@@ -1879,58 +1952,6 @@ func (q *Queries) SameTextFiled(ctx context.Context, db DBTX, arg SameTextFiledP
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const sameTitle = `-- name: SameTitle :many
-SELECT issue::integer AS issue, title, (closed_at IS NOT NULL)::boolean AS closed
-FROM github_filings
-WHERE guild_id = $1 AND submitted_at > $4 AND repo_id = $2 AND user_id <> $3 AND status = 'filed' AND removed_at IS NULL
-  AND lower(title) = lower($5::text)
-ORDER BY submitted_at DESC
-LIMIT $6
-`
-
-type SameTitleParams struct {
-	GuildID int64
-	RepoID  int64
-	UserID  int64
-	Since   time.Time
-	Title   string
-	MaxRows int32
-}
-
-type SameTitleRow struct {
-	Issue  int32
-	Title  string
-	Closed bool
-}
-
-// Issues other members filed since then in the repository under the same title.
-func (q *Queries) SameTitle(ctx context.Context, db DBTX, arg SameTitleParams) ([]SameTitleRow, error) {
-	rows, err := db.Query(ctx, sameTitle,
-		arg.GuildID,
-		arg.RepoID,
-		arg.UserID,
-		arg.Since,
-		arg.Title,
-		arg.MaxRows,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SameTitleRow
-	for rows.Next() {
-		var i SameTitleRow
-		if err := rows.Scan(&i.Issue, &i.Title, &i.Closed); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const setAccountState = `-- name: SetAccountState :execrows

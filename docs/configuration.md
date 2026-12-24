@@ -486,7 +486,7 @@ are connected too; those aren't settings, and no setting names another repositor
 | `filing` `server_daily` | `50` | 1 to 300 | Issues filed in 24 hours for everyone; the rest waits. |
 | `filing` `account_age` | `1d` | 0 to 365 days | Least age of the member's Discord account; 0 for any. |
 | `filing` `member_age` | `0` | 0 to 365 days | Least time since the member joined; 0 for any. |
-| `filing` `forms` | none | at most 50 records | The issue forms that are on, one record each: `form` (`owner/name/file.yml`, unique). One of a repository that isn't connected is never offered and degrades health. |
+| `filing` `forms` | none | at most 50 records | The issue forms that are on, one record each: `form` (`owner/name/file.yml`, unique) and `closed_within` (`0` to `365d`: how far back closed issues are shown as [possible duplicates](filing.md#duplicates); `0`, also when left out: open ones only). Text form: `example/app/bug.yml closed_within=0; example/app/idea.yml closed_within=90d`. One of a repository that isn't connected is never offered and degrades health. |
 
 *Can file* and *No filing limits for* on the same page are the scopes `github.filing_only` (nobody) and
 `github.filing_trusted` (Staff), stored in the `access` group ([access.md](access.md#scopes-on-settings-pages)).

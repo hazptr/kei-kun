@@ -123,13 +123,25 @@ type Duplicate struct {
 	Number int
 	Title  string
 	Closed bool
+	Reason string // GitHub's state_reason of a closed one; "" unknown
+}
+
+// Look is what likely duplicates are looked for by.
+type Look struct {
+	Repo  int64
+	Title string
+	Body  string // as it would be filed; "" when it can't be written
+	// ClosedAfter is since when closed ones count; nil for open ones only.
+	ClosedAfter *time.Time
+	Limit       int
 }
 
 // Index finds likely duplicates among the issues the bot indexes (the github module's).
 type Index interface {
-	// Similar are repository repo's issues whose title shares words with title, open or closed after
-	// then, the best first. searched is false when the repository can't be searched.
-	Similar(ctx context.Context, q db.DBTX, repo int64, title string, closedAfter time.Time, limit int) (found []Duplicate, searched bool, err error)
+	// Similar are the repository's issues that l may repeat, the best first: those whose title shares words
+	// with l's and open ones about the same extension, closed ones last. searched is false when the repository
+	// can't be searched.
+	Similar(ctx context.Context, q db.DBTX, l *Look) (found []Duplicate, searched bool, err error)
 	// Unsearched is why repository repo can't be searched; the zero Msg when it can.
 	Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error)
 }

@@ -16,15 +16,16 @@ const Group = "filing"
 
 // Setting keys that Validate names, and the form record's field.
 const (
-	keyMode         = "mode"
-	keyForms        = "forms"
-	fieldForm       = "form"
-	keyShowReporter = "show_reporter"
-	keyMemberDaily  = "member_daily"
-	keyServerHourly = "server_hourly"
-	keyServerDaily  = "server_daily"
-	keyAccountAge   = "account_age"
-	keyMemberAge    = "member_age"
+	keyMode           = "mode"
+	keyForms          = "forms"
+	fieldForm         = "form"
+	fieldClosedWithin = "closed_within"
+	keyShowReporter   = "show_reporter"
+	keyMemberDaily    = "member_daily"
+	keyServerHourly   = "server_hourly"
+	keyServerDaily    = "server_daily"
+	keyAccountAge     = "account_age"
+	keyMemberAge      = "member_age"
 )
 
 // The form's headings.
@@ -39,6 +40,7 @@ const (
 	maxServerHourly = 60
 	maxServerDaily  = 300
 	maxAge          = 365 * duration.Day
+	maxClosedWithin = 365 * duration.Day
 )
 
 const (
@@ -83,6 +85,8 @@ type Settings struct {
 // FormRef is a form switched on.
 type FormRef struct {
 	Form string // owner/name/file.yml, the repository in lower case; the natural key
+	// ClosedWithin is how far back closed issues are shown as possible duplicates; 0 only open ones.
+	ClosedWithin time.Duration
 }
 
 // DefaultSettings are the defaults: nothing is filed.
@@ -109,6 +113,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Duration(keyMemberAge, func(s *Settings) *time.Duration { return &s.MemberAge }, settings.Opts{Section: sectionLimits, When: filing}),
 			settings.Records(keyForms, func(s *Settings) *[]FormRef { return &s.Forms }, []settings.Field[FormRef]{
 				settings.String(fieldForm, func(f *FormRef) *string { return &f.Form }, settings.Opts{MaxLen: maxFormName, NaturalKey: true}),
+				settings.Duration(fieldClosedWithin, func(f *FormRef) *time.Duration { return &f.ClosedWithin }, settings.Opts{}),
 			}, settings.Opts{Section: keyForms, MaxItems: maxForms}),
 		},
 		Scopes: []settings.ScopeRef{
@@ -144,6 +149,9 @@ func (s Settings) Validate() error {
 	seen := make(map[string]int, len(s.Forms))
 	for i, f := range s.Forms {
 		key := core.ItemField(keyForms, i+1, fieldForm)
+		if f.ClosedWithin < 0 || f.ClosedWithin > maxClosedWithin {
+			errs = append(errs, core.ErrBetween(core.ItemField(keyForms, i+1, fieldClosedWithin), 0, maxClosedWithin))
+		}
 		if n, ok := seen[f.Form]; ok {
 			errs = append(errs, core.ErrSameKey(key, n))
 			continue

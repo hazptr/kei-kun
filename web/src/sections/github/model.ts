@@ -143,25 +143,57 @@ export function problemsOf(c: Checked, at: readonly number[]): FieldErrors {
   );
 }
 
-/** The forms switched on in the filing group, as stored. */
-export function switchedOn(group: Group | undefined): readonly string[] {
-  const value = group?.sections.flatMap((s) => s.fields).find((f) => f.key === formsField)?.value;
-  return Array.isArray(value)
-    ? value.flatMap((v: unknown) =>
-        typeof v === "object" && v !== null && "form" in v && typeof v.form === "string"
-          ? [v.form]
-          : [],
-      )
-    : [];
+/** A form switched on: the stored record, whatever else it holds. */
+export interface FormRecord {
+  readonly form: string;
+  readonly [key: string]: unknown;
 }
 
-/** The PATCH's values that switch `form` on or off among `on`. */
-export function withForm(on: readonly string[], form: string, enable: boolean) {
-  const rest = on.filter((f) => f !== form);
-  return { [formsField]: (enable ? [...rest, form] : rest).map((f) => ({ form: f })) };
+/** The record's field for how far back closed issues are shown as possible duplicates. */
+const closedField = "closed_within";
+
+function isRecord(v: unknown): v is FormRecord {
+  return typeof v === "object" && v !== null && "form" in v && typeof v.form === "string";
+}
+
+/** The forms switched on in the filing group, as stored. */
+export function switchedOn(group: Group | undefined): readonly FormRecord[] {
+  const value = group?.sections.flatMap((s) => s.fields).find((f) => f.key === formsField)?.value;
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+/** How far back the form shows closed issues, as a duration; "0" none. */
+export function closedWithin(f: FormRecord): string {
+  const value = f[closedField];
+  return typeof value === "string" ? value : "0";
+}
+
+/** What was typed for closedWithin: a number alone is days, nothing is none. */
+export function typedWithin(typed: string): string {
+  const v = typed.trim();
+  return v === "" ? "0" : /^[1-9]\d*$/.test(v) ? `${v}d` : v;
+}
+
+/** The records with `form` switched on or off, the others as they are. */
+export function withForm(
+  on: readonly FormRecord[],
+  form: string,
+  enable: boolean,
+): readonly FormRecord[] {
+  const rest = on.filter((f) => f.form !== form);
+  return enable ? [...rest, { form }] : rest;
+}
+
+/** The records with `form`'s closedWithin changed, the others as they are. */
+export function withClosed(
+  on: readonly FormRecord[],
+  form: string,
+  within: string,
+): readonly FormRecord[] {
+  return on.map((f) => (f.form === form ? { ...f, [closedField]: within } : f));
 }
 
 /** The forms switched on that no repository has. */
-export function missingForms(items: readonly Form[], on: readonly string[]): readonly string[] {
-  return on.filter((f) => !items.some((i) => i.form === f));
+export function missingForms(items: readonly Form[], on: readonly FormRecord[]): readonly string[] {
+  return on.map((f) => f.form).filter((f) => !items.some((i) => i.form === f));
 }

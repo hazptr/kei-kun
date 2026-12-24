@@ -104,19 +104,23 @@ func (c *Catalog) Len() int { return len(c.exts) }
 type Snapshot struct {
 	catalog *Catalog
 	byPkg   map[string]*entry
+	repos   []string // the keys of the open issues' repositories, which openIssue counts
 	indexed bool
 }
 
 // entry is one extension's name, open and fixed issues. An issue naming several extensions is shared
 // between their entries.
 type entry struct {
-	name  string
-	count int
-	top   []*kept
+	name string
+	open []openIssue
+	top  []*kept
 
 	fixed   []*kept
 	version string // with fixed: the one listed now
 }
+
+// openIssue is one of an extension's open issues: its repository in Snapshot.repos, and its number.
+type openIssue struct{ repo, number int32 }
 
 // kept is an issue as a snapshot stores it: its link is built when read.
 type kept struct {
@@ -147,10 +151,18 @@ func (s *Snapshot) Add(it *Issue, formValue string) bool {
 			}
 		}
 	}
+	if len(pkgs) == 0 {
+		return false
+	}
+	repo := slices.Index(s.repos, it.Key)
+	if repo < 0 {
+		repo = len(s.repos)
+		s.repos = append(s.repos, it.Key)
+	}
 	var k *kept // made once it enters a top
 	for _, p := range pkgs {
-		e := s.byPkg[p] // the matcher names only held extensions
-		e.count++
+		e := s.byPkg[p]                                                   // the matcher names only held extensions
+		e.open = append(e.open, openIssue{int32(repo), int32(it.Number)}) //nolint:gosec // GitHub's numbers are stored as INT
 		at := topIndex(e.top, it.Updated)
 		if at >= MaxTop {
 			continue
@@ -160,7 +172,7 @@ func (s *Snapshot) Add(it *Issue, formValue string) bool {
 		}
 		e.top = insertTop(e.top, at, k)
 	}
-	return len(pkgs) > 0
+	return true
 }
 
 // AddFixed lists it, a fixed issue, under the packages of versions: those it is about that came out
@@ -227,7 +239,7 @@ func (s *Snapshot) Extension(pkg string) (Extension, bool) {
 		return Extension{}, false
 	}
 	out := Extension{
-		Name: e.name, Issues: Issues{Count: e.count, Top: make([]Issue, len(e.top))},
+		Name: e.name, Issues: Issues{Count: len(e.open), Top: make([]Issue, len(e.top))},
 		Fixed: make([]Issue, len(e.fixed)), Version: e.version,
 	}
 	for i, k := range e.top {
@@ -239,6 +251,22 @@ func (s *Snapshot) Extension(pkg string) (Extension, bool) {
 		out.Fixed[i].Closed = k.at
 	}
 	return out, true
+}
+
+// Open are the numbers of pkg's open issues in the repository key, all of them.
+func (s *Snapshot) Open(pkg, key string) []int32 {
+	e, ok := s.byPkg[pkg]
+	repo := slices.Index(s.repos, key)
+	if !ok || repo < 0 {
+		return nil
+	}
+	var out []int32
+	for _, o := range e.open {
+		if int(o.repo) == repo {
+			out = append(out, o.number)
+		}
+	}
+	return out
 }
 
 // Service holds the published snapshot. Safe for concurrent use.

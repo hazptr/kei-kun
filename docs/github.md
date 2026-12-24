@@ -366,7 +366,7 @@ in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is 
 extension its title or its `form_value` names, once each. One with a label of the repository's
 `skip_labels` (*Ignored labels*; compared after trimming, NFKC and case folding) is left out: it is
 in no hint, no `/ext` answer, no auto response's extension line and none of their counts, while
-`/issue`, references and live lookups still find it. Per extension the map keeps the count and
+`/issue`, references and live lookups still find it. Per extension the map keeps the numbers and
 the newest 3 (newest updated first; a tie keeps the repository first in settings order, then the
 lower number), titles cut to 101 runes (one past the 100 a hint shows, so its cut still shows); an
 issue under several extensions is kept once. The display name is the first the catalog kept, cut to 61
@@ -394,7 +394,8 @@ the deadline) keeps the published map and the reason to rebuild.
 
 **Readers** (`extissues.Service`) take `Current`, one snapshot for all their calls: `Find` (the packages
 a text names), `Screen` (those the lines read in an image name), `Extension` (a package's name, count,
-up to 3 open issues, up to 3 fixed ones and their version) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
+up to 3 open issues, up to 3 fixed ones and their version), `Open` (the numbers of all its open issues in a repository, for
+[likely duplicates](filing.md#duplicates)) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
 them so. `/ext` uses
 `OpenIssues(pkg)`, the count and up to 3 issues, `ok` false when there is nothing to count: nothing
 published (no token, the module Off, no build since the start), no repository with `match` `on` whose

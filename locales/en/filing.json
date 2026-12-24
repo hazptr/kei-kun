@@ -344,6 +344,14 @@
   "@settings.forms.form.help": {
     "description": "Settings form: help under an issue form: how it is written; stays as it is."
   },
+  "settings.forms.closed_within.label": "Closed duplicates",
+  "@settings.forms.closed_within.label": {
+    "description": "Settings form: label of how far back closed issues are shown as possible duplicates, per issue form."
+  },
+  "settings.forms.closed_within.help": "How far back, up to 365d; 0: open issues only.",
+  "@settings.forms.closed_within.help": {
+    "description": "Settings form: help under \"Closed duplicates\"; 365d is a duration as typed and stays as it is."
+  },
   "health.targets": "Filing repositories",
   "@health.targets": {
     "description": "Health figure: how many of the repositories issues are filed in can be used."
@@ -608,11 +616,14 @@
       }
     }
   },
-  "duplicate_closed": "{link} {title} (closed)",
+  "duplicate_closed": "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})",
   "@duplicate_closed": {
-    "description": "Discord, /issue new: a likely duplicate that is closed.",
+    "description": "Discord, /issue new: a likely duplicate that is closed. {reason} is GitHub's; other: a duplicate, or not known.",
     "placeholders": {
       "link": {
+        "type": "String"
+      },
+      "reason": {
         "type": "String"
       },
       "title": {

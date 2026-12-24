@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
@@ -21,6 +22,8 @@ type offer struct {
 	file   string
 	url    string
 	target target
+	// closedWithin is how far back closed issues count as likely duplicates; 0 none.
+	closedWithin time.Duration
 }
 
 // refOf names a form of a repository in a custom ID.
@@ -51,7 +54,7 @@ func (s *Service) offers(ctx context.Context, q db.DBTX) ([]offer, error) {
 			})
 			if n >= 0 {
 				p := &forms[n]
-				out = append(out, offer{ref: refOf(p.repo, p.file), name: p.name, file: p.file, url: p.url, target: ts[i]})
+				out = append(out, offer{ref: refOf(p.repo, p.file), name: p.name, file: p.file, url: p.url, target: ts[i], closedWithin: ref.ClosedWithin})
 			}
 		}
 	}
@@ -69,7 +72,7 @@ func offered(all []offer, ref string) *offer {
 
 // switchedOn reports whether the form of a repository is one the settings list.
 func (s *Service) switchedOn(name, file string) bool {
-	return slices.Contains(s.Settings.Current().Forms, FormRef{Form: formKey(name, file)})
+	return slices.ContainsFunc(s.Settings.Current().Forms, func(f FormRef) bool { return f.Form == formKey(name, file) })
 }
 
 // sheet is an offer's form, laid out.

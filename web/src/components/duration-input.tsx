@@ -11,6 +11,7 @@ export function DurationInput({
   invalid,
   describedBy: described,
   label,
+  disabled,
 }: {
   readonly id: string;
   readonly value: string;
@@ -18,6 +19,7 @@ export function DurationInput({
   readonly invalid: boolean;
   readonly describedBy: string | undefined;
   readonly label?: string;
+  readonly disabled?: boolean;
 }) {
   const hintId = `${id}-hint`;
   return (
@@ -25,6 +27,7 @@ export function DurationInput({
       <Input
         id={id}
         aria-label={label}
+        disabled={disabled}
         className="pr-20"
         value={value}
         onChange={(e) => onChange(e.target.value)}

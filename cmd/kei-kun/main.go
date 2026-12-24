@@ -309,7 +309,7 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 		Shared: orEmpty(d.set.shared.src), Secrets: store, Client: filing.NewClient(version, time.Now),
 		Avatars: filing.NewAvatarClient(), IndexToken: d.cfg.GitHubToken, Posts: out.posts, Locales: d.pick, People: d.ppl,
 		Access: d.acc, Caches: d.client.Caches, DMs: d.cs, REST: out.rest,
-		Index: github.NewSimilar(d.set.github.src, d.guild, d.cfg.GitHubToken), Now: time.Now, Log: d.log.With(slog.String("module", "github")),
+		Index: github.NewSimilar(d.set.github.src, d.issues, d.guild, d.cfg.GitHubToken), Now: time.Now, Log: d.log.With(slog.String("module", "github")),
 	})
 }
 

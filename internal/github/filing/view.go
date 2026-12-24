@@ -172,7 +172,7 @@ func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) vi
 		link, title := issueLink(sh.target.name, f.Number), discordfmt.Inline(discordfmt.Cut(f.Title, maxShownTitle, asIs))
 		lines[i] = pr.Text(msgDuplicate(link, title))
 		if f.Closed {
-			lines[i] = pr.Text(msgDuplicateClosed(link, title))
+			lines[i] = pr.Text(msgDuplicateClosed(link, title, f.Reason))
 		}
 		these[i] = discord.NewSecondaryButton(pr.Text(msgButtonThis("#"+strconv.Itoa(f.Number))),
 			idPrefix+pathThis+d.id+"/"+strconv.Itoa(f.Number))

@@ -334,6 +334,21 @@ bot knows without the index. With none, the step isn't shown. A target that isn'
 index without `GITHUB_TOKEN`: the preview reads `Duplicates: not checked` with a link to GitHub's search
 for the title, and *Setup* shows `Duplicate search: off` with the reason.
 
+*Amended 2026-12-24:* closed issues took the few places from the open ones, and a title that doesn't repeat
+an open issue's words missed it though both are about one extension.
+
+- **Closed issues are chosen per form**: `closed_within` of its record in `filing.forms`, 0 to 365 days in
+  place of the fixed 90. 0, the default, shows open ones only. It holds as well for issues filed from Discord under the same
+  title. Of an issue the bot closed or removed after what the index saw, the bot's word counts; else the index's.
+- **Open ones come first**, whatever matches better.
+- **Open issues about the same extension**, those whose title shares the most words first, come before the title's
+  other matches when the form's field names the extension, and after them, in the places left, when only the title does: an everyday
+  word may read as an extension's name, and would push out the real duplicate. Which extension: what the hints' matcher (ADR 0011 §8) finds in the answer of the repository's
+  `form_fields`, else in the title; none, or three or more, count as none. Which issues: those the hints' map lists under it,
+  so without `skip_labels`, and none while the repository's `match` is `off`. For this the map keeps the
+  number of every open issue of an extension, not only their count.
+- *File anyway* still holds for the title alone: with another extension in the answers but the same title the step isn't shown again.
+
 ### 8. Abuse
 
 Issues are published at once by default. Against abuse stand the limits, blocking a person, the log

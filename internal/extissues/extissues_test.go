@@ -74,6 +74,16 @@ func TestSnapshotTop(t *testing.T) {
 			t.Errorf("%s = %q, want %q", pkg, got, want)
 		}
 	}
+	// Every open issue counts, not only the top, by repository.
+	s.Add(&extissues.Issue{Key: "example-org/more", Number: 8, Title: "Example Scans", Updated: at(-1)}, "")
+	for key, want := range map[string][]int32{"example-org/app": {1, 2, 3, 4, 6}, "example-org/more": {8}, "example-org/none": nil} {
+		if got := s.Open(scans, key); !slices.Equal(got, want) {
+			t.Errorf("Open(%s) = %v, want %v", key, got, want)
+		}
+	}
+	if got := s.Open("example.unknown", "example-org/app"); got != nil {
+		t.Errorf("Open of one not held = %v", got)
+	}
 	e, _ := s.Extension(reader)
 	want := extissues.Issue{
 		Key: "example-org/app", Repo: "Example-Org/App", Number: 5, Title: "Nothing named",

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,11 +31,12 @@ const (
 	// maxWaiting bounds what is submitted and not sent yet.
 	maxWaiting = 200
 	// repeatFor is how long the same text isn't filed again, sameTitleFor how long another member's
-	// issue of the same title counts as a likely duplicate, closedFor how long a closed issue does.
+	// issue of the same title counts as a likely duplicate.
 	repeatFor    = 7 * duration.Day
 	sameTitleFor = duration.Day
-	closedFor    = 90 * duration.Day
 	maxDuplicate = 5
+	// maxLook is how many the index is asked for: some may be closed or removed since it saw them.
+	maxLook = 2 * maxDuplicate
 	// mineShown is how many filings /issue mine lists.
 	mineShown = 10
 )
@@ -535,31 +537,60 @@ func renderMsg(err error) core.Msg {
 	return msgTooLong()
 }
 
-// duplicates are issues that may be about d's: other members' of the same title, then the index's.
+// duplicates are issues that may be about d's: other members' of the same title, then the index's;
+// closed ones last, and only as far back as the form shows them. What the bot closed or removed since the
+// index saw it counts as that.
 func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft) (found []Duplicate, searched bool, err error) {
-	title := strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title)))
 	now := s.stamp()
-	written, err := sh.form.Write(issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)})
-	if err == nil { // else the preview says what is wrong
-		found, err = sameTitle(ctx, q, s.GuildID, user, sh.target.id, storable(written.Title), now.Add(-sameTitleFor), maxDuplicate)
-		if err != nil {
-			return nil, false, err
-		}
+	look := Look{Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))), Limit: maxLook}
+	if sh.closedWithin > 0 {
+		after := now.Add(-sh.closedWithin)
+		look.ClosedAfter = &after
 	}
-	similar, searched, err := s.Index.Similar(ctx, q, sh.target.id, title, now.Add(-closedFor), maxDuplicate)
+	written, werr := sh.form.Write(issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)})
+	if werr == nil { // else the preview says what is wrong
+		look.Body = written.Body
+	}
+	similar, searched, err := s.Index.Similar(ctx, q, &look)
 	if err != nil {
 		return nil, false, err //nolint:wrapcheck // named by the index
 	}
-	have := map[int]bool{}
-	for _, f := range found {
-		have[f.Number] = true
+	numbers := make([]int32, len(similar))
+	for i, f := range similar {
+		numbers[i] = int32(f.Number) //nolint:gosec // the index stores them as INT
 	}
-	for _, f := range similar {
-		if !have[f.Number] && len(found) < maxDuplicate {
-			found = append(found, f)
+	filed, err := knownIssues(ctx, q, s.GuildID, user, sh.target.id, storable(written.Title), now.Add(-sameTitleFor), numbers)
+	if err != nil {
+		return nil, false, err
+	}
+	of := map[int]known{}
+	for _, k := range filed {
+		of[k.Number] = k
+		if k.sameTitle {
+			found = append(found, k.Duplicate)
 		}
 	}
-	return found, searched, nil
+	for _, f := range similar {
+		k, ok := of[f.Number]
+		if k.sameTitle || k.removed {
+			continue
+		}
+		if ok {
+			f.Closed = k.Closed
+		}
+		found = append(found, f)
+	}
+	open, closed := make([]Duplicate, 0, len(found)), []Duplicate(nil)
+	for _, f := range found {
+		switch {
+		case !f.Closed:
+			open = append(open, f)
+		case sh.closedWithin > 0:
+			closed = append(closed, f)
+		}
+	}
+	found = slices.Concat(open, closed)
+	return found[:min(len(found), maxDuplicate)], searched, nil
 }
 
 // buttonOpen opens a page of the draft.

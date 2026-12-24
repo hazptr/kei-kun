@@ -128,6 +128,10 @@ minutes and on **Refresh**, with the connected account:
 - only what changed: the folder by its `ETag`, a file by its hash. A failed read keeps the last copy,
   and the card says for which repository and why.
 
+Under a form that is on, *Closed duplicates* is how far back closed issues are shown as
+[possible duplicates](#duplicates), saved on Enter or on leaving the field; a number alone is days. Switching a
+form off forgets it.
+
 A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
 until it is switched off.
 
@@ -190,9 +194,25 @@ and again, one member at a time, on *Submit*.
 
 ### Duplicates
 
-From the module's index ([github.md](github.md)): issues, open or closed in the last 90 days, with at
-least half of the title's words of three letters and more, and issues another member filed from Discord
-under the same title in the last 24 hours. A repository is searched when it is in `github.repositories`,
+At most five, open ones first, in this order:
+
+1. issues another member filed from Discord under the same title in the last 24 hours;
+2. open issues about the extension named in the form's field, those whose title shares the most words first;
+3. issues with at least half of the title's words of three letters and more, the best match first;
+4. open issues about an extension named only in the title: an everyday word may read as a name.
+
+**Closed ones** are shown as far back as the form's *Closed duplicates* says (`closed_within`; `0`, the
+default: never), after all open ones and marked `closed`, `closed as completed` or `closed as not planned`. One filed from
+Discord is as the index has it, unless the bot closed it after what the index saw; one whose text the bot removed isn't shown.
+
+**The extension** is found as for [issue hints](github.md#catalog): one or two named in the answer
+of the repository's *Extension fields*, else in the title. Its issues are those of the hints' map, so none with
+an ignored label, and none while the repository's *Extension issues* are off; then only the title counts.
+
+*File anyway* holds for the title: a member who then changes other answers, the extension too, isn't asked again until the
+title changes.
+
+2 to 4 come from the module's index ([github.md](github.md)). A repository is searched when it is in `github.repositories`,
 its first sync is done and `GITHUB_TOKEN` is set. Otherwise the preview says `Duplicates: not checked`
 with a link to GitHub's search, and *Filing* says why.
 

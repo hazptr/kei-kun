@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { account, filingGroup, forms, none, target } from "./fixtures";
 import {
   byRow,
+  closedWithin,
   given,
   isRepository,
   newTokenUrl,
@@ -11,6 +12,8 @@ import {
   readingForms,
   repository,
   switchedOn,
+  typedWithin,
+  withClosed,
   withForm,
 } from "./model";
 
@@ -70,11 +73,15 @@ describe("github model", () => {
   });
 
   it("switches a form on and off among the stored ones", () => {
-    expect(switchedOn(filingGroup(["a/b/c.yml"]))).toEqual(["a/b/c.yml"]);
     expect(switchedOn(undefined)).toEqual([]);
-    expect(withForm(["a", "b"], "c", true)).toEqual({
-      forms: [{ form: "a" }, { form: "b" }, { form: "c" }],
-    });
-    expect(withForm(["a", "b"], "a", false)).toEqual({ forms: [{ form: "b" }] });
+    const a = { form: "a", closed_within: "30d", other: 1 };
+    const b = { form: "b" };
+    expect(switchedOn(filingGroup([a, b]))).toEqual([a, b]);
+    expect(withForm([a, b], "c", true)).toEqual([a, b, { form: "c" }]);
+    expect(withForm([a, b], "b", false)).toEqual([a]);
+    expect(withClosed([a, b], "b", "7d")).toEqual([a, { form: "b", closed_within: "7d" }]);
+    expect(withClosed([a, b], "c", "7d")).toEqual([a, b]);
+    expect([a, b].map(closedWithin)).toEqual(["30d", "0"]);
+    expect(["", " 90 ", "0", "2w", "x"].map(typedWithin)).toEqual(["0", "90d", "0", "2w", "x"]);
   });
 });

@@ -2,6 +2,7 @@ package filing
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -97,8 +99,8 @@ func TestPages(t *testing.T) {
 	if strings.Contains(preview.text, "<!--") || strings.Contains(preview.text, "not checked") {
 		t.Errorf("preview %s", preview.text)
 	}
-	if e.index.asked != "Boom" {
-		t.Errorf("searched for %q", e.index.asked)
+	if e.index.asked.Title != "Boom" {
+		t.Errorf("searched for %q", e.index.asked.Title)
 	}
 	// The draft is there when the member comes back.
 	if back := e.command(alice, "new", ""); !strings.Contains(back.text, "Page 2: done") || back.buttons["Preview"] == "" {
@@ -375,6 +377,7 @@ func TestDuplicates(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
+	e.set.Forms[0].ClosedWithin = duration.Day
 	e.file(alice, "It @broke")
 	e.work()
 	e.index.found = []Duplicate{{Number: 100, Title: "the one filed"}, {Number: 7, Title: "*Old*", Closed: true}}
@@ -403,6 +406,76 @@ func TestDuplicates(t *testing.T) {
 	if got = e.command(bob, "new", ""); got.modal == nil {
 		t.Errorf("the draft is still there: %+v", got)
 	}
+}
+
+// TestClosedDuplicates: closed issues are shown as far back as the form says, after the open ones, and
+// one filed under the same title counts as closed when the bot closed it or the index knows it is.
+func TestClosedDuplicates(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready("bug.yml")
+	e.file(alice, "It broke")
+	e.work()
+	shows := func(what string, want ...string) {
+		t.Helper()
+		got := e.write(bob, "It broke", "x")
+		lines := []string{}
+		for line := range strings.SplitSeq(got.text, "\n") {
+			if n := regexp.MustCompile(`#(\d+)\].*?( \(closed.*)?$`).FindStringSubmatch(line); n != nil {
+				lines = append(lines, n[1]+n[2])
+			}
+		}
+		if !slices.Equal(lines, want) {
+			t.Errorf("%s: %q, want %q", what, lines, want)
+		}
+		e.sql(`DELETE FROM github_drafts`)
+	}
+	e.index.found = []Duplicate{{Number: 5, Title: "a"}}
+	shows("open", "100", "5")
+	if l := e.index.asked; l.ClosedAfter != nil || l.Title != "It broke" || !strings.Contains(l.Body, "\n\nx") || l.Limit != maxLook {
+		t.Errorf("asked %+v", l)
+	}
+
+	// The index knows that the one filed is closed.
+	e.sql(`INSERT INTO github_repos (guild_id, repo, repo_id, full_name, state)
+		SELECT guild_id, 'example/app', repo_id, 'Example/App', 'ok' FROM github_filings`)
+	e.sql(`INSERT INTO github_items (guild_id, repo, number, is_pr, title, state, state_reason, created_at, updated_at, closed_at)
+		SELECT guild_id, 'example/app', 100, false, title, 'closed', 'completed', now(), now(), now() FROM github_filings`)
+	shows("closed on GitHub", "5")
+	e.set.Forms[0].ClosedWithin = 30 * duration.Day
+	e.index.found = append(e.index.found, Duplicate{Number: 6, Title: "b", Closed: true, Reason: "not_planned"}, Duplicate{Number: 7, Title: "c", Closed: true, Reason: "duplicate"})
+	shows("with closed ones", "5", "100 (closed as completed)", "6 (closed as not planned)", "7 (closed)")
+	if got, want := e.index.asked.ClosedAfter, e.clk.now().Add(-30*duration.Day); got == nil || got.Sub(want).Abs() > time.Second {
+		t.Errorf("closed after %v, want %v", got, want)
+	}
+
+	// Closed by the bot, which the index hasn't seen: it still has the issue as open.
+	e.sql(`UPDATE github_items SET state = 'open', state_reason = '', closed_at = NULL`)
+	e.sql(`UPDATE github_filings SET closed_at = now()`)
+	e.index.found = append(e.index.found, Duplicate{Number: 100, Title: "It broke"})
+	shows("closed by the bot", "5", "100 (closed)", "6 (closed as not planned)", "7 (closed)")
+	e.set.Forms[0].ClosedWithin = 0
+	e.index.found = []Duplicate{{Number: 100, Title: "It broke"}, {Number: 5, Title: "a"}}
+	shows("closed by the bot, open only", "5")
+	e.sql(`UPDATE github_filings SET title = 'Broke'`)
+	shows("closed by the bot, under another title", "5")
+	e.sql(`UPDATE github_filings SET removed_at = now(), body = NULL`)
+	e.set.Forms[0].ClosedWithin = duration.Day
+	shows("removed by the bot", "5")
+
+	// Reopened since: the index is right.
+	e.sql(`UPDATE github_filings SET title = 'It broke', removed_at = NULL`)
+	e.sql(`UPDATE github_items SET updated_at = now() + interval '1 minute'`)
+	shows("reopened", "100", "5")
+	e.sql(`DELETE FROM github_repos`)
+	shows("closed by the bot, not in the index", "5", "100 (closed)")
+	e.index.found = e.index.found[1:]
+
+	// Closed ones never take an open one's place.
+	for n := range 4 {
+		e.index.found = append(e.index.found, Duplicate{Number: 10 + n, Title: "d"})
+	}
+	shows("five open", "5", "10", "11", "12", "13")
 }
 
 func TestUnsearched(t *testing.T) {
@@ -565,6 +638,7 @@ func TestFlowPseudo(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
+	e.set.Forms[0].ClosedWithin = duration.Day
 	e.index.searched, e.index.found = false, []Duplicate{{Number: 7, Title: "9"}, {Number: 8, Title: "9", Closed: true}}
 	e.s.Locales = testLocales{i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}}
 	m := e.command(alice, "new", "").modal

@@ -225,20 +225,25 @@ VALUES ($1, $2, sqlc.arg(dismissed_at)::timestamptz, sqlc.arg(dismissed_by)::big
 ON CONFLICT DO NOTHING;
 
 -- name: SimilarItems :many
--- Issues, open or closed after then, whose title has at least half of the words of title (of three
--- letters and more), the most shared words first.
+-- Issues, open or (with closed_after) closed after then, whose title has at least half of the words of
+-- title (of three letters and more), and the open ones among same. Open ones come first: of those the
+-- ones among same with same_first, else the title's matches; then the most shared words.
 WITH words AS (
     SELECT array_agg(lexeme) AS list,
            string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || '''', ' | ')::tsquery AS query
     FROM unnest(to_tsvector('simple', sqlc.arg(title)::text))
     WHERE length(lexeme) >= 3
 )
-SELECT i.number, i.title, i.state
+SELECT i.number, i.title, i.state, i.state_reason
 FROM github_items i, words w
-WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr AND i.title_tsv @@ w.query
-  AND (i.state = 'open' OR i.closed_at > sqlc.arg(closed_after)::timestamptz)
-  AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list)
-ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
+  AND (i.state = 'open' OR i.closed_at > sqlc.narg(closed_after)::timestamptz)
+  AND (i.state = 'open' AND i.number = ANY(sqlc.arg(same)::integer[])
+    OR i.title_tsv @@ w.query
+      AND 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list))
+ORDER BY i.state = 'open' DESC, CASE WHEN sqlc.arg(same_first)::boolean THEN i.number = ANY(sqlc.arg(same)::integer[])
+              ELSE 2 * cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) >= cardinality(w.list) END DESC,
+         cardinality(ARRAY(SELECT unnest(tsvector_to_array(i.title_tsv)) INTERSECT SELECT unnest(w.list))) DESC,
          ts_rank(i.title_tsv, w.query) DESC, i.updated_at DESC, i.number DESC
 LIMIT sqlc.arg(max_rows);
 

@@ -212,16 +212,26 @@ func repeatOf(ctx context.Context, q db.DBTX, guild snowflake.ID, hash [32]byte,
 	return filingRow(&row), true, nil
 }
 
-func sameTitle(ctx context.Context, q db.DBTX, guild, user snowflake.ID, repo int64, title string, since time.Time, limit int32) ([]Duplicate, error) {
-	rows, err := queries.New().SameTitle(ctx, q, queries.SameTitleParams{
-		GuildID: db.ID64(guild), RepoID: repo, UserID: db.ID64(user), Since: since, Title: title, MaxRows: limit,
+// known is what the bot knows of an issue it filed.
+type known struct {
+	Duplicate
+	sameTitle bool // another member's, lately, under the title asked for
+	removed   bool
+}
+
+// knownIssues are the issues filed in repository repo that are among numbers, or that others filed under
+// title since then.
+func knownIssues(ctx context.Context, q db.DBTX, guild, user snowflake.ID, repo int64, title string, since time.Time, numbers []int32) ([]known, error) {
+	rows, err := queries.New().KnownIssues(ctx, q, queries.KnownIssuesParams{
+		GuildID: db.ID64(guild), RepoID: repo, UserID: db.ID64(user), Since: since, Title: title, Numbers: numbers,
+		MaxRows: int32(len(numbers)) + maxDuplicate, //nolint:gosec // at most maxLook
 	})
 	if err != nil {
-		return nil, fmt.Errorf("look for filings of the same title: %w", err)
+		return nil, fmt.Errorf("look for filings known: %w", err)
 	}
-	out := make([]Duplicate, len(rows))
+	out := make([]known, len(rows))
 	for i, r := range rows {
-		out[i] = Duplicate{Number: int(r.Issue), Title: r.Title, Closed: r.Closed}
+		out[i] = known{Duplicate{Number: int(r.Issue), Title: r.Title, Closed: r.Closed, Reason: r.Reason}, r.SameTitle, r.Removed}
 	}
 	return out, nil
 }

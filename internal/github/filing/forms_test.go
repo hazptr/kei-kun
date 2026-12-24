@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -85,7 +86,7 @@ func TestForms(t *testing.T) {
 	if u := f.Items[len(f.Items)-1].URL; u != "https://github.com/example/.github/blob/HEAD/.github/ISSUE_TEMPLATE/ask.yaml" {
 		t.Errorf("url %s", u)
 	}
-	e.set.Forms = []FormRef{{"example/app/bug.yml"}, {"example/app/odd.yml"}, {"example/app/gone.yml"}}
+	e.set.Forms = []FormRef{{Form: "example/app/bug.yml", ClosedWithin: 30 * duration.Day}, {Form: "example/app/odd.yml"}, {Form: "example/app/gone.yml"}}
 	if got := e.problems(); !slices.Equal(got, []string{
 		"example/app/odd.yml: Unknown field type: slider", "example/app/gone.yml: Form deleted. Switch it off",
 	}) {
@@ -182,7 +183,7 @@ func TestCanary(t *testing.T) {
 	_, _ = e.serve("GET "+PathForms, nil)
 	_, _ = e.serve("POST "+PathTest, map[string]any{})
 	e.set = DefaultSettings()
-	e.set.Mode, e.set.Forms = ModeOn, []FormRef{{"example/app/bug.yml"}}
+	e.set.Mode, e.set.Forms = ModeOn, []FormRef{{Form: "example/app/bug.yml"}}
 	filed, lost, refused := e.filed("Filed"), e.filed("Lost"), e.failed("Failed")
 	_, _ = e.serve("POST "+at(PathClose, filed), CloseFiling{Comment: "No."})
 	_, _ = e.serve("POST "+at(PathRemove, filed), map[string]any{})
@@ -298,12 +299,17 @@ func TestSettings(t *testing.T) {
 		"Example/app/bug.yml": false, "example/bug.yml": false, "bug.yml": false, "example/app/bug.md": false,
 		"example/app/config.yml": false, "example/app/a/bug.yml": false, "": false,
 	} {
-		if err := with(FormRef{form}).Validate(); (err == nil) != ok {
+		if err := with(FormRef{Form: form}).Validate(); (err == nil) != ok {
 			t.Errorf("%q: %v", form, err)
 		}
 	}
-	if err := with(FormRef{"example/app/bug.yml"}, FormRef{"example/app/bug.yml"}).Validate(); err == nil {
+	if err := with(FormRef{Form: "example/app/bug.yml"}, FormRef{Form: "example/app/bug.yml", ClosedWithin: duration.Day}).Validate(); err == nil {
 		t.Error("the same form twice passes")
+	}
+	for within, ok := range map[time.Duration]bool{0: true, 365 * duration.Day: true, -1: false, 365*duration.Day + 1: false} {
+		if err := with(FormRef{Form: "example/app/bug.yml", ClosedWithin: within}).Validate(); (err == nil) != ok {
+			t.Errorf("%v: %v", within, err)
+		}
 	}
 	for name, change := range map[string]func(s *Settings, high bool){
 		keyMemberDaily:  func(s *Settings, high bool) { s.MemberDaily = pick(high, 21, 0) },

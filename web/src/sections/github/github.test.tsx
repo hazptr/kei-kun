@@ -301,11 +301,119 @@ describe("forms", () => {
     expect(sent.map((s) => s.body)).toEqual([
       {
         baseVersion: 4,
-        values: { forms: [{ form: "example/app/gone.yml" }, { form: "example/app/bug.yml" }] },
+        values: {
+          forms: [
+            { form: "example/app/gone.yml", closed_within: "0" },
+            { form: "example/app/bug.yml" },
+          ],
+        },
         reset: [],
       },
-      { baseVersion: 5, values: { forms: [{ form: "example/app/bug.yml" }] }, reset: [] },
+      {
+        baseVersion: 5,
+        values: { forms: [{ form: "example/app/bug.yml", closed_within: "0" }] },
+        reset: [],
+      },
     ]);
+  });
+
+  it("saves how far back closed duplicates go, for the forms that are on", async () => {
+    const bug = { form: "example/app/bug.yml", closed_within: "30d" };
+    const idea = { form: "example/app/idea.yml", closed_within: "0" };
+    const answers = [
+      invalid(["forms.2.closed_within", "At most 365d."]),
+      filingGroup([bug, { ...idea, closed_within: "1w" }], { version: 5 }),
+      filingGroup([{ ...idea, closed_within: "1w" }], { version: 6 }),
+    ];
+    const { api, sent } = githubApi(
+      {
+        ...gets,
+        [`${base}/forms`]: forms(
+          form(),
+          form({ file: "idea.yml", name: "Idea" }),
+          form({ file: "off.yml", name: "Off" }),
+        ),
+        [settingsGroups]: { groups: [filingGroup([bug, idea])] },
+      },
+      () => answers.shift(),
+    );
+    const { user } = render(api);
+    const field = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Closed duplicates: Idea",
+    });
+    expect(field.value).toBe("0");
+    expect(screen.queryByRole("textbox", { name: "Closed duplicates: Off" })).toBeNull();
+    await user.clear(field);
+    await user.type(field, "400{Enter}");
+    await screen.findByText("At most 365d.");
+    expect(field.value).toBe("400");
+    // Neither Enter nor leaving the field sends the refused value again.
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(sent).toHaveLength(1);
+    await screen.findByText("At most 365d.");
+    // A switch flipped right after typing saves both, the second on top of the first.
+    await user.clear(field);
+    await user.type(field, "7");
+    await user.click(screen.getByRole("switch", { name: "Offer Bug report" }));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    await waitFor(() => expect(field.value).toBe("1w"));
+    expect(screen.queryByText("At most 365d.")).toBeNull();
+    const within = (closed: string) => ({ ...idea, closed_within: closed });
+    expect(sent.map((s) => s.body)).toEqual([
+      { baseVersion: 4, values: { forms: [bug, within("400d")] }, reset: [] },
+      { baseVersion: 4, values: { forms: [bug, within("7d")] }, reset: [] },
+      { baseVersion: 5, values: { forms: [within("1w")] }, reset: [] },
+    ]);
+    // Leaving it as it is saves nothing.
+    await user.click(field);
+    await user.tab();
+    expect(sent).toHaveLength(3);
+  });
+
+  it("shows what is stored after a conflict over closed duplicates", async () => {
+    const stored = (within: string, version: number) =>
+      filingGroup([{ form: "example/app/bug.yml", closed_within: within }], { version });
+    let now = stored("0", 4);
+    const { api, sent } = githubApi(gets, () => {
+      now = stored("30d", 5);
+      return apiError(409, "conflict", "Changed elsewhere.");
+    });
+    const { user } = render({
+      ...api,
+      get: <T,>(path: string, signal?: AbortSignal) =>
+        path === settingsGroups
+          ? Promise.resolve({ groups: [now] } as T)
+          : api.get<T>(path, signal),
+    });
+    const field = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Closed duplicates: Bug report",
+    });
+    await user.clear(field);
+    await user.type(field, "90{Enter}");
+    await waitFor(() => expect(field.value).toBe("30d"));
+    await screen.findByText("Changed elsewhere.");
+    await user.tab();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("tries a failed save of closed duplicates again on Enter only", async () => {
+    const { api, sent } = githubApi(
+      { ...gets, [settingsGroups]: { groups: [filingGroup(["example/app/bug.yml"])] } },
+      () => apiError(503, "unavailable", "Try again."),
+    );
+    const { user } = render(api);
+    const field = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Closed duplicates: Bug report",
+    });
+    await user.clear(field);
+    await user.type(field, "90{Enter}");
+    await screen.findByText("Try again.");
+    await user.tab();
+    expect(sent).toHaveLength(1);
+    expect(field.value).toBe("90");
+    await user.type(field, "{Enter}");
+    await waitFor(() => expect(sent).toHaveLength(2));
   });
 
   it("shows a refused switch as stored, with the reason", async () => {
@@ -344,6 +452,8 @@ describe("forms", () => {
     render(githubApi(gets, undefined, ["settings.view"]).api);
     const bug = await screen.findByRole("switch", { name: "Offer Bug report" });
     expect(bug.hasAttribute("disabled")).toBe(true);
+    const gone = screen.getByRole("textbox", { name: "Closed duplicates: example/app/gone.yml" });
+    expect(gone.hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   });
 });
