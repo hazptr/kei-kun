@@ -56,8 +56,9 @@ type renderer struct {
 type filler struct {
 	renderer
 	who   tagtext.Caller
-	typed string // the arguments
-	args  string // the arguments as {args} shows them
+	at    time.Time // when, the same for every date of the use
+	typed string    // the arguments
+	args  string    // the arguments as {args} shows them
 	// asWritten leaves all but the first five placeholders as written: the tag needs review.
 	asWritten bool
 	link      bool // the text is a link, whole: nothing in it is Markdown (unmask)
@@ -156,7 +157,7 @@ func (f *filler) date(token string) string {
 	if !ok {
 		format = tagdate.Default
 	}
-	if out, ok := tagdate.Text(format, f.now(), f.plain); ok {
+	if out, ok := tagdate.Text(format, f.at, f.plain); ok {
 		return out
 	}
 	return token

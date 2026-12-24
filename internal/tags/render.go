@@ -55,7 +55,7 @@ func (rd renderer) call(t *entry, c caller) rendered {
 func (rd renderer) render(t *entry, c tagtext.Caller, typed string) rendered {
 	link := linksArgs(t.content, typed, t.review)
 	host := !t.review && typed != "" && argsInHost.MatchString(t.content)
-	f := &filler{renderer: rd, who: c, typed: typed, args: typed, asWritten: t.review}
+	f := &filler{renderer: rd, at: rd.now(), who: c, typed: typed, args: typed, asWritten: t.review}
 	if link && t.embed != nil {
 		f.args = reply.WrapLinks(typed)
 	}

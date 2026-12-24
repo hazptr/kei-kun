@@ -168,16 +168,16 @@ func (t *translation) inline(s string) string {
 var textBlock = regexp.MustCompile(`\{[^{}\n]+\}`)
 
 // unclosed notes the blocks in pieces' text, which a "{" never closed before them made text: kei-kun
-// reads its placeholders there all the same.
+// reads its placeholders there all the same. Its first five, which it fills in any tag, are taken out
+// before looking, so a block around one ("{if({args}==a):…}") counts.
 func (t *translation) unclosed(pieces []carl.Piece) {
+	first := strings.NewReplacer("{user}", "", "{mention}", "", "{channel}", "", "{args}", "", "{avatar}", "")
 	for _, p := range pieces {
 		if p.Block {
 			continue
 		}
-		for _, s := range textBlock.FindAllString(p.Text, -1) {
-			if !slices.Contains([]string{"{user}", "{mention}", "{channel}", "{args}", "{avatar}"}, s) {
-				t.review = append(t.review, carl.Reason(carl.Parse(s)))
-			}
+		for _, s := range textBlock.FindAllString(first.Replace(p.Text), -1) {
+			t.review = append(t.review, carl.Reason(carl.Parse(s)))
 		}
 	}
 }

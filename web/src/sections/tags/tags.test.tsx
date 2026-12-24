@@ -743,7 +743,7 @@ describe("tag placeholders", () => {
     await user.click(button as HTMLElement);
     await screen.findByRole("listbox", { name: "Placeholders" });
     const shown = options();
-    expect(shown).toHaveLength(16);
+    expect(shown).toHaveLength(15);
     expect(shown[0]).toBe("{user}Rowanthe member's name");
     expect(shown[1]).toBe("{mention}@Rowanpings the member");
     expect(shown[2]).toBe("{channel}the channel");
@@ -753,8 +753,9 @@ describe("tag placeholders", () => {
       day: "numeric",
     });
     expect(shown[4]).toBe(`{date}${today}today's date`);
+    expect(shown.filter((o) => o?.startsWith("{date:long}"))).toEqual([]); // {date} is the same
     const iso = new Date().toISOString().slice(0, 10);
-    expect(shown[9]).toBe(`{date:YYYY-MM-DD}${iso}your own format, in UTC`);
+    expect(shown[8]).toBe(`{date:YYYY-MM-DD}${iso}your own format, in UTC`);
     await user.click(button as HTMLElement);
     expect(screen.queryByRole("option")).toBeNull();
     await user.click(button as HTMLElement);
@@ -769,12 +770,12 @@ describe("tag placeholders", () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
     const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
     await user.type(body, "{{");
-    expect(await screen.findAllByRole("option")).toHaveLength(16);
+    expect(await screen.findAllByRole("option")).toHaveLength(15);
     await user.keyboard("}");
     expect(screen.queryByRole("option")).toBeNull();
     act(() => body.setSelectionRange(1, 1));
     await user.keyboard("da");
-    expect(options()).toHaveLength(7);
+    expect(options()).toHaveLength(6);
     await user.keyboard("{Tab}");
     expect(body.value).toBe("{date}");
     await user.click(screen.getByRole("button", { name: "Add embed" }));
@@ -783,14 +784,66 @@ describe("tag placeholders", () => {
     expect(options()).toHaveLength(2);
     await user.keyboard("{Enter}");
     expect(link.value).toBe("https://e.org/?q={args_url}");
-    // Of the dates only those that are text; the others stay known.
-    await user.type(link, "{{date}{{da");
-    expect(options().map((o) => o?.split("}")[0])).toEqual([
-      "{date:YYYY-MM-DD",
-      "{date:D MMMM YYYY",
-    ]);
+  });
+
+  it("lists of the dates in a link only the pattern without a space, and names those that show as code", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    await user.click(await screen.findByRole("button", { name: "Add embed" }));
+    const link = screen.getByRole<HTMLInputElement>("textbox", { name: "Title link" });
+    await user.type(link, "https://e.org/{{da");
+    expect(options().map((o) => o?.split("}")[0])).toEqual(["{date:YYYY-MM-DD"]);
     await user.keyboard("{Enter}");
+    expect(link.value).toBe("https://e.org/{date:YYYY-MM-DD}");
+    expect(screen.queryByText(/^Shows as code/)).toBeNull();
+    await user.clear(link);
+    await user.type(link, "https://e.org/{{date:short}{{mention}{{date:D MMMM YYYY}");
+    screen.getByText("Shows as code: {date:short}");
     expect(screen.queryByText(/^Sent as written/)).toBeNull();
+  });
+
+  it("keeps the dates listed while a format is typed, and takes the whole one's place", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    await user.type(body, "{{date:");
+    const names = () => options().map((o) => /^\{date:[^}]*\}/.exec(o ?? "")?.[0]);
+    expect(names()).toEqual([
+      "{date:short}",
+      "{date:time}",
+      "{date:full}",
+      "{date:YYYY-MM-DD}",
+      "{date:D MMMM YYYY}",
+    ]);
+    await user.keyboard("t");
+    expect(names()).toEqual(["{date:time}"]);
+    await user.keyboard("{Enter}");
+    expect(body.value).toBe("{date:time}");
+    // Behind the colon of one that is there.
+    await user.clear(body);
+    await user.type(body, "{{date:Y-MM} x");
+    act(() => body.setSelectionRange(6, 6));
+    await user.keyboard("{Backspace}:");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(body.value).toBe("{date:time} x");
+  });
+
+  it("explains a pattern's parts once one is chosen or typed", async () => {
+    const { user } = render(tagsApi({}).api, "/m/tags/new");
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    const parts = () =>
+      screen.queryByText(/^5 March 2026, 09:07: /)?.textContent?.replaceAll("\u00a0", " ");
+    await user.type(body, "{{date:short} {{date:ti");
+    expect(parts()).toBeUndefined();
+    await user.clear(body);
+    await user.type(body, "{{date:Y");
+    expect(parts()).toBe(
+      "5 March 2026, 09:07: YYYY 2026 · YY 26 · MMMM March · MMM Mar · MM 03 · DD 05 · D 5 · dddd Thursday · HH 09 · mm 07",
+    );
+    await user.keyboard("{Enter}");
+    expect(body.value).toBe("{date:YYYY-MM-DD}");
+    expect(parts()).toBeDefined();
+    await user.clear(body);
+    await user.type(body, "{{date:hh:mm}"); // a wrong guess
+    expect(parts()).toBeDefined();
   });
 
   it("shows an author's and a footer's dates as the plain text they become", async () => {
@@ -798,12 +851,10 @@ describe("tag placeholders", () => {
     await user.click(await screen.findByRole("button", { name: "Add embed" }));
     await user.click(screen.getByRole("button", { name: "Footer" }));
     const footer = screen.getByRole<HTMLInputElement>("textbox", { name: "Footer" });
-    await user.type(footer, "{{date:sh");
-    expect(screen.queryByRole("option")).toBeNull();
-    await user.clear(footer);
     await user.type(footer, "{{da");
     const day = new Date().toISOString().slice(0, 10).split("-").reverse().join("/");
-    expect(options()[1]).toBe(`{date:short}${day}today, in numbers`);
+    expect(options()[1]).toBe(`{date:short}${day}today in numbers, in UTC`);
+    expect(options().filter((o) => !o?.endsWith(", in UTC"))).toEqual([]);
   });
 
   it("says what is sent as written", async () => {

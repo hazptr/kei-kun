@@ -234,6 +234,14 @@ func TestTranslate(t *testing.T) {
 			name: "unclosed brace before blocks", content: "{ {user} {date} {strf:%Y}", want: "{ {user} {date} {strf:%Y}",
 			review: []string{"{date}: no equivalent", "{strf}: time formatting"},
 		},
+		{
+			name: "a block's last brace forgotten", content: "{if({args}==a):one|{if({args}==b):two}",
+			want: "{if({args}==a):one|{if({args}==b):two}", review: []string{"{if}: conditional logic"},
+		},
+		{
+			name: "unclosed brace before a block around a placeholder", content: "{ {if({args}==x):yes}",
+			want: "{ {if({args}==x):yes}", review: []string{"{if}: conditional logic"},
+		},
 		{name: "unclosed brace", content: "a { b", want: "a { b"},
 		{name: "blank lines", content: "{delete}\n\n\nA\n\n\n\nB  \n{=():}\n", want: "A\n\nB", del: true},
 	} {
@@ -258,6 +266,40 @@ func sorted(ids []snowflake.ID) []snowflake.ID {
 		return nil
 	}
 	return slices.Sorted(slices.Values(ids))
+}
+
+// TestTranslateNamesEveryBlock: whatever the braces, a text that still holds a block kei-kun doesn't fill in
+// any tag has a review note, as the import of a file of an older version would give it.
+func TestTranslateNamesEveryBlock(t *testing.T) {
+	t.Parallel()
+	parts := []string{"{", "}", "{if({args}==a):", "|", "x", "{user}", "{strf:%Y}", "{strf:%p}", "{random:a|b}", "\n"}
+	known := strings.NewReplacer("{user}", "", "{args}", "", "{date:YYYY}", "")
+	n := 0
+	for i := range 100_000 {
+		var b strings.Builder
+		for k := i; k > 0; k /= len(parts) {
+			b.WriteString(parts[k%len(parts)])
+		}
+		for _, got := range []translation{
+			translate(b.String(), nil, nil, &env{}),
+			translate("", &Embed{Title: b.String()}, nil, &env{}),
+		} {
+			text := got.content
+			if got.embed != nil {
+				text = got.embed.Title
+			}
+			if !textBlock.MatchString(known.Replace(text)) {
+				continue
+			}
+			n++
+			if len(got.review) == 0 {
+				t.Fatalf("%q became %q without a note", b.String(), text)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no text held a block")
+	}
 }
 
 func TestTranslateEmbed(t *testing.T) {

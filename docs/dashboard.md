@@ -1057,8 +1057,10 @@ typing goes on behind what is back. A pasted text is never changed.
   shows the code; an embed's title and field names take channels only.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
   becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)
-  selected. A [date](tags.md#dates)'s formats show what each gives now: the names and two patterns to change, in an
-  embed's author and footer as the plain text they become, in its links the patterns alone. A tag's and an auto
+  selected. A [date](tags.md#dates)'s formats show what each gives now, and stay listed while one is typed: the names
+  (`{date:long}` aside, which is `{date}`) and two patterns to change; in an embed's author and footer the plain
+  text they become, in UTC; in its links only the pattern without a space. With a pattern in the text its parts are
+  explained under the field, and in a link a date that becomes a timestamp is named: "Shows as code: {date}". A tag's and an auto
   response's sets are in `web/src/components/fill-ins.ts`, a regex's groups among them; an embed's links have
   theirs too; a sticky fills none. `{mention}` and `{channel}` are filled everywhere, but listed only where Discord
   shows them: neither in an embed's author, footer and links, `{mention}` not in its title and field names either.

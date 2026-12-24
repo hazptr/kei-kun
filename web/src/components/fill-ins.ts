@@ -32,10 +32,12 @@ export interface FillIn {
   readonly aboutEmbed?: () => string;
   /** It becomes a mention of one, whose code shows where Discord shows none. */
   readonly mentions?: "member" | "channel";
-  /** `value` where no Markdown shows, if another. */
-  readonly plain?: FillIn["value"];
-  /** Read, but not listed: what it becomes doesn't show there. */
+  /** What changes where no Markdown shows. */
+  readonly plain?: Pick<FillIn, "value" | "about">;
+  /** Read, but not listed: another says the same, or what it becomes doesn't show there. */
   readonly unlisted?: true;
+  /** What it becomes shows as code there. */
+  readonly code?: true;
   /** A tag flagged for review sends it as written. */
   readonly later?: true;
 }
@@ -63,14 +65,18 @@ const channel: FillIn = {
 };
 
 /** {date} in a format, or alone. */
-function date(format: string | null, about: () => string): FillIn {
+function date(
+  format: string | null,
+  about: () => string,
+  aboutPlain: () => string = about,
+): FillIn {
   const text = (token: string, now: number, plain: boolean) =>
     dateText(token.includes(":") ? inner(token) : "long", now, plain);
   return {
     insert: format === null ? "{date}" : `{date:${format}}`,
     about,
     value: (token, who) => text(token, who.now, false),
-    plain: (token, who) => text(token, who.now, true),
+    plain: { about: aboutPlain, value: (token, who) => text(token, who.now, true) },
     later: true,
   };
 }
@@ -97,11 +103,27 @@ export const tagFills: readonly FillIn[] = [
     about: () => t("fill.avatar"),
     value: (_, who) => who.avatar,
   },
-  date(null, () => t("fill.date")),
-  date("short", () => t("fill.dateShort")),
-  date("long", () => t("fill.dateLong")),
-  date("time", () => t("fill.dateTime")),
-  date("full", () => t("fill.dateFull")),
+  date(
+    null,
+    () => t("fill.date"),
+    () => t("fill.dateUTC"),
+  ),
+  date(
+    "short",
+    () => t("fill.dateShort"),
+    () => t("fill.dateShortUTC"),
+  ),
+  { ...date("long", () => t("fill.date")), unlisted: true }, // {date} is the same
+  date(
+    "time",
+    () => t("fill.dateTime"),
+    () => t("fill.dateTimeUTC"),
+  ),
+  date(
+    "full",
+    () => t("fill.dateFull"),
+    () => t("fill.dateFullUTC"),
+  ),
   datePattern("YYYY-MM-DD"),
   datePattern("D MMMM YYYY"),
   { insert: "{args}", about: () => t("fill.args") },
@@ -144,15 +166,18 @@ export function titleFills(fills: readonly FillIn[]): readonly FillIn[] {
 
 /** `fills` in an embed's author and footer, where Discord shows no Markdown. */
 export function plainFills(fills: readonly FillIn[]): readonly FillIn[] {
-  return unlist(fills, (f) => f.mentions !== undefined).map((f) =>
-    f.plain === undefined ? f : { ...f, value: f.plain },
-  );
+  return unlist(fills, (f) => f.mentions !== undefined).map((f) => ({
+    ...f,
+    ...f.plain,
+  }));
 }
 
-/** `fills` in a link: of what depends on Markdown, the dates' patterns alone are listed. */
+/** `fills` in a link: of the dates only a pattern is listed, and none with a space, which no link holds. */
 export function linkFills(fills: readonly FillIn[]): readonly FillIn[] {
   const stamp = (f: FillIn) => f.value?.(f.insert, noOne)?.startsWith("<t:") === true;
-  return unlist(fills, (f) => f.mentions !== undefined || stamp(f));
+  return unlist(fills, (f) => f.mentions !== undefined || /\s/.test(f.insert)).map((f) =>
+    stamp(f) ? { ...f, unlisted: true, code: true } : f,
+  );
 }
 
 function unlist(fills: readonly FillIn[], which: (f: FillIn) => boolean): readonly FillIn[] {
@@ -204,6 +229,12 @@ export function fillText(s: string, fills: readonly FillIn[], who: Caller, later
     const f = fills.find((x) => matches(x, token));
     return (f?.later === true && !later ? undefined : f?.value?.(token, who)) ?? token;
   });
+}
+
+/** The placeholders in `s` whose code shows there, each once. */
+export function shownAsCode(s: string, fills: readonly FillIn[]): readonly string[] {
+  const tokens = s.match(/\{[^{}\n]*\}/g) ?? [];
+  return [...new Set(tokens.filter((x) => fills.some((f) => f.code === true && matches(f, x))))];
 }
 
 /** At most how much of a text in braces is shown. */

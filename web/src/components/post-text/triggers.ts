@@ -36,7 +36,8 @@ const rules: Readonly<Record<TriggerKind, Rule>> = {
     at: /(?<![\p{L}\p{N}_#<&\\/])#((?!\d+$)[\p{L}\p{N}][\p{L}\p{N}\p{Pd}_]{0,40}|)$/u,
     least: 1,
   },
-  fill: { at: /\{([\p{L}\p{N}_]{0,32})$/u, least: 0, inLinks: true },
+  // A date's format is part of it: the list has the names. What follows another colon is theirs to write.
+  fill: { at: /\{(date:[^{}\n]{0,40}|[\p{L}\p{N}_]{0,32})$/u, least: 0, inLinks: true },
 };
 
 /** The text a trigger may stand in, before the caret: longer than any query. */

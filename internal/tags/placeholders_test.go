@@ -112,6 +112,22 @@ func TestDates(t *testing.T) {
 	}
 }
 
+// TestDatesOfOneAnswerAgree: the clock passing midnight between two placeholders splits no answer.
+func TestDatesOfOneAnswerAgree(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	rd := renderer{now: func() time.Time {
+		at = at.Add(time.Second)
+		return at.Add(-time.Second)
+	}}
+	const text = "{date:YYYY-MM-DD} {date:HH:mm}"
+	const want = "2026-12-31 23:59"
+	r := rd.call(&entry{content: text, embed: &Embed{Title: text, Footer: &reply.EmbedFooter{Text: text}}}, caller{})
+	if r.text != want || r.embed.Title != want || r.embed.Footer.Text != want {
+		t.Errorf("body %q, title %q, footer %q", r.text, r.embed.Title, r.embed.Footer.Text)
+	}
+}
+
 // TestDateInLinks: a pattern fills a link; a link is no footer, so {date} there stays Discord's.
 func TestDateInLinks(t *testing.T) {
 	t.Parallel()

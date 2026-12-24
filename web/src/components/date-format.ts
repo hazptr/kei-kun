@@ -52,3 +52,24 @@ export function dateText(format: string, now: number, plain: boolean): string | 
     ? `${fillPattern(name.pattern, at)}${name.zone}`
     : `<t:${Math.floor(now / 1000)}:${name.style}>`;
 }
+
+/** Whether `text` holds a {date:…} with a pattern, right or wrong, closed or still being typed. */
+export function hasDatePattern(text: string): boolean {
+  return [...text.matchAll(/\{date:([^{}\n]*)(\}?)/g)].some(([, format = "", end]) =>
+    end === "}"
+      ? !names.has(format)
+      : format !== "" && ![...names.keys()].some((name) => name.startsWith(format)),
+  );
+}
+
+/** A time that every part shows differently. */
+const example = Date.UTC(2026, 2, 5, 9, 7);
+
+/** The parts of a pattern, each on one line with what it gives for the time `at`. */
+export function dateParts(): { readonly at: string; readonly parts: readonly string[] } {
+  const give = (pattern: string) => fillPattern(pattern, new Date(example)) ?? "";
+  return {
+    at: give("D MMMM YYYY, HH:mm"),
+    parts: [...parts.keys()].map((part) => `${part}\u00a0${give(part)}`),
+  };
+}

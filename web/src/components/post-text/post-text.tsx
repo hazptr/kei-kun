@@ -12,7 +12,8 @@ import {
   useState,
 } from "react";
 import { t } from "@/app/strings";
-import { type FillIn, sentAsWritten } from "@/components/fill-ins";
+import { dateParts, hasDatePattern } from "@/components/date-format";
+import { type FillIn, sentAsWritten, shownAsCode } from "@/components/fill-ins";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -108,7 +109,7 @@ export function PostText({
     channels,
     fills: offers.fills ?? [],
   });
-  const written = offers.fills === undefined ? [] : sentAsWritten(value, offers.fills);
+  const notes = fillNotes(value, offers.fills ?? null);
   const options = suggestions?.options ?? [];
   const open = options.length > 0;
   const current = Math.max(
@@ -218,8 +219,7 @@ export function PostText({
     show(null);
     // Behind a brace of its own, the rest of its word and the closing one go too.
     const own = trigger.kind === "fill" && el.value.slice(trigger.from, trigger.to).startsWith("{");
-    const rest = own ? (/^[\p{L}\p{N}_]*\}/u.exec(el.value.slice(trigger.to))?.[0].length ?? 0) : 0;
-    const to = trigger.to + rest;
+    const to = own ? placeholderEnd(el.value, trigger.from, trigger.to) : trigger.to;
     replaced.current.add(el.value.slice(trigger.from, to));
     if (!replaceText(el, trigger.from, to, option.insert)) {
       return;
@@ -296,7 +296,7 @@ export function PostText({
     value,
     className: cn(bare, multiline ? "min-h-16" : "h-9 max-md:h-11", className),
     "aria-describedby":
-      [describedBy, written.length > 0 && `${listId}-written`].filter(Boolean).join(" ") ||
+      [describedBy, ...notes.map((_, i) => `${listId}-note-${i}`)].filter(Boolean).join(" ") ||
       undefined,
     "aria-autocomplete": "list",
     ...(open && {
@@ -396,13 +396,47 @@ export function PostText({
           onClose={close}
         />
       </div>
-      {written.length > 0 && (
-        <p id={`${listId}-written`} className="break-words text-muted-foreground text-xs">
-          {t("post.asWritten", { list: named(written) })}
+      {notes.map((note, i) => (
+        <p
+          key={note}
+          id={`${listId}-note-${i}`}
+          className="break-words text-muted-foreground text-xs"
+        >
+          {note}
         </p>
-      )}
+      ))}
     </>
   );
+}
+
+/** What a field says of the placeholders in `text`; null where a text in braces means nothing. */
+function fillNotes(text: string, fills: readonly FillIn[] | null): readonly string[] {
+  if (fills === null) {
+    return [];
+  }
+  const written = sentAsWritten(text, fills);
+  const code = shownAsCode(text, fills);
+  const notes: string[] = [];
+  if (written.length > 0) {
+    notes.push(t("post.asWritten", { list: named(written) }));
+  }
+  if (code.length > 0) {
+    notes.push(t("post.asCode", { list: named(code) }));
+  }
+  if (fills.some((f) => f.insert === "{date}") && hasDatePattern(text)) {
+    const { at, parts } = dateParts();
+    notes.push(t("fill.dateParts", { example: at, list: parts.join(" · ") }));
+  }
+  return notes;
+}
+
+/** Where the placeholder from `from` ends for a caret at `caret`: behind its brace, with a date's format. */
+function placeholderEnd(text: string, from: number, caret: number): number {
+  const date = /^\{date:[^{}\n]*\}/.exec(text.slice(from));
+  if (date !== null && from + date[0].length >= caret) {
+    return from + date[0].length;
+  }
+  return caret + (/^[\p{L}\p{N}_]*\}/u.exec(text.slice(caret))?.[0].length ?? 0);
 }
 
 /** The first five of `texts`. */

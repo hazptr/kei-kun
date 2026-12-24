@@ -155,6 +155,7 @@ describe("tags section in en-XA", () => {
     await user.click(screen.getAllByRole("button", { name: pseudo("Placeholders") })[0] as Element);
     await screen.findByRole("listbox", { name: pseudo("Placeholders") });
     const abouts = tagFills.map((f) => f.about());
+    expectNoEnglish(tagFills.map((f) => f.plain?.about() ?? f.about()));
     expectNoEnglish(abouts);
     for (const about of abouts) {
       screen.getAllByText(about);

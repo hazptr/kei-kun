@@ -114,6 +114,12 @@ describe("the placeholder trigger", () => {
     expect(at("https://example.com/?q={ar|")).toBe("{ar");
   });
 
+  it("stays open while a date's format is typed", () => {
+    expect(at("{date:|")).toBe("{date:");
+    expect(at("{date:D MM|")).toBe("{date:D MM");
+    expect(at("{date:short}|")).toBeNull();
+  });
+
   it.each(["{user}|", "{args:|", "{a b|", "`{us|`", "```js\nx = {|\n```"])(
     "stays closed in %s",
     (text) => {
