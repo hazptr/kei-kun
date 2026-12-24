@@ -15,6 +15,9 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
   pings its author (never a bot, a webhook, a system message or the caller themself). The text after the name is
   `{args}`. Messages from bots, webhooks and the system are ignored, as
   are messages anti-spam dropped or another step claimed.
+- **Names of [saved timeouts](commands.md#saved-timeouts)** are no tags in a prefix command, whoever types them and whatever
+  Moderation's mode: nobody should take a tag's text for a timeout. It goes for aliases and two words (`!rule 10` for
+  `rule-10`) too; `/tag` still posts the tag. Health names each such tag until one of the two is renamed or removed.
 - **Two words**: when the word after a tag's name, joined to it with `-`, is another name or alias, that tag
   answers, with the rest as `{args}`: `!rule 10 please` posts `rule-10` with `please`. Else `rule` answers,
   with `10 please`. The first word must itself be a tag the member may use, a `rule-10` they may not use counts as
@@ -289,7 +292,8 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
 - `prefix` (`!`), labelled *Prefixes*: one or several, separated by spaces (`! ?`): at most 5, of at most
   5 characters each. A save drops extra spaces and repeats. Empty turns the prefix form off. `?`, `??`,
   `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#rolling-back)
-  with several needs a change first.
+  with several needs a change first. They start [saved timeouts](commands.md#saved-timeouts) too, also while Tags is Off;
+  empty turns those off as well.
 - `cooldown` (`5s`): from 0 to 10 minutes.
 - `reply_ping` (on), labelled *Ping members*: a prefix command pings the members it [mentions](#using-a-tag), and one sent as a reply the author
   of the message it replies to, unless that is a bot, a webhook or the caller.
@@ -414,7 +418,8 @@ within 30 s.
   write gets the same refusal as at the check, and nothing is written.
 
 **Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Command messages not deleted*,
-*Paused channels* and *Member roles unknown*; and the queue *Replies*.
+*Paused channels* and *Member roles unknown*; and the queue *Replies*. Degraded while a tag or alias has a saved timeout's name
+(`calm: also a saved timeout`).
 
 ## Permissions
 

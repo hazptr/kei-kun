@@ -726,7 +726,7 @@ its inverse (every stored value's text parses back to it), which `kei-kun settin
 
 **Records.** `settings.Records(key, f, fields, opts)` is a list of at most `Opts.MaxItems` (1 to
 25) records of a struct `R`, each of `R`'s leaves one field built with `Enum`, `Duration`,
-`String` or `Channel` over `R`, with a label and help message (no section; `Optional` and
+`String`, `Channel` or `Roles` over `R`, with a label and help message (no section; `Optional` and
 `MaxLen` for a string, `ChannelTypes` for a channel).
 An item decodes from `R`'s zero value: an omitted duration is 0, an omitted channel unset, an
 omitted string `""` (a problem unless `Optional`), an omitted enum a problem (the enum is
@@ -741,6 +741,10 @@ A record has no identity of its own unless one required field is its **natural k
 so. Feature state may be keyed by it, in the feature's tables, and is deleted when its key
 leaves the list; changing the key is removing one record and adding another. No feature state is
 keyed by records without one.
+
+**A further capability.** `Opts.Cap` names one a change of the field takes besides `settings.<group>` and, where `Protected`,
+`settings.protected`: for a setting that hands out what the capability allows
+([ADR 0034](adr/0034-saved-timeouts.md) §2). The settings API checks it, the CLI doesn't.
 
 ```go
 settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{

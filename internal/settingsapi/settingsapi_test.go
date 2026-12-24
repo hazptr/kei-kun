@@ -265,6 +265,11 @@ func (scopeNames) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
 	}
 }
 
+// Label names the capability "sample.act"; others are undeclared.
+func (scopeNames) Label(c core.CapID) (core.Msg, bool) {
+	return core.Msg{ID: "sample.cap_act", Pattern: "Act on members"}, c == "sample.act"
+}
+
 // localePicker is what the section uses of i18n.Locales.
 type localePicker interface {
 	ForRequest(r *http.Request) *i18n.Printer

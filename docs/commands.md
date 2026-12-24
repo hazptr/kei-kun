@@ -121,6 +121,8 @@ fate already known.
 whose ban couldn't be lifted (`unban not confirmed` when Discord gave the lift no clear answer), and `…, result not recorded.` when a timeout DM's fate couldn't be
 stored.
 
+A channel mention in the reason stays one in the DM and the case; other markup shows as typed.
+
 **Audit log.** The bot is the executor of the audit log entry each action makes. `modlog` and native cases
 skip entries by the bot, so each action has one case and one mod-log post
 ([cases.md](cases.md#cases-and-the-audit-log)).
@@ -168,6 +170,42 @@ The role hierarchy is read from the gateway cache (role positions, the bot's own
 orders roles by position, and roles at the same position by ID, the older (lower) ID above; a member
 without roles is below every role. A role or the bot's member missing from the cache gives the bot's
 generic error reply, and nothing is done.
+
+### Saved timeouts
+
+`!name @member` in a message times the member out for a length and reason saved under that name
+([ADR 0034](adr/0034-saved-timeouts.md)). Saved in Settings › Moderation, *Saved timeouts*
+([configuration.md](configuration.md#moderation)); the prefixes are those of [tags](tags.md#settings).
+
+- **Who may use one**: members with one of its roles, and whoever may use `/timeout`. For anyone else the message is an
+  ordinary one: no answer.
+- **Whom it is for**: the first word after the name, a mention or an ID. Without any text, as a reply: the author of the
+  message replied to. Mentions further on are only text; two members in a row are refused.
+- **What it does**: what `/timeout` does with that length and reason, the moderator the one who wrote the message. Anti-spam
+  comes first, and nothing further on answers the message (no tag, no auto response).
+- **Who is refused**: as [above](#refusals), but the caller's own highest role isn't compared: a role that may use one is
+  often below ordinary members' level or cosmetic roles. A member who may use the same saved timeout is refused too.
+- **Never shorter**: a member timed out until then or later (less a minute) stays as they are. So a repeat, or two staff at
+  once, make one timeout and one case.
+
+The answer replies to the message, in the server's language; the message stays.
+
+| Case | Answer |
+|---|---|
+| Done | `@member Timed out until <time>.`, the reason below; pings the member, nothing in the reason pings |
+| Done, but no case | `Case not opened.` after it |
+| Timed out for as long already | `Already timed out until <time>.` |
+| No member, or text that doesn't start with one | `No member given.` |
+| Two members | `One member only.` |
+| Refused or failed | as for `/timeout`: `Not a member.`, `Role not below the bot's.`, `No answer from Discord. Check before trying again.` |
+| Discord couldn't be read | `Discord unavailable. Nothing done.` |
+
+- **The queue**: 2 workers, 100 calls, one member's one after the other. A call waiting over a minute is dropped, without an
+  answer; the queue *Saved timeouts* counts it in health. A timeout is never tried twice.
+- **Where the bot can't write** the timeout still happens, without an answer; the mod log has it.
+- **Moderation Off**: nothing happens, and a tag of that name [doesn't answer](tags.md#using-a-tag).
+- **Health** of Moderation is Degraded while there are saved timeouts and no prefix: `Prefixes: not set`, or `Prefixes: not
+  readable`.
 
 ### Temporary bans
 

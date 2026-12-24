@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import {
+  type CellValue,
   cellChanged,
   cellCounts,
   ids,
@@ -18,7 +19,7 @@ import {
   type RecordRow,
   type RowsChange,
 } from "./model";
-import { ChannelPicker } from "./pickers";
+import { ChannelPicker, RolesPicker } from "./pickers";
 import type { Pickers } from "./queries";
 
 interface RecordsEditorProps {
@@ -45,7 +46,10 @@ function column(it: Item): string {
     case "string":
       return "minmax(8rem,3fr)";
     case "channel":
+    case "roles":
       return "minmax(10rem,2fr)";
+    case "duration":
+      return "minmax(9rem,1fr)";
     default:
       return "minmax(7rem,1fr)";
   }
@@ -131,7 +135,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
       cellChanged(field, rows, i, it.key)
     );
   };
-  const setCell = (i: number, sub: string, v: string | null) =>
+  const setCell = (i: number, sub: string, v: CellValue) =>
     onChange(
       rows.map((r, k) => (k === i ? { ...r, [sub]: v } : r)),
       { kind: "cells", paths: [`${key}.${i + 1}.${sub}`, `${key}.${i + 1}`] },
@@ -318,8 +322,8 @@ interface ItemInputProps {
   readonly item: Item;
   readonly fieldKey: string;
   readonly n: number;
-  readonly value: string | null;
-  readonly onChange: (v: string | null) => void;
+  readonly value: CellValue;
+  readonly onChange: (v: CellValue) => void;
   readonly problems: Problems;
   readonly rowInvalid: boolean;
   readonly rowErrorId: string;
@@ -347,7 +351,7 @@ function ItemInput(p: ItemInputProps) {
     p.rowInvalid && p.rowErrorId,
   );
   const aria = { "aria-invalid": invalid || undefined, "aria-describedby": described } as const;
-  const value = p.value ?? "";
+  const value = typeof p.value === "string" ? p.value : "";
   let input: ReactNode;
   switch (item.kind) {
     case "enum":
@@ -380,7 +384,21 @@ function ItemInput(p: ItemInputProps) {
           labelId={labelId}
           label={name}
           types={item.channelTypes}
-          value={p.value}
+          value={typeof p.value === "string" ? p.value : null}
+          onChange={p.onChange}
+          pickers={p.pickers}
+          invalid={invalid}
+          describedBy={described}
+        />
+      );
+      break;
+    case "roles":
+      input = (
+        <RolesPicker
+          id={id}
+          labelId={labelId}
+          label={name}
+          value={Array.isArray(p.value) ? p.value : []}
           onChange={p.onChange}
           pickers={p.pickers}
           invalid={invalid}

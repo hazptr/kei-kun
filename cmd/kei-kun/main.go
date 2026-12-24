@@ -333,6 +333,7 @@ func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgx
 		t = tags.New(tags.Deps{
 			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
 			Locales: pick, People: ppl, Global: global, PostHere: postHere, Would: shadow.For("tags"), Now: time.Now, Log: log,
+			Taken: set.savedTimeoutNames(), TakenFix: core.FixSetting("mod", mod.KeySavedTimeouts),
 		})
 		return t
 	})
@@ -565,7 +566,7 @@ type featureDeps struct {
 // their dashboard sections in navigation order (a stand-in has none of these).
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, takers []imagetext.Taker, pages []webapi.Provider) {
 	// Built before modlog, which asks it who posts what is done outside the bot; registered further down.
-	modMod, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
+	modMod, modStep, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
 		mod.Section{People: d.ppl, Read: d.read}, d.global, d.log)
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2).
 	var ml *modlog.Module
@@ -588,6 +589,8 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	if asBuilt {
 		chain = append(chain, as)
 	}
+	// Saved timeouts, before the tags, which leave their names to them (ADR 0034).
+	chain = append(chain, modStep...)
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
 	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.postHere, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
@@ -727,24 +730,25 @@ type noNativeCases struct{}
 
 func (noNativeCases) Active() bool { return false }
 
-// modModule is the mod module in its mode, its dashboard section and whether it opens native cases, or
+// modModule is the mod module in its mode, its chain step, its dashboard section and whether it opens native cases, or
 // its stand-in while Off or its own group or shared is invalid (it opens cases and posts to the mod log).
 func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
 	acc *access.Service, guild snowflake.ID, pick *i18n.Locales, sec mod.Section, global actionq.GlobalLimit,
 	log *slog.Logger,
-) (core.Module, []webapi.Provider, core.NativeCases) {
+) (core.Module, []core.Trigger, []webapi.Provider, core.NativeCases) {
 	var m *mod.Module
 	sm, built := fb.feature("mod", slices.Concat(set.shared.problems, set.mod.problems), func(out discordOut) core.Module {
 		m = mod.New(mod.Deps{
 			Settings: set.mod.src, GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
 			Locales: pick, Posts: out.posts, Shared: set.shared.src, LogChannels: set.logChannels(), Global: global, Section: sec, Now: time.Now, Log: log,
+			Prefix: set.tagPrefix(), PrefixFix: core.FixSetting("tags", tags.KeyPrefix),
 		})
 		return m
 	})
 	if !built {
-		return sm, nil, noNativeCases{}
+		return sm, nil, nil, noNativeCases{}
 	}
-	return m, []webapi.Provider{m}, m
+	return m, []core.Trigger{m}, []webapi.Provider{m}, m
 }
 
 // staticModules are the static declarations of the shadow log and status (core services with a

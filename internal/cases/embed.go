@@ -78,7 +78,7 @@ func ReasonText(c Case, n int) string {
 	if c.Reason == "" {
 		return valueNoReason
 	}
-	return discordfmt.Truncate(discordfmt.Escape(c.Reason), n)
+	return discordfmt.Truncate(discordfmt.EscapeText(c.Reason), n)
 }
 
 // Embed is a case as its mod-log post and /case show it: title, member, moderator, where it came

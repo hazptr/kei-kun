@@ -154,8 +154,8 @@ type Field struct {
 	UnsetOff bool `json:"unsetOff"`
 	// Protected: changing it needs settings.protected besides the group's capability.
 	Protected bool `json:"protected"`
-	// ReadOnly: this viewer can't change it (no settings.<group>, or Protected without
-	// settings.protected).
+	// ReadOnly: this viewer can't change it (no settings.<group>, Protected without
+	// settings.protected, or without the setting's own capability).
 	ReadOnly bool `json:"readOnly"`
 	// Items are a records field's item fields, in order (an enum, a duration, a string or a
 	// channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.
@@ -176,11 +176,11 @@ type When struct {
 // Item is one field of a records field's items.
 type Item struct {
 	Key     string   `json:"key"`
-	Kind    Kind     `json:"kind"` // KindEnum, KindDuration, KindString or KindChannel
+	Kind    Kind     `json:"kind"` // KindEnum, KindDuration, KindString, KindChannel or KindRoles
 	Label   string   `json:"label"`
 	Help    string   `json:"help"`
 	Choices []Choice `json:"choices"` // an enum's values, in order
-	// Optional: a string may be "" (unset). A channel is always optional (null).
+	// Optional: a string may be "" (unset). A channel (null) and roles ([]) always are.
 	Optional bool `json:"optional"`
 	// MaxLen bounds a string, in characters; 0 is no bound.
 	MaxLen int `json:"maxLen"`

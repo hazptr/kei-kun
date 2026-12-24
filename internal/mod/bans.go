@@ -282,7 +282,7 @@ func (m *Module) postLine(ctx context.Context, line core.Msg) {
 // PrepareBan's other checks and options. Run bans them, a tempban case ending then; for a user
 // temporarily banned already it only moves the end, and any other ban is refused.
 func (m *Module) PrepareTempban(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdTempban, targetRules{hierarchy: true}, func(act *memberAct) core.Msg {
+	return m.prepareAct(a, t, o, cmdTempban, targetRules{botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
 		d, err := readDuration(o.Duration)
 		switch {
 		case err != nil:
@@ -326,7 +326,7 @@ func (m *Module) tempban(ctx context.Context, a memberAct, d, span time.Duration
 	m.signal()
 	if out.DM == cases.DMPending {
 		out.DM = m.dmFirst(ctx, a.target.ID, cases.DMContent{
-			Action: a.action, Server: a.server, Body: discordfmt.Escape(a.reason), Fields: m.endsField(row.runAt),
+			Action: a.action, Server: a.server, Body: discordfmt.EscapeText(a.reason), Fields: m.endsField(row.runAt),
 		})
 	}
 	audit := discordfmt.Truncate(row.Marker+" · "+m.locales.ForServer().Text(logReason(a.actor.Username, a.reason)), maxAuditReason)

@@ -188,7 +188,7 @@ func (m *Module) PrepareWarn(_ context.Context, a Actor, t Target, o Options) (P
 			return Outcome{}, core.Msg{}, err
 		}
 		out := Outcome{Asked: ActionWarn, Action: ActionWarn, Case: c.Number, DM: dm, Done: true}
-		m.sendPending(ctx, &out, c, t, cases.DMContent{Action: ActionWarn, Server: server, Body: discordfmt.Escape(reason)})
+		m.sendPending(ctx, &out, c, t, cases.DMContent{Action: ActionWarn, Server: server, Body: discordfmt.EscapeText(reason)})
 		m.post(ctx, c)
 		return out, core.Msg{}, nil
 	}}, core.Msg{}, nil

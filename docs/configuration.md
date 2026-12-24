@@ -524,7 +524,7 @@ with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `tags` `prefix` | `!` | at most 5 prefixes of at most 5 characters, separated by spaces (`! ?`); empty: off | *Prefixes*. Each starts a tag call in a message (`!cf`, `?cf`). |
+| `tags` `prefix` | `!` | at most 5 prefixes of at most 5 characters, separated by spaces (`! ?`); empty: off | *Prefixes*. Each starts a tag call in a message (`!cf`, `?cf`), and a [saved timeout](commands.md#saved-timeouts). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `reply_ping` | `true` | | *Ping members*. A prefix command pings the author of the message it replies to and the first 3 members it mentions; never a bot, a webhook, a system message or the caller. Off: no ping, and no mention added. |
 
@@ -536,6 +536,7 @@ defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 | Setting | Default | Valid | Description |
 |---|---|---|---|
 | `mod` `native_cases` | `true` | | *Cases from Discord*. A ban, unban, kick or timeout done outside the bot opens a case, posted to the mod log. Off, `modlog` posts them without a case. |
+| `mod` `saved_timeouts` | none | at most 25 records; protected | *[Saved timeouts](commands.md#saved-timeouts)*, one record each: `name` (1 to 32 characters, no white space; unique without case), `duration` (`1m` to `27d23h59m`), `reason` (up to 512 characters, one line; optional) and `roles` (at most 25 role IDs; none: only who may use `/timeout`). Text form: `calm duration=10m reason='Calm down.' roles='123 456'`. On the dashboard a change also needs `mod.timeout`; the CLI checks no capability. |
 
 ## Emoji
 

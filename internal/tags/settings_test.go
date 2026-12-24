@@ -43,8 +43,8 @@ func TestSettingsValidate(t *testing.T) {
 		{"prefix of five", func(s *Settings) { s.Prefix = "kei.!" }, ""},
 		{"several prefixes", func(s *Settings) { s.Prefix = "! ?" }, ""},
 		{"five prefixes of five", func(s *Settings) { s.Prefix = "aaaa! bbbb! cccc! dddd! éééé!" }, ""},
-		{"six prefixes", func(s *Settings) { s.Prefix = "! ? . , ; :" }, keyPrefix},
-		{"prefix of six", func(s *Settings) { s.Prefix = "! kei..!" }, keyPrefix},
+		{"six prefixes", func(s *Settings) { s.Prefix = "! ? . , ; :" }, KeyPrefix},
+		{"prefix of six", func(s *Settings) { s.Prefix = "! kei..!" }, KeyPrefix},
 		{"no cooldown", func(s *Settings) { s.Cooldown = 0 }, ""},
 		{"cooldown of 10m", func(s *Settings) { s.Cooldown = maxCooldown }, ""},
 		{"cooldown over 10m", func(s *Settings) { s.Cooldown = maxCooldown + time.Second }, keyCooldown},
@@ -101,17 +101,17 @@ func TestPrefixSaved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = g.Set(t.Context(), actor, settings.Patch{BaseVersion: g.Snapshot().Version, Values: map[string]json.RawMessage{keyPrefix: raw}})
+		_, err = g.Set(t.Context(), actor, settings.Patch{BaseVersion: g.Snapshot().Version, Values: map[string]json.RawMessage{KeyPrefix: raw}})
 		var refused settings.ValidationError
 		switch {
 		case tt.msg == "" && err != nil:
 			t.Errorf("%s: %v", tt.name, err)
-		case tt.msg != "" && (!errors.As(err, &refused) || len(refused.Fields) != 1 || refused.Fields[0].Field() != keyPrefix ||
+		case tt.msg != "" && (!errors.As(err, &refused) || len(refused.Fields) != 1 || refused.Fields[0].Field() != KeyPrefix ||
 			settings.FormMessage(i18ntest.Catalog(t).Printer(), g.Fields(), refused.Fields[0], nil) != tt.msg):
 			t.Errorf("%s: %v, want %q", tt.name, err, tt.msg)
 		}
 		var stored string
-		if err := json.Unmarshal(g.Snapshot().Values[keyPrefix], &stored); err != nil {
+		if err := json.Unmarshal(g.Snapshot().Values[KeyPrefix], &stored); err != nil {
 			t.Fatal(err)
 		}
 		if stored != tt.want || live.Current().Prefix != tt.want {

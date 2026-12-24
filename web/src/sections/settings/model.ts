@@ -53,9 +53,12 @@ export const groupsKey = ["settings", "groups"] as const;
 export const channelsKey = ["settings", "channels"] as const;
 export const rolesKey = ["settings", "roles"] as const;
 
-/** One item of a records value as the form holds it: text for enums, durations and strings, an
- * ID or null for a channel. */
-export type RecordRow = Readonly<Record<string, string | null>>;
+/** An item field's value as its input holds it: text for enums, durations and strings, an ID or null
+ * for a channel, a list of IDs for roles. */
+export type CellValue = string | null | readonly string[];
+
+/** One item of a records value as the form holds it. */
+export type RecordRow = Readonly<Record<string, CellValue>>;
 
 /**
  * A field's value as its input holds it: a boolean, text (int, duration, string, enum; an int
@@ -71,30 +74,33 @@ function id(v: unknown): string | null {
   return typeof v === "string" && v !== "" ? v : null;
 }
 
+function idList(v: unknown): readonly string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+function cell(it: Item, v: unknown): CellValue {
+  switch (it.kind) {
+    case "channel":
+      return id(v);
+    case "roles":
+      return idList(v);
+    default:
+      return str(v);
+  }
+}
+
 /** A records item's form row from its JSON object. */
 function recordRow(items: readonly Item[], v: unknown): RecordRow {
   const obj = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
-  const row: Record<string, string | null> = {};
-  for (const it of items) {
-    row[it.key] = it.kind === "channel" ? id(obj[it.key]) : str(obj[it.key]);
-  }
-  return row;
+  return Object.fromEntries(items.map((it) => [it.key, cell(it, obj[it.key])]));
 }
 
-/** A new records item: an enum's first choice, a zero duration, an empty string, no channel. */
+/** A new records item: an enum's first choice, a zero duration, an empty string, no channel, no
+ * roles. */
 export function newRow(items: readonly Item[]): RecordRow {
-  const row: Record<string, string | null> = {};
-  for (const it of items) {
-    row[it.key] =
-      it.kind === "channel"
-        ? null
-        : it.kind === "enum"
-          ? (it.choices[0]?.value ?? "")
-          : it.kind === "duration"
-            ? "0"
-            : "";
-  }
-  return row;
+  const first = (it: Item) =>
+    it.kind === "enum" ? it.choices[0]?.value : it.kind === "duration" ? "0" : undefined;
+  return Object.fromEntries(items.map((it) => [it.key, cell(it, first(it))]));
 }
 
 /** `value` (a field's JSON value: in use or default) as the field's input holds it. */
@@ -113,7 +119,7 @@ export function formValue(field: Field, value: unknown): FormValue {
       return id(value);
     case "channels":
     case "roles":
-      return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+      return idList(value);
     case "records":
       return Array.isArray(value) ? value.map((v) => recordRow(field.items, v)) : [];
   }
@@ -315,7 +321,7 @@ export function cellChanged(
     stored.find((r) => r[name] === rows[i]?.[name]) ??
     (place !== undefined && !rows.some((r) => r[name] === place[name]) ? place : undefined) ??
     newRow(field.items);
-  return rows[i]?.[sub] !== was[sub];
+  return JSON.stringify(rows[i]?.[sub]) !== JSON.stringify(was[sub]);
 }
 
 /** Whether `a` and `b` hold the same values, those of the settings `except` aside. */

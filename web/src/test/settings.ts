@@ -192,6 +192,42 @@ export function recordsGroup(over: Partial<Field> = {}): Group {
   });
 }
 
+/** The mod group's saved timeouts: a records field with roles. */
+export function savedTimeoutsGroup(over: Partial<Field> = {}): Group {
+  return group({
+    name: "mod",
+    module: "mod",
+    title: "Moderation",
+    version: 4,
+    via: "dashboard",
+    sections: [
+      {
+        title: "Saved timeouts",
+        scopes: [],
+        fields: [
+          field({
+            key: "saved_timeouts",
+            kind: "records",
+            label: "Saved timeouts",
+            value: [{ name: "calm", duration: "1h", reason: "See <#202>", roles: ["303", "302"] }],
+            default: [],
+            isDefault: false,
+            protected: true,
+            maxItems: 25,
+            items: [
+              item({ key: "name", kind: "string", label: "Name", naturalKey: true, maxLen: 32 }),
+              item({ key: "duration", kind: "duration", label: "Length" }),
+              item({ key: "reason", kind: "string", label: "Reason", optional: true, maxLen: 512 }),
+              item({ key: "roles", kind: "roles", label: "Roles", optional: true }),
+            ],
+            ...over,
+          }),
+        ],
+      },
+    ],
+  });
+}
+
 /** The shared group's bot profile, as the server sends it; `over` by key. */
 export function profileGroup(over: Readonly<Record<string, Field["value"]>> = {}): Group {
   const f = (d: Parameters<typeof field>[0]) =>

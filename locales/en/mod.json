@@ -197,6 +197,28 @@
   "@above_you": {
     "description": "Refusal: the target's highest role is at or above the moderator's."
   },
+  "saved_done": "{member} Timed out until {time}.",
+  "@saved_done": {
+    "description": "Answer in the channel to a saved timeout given by name (!name @member): the member (a mention, which pings them) and when the timeout ends (Discord's date markup). The saved reason follows on the next line.",
+    "placeholders": { "member": { "type": "String" }, "time": { "type": "String" } }
+  },
+  "saved_no_case": "Case not opened.",
+  "@saved_no_case": {
+    "description": "Under the answer to a saved timeout: the member is timed out, but the case couldn't be recorded."
+  },
+  "saved_already": "Already timed out until {time}.",
+  "@saved_already": {
+    "description": "Answer to a saved timeout: nothing was done, since the member's timeout ends as late or later (Discord's date markup).",
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "saved_no_member": "No member given.",
+  "@saved_no_member": {
+    "description": "Refusal of a saved timeout: the message names no member after the name and is no reply to one's message."
+  },
+  "saved_one_member": "One member only.",
+  "@saved_one_member": {
+    "description": "Refusal of a saved timeout: the message names two members after the name."
+  },
   "not_timed_out": "Not timed out.",
   "@not_timed_out": {
     "description": "Refusal: /untimeout of a member who has no timeout."
@@ -755,6 +777,18 @@
   "@health.actions": {
     "description": "Health queue: the purges, and the channels being locked or unlocked, waiting and running."
   },
+  "health.saved": "Saved timeouts",
+  "@health.saved": {
+    "description": "Health queue: the timeouts given by name in a message (!name @member), waiting and running."
+  },
+  "health.prefix_unset": "Prefixes: not set",
+  "@health.prefix_unset": {
+    "description": "Health problem: there are saved timeouts, but Tags' setting Prefixes is empty, so no message calls one."
+  },
+  "health.prefix_unread": "Prefixes: not readable",
+  "@health.prefix_unread": {
+    "description": "Health problem: there are saved timeouts, but the stored value of Tags' setting Prefixes can't be read, so no message calls one."
+  },
   "health.locks": "Locked channels",
   "@health.locks": {
     "description": "Health figure: how many channels the bot keeps locked."
@@ -1028,5 +1062,49 @@
   "settings.native_cases.help": "Open cases for bans, unbans, kicks and timeouts done without the bot.",
   "@settings.native_cases.help": {
     "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
+  },
+  "settings.section.saved_timeouts": "Saved timeouts",
+  "@settings.section.saved_timeouts": {
+    "description": "Settings form: heading of the timeouts with a saved length and reason that a message gives by name."
+  },
+  "settings.saved_timeouts.label": "Saved timeouts",
+  "@settings.saved_timeouts.label": {
+    "description": "Settings form: label of the list of timeouts with a saved length and reason that a message gives by name."
+  },
+  "settings.saved_timeouts.help": "Given in a message: !name @member, or !name as a reply. The prefixes are those of Tags.",
+  "@settings.saved_timeouts.help": {
+    "description": "Settings form: help of the saved timeouts: how a message gives one, and that Tags' prefixes start it."
+  },
+  "settings.saved_timeouts.name.label": "Name",
+  "@settings.saved_timeouts.name.label": {
+    "description": "Settings form: label of a saved timeout's name, typed after the prefix."
+  },
+  "settings.saved_timeouts.name.help": "One word, typed after the prefix. A tag of the same name stops answering it.",
+  "@settings.saved_timeouts.name.help": {
+    "description": "Settings form: help of a saved timeout's name."
+  },
+  "settings.saved_timeouts.duration.label": "Length",
+  "@settings.saved_timeouts.duration.label": {
+    "description": "Settings form: label of how long a saved timeout lasts."
+  },
+  "settings.saved_timeouts.duration.help": "1m to 27d23h59m.",
+  "@settings.saved_timeouts.duration.help": {
+    "description": "Settings form: help of a saved timeout's length; the bounds stay as written."
+  },
+  "settings.saved_timeouts.reason.label": "Reason",
+  "@settings.saved_timeouts.reason.label": {
+    "description": "Settings form: label of a saved timeout's reason."
+  },
+  "settings.saved_timeouts.reason.help": "Shown in the answer, the DM and the case.",
+  "@settings.saved_timeouts.reason.help": {
+    "description": "Settings form: help of a saved timeout's reason."
+  },
+  "settings.saved_timeouts.roles.label": "Roles",
+  "@settings.saved_timeouts.roles.label": {
+    "description": "Settings form: label of the roles whose members may use a saved timeout."
+  },
+  "settings.saved_timeouts.roles.help": "Who may use it, besides who may use /timeout.",
+  "@settings.saved_timeouts.roles.help": {
+    "description": "Settings form: help of the roles whose members may use a saved timeout."
   }
 }

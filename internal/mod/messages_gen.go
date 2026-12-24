@@ -705,6 +705,30 @@ func msgHealthNativeUnread() core.Msg {
 	}
 }
 
+// msgHealthPrefixUnread: "Prefixes: not readable"
+func msgHealthPrefixUnread() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.prefix_unread",
+		Pattern: "Prefixes: not readable",
+	}
+}
+
+// msgHealthPrefixUnset: "Prefixes: not set"
+func msgHealthPrefixUnset() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.prefix_unset",
+		Pattern: "Prefixes: not set",
+	}
+}
+
+// msgHealthSaved: "Saved timeouts"
+func msgHealthSaved() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.saved",
+		Pattern: "Saved timeouts",
+	}
+}
+
 // msgHealthTempbans: "Temporary bans"
 func msgHealthTempbans() core.Msg {
 	return core.Msg{
@@ -1680,6 +1704,48 @@ func msgReasonUpdated(number string) core.Msg {
 		ID:      "mod.reason_updated",
 		Args:    []core.Arg{{Name: "number", Value: number}},
 		Pattern: "Case {number}: reason updated.",
+	}
+}
+
+// msgSavedAlready: "Already timed out until {time}."
+func msgSavedAlready(time_ string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_already",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "Already timed out until {time}.",
+	}
+}
+
+// msgSavedDone: "{member} Timed out until {time}."
+func msgSavedDone(member, time_ string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_done",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "time", Value: time_}},
+		Pattern: "{member} Timed out until {time}.",
+	}
+}
+
+// msgSavedNoCase: "Case not opened."
+func msgSavedNoCase() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_no_case",
+		Pattern: "Case not opened.",
+	}
+}
+
+// msgSavedNoMember: "No member given."
+func msgSavedNoMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_no_member",
+		Pattern: "No member given.",
+	}
+}
+
+// msgSavedOneMember: "One member only."
+func msgSavedOneMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_one_member",
+		Pattern: "One member only.",
 	}
 }
 

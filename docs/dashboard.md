@@ -543,9 +543,9 @@ default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of sev
 `placeholder` (what the empty input shows, rendered in the request's locale; `""` none), `choices` (`[{"value", "label"}]`, enums),
 `channelTypes` (Discord type numbers a channel picker offers; empty any), `unsetOff`
 (unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
-`readOnly` (this viewer can't change it: no `settings.<group>`, or a protected field without
-`settings.protected`), and for a records field `items` (each item field's
-`key`, `kind` (`enum`, `duration`, `string` or `channel`), `label`, `help`, `choices`,
+`readOnly` (this viewer can't change it: no `settings.<group>`, a protected field without
+`settings.protected`, or a field that takes a further capability without that one), and for a records field `items` (each item field's
+`key`, `kind` (`enum`, `duration`, `string`, `channel` or `roles`), `label`, `help`, `choices`,
 `optional`, `maxLen`, `channelTypes` and `naturalKey`: the field identifies its item, so no two
 items hold the same value) and `maxItems`. Titles, section titles, labels, help and choice labels are rendered in
 the request's locale, as field errors are; keys and values stay as they are.
@@ -574,7 +574,8 @@ only: values are sent, validated and written either way.
   one naming a `protected` field, set or reset, `settings.protected` too (the owner and
   Administrators by default). Protected: every `shared` field (the `log_*` channels, so logged
   message content can't be sent elsewhere or the mod log turned off; the language; the bot's profile), `modlog`'s
-  `ignored_channels`, retention and attachment copies, and `extensions.repositories`. Without the
+  `ignored_channels`, retention and attachment copies, `extensions.repositories` and `mod.saved_timeouts`, which takes
+  `mod.timeout` as well. Without the
   capability the change is `403` `missing_capability` and nothing is saved. Every viewer with
   `settings.view` sees the value. Capabilities come from the session's member, rechecked with the
   access check.
@@ -712,7 +713,7 @@ descriptions: the app has no validation rules of its own.
   rows line up in columns under a header naming each item field once, with its help, "Unique"
   (`naturalKey`), "Optional" and the length limit; strings take the room left. On narrow screens
   each row stacks its inputs under their own labels. A new item starts with an enum's first
-  choice, a zero duration, an empty string and no channel. All buttons work from the keyboard;
+  choice, a zero duration, an empty string, no channel and no roles. All buttons work from the keyboard;
   focus stays on a moved item, moves to the next item (or Add item) after a removal and to a new
   item's first input. Problems move with their items and go with a removed one. While a save is
   in flight items can't be moved or removed.

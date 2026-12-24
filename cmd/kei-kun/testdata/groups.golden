@@ -2561,7 +2561,7 @@
               "key": "prefix",
               "kind": "string",
               "label": "Prefixes",
-              "help": "Separate several with spaces: ! ?",
+              "help": "Also for saved timeouts. Separate several with spaces: ! ?",
               "value": "!",
               "default": "!",
               "stored": false,
@@ -2986,6 +2986,83 @@
               "readOnly": false,
               "items": [],
               "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
+        },
+        {
+          "title": "Saved timeouts",
+          "fields": [
+            {
+              "key": "saved_timeouts",
+              "kind": "records",
+              "label": "Saved timeouts",
+              "help": "Given in a message: !name @member, or !name as a reply. The prefixes are those of Tags.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": true,
+              "items": [
+                {
+                  "key": "name",
+                  "kind": "string",
+                  "label": "Name",
+                  "help": "One word, typed after the prefix. A tag of the same name stops answering it.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 32,
+                  "channelTypes": [],
+                  "naturalKey": true,
+                  "when": null
+                },
+                {
+                  "key": "duration",
+                  "kind": "duration",
+                  "label": "Length",
+                  "help": "1m to 27d23h59m.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
+                  "key": "reason",
+                  "kind": "string",
+                  "label": "Reason",
+                  "help": "Shown in the answer, the DM and the case.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 512,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
+                  "key": "roles",
+                  "kind": "roles",
+                  "label": "Roles",
+                  "help": "Who may use it, besides who may use /timeout.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                }
+              ],
+              "maxItems": 25,
               "when": null
             }
           ],

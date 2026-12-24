@@ -4,7 +4,7 @@ Packages `internal/cases` (the store, the mod-log posts and the DMs to members, 
 `/case`, `/history`, `/reason`, `/note` and `/warn` commands, and the member actions `/timeout`,
 `/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban` and `/unban`). A case records one moderation action on a
 member: what was done, by whom, why, and when it ends. Anti-spam opens one for each ban, softban and
-timeout it carries out; the commands open theirs the same way. Every command: [commands.md](commands.md).
+timeout it carries out; the commands and [saved timeouts](commands.md#saved-timeouts) open theirs the same way. Every command: [commands.md](commands.md).
 
 ## What a case holds
 
@@ -161,6 +161,8 @@ the number: the case is opened with its DM `pending` (or `off`), and the DM's fa
 before the case is posted, so the post shows it from the start. A kick's, ban's, temporary ban's or softban's DM goes
 out before the action, since afterwards the member shares no server with the bot; it has 5 s, so that a slow one leaves the action its time, and carries no case
 number, and the case is opened with the DM's fate already known.
+
+A channel mention (`<#ID>`) in a reason works in the DM and in the case's embed; the rest is escaped.
 
 Reasons in the history are shown on one line: runs of spaces and line breaks become one space before the
 reason is cut to 100 characters.

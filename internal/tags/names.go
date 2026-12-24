@@ -2,7 +2,6 @@ package tags
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -28,9 +27,7 @@ func nameRefusal(name string) core.Msg {
 		return msgNameEmpty()
 	case utf8.RuneCountInString(name) > MaxName:
 		return msgNameLong(MaxName)
-	case !utf8.ValidString(name) || strings.ContainsFunc(name, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.In(r, unicode.Cc, unicode.Cf)
-	}):
+	case !reply.NameChars(name):
 		return msgNameChars()
 	case strings.Trim(name, ".") == "":
 		return msgNameDots()

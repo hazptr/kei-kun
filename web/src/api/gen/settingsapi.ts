@@ -209,8 +209,8 @@ export interface Field {
    */
   protected: boolean;
   /**
-   * ReadOnly: this viewer can't change it (no settings.<group>, or Protected without
-   * settings.protected).
+   * ReadOnly: this viewer can't change it (no settings.<group>, Protected without
+   * settings.protected, or without the setting's own capability).
    */
   readOnly: boolean;
   /**
@@ -240,12 +240,12 @@ export interface When {
  */
 export interface Item {
   key: string;
-  kind: Kind; // KindEnum, KindDuration, KindString or KindChannel
+  kind: Kind; // KindEnum, KindDuration, KindString, KindChannel or KindRoles
   label: string;
   help: string;
   choices: Choice[]; // an enum's values, in order
   /**
-   * Optional: a string may be "" (unset). A channel is always optional (null).
+   * Optional: a string may be "" (unset). A channel (null) and roles ([]) always are.
    */
   optional: boolean;
   /**

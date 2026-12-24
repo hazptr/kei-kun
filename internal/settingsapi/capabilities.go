@@ -44,15 +44,20 @@ func Capabilities[G Titled](groups []G) []core.Capability {
 	})
 }
 
-// missing is the 403 for a viewer without c, its label as the section declares it.
+// missing is the 403 for a viewer without c, its label as the section declares it, or for a
+// setting's own capability as its module does.
 func (a *API) missing(c core.CapID) *webapi.Error {
-	label := msgCapProtected()
-	if c != CapProtected {
-		for _, g := range a.groups {
-			if CapGroup(g.Name()) == c {
-				label = msgCapGroup(g.Title())
-			}
+	if c == CapProtected {
+		return webapi.ErrMissingCapability(c, msgCapProtected())
+	}
+	for _, g := range a.groups {
+		if CapGroup(g.Name()) == c {
+			return webapi.ErrMissingCapability(c, msgCapGroup(g.Title()))
 		}
+	}
+	label, ok := a.scopes.Label(c)
+	if !ok { // never, for a registered module: main's tests check every setting's capability
+		label = core.Literal(string(c))
 	}
 	return webapi.ErrMissingCapability(c, label)
 }

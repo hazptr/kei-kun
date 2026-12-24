@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 func TestNameRules(t *testing.T) {
@@ -57,5 +58,13 @@ func TestContentRules(t *testing.T) {
 		if got := contentRefusal(content).ID; got != want {
 			t.Errorf("contentRefusal(%d bytes) = %q, want %q", len(content), got, want)
 		}
+	}
+}
+
+// TestMaxName: a tag's name and a typed one have the same limit, else a call couldn't reach a tag.
+func TestMaxName(t *testing.T) {
+	t.Parallel()
+	if MaxName != reply.MaxName {
+		t.Errorf("a tag's name has %d characters, a typed one %d", MaxName, reply.MaxName)
 	}
 }

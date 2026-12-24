@@ -1,29 +1,35 @@
 == one ban: ok
 * Temporary bans: 1
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == its end fails: degraded
 ! degraded 1 temporary ban couldn't be ended. The mod log says why
 * Temporary bans: 1
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == database down: degraded
 ! degraded Status not available
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == audit log not read: degraded
 ! degraded Cases from Discord: audit log not read
 * Temporary bans: 0
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == without View Audit Log: degraded
 ! degraded Cases from Discord: missing View Audit Log
 * Temporary bans: 0
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == without it, native cases off: ok
 * Temporary bans: 0
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == without it, and an unlock fails: degraded
 ! degraded 1 channel couldn't be unlocked: missing permissions. The bot keeps trying
@@ -31,10 +37,12 @@ queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), fai
 * Temporary bans: 0
 * Locked channels: 1
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == without it, and the locks not counted: degraded
 ! degraded Status not available
 ! degraded Cases from Discord: missing View Audit Log
 * Temporary bans: 0
 queue Purges and locks: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Saved timeouts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 

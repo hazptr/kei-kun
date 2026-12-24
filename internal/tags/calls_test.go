@@ -2,6 +2,7 @@ package tags
 
 import (
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,63 +12,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
-
-func TestParseCall(t *testing.T) {
-	t.Parallel()
-	long := strings.Repeat("a", MaxName)
-	for _, c := range []struct {
-		content, prefix string
-		want            call
-		ok              bool
-	}{
-		{"!cf", "!", call{name: "cf"}, true},
-		{"!CF", "!", call{name: "CF"}, true},
-		{"!ua  some   args here ", "!", call{name: "ua", args: "some   args here"}, true},
-		{"!rules\nline two", "!", call{name: "rules", args: "line two"}, true},
-		{"?cf", "!", call{}, false},
-		{"cf", "!", call{}, false},
-		{"!", "!", call{}, false},
-		{"! cf", "!", call{}, false},
-		{"!\tcf", "!", call{}, false},
-		{" !cf", "!", call{}, false}, // the prefix starts the message
-		{"!!!", "!", call{name: "!!"}, true},
-		{"t!cf x", "t!", call{name: "cf", args: "x"}, true},
-		{"!" + long, "!", call{name: long}, true},
-		{"!" + long + "a", "!", call{}, false},
-		{"!café", "!", call{name: "café"}, true}, // NFC
-		{"", "!", call{}, false},
-	} {
-		got, ok := parseCall(c.content, c.prefix)
-		if got != c.want || ok != c.ok {
-			t.Errorf("parseCall(%q, %q) = %+v, %v; want %+v, %v", c.content, c.prefix, got, ok, c.want, c.ok)
-		}
-	}
-}
-
-// TestPrefixes: the longest first, the setting's order among equals, split again only when the
-// setting changes.
-func TestPrefixes(t *testing.T) {
-	t.Parallel()
-	var p prefixes
-	for _, tt := range []struct {
-		setting string
-		want    []string
-	}{
-		{"!", []string{"!"}},
-		{"! ?", []string{"!", "?"}},
-		{"? ! !! k!", []string{"!!", "k!", "?", "!"}},
-		{"", nil},
-	} {
-		got := p.of(tt.setting)
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("of(%q) = %q, want %q", tt.setting, got, tt.want)
-		}
-		if again := p.of(tt.setting); len(got) > 0 && &again[0] != &got[0] {
-			t.Errorf("of(%q) split the same setting twice", tt.setting)
-		}
-	}
-}
 
 // callModule is a module that knows the tags of rows and nothing else.
 func callModule(rows []stored) *Module {
@@ -79,7 +25,7 @@ func callModule(rows []stored) *Module {
 // calledBy is the tag content calls in m under the prefix setting, and its arguments; "" for none.
 func calledBy(t *testing.T, m *Module, setting, content string) (tag, args string) {
 	t.Helper()
-	e, args, ok := m.called(t.Context(), &discord.Message{Content: content}, m.prefixes.of(setting))
+	e, args, ok := m.called(t.Context(), &discord.Message{Content: content}, m.prefixes.Of(setting))
 	if !ok {
 		return "", ""
 	}
@@ -160,7 +106,7 @@ func TestCalledAllocates(t *testing.T) { //nolint:paralleltest // testing.Allocs
 	for _, content := range []string{"just talking, nothing else", "?", "??", "? cf", "!!!", "?unknown word after it", ""} {
 		dm := &discord.Message{Content: content}
 		if n := testing.AllocsPerRun(100, func() {
-			if _, _, ok := m.called(t.Context(), dm, m.prefixes.of(setting)); ok {
+			if _, _, ok := m.called(t.Context(), dm, m.prefixes.Of(setting)); ok {
 				t.Errorf("%q calls a tag", content)
 			}
 		}); n != 0 {
@@ -256,6 +202,63 @@ func TestStepChildForbidden(t *testing.T) {
 	}
 	if got, want := contents(e), []string{"Rules: 10 x", "Ten", "List"}; !slices.Equal(got, want) {
 		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+// TestStepTaken: a name another feature took, as set now, is an unknown name: the tag's own, an alias
+// and the two-word form, in any case. The tag's other names and /tag still answer, and health names
+// each clash.
+func TestStepTaken(t *testing.T) {
+	t.Parallel()
+	taken := []string{"CF", "nope", "rule-10", "cafe\u0301", "mute"}
+	e := newCmdEnv(t, envOpts{taken: func() []string { return taken }})
+	e.create("cf", "Cloudflare", "cloudflare")
+	e.create("quiet", "Quiet", "mute")
+	e.create("rule", "Rules: {args}")
+	e.create("rule-10", "Ten")
+	e.create("caf\u00e9", "Coffee")
+	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.start()
+	for _, tt := range []struct {
+		content string
+		want    core.Verdict
+	}{
+		{"!cf", core.Pass},
+		{"!Cf x", core.Pass},
+		{"!cloudflare", core.Claim},
+		{"!mute", core.Pass},
+		{"!quiet", core.Claim},
+		{"!rule 10", core.Claim},
+		{"!rule-10", core.Pass},
+		{"!caf\u00e9", core.Pass},
+	} {
+		if v := e.step(chanA, tt.content); v != tt.want {
+			t.Errorf("%q: verdict %v, want %v", tt.content, v, tt.want)
+		}
+		e.settle()
+	}
+	if got, want := contents(e.env), []string{"Cloudflare", "Quiet", "Rules: 10"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	if mc, _ := message(t, only(t, e.tagCmd("cf", memberID, permsSend, chanB))); mc.Content != "Cloudflare" {
+		t.Errorf("/tag answered %q", mc.Content)
+	}
+	h := e.m.Health(t.Context())
+	if got, want := healthtest.Problems(&h), "CF: also a saved timeout; rule-10: also a saved timeout; cafe\u0301: also a saved timeout; mute: also a saved timeout"; got != want {
+		t.Errorf("problems %q, want %q", got, want)
+	}
+	for i := range h.Problems {
+		if h.Problems[i].State != core.StateDegraded || !reflect.DeepEqual(h.Problems[i].Fix, core.FixSetting("other", "names")) {
+			t.Errorf("problem %+v", h.Problems[i])
+		}
+	}
+	taken = nil
+	if v := e.step(chanA, "!cf"); v != core.Claim {
+		t.Errorf("name given back: verdict %v, want claim", v)
+	}
+	e.settle()
+	if h := e.m.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("problems %+v", h.Problems)
 	}
 }
 

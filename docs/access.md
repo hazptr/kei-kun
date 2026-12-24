@@ -111,6 +111,8 @@ prints the member's roles, groups, every capability (`yes`, `no`, `no (missing B
 every scope (`in`, `out`) from the stored document and a Discord read of the member, and the records
 not applied. It reads `DISCORD_TOKEN` and `DATABASE_URL` and writes nothing.
 
+Neither shows who may use a [saved timeout](commands.md#saved-timeouts): that is `mod.timeout` or a role picked in the setting.
+
 ## Discord's command permissions
 
 Discord's own gate (Server Settings → Integrations) runs before the bot's: a member Discord hides a
@@ -130,6 +132,10 @@ it, where the module's own role list used to be: `antispam.exempt` under Anti-sp
 `levels.no_xp` under Levels' Exceptions, `github.reference_limit_exempt` under Issue links,
 `github.hint_exempt` under Issue hints and `github.fixed_no_ping` under Fix notices. No feature has a role list of its own: a role a feature should
 skip goes in a custom group assigned to the scope.
+
+Two lists of roles are kept where they are used: a tag's *Allowed roles*, and the *Roles* of a
+[saved timeout](commands.md#saved-timeouts), a second way to a timeout beside `mod.timeout`, for members without Moderate Members.
+Changing saved timeouts therefore takes `settings.mod`, `settings.protected` and `mod.timeout`.
 
 ## Catalog
 

@@ -89,6 +89,10 @@ type Opts struct {
 	// settings capability (ADR 0018 §8); others see it read-only. For a setting staff mustn't
 	// change for themselves: where logs go, what isn't logged.
 	Protected bool
+	// Cap is a capability changing it on the dashboard needs too, besides the group's and
+	// Protected's; others see it read-only. For a setting that hands out what the capability
+	// allows. "" is none. The CLI checks no capability.
+	Cap core.CapID
 	// NaturalKey marks a required record field as its records' identity (ADR 0010 §2): at most
 	// one per Records. The group's Validate keeps it unique, compared normalised; feature state
 	// may be keyed by it.
@@ -170,6 +174,7 @@ type FieldInfo struct {
 	// Placeholder is the text the empty input shows (Opts.Placeholder); zero for none.
 	Placeholder core.Msg
 	Protected   bool        // Opts.Protected
+	Cap         core.CapID  // Opts.Cap
 	Items       []FieldInfo // Records: the record's fields, in order
 	MaxItems    int         // Records: the most records the value holds
 	NaturalKey  bool        // a record field: its records' identity
@@ -312,6 +317,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			ChannelTypes: slices.Clone(o.ChannelTypes),
 			MaxItems:     o.MaxItems,
 			Protected:    o.Protected,
+			Cap:          o.Cap,
 			NaturalKey:   o.NaturalKey,
 			UnsetOff:     o.UnsetOff,
 			Multiline:    o.Multiline,

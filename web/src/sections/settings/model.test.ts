@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Kind } from "@/api/gen/settingsapi";
 import { relativeTime } from "@/app/strings";
 import { channelGroups, filterGroups } from "@/components/picker";
-import { field, kindsGroup, recordsGroup } from "@/test/settings";
+import { field, kindsGroup, recordsGroup, savedTimeoutsGroup } from "@/test/settings";
 import {
   afterSave,
+  cellChanged,
   type Draft,
   displayValue,
   fieldsOf,
@@ -80,6 +81,20 @@ describe("values", () => {
       { url: "u", channel: null, action: "post", every: "1h" },
     ]);
     expect(newRow(f.items)).toEqual({ url: "", channel: null, action: "post", every: "0" });
+  });
+
+  it("reads an item's roles as a list, and tells a changed one by its content", () => {
+    const f = savedTimeoutsGroup().sections[0]?.fields[0];
+    if (f === undefined) {
+      throw new Error("no field");
+    }
+    expect(newRow(f.items)).toEqual({ name: "", duration: "0", reason: "", roles: [] });
+    expect(formValue(f, [{ name: "calm", duration: "1h", reason: "" }])).toEqual([
+      { name: "calm", duration: "1h", reason: "", roles: [] },
+    ]);
+    const row = { name: "calm", duration: "1h", reason: "See <#202>" };
+    expect(cellChanged(f, [{ ...row, roles: ["303", "302"] }], 0, "roles")).toBe(false);
+    expect(cellChanged(f, [{ ...row, roles: ["303"] }], 0, "roles")).toBe(true);
   });
 
   it("displays values by kind", () => {

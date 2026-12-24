@@ -13,7 +13,8 @@ import (
 
 // Setting keys that Validate names.
 const (
-	keyPrefix    = "prefix"
+	// KeyPrefix is the prefixes' key, which main reads for the saved timeouts too.
+	KeyPrefix    = "prefix"
 	keyCooldown  = "cooldown"
 	keyReplyPing = "reply_ping"
 )
@@ -49,7 +50,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "tags",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.String(keyPrefix, func(s *Settings) *string { return &s.Prefix }, settings.Opts{
+			settings.String(KeyPrefix, func(s *Settings) *string { return &s.Prefix }, settings.Opts{
 				Section: calls, Optional: true, Words: true,
 			}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: calls}),
@@ -63,10 +64,10 @@ func (s Settings) Validate() error {
 	var errs []error
 	prefixes := strings.Fields(s.Prefix)
 	if len(prefixes) > maxPrefixes {
-		errs = append(errs, core.ErrAtMostItems(keyPrefix, maxPrefixes))
+		errs = append(errs, core.ErrAtMostItems(KeyPrefix, maxPrefixes))
 	}
 	if slices.ContainsFunc(prefixes, func(p string) bool { return utf8.RuneCountInString(p) > maxPrefix }) {
-		errs = append(errs, core.ErrEntryTooLong(keyPrefix, maxPrefix))
+		errs = append(errs, core.ErrEntryTooLong(KeyPrefix, maxPrefix))
 	}
 	if s.Cooldown < 0 || s.Cooldown > maxCooldown {
 		errs = append(errs, core.ErrBetween(keyCooldown, time.Duration(0), maxCooldown))

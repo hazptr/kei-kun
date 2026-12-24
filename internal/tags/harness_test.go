@@ -135,6 +135,7 @@ type env struct {
 type envOpts struct {
 	printer *i18n.Printer // the locales' printer; English when nil
 	noLoad  bool          // leave the index unloaded
+	taken   func() []string
 }
 
 func newEnv(t *testing.T, opts ...envOpts) *env {
@@ -170,7 +171,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
 		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.now,
 		PostHere: postheretest.With(t, c, testLocales{i18ntest.Fixed{Printer: o.printer}}, nil, e.clk.now),
-		Log:      slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Taken:    o.taken, TakenFix: core.FixSetting("other", "names"),
+		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if !o.noLoad {
 		e.load()

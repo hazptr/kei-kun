@@ -93,7 +93,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		return core.Pass, nil
 	}
 	s := m.settings.Current()
-	t, args, ok := m.called(ctx, dm, m.prefixes.of(s.Prefix))
+	t, args, ok := m.called(ctx, dm, m.prefixes.Of(s.Prefix))
 	if !ok {
 		return core.Pass, nil
 	}

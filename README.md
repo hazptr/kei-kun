@@ -20,6 +20,8 @@ in Go with Postgres, as one container.
   and users not in the server), `/tempban` (the bot lifts it at its end), `/softban` and `/unban`, each recorded as a case with the reason in
   Discord's audit log; timeouts, kicks and bans DM the member. Staff, the owner and members at or
   above the bot's or the moderator's highest role are refused. For staff only.
+- **Saved timeouts** ([docs](docs/commands.md#saved-timeouts)): `!name @member` times a member out with a saved length and
+  reason, for the roles picked for it.
 - **Channel actions** ([docs](docs/channels.md)): `/purge` deletes a channel's messages by count,
   member, kind or text, over 50 only after a preview; `/slowmode`; `/lock`, for a time or until
   `/unlock`, which puts the channel's permissions back as they were; `/lockdown`, which does that to

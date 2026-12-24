@@ -8,7 +8,8 @@
 // (purge.go), /slowmode sets its delay (slowmode.go), /lock and /unlock take writing from all but
 // staff and give it back (locks.go, lockplan.go, lockwork.go), /lockdown does for every open channel at
 // once (lockdown.go); each but the last needs its Discord permission in that
-// channel (place.go) and leaves a row and a mod-log post (channelactions.go). The dashboard's
+// channel (place.go) and leaves a row and a mod-log post (channelactions.go). A message gives a saved
+// timeout by its name (saved.go), also to members of the roles it lists. The dashboard's
 // Moderation section (section.go) shows the cases and takes the same actions through the same
 // cores (cores.go, acts.go).
 package mod
@@ -35,6 +36,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // pageSize is how many cases a /history page lists.
@@ -137,12 +140,18 @@ type Module struct {
 	native nativeReader // the job's, for the audit log
 	groups postGroups   // the posts of native cases
 
-	queue     *actionq.Queue // the purges and the locks' work, keyed by channel
-	locking   *lockDesk
-	previews  previewStore[purgePlan]
-	lockdowns previewStore[lockdownAsk]
-	started   time.Time     // rows begun before it are an earlier run's
-	purgeWait time.Duration // how long a purge's or lock's answer waits for its result when set, by tests
+	queue *actionq.Queue // the purges and the locks' work, keyed by channel
+	// The saved timeouts (saved.go): their queue, keyed by member, and the prefixes that call one.
+	savedQueue *actionq.Queue
+	savedSize  func(any) int64
+	prefix     func() (setting string, ok bool) // Deps.Prefix
+	prefixFix  *core.Fix
+	prefixes   reply.Prefixes
+	locking    *lockDesk
+	previews   previewStore[purgePlan]
+	lockdowns  previewStore[lockdownAsk]
+	started    time.Time     // rows begun before it are an earlier run's
+	purgeWait  time.Duration // how long a purge's or lock's answer waits for its result when set, by tests
 }
 
 // How long a purge's answer waits for its result: the dashboard's requests end after 15 s, a command's
@@ -179,7 +188,11 @@ type Deps struct {
 	Shared  core.Source[core.Shared] // its channel
 	// LogChannels are the channels the bot logs to as set now, which are never purged.
 	LogChannels func() []snowflake.ID
-	// Global has the end of temporary bans, the purges and the locks wait while a global rate-limit reset is
+	// Prefix is the prefixes that call a saved timeout as set now, separated by spaces, "" for none; false
+	// while the setting can't be read. PrefixFix is where it is set.
+	Prefix    func() (setting string, ok bool)
+	PrefixFix *core.Fix
+	// Global has the end of temporary bans, the purges, the locks and the saved timeouts wait while a global rate-limit reset is
 	// pending (main's restlimit.Limiter); nil never waits.
 	Global  actionq.GlobalLimit
 	Section Section // the zero Section while the module isn't listed as a dashboard section
@@ -199,6 +212,7 @@ var (
 	_ core.Listener     = (*Module)(nil)
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
 
 	_ core.MessageCommander = (*Module)(nil)
 )
@@ -206,7 +220,8 @@ var (
 // Permissions is what the actions need: /timeout and /untimeout, /kick, and /ban, /tempban,
 // /softban and /unban (botPermission); View Audit Log, for what is done outside the bot (native.go);
 // and purges, and slowmode in channels and in threads. Connect, which a purge or slowmode
-// in a voice or stage channel needs too, is checked there (place.needs). A lock takes Manage Roles and
+// in a voice or stage channel needs too, is checked there (place.needs). Sending Messages and Read
+// Message History are for the answers to saved timeouts too. A lock takes Manage Roles and
 // the four permissions it changes, since Discord lets a bot set only those it has.
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
 	discord.PermissionViewAuditLog | discord.PermissionViewChannel | discord.PermissionReadMessageHistory |
@@ -221,6 +236,7 @@ func New(d Deps) *Module {
 		locales: d.Locales, posts: d.Posts, shared: d.Shared, logs: d.LogChannels, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
+		savedQueue: actionq.New(savedConfig(d.Global), d.Now, log), savedSize: memsize.New().Of, prefix: d.Prefix, prefixFix: d.PrefixFix,
 		locking: newLockDesk(),
 	}
 }
@@ -232,13 +248,14 @@ func (m *Module) Name() string { return "mod" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the loop that ends temporary bans, the queue's workers (actions,
-// which outlive it until Drain), at start the end of what an earlier run left running, the feeder of
+// which outlive it until Drain) and the saved timeouts', at start the end of what an earlier run left running, the feeder of
 // the locks' work, the reading of the audit log and the posts of its groups.
 func (m *Module) Jobs() []core.Job {
 	tick := func() time.Duration { return nativeTick }
 	return []core.Job{
 		{Name: "unban", Run: m.unbanLoop},
 		m.queue.Job(),
+		{Name: "saved-timeouts", Run: m.savedQueue.Job().Run},
 		{Name: "interrupted", Run: m.interrupt},
 		{Name: "locks", Run: m.lockLoop},
 		core.Every("native", tick, func(ctx context.Context) error { m.nativeStep(ctx); return nil }),
@@ -247,12 +264,15 @@ func (m *Module) Jobs() []core.Job {
 }
 
 // Health implements core.Reporter: the temporary bans, the locks, what keeps native cases from being
-// opened, and the queue of purges and the locks' work.
+// opened, the queue of purges and the locks' work, that of the saved timeouts, and what keeps messages
+// from calling one.
 func (m *Module) Health(ctx context.Context) core.Health {
 	h := m.unbanHealth(ctx)
 	m.lockHealth(ctx, &h) // before nativeHealth: it takes a problem in h as the temporary bans'
 	m.nativeHealth(&h)
 	m.queue.Report(ctx, &h, msgHealthActions())
+	m.savedHealth(&h)
+	m.savedQueue.Report(ctx, &h, msgHealthSaved())
 	return h
 }
 

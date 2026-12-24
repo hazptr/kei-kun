@@ -417,6 +417,8 @@ func TestSettingsSectionLocale(t *testing.T) {
 // noScopes knows no scope: the groups' scope lines show nothing.
 type noScopes struct{}
 
+func (noScopes) Label(core.CapID) (core.Msg, bool) { return core.Msg{}, false }
+
 func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
 	return core.ScopeAssignment{}, false
 }

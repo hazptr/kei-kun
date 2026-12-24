@@ -117,6 +117,13 @@ func EscapeInline(s string) string {
 		"[", `\[`, "]", `\]`).Replace(s)
 }
 
+// escapedChannel is a channel mention as Escape leaves it: its ">" escaped, so it no longer links.
+var escapedChannel = regexp.MustCompile(`<#(\d+)\\>`)
+
+// EscapeText is Escape with channel mentions kept whole ("<#ID>", that form only), so they link; they
+// ping nobody. For a case's reason, which staff write.
+func EscapeText(s string) string { return escapedChannel.ReplaceAllString(Escape(s), "<#$1>") }
+
 // escapeLineStart escapes a heading, subtext or list marker at the start of line, after any
 // indentation.
 func escapeLineStart(line string) string {

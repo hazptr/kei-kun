@@ -346,6 +346,11 @@
   "@on_note": {
     "description": "Dashboard, under the tags feature's Off/Shadow/On mode control when On is chosen: from the restart on the bot answers members' prefix commands (!name) and /tag."
   },
+  "health.taken": "{name}: also a saved timeout",
+  "@health.taken": {
+    "description": "Health problem: a tag's name or alias is also the name of one of Moderation's saved timeouts, so a message with it no longer posts the tag; the name as saved there.",
+    "placeholders": { "name": { "type": "String" } }
+  },
   "settings.title": "Tags",
   "@settings.title": {
     "description": "Settings group title."
@@ -358,9 +363,9 @@
   "@settings.prefix.label": {
     "description": "Settings label: what a message starts with to call a tag, one or several."
   },
-  "settings.prefix.help": "Separate several with spaces: ! ?",
+  "settings.prefix.help": "Also for saved timeouts. Separate several with spaces: ! ?",
   "@settings.prefix.help": {
-    "description": "Settings help: how to write several prefixes; the two characters at the end are the example and stay as written."
+    "description": "Settings help: Moderation's saved timeouts are called with the same prefixes, and how to write several; the two characters at the end are the example and stay as written."
   },
   "settings.cooldown.label": "Cooldown",
   "@settings.cooldown.label": {

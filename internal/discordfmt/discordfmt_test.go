@@ -261,3 +261,20 @@ func TestDefuseBareInvites(t *testing.T) {
 		}
 	}
 }
+
+// TestEscapeText keeps channel mentions whole, that form only.
+func TestEscapeText(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"See <#1215000000000000071>.":   "See <#1215000000000000071>.",
+		"<#1><#2> **no**":               `<#1><#2> \*\*no\*\*`,
+		"<@5> <@&6> <#x> <#> <# 7>":     `<@5\> <@&6\> <#x\> <#\> <# 7\>`,
+		`<#7\>`:                         `<#7\\\>`,
+		"<t:1:R> <https://example.org>": `<t:1:R\> <https://example.org\>`,
+		"- <#7>\n> quoted":              "\\- <#7>\n\\> quoted",
+	} {
+		if got := EscapeText(in); got != want {
+			t.Errorf("EscapeText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

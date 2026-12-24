@@ -63,9 +63,11 @@ type Cache interface {
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
-// Scopes names the groups assigned to a scope, for the scope lines (access.Service).
+// Scopes names the groups assigned to a scope, for the scope lines, and a capability, for the
+// refusal of a setting that takes one (settings.Opts.Cap) (access.Service).
 type Scopes interface {
 	Assignment(scope core.ScopeID) (core.ScopeAssignment, bool)
+	Label(c core.CapID) (core.Msg, bool)
 }
 
 // locales picks the printer of a request, and the server's for the audit summaries
@@ -308,18 +310,33 @@ func checkKeys(fields []settings.FieldInfo, req Patch) error {
 	return nil
 }
 
-// checkKeyCaps refuses a viewer without the group's capability, or without CapProtected for a
-// protected key among keys (all of them fields, checkKeys saw to it).
+// checkKeyCaps refuses a viewer without the group's capability, or without what a key among keys
+// (all of them fields, checkKeys saw to it) needs besides (lacks).
 func (a *API) checkKeyCaps(g Editor, fields []settings.FieldInfo, keys []string, v webapi.Viewer) *webapi.Error {
 	if !v.Can(CapGroup(g.Name())) {
 		return a.missing(CapGroup(g.Name()))
 	}
 	for i := range fields {
-		if fields[i].Protected && slices.Contains(keys, fields[i].Key) && !v.Can(CapProtected) {
-			return a.missing(CapProtected)
+		if !slices.Contains(keys, fields[i].Key) {
+			continue
+		}
+		if c := lacks(&fields[i], v); c != "" {
+			return a.missing(c)
 		}
 	}
 	return nil
+}
+
+// lacks is the capability v is missing to change f, besides its group's: CapProtected for a
+// protected setting, and the setting's own (settings.Opts.Cap). "" for none.
+func lacks(f *settings.FieldInfo, v webapi.Viewer) core.CapID {
+	switch {
+	case f.Protected && !v.Can(CapProtected):
+		return CapProtected
+	case f.Cap != "" && !v.Can(f.Cap):
+		return f.Cap
+	}
+	return ""
 }
 
 // patchKeys are the keys a patch sets or resets, sorted, once each.

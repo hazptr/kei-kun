@@ -79,6 +79,11 @@ type Deps struct {
 	// Global pauses the reply queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
+	// Taken are the names the prefix form leaves to another feature, as set now: a tag, or an alias,
+	// under one is an unknown name there, whatever that feature's mode (ADR 0034 §6). nil for none.
+	// TakenFix is where they are set.
+	Taken    func() []string
+	TakenFix *core.Fix
 	// PostHere puts the private answers of /tag, /tags info and /tags list in the channel.
 	PostHere *posthere.Service
 	Would    shadowLog // keeps what Shadow would have done
@@ -99,7 +104,9 @@ type Module struct {
 	locales  locales
 	people   peopleResolver
 	index    *index
-	prefixes prefixes                       // tags.prefix, split
+	prefixes reply.Prefixes  // tags.prefix, split
+	reserved func() []string // Deps.Taken
+	takenFix *core.Fix
 	cool     *reply.Cooldowns[snowflake.ID] // by channel
 	shadow   reply.Throttle                 // shadow mode's "would answer tag" lines
 	deletes  reply.Throttle                 // the "tag call not deleted" warnings
@@ -147,6 +154,7 @@ func New(d Deps) *Module {
 		cool:  reply.NewCooldowns[snowflake.ID](maxChannels),
 		queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
 		renderer: renderer{now: d.Now, pick: pick}, would: d.Would,
+		reserved: d.Taken, takenFix: d.TakenFix,
 		now: d.Now, log: log,
 	}
 	m.infoPost = d.PostHere.Poster("tags", "/post", posthere.Options{Check: m.checkPost})
@@ -188,7 +196,7 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the tag count, the prefix off, the
+// Health implements core.Reporter: the tag count, the names another feature took, the prefix off, the
 // paused channels, the prefix calls left undeleted, the access checks the cache missed and the
 // reply queue. It loads the tags if the index job hasn't yet; a problem while they can't be.
 func (m *Module) Health(ctx context.Context) core.Health {
@@ -205,6 +213,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNotLoaded()})
 	} else {
 		h.Headline(msgHealthTags(), core.Count(snap.tags))
+		h.AddAll(m.clashes(snap))
 	}
 	if n := m.deleteFails.Load(); n > 0 {
 		h.Headline(msgHealthNotDeleted(), core.Count(n))

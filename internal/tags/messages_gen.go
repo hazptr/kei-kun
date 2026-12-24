@@ -252,6 +252,15 @@ func msgHealthTags() core.Msg {
 	}
 }
 
+// msgHealthTaken: "{name}: also a saved timeout"
+func msgHealthTaken(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.health.taken",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "{name}: also a saved timeout",
+	}
+}
+
 // msgImportFormat: "Unknown format."
 func msgImportFormat() core.Msg {
 	return core.Msg{

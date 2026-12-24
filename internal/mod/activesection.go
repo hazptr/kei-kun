@@ -94,7 +94,7 @@ func (m *Module) timedOutMembers(only snowflake.ID) []timedOutMember {
 // mayLift reports whether the viewer's untimeout of mem would pass the checks of who they are.
 func (m *Module) mayLift(v webapi.Viewer, mem *discord.Member) bool {
 	refusal, err := m.targetRefusal(Actor{Member: v.Member},
-		Target{ID: mem.User.ID, Bot: mem.User.Bot || mem.User.System, Member: mem}, targetRules{member: true, hierarchy: true})
+		Target{ID: mem.User.ID, Bot: mem.User.Bot || mem.User.System, Member: mem}, targetRules{member: true, botRank: true, actorRank: true})
 	return err == nil && !refused(refusal)
 }
 

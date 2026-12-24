@@ -466,6 +466,8 @@ linters:
             - github.com/hazptr/kei-kun/internal/core
             # Render cuts an embed's texts to Discord's limits (ADR 0016 amendment tags-carl).
             - github.com/hazptr/kei-kun/internal/discordfmt
+            # A name typed after a prefix is NFC-normalised (ADR 0034).
+            - golang.org/x/text/unicode/norm
         # Carl-bot's dashboard data and TagScript blocks are a leaf (ADR 0016 amendment tags-carl):
         # the tags and auto responses imports both read them.
         carl-leaf:

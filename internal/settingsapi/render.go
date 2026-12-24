@@ -48,7 +48,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			Value: value, Default: def,
 			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
 			Optional: f.Optional, MaxLen: f.MaxLen, Multiline: f.Multiline,
-			UnsetOff: f.UnsetOff, Protected: f.Protected, ReadOnly: !edits || f.Protected && !v.Can(CapProtected),
+			UnsetOff: f.UnsetOff, Protected: f.Protected, ReadOnly: !edits || lacks(f, v) != "",
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
 			When:     wireWhen(f.When),

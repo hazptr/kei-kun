@@ -114,7 +114,9 @@ type envOpts struct {
 	global  actionq.GlobalLimit
 	logs    func() []snowflake.ID // the channels the bot logs to; the mod log alone when nil
 	own     core.Source[Settings] // the module's own; no native cases when nil
-	wait    time.Duration         // how long a purge or lock waits for its result, the module's own when 0
+	// prefix is what calls a saved timeout; "!" when nil.
+	prefix func() (string, bool)
+	wait   time.Duration // how long a purge or lock waits for its result, the module's own when 0
 	// lockless: the locks' work isn't done but by the test.
 	lockless bool
 }
@@ -166,7 +168,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	acc := testAccess(t)
 	h := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,
-		Intents: gateway.IntentGuilds | gateway.IntentGuildModeration, Inline: true, Access: acc, Members: c.Caches,
+		Intents: gateway.IntentGuilds | gateway.IntentGuildModeration | gateway.IntentGuildMessages | gateway.IntentMessageContent, Inline: true, Access: acc, Members: c.Caches,
 	}, log)
 	var store caseStore = svc
 	if o.wrap != nil {
@@ -195,7 +197,11 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.own == nil {
 		o.own = core.Fixed(Settings{})
 	}
+	if o.prefix == nil {
+		o.prefix = func() (string, bool) { return "!", true }
+	}
 	deps := Deps{
+		Prefix: o.prefix, PrefixFix: core.FixSetting("tags", "prefix"),
 		Settings: o.own, GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
 		Posts: posts, Shared: shared, LogChannels: o.logs, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
 	}
@@ -203,7 +209,11 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.wait != 0 {
 		m.purgeWait = o.wait
 	}
-	if err := h.Register(loopless{Module: m, lockless: o.lockless}); err != nil {
+	registered := loopless{Module: m, lockless: o.lockless}
+	if err := h.Register(registered); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Chain(registered); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {

@@ -11,6 +11,7 @@ import {
   kindsGroup,
   recordsGroup,
   roles,
+  savedTimeoutsGroup,
   scopesGroup,
 } from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, rolesPath } from "./model";
@@ -891,6 +892,69 @@ describe("records", () => {
         { url: "https://d.example", channel: "202", action: "post", every: "0" },
       ],
     });
+  });
+
+  it("picks an item's roles, adds and removes items with them", async () => {
+    const api = settingsApi([savedTimeoutsGroup()], () => Promise.resolve(savedTimeoutsGroup()));
+    const { user } = render(api, "/m/settings/mod");
+    await heading("Moderation");
+    const first = within(screen.getByRole("group", { name: "Roles, item 1" }));
+    expect(await first.findByText("Helper")).toBeDefined();
+    await user.click(first.getByRole("button", { name: "Remove Trusted" }));
+
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+    await user.type(screen.getByRole("textbox", { name: "Name, item 2" }), "quiet");
+    const second = within(screen.getByRole("group", { name: "Roles, item 2" }));
+    await user.click(second.getByRole("button", { name: "Add role" }));
+    await user.click(await screen.findByRole("option", { name: "Moderator" }));
+    await user.keyboard("{Escape}");
+
+    await user.click(saveButton());
+    await waitFor(() => expect(api.sent).toHaveLength(1));
+    expect(api.sent[0]?.values).toEqual({
+      saved_timeouts: [
+        { name: "calm", duration: "1h", reason: "See <#202>", roles: ["303"] },
+        { name: "quiet", duration: "0", reason: "", roles: ["301"] },
+      ],
+    });
+  });
+
+  it("removes an item with roles, and takes the change back", async () => {
+    const { user } = render(settingsApi([savedTimeoutsGroup()]), "/m/settings/mod");
+    await heading("Moderation");
+    await user.click(screen.getByRole("button", { name: "Remove item 1" }));
+    expect(screen.queryByRole("group", { name: "Roles, item 1" })).toBeNull();
+    expect(saveButton()).toHaveProperty("disabled", false);
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("group", { name: "Roles, item 1" })).toBeDefined();
+  });
+
+  it("shows roles refused at their item", async () => {
+    const refused: FieldError = {
+      field: "saved_timeouts.1.roles",
+      code: "core.at_most_items",
+      message: "Roles in item 1 must have at most 25 items.",
+    };
+    const api = settingsApi([savedTimeoutsGroup()], () =>
+      Promise.reject(apiErr(422, { code: "validation", fields: [refused] })),
+    );
+    const { user } = render(api, "/m/settings/mod");
+    await heading("Moderation");
+    await user.type(screen.getByRole("textbox", { name: "Reason, item 1" }), "!");
+    await user.click(saveButton());
+    expect(await screen.findByText(refused.message)).toBeDefined();
+    const roles1 = within(screen.getByRole("group", { name: "Roles, item 1" }));
+    expect(errorText(roles1.getByRole("button", { name: "Add role" }))).toBe(refused.message);
+  });
+
+  it("offers nothing to change without the permission", async () => {
+    const g = savedTimeoutsGroup({ readOnly: true });
+    render(settingsApi([g]), "/m/settings/mod");
+    await heading("Moderation");
+    expect(screen.getByText("Items: 1")).toBeDefined();
+    for (const name of ["Add item", "Remove item 1", "Add role"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   it("works from the keyboard", async () => {

@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -62,15 +63,21 @@ type memberAct struct {
 // PrepareTimeout checks timing t out for o.Duration (1s to duration.MaxTimeout). Run opens a
 // timeout case ending then and DMs the member after it.
 func (m *Module) PrepareTimeout(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdTimeout, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
-		d, err := readDuration(o.Duration)
+	p, _, refusal, err := m.prepareTimeout(a, t, o, targetRules{member: true, botRank: true, actorRank: true})
+	return p, refusal, err
+}
+
+// prepareTimeout is PrepareTimeout under rules; until is the end the timeout will set.
+func (m *Module) prepareTimeout(a Actor, t Target, o Options, rules targetRules) (p Prepared, until time.Time, refusal core.Msg, err error) {
+	p, refusal, err = m.prepareAct(a, t, o, cmdTimeout, rules, func(act *memberAct) core.Msg {
+		d, invalid := readDuration(o.Duration)
 		switch {
-		case err != nil:
+		case invalid != nil:
 			return msgDurationInvalid()
 		case d < time.Second || d > duration.MaxTimeout:
 			return msgDurationRange(time.Second, duration.MaxTimeout)
 		}
-		until := m.now().Add(d)
+		until = m.now().Add(d)
 		act.dm, act.expires = dmAfter, &until
 		act.fields = m.endsField(until)
 		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
@@ -78,12 +85,13 @@ func (m *Module) PrepareTimeout(_ context.Context, a Actor, t Target, o Options)
 		}
 		return core.Msg{}
 	})
+	return p, until, refusal, err
 }
 
 // PrepareUntimeout checks lifting t's timeout; a member who isn't timed out is refused. It sends
 // no DM.
 func (m *Module) PrepareUntimeout(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdUntimeout, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
+	return m.prepareAct(a, t, o, cmdUntimeout, targetRules{member: true, botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
 		if until := t.Member.CommunicationDisabledUntil; until == nil || !until.After(m.now()) {
 			return msgNotTimedOut()
 		}
@@ -96,7 +104,7 @@ func (m *Module) PrepareUntimeout(_ context.Context, a Actor, t Target, o Option
 
 // PrepareKick checks kicking t. Run DMs the member first.
 func (m *Module) PrepareKick(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdKick, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
+	return m.prepareAct(a, t, o, cmdKick, targetRules{member: true, botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
 		act.dm = dmBefore
 		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
 			if err := m.rest.RemoveMember(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
@@ -112,7 +120,7 @@ func (m *Module) PrepareKick(_ context.Context, a Actor, t Target, o Options) (P
 // 0) of their messages. Run refuses a user already banned, DMs them (one who isn't a member
 // shares no server with the bot, so gets none: off) and bans them.
 func (m *Module) PrepareBan(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdBan, targetRules{hierarchy: true}, func(act *memberAct) core.Msg {
+	return m.prepareAct(a, t, o, cmdBan, targetRules{botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
 		span, refusal := deleteSpan(o.DeleteMessages, 0, 0)
 		if refused(refusal) {
 			return refusal
@@ -144,7 +152,7 @@ func (m *Module) PrepareBan(_ context.Context, a Actor, t Target, o Options) (Pr
 // messages, and lifting the ban. Run refuses a user already banned and DMs the member first; a ban whose lift fails stands and its
 // case is a ban (Outcome.LiftErr).
 func (m *Module) PrepareSoftban(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdSoftban, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
+	return m.prepareAct(a, t, o, cmdSoftban, targetRules{member: true, botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
 		span, refusal := deleteSpan(o.DeleteMessages, time.Second, softbanDeleteSpan)
 		if refused(refusal) {
 			return refusal
@@ -225,7 +233,7 @@ func (m *Module) prepareAct(a Actor, t Target, o Options, action string, rules t
 // then the post. An action Discord didn't carry out opens no case.
 func (m *Module) act(ctx context.Context, a memberAct) (Outcome, core.Msg, error) {
 	out := Outcome{Asked: a.action, Action: a.action, DM: a.initialDM()}
-	dm := cases.DMContent{Action: a.action, Server: a.server, Body: discordfmt.Escape(a.reason), Fields: a.fields}
+	dm := cases.DMContent{Action: a.action, Server: a.server, Body: discordfmt.EscapeText(a.reason), Fields: a.fields}
 	if a.dm == dmBefore && out.DM == cases.DMPending {
 		out.DM = m.dmFirst(ctx, a.target.ID, dm)
 	}
@@ -285,10 +293,13 @@ func (a memberAct) initialDM() cases.DM {
 	}
 }
 
-// timeout sets the member's timeout to end at until, or lifts it for nil.
+// timeout sets the member's timeout to end at until, or lifts it for nil. In an item of the saved
+// timeouts' queue the call is observed under its route.
 func (m *Module) timeout(ctx context.Context, target snowflake.ID, until *time.Time, audit string) error {
-	if _, err := m.rest.UpdateMember(m.guild, target, discord.MemberUpdate{CommunicationDisabledUntil: omit.New(until)},
-		rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
+	_, err := m.rest.UpdateMember(m.guild, target, discord.MemberUpdate{CommunicationDisabledUntil: omit.New(until)},
+		rest.WithReason(audit), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeTimeout, err)
+	if err != nil {
 		return fmt.Errorf("timeout of %d: %w", target, err)
 	}
 	return nil

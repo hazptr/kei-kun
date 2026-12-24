@@ -53,7 +53,8 @@ func accessReadExceptions() []string {
 		// Discord's own gates: the permission the bot needs for a member action, and the role
 		// hierarchy of the bot and the caller against a target or a reward role.
 		"mod/checks.go:botPermission: discord.Permission",
-		"mod/checks.go:hierarchyRefusal: RoleIDs",
+		"mod/checks.go:botRankRefusal: RoleIDs",
+		"mod/checks.go:actorRankRefusal: RoleIDs",
 		// A channel action's permissions in the very channel, of the bot and the caller, and the
 		// channels a viewer of the dashboard can see (ADR 0025 §4, §10).
 		"mod/place.go:needs: discord.Permission",
@@ -94,6 +95,10 @@ func accessReadExceptions() []string {
 		// A tag's allowed roles (ADR 0016 amendment tags-options): Discord roles picked per tag,
 		// a deliberate exception to ADR 0018 §5's groups-only scopes.
 		"tags/options.go:may: RoleIDs",
+		// Who may use a saved timeout (ADR 0034 §2): the roles picked per timeout, the same exception,
+		// kept in the setting that names them.
+		"mod/settings.go:SettingsSpec: settings.Roles",
+		"mod/saved.go:mayUse: RoleIDs",
 		// The dashboard applies the same rule to the session's roles (ADR 0016 amendment
 		// tags-options).
 		"tags/section.go:viewerOf: RoleIDs",
@@ -128,7 +133,7 @@ func TestNoAccessReadsInFeatures(t *testing.T) {
 			}
 			for _, r := range accessReads(t, path) {
 				key := fmt.Sprintf("%s/%s:%s: %s", pkg, filepath.Base(path), r.decl, r.what)
-				if r.what == "settings.Roles" {
+				if r.what == "settings.Roles" && !slices.Contains(exceptions, key) {
 					t.Errorf("%s: a role-list setting; declare a scope instead (Spec.Scopes)", r.pos)
 					continue
 				}

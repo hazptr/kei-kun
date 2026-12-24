@@ -273,6 +273,62 @@ func (s botSettings) logChannels() func() []snowflake.ID {
 	}
 }
 
+// tagPrefix gives the prefixes that start a call in a message, as set now, read by itself: whatever Tags'
+// mode, and also while another of its settings is invalid. Never saved, it is the default; false when
+// the stored value doesn't read.
+func (s botSettings) tagPrefix() func() (string, bool) {
+	stored := s.storedValue("tags", tags.KeyPrefix)
+	return func() (string, bool) {
+		raw, ok := stored()
+		if !ok {
+			return tags.DefaultSettings().Prefix, true
+		}
+		var p *string
+		if err := json.Unmarshal(raw, &p); err != nil || p == nil {
+			return "", false
+		}
+		return *p, true
+	}
+}
+
+// savedTimeoutNames gives the names of the saved timeouts, as set now, which no tag answers to
+// (ADR 0034 §6): read item by item from the stored list, whatever Moderation's mode, so an invalid item
+// or another invalid setting frees no name. None when the value is no list.
+func (s botSettings) savedTimeoutNames() func() []string {
+	stored := s.storedValue("mod", mod.KeySavedTimeouts)
+	return func() []string {
+		raw, _ := stored()
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return nil
+		}
+		names := make([]string, 0, len(items))
+		for _, item := range items {
+			var (
+				fields map[string]json.RawMessage
+				name   string
+			)
+			if json.Unmarshal(item, &fields) == nil && json.Unmarshal(fields[mod.FieldName], &name) == nil && name != "" {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+}
+
+// storedValue reads one key of a group's stored value as it is now, valid or not; false when it was
+// never saved, or without the group (tests that build settings by hand).
+func (s botSettings) storedValue(group, key string) func() (json.RawMessage, bool) {
+	i := slices.IndexFunc(s.groups, func(g *settings.Group) bool { return g.Name() == group })
+	return func() (json.RawMessage, bool) {
+		if i < 0 {
+			return nil, false
+		}
+		raw, ok := s.groups[i].Snapshot().Values[key]
+		return raw, ok
+	}
+}
+
 // fix is the command that changes one of spec's settings now that the database holds them.
 func fix[T core.Settings](spec settings.Spec[T], key string) string {
 	return fmt.Sprintf("kei-kun settings set %s %s <value>", spec.Name, key)
