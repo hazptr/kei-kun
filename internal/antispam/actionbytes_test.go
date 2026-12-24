@@ -670,7 +670,7 @@ func TestWorstItems(t *testing.T) {
 	}
 	keys := MessageKeys(contentOf(msg), nil, 10)
 	v := Verdict{Triggered: true, Key: keys[0], Channels: channels, Messages: refs}
-	run := dupRun{token: 1, key: keys[0], reason: dupReason(25, time.Hour)}
+	run := dupRun{token: 1, reason: dupReason(25, time.Hour)}
 	d := pendingDelete{guildID: guildID, who: who, msg: msg, reason: honeypotReason, honeypot: true, what: "worst"}
 	if deleteRefsCharge != 1568 {
 		t.Errorf("deleteRefsCharge = %d, the ADR's 1568 (two 784 B pendingDelete structs, G2's sender flags included)", deleteRefsCharge)

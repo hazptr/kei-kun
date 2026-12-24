@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -96,6 +97,7 @@ type env struct {
 	clk    *clock
 	host   *host.Host
 	f      *feature
+	log    strings.Builder // the host's, which runs a press inline
 }
 
 func newEnv(t *testing.T, o posthere.Options) *env {
@@ -125,7 +127,7 @@ func (e *env) start(locale string, o posthere.Options) {
 	e.host = host.New(host.Config{
 		GuildID: discordtest.GuildID, Locales: pick, Intents: gateway.IntentGuilds, Inline: true,
 		Access: accesstest.New(e.t, accesstest.Roles(nil, nil)), Members: e.client.Caches,
-	}, slog.New(slog.NewTextHandler(e.t.Output(), nil)))
+	}, slog.New(slog.NewTextHandler(io.MultiWriter(e.t.Output(), &e.log), nil)))
 	if err := e.host.Register(e.f); err != nil {
 		e.t.Fatal(err)
 	}
@@ -566,6 +568,9 @@ func TestPressFails(t *testing.T) {
 			text, _ := postheretest.Refusal(e.press(m, postheretest.Click{}))
 			if free := !strings.HasPrefix(text, "Too soon."); free != c.free {
 				t.Errorf("then %q, want the cooldown given back %v", text, c.free)
+			}
+			if strings.Contains(e.log.String(), "card.png") {
+				t.Errorf("the file's name in the log:\n%s", e.log.String())
 			}
 		})
 	}

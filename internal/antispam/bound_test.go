@@ -316,12 +316,13 @@ func TestRecentLateCopyAfterRebuild(t *testing.T) {
 	}
 	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
 	r.observe(d, post(1, 1), at, reason)
-	if v, _, _ := r.observe(d, post(2, 2), at, reason); !v.Triggered {
+	v, first, _ := r.observe(d, post(2, 2), at, reason)
+	if !v.Triggered {
 		t.Fatal("no run")
 	}
 	rebuilt := NewDetector(DupConfig{Channels: 2, Window: 2 * time.Minute})
-	if _, run, late := r.observe(rebuilt, post(3, 3), at, reason); !late || run.key != "text:spam" {
-		t.Errorf("late %v, run %+v; want a late copy of text:spam", late, run)
+	if _, run, late := r.observe(rebuilt, post(3, 3), at, reason); !late || run.token != first.token {
+		t.Errorf("late %v, run %+v; want a late copy of %+v", late, run, first)
 	}
 }
 

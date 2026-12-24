@@ -77,7 +77,7 @@ func accessCheckEnv(ctx context.Context, get func(string) string, user snowflake
 		return err
 	}
 	defer pool.Close()
-	client := rest.New(rest.NewClient(token))
+	client := rest.New(rest.NewClient(token, rest.WithLogger(slog.New(slog.DiscardHandler))))
 	defer client.Close(context.WithoutCancel(ctx))
 	return accessCheck(ctx, pool, client, catalog, user, out)
 }

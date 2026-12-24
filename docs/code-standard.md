@@ -170,6 +170,8 @@ log.ErrorContext(ctx, "create case", slog.Uint64("user", uint64(userID)), slog.A
 log.Error(fmt.Sprintf("could not create case for %d: %v", userID, err))
 ```
 
+- No line at any level holds what a member wrote or searched for, a file's name or a member's name, errors included
+  (a `*url.Error` quotes the URL, which ends in the file's name): log the IDs, counts and the reason (review).
 - A component tags its logger once: `log.With(slog.String("module", "antispam"))` (review).
 - Levels (review): `error` when something the operator should look at failed, `warn` for degraded but handled,
   `info` for state changes and actions taken, `debug` for detail.

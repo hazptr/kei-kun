@@ -147,6 +147,11 @@ type gqlError struct {
 	} `json:"extensions"`
 }
 
+// attrs are e in the log: not its message, which may quote what a member searched for.
+func (e *gqlError) attrs() []any {
+	return []any{slog.String("code", e.Extensions.Code), slog.Int("status", e.Extensions.Status)}
+}
+
 type searchData struct {
 	Emotes struct {
 		Search struct {
@@ -315,7 +320,7 @@ func (s *sevenTV) emote(ctx context.Context, id string) (gqlEmote, error) {
 		if strings.HasPrefix(gerrs[0].Message, idParseError) {
 			return gqlEmote{}, errNotAvailable
 		}
-		s.log.WarnContext(ctx, "7tv emote refused", slog.String("error", gerrs[0].Message))
+		s.log.WarnContext(ctx, "7tv emote refused", gerrs[0].attrs()...)
 		return gqlEmote{}, errSourceFailed
 	case data.Emotes.Emote == nil:
 		// An unknown ID is null.
@@ -375,7 +380,7 @@ func (s *sevenTV) fetchSearch(ctx context.Context, key, query, sort string, page
 		return searchResult{}, err
 	}
 	if len(gerrs) > 0 {
-		s.log.WarnContext(ctx, "7tv search refused", slog.String("error", gerrs[0].Message))
+		s.log.WarnContext(ctx, "7tv search refused", gerrs[0].attrs()...)
 		return searchResult{}, errSourceFailed
 	}
 	sr := data.Emotes.Search

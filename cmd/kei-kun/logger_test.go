@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +18,15 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// canary is what a member wrote, in what the fakes send and the client does.
+const (
+	canary        = "canary-text"
+	canaryMessage = `{"op":0,"t":"MESSAGE_CREATE","s":2,"d":{"id":"5","channel_id":"6","content":"` + canary + `",` +
+		`"author":{"id":"7","username":"` + canary + `"},"attachments":[{"id":"8","filename":"` + canary + `.png"}]}}`
+)
+
 // fakeGateway answers one connection with Hello, reads the Identify into identified, answers
-// READY and acknowledges the heartbeats: without that, or with an interval a busy host misses,
+// READY and a message, and acknowledges the heartbeats: without that, or with an interval a busy host misses,
 // disgo takes the connection for dead and reconnects against the test's own Open.
 func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 	t.Helper()
@@ -46,8 +54,9 @@ func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 			return
 		}
 		identified <- data
-		if !send(`{"op":0,"t":"READY","s":1,"d":{"v":10,"session_id":"s","resume_gateway_url":"ws://x",` +
-			`"user":{"id":"1","username":"bot"},"guilds":[],"application":{"id":"1","flags":0}}}`) {
+		if !send(`{"op":0,"t":"READY","s":1,"d":{"v":10,"session_id":"s","resume_gateway_url":"ws://x",`+
+			`"user":{"id":"1","username":"bot"},"guilds":[],"application":{"id":"1","flags":0}}}`) ||
+			!send(canaryMessage) {
 			return
 		}
 		for {
@@ -92,7 +101,7 @@ func (b *lockedBuffer) waitFor(t *testing.T, s string) {
 // TestLoggerRedacts runs the client as main builds it (newClient, newLogger, the secrets
 // LoadConfig reads) at debug against a fake gateway and REST API: the Identify, the REST
 // request and the rate limiter's bucket cleanup are logged without the token or the
-// interaction token.
+// interaction token, and what members write only as its size.
 func TestLoggerRedacts(t *testing.T) {
 	t.Parallel()
 	// Joined so the source isn't token-shaped (GitHub's push protection refuses those).
@@ -145,12 +154,15 @@ func TestLoggerRedacts(t *testing.T) {
 				t.Fatalf("open: %v", err)
 			}
 			err = client.Rest.CreateInteractionResponse(123, itoken,
-				discord.InteractionResponse{Type: discord.InteractionResponseTypeDeferredCreateMessage}, rest.WithCtx(ctx))
+				discord.InteractionResponse{
+					Type: discord.InteractionResponseTypeCreateMessage, Data: discord.MessageCreate{Content: canary},
+				}, rest.WithCtx(ctx))
 			if err != nil {
 				t.Fatalf("interaction response: %v", err)
 			}
 			// The interaction's bucket, not GET /gateway's from building the client.
 			buf.waitFor(t, "{interaction.token}/callback+interaction.token=")
+			buf.waitFor(t, fmt.Sprintf("%d bytes", len(canaryMessage)))
 			client.Close(ctx)
 
 			if sent := <-identified; !bytes.Contains(sent, []byte(token)) {
@@ -160,20 +172,14 @@ func TestLoggerRedacts(t *testing.T) {
 				t.Fatalf("request path %q without the interaction token", p)
 			}
 			out := buf.String()
-			for _, secret := range append([]string{itoken}, cfg.Secrets...) {
+			for _, secret := range append([]string{itoken, canary}, cfg.Secrets...) {
 				if strings.Contains(out, secret) {
 					t.Fatalf("%q in log:\n%s", secret, out)
 				}
 			}
-			for _, want := range []string{`"intents`, "interaction.token=[redacted]", "/123/[redacted]/callback"} {
+			for _, want := range []string{"sending gateway message", "received gateway message", "new request", " bytes", "interaction.token=[redacted]", "/123/[redacted]/callback"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("no %s in log:\n%s", want, out)
-				}
-			}
-			for l := range strings.Lines(out) {
-				if strings.Contains(l, "sending gateway message") && strings.Contains(l, "intents") &&
-					!strings.Contains(l, "[redacted]") {
-					t.Errorf("identify not redacted: %s", l)
 				}
 			}
 		})

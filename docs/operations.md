@@ -87,6 +87,10 @@ members and `key=value` or `key:value` pairs named for a token, secret or passwo
 shaped like a bot token. A secret encoded some other way is not caught. A panic nothing recovers
 is printed by Go to stderr without redaction.
 
+No line, at any level, holds what a member wrote, a file's name or a member's name: a line about a member
+or a message has their IDs, and gateway messages and REST bodies are logged as their size. The names of tags,
+auto responses, saved commands and emoji are logged: they are the server's, not a member's.
+
 ## Health
 
 `docker compose ps` shows the container's health (compose's `start_interval` needs Docker Engine 25

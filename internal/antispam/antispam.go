@@ -612,7 +612,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	} else {
 		s.recordSkipped(ctx, shadowlog.Kind(act), who, &m, shadowlog.Detail{Deletes: cfg.HoneypotDeleteSpan > 0 || who.App != 0})
 	}
-	log.InfoContext(ctx, "honeypot hit", slog.String("content", text))
+	log.InfoContext(ctx, "honeypot hit", slog.Uint64("message", uint64(m.ID)))
 	bctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
 	if hitErr := recordHoneypotHit(bctx, s.db, hit); hitErr != nil {
@@ -759,7 +759,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 		}
 		s.recordSkipped(ctx, kind, who, &m, skipped)
 	}
-	log.InfoContext(ctx, "duplicate spam", slog.String("key", v.Key), slog.Any("errors", out.errTexts))
+	log.InfoContext(ctx, "duplicate spam", slog.Uint64("message", uint64(m.ID)), slog.Any("errors", out.errTexts))
 
 	title, color := "Duplicate spam: timed out", discordfmt.ColorOrange
 	switch {
@@ -890,7 +890,7 @@ func (s *Module) lateCopy(ctx context.Context, guildID snowflake.ID, who sender,
 	run dupRun,
 ) {
 	s.log.InfoContext(ctx, "duplicate spam, late copy", slog.Uint64("user", uint64(who.User.ID)),
-		slog.Uint64("message", uint64(m.ID)), slog.String("key", run.key), slog.Bool("shadow", s.shadow))
+		slog.Uint64("message", uint64(m.ID)), slog.Bool("shadow", s.shadow))
 	if s.shadow {
 		s.recordSkipped(ctx, shadowlog.KindDelete, who, &m, shadowlog.Detail{Messages: 1})
 		return

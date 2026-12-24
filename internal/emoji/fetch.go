@@ -191,8 +191,11 @@ func (f *fetcher) send(req *http.Request, limit int64, gzipOK bool) (http.Header
 	defer f.slots.Release(1)
 	req.Header.Set("User-Agent", f.userAgent)
 	resp, err := f.client.Do(req)
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		err = ue.Err // without the URL, which holds an attachment's file name
+	}
 	if err != nil {
-		return nil, nil, err //nolint:wrapcheck // the callers name the fetch
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }() // read-only
 	b, err := readAnswer(resp, limit, gzipOK)

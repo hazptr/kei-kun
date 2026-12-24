@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -565,9 +567,9 @@ func TestAddLastSlot(t *testing.T) {
 func TestAddUpload(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	url := "https://cdn.discordapp.com/ephemeral-attachments/1/2/cat.avif"
-	e.http.serve(url, served{body: avifImage("avis", "avif"), ctype: "image/png"})
-	big := Input{Candidate: Candidate{Kind: KindAttachment}, Upload: Upload{URL: url, Size: maxImage + 1, Filename: "cat.avif"}}
+	link := "https://cdn.discordapp.com/ephemeral-attachments/1/2/cat.avif"
+	e.http.serve(link, served{body: avifImage("avis", "avif"), ctype: "image/png"})
+	big := Input{Candidate: Candidate{Kind: KindAttachment}, Upload: Upload{URL: link, Size: maxImage + 1, Filename: "cat.avif"}}
 	if _, refusal := e.add(t.Context(), big, "cat"); refusal.Msg.ID != msgTooLarge().ID {
 		t.Errorf("big %+v", refusal)
 	}
@@ -627,5 +629,34 @@ func TestHealthSlots(t *testing.T) {
 	h := e.m.Health(t.Context())
 	if healthtest.Figure(&h, "Static") != "37/50" || healthtest.Figure(&h, "Animated") != "12/50" {
 		t.Errorf("health %+v", h)
+	}
+}
+
+// TestLogsHoldNoText: a failed download is logged without the file's name, a refused search without what
+// was searched for.
+func TestLogsHoldNoText(t *testing.T) {
+	t.Parallel()
+	const marker = "canary"
+	e := newEnv(t)
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e.m.log, e.m.seven.log = log, log
+	link := "https://cdn.discordapp.com/ephemeral-attachments/1/2/" + marker + ".png"
+	e.http.serve(link, served{err: &url.Error{Op: "Get", URL: link, Err: errors.New("connection refused")}})
+	in := Input{Candidate: Candidate{Kind: KindAttachment}, Upload: Upload{URL: link, Size: 100, Filename: marker + ".png"}}
+	if _, refusal := e.add(t.Context(), in, "cat"); refusal.Msg.ID != msgDownloadFailed().ID {
+		t.Errorf("add: %+v", refusal)
+	}
+	e.with7TV().set(func(f *fake7TV) {
+		f.search = func(map[string]any) served {
+			return served{body: []byte(`{"data":null,"errors":[{"message":"bad query ` + marker + `","extensions":{"code":"BAD_REQUEST","status":400}}]}`)}
+		}
+	})
+	if _, err := e.m.seven.search(t.Context(), marker, "", 1, 10); !errors.Is(err, errSourceFailed) {
+		t.Errorf("search: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "connection refused") || !strings.Contains(out, "code=BAD_REQUEST status=400") || strings.Contains(out, marker) {
+		t.Errorf("log:\n%s", out)
 	}
 }

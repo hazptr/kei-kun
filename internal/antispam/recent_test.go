@@ -91,7 +91,7 @@ func TestRecentClaims(t *testing.T) {
 	}
 	r.observe(d, post(1, 1, 0), at, reason)
 	v, run, _ := r.observe(d, post(2, 2, time.Second), at, reason)
-	if !v.Triggered || run.key != "k" {
+	if !v.Triggered || v.Key != "k" {
 		t.Fatalf("run = %+v, %+v; want a trigger on k", v, run)
 	}
 	if _, _, late := r.observe(d, post(3, 3, 2*time.Second), at.Add(time.Hour), reason); !late {
@@ -136,8 +136,8 @@ func TestRecentRunsKept(t *testing.T) {
 	if !v.Triggered || first.token == second.token {
 		t.Fatalf("runs = %+v, %+v; want two", first, second)
 	}
-	for _, key := range []string{"a", "b"} {
-		if _, run, late := r.observe(d, post(3, 5, key), at, reason); !late || run.key != key {
+	for key, want := range map[string]uint64{"a": first.token, "b": second.token} {
+		if _, run, late := r.observe(d, post(3, 5, key), at, reason); !late || run.token != want {
 			t.Errorf("copy on %s: late %v, run %+v; want late on its own run", key, late, run)
 		}
 	}

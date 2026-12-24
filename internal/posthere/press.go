@@ -235,7 +235,7 @@ func (p *Poster) answer(ctx context.Context, m *discord.Message, button string, 
 		a := &m.Attachments[i]
 		var b buffer
 		if err := p.s.files.Fetch(ctx, a.URL, room, &b); err != nil {
-			return discord.MessageCreate{}, fmt.Errorf("copy %s: %w", a.Filename, err)
+			return discord.MessageCreate{}, fmt.Errorf("copy file %d: %w", a.ID, err)
 		}
 		room -= int64(b.Len())
 		alt := ""

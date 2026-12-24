@@ -701,7 +701,7 @@ func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.Me
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
 	return rest.New(rest.NewClient(token, rest.WithHTTPClient(c.HTTPClient()),
-		rest.WithRateLimiter(restlimit.NoRetry(limiter)), rest.WithLogger(log)))
+		rest.WithRateLimiter(restlimit.NoRetry(limiter)), rest.WithLogger(redact.Payloads(log))))
 }
 
 // accessCatalog is every declarer's static declarations (ADR 0018 §1, §11), in the catalog's
@@ -932,7 +932,7 @@ func newClient(cfg Config, chunk bot.MemberChunkingFilter, limiter *restlimit.Li
 	extra ...bot.ConfigOpt,
 ) (*bot.Client, error) {
 	opts := append([]bot.ConfigOpt{
-		bot.WithLogger(log),
+		bot.WithLogger(redact.Payloads(log)),
 		bot.WithRestClientConfigOpts(rest.WithRateLimiter(limiter)),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use

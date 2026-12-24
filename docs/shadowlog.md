@@ -28,8 +28,7 @@ Nothing else a feature that is On does is stored. An entry holds:
 **In a channel @everyone can't read** (View Channel, Read Message History, and Connect in a voice or
 stage channel), neither the message's text nor the answer's is stored; the entry
 reads *Private channel*. Texts the bot writes on its own (a sticky message, an announcement) are kept.
-Attachments are never stored, and the shadow log puts no text in the bot's log (the honeypot's own log
-line has the message).
+Attachments are never stored, and no text is in the bot's own log.
 
 **For how long.** 14 days, and at most the newest 5,000 entries of each feature, trimmed every 10
 minutes; entries of a server the bot was bound to before go by age too.

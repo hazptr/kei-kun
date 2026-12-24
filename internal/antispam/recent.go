@@ -61,11 +61,10 @@ type heldRun struct {
 	reason string
 }
 
-// dupRun is a run as observe reports it: its claim's token, the key that matched as the post
-// at hand carries it (for the logs), and the reason its copies are deleted with.
+// dupRun is a run as observe reports it: its claim's token and the reason its copies are deleted
+// with.
 type dupRun struct {
 	token  uint64
-	key    string
 	reason string
 }
 
@@ -238,8 +237,8 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	r.expire(now)
 	if u := r.users[p.UserID]; u != nil {
 		for _, run := range u.runs {
-			if i := slices.Index(hashes, run.key); i >= 0 && run.held(now) {
-				return Verdict{}, dupRun{token: run.token, key: p.Keys[i], reason: run.reason}, true
+			if slices.Contains(hashes, run.key) && run.held(now) {
+				return Verdict{}, dupRun{token: run.token, reason: run.reason}, true
 			}
 		}
 	}
@@ -250,7 +249,7 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	run := heldRun{claim: r.newClaim(), key: hashes[slices.Index(p.Keys, v.Key)], reason: reason(v)}
 	u := r.entry(p.UserID)
 	u.runs = append(u.runs, run)
-	return v, dupRun{token: run.token, key: v.Key, reason: run.reason}, false
+	return v, dupRun{token: run.token, reason: run.reason}, false
 }
 
 // settleRun holds user's run token for recentFor from now: its action is done. It returns how
