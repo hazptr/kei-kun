@@ -59,3 +59,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0030](0030-follows.md) | Follows | Proposed |
 | [0031](0031-shadow-log.md) | Shadow log | Accepted (2026-12-23) |
 | [0033](0033-post-here.md) | Post here | Accepted |
+| [0034](0034-saved-timeouts.md) | Saved timeouts | Accepted |
