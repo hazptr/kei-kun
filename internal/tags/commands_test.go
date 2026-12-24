@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -517,4 +518,22 @@ func TestExportTooBig(t *testing.T) {
 	if len(edits) != 1 || len(edits[0].Files) != 0 || !strings.HasPrefix(*edits[0].Content, "Export too big to attach: ") {
 		t.Fatalf("edits %+v", edits)
 	}
+}
+
+// TestAllowedRolesDuringRefill: a tag's edit modal opened while the server's GUILD_CREATE is handled
+// again has all the allowed roles; saved without them, everyone could use the tag.
+func TestAllowedRolesDuringRefill(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	c := e.client.Caches
+	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
+	allowed := []snowflake.ID{staffRole, mgrRole}
+	for _, id := range append([]snowflake.ID{discordtest.GuildID}, allowed...) {
+		c.AddRole(discord.Role{ID: id, GuildID: discordtest.GuildID})
+	}
+	discordtest.Refill(c, discordtest.Snapshot(c), func() {
+		if got, ok := e.m.cachedRoles(allowed); !ok || !slices.Equal(got, allowed) {
+			t.Errorf("cachedRoles = %v, %v", got, ok)
+		}
+	})
 }

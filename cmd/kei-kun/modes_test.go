@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -423,7 +425,7 @@ func TestRestarter(t *testing.T) {
 	for policy, want := range map[string]bool{
 		"": false, "no": false, "always": true, "unless-stopped": true, "on-failure": true, "on-failure:3": false,
 	} {
-		if got := newRestarter(t.Context(), func() {}, policy).Available(); got != want {
+		if got := newRestarter(t.Context(), func() {}, policy, func() {}).Available(); got != want {
 			t.Errorf("policy %q: available %v, want %v", policy, got, want)
 		}
 	}
@@ -431,7 +433,7 @@ func TestRestarter(t *testing.T) {
 	o := &order{}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	r := newRestarter(ctx, cancel, "unless-stopped")
+	r := newRestarter(ctx, cancel, "unless-stopped", func() {})
 	p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
 		return fullBot{
 			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, shadow: shadowFake{o: o}, sync: syncFake{},
@@ -457,7 +459,7 @@ func TestRestarter(t *testing.T) {
 	// A signal's stop isn't a restart; a failed run stays its failure.
 	sig, stop := context.WithCancel(t.Context())
 	stop()
-	quiet := newRestarter(sig, stop, "always")
+	quiet := newRestarter(sig, stop, "always", func() {})
 	if err := quiet.Restart(); !errors.Is(err, dashboard.ErrShuttingDown) {
 		t.Errorf("restart after a signal = %v", err)
 	}
@@ -468,6 +470,44 @@ func TestRestarter(t *testing.T) {
 	if err := r.after(failed, slog.New(slog.DiscardHandler)); !errors.Is(err, failed) {
 		t.Errorf("after a failure = %v", err)
 	}
+}
+
+// TestRestartHangs: a restart whose shutdown never ends exits after 30 s; one that was refused, or a
+// signal's stop, doesn't.
+func TestRestartHangs(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		var exits atomic.Int32
+		r := newRestarter(ctx, stop, "always", func() { exits.Add(1) })
+		time.Sleep(time.Hour)
+		if err := r.Restart(); err != nil || ctx.Err() == nil {
+			t.Fatalf("restart = %v, context %v", err, ctx.Err())
+		}
+		if err := r.Restart(); err == nil {
+			t.Error("a second restart was taken")
+		}
+		time.Sleep(restartTimeout - time.Second)
+		synctest.Wait()
+		if exits.Load() != 0 {
+			t.Error("exited before the shutdown had its time")
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if exits.Load() != 1 {
+			t.Errorf("%d exits, want 1", exits.Load())
+		}
+
+		quiet := newRestarter(ctx, stop, "always", func() { exits.Add(1) })
+		if err := quiet.Restart(); err == nil {
+			t.Error("a restart after a stop was taken")
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if exits.Load() != 1 {
+			t.Error("a refused restart exits")
+		}
+	})
 }
 
 // TestModesView: the Modules page's view lists each feature module with the modes it offers,

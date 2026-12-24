@@ -43,6 +43,7 @@ func TestClassify(t *testing.T) {
 		{"503", restErr(http.StatusServiceUnavailable, 0), Failure{Kind: ServerError, Status: 503}},
 		{"deadline", fmt.Errorf("error locking bucket in rest client: %w", context.DeadlineExceeded), Failure{Kind: Timeout}},
 		{"cancelled", context.Canceled, Failure{Kind: Cancelled}},
+		{"client closed", fmt.Errorf("error locking bucket in rest client: %w", rest.ErrRateLimiterClosed), Failure{Kind: Cancelled}},
 		{"eof", fmt.Errorf("error doing request in rest client: %w", io.ErrUnexpectedEOF), Failure{Kind: Network}},
 		{"reset text", errors.New("read: connection reset by peer"), Failure{Kind: Other}},
 

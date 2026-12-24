@@ -67,7 +67,7 @@ or newer):
 |---|---|
 | `starting` | waiting for Postgres, connecting to the gateway |
 | `healthy` | gateway ready, no module down (an Off module never counts) |
-| `unhealthy` | gateway lost, a module down, or the process hung |
+| `unhealthy` | gateway lost, a module down, or the process hung; a lost gateway [restarts the bot](#lost-gateway) |
 
 `docker inspect --format '{{json .State.Health}}' <container>` shows the probe's last results
 ([architecture.md](architecture.md#health-check)).
@@ -171,6 +171,20 @@ wait other than `Retry-After`'s, or a missing header, is worth reporting.
 disgo retries a route 429 without a bucket header at once, up to 10 attempts. Repeated `route rate
 limit without bucket` warnings mean a route keeps doing that; frequent ones are worth reporting
 (ADR 0014 G14).
+
+## Lost gateway
+
+The bot reconnects by itself. When its gateway connection hasn't been ready for 5 minutes, whatever the
+reason, the bot logs `gateway not ready, restarting` with the status and the last error, shuts down as
+below and exits with status 75, for Docker to start it again. It stays up, unhealthy, and keeps trying:
+
+- when its `RESTART_POLICY` wouldn't start it again ([Restart](#restart));
+- while Discord can't be reached: a new process couldn't start either;
+- while its logins keep failing: it logs in at most 500 times a day, restarts included, as Discord
+  resets the token after 1,000. After 5 quick logins the next one waits up to 3 minutes.
+
+An intent Discord refuses needs a change; until then the bot restarts every 5 minutes. With a token it
+refuses, the start itself fails (`fatal`) and Docker tries again, up to a minute apart.
 
 ## Shutdown
 

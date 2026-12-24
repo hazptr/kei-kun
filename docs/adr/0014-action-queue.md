@@ -3219,7 +3219,22 @@ So `restlimit.Unlock` changes what it hands on (§3a): nothing of a global or Cl
 reset is its own; a route 429's `Retry-After` rounded up to whole seconds when disgo couldn't read
 it; for an interaction's answer without a bucket header, one whose reset has passed.
 
-`GUILD_CREATE` now clears the server's channels, roles and emoji before it adds the event's; members
-stay, as before.
+`GUILD_CREATE` now clears the server's channels, roles and emoji before it adds the event's, one by
+one; members stay, as before. So after every new session a cached server's roles and channels would look
+deleted for a moment. `gwext` puts the event's roles and channels into the cache in one step before
+disgo's handler runs (`CacheOpts`). A reader may conclude, as before v0.21.0: a role or channel missing
+from a cached server is deleted, or was never there. Roles and channels change one after the other, so
+one read may see the new roles beside the old channels. Emoji aren't cached.
+
+While the gateway connects or resumes, a message disgo can't read ends it for good; v0.20.0 skipped
+it. A resume replays what was missed, so one such event is enough. Like the close codes that forbid a
+reconnect, and a connection that never says hello (which hangs in both versions), it leaves the
+gateway's status off Ready. `gwwatch` restarts the process after 5 minutes of that, through the
+restarter of [ADR 0020](0020-module-modes.md) §4. It does so for any reason but three: the restart
+policy wouldn't start the bot again; Discord can't be reached; or the process has logged in more often
+than once per 3 minutes of its life. The last keeps the logins of all restarts together under 500 a
+day; Discord resets the token after 1,000. Within a process, logins past a burst of 5 are 3 minutes apart
+(disgo's own wait ends at 1 minute, 1,440 a day). A first open that fails is treated the same: it no
+longer ends the process at once.
 
 A message has one more field (8 B), so a `pendingDelete` is 784 B and a delete's `refs` share 1568 B.

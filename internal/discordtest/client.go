@@ -7,6 +7,8 @@ import (
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/gwext"
 )
 
 // IDs the fakes and builders use by default. They are real snowflakes from 2024, so their
@@ -18,10 +20,11 @@ const (
 	SelfID snowflake.ID = 1215000000000000002
 )
 
-// Caches returns disgo's real caches with the flags the bot runs with, seeded with the bot's
+// Caches returns the caches the bot runs with, seeded with the bot's
 // self user (SelfID). Tests add guilds, roles and members through its Add methods.
 func Caches() cache.Caches {
-	c := cache.New(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers))
+	c := cache.New(append(gwext.CacheOpts(),
+		cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers))...)
 	c.SetSelfUser(discord.OAuth2User{User: discord.User{ID: SelfID, Username: "kei-kun", Bot: true}})
 	return c
 }

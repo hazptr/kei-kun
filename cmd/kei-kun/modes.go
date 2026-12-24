@@ -32,6 +32,10 @@ import (
 // again.
 const exitRestart = 75
 
+// restartTimeout is how long a restart may take to end the process: past the shutdown budget
+// (22 s), and for what has none.
+const restartTimeout = 30 * time.Second
+
 // errRestart ends run after a restart's shutdown: main exits with exitRestart.
 var errRestart = errors.New("restart requested")
 
@@ -426,21 +430,23 @@ type restarter struct {
 	policy string
 	ctx    context.Context //nolint:containedctx // the run's context, whose end is the shutdown
 	stop   func()          // ends ctx
+	exit   func()          // ends the process at once, with exitRestart
 
 	mu        sync.Mutex
 	requested bool
 }
 
 // newRestarter is the restarter of the run ctx, which stop ends, under the container's restart
-// policy.
-func newRestarter(ctx context.Context, stop func(), policy string) *restarter {
-	return &restarter{policy: policy, ctx: ctx, stop: stop}
+// policy. exit ends the process at once with exitRestart.
+func newRestarter(ctx context.Context, stop func(), policy string, exit func()) *restarter {
+	return &restarter{policy: policy, ctx: ctx, stop: stop, exit: exit}
 }
 
 // Available implements the dashboard's restarter: the policy starts the bot again.
 func (r *restarter) Available() bool { return restarts(r.policy) }
 
-// Restart implements the dashboard's restarter: once, before any shutdown began.
+// Restart implements the dashboard's restarter: once, before any shutdown began. A shutdown that
+// hangs is cut off after restartTimeout: Docker kills only a container it stops itself.
 func (r *restarter) Restart() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -448,6 +454,7 @@ func (r *restarter) Restart() error {
 		return dashboard.ErrShuttingDown
 	}
 	r.requested = true
+	time.AfterFunc(restartTimeout, r.exit)
 	r.stop()
 	return nil
 }

@@ -1059,3 +1059,31 @@ func TestLockPanic(t *testing.T) {
 		t.Errorf("busy %v", got)
 	}
 }
+
+// TestSceneDuringRefill: a lock planned while the server's GUILD_CREATE is handled again knows every
+// role, so none exempt is shut out, and a lockdown finds every channel.
+func TestSceneDuringRefill(t *testing.T) {
+	t.Parallel()
+	e := newLockEnv(t, false)
+	c := e.client.Caches
+	channels := func() (n int) {
+		for range c.ChannelsForGuild(discordtest.GuildID) {
+			n++
+		}
+		return n
+	}
+	whole, err := e.mod.serverScene()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := channels()
+	discordtest.Refill(c, discordtest.Snapshot(c), func() {
+		s, err := e.mod.serverScene()
+		if err != nil || len(s.roles) != len(whole.roles) {
+			t.Errorf("%d roles, %v; want %d", len(s.roles), err, len(whole.roles))
+		}
+		if n := channels(); n != all {
+			t.Errorf("%d channels, want %d", n, all)
+		}
+	})
+}

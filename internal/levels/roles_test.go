@@ -811,3 +811,27 @@ func TestRolesyncJob(t *testing.T) {
 		}
 	})
 }
+
+// TestGivableDuringRefill: while the server's GUILD_CREATE is handled again no reward role reads as
+// deleted, which would end a member's sync without the role.
+func TestGivableDuringRefill(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newRoleHarness(t, roleSettings())
+		c := h.client.Caches
+		rewards := []reward{{rLow, 5}, {rLow2, 5}, {rMid, 10}, {rTop, 20}}
+		for _, rw := range rewards {
+			c.AddRole(discord.Role{ID: rw.role, GuildID: discordtest.GuildID, Position: 1})
+		}
+		discordtest.Refill(c, discordtest.Snapshot(c), func() {
+			top, err := h.m.botTop()
+			if err != nil {
+				t.Errorf("botTop: %v", err)
+				return
+			}
+			if got := h.m.givable(t.Context(), rewards, top); len(got) != len(rewards) {
+				t.Errorf("givable = %v", got)
+			}
+		})
+	})
+}

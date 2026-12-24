@@ -682,3 +682,5 @@ after production has started with 3a.
 
 - 2026-12-23, disgo v0.21.0: `DispatchEvent` calls the listeners outside the event manager's mutex, so
   one may add a listener; `RequestMembersWithQuery` takes whether to ask for presences (`false` here).
+- 2026-12-24: a gateway that fails to open no longer ends the start, in setup mode or bound: `gwwatch` restarts
+  the bot after 5 minutes ([ADR 0014](0014-action-queue.md#disgo-v0210-2026-12-23)).

@@ -50,6 +50,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/gwext"
+	"github.com/hazptr/kei-kun/internal/gwwatch"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -197,14 +198,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	limiter := newRateLimiter(log)
-	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, log)
+	limiter, watch := newRateLimiter(log), gwwatch.New(log)
+	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, watch, log)
 	if err != nil {
 		return err
 	}
-	restart := newRestarter(ctx, stop, cfg.RestartPolicy)
+	restart := newRestarter(ctx, stop, cfg.RestartPolicy, func() {
+		log.Error("shutdown hangs, exiting", slog.Int("exit_status", exitRestart))
+		os.Exit(exitRestart)
+	})
+	open := watch.Opener(client, restart)
+	defer open.Close()
 	p := process{
-		open: client, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
+		open: open, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
 		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, restart, log,
 			noRetryREST(cfg.Token, client.Rest, limiter, log)),
 	}
@@ -851,6 +857,7 @@ func newClient(cfg Config, chunk bot.MemberChunkingFilter, limiter *restlimit.Li
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
 		// our own Postgres cache instead of disgo's.
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers)),
+		bot.WithCacheConfigOpts(gwext.CacheOpts()...),
 		bot.WithMemberChunkingFilter(chunk),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),
 	}, extra...)

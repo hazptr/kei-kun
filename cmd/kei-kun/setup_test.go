@@ -17,12 +17,14 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
+	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/gwwatch"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -469,7 +471,7 @@ func TestSetupSequence(t *testing.T) {
 	log := slog.New(logs)
 	var puts atomic.Int32
 	date := time.Now().Truncate(time.Second)
-	client, guard, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, newRateLimiter(log), log,
+	client, guard, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, newRateLimiter(log), gwwatch.New(log), log,
 		bot.WithRestClientConfigOpts(rest.WithURL(fakeAPI(t, &puts))))
 	if err != nil {
 		t.Fatal(err)
@@ -557,6 +559,48 @@ func TestSetupSequence(t *testing.T) {
 			t.Errorf("%s: %v", msg, e)
 		}
 	}
+}
+
+// TestBotGateway: newBot's client has the caches that refill in one step and a watched gateway,
+// which logs a message it can't read on a resume as its end.
+func TestBotGateway(t *testing.T) {
+	t.Parallel()
+	fake := discordtest.NewGateway(t)
+	fake.Reply = func(_ int64, op gateway.Opcode) ([]string, bool) {
+		return []string{`{"op":0,"t":"MESSAGE_CREATE","s":2,"d":{"id":[]}}`}, op == gateway.OpcodeResume
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"url":"` + fake.URL + `"}`)) // test server
+	}))
+	t.Cleanup(api.Close)
+	m := base()
+	m["DISCORD_TOKEN"] = inviteToken
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &records{}
+	log := slog.New(logs)
+	client, _, err := newBot(cfg, discordtest.GuildID, binding.NewStore(testdb.Pool(t)), privateCheck{}, newRateLimiter(log), gwwatch.New(log), log,
+		bot.WithGatewayConfigOpts(gateway.WithCompression(gateway.CompressionNone)),
+		bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
+	client.Caches.AddRole(discord.Role{ID: 1, GuildID: discordtest.GuildID})
+	discordtest.Refill(client.Caches, discordtest.Snapshot(client.Caches), func() {
+		if _, ok := client.Caches.Role(discordtest.GuildID, 1); !ok {
+			t.Error("role missing during a refill")
+		}
+	})
+	if err = client.OpenGateway(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Gateway.Close(context.WithoutCancel(t.Context()))
+	fake.Drop(4000)
+	waitFor(t, "the gateway's end", func() bool { return len(logs.find(slog.LevelError, "gateway closed for good")) == 1 })
 }
 
 // TestSetupHostDashboard: with the dashboard on, the setup host carries its setup variant after

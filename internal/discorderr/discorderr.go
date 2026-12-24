@@ -37,7 +37,7 @@ const (
 	// Timeout is the context's deadline: whether the call was sent is unknown (a rate limit
 	// wait past the deadline included).
 	Timeout
-	// Cancelled is the context cancelled (shutdown).
+	// Cancelled is the context cancelled, or the REST client closed (shutdown).
 	Cancelled
 	// Other is anything else, a *rest.Error without a response (a nil *rest.Error included) or
 	// an unreadable 2xx body included: the call may have taken effect.
@@ -76,7 +76,7 @@ func Classify(err error) Failure {
 	}
 	var ne net.Error
 	switch {
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled), errors.Is(err, rest.ErrRateLimiterClosed):
 		return Failure{Kind: Cancelled}
 	case errors.Is(err, context.DeadlineExceeded):
 		return Failure{Kind: Timeout}

@@ -9,6 +9,8 @@
 // GUILD_DELETE for a removal leaves the unavailable and unready marks an earlier outage or
 // READY set. Handlers reconciles the cache on both, so a cached, unready or unavailable guild
 // is one the bot is in.
+//
+// GUILD_CREATE replaces the server's cached roles and channels in one step (CacheOpts).
 package gwext
 
 import (
@@ -28,8 +30,8 @@ type GuildMessageDeleteBulk struct {
 	GuildID    snowflake.ID
 }
 
-// Handlers returns disgo's default gateway handlers with MESSAGE_DELETE_BULK replaced and
-// READY and GUILD_DELETE reconciling the guild cache.
+// Handlers returns disgo's default gateway handlers with MESSAGE_DELETE_BULK replaced, READY and
+// GUILD_DELETE reconciling the guild cache, and GUILD_CREATE refilling CacheOpts' caches.
 func Handlers() map[gateway.EventType]bot.GatewayEventHandler {
 	h := handlers.GetGatewayHandlers()
 	h[gateway.EventTypeMessageDeleteBulk] = bot.NewGatewayEventHandler(gateway.EventTypeMessageDeleteBulk, handleBulk)
@@ -46,6 +48,12 @@ func Handlers() map[gateway.EventType]bot.GatewayEventHandler {
 		func(client *bot.Client, seq, shardID int, e gateway.EventReady) {
 			reconcile(client, seq, shardID, e, h[gateway.EventTypeGuildDelete])
 			ready.HandleGatewayEvent(client, seq, shardID, e)
+		})
+	create := h[gateway.EventTypeGuildCreate]
+	h[gateway.EventTypeGuildCreate] = bot.NewGatewayEventHandler(gateway.EventTypeGuildCreate,
+		func(client *bot.Client, seq, shardID int, e gateway.EventGuildCreate) {
+			refill(client, e)
+			create.HandleGatewayEvent(client, seq, shardID, e)
 		})
 	return h
 }
