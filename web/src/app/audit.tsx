@@ -84,7 +84,7 @@ function Tab({ to, end, children }: { to: string; end?: boolean; children: React
       end={end === true}
       className={({ isActive }) =>
         cn(
-          "rounded-md px-4 py-1.5 text-center font-medium text-sm transition-colors",
+          "pointer-coarse:inline-flex pointer-coarse:min-h-11 items-center justify-center rounded-md px-4 py-1.5 text-center font-medium text-sm transition-colors",
           isActive ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
         )
       }

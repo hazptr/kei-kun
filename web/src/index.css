@@ -68,6 +68,16 @@
   }
 }
 
+/* A shadow at the edge a list in a popover goes on at. */
+@utility scroll-shadow {
+  --more: color-mix(in oklab, var(--foreground) 22%, transparent);
+  background:
+    linear-gradient(var(--popover) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--popover) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--more), transparent) top / 100% 8px no-repeat scroll,
+    linear-gradient(transparent, var(--more)) bottom / 100% 8px no-repeat scroll;
+}
+
 @utility no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

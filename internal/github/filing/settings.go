@@ -93,6 +93,7 @@ func DefaultSettings() Settings {
 // SettingsSpec describes the filing group, owned by the github module: while it is invalid only
 // filing is off.
 func SettingsSpec() settings.Spec[Settings] {
+	filing := settings.When{Key: keyMode, Values: []string{string(ModeTrusted), string(ModeOn)}}
 	return settings.Spec[Settings]{
 		Name:    Group,
 		Module:  "github",
@@ -100,12 +101,12 @@ func SettingsSpec() settings.Spec[Settings] {
 		Fields: []settings.Field[Settings]{
 			settings.Enum(keyMode, func(s *Settings) *Mode { return &s.Mode }, modes(),
 				settings.Opts{Section: sectionFiling}),
-			settings.Bool(keyShowReporter, func(s *Settings) *bool { return &s.ShowReporter }, settings.Opts{Section: sectionFiling}),
-			settings.Int(keyMemberDaily, func(s *Settings) *int { return &s.MemberDaily }, settings.Opts{Section: sectionLimits}),
-			settings.Int(keyServerHourly, func(s *Settings) *int { return &s.ServerHourly }, settings.Opts{Section: sectionLimits}),
-			settings.Int(keyServerDaily, func(s *Settings) *int { return &s.ServerDaily }, settings.Opts{Section: sectionLimits}),
-			settings.Duration(keyAccountAge, func(s *Settings) *time.Duration { return &s.AccountAge }, settings.Opts{Section: sectionLimits}),
-			settings.Duration(keyMemberAge, func(s *Settings) *time.Duration { return &s.MemberAge }, settings.Opts{Section: sectionLimits}),
+			settings.Bool(keyShowReporter, func(s *Settings) *bool { return &s.ShowReporter }, settings.Opts{Section: sectionFiling, When: filing}),
+			settings.Int(keyMemberDaily, func(s *Settings) *int { return &s.MemberDaily }, settings.Opts{Section: sectionLimits, When: filing}),
+			settings.Int(keyServerHourly, func(s *Settings) *int { return &s.ServerHourly }, settings.Opts{Section: sectionLimits, When: filing}),
+			settings.Int(keyServerDaily, func(s *Settings) *int { return &s.ServerDaily }, settings.Opts{Section: sectionLimits, When: filing}),
+			settings.Duration(keyAccountAge, func(s *Settings) *time.Duration { return &s.AccountAge }, settings.Opts{Section: sectionLimits, When: filing}),
+			settings.Duration(keyMemberAge, func(s *Settings) *time.Duration { return &s.MemberAge }, settings.Opts{Section: sectionLimits, When: filing}),
 			settings.Records(keyForms, func(s *Settings) *[]FormRef { return &s.Forms }, []settings.Field[FormRef]{
 				settings.String(fieldForm, func(f *FormRef) *string { return &f.Form }, settings.Opts{MaxLen: maxFormName, NaturalKey: true}),
 			}, settings.Opts{Section: keyForms, MaxItems: maxForms}),

@@ -219,6 +219,21 @@ export interface Field {
    */
   items: Item[];
   maxItems: number /* int */;
+  /**
+   * When is the choice of another of the group's settings it counts with; null: it always does.
+   */
+  when: When | null;
+}
+/**
+ * When is the choice a setting, or an item's field, counts with; the form hides it otherwise, unless
+ * it holds a change or a problem. One whose other setting doesn't count itself doesn't either.
+ */
+export interface When {
+  key: string; // the other setting's, listed before; of an item's field: the same item's
+  /**
+   * Values are the enum's choices; [] for another kind: any value (on, not empty).
+   */
+  values: string[];
 }
 /**
  * Item is one field of a records field's items.
@@ -245,6 +260,10 @@ export interface Item {
    * NaturalKey: the field identifies its item, so no two items may hold the same value.
    */
   naturalKey: boolean;
+  /**
+   * When is the choice of another field of the same item it counts with; null: it always does.
+   */
+  when: When | null;
 }
 /**
  * Choice is one value of an enum and its label.

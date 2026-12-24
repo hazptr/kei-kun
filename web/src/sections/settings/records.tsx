@@ -9,7 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
-import { ids, newRow, type Problems, type RecordRow, type RowsChange } from "./model";
+import {
+  cellChanged,
+  cellCounts,
+  ids,
+  newRow,
+  type Problems,
+  type RecordRow,
+  type RowsChange,
+} from "./model";
 import { ChannelPicker } from "./pickers";
 import type { Pickers } from "./queries";
 
@@ -18,6 +26,8 @@ interface RecordsEditorProps {
   readonly rows: readonly RecordRow[];
   readonly onChange: (rows: readonly RecordRow[], change: RowsChange) => void;
   readonly problems: Problems;
+  /** The item fields (by problem path) shown though they have no effect. */
+  readonly held: ReadonlySet<string>;
   readonly pickers: Pickers;
   /** A problem with the list as a whole (too many items). */
   readonly invalid: boolean;
@@ -50,7 +60,8 @@ function positions(n: number): (number | null)[] {
  * A records value: one row per item in order with move up, move down and remove, and Add item
  * below, up to maxItems. With room (the editor's own width, not the screen's) the rows line up under a header naming each item field
  * (with its help, "Unique" for a natural key, "Optional" and a length limit); on narrow ones each
- * row stacks its inputs under their own labels. Focus stays with the moved row, goes to the next
+ * row stacks its inputs under their own labels. An item field without effect (Item.when) leaves its
+ * place empty, unless it holds a change or a problem. Focus stays with the moved row, goes to the next
  * row (or Add item) after a removal and to a new row's first input.
  */
 export function RecordsEditor(p: RecordsEditorProps) {
@@ -111,6 +122,15 @@ export function RecordsEditor(p: RecordsEditorProps) {
     });
     setFocus([firstInput(rows.length + 1)]);
   };
+  const cellShown = (it: Item, row: RecordRow, i: number) => {
+    const path = `${key}.${i + 1}.${it.key}`;
+    return (
+      cellCounts(it, field.items, row) ||
+      p.held.has(path) ||
+      p.problems.at.has(path) ||
+      cellChanged(field, rows, i, it.key)
+    );
+  };
   const setCell = (i: number, sub: string, v: string | null) =>
     onChange(
       rows.map((r, k) => (k === i ? { ...r, [sub]: v } : r)),
@@ -157,20 +177,25 @@ export function RecordsEditor(p: RecordsEditorProps) {
                 </span>
                 {/* Narrow: the number and buttons on one line, the inputs stacked below. */}
                 <div className="col-span-3 grid min-w-0 gap-2 sm:grid-cols-2 @[51rem]:contents">
-                  {field.items.map((it) => (
-                    <ItemInput
-                      key={it.key}
-                      item={it}
-                      fieldKey={key}
-                      n={n}
-                      value={row[it.key] ?? null}
-                      onChange={(v) => setCell(i, it.key, v)}
-                      problems={p.problems}
-                      rowInvalid={rowInvalid}
-                      rowErrorId={ids.error(rowPath)}
-                      pickers={p.pickers}
-                    />
-                  ))}
+                  {field.items.map((it) =>
+                    cellShown(it, row, i) ? (
+                      <ItemInput
+                        key={it.key}
+                        item={it}
+                        fieldKey={key}
+                        n={n}
+                        value={row[it.key] ?? null}
+                        onChange={(v) => setCell(i, it.key, v)}
+                        problems={p.problems}
+                        rowInvalid={rowInvalid}
+                        rowErrorId={ids.error(rowPath)}
+                        pickers={p.pickers}
+                      />
+                    ) : (
+                      // Its column in a wide editor.
+                      <span key={it.key} className="hidden @[51rem]:block" />
+                    ),
+                  )}
                 </div>
                 <div className="col-start-3 row-start-1 flex gap-0.5 pt-px @[51rem]:order-last @[51rem]:col-start-auto @[51rem]:row-start-auto">
                   <Button

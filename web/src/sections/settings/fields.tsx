@@ -46,6 +46,8 @@ export interface FieldRowProps {
   readonly saving: boolean;
   readonly showKeys: boolean;
   readonly pickers: Pickers;
+  /** The item fields (by problem path) shown though they have no effect. */
+  readonly held: ReadonlySet<string>;
   readonly onChange: (v: FormValue, change?: RowsChange) => void;
   readonly onReset: () => void;
   readonly onUseTheirs: () => void;
@@ -63,7 +65,10 @@ export function FieldRow(p: FieldRowProps) {
   const marked = p.edited || p.resetQueued;
   return (
     <div
+      data-setting={key}
       className={cn(
+        // What a link landed on (its name has the focus) gets a frame.
+        "relative before:pointer-events-none before:absolute before:inset-x-2 before:-inset-y-2 before:rounded-lg has-[[data-setting-name]:focus]:before:border-2 has-[[data-setting-name]:focus]:before:border-ring",
         "-mx-6 grid gap-3 border-l-2 border-transparent px-6 py-1",
         // Records take the full width: their rows hold several inputs.
         field.kind !== "records" && "md:grid-cols-2 md:gap-8",
@@ -106,15 +111,17 @@ export function FieldRow(p: FieldRowProps) {
 const labelable = new Set(["bool", "int", "duration", "string", "enum"]);
 
 function FieldLabel({ field }: { readonly field: Field }) {
-  const cls = "font-medium text-sm";
+  const name = {
+    id: ids.label(field.key),
+    "data-setting-name": true,
+    className: "font-medium text-sm outline-none",
+  };
   return labelable.has(field.kind) && !field.readOnly ? (
-    <label id={ids.label(field.key)} htmlFor={ids.input(field.key)} className={cls}>
+    <label htmlFor={ids.input(field.key)} {...name}>
       {field.label}
     </label>
   ) : (
-    <span id={ids.label(field.key)} className={cls}>
-      {field.label}
-    </span>
+    <span {...name}>{field.label}</span>
   );
 }
 
@@ -393,6 +400,7 @@ function FieldInput(p: InputProps) {
           rows={Array.isArray(value) ? (value as RecordRow[]) : []}
           onChange={onChange}
           problems={p.problems}
+          held={p.held}
           pickers={pickers}
           invalid={invalid}
           describedBy={p.describedBy}

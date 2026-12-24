@@ -1,4 +1,13 @@
-import type { Channel, Field, Group, Index, Item, Revision, Role } from "@/api/gen/settingsapi";
+import type {
+  Channel,
+  Field,
+  Group,
+  Index,
+  Item,
+  Revision,
+  Role,
+  When,
+} from "@/api/gen/settingsapi";
 import {
   PathChannels,
   PathGroup,
@@ -224,6 +233,11 @@ export interface Problems {
   readonly count: number;
 }
 
+/** The setting a problem's path is in. */
+export function settingOf(path: string): string {
+  return path.split(".")[0] ?? "";
+}
+
 const itemNumber = /^[1-9]\d*$/;
 
 /** Where a problem's field path points in the group's form; undefined for the group. */
@@ -250,6 +264,58 @@ export function problemPath(fields: ReadonlyMap<string, Field>, path: string): s
 
 export function fieldsOf(group: Group): Map<string, Field> {
   return new Map(group.sections.flatMap((s) => s.fields).map((f) => [f.key, f] as const));
+}
+
+/** Whether `v`, the value of the setting (or item's field) `w` names, is a choice `w` asks for. */
+function holds(w: When, v: FormValue): boolean {
+  if (w.values.length > 0) {
+    return typeof v === "string" && w.values.includes(v);
+  }
+  return typeof v === "string" ? v.trim() !== "" : Array.isArray(v) ? v.length > 0 : v === true;
+}
+
+/** Whether `f` has an effect with the values `value` gives: the setting it depends on holds its
+ * choice and has an effect itself. */
+export function counts(
+  f: Field,
+  fields: ReadonlyMap<string, Field>,
+  value: (f: Field) => FormValue,
+): boolean {
+  if (f.when === null) {
+    return true;
+  }
+  const on = fields.get(f.when.key);
+  return on === undefined || (holds(f.when, value(on)) && counts(on, fields, value));
+}
+
+/** Whether item field `it` has an effect in `row`. */
+export function cellCounts(it: Item, items: readonly Item[], row: RecordRow): boolean {
+  const w = it.when;
+  const on = items.find((x) => x.key === w?.key);
+  return (
+    w === null || on === undefined || (holds(w, row[w.key] ?? null) && cellCounts(on, items, row))
+  );
+}
+
+/**
+ * Whether `rows[i]` holds another value of item field `sub` than is stored: than the stored item of
+ * its natural key, else than the one in its place whose key is gone (it was renamed), else than a
+ * new item.
+ */
+export function cellChanged(
+  field: Field,
+  rows: readonly RecordRow[],
+  i: number,
+  sub: string,
+): boolean {
+  const name = field.items.find((it) => it.naturalKey)?.key ?? "";
+  const stored = formValue(field, field.value) as readonly RecordRow[];
+  const place = stored[i];
+  const was =
+    stored.find((r) => r[name] === rows[i]?.[name]) ??
+    (place !== undefined && !rows.some((r) => r[name] === place[name]) ? place : undefined) ??
+    newRow(field.items);
+  return rows[i]?.[sub] !== was[sub];
 }
 
 /** Whether `a` and `b` hold the same values, those of the settings `except` aside. */

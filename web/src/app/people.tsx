@@ -436,7 +436,7 @@ export function MemberSearch({
         role="listbox"
         aria-label={t("people.findMember")}
         aria-multiselectable={multi}
-        className="flex max-h-72 flex-col gap-0.5 overflow-y-auto"
+        className="scroll-shadow flex max-h-72 pointer-coarse:max-h-[min(22rem,calc(var(--radix-popover-content-available-height)-5rem))] flex-col gap-0.5 overflow-y-auto"
       >
         {items.map((p, i) => {
           const isSelected = selected.includes(p.id);
@@ -453,7 +453,7 @@ export function MemberSearch({
               // Focus stays in the combobox.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(p)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm data-active:bg-muted aria-selected:font-medium"
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 text-sm data-active:bg-muted aria-selected:font-medium"
             >
               <PersonAvatar id={p.id} person={p} />
               <span className="flex min-w-0 flex-1 flex-col">

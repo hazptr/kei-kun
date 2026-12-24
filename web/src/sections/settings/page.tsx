@@ -20,14 +20,15 @@ import { modeLabel } from "@/app/health";
 import type { SectionNavProps } from "@/app/sections";
 import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
+import { useSteadyControl } from "@/app/steady";
 import { list, t } from "@/app/strings";
 import { ConflictNotice } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -44,6 +45,8 @@ import { HistoryLink } from "./history-link";
 import { HoneypotCard } from "./honeypot-card";
 import {
   afterSave,
+  cellCounts,
+  counts,
   type Draft,
   draftSize,
   dropKey,
@@ -55,6 +58,7 @@ import {
   ids,
   mapProblems,
   type Problems,
+  type RecordRow,
   type RowsChange,
   rebase,
   remapItems,
@@ -62,6 +66,7 @@ import {
   restoring,
   sameBut,
   sameValue,
+  settingOf,
   takenBack,
   wireValue,
   withoutKey,
@@ -151,6 +156,7 @@ export function GroupPage() {
   const groups = useGroups();
   const { me } = useSession();
   const path = useGroupPath()(name);
+  const { hash } = useLocation();
   const [params, setParams] = useSearchParams();
   const wanted = Number(params.get("restore") ?? "");
   const revision =
@@ -163,7 +169,7 @@ export function GroupPage() {
       : null;
   const restore = useRevision(name, revision);
   if (path !== `/m/settings/${name}`) {
-    return <Navigate to={path} replace />;
+    return <Navigate to={{ pathname: path, hash }} replace />;
   }
   if (groups.data === undefined) {
     return groups.isPending ? (
@@ -232,9 +238,18 @@ function useShowKeys(): [boolean, (v: boolean) => void] {
   ];
 }
 
-/** Confirms leaving with unsaved changes: in-app navigation by dialog, closing the tab by the
- * browser's own prompt. */
-function useLeaveGuard(dirty: boolean) {
+/** What was asked for while there are unsaved changes: another page, or signing out. */
+interface Leaving {
+  readonly asked: boolean;
+  readonly stay: () => void;
+  readonly go: () => void;
+}
+
+/** Confirms leaving with unsaved changes: in-app navigation and signing out by dialog, closing the
+ * tab by the browser's own prompt. */
+function useLeaveGuard(dirty: boolean): Leaving {
+  const { holdSignOut } = useSession();
+  const [signOut, setSignOut] = useState<(() => void) | null>(null);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
@@ -243,32 +258,63 @@ function useLeaveGuard(dirty: boolean) {
     if (!dirty) {
       return;
     }
+    const release = holdSignOut((go) => setSignOut(() => go));
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onUnload);
-    return () => window.removeEventListener("beforeunload", onUnload);
-  }, [dirty]);
-  return blocker;
+    return () => {
+      release();
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [dirty, holdSignOut]);
+  return {
+    asked: blocker.state === "blocked" || signOut !== null,
+    stay: () => {
+      setSignOut(null);
+      blocker.reset?.();
+    },
+    go: () => {
+      setSignOut(null);
+      signOut?.();
+      blocker.proceed?.();
+    },
+  };
 }
 
-/** Brings the setting the address names (/m/settings/levels#announce_channel) into view and gives it
- * the focus, once per visit. */
-function useLinkedSetting() {
+/** Brings the setting the address names (/m/settings/levels#announce_channel) into view and gives its
+ * name the focus, and with that its frame, once per visit: focus in its field would open a phone's
+ * keyboard. `land` gives the setting to go to instead of one that isn't shown. Until the reader
+ * does something, it stays in view as cards over it come in. */
+function useLinkedSetting(land: (key: string) => string) {
   const { hash, key: visit } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: following the same link again is a new visit
+  // biome-ignore lint/correctness/useExhaustiveDependencies: following the same link again is a new visit, a change of the form isn't
   useEffect(() => {
-    const key = hash.slice(1);
-    if (key === "") {
+    const label = document.getElementById(ids.label(land(hash.slice(1))));
+    if (label === null) {
       return;
     }
-    const label = document.getElementById(ids.label(key));
-    const input = document.getElementById(ids.input(key));
-    label?.scrollIntoView?.({ block: "center" });
-    if (input !== null && !input.matches(":disabled")) {
-      input.focus({ preventScroll: true });
-    } else if (label !== null) {
-      label.tabIndex = -1;
-      label.focus({ preventScroll: true });
+    const show = () => label.scrollIntoView?.({ block: "center" });
+    label.tabIndex = -1;
+    label.focus({ preventScroll: true });
+    show();
+    const page = new ResizeObserver(show);
+    page.observe(document.body);
+    const done = new AbortController();
+    const stop = () => {
+      page.disconnect();
+      done.abort();
+    };
+    for (const act of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      window.addEventListener(act, stop, { passive: true, signal: done.signal });
     }
+    label.addEventListener(
+      "blur",
+      () => {
+        label.removeAttribute("tabindex");
+        stop();
+      },
+      { once: true },
+    );
+    return stop;
   }, [hash, visit]);
 }
 
@@ -281,13 +327,6 @@ export interface PreviewProps {
 const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "antispam.honeypot_notice": HoneypotCard,
   "shared.bot_description": BotDescription,
-};
-
-/** Settings another one leaves unused, by "<group>.<key>": hidden while it does, unless they hold a
- * change or a problem. */
-const unused: Readonly<Record<string, (setting: PreviewProps["setting"]) => boolean>> = {
-  "github.reference_channels": (setting) => setting("reference_scope") === "all",
-  "shared.bot_status_text": (setting) => setting("bot_status_type") === "none",
 };
 
 /** A save's outcome to report: a new revision, or none when nothing changed. */
@@ -305,6 +344,8 @@ interface Restored {
   readonly out: readonly string[];
 }
 
+const none: ReadonlySet<string> = new Set();
+
 const empty = (base: Group): Draft => ({ base, values: {}, reset: [], elsewhere: {} });
 
 function isCode(err: unknown, status: number, code: string): err is ApiError {
@@ -319,6 +360,9 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  * on its own. Problems from a refused save show at
  * their fields (following records items as they move), the rest in a summary, and focus moves to
  * the first.
+ *
+ * A setting without effect, by its choice in the form of another one (Field.when), isn't shown
+ * unless it holds a change or a problem; its value stays.
  *
  * `restore`, an earlier revision, is filled in as changes to save (restoring); onRestored then
  * drops it. Until a save or Discard, moving onto a newer revision adds what restoring takes since
@@ -346,10 +390,18 @@ export function GroupForm({
   const [saved, setSaved] = useState<Saved | null>(null);
   const [restored, setRestored] = useState<Restored | null>(null);
   const [showKeys, setShowKeys] = useShowKeys();
-  const [focusError, setFocusError] = useState(0);
+  // Settings (and item fields, by problem path) without effect that are edited here: in view until a
+  // save or Discard, also once their value is back, so none goes while someone types in it.
+  const [held, setHeld] = useState(none);
+  // The setting that has the focus.
+  const focused = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const conflictRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLElement>(null);
   const showKeysId = useId();
+  const using = useSteadyControl(formRef);
 
   const save = useMutation({
     mutationFn: (sent: Draft) => {
@@ -371,6 +423,7 @@ export function GroupForm({
       setProblems(null);
       setFromSave(false);
       setRestored(null);
+      setHeld(none);
       setSaved({ version: g.version, noChange: g.version === sent.base.version });
     },
     onError: async (err, sent) => {
@@ -392,7 +445,6 @@ export function GroupForm({
               ];
         setProblems(mapProblems(sent.base, fieldErrors));
         setFromSave(true);
-        setFocusError((n) => n + 1);
       }
     },
   });
@@ -413,7 +465,8 @@ export function GroupForm({
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
-  const fields = group.sections.flatMap((s) => s.fields);
+  const byKey = fieldsOf(group);
+  const fields = [...byKey.values()];
   const kinds = new Set(fields.flatMap((f) => [f.kind, ...f.items.map((i) => i.kind)]));
   const pickers = usePickers(
     kinds.has("channel") || kinds.has("channels"),
@@ -423,7 +476,9 @@ export function GroupForm({
   const stored = mapProblems(group, group.problems);
   const shown = problems ?? stored;
   const changes = draftSize(draft);
-  const blocker = useLeaveGuard(changes > 0);
+  const leaving = useLeaveGuard(changes > 0);
+  // A save asked for while leaving was refused.
+  const refused = useRef(false);
 
   // With every change taken back, the stored document's problems show again.
   useEffect(() => {
@@ -433,17 +488,28 @@ export function GroupForm({
     }
   }, [draft]);
 
-  useEffect(() => {
-    if (focusError === 0) {
-      return;
-    }
-    const first = formRef.current?.querySelector<HTMLElement>(
+  /** Goes to what a save was refused for: the notice of a newer revision, the first problem, their
+   * summary, else the error. */
+  const showRefusal = () => {
+    const wrong = formRef.current?.querySelector<HTMLElement>(
       '[aria-invalid="true"]:not(:disabled)',
     );
-    (first ?? summaryRef.current)?.focus();
-  }, [focusError]);
-
-  useLinkedSetting();
+    const at = [conflictRef.current, errorRef.current, wrong, summaryRef.current, barRef.current];
+    at.find((el) => el != null)?.focus();
+  };
+  // Refused while leaving, the page stays; the focus moves once the dialog is gone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per refusal
+  useEffect(() => {
+    if (save.error === null) {
+      return;
+    }
+    if (leaving.asked) {
+      refused.current = true;
+      leaving.stay();
+    } else {
+      showRefusal();
+    }
+  }, [save.error]);
 
   // Once: onRestored takes the revision away.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for a revision, not for what the form does since
@@ -485,14 +551,37 @@ export function GroupForm({
   };
 
   const setting = (key: string): FormValue => {
-    const f = fields.find((x) => x.key === key);
+    const f = byKey.get(key);
     return f === undefined ? null : fieldValue(f);
   };
 
-  const hidden = (f: Field): boolean =>
-    unused[`${group.name}.${f.key}`]?.(setting) === true &&
-    (draft === null || !(Object.hasOwn(draft.values, f.key) || draft.reset.includes(f.key))) &&
-    !shown.at.has(f.key);
+  const inEffect = (f: Field) => counts(f, byKey, fieldValue);
+  const visible = (f: Field): boolean =>
+    inEffect(f) ||
+    held.has(f.key) ||
+    (draft !== null && (Object.hasOwn(draft.values, f.key) || draft.reset.includes(f.key))) ||
+    [...shown.at.keys()].some((path) => settingOf(path) === f.key);
+  const hold = (path: string) => setHeld((h) => (h.has(path) ? h : new Set(h).add(path)));
+  /** The setting `key`, or, while that isn't shown, the choice that hides it. */
+  const land = (key: string): string => {
+    const f = byKey.get(key);
+    return f === undefined || f.when === null || visible(f) ? key : land(f.when.key);
+  };
+  useLinkedSetting(land);
+
+  // A setting that goes with the focus in it (a save by Enter, a change made elsewhere) hands it to
+  // the choice that hides it.
+  useEffect(() => {
+    const key = focused.current;
+    if (
+      key !== null &&
+      document.activeElement === document.body &&
+      document.getElementById(ids.label(key)) === null
+    ) {
+      focused.current = null;
+      document.getElementById(ids.input(land(key)))?.focus({ preventScroll: true });
+    }
+  });
 
   const touch = (update: (p: Problems) => Problems) => {
     setSaved(null);
@@ -500,6 +589,21 @@ export function GroupForm({
   };
 
   const edit = (f: Field, v: FormValue, change?: RowsChange) => {
+    if (change === undefined) {
+      if (!inEffect(f)) {
+        hold(f.key);
+      }
+    } else if (change.kind === "rows") {
+      setHeld((h) => new Set([...h].filter((path) => !path.startsWith(`${f.key}.`))));
+    } else {
+      const [path = ""] = change.paths;
+      const [, n, sub] = path.split(".");
+      const row = (v as readonly RecordRow[])[Number(n) - 1];
+      const it = f.items.find((x) => x.key === sub);
+      if (row !== undefined && it !== undefined && !cellCounts(it, f.items, row)) {
+        hold(path);
+      }
+    }
     form.edit((d, now) => {
       const base = d ?? empty(now);
       const values = { ...base.values };
@@ -532,11 +636,13 @@ export function GroupForm({
 
   const takeTheirs = (f: Field) => {
     form.edit((d) => (d === null ? null : dropKey(d, f.key)));
+    setHeld((h) => new Set([...h].filter((path) => settingOf(path) !== f.key)));
     touch((p) => withoutKey(p, f.key));
   };
 
   const discard = () => {
     form.discard();
+    setHeld(none);
     setRestored(null);
     setProblems(null);
     setFromSave(false);
@@ -548,6 +654,7 @@ export function GroupForm({
     if (theirs !== undefined) {
       setRestored((r) => r && { ...r, base: theirs, out: [...r.out, ...back] });
     }
+    setHeld(none);
     setProblems(null);
     setFromSave(false);
   };
@@ -569,12 +676,20 @@ export function GroupForm({
 
   const notRestored = restored === null ? [] : restoring(group, restored.from).kept;
 
+  const conflictTitle =
+    conflict === null
+      ? undefined
+      : conflict.theirs === undefined
+        ? t("settings.conflictUnknown")
+        : t("settings.conflict", { revision: conflict.theirs.version });
+
   const embedded = without !== undefined;
-  const sections = embedded
-    ? group.sections
-        .map((s) => ({ ...s, fields: s.fields.filter((f) => !without.includes(f.key)) }))
-        .filter((s) => s.fields.length > 0 || s.scopes.length > 0)
-    : group.sections;
+  const sections = group.sections
+    .map((s) => ({
+      ...s,
+      fields: s.fields.filter((f) => without?.includes(f.key) !== true && visible(f)),
+    }))
+    .filter((s) => s.fields.length > 0 || s.scopes.length > 0);
 
   return (
     <form
@@ -583,6 +698,11 @@ export function GroupForm({
       aria-label={embedded ? group.title : undefined}
       aria-labelledby={embedded ? undefined : "settings-title"}
       className={cn("flex flex-col gap-6", !embedded && "mx-auto max-w-5xl pb-4")}
+      onClickCapture={using}
+      onChangeCapture={using}
+      onFocus={(e) => {
+        focused.current = e.target.closest<HTMLElement>("[data-setting]")?.dataset.setting ?? null;
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -611,12 +731,9 @@ export function GroupForm({
       )}
 
       <ConflictNotice
+        ref={conflictRef}
         conflict={conflict}
-        title={
-          conflict?.theirs === undefined
-            ? t("settings.conflictUnknown")
-            : t("settings.conflict", { revision: conflict.theirs.version })
-        }
+        title={conflictTitle ?? ""}
         detail={(g) => <Written group={g} />}
         action={t("settings.reload")}
         onReload={reload}
@@ -663,7 +780,11 @@ export function GroupForm({
         </Alert>
       )}
 
-      {otherError !== null && <ErrorState title={t("settings.notSaved")} error={otherError} />}
+      {otherError !== null && (
+        <div ref={errorRef} tabIndex={-1} className="outline-none">
+          <ErrorState title={t("settings.notSaved")} error={otherError} />
+        </div>
+      )}
 
       {sections.map((s) => (
         <Card key={s.title}>
@@ -674,10 +795,7 @@ export function GroupForm({
           </CardHeader>
           <CardContent className="gap-6">
             {s.fields.map((f) => {
-              if (hidden(f)) {
-                return null;
-              }
-              const Preview = previews[`${group.name}.${f.key}`];
+              const Preview = inEffect(f) ? previews[`${group.name}.${f.key}`] : undefined;
               return (
                 <Fragment key={f.key}>
                   <FieldRow
@@ -694,6 +812,7 @@ export function GroupForm({
                     saving={save.isPending}
                     showKeys={showKeys}
                     pickers={pickers}
+                    held={held}
                     onChange={(v, change) => edit(f, v, change)}
                     onReset={() => reset(f)}
                     onUseTheirs={() => takeTheirs(f)}
@@ -719,8 +838,10 @@ export function GroupForm({
 
       {(changes > 0 || saved !== null) && (
         <section
+          ref={barRef}
+          tabIndex={-1}
           aria-label={t("settings.saveBar")}
-          className="sticky bottom-4 z-10 mx-auto flex w-full max-w-lg items-center gap-2 rounded-xl border bg-popover py-2 pr-2 pl-4 shadow-lg"
+          className="outline-none sticky bottom-4 z-10 mx-auto mt-auto flex w-full max-w-lg items-center gap-2 rounded-xl border bg-popover py-2 pr-2 pl-4 shadow-lg"
         >
           <span
             aria-hidden
@@ -738,6 +859,9 @@ export function GroupForm({
               <span className="text-destructive text-xs">
                 {t("settings.problems", { count: shown.count })}
               </span>
+            )}
+            {conflictTitle !== undefined && (
+              <span className="text-amber-700 text-xs dark:text-amber-400">{conflictTitle}</span>
             )}
             {otherError !== null && (
               <span className="truncate text-destructive text-xs">{errorText(otherError)}</span>
@@ -762,31 +886,81 @@ export function GroupForm({
         </section>
       )}
 
-      <AlertDialog
-        open={blocker.state === "blocked"}
-        onOpenChange={(open) => {
-          if (!open && blocker.state === "blocked") {
-            blocker.reset();
+      <LeaveDialog
+        leaving={leaving}
+        saving={save.isPending}
+        // A newer revision has to be taken first.
+        conflict={conflictTitle}
+        unsaved={changes > 0}
+        onSave={submit}
+        onDiscard={discard}
+        onStayed={(was) => {
+          if (refused.current) {
+            refused.current = false;
+            showRefusal();
+          } else {
+            (was?.isConnected === true ? was : barRef.current)?.focus();
           }
         }}
-      >
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle>{t("settings.leaveTitle")}</AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("settings.stay")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (blocker.state === "blocked") {
-                  blocker.proceed();
-                }
-              }}
-            >
-              {t("settings.leave")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </form>
+  );
+}
+
+interface LeaveDialogProps {
+  readonly leaving: Leaving;
+  readonly saving: boolean;
+  /** Why it can't be saved. */
+  readonly conflict: string | undefined;
+  readonly unsaved: boolean;
+  readonly onSave: () => void;
+  readonly onDiscard: () => void;
+  /** The dialog is gone; `was` had the focus before it. */
+  readonly onStayed: (was: HTMLElement | null) => void;
+}
+
+/** Leaving with unsaved changes: the page is left once there are none, saved or discarded. */
+function LeaveDialog(p: LeaveDialogProps) {
+  const { leaving, saving, conflict, unsaved } = p;
+  const was = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (leaving.asked && !unsaved) {
+      leaving.go();
+    }
+  }, [leaving, unsaved]);
+  return (
+    <AlertDialog
+      open={leaving.asked}
+      onOpenChange={(open) => {
+        if (!open) {
+          leaving.stay();
+        }
+      }}
+    >
+      <AlertDialogContent
+        {...(conflict === undefined && { "aria-describedby": undefined })}
+        onOpenAutoFocus={() => {
+          const at = document.activeElement;
+          was.current = at instanceof HTMLElement && at !== document.body ? at : null;
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          p.onStayed(was.current);
+        }}
+      >
+        <AlertDialogTitle>{t("settings.leaveTitle")}</AlertDialogTitle>
+        {conflict !== undefined && <AlertDialogDescription>{conflict}</AlertDialogDescription>}
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("settings.stay")}</AlertDialogCancel>
+          <Button type="button" variant="outline" disabled={saving} onClick={p.onDiscard}>
+            {t("settings.discard")}
+          </Button>
+          <Button type="button" disabled={saving || conflict !== undefined} onClick={p.onSave}>
+            {t(saving ? "settings.saving" : "settings.save")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

@@ -949,7 +949,7 @@ func (s *Module) noticeHealth(h *core.Health) {
 		h.Figure(msgHealthOldNotice(), core.Link{Text: msgHealthNotDeleted(), URL: old})
 	}
 	p := core.Problem{
-		State: core.StateDegraded, Subject: msgHealthNotice(), Fix: core.FixSetting("antispam", "honeypot_channel"),
+		State: core.StateDegraded, Subject: msgHealthNotice(), Fix: core.FixSetting("antispam", keyHoneypotChannel),
 	}
 	switch out.status {
 	case noticeFailed:

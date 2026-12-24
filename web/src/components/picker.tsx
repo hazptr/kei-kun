@@ -218,7 +218,7 @@ export function SinglePicker(p: SingleProps) {
         </Button>
       ) : (
         // Keeps the trigger's width whether or not there is a value to clear.
-        <span aria-hidden className="size-9 shrink-0" />
+        <span aria-hidden className="size-9 pointer-coarse:size-11 shrink-0" />
       )}
     </div>
   );
@@ -395,7 +395,7 @@ function OptionList(p: OptionListProps) {
         role="listbox"
         aria-label={p.label}
         aria-multiselectable={multiple === true || undefined}
-        className="flex max-h-72 flex-col gap-0.5 overflow-y-auto"
+        className="scroll-shadow flex max-h-72 pointer-coarse:max-h-[min(22rem,calc(var(--radix-popover-content-available-height)-5rem))] flex-col gap-0.5 overflow-y-auto"
       >
         {shown.map((g) => {
           const headingId = `${base}-g${g.id}`;
@@ -429,7 +429,7 @@ function OptionList(p: OptionListProps) {
                     data-active={i === current || undefined}
                     onMouseMove={() => setActive(i)}
                     onClick={() => onPick(o.id)}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm data-active:bg-muted aria-selected:font-medium"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 text-sm data-active:bg-muted aria-selected:font-medium"
                   >
                     {multiple === true && (
                       <span

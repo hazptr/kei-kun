@@ -122,3 +122,14 @@ func TestDeclarations(t *testing.T) {
 		t.Errorf("scopes %+v, want levels.no_xp, no default groups, the default editor", got)
 	}
 }
+
+// TestRewardModeAlwaysShown: Shadow logs roles by reward_mode with reward_roles off too, so the form
+// never hides it.
+func TestRewardModeAlwaysShown(t *testing.T) {
+	t.Parallel()
+	for _, f := range SettingsSpec().Fields {
+		if i := f.Info(); i.Key == keyRewardMode && i.When.Key != "" {
+			t.Errorf("%s shows only with %s", i.Key, i.When.Key)
+		}
+	}
+}

@@ -394,10 +394,11 @@ describe("who may file and the limits", () => {
 
 describe("the filing group's settings page", () => {
   it("is the setup page while the viewer has the section", async () => {
-    const { router } = render(githubApi().api, "/m/settings/filing");
+    const { router } = render(githubApi().api, "/m/settings/filing#mode");
     await screen.findByRole("heading", { name: "Filing", level: 1 });
     expect(router.state.location.pathname).toBe("/m/github/setup");
     const link = screen.getByRole("link", { name: "Issue filing" });
     expect(link.getAttribute("href")).toBe("/m/github/setup");
+    expect(router.state.location.hash).toBe("#mode");
   });
 });

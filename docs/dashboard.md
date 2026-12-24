@@ -557,6 +557,11 @@ an array of IDs (`[]` none), `records` an array of objects with one member per i
 none). The app sends what `value` holds, changed; a duration may be written
 in any form the CLI takes and is stored in its shortest one.
 
+**`when`**, of a setting or of an item's field, is the choice it counts with: `key`, another setting
+of the group (another field of the same item) listed before it, and `values`, the choices of an enum;
+`[]` for another kind means any value (on, not empty). `null`: it always counts. It is for the form
+only: values are sent, validated and written either way.
+
 **A change** names the revision it was made on (`baseVersion`, the group's `version` when read):
 
 - `values` replace their keys. `null` clears a channel, a role or a list of them; for records and
@@ -627,6 +632,7 @@ document (a JSON object).
 The app shows it as the Audit page's **Settings** tab (`/audit/settings`), filtered by group, member
 and days; **History** on each settings page, the Features page and GitHub's setup opens it for that
 group. A long change starts collapsed (**More**).
+A setting's name links to it on its page, while the group still has it.
 
 **Restore** on a revision opens the group's form with that revision's values filled in as unsaved
 changes ("Revision 5: filled in, not saved"), each marked with the value in use. Nothing is saved until
@@ -692,9 +698,15 @@ descriptions: the app has no validation rules of its own.
   strikethrough, code and escapes show as in Discord; other markdown shows as typed. Under the bot's
   Description ([configuration.md](configuration.md#bot-profile)), while it is empty, the text Discord
   has ("In Discord now"), read once each time it comes into view and not polled.
-- **Unused** settings are hidden while another one leaves them without effect, unless they hold an
-  unsaved change or a problem: GitHub's Issue link channels while references are answered everywhere,
-  the bot's Status text while its Status is None.
+- **Settings that depend on another** (`when`) show only while it has a choice they count with, as
+  picked in the form, saved or not; one that depends on a setting without effect has none either.
+  A section with nothing left to show goes with its heading. Hidden settings keep their value. One
+  with an unsaved change stays until Save, Discard or Reload, and one with a problem shows anyway.
+  In a list setting's items the same goes per item; on wide screens the column stays.
+  The control just used stays where it is on screen while others come and go.
+- **Links** to a setting (`/m/settings/<group>#<key>`, from Health and the history) scroll
+  to it and frame it. The focus goes to its name, not into its input (which would open a phone's
+  keyboard); the frame goes with the focus. A link to a hidden setting lands on the one it depends on.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"
@@ -728,8 +740,11 @@ descriptions: the app has no validation rules of its own.
   older than the one the page already holds. A key the other writer changed too is marked
   "Changed elsewhere: <their value>" with **Use theirs**; Save then goes against the new revision.
   Nothing is sent again on its own. Any other refusal shows "Not saved" with the server's message.
-- **Leaving** with unsaved changes (another group, another page) asks first: "Unsaved changes",
-  **Leave** or **Stay**; closing or reloading the tab gets the browser's own prompt.
+- **Leaving** with unsaved changes (another group, another page, signing out) asks first: "Unsaved changes",
+  **Stay**, **Discard** or **Save**. Save leaves once everything is saved; refused, the
+  form stays, at the conflict, the error or the first problem; staying gives the focus back. Closing or reloading the tab gets the browser's own prompt.
+- **Touch screens** (`pointer: coarse`) get controls of at least 44 px, set in the shared
+  controls (`components/ui`); links in a text and times keep its height. With a mouse they stay compact.
 - Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
   problem carry `aria-invalid`.
 

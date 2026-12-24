@@ -198,7 +198,7 @@ function Part({
     <Collapsible.Root open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col">
       <Collapsible.Trigger
         disabled={wrong}
-        className="flex min-h-9 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-h-9 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <ChevronRight
           aria-hidden

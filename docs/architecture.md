@@ -862,7 +862,7 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `github`, `filing`,
   `Records` (at most `MaxItems` records whose fields are `Enum`s, `Duration`s, `String`s and
   `Channel`s, one of them optionally the natural key, described by
   `FieldInfo.Items`), each with a key (`[a-z][a-z0-9_]*`), an accessor (`func(*T) *V`) and form options (section
-  key, optional, maximum length, channel types); every field has a section, a section's fields
+  key, optional, maximum length, channel types, the setting it depends on: `Opts.When`); every field has a section, a section's fields
   listed together. One list drives encoding, decoding, text input
   and the dashboard form. `Spec.Scopes` (`ScopeRef`: a scope of the module and a section key)
   places the module's scopes in the form as read-only lines (`Group.Scopes`), storing nothing

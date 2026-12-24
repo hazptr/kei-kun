@@ -664,6 +664,14 @@ whose fields are split by another): the dashboard groups the form by it, in spec
 section's message. Name it after what the fields do, in a word or two (`honeypot`, `duplicates`,
 `log_channels`; their titles `Honeypot`, `Duplicate messages`, `Log channels`).
 
+**Settings that depend on another.** A setting that counts only with some choice of another one names it:
+`Opts.When: settings.When{Key: "announce", Values: []string{"channel"}}`, without `Values` for a kind
+other than an enum (any value: a switch on, a channel set, a list not empty). The form then shows it only
+with that choice. The other one is listed first, in the same group (in the same record, for a record
+field); `CheckSpec` refuses anything else. It hides the field and nothing more: the value is stored and
+validated either way, so the feature checks the other setting itself, and its health reports no problem
+with a value it doesn't use. Leave it out where the setting still counts for something else.
+
 **Access and scopes.** Who may do what is the access service
 ([access.md](access.md), [ADR 0018](adr/0018-access-control.md)): a feature declares capabilities
 and scopes (`core.Capable`, `core.Scoped`), names one in `Command.Caps`, `ComponentCaps` and every

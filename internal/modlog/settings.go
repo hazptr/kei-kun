@@ -26,6 +26,7 @@ const (
 	keyMessageCacheTTL = "message_cache_ttl"
 	keyMessageLogTTL   = "message_log_ttl"
 	keyMemberEventsTTL = "member_events_ttl"
+	keyAttachCopies    = "attachment_copies"
 	keyAttachMaxSize   = "attachment_max_size"
 	keyAttachBudget    = "attachment_budget"
 )
@@ -146,12 +147,13 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: "member_history", Protected: true,
 			}),
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
-			settings.Bool("attachment_copies", func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
+			settings.Bool(keyAttachCopies, func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
 				Section: attachments, Protected: true,
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
-				Section: attachments, Protected: true,
+				Section: attachments, Protected: true, When: settings.When{Key: keyAttachCopies},
 			}),
+			// Without When: it limits the copies already kept too.
 			settings.Int(keyAttachBudget, func(s *Settings) *int { return &s.AttachmentBudget }, settings.Opts{
 				Section: attachments, Protected: true,
 			}),

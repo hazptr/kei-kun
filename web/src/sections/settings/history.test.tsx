@@ -373,7 +373,7 @@ describe("restoring a revision", () => {
     await screen.findByText("Revision 5: filled in, not saved");
     server.groups = [antispamAt(10, { count: 4 })];
     await refetched(queryClient);
-    expect(await screen.findByText("Conflict: revision 10 saved elsewhere")).toBeDefined();
+    expect(await screen.findAllByText("Conflict: revision 10 saved elsewhere")).toHaveLength(2);
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(screen.getByText("Changed elsewhere: 4")).toBeDefined();

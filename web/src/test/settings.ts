@@ -20,6 +20,7 @@ export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label
     readOnly: false,
     items: [],
     maxItems: 0,
+    when: null,
     ...over,
   };
 }
@@ -32,6 +33,7 @@ export function item(over: Partial<Item> & Pick<Item, "key" | "kind" | "label">)
     maxLen: 0,
     channelTypes: [],
     naturalKey: false,
+    when: null,
     ...over,
   };
 }
@@ -226,6 +228,10 @@ export function profileGroup(over: Readonly<Record<string, Field["value"]>> = {}
             default: "",
             optional: true,
             maxLen: 128,
+            when: {
+              key: "bot_status_type",
+              values: ["custom", "playing", "watching", "listening", "competing"],
+            },
           }),
           f({
             key: "bot_presence",

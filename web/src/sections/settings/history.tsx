@@ -31,6 +31,7 @@ import {
   useNames,
   usePagePeople,
 } from "@/app/people";
+import { groupPage } from "@/app/problems";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -38,7 +39,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
-import { historyPath, restorePage, viaLabel } from "./model";
+import { fieldsOf, historyPath, restorePage, viaLabel } from "./model";
 import { modulesGroup } from "./modes";
 import { useGroupPath } from "./page";
 import { useGroups } from "./queries";
@@ -260,6 +261,8 @@ interface EntryProps {
 /** A revision: its group, who saved it, from where and when, and what it changed. */
 function Entry({ entry: e, people, current }: EntryProps) {
   const restorable = useRestorable(current) && !e.unreadable;
+  // The modes' page has no place for one of them.
+  const linked = current?.name === modulesGroup ? undefined : current && fieldsOf(current);
   return (
     <li className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -288,7 +291,16 @@ function Entry({ entry: e, people, current }: EntryProps) {
           {e.changes.map((c) => (
             <div key={c.key} className="grid gap-x-4 gap-y-0.5 sm:grid-cols-[14rem_1fr]">
               <dt className="min-w-0 break-words text-muted-foreground" title={c.key}>
-                {c.label}
+                {linked?.has(c.key) === true ? (
+                  <Link
+                    to={groupPage(e.group, c.key)}
+                    className="pointer-coarse:inline-flex pointer-coarse:min-h-11 items-center underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground"
+                  >
+                    {c.label}
+                  </Link>
+                ) : (
+                  c.label
+                )}
               </dt>
               <dd className="m-0 min-w-0">
                 <Change change={c} />

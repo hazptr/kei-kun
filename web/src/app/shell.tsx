@@ -236,7 +236,7 @@ function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <UserFooter user={me.user} />
+        <UserFooter user={me.user} onAsked={close} />
       </SidebarFooter>
     </Sidebar>
   );
@@ -279,7 +279,13 @@ const themeIcons: Readonly<Record<Theme, typeof Moon>> = {
   system: Monitor,
 };
 
-function UserFooter({ user }: { readonly user: MeUser }) {
+interface UserFooterProps {
+  readonly user: MeUser;
+  /** The page asks something before signing out. */
+  readonly onAsked: () => void;
+}
+
+function UserFooter({ user, onAsked }: UserFooterProps) {
   const { signOut, signingOut, signOutError } = useSession();
   const { theme, setTheme } = useTheme();
   const src = avatarUrl(user);
@@ -323,7 +329,11 @@ function UserFooter({ user }: { readonly user: MeUser }) {
         size="sm"
         className="justify-start"
         disabled={signingOut}
-        onClick={signOut}
+        onClick={() => {
+          if (signOut()) {
+            onAsked();
+          }
+        }}
       >
         <LogOut aria-hidden />
         {t("shell.signOut")}

@@ -157,6 +157,55 @@ func TestCheckSpec(t *testing.T) {
 	}
 }
 
+// TestCheckSpecWhen: a field depends on one listed before it, with a choice that can hide it.
+func TestCheckSpecWhen(t *testing.T) {
+	t.Parallel()
+	// on, count, wait, name, mode, room and rooms are listed before roles.
+	roles := func(w When) Spec[sample] {
+		s := sampleSpec()
+		for i := range s.Fields {
+			if s.Fields[i].Info().Key == "roles" {
+				s.Fields[i] = Roles("roles", func(s *sample) *[]snowflake.ID { return &s.Roles }, Opts{Section: "main", When: w})
+			}
+		}
+		return s
+	}
+	tests := []struct {
+		name string
+		when When
+		want string // "" for valid
+	}{
+		{"bool", When{Key: "on"}, ""},
+		{"string", When{Key: "name"}, ""},
+		{"channel", When{Key: "room"}, ""},
+		{"list", When{Key: "rooms"}, ""},
+		{"enum", When{Key: "mode", Values: []string{"b"}}, ""},
+		{"unknown", When{Key: "nope"}, `key "roles": Opts.When: "nope" isn't listed before it`},
+		{"itself", When{Key: "roles"}, `"roles" isn't listed before it`},
+		{"later", When{Key: "limit"}, `"limit" isn't listed before it`},
+		{"values alone", When{Values: []string{"a"}}, `"" isn't listed before it`},
+		{"int", When{Key: "count"}, `"count" is int, which is always set`},
+		{"duration", When{Key: "wait"}, `"wait" is duration, which is always set`},
+		{"enum without values", When{Key: "mode"}, `0 values: want some of the 2 choices of "mode"`},
+		{"enum with every value", When{Key: "mode", Values: []string{"a", "b"}}, `2 values: want some of the 2 choices of "mode"`},
+		{"not a choice", When{Key: "mode", Values: []string{"c"}}, `value "c": want choices of "mode", each once`},
+		{"choice twice", When{Key: "mode", Values: []string{"a", "a"}}, `value "a": want choices of "mode", each once`},
+		{"values on a bool", When{Key: "on", Values: []string{"true"}}, `values are for an enum, "on" is bool`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := CheckSpec(roles(tt.when), testEnglish(t))
+			if tt.want == "" && err != nil {
+				t.Errorf("CheckSpec = %v, want nil", err)
+			}
+			if tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("CheckSpec = %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
 type flag bool
 
 func (flag) Validate() error { return nil }

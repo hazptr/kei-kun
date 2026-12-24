@@ -127,7 +127,6 @@ const messages = {
   "settings.discard": "Discard",
   "settings.saveBar": "Changes",
   "settings.leaveTitle": "Unsaved changes",
-  "settings.leave": "Leave",
   "settings.stay": "Stay",
   "settings.noGroups": "No settings",
   "settings.default": "Default: {value}",

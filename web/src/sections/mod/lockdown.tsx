@@ -265,7 +265,7 @@ function Running({
       </div>
       {failed > 0 && (
         <details>
-          <summary className="w-fit cursor-pointer text-destructive">
+          <summary className="w-fit cursor-pointer pointer-coarse:py-3 text-destructive">
             {t("mod.lockdown.failed", { count: failed })}
           </summary>
           <ul className="mt-2 flex flex-col gap-1">

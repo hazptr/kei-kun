@@ -115,6 +115,21 @@ type Opts struct {
 	// Placeholder, on a String: the field has the message <group>.settings.<key>.placeholder,
 	// shown in the empty input (what an empty value stands for).
 	Placeholder bool
+	// When names the setting this one depends on; zero: it always counts.
+	When When
+}
+
+// When is the choice of another setting a field counts with: the form shows the field only then,
+// or while it holds an unsaved change or a problem. The other one is listed first, in the same
+// group (of a record field: the same record), and may depend on one itself: a field whose setting
+// doesn't count doesn't either. It is about the form alone: the value is stored, validated and
+// written either way, and what reads it asks the other setting itself.
+type When struct {
+	// Key is the other setting's.
+	Key string
+	// Values are the choices of an Enum; empty for another kind: any value (a Bool on, an ID set, a
+	// list or text not empty).
+	Values []string
 }
 
 // Kind is a field's value type.
@@ -158,6 +173,7 @@ type FieldInfo struct {
 	Items       []FieldInfo // Records: the record's fields, in order
 	MaxItems    int         // Records: the most records the value holds
 	NaturalKey  bool        // a record field: its records' identity
+	When        When        // Opts.When
 
 	section string // Opts.Section, the section's key
 	silent  bool   // Opts.Silent
@@ -175,6 +191,7 @@ type FieldInfo struct {
 func (i FieldInfo) clone() FieldInfo {
 	i.Choices = slices.Clone(i.Choices)
 	i.ChannelTypes = slices.Clone(i.ChannelTypes)
+	i.When.Values = slices.Clone(i.When.Values)
 	if i.Items != nil {
 		items := make([]FieldInfo, len(i.Items))
 		for n := range i.Items {
@@ -298,6 +315,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			NaturalKey:   o.NaturalKey,
 			UnsetOff:     o.UnsetOff,
 			Multiline:    o.Multiline,
+			When:         When{Key: o.When.Key, Values: slices.Clone(o.When.Values)},
 
 			silent:         o.Silent,
 			staleAsDefault: o.StaleAsDefault,

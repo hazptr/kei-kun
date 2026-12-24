@@ -43,6 +43,10 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 			}, Opts{Section: "bot_profile", Protected: true}),
 			String(core.KeyBotStatusText, func(s *core.Shared) *string { return &s.Bot.StatusText }, Opts{
 				Section: "bot_profile", Protected: true, Optional: true, MaxLen: maxBotStatus,
+				When: When{Key: core.KeyBotStatusType, Values: []string{
+					string(core.BotStatusCustom), string(core.BotStatusPlaying), string(core.BotStatusWatching),
+					string(core.BotStatusListening), string(core.BotStatusCompeting),
+				}},
 			}),
 			Enum("bot_presence", func(s *core.Shared) *core.BotPresence { return &s.Bot.Presence }, []Choice{
 				{Value: string(core.BotOnline)}, {Value: string(core.BotIdle)}, {Value: string(core.BotDND)},

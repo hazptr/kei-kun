@@ -515,6 +515,10 @@ func TestRecordsCheckSpec(t *testing.T) {
 		{"enum with channel types", spec(Opts{MaxItems: 5}, noteAsEnum, span,
 			Enum("action", func(s *badStep) *stepAction { return &s.Action }, []Choice{{Value: "a"}},
 				Opts{ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}})), `record field "action": ChannelTypes are for channels`},
+		{"depends on a field of its record", spec(Opts{MaxItems: 5}, action("a", "b"), noteAsEnum,
+			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{When: When{Key: "action", Values: []string{"a"}}})), ""},
+		{"depends on a setting outside its record", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{When: When{Key: "steps"}})), `key "steps": key "span": Opts.When: "steps" isn't listed before it`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

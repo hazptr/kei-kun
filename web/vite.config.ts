@@ -38,6 +38,9 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
+    // Tests read files of the repository. Vitest's module cache skips the step that allows one of
+    // them when only that file changed.
+    fs: { allow: [".."] },
     // changeOrigin stays off: the bot's host check and cookies expect the Vite origin
     // (DASHBOARD_BASE_URL=http://localhost:5173), so the Host header passes through.
     proxy: {

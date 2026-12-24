@@ -110,6 +110,26 @@ func TestAnnounceOff(t *testing.T) {
 	})
 }
 
+// TestAnnounceChannelUnused: a stored channel that is gone is a problem only while levels are
+// announced there.
+func TestAnnounceChannelUnused(t *testing.T) {
+	t.Parallel()
+	for mode, want := range map[AnnounceMode]bool{AnnounceOff: false, AnnounceHere: false, AnnounceChannel: true} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := annSettings(mode)
+				s.AnnounceChannel = 999
+				e := newAnnEnv(t, s)
+				defer e.stop()
+				if h := e.m.Health(t.Context()); strings.Contains(healthtest.Text(&h), "levels/announce_channel") != want {
+					t.Errorf("health names the missing channel: %t, want %t:\n%s", !want, want, healthtest.Text(&h))
+				}
+			})
+		})
+	}
+}
+
 // TestAnnounceHere: here mode posts in the channel of the member's last award, a thread included,
 // one message per channel.
 func TestAnnounceHere(t *testing.T) {

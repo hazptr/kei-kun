@@ -14,7 +14,7 @@ import (
 // CheckSpec checks a spec: names and keys valid and unique, the keys, section keys and choice
 // values message key parts that keep the derived IDs apart (checkKeyPart; a LiteralEnum's
 // values only non-blank and unique, its labels non-blank); each field's
-// options fitting its kind (a records field's MaxItems 1 to 25, its record fields
+// options fitting its kind, the field it depends on listed before it (checkWhen; a records field's MaxItems 1 to 25, its record fields
 // checkItems'); sections (checkSections); every leaf of T, and of a record type, reached by
 // exactly one field (by reflection, here only); every message of MessageIDs in english, its pattern not empty or blank; and a default that validates and survives encoding
 // and decoding unchanged (checked once the fields are sound). Describe and Register call it,
@@ -103,7 +103,54 @@ func checkFields[T any](fields []Field[T]) []error {
 			}
 		}
 	}
+	errs = append(errs, checkWhen(infos)...)
 	return append(errs, checkSections(infos)...)
+}
+
+// checkWhen checks what fields, a group's or a record's, depend on (Opts.When): a field listed
+// before, so none depends on itself through others, with a choice that can leave this one without
+// effect.
+func checkWhen(fields []FieldInfo) []error {
+	var errs []error
+	for n := range fields {
+		w := fields[n].When
+		if w.Key == "" && len(w.Values) == 0 {
+			continue
+		}
+		at := slices.IndexFunc(fields[:n], func(i FieldInfo) bool { return i.Key == w.Key })
+		var err error
+		if at < 0 {
+			err = fmt.Errorf("%q isn't listed before it", w.Key)
+		} else {
+			err = checkWhenValues(&fields[at], w.Values)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("key %q: Opts.When: %w", fields[n].Key, err))
+		}
+	}
+	return errs
+}
+
+// checkWhenValues checks a When's values against the field it names.
+func checkWhenValues(on *FieldInfo, values []string) error {
+	switch on.Kind {
+	case KindEnum:
+		for i, v := range values {
+			if slices.Contains(values[:i], v) || !slices.ContainsFunc(on.Choices, func(c Choice) bool { return c.Value == v }) {
+				return fmt.Errorf("value %q: want choices of %q, each once", v, on.Key)
+			}
+		}
+		if len(values) == 0 || len(values) >= len(on.Choices) {
+			return fmt.Errorf("%d values: want some of the %d choices of %q", len(values), len(on.Choices), on.Key)
+		}
+	case KindInt, KindDuration, KindRecords:
+		return fmt.Errorf("%q is %s, which is always set", on.Key, on.Kind)
+	default:
+		if len(values) > 0 {
+			return fmt.Errorf("values are for an enum, %q is %s", on.Key, on.Kind)
+		}
+	}
+	return nil
 }
 
 // checkScopes checks a spec's scope lines: each names one of module's scopes, once, under a
@@ -251,6 +298,7 @@ func checkItems(items []FieldInfo) []error {
 			errs = append(errs, fmt.Errorf("record field %q: %w", key, err))
 		}
 	}
+	errs = append(errs, checkWhen(items)...)
 	if keys > 1 {
 		errs = append(errs, fmt.Errorf("%d natural keys, want at most one", keys))
 	}

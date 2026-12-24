@@ -1,4 +1,12 @@
-import { Component, createRef, type ReactNode, type RefObject } from "react";
+import {
+  Component,
+  createRef,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 interface SteadyProps {
   /** Takes the focus when what held it is gone. */
@@ -23,6 +31,55 @@ interface Place {
 function inView(el: Element): boolean {
   const { top, bottom } = el.getBoundingClientRect();
   return bottom > 0 && top < window.innerHeight;
+}
+
+/** Scrolls so that the mark is where it was, after an update of root's content and before it is painted;
+ * gives how far it still is, where the page is too short. */
+function putBack(root: HTMLElement, { el, top }: Mark): number {
+  const moved = () => el.getBoundingClientRect().top - top;
+  // The browser's own scroll anchoring would move the page for the same change.
+  root.style.setProperty("overflow-anchor", "none");
+  const by = moved();
+  if (by !== 0) {
+    window.scrollBy(0, by);
+  }
+  const rest = by === 0 ? 0 : moved();
+  root.style.removeProperty("overflow-anchor");
+  return rest;
+}
+
+/** Keeps the control just used in a form where it is on screen while what is over and under it comes
+ * and goes. Where the page gets too short for that, the form keeps the room until the next one.
+ * Gives the form's handler for a click or a change, before the control's own. */
+export function useSteadyControl(
+  formRef: RefObject<HTMLFormElement | null>,
+): (e: SyntheticEvent) => void {
+  const used = useRef<Mark | null>(null);
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    const mark = used.current;
+    if (form === null || mark?.el.isConnected !== true) {
+      return;
+    }
+    form.style.removeProperty("min-height");
+    const short = putBack(form, mark);
+    if (short > 0) {
+      form.style.setProperty("min-height", `${form.offsetHeight + short}px`);
+      putBack(form, mark);
+    }
+  });
+  return ({ target }) => {
+    if (target instanceof Element) {
+      const mark = { el: target, top: target.getBoundingClientRect().top };
+      used.current = mark;
+      // What renders later isn't its doing.
+      requestAnimationFrame(() => {
+        if (used.current === mark) {
+          used.current = null;
+        }
+      });
+    }
+  };
 }
 
 /** The element the selected text starts in, if it is inside root. */
@@ -52,8 +109,6 @@ export class Steady extends Component<SteadyProps> {
     const marks = [...held, ...(window.scrollY > 0 ? linesInView(root) : [])].flatMap((el) =>
       el === null ? [] : [{ el, top: el.getBoundingClientRect().top }],
     );
-    // The browser's own scroll anchoring would move the page for the same change.
-    root.style.setProperty("overflow-anchor", "none");
     return { focused, marks };
   }
 
@@ -67,11 +122,10 @@ export class Steady extends Component<SteadyProps> {
       to?.focus({ preventScroll: true });
     }
     const mark = marks.find(({ el }) => el.isConnected);
-    const moved = mark === undefined ? 0 : mark.el.getBoundingClientRect().top - mark.top;
-    if (moved !== 0) {
-      window.scrollBy(0, moved);
+    const root = this.root.current;
+    if (root !== null && mark !== undefined) {
+      putBack(root, mark);
     }
-    this.root.current?.style.removeProperty("overflow-anchor");
   }
 
   override render() {

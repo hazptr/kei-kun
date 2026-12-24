@@ -97,13 +97,13 @@ function errorText(el: HTMLElement): string | undefined {
 }
 
 describe("a link to a setting", () => {
-  it("focuses its control", async () => {
+  it("focuses its name, not its control", async () => {
     render(settingsApi([kindsGroup()]), "/m/settings/antispam#honeypot_channel");
     await heading("Anti-spam");
-    expect(document.activeElement?.id).toBe("setting-honeypot_channel");
+    expect(document.activeElement?.id).toBe("setting-honeypot_channel-label");
   });
 
-  it("focuses its label where it can't be changed", async () => {
+  it("does so where it can't be changed", async () => {
     const g = withField(kindsGroup(), "honeypot_channel", { readOnly: true });
     render(settingsApi([g]), "/m/settings/antispam#honeypot_channel");
     await heading("Anti-spam");
@@ -146,6 +146,7 @@ describe("a setting another one leaves unused", () => {
               default: [],
               optional: true,
               channelTypes: [0],
+              when: { key: "reference_scope", values: ["selected"] },
             }),
           ],
         },
@@ -258,21 +259,158 @@ describe("settings nav", () => {
 });
 
 describe("unsaved changes guard", () => {
-  it("asks before switching groups: Stay keeps the changes, Leave drops them", async () => {
-    const { user, router } = render(settingsApi([kindsGroup(), recordsGroup()]));
+  /** Anti-spam with Shadow mode changed, and Extensions asked for. */
+  async function leaving(send?: SendFn) {
+    const api = settingsApi([kindsGroup(), recordsGroup()], send);
+    const view = render(api);
     await heading("Anti-spam");
-    await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
+    await view.user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
-    await user.click(within(dialog).getByRole("button", { name: "Stay" }));
-    expect(router.state.location.pathname).toBe("/m/settings/antispam");
+    const leave = async () => {
+      await view.user.click(within(nav).getByRole("link", { name: "Extension list" }));
+      return within(await screen.findByRole("alertdialog", { name: "Unsaved changes" }));
+    };
+    return { ...view, api, leave, dialog: await leave() };
+  }
+  const stays = async (path: () => string) => {
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(path()).toBe("/m/settings/antispam");
     expect(screen.getByText("Unsaved changes: 1")).toBeDefined();
+  };
 
-    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
-    const again = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
-    await user.click(within(again).getByRole("button", { name: "Leave" }));
+  it("asks before switching groups: Stay keeps the changes, Discard drops them", async () => {
+    const { user, router, api, leave, dialog } = await leaving();
+    await user.click(dialog.getByRole("button", { name: "Stay" }));
+    await stays(() => router.state.location.pathname);
+
+    const again = await leave();
+    await user.click(again.getByRole("button", { name: "Discard" }));
     await heading("Extension list");
+    expect(api.sent).toEqual([]);
+  });
+
+  it("saves, then leaves", async () => {
+    const saved = deferred<Group>();
+    const { user, router, api, dialog } = await leaving(() => saved.promise);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(api.sent).toEqual([{ baseVersion: 6, values: { shadow: false }, reset: [] }]);
+    expect(router.state.location.pathname).toBe("/m/settings/antispam");
+    expect(dialog.getByRole("button", { name: "Saving" })).toHaveProperty("disabled", true);
+    expect(dialog.getByRole("button", { name: "Discard" })).toHaveProperty("disabled", true);
+    saved.resolve(withField(kindsGroup({ version: 7 }), "shadow", { value: false }));
+    await heading("Extension list");
+  });
+
+  it("stays on a refused save, at the first problem", async () => {
+    const fields: FieldError[] = [{ field: "note", code: "x", message: "Too long." }];
+    const { user, router, dialog } = await leaving(() =>
+      Promise.reject(apiErr(422, { code: "validation", fields })),
+    );
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await stays(() => router.state.location.pathname);
+    expect(screen.getByText("Too long.")).toBeDefined();
+    await waitFor(() => expect(document.activeElement?.id).toBe("setting-note"));
+  });
+
+  it.each(["Stay", "Escape"])("gives the focus back after %s", async (how) => {
+    const { user, router, dialog } = await leaving();
+    await (how === "Escape"
+      ? user.keyboard("{Escape}")
+      : user.click(dialog.getByRole("button", { name: how })));
+    await stays(() => router.state.location.pathname);
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(nav).getByRole("link", { name: "Extension list" }),
+      ),
+    );
+  });
+
+  it("gives the focus to the save bar when what had it is gone", async () => {
+    const { user, router } = await leaving();
+    await user.keyboard("{Escape}");
+    await stays(() => router.state.location.pathname);
+    (document.activeElement as HTMLElement).blur();
+    await act(() => router.navigate("/m/settings/extensions"));
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Changes" })),
+    );
+  });
+
+  describe("signing out", () => {
+    async function signingOut(send?: SendFn) {
+      const logout = vi.fn(() => Promise.resolve());
+      const view = render({ ...settingsApi([kindsGroup()], send), logout });
+      await heading("Anti-spam");
+      await view.user.click(screen.getByRole("switch", { name: "Shadow mode" }));
+      const signOut = async () => {
+        await view.user.click(screen.getByRole("button", { name: "Sign out" }));
+        return within(await screen.findByRole("alertdialog", { name: "Unsaved changes" }));
+      };
+      return { ...view, logout, signOut };
+    }
+    const gone = () => screen.findByRole("link", { name: "Sign in with Discord" });
+
+    it("asks first: Stay keeps the changes, Discard signs out", async () => {
+      const { user, router, logout, signOut } = await signingOut();
+      await user.click((await signOut()).getByRole("button", { name: "Stay" }));
+      await stays(() => router.state.location.pathname);
+      expect(logout).not.toHaveBeenCalled();
+      await user.click((await signOut()).getByRole("button", { name: "Discard" }));
+      await gone();
+      expect(logout).toHaveBeenCalledOnce();
+    });
+
+    it("waits for a save", async () => {
+      const saved = deferred<Group>();
+      const { user, logout, signOut } = await signingOut(() => saved.promise);
+      await user.click((await signOut()).getByRole("button", { name: "Save" }));
+      expect(logout).not.toHaveBeenCalled();
+      saved.resolve(withField(kindsGroup({ version: 7 }), "shadow", { value: false }));
+      await gone();
+      expect(logout).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't happen when the save is refused", async () => {
+      const { user, router, logout, signOut } = await signingOut(() =>
+        Promise.reject(new Error("offline")),
+      );
+      await user.click((await signOut()).getByRole("button", { name: "Save" }));
+      await stays(() => router.state.location.pathname);
+      expect(logout).not.toHaveBeenCalled();
+    });
+  });
+
+  it("stays when the group changed elsewhere, and then saves only after Reload", async () => {
+    const theirs = kindsGroup({ version: 7 });
+    const { user, router, leave, dialog } = await leaving(() =>
+      Promise.reject(
+        apiErr(409, { code: "conflict", data: withField(theirs, "note", { value: "x" }) }),
+      ),
+    );
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await stays(() => router.state.location.pathname);
+    const why = "Conflict: revision 7 saved elsewhere";
+    const notice = screen.getByRole("button", { name: "Reload" }).closest("[role=alert]");
+    expect(notice?.textContent).toContain(why);
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+    expect(screen.getByRole("region", { name: "Changes" }).textContent).toContain(why);
+    const again = await leave();
+    expect(again.getByText(why)).toBeDefined();
+    expect(again.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    await user.click(again.getByRole("button", { name: "Discard" }));
+    await heading("Extension list");
+  });
+
+  it("stays when a save fails", async () => {
+    const { user, router, dialog } = await leaving(() => Promise.reject(new Error("offline")));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await stays(() => router.state.location.pathname);
+    const why = screen.getByText("Not saved");
+    await waitFor(() => expect(document.activeElement?.contains(why)).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("doesn't ask without changes", async () => {
@@ -791,6 +929,7 @@ describe("records", () => {
           maxLen: 40,
           channelTypes: [],
           naturalKey: false,
+          when: null,
         },
       ],
       value: [{ url: "u", channel: null, action: "post", every: "1h", note: "" }],

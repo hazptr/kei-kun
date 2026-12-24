@@ -161,6 +161,16 @@ type Field struct {
 	// channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.
 	Items    []Item `json:"items"`
 	MaxItems int    `json:"maxItems"`
+	// When is the choice of another of the group's settings it counts with; null: it always does.
+	When *When `json:"when" tstype:"When | null,required"`
+}
+
+// When is the choice a setting, or an item's field, counts with; the form hides it otherwise, unless
+// it holds a change or a problem. One whose other setting doesn't count itself doesn't either.
+type When struct {
+	Key string `json:"key"` // the other setting's, listed before; of an item's field: the same item's
+	// Values are the enum's choices; [] for another kind: any value (on, not empty).
+	Values []string `json:"values"`
 }
 
 // Item is one field of a records field's items.
@@ -178,6 +188,8 @@ type Item struct {
 	ChannelTypes []int `json:"channelTypes"`
 	// NaturalKey: the field identifies its item, so no two items may hold the same value.
 	NaturalKey bool `json:"naturalKey"`
+	// When is the choice of another field of the same item it counts with; null: it always does.
+	When *When `json:"when" tstype:"When | null,required"`
 }
 
 // Choice is one value of an enum and its label.

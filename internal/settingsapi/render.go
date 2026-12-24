@@ -51,6 +51,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			UnsetOff: f.UnsetOff, Protected: f.Protected, ReadOnly: !edits || f.Protected && !v.Can(CapProtected),
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
+			When:     wireWhen(f.When),
 		}
 		field.Choices = wireChoices(p, f.Choices)
 		if f.Placeholder.ID != "" {
@@ -63,6 +64,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 				Choices:  wireChoices(p, it.Choices),
 				Optional: it.Optional, MaxLen: it.MaxLen, ChannelTypes: wireChannelTypes(it.ChannelTypes),
 				NaturalKey: it.NaturalKey,
+				When:       wireWhen(it.When),
 			}
 		}
 		field.ChannelTypes = wireChannelTypes(f.ChannelTypes)
@@ -155,6 +157,14 @@ func wireChoices(p settings.Printer, cs []settings.Choice) []Choice {
 		out[i] = Choice{Value: c.Value, Label: p.Text(c.Label)}
 	}
 	return out
+}
+
+// wireWhen is what a field depends on; nil for nothing.
+func wireWhen(w settings.When) *When {
+	if w.Key == "" {
+		return nil
+	}
+	return &When{Key: w.Key, Values: append([]string{}, w.Values...)}
 }
 
 // wireChannelTypes are channel types as Discord's numbers ([] for none).

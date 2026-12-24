@@ -12,8 +12,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
-// Setting keys that Validate names.
+// Setting keys that Validate, health and other settings name.
 const (
+	keyHoneypotChannel        = "honeypot_channel"
 	keyHoneypotAction         = "honeypot_action"
 	keyHoneypotDeleteMessages = "honeypot_delete_messages"
 	keyHoneypotNotice         = "honeypot_notice"
@@ -108,33 +109,35 @@ func DefaultSettings() Settings {
 // antispam.exempt shows as a line of its own, last (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
 	const honeypot, dup, alerts, exemptions = "honeypot", "duplicates", "alerts", "exemptions"
+	trapping := settings.When{Key: keyHoneypotChannel}
+	noticed := settings.When{Key: keyHoneypotNotice}
 	return settings.Spec[Settings]{
 		Name:    "antispam",
 		Module:  "antispam",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Channel("honeypot_channel", func(s *Settings) *snowflake.ID { return &s.HoneypotChannel }, settings.Opts{
+			settings.Channel(keyHoneypotChannel, func(s *Settings) *snowflake.ID { return &s.HoneypotChannel }, settings.Opts{
 				Section:      honeypot,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
 			settings.Enum(keyHoneypotAction, func(s *Settings) *Action { return &s.HoneypotAction },
-				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot}),
-			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot}),
-			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot}),
+				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot, When: trapping}),
+			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot, When: trapping}),
+			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot, When: trapping}),
 			settings.String(keyHoneypotNoticeHeading, func(s *Settings) *string { return &s.HoneypotNoticeHeading }, settings.Opts{
-				Section: honeypot, Optional: true, MaxLen: noticeMaxHeading, Placeholder: true,
+				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxHeading, Placeholder: true,
 			}),
 			settings.String(keyHoneypotNoticeText, func(s *Settings) *string { return &s.HoneypotNoticeText }, settings.Opts{
-				Section: honeypot, Optional: true, MaxLen: noticeMaxLen, Multiline: true, Placeholder: true,
+				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxLen, Multiline: true, Placeholder: true,
 			}),
 			settings.String(keyHoneypotNoticeImage, func(s *Settings) *string { return &s.HoneypotNoticeImage }, settings.Opts{
-				Section: honeypot, Optional: true, MaxLen: noticeMaxURL,
+				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxURL,
 			}),
 			settings.String(keyHoneypotNoticeColor, func(s *Settings) *string { return &s.HoneypotNoticeColor }, settings.Opts{
-				Section: honeypot, Optional: true,
+				Section: honeypot, When: noticed, Optional: true,
 			}),
-			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot}),
-			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot}),
+			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot, When: noticed}),
+			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot, When: settings.When{Key: keyHoneypotNoticeCounter}}),
 			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup}),
 			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),

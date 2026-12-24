@@ -1,5 +1,5 @@
 import { CircleAlert, RotateCw, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { Person } from "@/api/gen/people";
 import type { Conflict } from "@/app/form-base";
 import { When } from "@/app/list";
@@ -43,7 +43,10 @@ export function ConflictNotice<T>({
   detail,
   action = t("form.discardReload"),
   onReload,
+  ref,
 }: {
+  /** Takes the focus when the form sends it here. */
+  readonly ref?: Ref<HTMLDivElement>;
   readonly conflict: Conflict<T> | null;
   readonly title?: string;
   readonly detail?: (theirs: T) => ReactNode;
@@ -56,7 +59,7 @@ export function ConflictNotice<T>({
   }
   const { theirs, gone, failed } = conflict;
   return (
-    <Alert role="alert" className="border-amber-500/40 bg-amber-500/10">
+    <Alert ref={ref} tabIndex={-1} role="alert" className="border-amber-500/40 bg-amber-500/10">
       <TriangleAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
       <AlertTitle>{gone ? t("form.deleted") : title}</AlertTitle>
       {failed && <AlertDescription>{t("form.reloadFailed")}</AlertDescription>}

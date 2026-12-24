@@ -346,7 +346,7 @@ function SelectTile({
     <li className={cn(tileClass(emoji), "relative", checked && "border-primary bg-accent")}>
       <Checkbox
         id={id}
-        className="absolute top-1.5 left-1.5"
+        className="absolute top-1.5 left-1.5 pointer-coarse:my-0"
         aria-label={t("emoji.selectOf", { emoji: emoji.name })}
         checked={checked}
         disabled={emoji.managed || (full && !checked)}

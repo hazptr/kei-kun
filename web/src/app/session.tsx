@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "@/api/gen/dashboard";
 import { ApiError, useApi } from "./api";
@@ -13,7 +21,10 @@ interface Session {
   readonly me: Me;
   /** The server has another build of the app than this tab. */
   readonly outdated: boolean;
-  readonly signOut: () => void;
+  /** Signs out, or asks what holds it first: then true. */
+  readonly signOut: () => boolean;
+  /** Has `ask` called instead of signing out, with what does it; gives what takes that back. */
+  readonly holdSignOut: (ask: (signOut: () => void) => void) => () => void;
   readonly signingOut: boolean;
   readonly signOutError: unknown;
 }
@@ -125,6 +136,14 @@ export function AuthGate() {
     },
   });
 
+  const held = useRef<((signOut: () => void) => void) | null>(null);
+  const holdSignOut = useCallback((ask: (signOut: () => void) => void) => {
+    held.current = ask;
+    return () => {
+      held.current = null;
+    };
+  }, []);
+
   const data = me.data;
   const outdated = useOutdated(data?.app ?? "");
   const session = useMemo<Session | null>(
@@ -134,11 +153,20 @@ export function AuthGate() {
         : {
             me: data,
             outdated,
-            signOut: () => logout.mutate(),
+            signOut: () => {
+              const ask = held.current;
+              if (ask === null) {
+                logout.mutate();
+              } else {
+                ask(() => logout.mutate());
+              }
+              return ask !== null;
+            },
+            holdSignOut,
             signingOut: logout.isPending,
             signOutError: logout.error,
           },
-    [data, outdated, logout.mutate, logout.isPending, logout.error],
+    [data, outdated, holdSignOut, logout.mutate, logout.isPending, logout.error],
   );
 
   const next = withoutSignin(location.pathname, location.search, location.hash);

@@ -111,6 +111,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
 			settings.Bool(keyRewardRoles, func(s *Settings) *bool { return &s.RewardRoles }, settings.Opts{Section: rewards}),
+			// Without When: Shadow logs what it would do with it whatever reward_roles says.
 			settings.Enum(keyRewardMode, func(s *Settings) *RewardMode { return &s.RewardMode }, []settings.Choice{
 				{Value: string(RewardStack)}, {Value: string(RewardReplace)},
 			}, settings.Opts{Section: rewards}),
@@ -119,6 +120,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			}, settings.Opts{Section: announcements}),
 			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
 				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceChannel)}},
 			}),
 			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
 			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands}),

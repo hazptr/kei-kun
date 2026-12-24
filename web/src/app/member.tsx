@@ -219,7 +219,7 @@ function PanelTabs({
               }
             }}
             className={cn(
-              "-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 font-medium text-sm",
+              "-mb-px min-h-10 pointer-coarse:min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 font-medium text-sm",
               on
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

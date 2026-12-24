@@ -36,7 +36,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -68,7 +69,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -120,7 +122,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "bot_status_text",
@@ -141,7 +144,17 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "bot_status_type",
+                "values": [
+                  "custom",
+                  "playing",
+                  "watching",
+                  "listening",
+                  "competing"
+                ]
+              }
             },
             {
               "key": "bot_presence",
@@ -175,7 +188,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "bot_description",
@@ -196,7 +210,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -245,7 +260,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "modlog",
@@ -275,7 +291,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "antispam",
@@ -309,7 +326,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "tags",
@@ -343,7 +361,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "autoresp",
@@ -377,7 +396,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "sticky",
@@ -411,7 +431,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "levels",
@@ -445,7 +466,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "github",
@@ -479,7 +501,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "extannounce",
@@ -513,7 +536,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "extlookup",
@@ -543,7 +567,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "emoji",
@@ -573,7 +598,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -616,7 +642,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "honeypot_action",
@@ -646,7 +673,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_channel",
+                "values": []
+              }
             },
             {
               "key": "honeypot_delete_messages",
@@ -667,7 +698,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_channel",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice",
@@ -688,7 +723,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_channel",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_heading",
@@ -709,7 +748,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_text",
@@ -730,7 +773,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_image",
@@ -751,7 +798,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_color",
@@ -772,7 +823,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_counter",
@@ -793,7 +848,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice",
+                "values": []
+              }
             },
             {
               "key": "honeypot_notice_count_start",
@@ -814,7 +873,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_notice_counter",
+                "values": []
+              }
             }
           ],
           "scopes": []
@@ -841,7 +904,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "duplicate_window",
@@ -862,7 +926,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "duplicate_min_text_length",
@@ -883,7 +948,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "duplicate_timeout",
@@ -904,7 +970,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -931,7 +998,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -988,7 +1056,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "log_members",
@@ -1012,7 +1081,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "log_member_updates",
@@ -1036,7 +1106,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1063,7 +1134,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "message_cache_ttl",
@@ -1084,7 +1156,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "message_log_ttl",
@@ -1105,7 +1178,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1132,7 +1206,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1159,7 +1234,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "attachment_max_size",
@@ -1180,7 +1256,11 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "attachment_copies",
+                "values": []
+              }
             },
             {
               "key": "attachment_budget",
@@ -1201,7 +1281,8 @@
               "protected": true,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1250,7 +1331,8 @@
                   "optional": false,
                   "maxLen": 500,
                   "channelTypes": [],
-                  "naturalKey": true
+                  "naturalKey": true,
+                  "when": null
                 },
                 {
                   "key": "link",
@@ -1274,7 +1356,8 @@
                   "optional": false,
                   "maxLen": 0,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": null
                 },
                 {
                   "key": "page_url",
@@ -1285,10 +1368,12 @@
                   "optional": true,
                   "maxLen": 500,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": null
                 }
               ],
-              "maxItems": 10
+              "maxItems": 10,
+              "when": null
             }
           ],
           "scopes": []
@@ -1328,7 +1413,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "languages",
@@ -1349,7 +1435,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1376,7 +1463,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1419,7 +1507,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1455,7 +1544,8 @@
                   "optional": false,
                   "maxLen": 500,
                   "channelTypes": [],
-                  "naturalKey": true
+                  "naturalKey": true,
+                  "when": null
                 },
                 {
                   "key": "channel",
@@ -1469,10 +1559,12 @@
                     0,
                     5
                   ],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": null
                 }
               ],
-              "maxItems": 10
+              "maxItems": 10,
+              "when": null
             }
           ],
           "scopes": []
@@ -1521,7 +1613,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1570,7 +1663,8 @@
                   "optional": false,
                   "maxLen": 140,
                   "channelTypes": [],
-                  "naturalKey": true
+                  "naturalKey": true,
+                  "when": null
                 },
                 {
                   "key": "alias",
@@ -1581,7 +1675,8 @@
                   "optional": true,
                   "maxLen": 20,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": null
                 },
                 {
                   "key": "match",
@@ -1601,7 +1696,8 @@
                   "optional": false,
                   "maxLen": 0,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": null
                 },
                 {
                   "key": "form_fields",
@@ -1612,7 +1708,13 @@
                   "optional": true,
                   "maxLen": 302,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
                 },
                 {
                   "key": "skip_labels",
@@ -1623,10 +1725,17 @@
                   "optional": true,
                   "maxLen": 509,
                   "channelTypes": [],
-                  "naturalKey": false
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
                 }
               ],
-              "maxItems": 10
+              "maxItems": 10,
+              "when": null
             }
           ],
           "scopes": []
@@ -1653,7 +1762,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "reference_scope",
@@ -1683,7 +1793,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "references",
+                "values": []
+              }
             },
             {
               "key": "reference_channels",
@@ -1708,7 +1822,13 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "reference_scope",
+                "values": [
+                  "selected"
+                ]
+              }
             }
           ],
           "scopes": [
@@ -1744,7 +1864,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "search_answers",
@@ -1774,7 +1895,11 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "search",
+                "values": []
+              }
             }
           ],
           "scopes": []
@@ -1801,7 +1926,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -1841,7 +1967,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "hint_channels",
@@ -1865,7 +1992,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             },
             {
               "key": "hint_ignore",
@@ -1886,7 +2020,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "hint_wait_member",
@@ -1907,7 +2042,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             },
             {
               "key": "hint_wait_member_extension",
@@ -1928,7 +2070,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             },
             {
               "key": "hint_wait_channel_extension",
@@ -1949,7 +2098,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             },
             {
               "key": "hint_fixed_days",
@@ -1970,7 +2126,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             }
           ],
           "scopes": [
@@ -2019,7 +2182,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "fixed_channels",
@@ -2044,7 +2208,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "fixed",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             },
             {
               "key": "fixed_ping",
@@ -2065,7 +2236,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "fixed",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             }
           ],
           "scopes": [
@@ -2127,7 +2305,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "show_reporter",
@@ -2148,7 +2327,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             }
           ],
           "scopes": [
@@ -2190,7 +2376,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             },
             {
               "key": "server_hourly",
@@ -2211,7 +2404,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             },
             {
               "key": "server_daily",
@@ -2232,7 +2432,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             },
             {
               "key": "account_age",
@@ -2253,7 +2460,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             },
             {
               "key": "member_age",
@@ -2274,7 +2488,14 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
             }
           ],
           "scopes": []
@@ -2310,10 +2531,12 @@
                   "optional": false,
                   "maxLen": 240,
                   "channelTypes": [],
-                  "naturalKey": true
+                  "naturalKey": true,
+                  "when": null
                 }
               ],
-              "maxItems": 50
+              "maxItems": 50,
+              "when": null
             }
           ],
           "scopes": []
@@ -2353,7 +2576,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "cooldown",
@@ -2374,7 +2598,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "reply_ping",
@@ -2395,7 +2620,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -2435,7 +2661,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "xp_min",
@@ -2456,7 +2683,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "xp_max",
@@ -2477,7 +2705,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -2504,7 +2733,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "reward_mode",
@@ -2534,7 +2764,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -2574,7 +2805,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "announce_channel",
@@ -2598,7 +2830,13 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": {
+                "key": "announce",
+                "values": [
+                  "channel"
+                ]
+              }
             }
           ],
           "scopes": []
@@ -2634,7 +2872,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "leaderboard_answers",
@@ -2664,7 +2903,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -2697,7 +2937,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": [
@@ -2744,7 +2985,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -2784,7 +3026,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             },
             {
               "key": "bttv",
@@ -2805,7 +3048,8 @@
               "protected": false,
               "readOnly": false,
               "items": [],
-              "maxItems": 0
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []

@@ -32,6 +32,7 @@ const (
 	keyHintWaitMemberPkg = "hint_wait_member_extension"
 	keyHintWaitChanPkg   = "hint_wait_channel_extension"
 	keyHintFixedDays     = "hint_fixed_days"
+	keySearch            = "search"
 	keySearchAnswers     = "search_answers"
 	keyEmbedImage        = "embed_image"
 	keyFixed             = "fixed"
@@ -187,14 +188,18 @@ func DefaultSettings() Settings {
 // sections (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
 	const repos, refs, search, embeds, hints, fixed = "repositories", "references", "search", "embeds", "hints", "fixed"
+	matched := settings.When{Key: fieldMatch, Values: []string{string(MatchOn)}}
+	answered := settings.When{Key: keyReferences}
+	hinting := settings.When{Key: keyHints, Values: []string{string(HintsTrial), string(HintsOn)}}
+	fixing := settings.When{Key: keyFixed, Values: []string{string(FixedTrial), string(FixedOn)}}
 	record := []settings.Field[Repository]{
 		settings.String(fieldRepo, func(r *Repository) *string { return &r.Repo }, settings.Opts{MaxLen: maxRepo, NaturalKey: true}),
 		settings.String(fieldAlias, func(r *Repository) *string { return &r.Alias }, settings.Opts{Optional: true, MaxLen: maxAlias}),
 		settings.Enum(fieldMatch, func(r *Repository) *MatchMode { return &r.Match }, []settings.Choice{
 			{Value: string(MatchOn)}, {Value: string(MatchOff)},
 		}, settings.Opts{}),
-		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields}),
-		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxSkipText}),
+		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields, When: matched}),
+		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxSkipText, When: matched}),
 	}
 	return settings.Spec[Settings]{
 		Name:    "github",
@@ -207,36 +212,40 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
 			settings.Enum(keyReferenceScope, func(s *Settings) *ReferenceScope { return &s.ReferenceScope }, []settings.Choice{
 				{Value: string(ReferencesAll)}, {Value: string(ReferencesSelected)},
-			}, settings.Opts{Section: refs}),
+			}, settings.Opts{Section: refs, When: answered}),
 			settings.Channels(keyReferenceChannels, func(s *Settings) *[]snowflake.ID { return &s.ReferenceChannels }, settings.Opts{
 				Section:      refs,
+				When:         settings.When{Key: keyReferenceScope, Values: []string{string(ReferencesSelected)}},
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
-			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
-			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search}),
+			settings.Bool(keySearch, func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
+			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, When: settings.When{Key: keySearch}}),
 			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
 			}, settings.Opts{Section: hints, Silent: true}),
 			settings.Channels(keyHintChannels, func(s *Settings) *[]snowflake.ID { return &s.HintChannels }, settings.Opts{
 				Section:      hints,
+				When:         hinting,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
+			// Without When: it holds for /ext's issues and the fixed replies too.
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
 				Section: hints, Optional: true, MaxLen: maxHintIgnore,
 			}),
-			settings.Duration(keyHintWaitMember, func(s *Settings) *time.Duration { return &s.HintWaitMember }, settings.Opts{Section: hints}),
-			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints}),
-			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints}),
-			settings.Int(keyHintFixedDays, func(s *Settings) *int { return &s.HintFixedDays }, settings.Opts{Section: hints}),
+			settings.Duration(keyHintWaitMember, func(s *Settings) *time.Duration { return &s.HintWaitMember }, settings.Opts{Section: hints, When: hinting}),
+			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints, When: hinting}),
+			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints, When: hinting}),
+			settings.Int(keyHintFixedDays, func(s *Settings) *int { return &s.HintFixedDays }, settings.Opts{Section: hints, When: hinting}),
 			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
 				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
 			}, settings.Opts{Section: fixed, Silent: true}),
 			settings.Channels(keyFixedChannels, func(s *Settings) *[]snowflake.ID { return &s.FixedChannels }, settings.Opts{
 				Section:      fixed,
+				When:         fixing,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
-			settings.Bool("fixed_ping", func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed}),
+			settings.Bool("fixed_ping", func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, When: fixing}),
 		},
 		Scopes: []settings.ScopeRef{
 			{Scope: ScopeReferenceLimitExempt, Section: refs},
