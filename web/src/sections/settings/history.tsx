@@ -281,13 +281,7 @@ function Entry({ entry: e, people, current }: EntryProps) {
       </div>
       {e.changes.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {t(
-            e.unreadable
-              ? "settings.unreadable"
-              : e.via === "seed"
-                ? "settings.firstStart"
-                : "settings.noChanges",
-          )}
+          {t(e.unreadable ? "settings.unreadable" : "settings.noChanges")}
         </p>
       ) : (
         <dl className="flex flex-col gap-2 text-sm">

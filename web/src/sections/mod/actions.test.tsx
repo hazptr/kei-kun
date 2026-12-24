@@ -187,7 +187,7 @@ describe("Actions", () => {
   });
 
   it.each([
-    [409, CodeRefused, "Protected member."],
+    [409, CodeRefused, "No mod actions on this member."],
     [403, CodeTimedOut, "You're timed out."],
     [503, "discord_unavailable", "Discord unavailable."],
     [502, CodeDiscordFailed, "Kick failed: missing permissions."],

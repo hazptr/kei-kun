@@ -84,7 +84,7 @@ func TestRefusals(t *testing.T) {
 		{"twice", tokenA, []string{"example/app", "EXAMPLE/app"}, "targets.1", "Listed twice."},
 		{"owners", tokenA, []string{"example/app", "other/app"}, "targets.1", "Another owner. A token covers one owner."},
 		{"not found", tokenA, []string{"example/none"}, "targets.0", "Not found. Correct the name, or make it public."},
-		{"barred", tokenA, []string{"example/barred"}, "targets.0", "Access refused. Allow fine-grained tokens in the organisation's settings."},
+		{"barred", tokenA, []string{"example/barred"}, "targets.0", "Access refused. Allow fine-grained tokens in the organization's settings."},
 		{"moved", tokenA, []string{"example/was"}, "targets.0", "Renamed or moved. Enter the new name."},
 		{"private", tokenA, []string{"example/secret"}, "targets.0", "Private. Make it public."},
 		{"archived", tokenA, []string{"example/old"}, "targets.0", "Archived. Unarchive it."},

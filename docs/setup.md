@@ -216,7 +216,7 @@ holds and why.
 ## Going live
 
 Every feature module starts **Off** on a fresh install: the bot connects, serves the dashboard and
-`/status`, and does nothing else. Turn modules on from the dashboard's **Modules** page (Settings →
+`/status`, and does nothing else. Turn modules on from the dashboard's **Features** page (Settings →
 Modules), one row per module with Off, On, and Shadow where the module has it
 ([architecture.md](architecture.md#module-modes)). A change applies at the next start: the page's
 banner names the modules it changes and offers **Restart** (or *Save and restart*) to whoever holds

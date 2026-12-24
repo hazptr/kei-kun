@@ -210,7 +210,7 @@ type HealthQueue struct {
 // SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
 type SilentSwitch struct {
 	Key   string `json:"key"`   // its setting key, "<group>.<key>" ("github.hints")
-	Label string `json:"label"` // its silent state as the settings name it ("Hints: Shadow")
+	Label string `json:"label"` // its silent state as the settings name it ("Issue hints: Shadow")
 }
 
 // HostStats is what the host counted for a module since start.
@@ -277,7 +277,7 @@ type Modules struct {
 	Restart  RestartState    `json:"restart"`
 }
 
-// FeatureModule is one feature module on the Modules page.
+// FeatureModule is one feature module on the Features page.
 type FeatureModule struct {
 	Name  string `json:"name"`  // the module's name, its key in the modules group
 	Label string `json:"label"` // the modules group's label for it

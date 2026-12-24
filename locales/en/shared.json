@@ -1,15 +1,15 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/settings",
-  "settings.title": "Shared",
+  "settings.title": "General",
   "@settings.title": {
-    "description": "Settings form: heading of the group of settings several modules use (staff roles, log channels)."
+    "description": "Settings form: heading of the group of settings several features use (staff roles, log channels)."
   },
   "settings.section.log_channels": "Log channels",
   "@settings.section.log_channels": {
     "description": "Settings form: heading of the section with the channels each log posts to."
   },
-  "settings.log_mod.label": "Mod actions",
+  "settings.log_mod.label": "Mod log",
   "@settings.log_mod.label": {
     "description": "Settings form: label of the channel the moderation log posts to."
   },

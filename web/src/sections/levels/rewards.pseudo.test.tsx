@@ -71,7 +71,7 @@ describe("rewards page in en-XA", () => {
       { path: "/m/levels/rewards", sections: [section] },
     );
     await screen.findByRole("link", { name: pseudo("Give reward roles: off") });
-    await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Sync roles") }));
     await within(await screen.findByRole("alertdialog")).findByText(
       pseudo("Give reward roles: off"),
     );
@@ -96,12 +96,12 @@ describe("rewards page in en-XA", () => {
       { path: "/m/levels/rewards", sections: [section] },
     );
     await screen.findByText("Regular");
-    expect(screen.getByText(pseudo("Silent"))).toBeDefined();
+    expect(screen.getByText(pseudo("Shadow"))).toBeDefined();
     expectNoEnglish(renderedTexts(), values);
-    await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Sync roles") }));
     await screen.findByText(pseudo("Members: {count}", { count: 7 }));
     expectNoEnglish(renderedTexts(), [...values, "7"]);
-    await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Sync") }));
     await screen.findByRole("status");
     expectNoEnglish(renderedTexts(), [...values, "7", "2"]);
   });

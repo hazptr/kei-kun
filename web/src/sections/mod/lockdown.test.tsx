@@ -110,7 +110,7 @@ describe("Lockdown", () => {
   it("keeps what is typed through a refetch, and sends it", async () => {
     const view = setup({ answers: [started] });
     const dialog = await opened(view);
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), " 2h ");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), " 2h ");
     await view.user.type(dialog.getByRole("textbox", { name: "Reason" }), "raid");
     await refetched(view.queryClient);
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
@@ -138,7 +138,7 @@ describe("Lockdown", () => {
     const dialog = await opened(view);
     expect(await dialog.findByText("Nothing to lock.")).toBeDefined();
     expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(true);
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "1h{Enter}");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), "1h{Enter}");
     expect(view.sent).toEqual([]);
   });
 
@@ -146,9 +146,9 @@ describe("Lockdown", () => {
     const view = setup({ answers: [apiError(409, CodeRefused, "For: 1m to 4w.")] });
     const dialog = await opened(view);
     await dialog.findByText("Channels: 80");
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "soon{Enter}");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), "soon{Enter}");
     expect(await dialog.findByText("For: 1m to 4w.")).toBeDefined();
-    expect(dialog.getByRole("textbox", { name: "For" })).toHaveProperty("value", "soon");
+    expect(dialog.getByRole("textbox", { name: "Duration" })).toHaveProperty("value", "soon");
   });
 
   it("says how it goes, what failed, and ends in one press", async () => {

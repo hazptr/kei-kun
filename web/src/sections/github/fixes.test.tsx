@@ -54,7 +54,7 @@ describe("the fixes", () => {
       "https://github.com/example/app/issues/12",
     );
     expect(out.getByText("example/app#12")).toBeDefined();
-    expect(out.getByText("Out")).toBeDefined();
+    expect(out.getByText("Published")).toBeDefined();
     expect(out.getByText("Example Scans 1.6.9")).toBeDefined();
     expect(href(out.getByRole("link", { name: "support" }))).toBe(
       "https://discord.com/channels/1/21/5",

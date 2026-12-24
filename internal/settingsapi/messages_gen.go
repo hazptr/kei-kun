@@ -49,21 +49,21 @@ func msgAuditSaved(group string, revision int, normalised, keys string) core.Msg
 	}
 }
 
-// msgCapGroup: "Edit {group} settings"
+// msgCapGroup: "Edit settings: {group}"
 func msgCapGroup(group core.Msg) core.Msg {
 	return core.Msg{
 		ID:      "settingsapi.cap_group",
 		Args:    []core.Arg{{Name: "group", Value: group}},
-		Pattern: "Edit {group} settings",
+		Pattern: "Edit settings: {group}",
 	}
 }
 
-// msgCapGroupHelp: "Change the {group} settings, except protected ones."
+// msgCapGroupHelp: "Change the settings under {group}, except protected ones."
 func msgCapGroupHelp(group core.Msg) core.Msg {
 	return core.Msg{
 		ID:      "settingsapi.cap_group_help",
 		Args:    []core.Arg{{Name: "group", Value: group}},
-		Pattern: "Change the {group} settings, except protected ones.",
+		Pattern: "Change the settings under {group}, except protected ones.",
 	}
 }
 
@@ -75,11 +75,11 @@ func msgCapProtected() core.Msg {
 	}
 }
 
-// msgCapProtectedHelp: "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories."
+// msgCapProtectedHelp: "Change protected settings: which features are on, log channels, the server language, how long messages are kept, attachment copies, extension repositories."
 func msgCapProtectedHelp() core.Msg {
 	return core.Msg{
 		ID:      "settingsapi.cap_protected_help",
-		Pattern: "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories.",
+		Pattern: "Change protected settings: which features are on, log channels, the server language, how long messages are kept, attachment copies, extension repositories.",
 	}
 }
 

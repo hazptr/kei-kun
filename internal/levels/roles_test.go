@@ -545,8 +545,8 @@ func TestSyncShadow(t *testing.T) {
 				t.Errorf("reward_roles %v: shadow log %+v", on, got)
 			}
 			hl := h.m.Health(t.Context())
-			if healthtest.Figure(&hl, "Would sync roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {
-				t.Errorf("reward_roles %v: health = %+v, want Would sync roles 1 with the member", on, hl.Groups)
+			if healthtest.Figure(&hl, "Would change roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {
+				t.Errorf("reward_roles %v: health = %+v, want Would change roles 1 with the member", on, hl.Groups)
 			}
 		})
 	}
@@ -584,7 +584,7 @@ func TestSyncOff(t *testing.T) {
 		if n := h.logs.count(slog.LevelInfo, "would sync roles"); n != 0 {
 			t.Errorf("%d would sync logs, want none", n)
 		}
-		if hl := h.m.Health(t.Context()); healthtest.Figure(&hl, "Would sync roles") != "" || len(hl.Silent) != 0 {
+		if hl := h.m.Health(t.Context()); healthtest.Figure(&hl, "Would change roles") != "" || len(hl.Silent) != 0 {
 			t.Errorf("health %s, silent %q; want no Shadow figures", healthtest.Text(&hl), hl.Silent)
 		}
 

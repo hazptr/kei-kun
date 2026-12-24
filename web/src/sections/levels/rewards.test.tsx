@@ -91,7 +91,7 @@ describe("rewards page", () => {
       "Level 30AdminsAbove the bot",
       "Level 40BoosterManaged",
     ]);
-    expect(screen.getByText("Reward roles held: All reached")).toBeDefined();
+    expect(screen.getByText("Reward roles kept: All reached")).toBeDefined();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
       "/m/settings/levels",
     );
@@ -107,7 +107,7 @@ describe("rewards page", () => {
   it("shows replace mode, and no Settings link without the settings section", async () => {
     const { api } = levelsApi([rewards({ mode: "replace" })], { sections: [levelsSection] });
     render(api);
-    expect(await screen.findByText("Reward roles held: Highest only")).toBeDefined();
+    expect(await screen.findByText("Reward roles kept: Highest only")).toBeDefined();
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
@@ -117,7 +117,7 @@ describe("rewards page", () => {
     await screen.findByText("Regular");
     expect(screen.queryByRole("form", { name: "Add reward" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Remove reward/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Resync" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync roles" })).toBeNull();
     // The outbox is shown to every viewer.
     expect(within(syncs()).getByText("None waiting")).toBeDefined();
   });
@@ -274,20 +274,20 @@ describe("rewards page", () => {
       answer: () => ({ queued: 42, outbox: { due: 42, retrying: 0 } }),
     });
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Resync reward roles?" });
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Sync reward roles?" });
     expect(await within(dialog).findByText("Members: 42")).toBeDefined();
     expect(calls).toContain(resyncPath);
-    await user.click(within(dialog).getByRole("button", { name: "Resync" }));
+    await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect(await within(syncs()).findByRole("status")).toHaveProperty("textContent", "Queued: 42");
-    expect(within(syncs()).getByText("42 due, 0 retrying")).toBeDefined();
+    expect(within(syncs()).getByText("42 waiting, 0 trying again")).toBeDefined();
     expect(sent).toEqual([{ method: "POST", path: "/api/m/levels/resync", body: {} }]);
   });
 
   it("cancelling the resync sends nothing", async () => {
     const { api, sent } = levelsApi([rewards()]);
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
     );
@@ -300,10 +300,10 @@ describe("rewards page", () => {
       answer: () => new ApiError(403, { code: "forbidden", message: "Forbidden.", fields: [] }),
     });
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog");
     await within(dialog).findByText("Members: 42");
-    await user.click(within(dialog).getByRole("button", { name: "Resync" }));
+    await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect(await within(syncs()).findByText("Forbidden.")).toBeDefined();
   });
 
@@ -311,7 +311,7 @@ describe("rewards page", () => {
     const { api } = levelsApi([rewards({ syncs: "shadow" })]);
     render(api);
     expect(
-      await within(await screen.findByRole("region", { name: "Role syncs" })).findByText("Silent"),
+      await within(await screen.findByRole("region", { name: "Role syncs" })).findByText("Shadow"),
     ).toBeDefined();
   });
 
@@ -322,7 +322,7 @@ describe("rewards page", () => {
     expect(
       within(syncs()).getByRole("link", { name: "Give reward roles: off" }).getAttribute("href"),
     ).toBe("/m/settings/levels#reward_roles");
-    expect(within(syncs()).queryByText("Silent")).toBeNull();
+    expect(within(syncs()).queryByText("Shadow")).toBeNull();
   });
 
   it("says so without a link for a viewer without the settings", async () => {
@@ -338,11 +338,11 @@ describe("rewards page", () => {
       preview: { members: 42, syncs: "off" },
     });
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog");
     await within(dialog).findByText("Give reward roles: off");
     expect(
-      (within(dialog).getByRole("button", { name: "Resync" }) as HTMLButtonElement).disabled,
+      (within(dialog).getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(sent).toEqual([]);
   });
@@ -356,9 +356,9 @@ describe("rewards page", () => {
         rewards({ outbox: { due: 0, retrying: 0 } }),
       ]);
       render(api);
-      await screen.findByText("120 due, 2 retrying");
+      await screen.findByText("120 waiting, 2 trying again");
       await vi.advanceTimersByTimeAsync(outboxPollMs);
-      await screen.findByText("20 due, 1 retrying");
+      await screen.findByText("20 waiting, 1 trying again");
       await vi.advanceTimersByTimeAsync(outboxPollMs);
       await screen.findByText("None waiting");
       await vi.advanceTimersByTimeAsync(outboxPollMs * 3);
@@ -371,11 +371,11 @@ describe("rewards page", () => {
   it("offers no Resync until the count is in, nor with no member to resync", async () => {
     const { api } = levelsApi([rewards()], { preview: { members: 0, syncs: "on" } });
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog");
     await within(dialog).findByText("Members: 0");
     expect(
-      (within(dialog).getByRole("button", { name: "Resync" }) as HTMLButtonElement).disabled,
+      (within(dialog).getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
@@ -384,11 +384,11 @@ describe("rewards page", () => {
       preview: new ApiError(403, { code: "forbidden", message: "Forbidden.", fields: [] }),
     });
     const { user } = render(api);
-    await user.click(await screen.findByRole("button", { name: "Resync" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText("Forbidden.")).toBeDefined();
     expect(
-      (within(dialog).getByRole("button", { name: "Resync" }) as HTMLButtonElement).disabled,
+      (within(dialog).getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 

@@ -410,7 +410,7 @@ describe("a minute of each page", () => {
 
   it("counts the members to resync once", async () => {
     const { calls } = await open("/m/levels/rewards");
-    fireEvent.click(screen.getByRole("button", { name: "Resync" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sync roles" }));
     await pass(60_500);
     expect(screen.getByRole("alertdialog").textContent).toContain("12");
     expect(counts(calls)["/api/m/levels/resync"]).toBe(1);
@@ -511,7 +511,7 @@ describe("what a page shows", () => {
 describe("what a person is at", () => {
   it("keeps a half-typed colour, its focus and its selection on the Level cards page", async () => {
     const { calls, server } = await open("/m/levels/cards");
-    const accent = screen.getByLabelText<HTMLInputElement>("Accent colour");
+    const accent = screen.getByLabelText<HTMLInputElement>("Accent color");
     const previews = screen.getAllByRole<HTMLImageElement>("img", { name: /preview$/ });
     const drawn = previews.map((p) => p.src);
     expect(previews).toHaveLength(2);

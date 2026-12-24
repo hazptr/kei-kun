@@ -889,7 +889,7 @@ func TestAuditFailure(t *testing.T) {
 		r[0].attrs["status"] != "200" || r[0].attrs["user_id"] != "40" {
 		t.Errorf("log %+v", r)
 	}
-	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "audit log") {
+	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "Audit page") {
 		t.Errorf("health %+v", hl)
 	}
 	h.clock.advance(5 * time.Minute)

@@ -52,7 +52,7 @@ func TestFilingJobs(t *testing.T) {
 	}
 }
 
-// Fixed replies and filing in one module: the jobs, routes and health of both.
+// Fix notices and filing in one module: the jobs, routes and health of both.
 func TestFixedWithFiling(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
@@ -82,7 +82,7 @@ func TestFixedWithFiling(t *testing.T) {
 	h.edit(func(s *Settings) { s.Fixed = FixedTrial })
 	got := h.m.Health(h.ctx)
 	if healthtest.Figure(&got, "Filing account") != "@issue-bot" || !slices.Contains(got.Silent, "github.fixed") ||
-		!slices.ContainsFunc(got.Groups, func(g core.Group) bool { return g.Title != nil && healthtest.Value(g.Title) == "Fixed replies" }) {
+		!slices.ContainsFunc(got.Groups, func(g core.Group) bool { return g.Title != nil && healthtest.Value(g.Title) == "Fix notices" }) {
 		t.Errorf("health = %s, silent %v", healthtest.Text(&got), got.Silent)
 	}
 }

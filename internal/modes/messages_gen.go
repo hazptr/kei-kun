@@ -40,10 +40,10 @@ func msgMode(mode string) core.Msg {
 	}
 }
 
-// msgStartTitle: "Module modes changed"
+// msgStartTitle: "Features changed"
 func msgStartTitle() core.Msg {
 	return core.Msg{
 		ID:      "modes.start_title",
-		Pattern: "Module modes changed",
+		Pattern: "Features changed",
 	}
 }

@@ -267,6 +267,8 @@ func (a *API) title(name string) core.Msg {
 		return msgTitleAccess()
 	case "status":
 		return msgTitleStatus()
+	case "shadowlog":
+		return msgTitleShadowLog()
 	}
 	return core.Literal(name)
 }

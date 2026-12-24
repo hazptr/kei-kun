@@ -282,7 +282,7 @@ export function ConfirmRestart({ open, title, action, onOpenChange, onConfirm }:
 
 interface RestartBannerProps {
   readonly modules: Modules | undefined;
-  /** Names the modules whose mode changes (the Modules page, a feature module's page); a
+  /** Names the modules whose mode changes (the Features page, a feature module's page); a
    * settings fix alone gives the title without names. */
   readonly changed: readonly string[];
 }
@@ -455,7 +455,7 @@ interface Picks extends Edits<Group | undefined> {
 
 /**
  * Pending mode changes over the modules group, saved together: draft holds the modes picked that
- * differ from the stored ones. A change of other modules elsewhere moves their base along. With fixProblems (the Modules page, which lists the problems) the
+ * differ from the stored ones. A change of other modules elsewhere moves their base along. With fixProblems (the Features page, which lists the problems) the
  * group's problem keys are pending too and every save corrects them (problemFixes). Save and
  * restart saves, then restarts: a refused restart leaves the save standing.
  */

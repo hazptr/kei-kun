@@ -26,9 +26,9 @@ describe("auto responses import", () => {
     const run = await screen.findByRole("button", { name: "Import" });
     expect(run.hasAttribute("disabled")).toBe(true);
     await user.upload(screen.getByLabelText("File"), file);
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     const report = await screen.findByRole("region", { name: "Import auto responses" });
-    expect(within(report).getByRole("status").textContent).toBe("Dry run: nothing written.");
+    expect(within(report).getByRole("status").textContent).toBe("Preview: nothing imported yet.");
     expect(within(report).getByText("entry 5: no trigger text, skipped")).toBeDefined();
     expect(
       within(report).getByText("2 created, 0 replaced, 0 unchanged, 1 conflicts, 1 skipped, 1 off"),
@@ -47,10 +47,10 @@ describe("auto responses import", () => {
     expect(forms).toEqual([{ dryRun: "true", replace: "false", file: "carl.json" }]);
 
     await user.click(screen.getByRole("checkbox", { name: "Replace differing rules" }));
-    expect(screen.queryByText("Dry run: nothing written.")).toBeNull();
+    expect(screen.queryByText("Preview: nothing imported yet.")).toBeNull();
     expect(run.hasAttribute("disabled")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
-    await screen.findByText("Dry run: nothing written.");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Preview: nothing imported yet.");
     await user.click(run);
     await screen.findByText("Imported.");
     expect(forms.map((f) => [f.dryRun, f.replace])).toEqual([

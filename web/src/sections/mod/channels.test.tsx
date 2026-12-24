@@ -229,7 +229,7 @@ describe("Lock", () => {
     const view = setup({ answers: [done()], list: open });
     const dialog = await openDialog(view, "Lock general");
     expect(screen.queryByRole("button", { name: "Unlock general" })).toBeNull();
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), " 2h ");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), " 2h ");
     await view.user.type(dialog.getByRole("textbox", { name: "Reason" }), "raid");
     const endsAt = "2026-12-12T14:01:00Z";
     view.state.channels = channels({ lock: { state: "active", endsAt, lockdown: false } });
@@ -269,9 +269,9 @@ describe("Lock", () => {
   it("changes the end of a lock, keeping what is typed through a refetch", async () => {
     const view = setup({ answers: [done({ endChanged: true })], list: locked });
     const dialog = await openDialog(view, "Lock general again");
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "1d");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), "1d");
     await refetched(view.queryClient);
-    expect(dialog.getByRole("textbox", { name: "For" })).toHaveProperty("value", "1d");
+    expect(dialog.getByRole("textbox", { name: "Duration" })).toHaveProperty("value", "1d");
     await view.user.click(dialog.getByRole("button", { name: "Lock again" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, { for: "1d" }]]);
@@ -303,7 +303,7 @@ describe("Lock", () => {
   it("stays open with the refusal", async () => {
     const view = setup({ answers: [apiError(409, CodeRefused, "For: 1m to 4w.")], list: open });
     const dialog = await openDialog(view, "Lock general");
-    await view.user.type(dialog.getByRole("textbox", { name: "For" }), "soon{Enter}");
+    await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), "soon{Enter}");
     expect(await dialog.findByText("For: 1m to 4w.")).toBeDefined();
   });
 

@@ -82,19 +82,19 @@
   "@settings.ignored_channels.label": {
     "description": "Settings form: label of the channels whose message edits and deletes aren't logged."
   },
-  "settings.ignored_channels.help": "Edits and deletes here and in their threads aren't logged or cached.",
+  "settings.ignored_channels.help": "Messages, edits and deletes here and in their threads aren't kept or logged.",
   "@settings.ignored_channels.help": {
     "description": "Settings form: help under the ignored channels."
   },
-  "settings.message_cache_ttl.label": "Message cache",
+  "settings.message_cache_ttl.label": "Keep messages for",
   "@settings.message_cache_ttl.label": {
-    "description": "Settings form: label of how long message content is cached for the message log."
+    "description": "Settings form: label of how long message content is kept for the message log."
   },
-  "settings.message_cache_ttl.help": "How long message content is kept for edit and delete logs.",
+  "settings.message_cache_ttl.help": "To show what an edited or deleted message said.",
   "@settings.message_cache_ttl.help": {
-    "description": "Settings form: help under the message cache duration."
+    "description": "Settings form: help under how long message content is kept."
   },
-  "settings.message_log_ttl.label": "Message log",
+  "settings.message_log_ttl.label": "Keep edits and deletes for",
   "@settings.message_log_ttl.label": {
     "description": "Settings form: label of how long logged deleted and edited messages are kept."
   },
@@ -102,7 +102,7 @@
   "@settings.message_log_ttl.help": {
     "description": "Settings form: help under the message log duration."
   },
-  "settings.member_events_ttl.label": "Member history",
+  "settings.member_events_ttl.label": "Keep member history for",
   "@settings.member_events_ttl.label": {
     "description": "Settings form: label of how long member events (joins, leaves, bans) are kept."
   },
@@ -126,7 +126,7 @@
   "@settings.attachment_max_size.help": {
     "description": "Settings form: help under the largest file: the unit, and what happens above it."
   },
-  "settings.attachment_budget.label": "Storage budget",
+  "settings.attachment_budget.label": "Storage limit",
   "@settings.attachment_budget.label": {
     "description": "Settings form: label of the disk space attachment copies may use, in gigabytes."
   },
@@ -146,11 +146,11 @@
   "@cap_messages_help": {
     "description": "Capability help (modlog.messages)."
   },
-  "health.unreadable": "Message cache can't be read",
+  "health.unreadable": "Kept messages can't be read",
   "@health.unreadable": {
     "description": "Health problem of message logging: edits and deletes are logged without the message's text."
   },
-  "health.cached": "Cached messages",
+  "health.cached": "Messages kept",
   "@health.cached": {
     "description": "Health figure: messages the bot keeps to show what an edited or deleted one said."
   },

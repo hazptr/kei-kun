@@ -81,7 +81,7 @@ describe("shell", () => {
       path,
       sections: bundled,
     });
-    expect(await screen.findByRole("heading", { name: "Section unavailable" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "Page unavailable" })).toBeDefined();
   });
 
   it.each([

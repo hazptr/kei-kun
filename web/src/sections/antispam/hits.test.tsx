@@ -138,7 +138,7 @@ describe("the hits", () => {
   it("stay out of sight without antispam.hits", async () => {
     const { api, calls } = hitsApi({}, ["dashboard.use"]);
     render(api);
-    await screen.findByRole("heading", { name: "Section unavailable" });
+    await screen.findByRole("heading", { name: "Page unavailable" });
     expect(screen.queryByRole("link", { name: "Anti-spam" })).toBeNull();
     expect(calls).toEqual([]);
   });

@@ -59,23 +59,23 @@
   "@cap_view_help": {
     "description": "Capability help (settings.view)."
   },
-  "cap_group": "Edit {group} settings",
+  "cap_group": "Edit settings: {group}",
   "@cap_group": {
-    "description": "Capability label (settings.<group>): change one settings group's unprotected settings; group is the group's title (Anti-spam).",
+    "description": "Permission label (settings.<group>): change one settings page's unprotected settings; group is the page's title (Anti-spam).",
     "placeholders": { "group": { "type": "Msg" } }
   },
-  "cap_group_help": "Change the {group} settings, except protected ones.",
+  "cap_group_help": "Change the settings under {group}, except protected ones.",
   "@cap_group_help": {
-    "description": "Capability help (settings.<group>); group is the group's title.",
+    "description": "Permission help (settings.<group>); group is the page's title.",
     "placeholders": { "group": { "type": "Msg" } }
   },
   "cap_protected": "Edit protected settings",
   "@cap_protected": {
     "description": "Capability label (settings.protected): change the settings marked protected."
   },
-  "cap_protected_help": "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories.",
+  "cap_protected_help": "Change protected settings: which features are on, log channels, the server language, how long messages are kept, attachment copies, extension repositories.",
   "@cap_protected_help": {
-    "description": "Capability help (settings.protected)."
+    "description": "Permission help (settings.protected)."
   },
   "value_on": "On",
   "@value_on": {

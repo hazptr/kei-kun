@@ -3,7 +3,7 @@
     {
       "name": "shared",
       "module": "core",
-      "title": "Shared",
+      "title": "General",
       "version": 0,
       "updatedAt": null,
       "updatedBy": "",
@@ -17,7 +17,7 @@
             {
               "key": "log_mod",
               "kind": "channel",
-              "label": "Mod actions",
+              "label": "Mod log",
               "help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts. No channel: off.",
               "value": null,
               "default": null,
@@ -206,7 +206,7 @@
     {
       "name": "modules",
       "module": "core",
-      "title": "Modules",
+      "title": "Features",
       "version": 0,
       "updatedAt": null,
       "updatedBy": "",
@@ -215,7 +215,7 @@
       "problems": [],
       "sections": [
         {
-          "title": "Feature modules",
+          "title": "Features",
           "fields": [
             {
               "key": "mod",
@@ -315,7 +315,7 @@
               "key": "tags",
               "kind": "enum",
               "label": "Tags",
-              "help": "Prefix calls and /tag.",
+              "help": "Prefix commands and /tag.",
               "value": "off",
               "default": "off",
               "stored": false,
@@ -451,7 +451,7 @@
               "key": "github",
               "kind": "enum",
               "label": "GitHub",
-              "help": "Issue references, support hints and /issue.",
+              "help": "Issue links, issue hints, fix notices and /issue.",
               "value": "off",
               "default": "off",
               "stored": false,
@@ -597,7 +597,7 @@
             {
               "key": "honeypot_channel",
               "kind": "channel",
-              "label": "Channel",
+              "label": "Honeypot channel",
               "help": "Nobody should post here; threads and forum posts under it count too.",
               "value": null,
               "default": null,
@@ -621,8 +621,8 @@
             {
               "key": "honeypot_action",
               "kind": "enum",
-              "label": "Action",
-              "help": "softban bans and unbans at once, deleting recent messages.",
+              "label": "Honeypot action",
+              "help": "Softban bans and unbans at once, deleting recent messages.",
               "value": "ban",
               "default": "ban",
               "stored": false,
@@ -651,8 +651,8 @@
             {
               "key": "honeypot_delete_messages",
               "kind": "duration",
-              "label": "Delete history",
-              "help": "Message history deleted with the ban.",
+              "label": "Delete messages",
+              "help": "How far back their messages are deleted.",
               "value": "1h",
               "default": "1h",
               "stored": false,
@@ -735,7 +735,7 @@
             {
               "key": "honeypot_notice_image",
               "kind": "string",
-              "label": "Notice picture",
+              "label": "Notice image",
               "help": "https link. Empty: the honeypot.",
               "value": "",
               "default": "",
@@ -825,8 +825,8 @@
             {
               "key": "duplicate_channels",
               "kind": "int",
-              "label": "Channels",
-              "help": "Distinct channels the same content must reach.",
+              "label": "Channel count",
+              "help": "In how many channels the same message has to appear.",
               "value": 3,
               "default": 3,
               "stored": false,
@@ -846,8 +846,8 @@
             {
               "key": "duplicate_window",
               "kind": "duration",
-              "label": "Window",
-              "help": "How far back copies count.",
+              "label": "Time window",
+              "help": "Within how long the copies have to appear.",
               "value": "30s",
               "default": "30s",
               "stored": false,
@@ -937,12 +937,12 @@
           "scopes": []
         },
         {
-          "title": "Exemptions",
+          "title": "Exceptions",
           "fields": [],
           "scopes": [
             {
               "scope": "antispam.exempt",
-              "label": "Anti-spam exempt",
+              "label": "No anti-spam for",
               "groups": [
                 "Staff"
               ],
@@ -1048,7 +1048,7 @@
               "key": "ignored_channels",
               "kind": "channels",
               "label": "Ignored channels",
-              "help": "Edits and deletes here and in their threads aren't logged or cached.",
+              "help": "Messages, edits and deletes here and in their threads aren't kept or logged.",
               "value": [],
               "default": [],
               "stored": false,
@@ -1068,8 +1068,8 @@
             {
               "key": "message_cache_ttl",
               "kind": "duration",
-              "label": "Message cache",
-              "help": "How long message content is kept for edit and delete logs.",
+              "label": "Keep messages for",
+              "help": "To show what an edited or deleted message said.",
               "value": "1w",
               "default": "1w",
               "stored": false,
@@ -1089,7 +1089,7 @@
             {
               "key": "message_log_ttl",
               "kind": "duration",
-              "label": "Message log",
+              "label": "Keep edits and deletes for",
               "help": "How long deleted and edited messages are kept.",
               "value": "30d",
               "default": "30d",
@@ -1116,7 +1116,7 @@
             {
               "key": "member_events_ttl",
               "kind": "duration",
-              "label": "Member history",
+              "label": "Keep member history for",
               "help": "How long joins, leaves, kicks, bans and name changes are kept.",
               "value": "1095d",
               "default": "1095d",
@@ -1185,7 +1185,7 @@
             {
               "key": "attachment_budget",
               "kind": "int",
-              "label": "Storage budget",
+              "label": "Storage limit",
               "help": "In GB; the oldest copies go first.",
               "value": 20,
               "default": 20,
@@ -1211,7 +1211,7 @@
     {
       "name": "extensions",
       "module": "extensions",
-      "title": "Extensions",
+      "title": "Extension list",
       "version": 0,
       "updatedAt": null,
       "updatedBy": "",
@@ -1226,7 +1226,7 @@
               "key": "repositories",
               "kind": "records",
               "label": "Repositories",
-              "help": "Extension index URLs (index.min.json or index.json). Used by /ext, support hints and announcements.",
+              "help": "Extension index URLs (index.min.json or index.json). Used by /ext, issue hints and announcements.",
               "value": [],
               "default": [],
               "stored": false,
@@ -1401,7 +1401,7 @@
               "key": "channel",
               "kind": "channel",
               "label": "Default channel",
-              "help": "Where posts go for repositories without a route.",
+              "help": "For repositories without a channel of their own.",
               "value": null,
               "default": null,
               "stored": false,
@@ -1425,13 +1425,13 @@
           "scopes": []
         },
         {
-          "title": "Routes",
+          "title": "Channel per repository",
           "fields": [
             {
               "key": "routes",
               "kind": "records",
-              "label": "Routes",
-              "help": "A repository's posts in their own channel. A URL not among the Extensions repositories is ignored.",
+              "label": "Channel per repository",
+              "help": "A repository's posts in their own channel. Only repositories on the Extension list count.",
               "value": [],
               "default": [],
               "stored": false,
@@ -1450,7 +1450,7 @@
                   "key": "url",
                   "kind": "string",
                   "label": "Repository URL",
-                  "help": "The repository's index URL, as in Extensions.",
+                  "help": "The repository's index URL, as on the Extension list.",
                   "choices": [],
                   "optional": false,
                   "maxLen": 500,
@@ -1586,8 +1586,8 @@
                 {
                   "key": "match",
                   "kind": "enum",
-                  "label": "Match",
-                  "help": "Its issues feed support hints, and /ext the open ones.",
+                  "label": "Extension issues",
+                  "help": "Its issues are about extensions: used for issue hints, fix notices and /ext.",
                   "choices": [
                     {
                       "value": "on",
@@ -1606,8 +1606,8 @@
                 {
                   "key": "form_fields",
                   "kind": "string",
-                  "label": "Form fields",
-                  "help": "Issue-form labels hints match, separated by |; empty: titles only.",
+                  "label": "Extension fields",
+                  "help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 302,
@@ -1617,8 +1617,8 @@
                 {
                   "key": "skip_labels",
                   "kind": "string",
-                  "label": "Labels to leave out",
-                  "help": "Issue labels, separated by |; issues with one count for no extension.",
+                  "label": "Ignored labels",
+                  "help": "Issues with one of these labels aren't used, separated by |.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 509,
@@ -1632,13 +1632,13 @@
           "scopes": []
         },
         {
-          "title": "References",
+          "title": "Issue links",
           "fields": [
             {
               "key": "references",
               "kind": "bool",
-              "label": "References",
-              "help": "Reply to #123, alias#123 and owner/name#123.",
+              "label": "Issue links",
+              "help": "Answer #123, alias#123 and owner/name#123 with the issue.",
               "value": false,
               "default": false,
               "stored": false,
@@ -1658,7 +1658,7 @@
             {
               "key": "reference_scope",
               "kind": "enum",
-              "label": "Answer in",
+              "label": "Post issue links in",
               "help": "Threads and forum posts included.",
               "value": "selected",
               "default": "selected",
@@ -1675,7 +1675,7 @@
                 },
                 {
                   "value": "selected",
-                  "label": "Selected"
+                  "label": "Selected channels"
                 }
               ],
               "channelTypes": [],
@@ -1688,8 +1688,8 @@
             {
               "key": "reference_channels",
               "kind": "channels",
-              "label": "Reference channels",
-              "help": "Where references are answered; threads under them count too.",
+              "label": "Issue link channels",
+              "help": "Where issue links are posted, their threads included.",
               "value": [],
               "default": [],
               "stored": false,
@@ -1714,7 +1714,7 @@
           "scopes": [
             {
               "scope": "github.reference_limit_exempt",
-              "label": "No reference limit",
+              "label": "No issue link limit for",
               "groups": [
                 "Staff"
               ],
@@ -1807,12 +1807,12 @@
           "scopes": []
         },
         {
-          "title": "Support hints",
+          "title": "Issue hints",
           "fields": [
             {
               "key": "hints",
               "kind": "enum",
-              "label": "Hints",
+              "label": "Issue hints",
               "help": "Point out open and recently fixed issues for the extensions a message names.",
               "value": "off",
               "default": "off",
@@ -1847,7 +1847,7 @@
               "key": "hint_channels",
               "kind": "channels",
               "label": "Hint channels",
-              "help": "Where hints are given; threads under them count too.",
+              "help": "Where hints are posted, their threads included.",
               "value": [],
               "default": [],
               "stored": false,
@@ -1870,7 +1870,7 @@
             {
               "key": "hint_ignore",
               "kind": "string",
-              "label": "Ignored names",
+              "label": "Ignored extensions",
               "help": "Extension names that never trigger a hint, separated by commas.",
               "value": "",
               "default": "",
@@ -1891,8 +1891,8 @@
             {
               "key": "hint_wait_member",
               "kind": "duration",
-              "label": "Wait per member",
-              "help": "A member's quiet time after a hint, across channels.",
+              "label": "Cooldown per member",
+              "help": "Time before a member gets another hint, in any channel.",
               "value": "10s",
               "default": "10s",
               "stored": false,
@@ -1912,8 +1912,8 @@
             {
               "key": "hint_wait_member_extension",
               "kind": "duration",
-              "label": "Same extension, same member",
-              "help": "Quiet time per member and extension.",
+              "label": "Repeat to same member",
+              "help": "Time before a member gets a hint about the same extension again.",
               "value": "6h",
               "default": "6h",
               "stored": false,
@@ -1933,8 +1933,8 @@
             {
               "key": "hint_wait_channel_extension",
               "kind": "duration",
-              "label": "Same extension, same channel",
-              "help": "Quiet time per channel and extension, threads aside.",
+              "label": "Repeat in same channel",
+              "help": "Time before a channel gets a hint about the same extension again. Not in threads.",
               "value": "2m",
               "default": "2m",
               "stored": false,
@@ -1976,7 +1976,7 @@
           "scopes": [
             {
               "scope": "github.hint_exempt",
-              "label": "No support hints",
+              "label": "No issue hints for",
               "groups": [
                 "Staff"
               ],
@@ -1985,13 +1985,13 @@
           ]
         },
         {
-          "title": "Fixed replies",
+          "title": "Fix notices",
           "fields": [
             {
               "key": "fixed",
               "kind": "enum",
-              "label": "Fixed replies",
-              "help": "Say so where an issue came up once its fix is published.",
+              "label": "Fix notices",
+              "help": "Post where an issue came up once its fix is published.",
               "value": "off",
               "default": "off",
               "stored": false,
@@ -2024,8 +2024,8 @@
             {
               "key": "fixed_channels",
               "kind": "channels",
-              "label": "Fixed reply channels",
-              "help": "Where fixes are announced; threads under them count too.",
+              "label": "Fix notice channels",
+              "help": "Where fix notices are posted, their threads included.",
               "value": [],
               "default": [],
               "stored": false,
@@ -2050,7 +2050,7 @@
               "key": "fixed_ping",
               "kind": "bool",
               "label": "Ping the asker",
-              "help": "Fixed replies ping who asked.",
+              "help": "Fix notices ping who asked.",
               "value": true,
               "default": true,
               "stored": false,
@@ -2071,7 +2071,7 @@
           "scopes": [
             {
               "scope": "github.fixed_no_ping",
-              "label": "No fixed reply pings",
+              "label": "No fix notice pings for",
               "groups": [
                 "Staff"
               ],
@@ -2098,8 +2098,8 @@
             {
               "key": "mode",
               "kind": "enum",
-              "label": "Mode",
-              "help": "Who may file issues.",
+              "label": "Who can file",
+              "help": "Off: waiting issues aren't sent either.",
               "value": "off",
               "default": "off",
               "stored": false,
@@ -2115,11 +2115,11 @@
                 },
                 {
                   "value": "trusted",
-                  "label": "Trusted"
+                  "label": "Trusted members"
                 },
                 {
                   "value": "on",
-                  "label": "On"
+                  "label": "Everyone"
                 }
               ],
               "channelTypes": [],
@@ -2154,7 +2154,7 @@
           "scopes": [
             {
               "scope": "github.filing_trusted",
-              "label": "Files past limits",
+              "label": "Trusted members",
               "groups": [
                 "Staff"
               ],
@@ -2162,7 +2162,7 @@
             },
             {
               "scope": "github.filing_only",
-              "label": "Filing limited to",
+              "label": "Filing only for",
               "groups": [],
               "isDefault": true
             }
@@ -2174,7 +2174,7 @@
             {
               "key": "member_daily",
               "kind": "int",
-              "label": "Per member",
+              "label": "Daily limit per member",
               "help": "Submitted in 24 hours. 1 to 20.",
               "value": 5,
               "default": 5,
@@ -2195,7 +2195,7 @@
             {
               "key": "server_hourly",
               "kind": "int",
-              "label": "Per hour",
+              "label": "Server limit per hour",
               "help": "Filed for everyone. 1 to 60; the rest waits.",
               "value": 10,
               "default": 10,
@@ -2216,7 +2216,7 @@
             {
               "key": "server_daily",
               "kind": "int",
-              "label": "Per day",
+              "label": "Server limit per day",
               "help": "Filed for everyone. 1 to 300; the rest waits.",
               "value": 50,
               "default": 50,
@@ -2238,7 +2238,7 @@
               "key": "account_age",
               "kind": "duration",
               "label": "Account age",
-              "help": "Least age of the Discord account. 0: any.",
+              "help": "How old the Discord account has to be. 0: any.",
               "value": "1d",
               "default": "1d",
               "stored": false,
@@ -2258,8 +2258,8 @@
             {
               "key": "member_age",
               "kind": "duration",
-              "label": "Member age",
-              "help": "Least time in the server. 0: any.",
+              "label": "Time in server",
+              "help": "How long they have to be in the server. 0: any.",
               "value": "0",
               "default": "0",
               "stored": false,
@@ -2420,7 +2420,7 @@
               "key": "cooldown",
               "kind": "duration",
               "label": "Cooldown",
-              "help": "Least time between two awards to one member.",
+              "help": "Time before a member's next message earns XP.",
               "value": "1m",
               "default": "1m",
               "stored": false,
@@ -2440,8 +2440,8 @@
             {
               "key": "xp_min",
               "kind": "int",
-              "label": "Least XP",
-              "help": "Smallest award; each award is random between the least and the most.",
+              "label": "Minimum XP",
+              "help": "Least XP a message earns; the amount is random.",
               "value": 15,
               "default": 15,
               "stored": false,
@@ -2461,8 +2461,8 @@
             {
               "key": "xp_max",
               "kind": "int",
-              "label": "Most XP",
-              "help": "Largest award.",
+              "label": "Maximum XP",
+              "help": "Most XP a message earns.",
               "value": 25,
               "default": 25,
               "stored": false,
@@ -2489,7 +2489,7 @@
               "key": "reward_roles",
               "kind": "bool",
               "label": "Give reward roles",
-              "help": "Press Resync to give roles to members who already have the level.",
+              "help": "Press Sync roles to give roles to members who already have the level.",
               "value": false,
               "default": false,
               "stored": false,
@@ -2509,7 +2509,7 @@
             {
               "key": "reward_mode",
               "kind": "enum",
-              "label": "Reward roles held",
+              "label": "Reward roles kept",
               "help": "Which reward roles a member keeps as they level up.",
               "value": "stack",
               "default": "stack",
@@ -2566,7 +2566,7 @@
                 },
                 {
                   "value": "channel",
-                  "label": "Set channel"
+                  "label": "One channel"
                 }
               ],
               "channelTypes": [],
@@ -2580,7 +2580,7 @@
               "key": "announce_channel",
               "kind": "channel",
               "label": "Announcement channel",
-              "help": "Level-ups are posted here when announcements go to a set channel.",
+              "help": "Used when Level-up announcements is One channel.",
               "value": null,
               "default": null,
               "stored": false,
@@ -2670,7 +2670,7 @@
           "scopes": []
         },
         {
-          "title": "Exemptions",
+          "title": "Exceptions",
           "fields": [
             {
               "key": "exempt_channels",
@@ -2703,7 +2703,7 @@
           "scopes": [
             {
               "scope": "levels.no_xp",
-              "label": "No XP",
+              "label": "No XP for",
               "groups": [],
               "isDefault": true
             }

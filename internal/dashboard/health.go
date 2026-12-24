@@ -29,7 +29,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 }
 
 // inModulesOrder is rows with the feature modules first, in the modules group's order, as the
-// Modules page lists them; the core services follow in the report's.
+// Features page lists them; the core services follow in the report's.
 func (d *Dashboard) inModulesOrder(rows []core.ModuleHealth) []core.ModuleHealth {
 	if d.modes == nil {
 		return rows

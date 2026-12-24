@@ -198,14 +198,14 @@ const viaLabels: Readonly<Record<string, MessageId>> = {
   upgrade: "settings.via.upgrade",
 };
 
-/** How a revision was written, as shown: "Seed", "CLI", "Dashboard"; "" for none, a new value
+/** How a revision was written, as shown: "First start", "Command line", "Dashboard"; "" for none, a new value
  * as it comes. */
 export function viaLabel(via: string): string {
   const msg = Object.hasOwn(viaLabels, via) ? viaLabels[via] : undefined;
   return msg === undefined ? via : t(msg);
 }
 
-/** How and when the group's revision was written: "cli · 2 minutes ago"; "" for a group never
+/** How and when the group's revision was written: "Command line · 2 minutes ago"; "" for a group never
  * saved. */
 export function writtenLine(group: Group, now: number): string {
   const via = viaLabel(group.via);

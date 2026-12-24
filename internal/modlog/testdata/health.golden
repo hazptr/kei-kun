@@ -1,9 +1,9 @@
 == before ANALYZE: ok
-* Cached messages: Not counted yet
+* Messages kept: Not counted yet
 
 == counted: ok
-* Cached messages: ~2
+* Messages kept: ~2
 
 == no cache table: down
-! down Message cache can't be read
+! down Kept messages can't be read
 

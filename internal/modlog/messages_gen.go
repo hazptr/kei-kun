@@ -20,11 +20,11 @@ func msgCapMessagesHelp() core.Msg {
 	}
 }
 
-// msgHealthCached: "Cached messages"
+// msgHealthCached: "Messages kept"
 func msgHealthCached() core.Msg {
 	return core.Msg{
 		ID:      "modlog.health.cached",
-		Pattern: "Cached messages",
+		Pattern: "Messages kept",
 	}
 }
 
@@ -45,11 +45,11 @@ func msgHealthNotCounted() core.Msg {
 	}
 }
 
-// msgHealthUnreadable: "Message cache can't be read"
+// msgHealthUnreadable: "Kept messages can't be read"
 func msgHealthUnreadable() core.Msg {
 	return core.Msg{
 		ID:      "modlog.health.unreadable",
-		Pattern: "Message cache can't be read",
+		Pattern: "Kept messages can't be read",
 	}
 }
 

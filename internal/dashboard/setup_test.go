@@ -138,7 +138,7 @@ func TestSetupRouteRateLimit(t *testing.T) {
 	t.Parallel()
 	c := newClock()
 	d := setupDashboard(t, dashboard.Deps{Permissions: report{Server: permissions.MembershipIn}}, c)
-	const limited = `{"error":{"code":"rate_limited","message":"Rate limited.","fields":[]}}`
+	const limited = `{"error":{"code":"rate_limited","message":"Too many requests.","fields":[]}}`
 	for i := range 60 {
 		if rec := getSetup(t, d, "192.0.2.1:1234"); rec.Code != http.StatusOK {
 			t.Fatalf("request %d: %d %s", i+1, rec.Code, rec.Body)

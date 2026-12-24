@@ -84,27 +84,27 @@ func msgCapHealth() core.Msg {
 	}
 }
 
-// msgCapHealthHelp: "See each module's health on the overview."
+// msgCapHealthHelp: "See each feature's and service's health on the overview."
 func msgCapHealthHelp() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_health_help",
-		Pattern: "See each module's health on the overview.",
+		Pattern: "See each feature's and service's health on the overview.",
 	}
 }
 
-// msgCapSetup: "View setup"
+// msgCapSetup: "Restart and view setup"
 func msgCapSetup() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_setup",
-		Pattern: "View setup",
+		Pattern: "Restart and view setup",
 	}
 }
 
-// msgCapSetupHelp: "See the binding history and the deployment details on the overview: listen address, web folder, listen error."
+// msgCapSetupHelp: "Restart the bot; see its server links, listen address, web folder and listen error."
 func msgCapSetupHelp() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_setup_help",
-		Pattern: "See the binding history and the deployment details on the overview: listen address, web folder, listen error.",
+		Pattern: "Restart the bot; see its server links, listen address, web folder and listen error.",
 	}
 }
 
@@ -124,11 +124,11 @@ func msgCapUseHelp() core.Msg {
 	}
 }
 
-// msgHealthAuditFailed: "A change couldn't be recorded in the audit log"
+// msgHealthAuditFailed: "A change couldn't be recorded on the Audit page"
 func msgHealthAuditFailed() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.health.audit_failed",
-		Pattern: "A change couldn't be recorded in the audit log",
+		Pattern: "A change couldn't be recorded on the Audit page",
 	}
 }
 

@@ -307,7 +307,7 @@
   "@settings.section.repositories": {
     "description": "Settings form: heading of the section listing the GitHub repositories."
   },
-  "settings.section.references": "References",
+  "settings.section.references": "Issue links",
   "@settings.section.references": {
     "description": "Settings form: heading of the section about replying to issue references such as #123."
   },
@@ -319,11 +319,11 @@
   "@settings.section.embeds": {
     "description": "Settings form: heading of the section about the embed showing one issue or pull request."
   },
-  "settings.section.hints": "Support hints",
+  "settings.section.hints": "Issue hints",
   "@settings.section.hints": {
     "description": "Settings form: heading of the section about pointing members to open issues for the extensions they name."
   },
-  "settings.section.fixed": "Fixed replies",
+  "settings.section.fixed": "Fix notices",
   "@settings.section.fixed": {
     "description": "Settings form: heading of the section about telling a channel that what it asked about is out."
   },
@@ -351,13 +351,13 @@
   "@settings.repositories.alias.help": {
     "description": "Settings form: help under a repository's alias. alias#123 shows the syntax; keep it."
   },
-  "settings.repositories.match.label": "Match",
+  "settings.repositories.match.label": "Extension issues",
   "@settings.repositories.match.label": {
-    "description": "Settings form: label of whether a repository's open issues feed support hints and /ext."
+    "description": "Settings form: label of whether a repository's open issues feed issue hints and /ext."
   },
-  "settings.repositories.match.help": "Its issues feed support hints, and /ext the open ones.",
+  "settings.repositories.match.help": "Its issues are about extensions: used for issue hints, fix notices and /ext.",
   "@settings.repositories.match.help": {
-    "description": "Settings form: help under a repository's match. /ext is a command name."
+    "description": "Settings form: help under a repository's Extension issues choice. /ext is a command name."
   },
   "settings.repositories.match.on": "On",
   "@settings.repositories.match.on": {
@@ -367,33 +367,33 @@
   "@settings.repositories.match.off": {
     "description": "Settings form: match choice: off."
   },
-  "settings.repositories.form_fields.label": "Form fields",
+  "settings.repositories.form_fields.label": "Extension fields",
   "@settings.repositories.form_fields.label": {
     "description": "Settings form: label of the issue-form field labels hints match on."
   },
-  "settings.repositories.form_fields.help": "Issue-form labels hints match, separated by |; empty: titles only.",
+  "settings.repositories.form_fields.help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
   "@settings.repositories.form_fields.help": {
     "description": "Settings form: help under a repository's form fields."
   },
-  "settings.repositories.skip_labels.label": "Labels to leave out",
+  "settings.repositories.skip_labels.label": "Ignored labels",
   "@settings.repositories.skip_labels.label": {
     "description": "Settings form: label of the GitHub issue labels whose issues aren't tied to an extension."
   },
-  "settings.repositories.skip_labels.help": "Issue labels, separated by |; issues with one count for no extension.",
+  "settings.repositories.skip_labels.help": "Issues with one of these labels aren't used, separated by |.",
   "@settings.repositories.skip_labels.help": {
-    "description": "Settings form: help under a repository's labels to leave out. Issues with one of the labels are not shown or counted as an extension's open issues."
+    "description": "Settings form: help under a repository's ignored labels. Issues with one of the labels are not shown or counted as an extension's open issues."
   },
-  "settings.references.label": "References",
+  "settings.references.label": "Issue links",
   "@settings.references.label": {
-    "description": "Settings form: label of the toggle that replies to issue references."
+    "description": "Settings form: label of the toggle that answers issue references."
   },
-  "settings.references.help": "Reply to #123, alias#123 and owner/name#123.",
+  "settings.references.help": "Answer #123, alias#123 and owner/name#123 with the issue.",
   "@settings.references.help": {
-    "description": "Settings form: help under the references toggle. The references show the syntax; keep them."
+    "description": "Settings form: help under the issue links toggle. The references show the syntax; keep them."
   },
-  "settings.reference_scope.label": "Answer in",
+  "settings.reference_scope.label": "Post issue links in",
   "@settings.reference_scope.label": {
-    "description": "Settings form: label of where references are answered: every channel, or the ones picked below."
+    "description": "Settings form: label of where issue links are posted: every channel, or the ones picked below."
   },
   "settings.reference_scope.help": "Threads and forum posts included.",
   "@settings.reference_scope.help": {
@@ -403,17 +403,17 @@
   "@settings.reference_scope.all": {
     "description": "Settings form: reference scope choice: every channel, thread and forum post."
   },
-  "settings.reference_scope.selected": "Selected",
+  "settings.reference_scope.selected": "Selected channels",
   "@settings.reference_scope.selected": {
-    "description": "Settings form: reference scope choice: only the reference channels."
+    "description": "Settings form: issue link choice: only the issue link channels."
   },
-  "settings.reference_channels.label": "Reference channels",
+  "settings.reference_channels.label": "Issue link channels",
   "@settings.reference_channels.label": {
-    "description": "Settings form: label of the channels where references are answered."
+    "description": "Settings form: label of the channels where issue links are posted."
   },
-  "settings.reference_channels.help": "Where references are answered; threads under them count too.",
+  "settings.reference_channels.help": "Where issue links are posted, their threads included.",
   "@settings.reference_channels.help": {
-    "description": "Settings form: help under the reference channels."
+    "description": "Settings form: help under the issue link channels."
   },
   "settings.search.label": "Issue search",
   "@settings.search.label": {
@@ -447,9 +447,9 @@
   "@settings.embed_image.help": {
     "description": "Settings form: help under the card image toggle."
   },
-  "settings.hints.label": "Hints",
+  "settings.hints.label": "Issue hints",
   "@settings.hints.label": {
-    "description": "Settings form: label of the support hints mode."
+    "description": "Settings form: label of the issue hints mode."
   },
   "settings.hints.help": "Point out open and recently fixed issues for the extensions a message names.",
   "@settings.hints.help": {
@@ -467,19 +467,19 @@
   "@settings.hints.on": {
     "description": "Settings form: hints choice: on."
   },
-  "settings.hints.silent": "Hints: Shadow",
+  "settings.hints.silent": "Issue hints: Shadow",
   "@settings.hints.silent": {
-    "description": "Health and the Modules page: the support hints run in Shadow while the module is on: would-be hints are logged, none is posted."
+    "description": "Health and the Features page: the issue hints run in Shadow while the feature is on: would-be hints are logged, none is posted."
   },
   "settings.hint_channels.label": "Hint channels",
   "@settings.hint_channels.label": {
     "description": "Settings form: label of the channels where hints are given."
   },
-  "settings.hint_channels.help": "Where hints are given; threads under them count too.",
+  "settings.hint_channels.help": "Where hints are posted, their threads included.",
   "@settings.hint_channels.help": {
     "description": "Settings form: help under the hint channels."
   },
-  "settings.hint_ignore.label": "Ignored names",
+  "settings.hint_ignore.label": "Ignored extensions",
   "@settings.hint_ignore.label": {
     "description": "Settings form: label of the extension names that never trigger a hint."
   },
@@ -487,27 +487,27 @@
   "@settings.hint_ignore.help": {
     "description": "Settings form: help under the ignored names."
   },
-  "settings.hint_wait_member.label": "Wait per member",
+  "settings.hint_wait_member.label": "Cooldown per member",
   "@settings.hint_wait_member.label": {
-    "description": "Settings form: label of how long a member gets no further support hint after one."
+    "description": "Settings form: label of how long a member gets no further issue hint after one."
   },
-  "settings.hint_wait_member.help": "A member's quiet time after a hint, across channels.",
+  "settings.hint_wait_member.help": "Time before a member gets another hint, in any channel.",
   "@settings.hint_wait_member.help": {
     "description": "Settings form: help under \"Wait per member\"."
   },
-  "settings.hint_wait_member_extension.label": "Same extension, same member",
+  "settings.hint_wait_member_extension.label": "Repeat to same member",
   "@settings.hint_wait_member_extension.label": {
-    "description": "Settings form: label of how long a member gets no further support hint about the extension they were hinted about."
+    "description": "Settings form: label of how long a member gets no further issue hint about the extension they were hinted about."
   },
-  "settings.hint_wait_member_extension.help": "Quiet time per member and extension.",
+  "settings.hint_wait_member_extension.help": "Time before a member gets a hint about the same extension again.",
   "@settings.hint_wait_member_extension.help": {
     "description": "Settings form: help under \"Same extension, same member\"."
   },
-  "settings.hint_wait_channel_extension.label": "Same extension, same channel",
+  "settings.hint_wait_channel_extension.label": "Repeat in same channel",
   "@settings.hint_wait_channel_extension.label": {
-    "description": "Settings form: label of how long a channel gets no further support hint about the same extension, whoever asks."
+    "description": "Settings form: label of how long a channel gets no further issue hint about the same extension, whoever asks."
   },
-  "settings.hint_wait_channel_extension.help": "Quiet time per channel and extension, threads aside.",
+  "settings.hint_wait_channel_extension.help": "Time before a channel gets a hint about the same extension again. Not in threads.",
   "@settings.hint_wait_channel_extension.help": {
     "description": "Settings form: help under \"Same extension, same channel\"."
   },
@@ -519,13 +519,13 @@
   "@settings.hint_fixed_days.help": {
     "description": "Settings form: help under \"Recently fixed issues\"."
   },
-  "settings.fixed.label": "Fixed replies",
+  "settings.fixed.label": "Fix notices",
   "@settings.fixed.label": {
-    "description": "Settings form: label of the fixed replies mode."
+    "description": "Settings form: label of the fix notices mode."
   },
-  "settings.fixed.help": "Say so where an issue came up once its fix is published.",
+  "settings.fixed.help": "Post where an issue came up once its fix is published.",
   "@settings.fixed.help": {
-    "description": "Settings form: help under the fixed replies mode."
+    "description": "Settings form: help under the fix notices mode."
   },
   "settings.fixed.off": "Off",
   "@settings.fixed.off": {
@@ -539,57 +539,57 @@
   "@settings.fixed.on": {
     "description": "Settings form: fixed replies choice: on."
   },
-  "settings.fixed.silent": "Fixed replies: Shadow",
+  "settings.fixed.silent": "Fix notices: Shadow",
   "@settings.fixed.silent": {
-    "description": "Health and the Modules page: the fixed replies run in Shadow while the module is on: would-be replies are logged, none is posted."
+    "description": "Health and the Features page: the fix notices run in Shadow while the feature is on: would-be replies are logged, none is posted."
   },
-  "settings.fixed_channels.label": "Fixed reply channels",
+  "settings.fixed_channels.label": "Fix notice channels",
   "@settings.fixed_channels.label": {
-    "description": "Settings form: label of the channels where fixed replies are given."
+    "description": "Settings form: label of the channels where fix notices are given."
   },
-  "settings.fixed_channels.help": "Where fixes are announced; threads under them count too.",
+  "settings.fixed_channels.help": "Where fix notices are posted, their threads included.",
   "@settings.fixed_channels.help": {
-    "description": "Settings form: help under the fixed reply channels."
+    "description": "Settings form: help under the fix notice channels."
   },
   "settings.fixed_ping.label": "Ping the asker",
   "@settings.fixed_ping.label": {
     "description": "Settings form: label of the toggle that lets a fixed reply ping who asked."
   },
-  "settings.fixed_ping.help": "Fixed replies ping who asked.",
+  "settings.fixed_ping.help": "Fix notices ping who asked.",
   "@settings.fixed_ping.help": {
     "description": "Settings form: help under the ping toggle."
   },
-  "cap_dismiss": "Dismiss hints",
+  "cap_dismiss": "Dismiss issue hints",
   "@cap_dismiss": {
-    "description": "Capability label (github.dismiss): delete a support hint another member got."
+    "description": "Permission label (github.dismiss): delete an issue hint another member got."
   },
-  "cap_dismiss_help": "Dismiss a support hint someone else got; its author always may.",
+  "cap_dismiss_help": "Dismiss an issue hint someone else got; its author always may.",
   "@cap_dismiss_help": {
-    "description": "Capability help (github.dismiss)."
+    "description": "Permission help (github.dismiss)."
   },
-  "scope_hint_exempt": "No support hints",
+  "scope_hint_exempt": "No issue hints for",
   "@scope_hint_exempt": {
-    "description": "Scope label (github.hint_exempt): members whose messages never get a support hint."
+    "description": "Exception label (github.hint_exempt): members whose messages never get an issue hint."
   },
-  "scope_hint_exempt_help": "Their messages never trigger a support hint.",
+  "scope_hint_exempt_help": "Their messages never get an issue hint.",
   "@scope_hint_exempt_help": {
-    "description": "Scope help (github.hint_exempt)."
+    "description": "Exception help (github.hint_exempt)."
   },
-  "scope_reference_limit_exempt": "No reference limit",
+  "scope_reference_limit_exempt": "No issue link limit for",
   "@scope_reference_limit_exempt": {
-    "description": "Scope label (github.reference_limit_exempt): members not counted against the per-member reference limit."
+    "description": "Exception label (github.reference_limit_exempt): members not counted against the issue link limit per member."
   },
-  "scope_reference_limit_exempt_help": "Their issue and pull request references aren't counted against the per-member limit.",
+  "scope_reference_limit_exempt_help": "Their issue links aren't counted against the limit per member.",
   "@scope_reference_limit_exempt_help": {
-    "description": "Scope help (github.reference_limit_exempt)."
+    "description": "Exception help (github.reference_limit_exempt)."
   },
-  "scope_fixed_no_ping": "No fixed reply pings",
+  "scope_fixed_no_ping": "No fix notice pings for",
   "@scope_fixed_no_ping": {
-    "description": "Scope label (github.fixed_no_ping): members a fixed reply never pings."
+    "description": "Exception label (github.fixed_no_ping): members a fix notice never pings."
   },
-  "scope_fixed_no_ping_help": "Fixed replies never ping them. When they answer someone with an issue, that person is pinged.",
+  "scope_fixed_no_ping_help": "Fix notices never ping them. When they answer someone with an issue, that member is pinged.",
   "@scope_fixed_no_ping_help": {
-    "description": "Scope help (github.fixed_no_ping)."
+    "description": "Exception help (github.fixed_no_ping)."
   },
   "health.repositories": "Repositories",
   "@health.repositories": {
@@ -607,17 +607,17 @@
   "@health.token_rejected": {
     "description": "Health problem: GitHub refused the bot's token. GITHUB_TOKEN is the environment variable to set."
   },
-  "health.given_up": "Lookups given up",
+  "health.given_up": "Lookups without answer",
   "@health.given_up": {
     "description": "Health figure: issues asked for that GitHub did not send in time, since the bot started."
   },
-  "health.scope_misses": "Scope cache misses",
+  "health.scope_misses": "Member roles unknown",
   "@health.scope_misses": {
     "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
   },
-  "health.hints": "Hints",
+  "health.hints": "Issue hints",
   "@health.hints": {
-    "description": "Heading of the support hints' health figures, and the subject of their problems."
+    "description": "Heading of the issue hints' health figures, and the subject of their problems."
   },
   "health.sent": "Sent",
   "@health.sent": {
@@ -643,7 +643,7 @@
   "@health.none_yet": {
     "description": "Health figure's value: no support hint would have been sent so far."
   },
-  "health.fixed": "Fixed replies",
+  "health.fixed": "Fix notices",
   "@health.fixed": {
     "description": "Health figure: replies saying that a fix is out, sent since the bot started; also the subject of their problems."
   },
@@ -651,13 +651,13 @@
   "@health.fixes_waiting": {
     "description": "Health figure: closed issues whose fix is not published yet."
   },
-  "health.would_fixed": "Would announce",
+  "health.would_fixed": "Would post",
   "@health.would_fixed": {
-    "description": "Health figure in Shadow: how many fixed replies the bot would have sent."
+    "description": "Health figure in Shadow: how many fix notices the bot would have sent."
   },
-  "health.fixed_no_match": "No repository to match. Turn on Match",
+  "health.fixed_no_match": "No repository with extension issues. Turn on Extension issues",
   "@health.fixed_no_match": {
-    "description": "Health problem of fixed replies: no GitHub repository has the setting Match on, so no issue can be tied to an extension."
+    "description": "Health problem of fix notices: no GitHub repository has the setting Extension issues on, so no issue can be tied to an extension."
   },
   "health.fixed_query": "GitHub query failing",
   "@health.fixed_query": {
@@ -667,7 +667,7 @@
   "@health.replies": {
     "description": "Name of a queue in the GitHub module's health: answers waiting to be sent."
   },
-  "health.items": "Items",
+  "health.items": "Issues and PRs",
   "@health.items": {
     "description": "Health figure: issues and pull requests the bot knows."
   },
@@ -683,15 +683,15 @@
   "@health.rate_reset": {
     "description": "Health figure: when GitHub allows the full number of calls again."
   },
-  "health.backfill_page": "Backfill page",
+  "health.backfill_page": "First read page",
   "@health.backfill_page": {
     "description": "Health figure of a repository: the page the first read of all its issues is at."
   },
-  "health.backfill": "Backfill",
+  "health.backfill": "First read",
   "@health.backfill": {
     "description": "Health figure of a repository: how the first read of all its issues ended; shown only when it was cut short."
   },
-  "health.capped": "Capped",
+  "health.capped": "Cut short: too many issues",
   "@health.capped": {
     "description": "Health figure's value: the repository has more issues than the bot reads."
   },

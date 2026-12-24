@@ -152,11 +152,11 @@ func MsgNotFound() core.Msg {
 	}
 }
 
-// MsgRateLimited: "Rate limited."
+// MsgRateLimited: "Too many requests."
 func MsgRateLimited() core.Msg {
 	return core.Msg{
 		ID:      "webapi.rate_limited",
-		Pattern: "Rate limited.",
+		Pattern: "Too many requests.",
 	}
 }
 

@@ -86,7 +86,7 @@ module's capabilities and scopes appear there without a page of their own.
   OK, *Also needs Ban Members* for a required permission, and *Picker: Ban Members* under a
   capability gating a command Discord's picker hides ([below](#discords-command-permissions)).
   Widening a dangerous grant asks to confirm. `@everyone` is offered only to an everyone-OK grant.
-- **Scopes**: the groups assigned, *Default* or *Changed*, editable by the scope's editor (the
+- **Exceptions**: the groups assigned, *Default* or *Changed*, editable by the scope's editor (the
   module's settings capability).
 - **Not applied**: stale and ignored records, each with *Remove*.
 - **History**: the group's revisions, who saved each and what changed.
@@ -126,9 +126,9 @@ grants.
 ## Scopes on settings pages
 
 Each scope shows on its module's settings page as a read-only line naming the groups assigned to
-it, where the module's own role list used to be: `antispam.exempt` under Anti-spam's Exemptions,
-`levels.no_xp` under Levels' Exemptions, `github.reference_limit_exempt` under References,
-`github.hint_exempt` under Hints and `github.fixed_no_ping` under Fixed replies. No feature has a role list of its own: a role a feature should
+it, where the module's own role list used to be: `antispam.exempt` under Anti-spam's Exceptions,
+`levels.no_xp` under Levels' Exceptions, `github.reference_limit_exempt` under Issue links,
+`github.hint_exempt` under Issue hints and `github.fixed_no_ping` under Fix notices. No feature has a role list of its own: a role a feature should
 skip goes in a custom group assigned to the scope.
 
 ## Catalog
@@ -146,7 +146,7 @@ that may change its groups.
 | `dashboard.use` | dashboard | Use the dashboard | staff | – | sensitive |
 | `dashboard.health` | dashboard | View health | staff | – | – |
 | `dashboard.audit` | dashboard | View dashboard audit | staff | – | – |
-| `dashboard.setup` | dashboard | View setup | – | – | – |
+| `dashboard.setup` | dashboard | Restart and view setup | – | – | – |
 | `shadowlog.view` | shadowlog | View the shadow log | staff | – | sensitive |
 | `status.view` | status | View bot status | staff | – | everyone OK |
 | `mod.cases.view` | mod | View cases | staff | – | sensitive |
@@ -170,25 +170,25 @@ that may change its groups.
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `levels.cards` | levels | Edit level cards | staff | – | – |
 | `levels.import` | levels | Import from Amari | – | – | dangerous |
-| `github.dismiss` | github | Dismiss hints | staff | – | everyone OK |
+| `github.dismiss` | github | Dismiss issue hints | staff | – | everyone OK |
 | `github.connect` | github | Connect GitHub account | – | – | dangerous |
-| `github.filing` | github | Filed issues | staff | – | sensitive |
+| `github.filing` | github | Manage filed issues | staff | – | sensitive |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |
 | `settings.view` | settings | View settings | staff | – | – |
-| `settings.shared` | settings | Edit Shared settings | staff | – | – |
-| `settings.modules` | settings | Edit Modules settings | staff | – | – |
-| `settings.antispam` | settings | Edit Anti-spam settings | staff | – | – |
-| `settings.modlog` | settings | Edit Logging settings | staff | – | – |
-| `settings.extensions` | settings | Edit Extensions settings | staff | – | – |
-| `settings.extannounce` | settings | Edit Extension announcements settings | staff | – | – |
-| `settings.extlookup` | settings | Edit Extension lookup settings | staff | – | – |
-| `settings.github` | settings | Edit GitHub settings | staff | – | – |
-| `settings.filing` | settings | Edit Issue filing settings | staff | – | – |
-| `settings.tags` | settings | Edit Tags settings | staff | – | – |
-| `settings.levels` | settings | Edit Levels settings | staff | – | – |
-| `settings.mod` | settings | Edit Moderation settings | staff | – | – |
-| `settings.emoji` | settings | Edit Emoji settings | staff | – | – |
+| `settings.shared` | settings | Edit settings: General | staff | – | – |
+| `settings.modules` | settings | Edit settings: Features | staff | – | – |
+| `settings.antispam` | settings | Edit settings: Anti-spam | staff | – | – |
+| `settings.modlog` | settings | Edit settings: Logging | staff | – | – |
+| `settings.extensions` | settings | Edit settings: Extension list | staff | – | – |
+| `settings.extannounce` | settings | Edit settings: Extension announcements | staff | – | – |
+| `settings.extlookup` | settings | Edit settings: Extension lookup | staff | – | – |
+| `settings.github` | settings | Edit settings: GitHub | staff | – | – |
+| `settings.filing` | settings | Edit settings: Issue filing | staff | – | – |
+| `settings.tags` | settings | Edit settings: Tags | staff | – | – |
+| `settings.levels` | settings | Edit settings: Levels | staff | – | – |
+| `settings.mod` | settings | Edit settings: Moderation | staff | – | – |
+| `settings.emoji` | settings | Edit settings: Emoji | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |
 
@@ -196,13 +196,13 @@ that may change its groups.
 |---|---|---|---|---|
 | `mod.protected` | mod | No mod actions on | staff | `access.manage` |
 | `mod.lock_exempt` | mod | Can write when locked | staff | `access.manage` |
-| `antispam.exempt` | antispam | Anti-spam exempt | staff | `settings.antispam` |
-| `autoresp.exempt` | autoresp | No auto responses | – | `access.manage` |
-| `levels.no_xp` | levels | No XP | – | `settings.levels` |
-| `github.hint_exempt` | github | No support hints | staff | `settings.github` |
-| `github.reference_limit_exempt` | github | No reference limit | staff | `settings.github` |
-| `github.fixed_no_ping` | github | No fixed reply pings | staff | `settings.github` |
-| `github.filing_trusted` | github | Files past limits | staff | `settings.filing` |
-| `github.filing_only` | github | Filing limited to | – | `settings.filing` |
+| `antispam.exempt` | antispam | No anti-spam for | staff | `settings.antispam` |
+| `autoresp.exempt` | autoresp | No auto responses for | – | `access.manage` |
+| `levels.no_xp` | levels | No XP for | – | `settings.levels` |
+| `github.hint_exempt` | github | No issue hints for | staff | `settings.github` |
+| `github.reference_limit_exempt` | github | No issue link limit for | staff | `settings.github` |
+| `github.fixed_no_ping` | github | No fix notice pings for | staff | `settings.github` |
+| `github.filing_trusted` | github | Trusted members | staff | `settings.filing` |
+| `github.filing_only` | github | Filing only for | – | `settings.filing` |
 
 <!-- catalog:end -->

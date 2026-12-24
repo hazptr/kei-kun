@@ -1191,7 +1191,7 @@ func TestCheckFailing(t *testing.T) {
 		if e.logs.count("WARN binding: application check failed") != 1 || e.logs.count("DEBUG binding: application check failed") != 1 {
 			t.Errorf("logs = %q", e.logs.all)
 		}
-		wantHealth(t, e.g, core.StateDegraded, "Discord doesn't answer the check of the application")
+		wantHealth(t, e.g, core.StateDegraded, "No answer from Discord about the application")
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		wantHealth(t, e.g, core.StateDegraded, "Not in a server yet. Add the bot to yours")

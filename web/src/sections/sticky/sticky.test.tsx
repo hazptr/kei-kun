@@ -230,7 +230,7 @@ describe("sticky form", () => {
       channelId: rules,
     }));
     const { user, router } = render(api, `/m/sticky/${rules}`);
-    const link = await screen.findByRole("link", { name: "Open message" });
+    const link = await screen.findByRole("link", { name: "Jump" });
     expect(link.getAttribute("href")).toBe(sticky().post.url);
     expect(screen.getByText("Posted")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Delete" }));

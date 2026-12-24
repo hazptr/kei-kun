@@ -351,7 +351,7 @@ func TestAfterStart(t *testing.T) {
 	for _, f := range e.Fields {
 		fields = append(fields, f.Name+": "+f.Value)
 	}
-	if e.Title != "Module modes changed" || len(fields) != 1 ||
+	if e.Title != "Features changed" || len(fields) != 1 ||
 		!strings.HasPrefix(fields[0], "antispam: On → Shadow · <@42> · <t:") {
 		t.Errorf("start post %q: %q, want antispam's change alone (tags is down)", e.Title, fields)
 	}
@@ -511,7 +511,7 @@ func TestRestartHangs(t *testing.T) {
 	})
 }
 
-// TestModesView: the Modules page's view lists each feature module with the modes it offers,
+// TestModesView: the Features page's view lists each feature module with the modes it offers,
 // the mode it runs in, the one stored now, its settings group, modlog's log categories that post,
 // and the modules group's problems.
 func TestModesView(t *testing.T) {
@@ -545,7 +545,7 @@ func TestModesView(t *testing.T) {
 	for _, m := range byName["modlog"].Posting {
 		posting = append(posting, m.Pattern)
 	}
-	if !slices.Equal(posting, []string{"Messages", "Mod actions"}) || byName["tags"].Posting != nil {
+	if !slices.Equal(posting, []string{"Messages", "Mod log"}) || byName["tags"].Posting != nil {
 		t.Errorf("modlog posting %q, tags %v", posting, byName["tags"].Posting)
 	}
 	// modlog On with no log channel set (ADR 0020 §7's rollout state) posts nothing: empty, not
@@ -577,8 +577,8 @@ func TestSilentLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"github.hints": "Hints: Shadow",
-		"github.fixed": "Fixed replies: Shadow",
+		"github.hints": "Issue hints: Shadow",
+		"github.fixed": "Fix notices: Shadow",
 	}
 	if got := slices.Sorted(maps.Keys(text.silent)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
 		t.Errorf("inner switches %q, want %q", got, slices.Sorted(maps.Keys(want)))

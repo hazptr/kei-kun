@@ -258,11 +258,11 @@ func msgCapConnectHelp() core.Msg {
 	}
 }
 
-// msgCapFiling: "Filed issues"
+// msgCapFiling: "Manage filed issues"
 func msgCapFiling() core.Msg {
 	return core.Msg{
 		ID:      "filing.cap_filing",
-		Pattern: "Filed issues",
+		Pattern: "Manage filed issues",
 	}
 }
 
@@ -926,11 +926,11 @@ func msgProblemArchived() core.Msg {
 	}
 }
 
-// msgProblemForbidden: "Access refused. Allow fine-grained tokens in the organisation's settings."
+// msgProblemForbidden: "Access refused. Allow fine-grained tokens in the organization's settings."
 func msgProblemForbidden() core.Msg {
 	return core.Msg{
 		ID:      "filing.problem.forbidden",
-		Pattern: "Access refused. Allow fine-grained tokens in the organisation's settings.",
+		Pattern: "Access refused. Allow fine-grained tokens in the organization's settings.",
 	}
 }
 
@@ -1201,11 +1201,11 @@ func msgRevoking() core.Msg {
 	}
 }
 
-// msgScopeOnly: "Filing limited to"
+// msgScopeOnly: "Filing only for"
 func msgScopeOnly() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_only",
-		Pattern: "Filing limited to",
+		Pattern: "Filing only for",
 	}
 }
 
@@ -1217,27 +1217,27 @@ func msgScopeOnlyHelp() core.Msg {
 	}
 }
 
-// msgScopeTrusted: "Files past limits"
+// msgScopeTrusted: "Trusted members"
 func msgScopeTrusted() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted",
-		Pattern: "Files past limits",
+		Pattern: "Trusted members",
 	}
 }
 
-// msgScopeTrustedHelp: "In the mode Trusted only they file issues. Limits per member don't apply."
+// msgScopeTrustedHelp: "No limits per member. They are the trusted members of Who can file."
 func msgScopeTrustedHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted_help",
-		Pattern: "In the mode Trusted only they file issues. Limits per member don't apply.",
+		Pattern: "No limits per member. They are the trusted members of Who can file.",
 	}
 }
 
-// msgShadow: "GitHub runs in shadow mode."
+// msgShadow: "GitHub is in Shadow."
 func msgShadow() core.Msg {
 	return core.Msg{
 		ID:      "filing.shadow",
-		Pattern: "GitHub runs in shadow mode.",
+		Pattern: "GitHub is in Shadow.",
 	}
 }
 

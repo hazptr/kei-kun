@@ -62,10 +62,10 @@ describe("member page's Levels panel in en-XA", () => {
       }),
       { path: `/members/${ana}`, sections: [section] },
     );
-    await user.click(await screen.findByRole("button", { name: pseudo("Resync roles") }));
+    await user.click(await screen.findByRole("button", { name: pseudo("Sync roles") }));
     await screen.findByText(pseudo("Members: {count}", { count: 1 }));
     expectNoEnglish(renderedTexts(), values);
-    await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Sync") }));
     await screen.findByRole("status");
     expectNoEnglish(renderedTexts(), values);
 

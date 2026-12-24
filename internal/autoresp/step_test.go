@@ -545,7 +545,7 @@ func TestStepAccessMiss(t *testing.T) {
 	if v := e.step(chanA, "help"); v != core.Claim {
 		t.Errorf("verdict %v", v)
 	}
-	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Access cache misses") != "1" {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Member roles unknown") != "1" {
 		t.Errorf("health %+v", h)
 	}
 }

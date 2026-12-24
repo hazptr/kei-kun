@@ -225,7 +225,7 @@ func TestAPIRouting(t *testing.T) {
 		},
 		{
 			"admin route, not admin", d, "PATCH", "/api/m/things/things/7", `{}`, 403,
-			`{"error":{"code":"missing_capability","message":"Needs View setup.","fields":[],"data":{"capability":"dashboard.setup"}}}`, "",
+			`{"error":{"code":"missing_capability","message":"Needs Restart and view setup.","fields":[],"data":{"capability":"dashboard.setup"}}}`, "",
 		},
 		{"admin route, admin", admin, "PATCH", "/api/m/things/things/7", `{}`, 200, `{"id":"7","viewer":"","tags":[]}`, ""},
 		{

@@ -140,7 +140,7 @@ called without arguments: its text, its embed and its own [placeholders](tags.md
 rename, and an edit of the tag counts from the next answer.
 
 - Everything else is the rule's: its channels, roles, cooldown, reply and *Delete message*. The tag's
-  allowed roles, cooldown and *Delete prefix call* play no part, and its uses don't count.
+  allowed roles, cooldown and *Delete command message* play no part, and its uses don't count.
 - *Show extension* and `From the image` go under the tag's text, above its embed. The text is cut to
   make room for them, the embed never.
 - Pings are as for a text. A link in the author's name shows no preview.
@@ -193,7 +193,7 @@ The Auto responses section, under `dashboard.use`, has four pages:
   scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
   changed it.
 - **Import** (`/m/autoresp/import`, `autoresp.import`): a file with Carl-bot's triggers and *Replace
-  differing rules*. *Dry run* shows the report without writing; *Import* then runs the same file and
+  differing rules*. *Preview* shows the report without writing; *Import* then runs the same file and
   choice. See [Import](#import).
 
 Without `autoresp.manage` the fields are read only, and the switches, Test and Delete are left out.
@@ -228,7 +228,7 @@ Errors:
 - `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `auto response help: edit`.
-An import is one entry with its counts (`auto responses import: 12 created, …`, `; dry run` for one).
+An import is one entry with its counts (`auto responses import: 12 created, …`, `; preview` for one).
 
 ## Import
 
@@ -351,7 +351,7 @@ start; [architecture.md](architecture.md#module-modes)):
 - **Changes racing each other** run one at a time, so the limits hold.
 
 **Health**: *Active rules* (enabled and valid, of all), and when above 0 *Messages not deleted*,
-*Paused channels* and *Access cache misses* (an exemption the caches couldn't tell, read as not
+*Paused channels* and *Member roles unknown* (an exemption the caches couldn't tell, read as not
 exempt) and *Rules reading images* (enabled ones), then the queue *Replies*.
 
 **Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT

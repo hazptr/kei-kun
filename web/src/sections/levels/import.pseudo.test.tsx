@@ -73,7 +73,7 @@ describe("import page in en-XA", () => {
       screen.getByLabelText(pseudo("Export file")),
       new File(["{}"], "a.json", { type: "application/json" }),
     );
-    await user.click(screen.getByRole("button", { name: pseudo("Dry run") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Preview") }));
     await screen.findByRole("heading", { name: pseudo("Report") });
     expectNoEnglish(texts(), values);
     const options = within(screen.getByRole("combobox")).getAllByRole("option");

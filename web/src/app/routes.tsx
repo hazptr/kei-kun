@@ -15,7 +15,7 @@ import { t } from "./strings";
 
 /**
  * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>,
- * the Access page at /access, /modules (the Modules page, in the settings section), each
+ * the Access page at /access, /modules (the Features page, in the settings section), each
  * bundled section under /m/<name>/ behind SectionGate (paths it doesn't define are Not found),
  * and an unavailable page for /m/<anything else>. AuthGate is the root, so no page renders signed
  * out.
@@ -53,7 +53,7 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
             },
             { path: "members/:id", element: <MemberPage /> },
             { path: "access", element: <CapGate cap={CapUse} page={<AccessPage />} /> },
-            // The Modules page (ADR 0020 §5) is the settings section's page of the modules group.
+            // The Features page (ADR 0020 §5) is the settings section's page of the modules group.
             { path: "modules", element: <Navigate to="/m/settings/modules" replace /> },
             ...sections.map(
               (s): RouteObject => ({

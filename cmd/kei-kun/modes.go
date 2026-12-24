@@ -84,7 +84,7 @@ type discordOut struct {
 
 // featureBuild builds the feature modules of one buildHost in their modes (ADR 0020 §1, §4) and
 // records what it built, for the host's Config.Modules, the runs saved once the host started, and
-// the Modules page.
+// the Features page.
 type featureBuild struct {
 	ctx     context.Context //nolint:containedctx // buildHost's, for Resume, during buildHost only
 	set     botSettings
@@ -279,8 +279,8 @@ func newFieldText(catalog *i18n.Catalog, guild snowflake.ID) (fieldText, error) 
 }
 
 // silentLabel names an inner switch by its setting key ("github.hints") as its silent state reads
-// ("Hints: Shadow"): what core.Health.Silent's keys show as on /status, the Overview and the
-// Modules page (ADR 0020 §1). A key that is no inner switch reads as itself.
+// ("Issue hints: Shadow"): what core.Health.Silent's keys show as on /status, the Overview and the
+// Features page (ADR 0020 §1). A key that is no inner switch reads as itself.
 func (t fieldText) silentLabel(key string) core.Msg {
 	if m, ok := t.silent[key]; ok {
 		return m
@@ -299,7 +299,7 @@ func (t fieldText) label(key string) core.Msg {
 	return core.Literal(key)
 }
 
-// modesView gives the dashboard's Modules page the feature modules: their modes offered, the mode
+// modesView gives the dashboard's Features page the feature modules: their modes offered, the mode
 // each runs in and the one stored now (the modules group, read per call), since when each runs
 // so, its settings group, the logs modlog posts (its settings and shared, read per call), and the
 // group's problems.

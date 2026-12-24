@@ -24,8 +24,8 @@ autovacuum; "Not counted yet" on a fresh table) and is Down when the cache can't
 An empty variable falls back to `LOG_CHANNEL_ID`; a category with neither is off. The variables seed
 the `modlog` group's `log_messages`, `log_members` and `log_member_updates` and the `shared` group's `log_mod`
 on the first start; after that the database holds them. On the
-settings page an unset log channel reads *Off* ("No channel: off."), and the Modules page's
-`modlog` row lists the categories that post (`Posting: Messages, Mod actions`, or `Posting: off`).
+settings page an unset log channel reads *Off* ("No channel: off."), and the Features page's
+`modlog` row lists the categories that post (`Posting: Messages, Mod log`, or `Posting: off`).
 
 ## Message cache
 

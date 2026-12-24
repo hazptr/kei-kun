@@ -1,9 +1,9 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/modes",
-  "start_title": "Module modes changed",
+  "start_title": "Features changed",
   "@start_title": {
-    "description": "Mod log embed title, posted once at start: the feature modules whose mode (off, shadow, on) differs from the bot's last run, one field each."
+    "description": "Mod log embed title, posted once at start: the features whose mode (off, shadow, on) differs from the bot's last run, one field each."
   },
   "mode": "{mode, select, off {Off} shadow {Shadow} on {On} other {Unknown}}",
   "@mode": {

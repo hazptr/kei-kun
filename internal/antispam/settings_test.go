@@ -101,11 +101,11 @@ func TestSettingsMessages(t *testing.T) {
 		{
 			func(s *Settings) { s.HoneypotAction, s.HoneypotDeleteSpan = ActionSoftban, 0 },
 			"honeypot_delete_messages: must be above 0 when honeypot_action is softban",
-			"Delete history must be above 0 when Action is Softban.",
+			"Delete messages must be above 0 when Honeypot action is Softban.",
 		},
 		{
 			func(s *Settings) { s.HoneypotDeleteSpan = 8 * duration.Day },
-			"honeypot_delete_messages: must be between 0 and 1w", "Delete history must be between 0 and 1w.",
+			"honeypot_delete_messages: must be between 0 and 1w", "Delete messages must be between 0 and 1w.",
 		},
 		{
 			func(s *Settings) { s.DupTimeout = 28 * duration.Day },
@@ -113,11 +113,11 @@ func TestSettingsMessages(t *testing.T) {
 		},
 		{
 			func(s *Settings) { s.Dup.Channels = 1 },
-			"duplicate_channels: must be at least 2", "Channels must be at least 2.",
+			"duplicate_channels: must be at least 2", "Channel count must be at least 2.",
 		},
 		{
 			func(s *Settings) { s.Dup.Window = 0 },
-			"duplicate_window: must be above 0", "Window must be above 0.",
+			"duplicate_window: must be above 0", "Time window must be above 0.",
 		},
 		{
 			func(s *Settings) { s.DupMinTextLen = 0 },

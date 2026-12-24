@@ -64,7 +64,7 @@ func TestHealthHeld(t *testing.T) {
 	h.set.set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
 	h.queue(testURL, update("Alpha"))
 	h.invalidIndex()
-	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unused routes") != "" {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Repositories not read") != "" {
 		t.Errorf("health while the index is invalid = %s", healthtest.Text(&hl))
 	}
 }

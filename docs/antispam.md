@@ -8,8 +8,8 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-the [honeypot notice](#honeypot-notice)'s status and, when nonzero, *Posts forgotten* and *Bursts
-forgotten* ([below](#cross-channel-duplicates)); the dashboard adds *Tracked posts*, *Old notice*
+the [honeypot notice](#honeypot-notice)'s status and, when nonzero, *Messages forgotten early* and *Spammers
+forgotten early* ([below](#cross-channel-duplicates)); the dashboard adds *Messages remembered*, *Old notice*
 while one couldn't be deleted, and the queue *Actions*.
 
 ## Who is checked
@@ -268,12 +268,12 @@ restart.
 The detector holds at most 100 000 posts (keys stored as 64-bit hashes; ~22 MiB at the bound). Past
 that it forgets the oldest post whoever sent it, so under a flood the effective window is shorter
 than `DUPLICATE_WINDOW` (about 33 s at 3000 posts a second). Each post forgotten while still inside
-the window is counted (*Posts forgotten*), warned about at most once a minute (`duplicate detector
+the window is counted (*Messages forgotten early*), warned about at most once a minute (`duplicate detector
 full, oldest posts forgotten`) and makes health Degraded for a minute (`Too many messages: duplicates
 checked over 33 s only`). The burst claims (late copies, honeypot repeats) keep at most 16 384 settled claims (~6 MiB); past
-that the earliest settled is forgotten (*Bursts forgotten*, `Too many spammers at once: some may be
+that the earliest settled is forgotten (*Spammers forgotten early*, `Too many spammers at once: some may be
 counted twice`, Degraded for a minute), and a later copy from that member starts a new run. Claims whose action is still queued
-or running are never forgotten. Health also shows *Tracked posts*, the posts held; the 100 000 counts
+or running are never forgotten. Health also shows *Messages remembered*, the posts held; the 100 000 counts
 places in arrival order, including those of runs a trigger cleared until they age out, so the
 detector can be full with fewer posts tracked.
 
@@ -425,7 +425,7 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
 ## Shadow mode
 
 Anti-spam's shadow mode is its **module mode** Shadow ([ADR 0020](adr/0020-module-modes.md); the
-`modules` group's `antispam` key, Off by default, set on the dashboard's Modules page and applied at
+`modules` group's `antispam` key, Off by default, set on the dashboard's Features page and applied at
 the next start). In Shadow anti-spam takes **no action on Discord**: no ban,
 unban, timeout or delete, no case, no role ping. Everything else still happens: detection, the
 `honeypot_hits` row (with `shadow = true`), the process log line and the grey `… skipped (shadow mode)` alert. Repeats
@@ -443,7 +443,7 @@ anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads O
 Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
 Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
 honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page shows the
-scope's groups as a read-only line under Exemptions; they are edited in the `access` group.
+scope's groups as a read-only line under Exceptions; they are edited in the `access` group.
 
 ## Configuration
 

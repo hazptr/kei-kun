@@ -34,7 +34,7 @@ The `github` settings group: the repositories (at most 10 records of `repo`, `al
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
 with `settings.github` (the settings page shows each as a read-only line, the reference limit's
-under References, the hints' under Hints, the pings' under Fixed replies; members who aren't staff go in a custom group assigned
+under Issue links, the hints' under Issue hints, the pings' under Fix notices; members who aren't staff go in a custom group assigned
 to it). `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
@@ -241,7 +241,7 @@ stored `since` without a backfill. Readers use rows only in `ok` and `renamed`.
 `https://github.com/<full_name>/issues/<n>`, `/pull/<n>` for a pull request, so a renamed repository
 names and links its current name. `github_items` keeps no URL.
 
-**Form fields** (`formfield.go`, pure): with `form_fields` set, each item's body is read at upsert for
+**Extension fields** (`formfield.go`, pure): with `form_fields` set, each item's body is read at upsert for
 the answer of the first configured label it has a heading for: line endings made `\n`, a heading is a
 line `### <label>` outside a fenced code block (```` ``` ```` or `~~~`, up to three spaces indented,
 closed by the same marker), labels compared after trimming, NFKC and case folding; the answer is the
@@ -261,11 +261,11 @@ below).
 
 **Purge**: hint and dismissal rows older than 90 days are deleted once a day.
 
-**Health**, with repositories and a token: *Items* of all repositories, the oldest *Last sync* (in
-memory) and *Calls left* with *Limit resets* once a response reported it; *Lookups given up* once one
+**Health**, with repositories and a token: *Issues and PRs* of all repositories, the oldest *Last sync* (in
+memory) and *Calls left* with *Limit resets* once a response reported it; *Lookups without answer* once one
 was, and *Extensions used* while the catalog is cut ([Catalog](#catalog)). Then a group per
-repository, named by its `full_name` (its key when renamed): *Items*, *Last sync*, the *Backfill page*
-while it runs or *Backfill* `Capped`, and a failure's *Error*, *Failures in a row* and *Next try*.
+repository, named by its `full_name` (its key when renamed): *Issues and PRs*, *Last sync*, the *First read page*
+while it runs or *First read* `Cut short: too many issues`, and a failure's *Error*, *Failures in a row* and *Next try*.
 Degraded, `GitHub token rejected` first, while the token is rejected; while `hints` is on or in Shadow
 and hints have nothing to match, one problem leading to the page that fixes it:
 
@@ -365,7 +365,7 @@ used*).
 **The map**: the open issues, not pull requests, of the repositories with `match` `on` whose rows are
 in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is listed under every
 extension its title or its `form_value` names, once each. One with a label of the repository's
-`skip_labels` (*Labels to leave out*; compared after trimming, NFKC and case folding) is left out: it is
+`skip_labels` (*Ignored labels*; compared after trimming, NFKC and case folding) is left out: it is
 in no hint, no `/ext` answer, no auto response's extension line and none of their counts, while
 `/issue`, references and live lookups still find it. Per extension the map keeps the count and
 the newest 3 (newest updated first; a tie keeps the repository first in settings order, then the
@@ -645,7 +645,7 @@ one repository and a published snapshot ([Catalog](#catalog)) are needed. Only m
 as for references: default messages and replies, not from bots, webhooks or the system.
 
 **Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
-a guild or role the cache lacks, is in no scope, so is hinted and counted in `Scope cache misses`).
+a guild or role the cache lacks, is in no scope, so is hinted and counted in `Member roles unknown`).
 
 **What is read** (`hints.go`, pure): the message's content without [References](#references)' skipped
 text; for the first message of a forum post (its ID is the thread's), the post's name before it. A
@@ -716,10 +716,10 @@ no would-be hint holds back a real one), is logged at info (`would hint`, `chann
 (*Would hint*: the issues, with a link to the channel, newest first). A fixed issue reads
 `owner/name#123 (fixed: Example Scans 1.6.33)` there, in the log and in the shadow log. Nothing is queued.
 
-**Health**, while `hints` is on or in Shadow: the group *Hints* with *Sent* and *Dismissed* (hints
+**Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent* and *Dismissed* (hints
 `Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
 Degraded while hints have nothing to match ([Index](#index)). While hints
-alone are in Shadow, the row's silent switches name it (*Hints: Shadow*); a module in Shadow shows the mode
+alone are in Shadow, the row's silent switches name it (*Issue hints: Shadow*); a module in Shadow shows the mode
 instead.
 
 ### Dismiss

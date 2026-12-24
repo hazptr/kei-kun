@@ -70,12 +70,12 @@ func msgAuditImport(created, replaced, unchanged, conflicts, skipped int) core.M
 	}
 }
 
-// msgAuditImportDry: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run"
+// msgAuditImportDry: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; preview"
 func msgAuditImportDry(created, replaced, unchanged, conflicts, skipped int) core.Msg {
 	return core.Msg{
 		ID:      "autoresp.audit_import_dry",
 		Args:    []core.Arg{{Name: "created", Value: created}, {Name: "replaced", Value: replaced}, {Name: "unchanged", Value: unchanged}, {Name: "conflicts", Value: conflicts}, {Name: "skipped", Value: skipped}},
-		Pattern: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run",
+		Pattern: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; preview",
 	}
 }
 
@@ -171,11 +171,11 @@ func msgGroupReserved(name string) core.Msg {
 	}
 }
 
-// msgHealthAccessMisses: "Access cache misses"
+// msgHealthAccessMisses: "Member roles unknown"
 func msgHealthAccessMisses() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.health.access_misses",
-		Pattern: "Access cache misses",
+		Pattern: "Member roles unknown",
 	}
 }
 
@@ -498,11 +498,11 @@ func msgSampleLong(max int) core.Msg {
 	}
 }
 
-// msgScopeExempt: "No auto responses"
+// msgScopeExempt: "No auto responses for"
 func msgScopeExempt() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.scope_exempt",
-		Pattern: "No auto responses",
+		Pattern: "No auto responses for",
 	}
 }
 

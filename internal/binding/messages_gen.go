@@ -4,11 +4,11 @@ package binding
 
 import "github.com/hazptr/kei-kun/internal/core"
 
-// msgHealthCheckFailing: "Discord doesn't answer the check of the application"
+// msgHealthCheckFailing: "No answer from Discord about the application"
 func msgHealthCheckFailing() core.Msg {
 	return core.Msg{
 		ID:      "binding.health.check_failing",
-		Pattern: "Discord doesn't answer the check of the application",
+		Pattern: "No answer from Discord about the application",
 	}
 }
 

@@ -50,7 +50,7 @@ type botSettings struct {
 	registry *settings.Registry
 	// modes are the feature modules' modes, the modules group read key by key at start
 	// (settings.ModesOf: a value that doesn't read is Off), modeProblems what didn't read, and
-	// modulesGroup the group, which the Modules page and the start's post read (nil in tests that
+	// modulesGroup the group, which the Features page and the start's post read (nil in tests that
 	// build settings by hand).
 	modes        map[string]core.Mode
 	modeProblems []core.FieldError

@@ -283,7 +283,7 @@ describe("the verdict", () => {
     show([], { gateway: { state, latencyMs: 0 } });
     expect((await verdict()).textContent).toBe("1 problem");
     const [row] = problems();
-    expect(heading(row)).toBe("Gateway");
+    expect(heading(row)).toBe("Discord");
     expect(row?.textContent).toContain(label);
     expect(row?.textContent).toContain(badge);
     expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
@@ -413,15 +413,15 @@ describe("a status that stops coming", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Internal error");
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No modules")).toBeDefined();
+    expect(await screen.findByText("No features")).toBeDefined();
   });
 });
 
 describe("the title line", () => {
   it("has the gateway's latency, the uptime and the version", async () => {
     show([]);
-    const line = (await screen.findByText("Gateway")).closest("div");
-    expect(line?.textContent).toBe("Gateway 42 msUp 3d 4hVersion v1.2.3");
+    const line = (await screen.findByText("Discord")).closest("div");
+    expect(line?.textContent).toBe("Discord 42 msUp 3d 4hVersion v1.2.3");
   });
 
   it("says Connected before the first heartbeat", async () => {
@@ -431,14 +431,14 @@ describe("the title line", () => {
 });
 
 describe("the features", () => {
-  it("link to the section, else the settings group, else the Modules page", async () => {
+  it("link to the section, else the settings group, else the Features page", async () => {
     show(
       [
         moduleRow({ module: "tags", label: "Tags", mode: "on", group: "tags" }),
         moduleRow({ module: "antispam", label: "Anti-spam", mode: "on", group: "antispam" }),
         moduleRow({ module: "extlookup", label: "Extension lookup", mode: "on" }),
-        moduleRow({ module: "extensions", label: "Extensions", group: "extensions" }),
-        moduleRow({ module: "router", label: "Interactions" }),
+        moduleRow({ module: "extensions", label: "Extension list", group: "extensions" }),
+        moduleRow({ module: "router", label: "Command handling" }),
       ],
       {},
       editor(),
@@ -515,7 +515,7 @@ describe("the details", () => {
     state: "degraded",
     groups: [
       group(
-        headline("Items", text("22,396")),
+        headline("Issues and PRs", text("22,396")),
         headline("Calls left", { text: "3,120 / 5,000", n: 3120, of: 5000 }),
         headline("Notice", { text: "Posted", url: "https://discord.com/channels/1/2/3" }),
         figure("Resets", { text: "", at: "2026-12-12T17:07:00Z" }),

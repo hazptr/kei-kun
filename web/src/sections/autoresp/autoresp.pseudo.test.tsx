@@ -138,7 +138,7 @@ describe("auto responses in en-XA", () => {
       screen.getByLabelText(pseudo("File")),
       new File(["{}"], "dry.json", { type: "application/json" }),
     );
-    await user.click(screen.getByRole("button", { name: pseudo("Dry run") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Preview") }));
     await screen.findByText("helpers only");
     // The report's lines come as the server writes them.
     const lines = report.lines.flatMap((l) => [l.name, l.detail, ...l.translated, ...l.off]);

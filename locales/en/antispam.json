@@ -115,11 +115,11 @@
   "@settings.section.alerts": {
     "description": "Settings form: heading of the section about anti-spam's alerts in the mod log."
   },
-  "settings.section.exemptions": "Exemptions",
+  "settings.section.exemptions": "Exceptions",
   "@settings.section.exemptions": {
-    "description": "Anti-spam settings section: the line naming the groups anti-spam skips (the antispam.exempt scope), edited on the Access page."
+    "description": "Anti-spam settings section: the line naming the groups anti-spam skips (the antispam.exempt exception), edited on the Access page."
   },
-  "settings.honeypot_channel.label": "Channel",
+  "settings.honeypot_channel.label": "Honeypot channel",
   "@settings.honeypot_channel.label": {
     "description": "Settings form: label of the honeypot channel."
   },
@@ -127,11 +127,11 @@
   "@settings.honeypot_channel.help": {
     "description": "Settings form: help under the honeypot channel: whoever posts there is acted on."
   },
-  "settings.honeypot_action.label": "Action",
+  "settings.honeypot_action.label": "Honeypot action",
   "@settings.honeypot_action.label": {
     "description": "Settings form: label of what happens to a member who posts in the honeypot channel."
   },
-  "settings.honeypot_action.help": "softban bans and unbans at once, deleting recent messages.",
+  "settings.honeypot_action.help": "Softban bans and unbans at once, deleting recent messages.",
   "@settings.honeypot_action.help": {
     "description": "Settings form: help under the honeypot action. softban is the choice's value as the CLI writes it."
   },
@@ -143,11 +143,11 @@
   "@settings.honeypot_action.softban": {
     "description": "Settings form: honeypot action choice: ban and unban at once, which deletes the member's recent messages."
   },
-  "settings.honeypot_delete_messages.label": "Delete history",
+  "settings.honeypot_delete_messages.label": "Delete messages",
   "@settings.honeypot_delete_messages.label": {
     "description": "Settings form: label of how much of the member's recent message history the honeypot ban deletes."
   },
-  "settings.honeypot_delete_messages.help": "Message history deleted with the ban.",
+  "settings.honeypot_delete_messages.help": "How far back their messages are deleted.",
   "@settings.honeypot_delete_messages.help": {
     "description": "Settings form: help under the honeypot's delete history."
   },
@@ -183,7 +183,7 @@
   "@settings.honeypot_notice_text.placeholder": {
     "description": "Settings form: shown in the empty honeypot notice text box: the two default notice texts, one line per honeypot action. Ban and Softban are the action choices' labels; each text after them must be the same as in honeypot_notice."
   },
-  "settings.honeypot_notice_image.label": "Notice picture",
+  "settings.honeypot_notice_image.label": "Notice image",
   "@settings.honeypot_notice_image.label": {
     "description": "Settings form: label of the link to the picture on the honeypot notice."
   },
@@ -215,19 +215,19 @@
   "@settings.honeypot_notice_count_start.help": {
     "description": "Settings form: help under the starting count: bans made before, by another bot for example, that the counter should include."
   },
-  "settings.duplicate_channels.label": "Channels",
+  "settings.duplicate_channels.label": "Channel count",
   "@settings.duplicate_channels.label": {
     "description": "Settings form: label of how many channels the same message must reach to count as duplicate spam."
   },
-  "settings.duplicate_channels.help": "Distinct channels the same content must reach.",
+  "settings.duplicate_channels.help": "In how many channels the same message has to appear.",
   "@settings.duplicate_channels.help": {
     "description": "Settings form: help under the duplicate channel count."
   },
-  "settings.duplicate_window.label": "Window",
+  "settings.duplicate_window.label": "Time window",
   "@settings.duplicate_window.label": {
     "description": "Settings form: label of the time span in which copies of a message count together."
   },
-  "settings.duplicate_window.help": "How far back copies count.",
+  "settings.duplicate_window.help": "Within how long the copies have to appear.",
   "@settings.duplicate_window.help": {
     "description": "Settings form: help under the duplicate window."
   },
@@ -267,9 +267,9 @@
   "@cap_hits_help": {
     "description": "Capability help (antispam.hits)."
   },
-  "scope_exempt": "Anti-spam exempt",
+  "scope_exempt": "No anti-spam for",
   "@scope_exempt": {
-    "description": "Scope label (antispam.exempt): members every anti-spam rule skips."
+    "description": "Exception label (antispam.exempt): members every anti-spam rule skips."
   },
   "scope_exempt_help": "Every anti-spam rule skips them.",
   "@scope_exempt_help": {
@@ -279,15 +279,15 @@
   "@health.actions": {
     "description": "Name of a queue in anti-spam's health: bans, softbans and deletes waiting to be done."
   },
-  "health.tracked": "Tracked posts",
+  "health.tracked": "Messages remembered",
   "@health.tracked": {
     "description": "Health figure: recent messages the duplicate check compares new ones with."
   },
-  "health.evicted": "Posts forgotten",
+  "health.evicted": "Messages forgotten early",
   "@health.evicted": {
     "description": "Health figure: recent messages the duplicate check had to forget too early since the bot started, because too many came at once."
   },
-  "health.forgotten": "Bursts forgotten",
+  "health.forgotten": "Spammers forgotten early",
   "@health.forgotten": {
     "description": "Health figure: members caught in a spam burst that the bot had to forget too early since it started."
   },

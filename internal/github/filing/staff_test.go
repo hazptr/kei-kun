@@ -644,7 +644,7 @@ func TestShadow(t *testing.T) {
 	for route, body := range map[string]any{
 		at(PathClose, filed): CloseFiling{}, at(PathRemove, filed): struct{}{}, at(PathRetry, failed): struct{}{}, PathButton: NewButton{Channel: 31, Once: "a"},
 	} {
-		if _, _, texts := e.refused("POST "+route, body); texts[""] != "GitHub runs in shadow mode." {
+		if _, _, texts := e.refused("POST "+route, body); texts[""] != "GitHub is in Shadow." {
 			t.Errorf("%s: %q", route, texts)
 		}
 	}

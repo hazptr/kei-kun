@@ -22,7 +22,7 @@ func TestSettingsMessage(t *testing.T) {
 	if got, want := fe.Error(), "message_cache_ttl: must be above 0"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Message cache must be above 0."; got != want {
+	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Keep messages for must be above 0."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }
@@ -85,8 +85,8 @@ func TestSettingsLogTTLMessage(t *testing.T) {
 		t.Fatal("Validate: want a FieldError")
 	}
 	fields := specFields(t)
-	if got := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil); !strings.HasPrefix(got, "Message log must be") {
-		t.Errorf("FormMessage = %q, want it to name the Message log and its bounds", got)
+	if got := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil); !strings.HasPrefix(got, "Keep edits and deletes for must be") {
+		t.Errorf("FormMessage = %q, want it to name the setting and its bounds", got)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestSettingsMemberEventsTTL(t *testing.T) {
 		t.Fatal("Validate: want a FieldError")
 	}
 	fields := specFields(t)
-	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Member history must be between 30d and 3650d."; got != want {
+	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Keep member history for must be between 30d and 3650d."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }

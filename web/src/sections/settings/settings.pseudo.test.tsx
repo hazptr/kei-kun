@@ -68,7 +68,7 @@ function noticeGroup(): Group {
 // Data shown as it comes: the server's titles, labels, group names and keys, the viewer and the
 // bot; longer first, as each is cut out in order.
 const values = [
-  "Anti-spam exempt",
+  "No anti-spam for",
   "antispam.exempt",
   "Settings",
   "Anti-spam",
@@ -76,7 +76,7 @@ const values = [
   "shadow",
   "Shadow mode",
   "Mode",
-  "Exemptions",
+  "Exceptions",
   "Staff",
   "Trusted",
   "Rowan",
@@ -123,8 +123,8 @@ describe("settings scope line in en-XA", () => {
   it("leaves no English, keys shown", async () => {
     const { user } = render(group({ ...scopesGroup(), updatedAt: null, version: 0, via: "" }));
     await screen.findByRole("heading", { name: "Anti-spam", level: 1 });
-    await screen.findByText(pseudo("Read-only: set in Access"));
-    await user.click(screen.getByRole("switch", { name: pseudo("Show keys") }));
+    await screen.findByText(pseudo("Change in Access"));
+    await user.click(screen.getByRole("switch", { name: pseudo("Show setting IDs") }));
     expectNoEnglish(renderedTexts(), values);
   });
 
@@ -136,7 +136,7 @@ describe("settings scope line in en-XA", () => {
     }
     const line = {
       scope: "antispam.exempt",
-      label: "Anti-spam exempt",
+      label: "No anti-spam for",
       groups: [],
       isDefault: true,
     };

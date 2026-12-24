@@ -28,7 +28,7 @@ import {
 import { useGroups } from "./queries";
 
 /**
- * The Modules page (ADR 0020 §5): each feature module with its mode, running and saved, since
+ * The Features page (ADR 0020 §5): each feature module with its mode, running and saved, since
  * when it runs so, its health and a mode control; the modules group's problems; the core services'
  * health. It replaces the modules group's generic settings page.
  */

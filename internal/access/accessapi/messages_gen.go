@@ -55,11 +55,11 @@ func msgInvalid() core.Msg {
 	}
 }
 
-// msgInvalidBase: "Invalid document: reset only."
+// msgInvalidBase: "Access settings invalid: only Reset works."
 func msgInvalidBase() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.invalid_base",
-		Pattern: "Invalid document: reset only.",
+		Pattern: "Access settings invalid: only Reset works.",
 	}
 }
 
@@ -72,12 +72,12 @@ func msgLogChanged(changes, user string) core.Msg {
 	}
 }
 
-// msgNoRecord: "{id}: no such record."
+// msgNoRecord: "{id}: nothing stored."
 func msgNoRecord(id string) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.no_record",
 		Args:    []core.Arg{{Name: "id", Value: id}},
-		Pattern: "{id}: no such record.",
+		Pattern: "{id}: nothing stored.",
 	}
 }
 
@@ -123,19 +123,19 @@ func msgPartDrop(name string) core.Msg {
 	}
 }
 
-// msgPartHandOff: "hand off"
+// msgPartHandOff: "− members with the Discord permission"
 func msgPartHandOff() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.part_hand_off",
-		Pattern: "hand off",
+		Pattern: "− members with the Discord permission",
 	}
 }
 
-// msgPartHandOn: "hand on"
+// msgPartHandOn: "+ members with the Discord permission"
 func msgPartHandOn() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.part_hand_on",
-		Pattern: "hand on",
+		Pattern: "+ members with the Discord permission",
 	}
 }
 
@@ -147,11 +147,11 @@ func msgPartNobody() core.Msg {
 	}
 }
 
-// msgPartOverride: "override"
+// msgPartOverride: "changed from default"
 func msgPartOverride() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.part_override",
-		Pattern: "override",
+		Pattern: "changed from default",
 	}
 }
 
@@ -180,28 +180,28 @@ func msgPartReset() core.Msg {
 	}
 }
 
-// msgReasonEveryone: "Reaches @everyone."
+// msgReasonEveryone: "Would include @everyone."
 func msgReasonEveryone() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.reason_everyone",
-		Pattern: "Reaches @everyone.",
+		Pattern: "Would include @everyone.",
 	}
 }
 
-// msgReasonEveryoneVia: "Reaches @everyone through {group}."
+// msgReasonEveryoneVia: "Would include @everyone through {group}."
 func msgReasonEveryoneVia(group string) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.reason_everyone_via",
 		Args:    []core.Arg{{Name: "group", Value: group}},
-		Pattern: "Reaches @everyone through {group}.",
+		Pattern: "Would include @everyone through {group}.",
 	}
 }
 
-// msgReasonHand: "Hand without a permission."
+// msgReasonHand: "No Discord permission belongs to it."
 func msgReasonHand() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.reason_hand",
-		Pattern: "Hand without a permission.",
+		Pattern: "No Discord permission belongs to it.",
 	}
 }
 
@@ -213,11 +213,11 @@ func msgReasonLocked() core.Msg {
 	}
 }
 
-// msgReasonStale: "Not declared."
+// msgReasonStale: "No longer exists."
 func msgReasonStale() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.reason_stale",
-		Pattern: "Not declared.",
+		Pattern: "No longer exists.",
 	}
 }
 
@@ -229,30 +229,30 @@ func msgRefused() core.Msg {
 	}
 }
 
-// msgRefusedEveryone: "{label}: reaches @everyone."
+// msgRefusedEveryone: "{label}: would include @everyone."
 func msgRefusedEveryone(label core.Msg) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.refused_everyone",
 		Args:    []core.Arg{{Name: "label", Value: label}},
-		Pattern: "{label}: reaches @everyone.",
+		Pattern: "{label}: would include @everyone.",
 	}
 }
 
-// msgRefusedEveryoneVia: "{label}: reaches @everyone through {group}."
+// msgRefusedEveryoneVia: "{label}: would include @everyone through {group}."
 func msgRefusedEveryoneVia(label core.Msg, group string) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.refused_everyone_via",
 		Args:    []core.Arg{{Name: "label", Value: label}, {Name: "group", Value: group}},
-		Pattern: "{label}: reaches @everyone through {group}.",
+		Pattern: "{label}: would include @everyone through {group}.",
 	}
 }
 
-// msgRefusedHand: "{label}: no permission for hand."
+// msgRefusedHand: "{label}: no Discord permission belongs to it."
 func msgRefusedHand(label core.Msg) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.refused_hand",
 		Args:    []core.Arg{{Name: "label", Value: label}},
-		Pattern: "{label}: no permission for hand.",
+		Pattern: "{label}: no Discord permission belongs to it.",
 	}
 }
 
@@ -265,12 +265,12 @@ func msgRefusedLocked(label core.Msg) core.Msg {
 	}
 }
 
-// msgRefusedUnknown: "{id}: not declared."
+// msgRefusedUnknown: "{id}: doesn't exist."
 func msgRefusedUnknown(id string) core.Msg {
 	return core.Msg{
 		ID:      "accessapi.refused_unknown",
 		Args:    []core.Arg{{Name: "id", Value: id}},
-		Pattern: "{id}: not declared.",
+		Pattern: "{id}: doesn't exist.",
 	}
 }
 
@@ -329,6 +329,14 @@ func msgTitleSettings() core.Msg {
 	return core.Msg{
 		ID:      "accessapi.title_settings",
 		Pattern: "Settings",
+	}
+}
+
+// msgTitleShadowLog: "Shadow log"
+func msgTitleShadowLog() core.Msg {
+	return core.Msg{
+		ID:      "accessapi.title_shadow_log",
+		Pattern: "Shadow log",
 	}
 }
 

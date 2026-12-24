@@ -28,7 +28,7 @@ function show(path: string, as: Me) {
                 module: "tags",
                 label: "Tags",
                 mode: "on",
-                silent: [{ key: "github.hints", label: "Hints: Shadow" }],
+                silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],
               }),
               moduleRow({ module: "levels", label: "Levels", mode: "on" }),
               moduleRow({
@@ -56,7 +56,7 @@ const links = () =>
 
 describe.each([
   ["the Overview", "/", "Features"],
-  ["the Modules page", "/m/settings/modules", "Feature modules"],
+  ["the Features page", "/m/settings/modules", "Features"],
 ])("%s", (_, path, list) => {
   it("links what is silent, in Shadow or by a switch, to its entries", async () => {
     show(path, viewer);

@@ -34,7 +34,7 @@ export function FeaturesCard({ modules, open, onToggle }: ModulesProps) {
   const bundled = useContext(SectionsContext);
   const settings = useSettings();
   const visible = visibleSections(me);
-  // A module's page: its section, else its settings group's, else the Modules page.
+  // A module's page: its section, else its settings group's, else the Features page.
   const pageOf = ({ module, group }: ModuleStatus): string | undefined => {
     const is = (s: { readonly name: string }) => s.name === module;
     if (visible.some(is) && bundled.some(is)) {

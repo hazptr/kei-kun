@@ -110,7 +110,7 @@ type Deps struct {
 	// Restart restarts the process for /api/restart; nil: refused (409).
 	Restart restarter
 	// Silent names an inner switch a health row reports silent, by its setting key, as the
-	// settings name its silent state ("Hints: Shadow"); nil: the key itself.
+	// settings name its silent state ("Issue hints: Shadow"); nil: the key itself.
 	Silent func(key string) core.Msg
 	// Names and Titles are required: they name the channels, roles and members, and the settings
 	// groups, that health is about.

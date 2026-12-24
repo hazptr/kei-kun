@@ -547,12 +547,12 @@ func TestCatalogHealth(t *testing.T) {
 	}
 	h.catalog(0)
 	got := h.m.Health(h.ctx)
-	if got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "Hints: No extensions read yet" {
+	if got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "Issue hints: No extensions read yet" {
 		t.Errorf("hints on, empty catalog = %+v", got)
 	}
 	s.Hints = HintsTrial
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "Hints: No extensions read yet" {
+	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "Issue hints: No extensions read yet" {
 		t.Errorf("hints trial, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOff
@@ -578,8 +578,8 @@ func TestCatalogHealthSettings(t *testing.T) {
 		noRepos, invalid bool
 		want             string
 	}{
-		{"invalid", false, true, "Hints: Extension settings not valid"},
-		{"no repositories", true, false, "Hints: No extension repositories. Add one"},
+		{"invalid", false, true, "Issue hints: Extension settings not valid"},
+		{"no repositories", true, false, "Issue hints: No extension repositories. Add one"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

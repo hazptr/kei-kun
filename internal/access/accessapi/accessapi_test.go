@@ -75,6 +75,7 @@ func testCatalog(tb testing.TB) *access.Catalog {
 		access.Declarer{Name: "settings", Caps: []core.Capability{{ID: capEdit, Label: msg("Edit test"), Help: msg("e"), Default: core.Grant{Groups: mods}}}},
 		access.Declarer{Name: "dashboard", Caps: []core.Capability{{ID: webapi.CapUse, Label: msg("Use"), Help: msg("u"), Default: core.Grant{Groups: staff}, Sensitive: true}}},
 		access.Declarer{Name: access.Name, Caps: access.Capabilities()},
+		access.Declarer{Name: "shadowlog", Caps: []core.Capability{{ID: "shadowlog.view", Label: msg("View"), Help: msg("v"), Default: core.Grant{Groups: staff}, Sensitive: true}}},
 	)
 	if err != nil {
 		tb.Fatal(err)
@@ -348,6 +349,9 @@ func TestGet(t *testing.T) {
 	caps := map[string]accessapi.Capability{}
 	var scope accessapi.Scope
 	for _, d := range got.Declarers {
+		if d.Name == "shadowlog" && d.Title != "Shadow log" {
+			t.Errorf("shadowlog title = %q", d.Title)
+		}
 		for _, c := range d.Caps {
 			caps[c.ID] = c
 		}
@@ -513,7 +517,7 @@ func TestPatchRefused(t *testing.T) {
 	}{
 		{
 			name: "@everyone directly", p: accessapi.Patch{Grants: []accessapi.GrantRecord{{Capability: string(capView), Roles: []snowflake.ID{guild}}}},
-			code: accessapi.CodeRefused, field: "grants.test.view", text: "View: reaches @everyone",
+			code: accessapi.CodeRefused, field: "grants.test.view", text: "View: would include @everyone",
 		},
 		{name: "@everyone through a group", p: accessapi.Patch{
 			Groups: []accessapi.GroupRecord{{ID: "all", Name: "All", Roles: []snowflake.ID{guild}}},

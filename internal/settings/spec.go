@@ -102,7 +102,7 @@ type Opts struct {
 	// Silent, on a Bool or an Enum: the field is an inner switch that can keep a feature of its
 	// running module silent (ADR 0020 §1), named in the module's core.Health.Silent by its
 	// "<group>.<key>". Its message <group>.settings.<key>.silent is the state that does
-	// ("Hints: Shadow").
+	// ("Issue hints: Shadow").
 	Silent bool
 	// UnsetOff, on a Channel: unset turns the feature off, so forms show it as Off.
 	UnsetOff bool
@@ -147,7 +147,7 @@ type FieldInfo struct {
 	MaxLen               int
 	ChannelTypes         []discord.ChannelType
 	// Silent is the switch's state that keeps a feature of its running module silent, as Health
-	// and the Modules page name it ("Hints: Shadow"); zero for a field that
+	// and the Features page name it ("Issue hints: Shadow"); zero for a field that
 	// isn't an inner switch (Opts.Silent).
 	Silent    core.Msg
 	UnsetOff  bool // Opts.UnsetOff: unset is Off

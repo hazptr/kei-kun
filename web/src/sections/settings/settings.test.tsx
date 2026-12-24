@@ -127,13 +127,13 @@ describe("a setting another one leaves unused", () => {
       version,
       sections: [
         {
-          title: "References",
+          title: "Issue links",
           scopes: [],
           fields: [
             field({
               key: "reference_scope",
               kind: "enum",
-              label: "Answer in",
+              label: "Post issue links in",
               value,
               default: "selected",
               choices: Object.entries(scope).map(([v, label]) => ({ value: v, label })),
@@ -141,7 +141,7 @@ describe("a setting another one leaves unused", () => {
             field({
               key: "reference_channels",
               kind: "channels",
-              label: "Reference channels",
+              label: "Issue link channels",
               value: ["201"],
               default: [],
               optional: true,
@@ -151,14 +151,14 @@ describe("a setting another one leaves unused", () => {
         },
       ],
     });
-  const picker = () => screen.queryByRole("group", { name: "Reference channels" });
+  const picker = () => screen.queryByRole("group", { name: "Issue link channels" });
 
   it("is hidden while it is, and its value kept", async () => {
     const api = settingsApi([github("selected")], () => Promise.resolve(github("all", 7)));
     const { user } = render(api, "/m/settings/github");
     await heading("GitHub");
     expect(picker()).not.toBeNull();
-    const choice = screen.getByRole("combobox", { name: "Answer in" });
+    const choice = screen.getByRole("combobox", { name: "Post issue links in" });
     await user.selectOptions(choice, "all");
     expect(picker()).toBeNull();
     await user.selectOptions(choice, "selected");
@@ -176,7 +176,7 @@ describe("a setting another one leaves unused", () => {
     await heading("GitHub");
     const channelsField = picker() as HTMLElement;
     await user.click(await within(channelsField).findByRole("button", { name: "Remove honeypot" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Answer in" }), "all");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Post issue links in" }), "all");
     expect(picker()).not.toBeNull();
   });
 
@@ -184,8 +184,8 @@ describe("a setting another one leaves unused", () => {
     const g = withField(github("selected"), "reference_channels", { isDefault: false });
     const { user } = render(settingsApi([g]), "/m/settings/github");
     await heading("GitHub");
-    await user.click(screen.getByRole("button", { name: "Reset Reference channels" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Answer in" }), "all");
+    await user.click(screen.getByRole("button", { name: "Reset Issue link channels" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Post issue links in" }), "all");
     expect(picker()).not.toBeNull();
   });
 
@@ -201,9 +201,12 @@ describe("a setting another one leaves unused", () => {
     await user.click(saveButton());
     await user.click(await screen.findByRole("button", { name: "Reload" }));
     expect(await screen.findByText(/^Changed elsewhere/)).toBeDefined();
-    expect(screen.getByRole("combobox", { name: "Answer in" })).toHaveProperty("value", "all");
+    expect(screen.getByRole("combobox", { name: "Post issue links in" })).toHaveProperty(
+      "value",
+      "all",
+    );
     expect(picker()).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: "Use theirs for Reference channels" }));
+    await user.click(screen.getByRole("button", { name: "Use theirs for Issue link channels" }));
     expect(picker()).toBeNull();
   });
 
@@ -229,7 +232,14 @@ describe("settings nav", () => {
     const links = within(nav)
       .getAllByRole("link")
       .map((a) => a.textContent);
-    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extensions", "Access", "Audit"]);
+    expect(links).toEqual([
+      "Overview",
+      "Settings",
+      "Anti-spam",
+      "Extension list",
+      "Access",
+      "Audit",
+    ]);
     expect(within(nav).getByRole("link", { name: "Anti-spam" }).dataset.active).toBe("true");
   });
 
@@ -237,8 +247,8 @@ describe("settings nav", () => {
     const { user } = render(settingsApi([kindsGroup(), recordsGroup()]));
     await heading("Anti-spam");
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
-    await heading("Extensions");
+    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
+    await heading("Extension list");
   });
 
   it("shows Not found for a group the API doesn't have", async () => {
@@ -253,24 +263,24 @@ describe("unsaved changes guard", () => {
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
+    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
     await user.click(within(dialog).getByRole("button", { name: "Stay" }));
     expect(router.state.location.pathname).toBe("/m/settings/antispam");
     expect(screen.getByText("Unsaved changes: 1")).toBeDefined();
 
-    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
+    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
     const again = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
     await user.click(within(again).getByRole("button", { name: "Leave" }));
-    await heading("Extensions");
+    await heading("Extension list");
   });
 
   it("doesn't ask without changes", async () => {
     const { user } = render(settingsApi([kindsGroup(), recordsGroup()]));
     await heading("Anti-spam");
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
-    await heading("Extensions");
+    await user.click(within(nav).getByRole("link", { name: "Extension list" }));
+    await heading("Extension list");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -291,15 +301,15 @@ describe("unsaved changes guard", () => {
 });
 
 describe("settings form", () => {
-  it("renders sections, version and via, with keys hidden until Show keys", async () => {
+  it("renders sections, version and via, with keys hidden until Show setting IDs", async () => {
     const { user } = render(settingsApi([kindsGroup()]));
     await heading("Anti-spam");
     expect(screen.getByRole("heading", { level: 2, name: "Mode" })).toBeDefined();
     expect(screen.getByRole("heading", { level: 2, name: "Honeypot" })).toBeDefined();
     expect(screen.getByText("Revision 6")).toBeDefined();
-    expect(screen.getByText(/^cli · /)).toBeDefined();
+    expect(screen.getByText(/^Command line · /)).toBeDefined();
     expect(screen.queryByText("honeypot_action")).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Show keys" }));
+    await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
     expect(screen.getByText("honeypot_action")).toBeDefined();
     expect(window.localStorage.getItem("kei-kun.settings.showKeys")).toBe("1");
   });
@@ -321,7 +331,7 @@ describe("settings form", () => {
     try {
       const { user } = render(settingsApi([kindsGroup()]));
       await heading("Anti-spam");
-      await user.click(screen.getByRole("switch", { name: "Show keys" }));
+      await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
       expect(screen.getByText("honeypot_action")).toBeDefined();
     } finally {
       get.mockRestore();
@@ -336,7 +346,7 @@ describe("settings form", () => {
     expect(shadow.getAttribute("aria-checked")).toBe("true");
     expect(shadow.getAttribute("aria-describedby")).toBe("setting-shadow-help");
     expect(screen.getByRole("combobox", { name: "Action" })).toHaveProperty("value", "ban");
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     expect(dur).toHaveProperty("value", "1h");
     // The duration's units are always there, and the full hint is read with the field.
     expect(dur.getAttribute("aria-describedby")).toContain("setting-honeypot_delete_messages-hint");
@@ -387,7 +397,7 @@ describe("settings form", () => {
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Action" }), "softban");
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     await user.clear(dur);
     await user.type(dur, " 2d ");
     const num = screen.getByRole("textbox", { name: "Channels" });
@@ -458,7 +468,7 @@ describe("settings form", () => {
   it("drops a change typed back to the value in use", async () => {
     const { user } = render(settingsApi([kindsGroup()]));
     await heading("Anti-spam");
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     await user.type(dur, "x");
     expect(screen.getByText("Unsaved changes: 1")).toBeDefined();
     await user.type(dur, "{Backspace}");
@@ -468,7 +478,7 @@ describe("settings form", () => {
   it("reads Off for an unset channel whose feature it turns off, and Not set for the rest", async () => {
     const logs = group({
       name: "shared",
-      title: "Shared",
+      title: "General",
       sections: [
         {
           title: "Logs",
@@ -487,7 +497,7 @@ describe("settings form", () => {
       ],
     });
     render(settingsApi([logs]), "/m/settings/shared");
-    await heading("Shared");
+    await heading("General");
     expect(screen.getByRole("button", { name: "Moderation Off" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Alerts Not set" })).toBeDefined();
   });
@@ -663,15 +673,15 @@ describe("scope lines", () => {
   it("show the groups read-only under their section, with no role list or input", async () => {
     render(settingsApi([scopesGroup()]));
     await heading("Anti-spam");
-    expect(screen.getByRole("heading", { level: 2, name: "Exemptions" })).toBeDefined();
-    const box = screen.getByRole("group", { name: "Anti-spam exempt" });
+    expect(screen.getByRole("heading", { level: 2, name: "Exceptions" })).toBeDefined();
+    const box = screen.getByRole("group", { name: "No anti-spam for" });
     expect(within(box).getByText("Staff")).toBeDefined();
     expect(within(box).getByText("Trusted")).toBeDefined();
     expect(box.getAttribute("aria-describedby")).toBe("scope-antispam-exempt-note");
-    expect(
-      screen.getByRole("link", { name: "Read-only: set in Access" }).getAttribute("href"),
-    ).toBe("/access");
-    expect(screen.getByText("Scope")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Change in Access" }).getAttribute("href")).toBe(
+      "/access",
+    );
+    expect(screen.getByText("Exception")).toBeDefined();
     // Not the default: no Default marker.
     expect(screen.queryByText("Default")).toBeNull();
     // The role list the scope replaced is gone: nothing to pick, reset or save.
@@ -688,18 +698,18 @@ describe("scope lines", () => {
     }
     const line = {
       scope: "antispam.exempt",
-      label: "Anti-spam exempt",
+      label: "No anti-spam for",
       groups: [],
       isDefault: true,
     };
     const one = { ...g, sections: [g.sections[0], { ...sec, scopes: [line] }] } as Group;
     const { user } = render(settingsApi([one]));
     await heading("Anti-spam");
-    const box = screen.getByRole("group", { name: "Anti-spam exempt" });
+    const box = screen.getByRole("group", { name: "No anti-spam for" });
     expect(within(box).getByText("No groups")).toBeDefined();
     expect(screen.getByText("Default")).toBeDefined();
     expect(screen.queryByText("antispam.exempt")).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Show keys" }));
+    await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
     expect(screen.getByText("antispam.exempt")).toBeDefined();
   });
 });
@@ -708,7 +718,7 @@ describe("records", () => {
   it("edits, adds, moves and removes items, and sends the list", async () => {
     const api = settingsApi([recordsGroup()], () => Promise.resolve(recordsGroup()));
     const { user } = render(api, "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     expect(screen.getByText("Items: 2 / 3")).toBeDefined();
     const url2 = screen.getByRole("textbox", { name: "URL, item 2" });
     await user.clear(url2);
@@ -747,7 +757,7 @@ describe("records", () => {
 
   it("works from the keyboard", async () => {
     const { user } = render(settingsApi([recordsGroup()]), "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     screen.getByRole("button", { name: "Move item 1 down" }).focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("textbox", { name: "URL, item 2" })).toHaveProperty(
@@ -786,7 +796,7 @@ describe("records", () => {
       value: [{ url: "u", channel: null, action: "post", every: "1h", note: "" }],
     });
     render(settingsApi([withNote]), "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     // The header (wide screens) holds each field's notes once, under an ID its inputs cite.
     const urlNotes = document.getElementById("setting-sources-items-url-help");
     expect(urlNotes?.textContent).toBe("UniqueMax: 200 charactersThe index file.");
@@ -808,7 +818,7 @@ describe("records", () => {
       value: [{ url: "https://a.example", channel: null, action: "post", every: "1h" }],
     });
     const { user } = render(settingsApi([one]), "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     await user.click(screen.getByRole("button", { name: "Remove item 1" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add item" }));
     expect(screen.getByText("Items: 0 / 3")).toBeDefined();
@@ -823,7 +833,7 @@ describe("records", () => {
       ],
     };
     const { user } = render(settingsApi([g]), "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     const every2 = screen.getByRole("textbox", { name: "Interval, item 2" });
     expect(errorText(every2)).toBe("Interval too short.");
 
@@ -853,7 +863,7 @@ describe("saving", () => {
     const { user } = render(api);
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     await user.clear(dur);
     await user.type(dur, "2h");
     await user.click(saveButton());
@@ -873,7 +883,7 @@ describe("saving", () => {
     expect(await screen.findByText("Unsaved changes: 2")).toBeDefined();
     expect(screen.getByText("Revision 7")).toBeDefined();
     expect(screen.getByRole("combobox", { name: "Action" })).toHaveProperty("value", "softban");
-    expect(screen.getByRole("textbox", { name: "Delete history" })).toHaveProperty("value", "3h");
+    expect(screen.getByRole("textbox", { name: "Delete messages" })).toHaveProperty("value", "3h");
     expect(screen.getByText("Unsaved (was 2h)")).toBeDefined();
 
     await user.click(saveButton());
@@ -933,7 +943,7 @@ describe("saving", () => {
     const pending = deferred<Group>();
     const api = settingsApi([recordsGroup()], () => pending.promise);
     const { user } = render(api, "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     const url = screen.getByRole("textbox", { name: "URL, item 1" });
     await user.type(url, "x");
     expect(screen.getByText("Unsaved")).toBeDefined(); // records: no "(was …)"
@@ -964,7 +974,7 @@ describe("saving", () => {
       Promise.reject(apiErr(422, { code: "validation", fields })),
     );
     const { user } = render(api, "/m/settings/extensions");
-    await heading("Extensions");
+    await heading("Extension list");
     await user.type(screen.getByRole("textbox", { name: "URL, item 2" }), "x");
     await user.click(saveButton());
 
@@ -1024,7 +1034,7 @@ describe("saving", () => {
     );
     const { user } = render(api);
     await heading("Anti-spam");
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     await user.clear(dur);
     await user.type(dur, "0");
     await user.click(saveButton());
@@ -1053,7 +1063,7 @@ describe("saving", () => {
     );
     const { user } = render(api);
     await heading("Anti-spam");
-    const dur = screen.getByRole("textbox", { name: "Delete history" });
+    const dur = screen.getByRole("textbox", { name: "Delete messages" });
     await user.clear(dur);
     await user.type(dur, "2h");
     await user.selectOptions(screen.getByRole("combobox", { name: "Action" }), "softban");
@@ -1061,7 +1071,7 @@ describe("saving", () => {
 
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Conflict: revision 7 saved elsewhere")).toBeDefined();
-    expect(within(alert).getByText(/^dashboard · /)).toBeDefined();
+    expect(within(alert).getByText(/^Dashboard · /)).toBeDefined();
     expect(saveButton()).toHaveProperty("disabled", true);
     expect(dur).toHaveProperty("value", "2h");
 
@@ -1069,7 +1079,7 @@ describe("saving", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.getByText("Revision 7")).toBeDefined();
     // Every change kept; the other writer's own change shows.
-    expect(screen.getByRole("textbox", { name: "Delete history" })).toHaveProperty("value", "2h");
+    expect(screen.getByRole("textbox", { name: "Delete messages" })).toHaveProperty("value", "2h");
     expect(screen.getByRole("combobox", { name: "Action" })).toHaveProperty("value", "softban");
     expect(screen.getByRole("switch", { name: "Shadow mode" }).getAttribute("aria-checked")).toBe(
       "false",
@@ -1079,8 +1089,8 @@ describe("saving", () => {
     expect(screen.queryAllByText(/^Changed elsewhere/)).toHaveLength(1);
     expect(api.sent).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Use theirs for Delete history" }));
-    expect(screen.getByRole("textbox", { name: "Delete history" })).toHaveProperty("value", "3h");
+    await user.click(screen.getByRole("button", { name: "Use theirs for Delete messages" }));
+    expect(screen.getByRole("textbox", { name: "Delete messages" })).toHaveProperty("value", "3h");
     expect(screen.queryByText(/^Changed elsewhere/)).toBeNull();
 
     conflict = false;

@@ -260,7 +260,7 @@
   "@settings.section.posts": {
     "description": "Settings form: heading of the section turning announcement posts on and choosing their channel."
   },
-  "settings.section.routes": "Routes",
+  "settings.section.routes": "Channel per repository",
   "@settings.section.routes": {
     "description": "Settings form: heading of the section sending a repository's posts to its own channel."
   },
@@ -268,25 +268,25 @@
   "@settings.channel.label": {
     "description": "Settings form: label of the channel posts go to for repositories without a route."
   },
-  "settings.channel.help": "Where posts go for repositories without a route.",
+  "settings.channel.help": "For repositories without a channel of their own.",
   "@settings.channel.help": {
     "description": "Settings form: help under the default channel."
   },
-  "settings.routes.label": "Routes",
+  "settings.routes.label": "Channel per repository",
   "@settings.routes.label": {
     "description": "Settings form: label of the list of repositories whose posts go to their own channel."
   },
-  "settings.routes.help": "A repository's posts in their own channel. A URL not among the Extensions repositories is ignored.",
+  "settings.routes.help": "A repository's posts in their own channel. Only repositories on the Extension list count.",
   "@settings.routes.help": {
-    "description": "Settings form: help under the routes. Extensions is the title of another settings page; keep it as that page's title."
+    "description": "Settings form: help under the channels per repository. Extension list is the title of another settings page; keep it as that page's title."
   },
   "settings.routes.url.label": "Repository URL",
   "@settings.routes.url.label": {
     "description": "Settings form: label of a route's repository index URL."
   },
-  "settings.routes.url.help": "The repository's index URL, as in Extensions.",
+  "settings.routes.url.help": "The repository's index URL, as on the Extension list.",
   "@settings.routes.url.help": {
-    "description": "Settings form: help under a route's repository URL. Extensions is the title of another settings page."
+    "description": "Settings form: help under a repository URL. Extension list is the title of another settings page."
   },
   "settings.routes.channel.label": "Channel",
   "@settings.routes.channel.label": {
@@ -304,7 +304,7 @@
   "@health.unsent": {
     "description": "Health figure: posts about extension changes that wait to be sent."
   },
-  "health.unused_routes": "Unused routes",
+  "health.unused_routes": "Repositories not read",
   "@health.unused_routes": {
     "description": "Health figure: repositories a channel is set for that the bot no longer reads."
   },

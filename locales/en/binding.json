@@ -5,9 +5,9 @@
   "@health.left": {
     "description": "Health figure: other servers the bot was added to and left; it serves one."
   },
-  "health.check_failing": "Discord doesn't answer the check of the application",
+  "health.check_failing": "No answer from Discord about the application",
   "@health.check_failing": {
-    "description": "Health problem, while the bot isn't bound to a server yet."
+    "description": "Health problem, while the bot isn't linked to a server yet."
   },
   "health.public_bot": "Public Bot is on. Turn it off in the Discord developer portal",
   "@health.public_bot": {

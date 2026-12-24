@@ -16,15 +16,15 @@ vi.mock("@/app/strings", async (importOriginal) =>
 const values = [
   formatStarted("2026-12-18T10:00:00Z"), // modes.since's title: a date as the locale writes it
   "bogus is not a setting",
-  "Hints: Shadow",
+  "Issue hints: Shadow",
   "Off leaves the honeypot notice posted.",
   "Mod log",
   "Messages",
   "Moderation",
-  "Feature modules",
+  "Features",
   "Anti-spam",
   "Settings",
-  "Modules",
+  "Features",
   "Log posts",
   "slow",
   "Tags",
@@ -32,7 +32,7 @@ const values = [
   "Helper",
 ];
 
-describe("Modules page in en-XA", () => {
+describe("Features page in en-XA", () => {
   it.each([true, false])("leaves no English (restart policy %s)", async (available) => {
     const data: Record<string, unknown> = {
       [groupsPath]: { groups: [modulesGroupFixture()] },
@@ -51,7 +51,7 @@ describe("Modules page in en-XA", () => {
       }),
       { path: "/m/settings/modules", sections: [section] },
     );
-    await screen.findByRole("heading", { level: 1, name: pseudo("Modules") });
+    await screen.findByRole("heading", { level: 1, name: pseudo("Features") });
     await screen.findByText("bogus is not a setting");
     expectNoEnglish(renderedTexts(), values);
   });

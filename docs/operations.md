@@ -54,7 +54,7 @@ silent, and XP counts on. What that image saves as `shadow` is ignored after the
 feature's mode is its only switch. Nothing that was silent starts posting. Tags On with *Prefix: silent* on (its
 default) and Extension announcements On with *Enabled* off (its default) become Shadow, and the mod log's start post
 names the change. There `/tag` and `/tags` stop too, until the mode is On again. The channels of the message, member
-and member update logs move from Shared to Logging with their values. A revision from before the upgrade restores
+and member update logs move from the `shared` group to Logging with their values. A revision from before the upgrade restores
 everything but what moved or went. An unreadable
 channel value, which kept Anti-spam and Moderation down too, now stops only Logging. To go back, see
 [Rolling back](#rolling-back).
@@ -91,20 +91,20 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 field per module with a problem, worst first: what is wrong, a line each, naming what it is about,
 when it is tried again, and the invite link where that fixes it. Then every feature module that runs,
 a line each, with its mode in Shadow, the inner switches that keep it silent by their settings labels
-(`Hints: Shadow`) and its most telling figures; the core services that are OK, by name; and the
+(`Issue hints: Shadow`) and its most telling figures; the core services that are OK, by name; and the
 modules that are Off. At most 15 modules with problems are shown, a field ending `and N more` where it is
 cut; the footer counts the modules that didn't fit. Every figure, queue and counter is on the
 dashboard's overview. Members without the capability get `Not allowed.`
 
 ```
-Up since: 3 days ago        Gateway ping: 42 ms
+Up since: 3 days ago        Discord ping: 42 ms
 
 Log posts · Degraded
 The last log post couldn't be sent
 
 Features
 Tags · Tags: 47
-Mod log · Cached messages: ~12
+Mod log · Messages kept: ~12
 
 Services
 Access, Permissions, Slash commands
@@ -116,7 +116,7 @@ KiB, MiB or GiB to one decimal, a whole number without `.0` (`512 B`, `2.4 KiB`,
 the reader's language's digits and separators where it has the unit's message.
 
 On the dashboard's overview a module's details end with what the host counted (*Events*), each shown when
-nonzero: `Handled`, `Errors`, `Panics`, `Queued` (events waiting), `Queued size` (their estimated size, the
+nonzero: `Handled`, `Errors`, `Crashes`, `Queued` (events waiting), `Queued size` (their estimated size, the
 running events included), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
 deletes, member events, audit entries and guild events among them), `Discarded` (left queued at a
 shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last minute is
@@ -143,7 +143,7 @@ three tries over a minute, each logged, the last failure at error.
 The `binding` row is never `Down`; `Degraded` with `Leaving 1 other server` while leaves of other
 servers fail (retried every minute). In setup mode, where only `binding`, `healthcheck` and the setup
 dashboard run, it is `Degraded` while there is no server yet, while Public Bot is on or while
-Discord doesn't answer the check of the application. *Servers left* counts those left since the start, each logged as
+there is `No answer from Discord about the application`. *Servers left* counts those left since the start, each logged as
 `binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`;
 its state shows in the log, the container's health probe and, with the dashboard on, the setup
 dashboard's sign-in screen.
@@ -205,8 +205,8 @@ report and the setup dashboard, and exits.
 ## Restart
 
 A feature module's mode ([architecture.md](architecture.md#module-modes)) applies at start. The
-dashboard's Modules page restarts the bot for whoever holds `dashboard.setup`
-([dashboard.md](dashboard.md#modules-page)): the bot shuts down as above and exits with status 75,
+dashboard's Features page restarts the bot for whoever holds `dashboard.setup`
+([dashboard.md](dashboard.md#features-page)): the bot shuts down as above and exits with status 75,
 and Docker starts it again. That needs a restart policy that does: compose.yaml sets the container's
 `restart:` and the bot's `RESTART_POLICY` from the same `.env` value, `${RESTART_POLICY:-unless-stopped}`
 (`unless-stopped`, `always` and `on-failure` restart it; `no` hides the button, and the bot refuses a

@@ -86,11 +86,11 @@
   "@settings.reward_roles.label": {
     "description": "Settings form: label of the switch that lets the bot give and take the reward roles as members reach levels. It has no effect on level-up announcements."
   },
-  "settings.reward_roles.help": "Press Resync to give roles to members who already have the level.",
+  "settings.reward_roles.help": "Press Sync roles to give roles to members who already have the level.",
   "@settings.reward_roles.help": {
-    "description": "Settings form: help under the switch that lets the bot give reward roles: turning it on changes roles from then on only. Resync is the button of that name on the dashboard's Rewards page."
+    "description": "Settings form: help under the switch that lets the bot give reward roles: turning it on changes roles from then on only. Sync roles is the button of that name on the dashboard's Rewards page."
   },
-  "settings.reward_mode.label": "Reward roles held",
+  "settings.reward_mode.label": "Reward roles kept",
   "@settings.reward_mode.label": {
     "description": "Settings form: label of the choice of which reward roles a member keeps as they reach higher levels."
   },
@@ -114,23 +114,23 @@
   "@settings.cooldown.label": {
     "description": "Settings form: label of the least time between two XP awards to one member."
   },
-  "settings.cooldown.help": "Least time between two awards to one member.",
+  "settings.cooldown.help": "Time before a member's next message earns XP.",
   "@settings.cooldown.help": {
     "description": "Settings form: help under the cooldown."
   },
-  "settings.xp_min.label": "Least XP",
+  "settings.xp_min.label": "Minimum XP",
   "@settings.xp_min.label": {
     "description": "Settings form: label of the smallest XP one award gives (each award is a random amount between the least and the most)."
   },
-  "settings.xp_min.help": "Smallest award; each award is random between the least and the most.",
+  "settings.xp_min.help": "Least XP a message earns; the amount is random.",
   "@settings.xp_min.help": {
     "description": "Settings form: help under the least XP of an award."
   },
-  "settings.xp_max.label": "Most XP",
+  "settings.xp_max.label": "Maximum XP",
   "@settings.xp_max.label": {
     "description": "Settings form: label of the largest XP one award gives."
   },
-  "settings.xp_max.help": "Largest award.",
+  "settings.xp_max.help": "Most XP a message earns.",
   "@settings.xp_max.help": {
     "description": "Settings form: help under the most XP of an award."
   },
@@ -138,9 +138,9 @@
   "@settings.section.announcements": {
     "description": "Settings form: heading of the section about posting a message when a member reaches a new level."
   },
-  "settings.section.exemptions": "Exemptions",
+  "settings.section.exemptions": "Exceptions",
   "@settings.section.exemptions": {
-    "description": "Levels settings section: the channels that earn no XP, and the line naming the groups that earn none (the levels.no_xp scope)."
+    "description": "Levels settings section: the channels that earn no XP, and the line naming the groups that earn none (the levels.no_xp exception)."
   },
   "settings.announce.label": "Level-up announcements",
   "@settings.announce.label": {
@@ -158,7 +158,7 @@
   "@settings.announce.here": {
     "description": "Settings form: level-up announcements choice: in the channel (or thread) where the member's message reached the level."
   },
-  "settings.announce.channel": "Set channel",
+  "settings.announce.channel": "One channel",
   "@settings.announce.channel": {
     "description": "Settings form: level-up announcements choice: in the channel set below."
   },
@@ -166,7 +166,7 @@
   "@settings.announce_channel.label": {
     "description": "Settings form: label of the channel level-ups are posted in when that choice is made."
   },
-  "settings.announce_channel.help": "Level-ups are posted here when announcements go to a set channel.",
+  "settings.announce_channel.help": "Used when Level-up announcements is One channel.",
   "@settings.announce_channel.help": {
     "description": "Settings form: help under the announcement channel."
   },
@@ -447,9 +447,9 @@
   "@cap_rewards_help": {
     "description": "Capability help (levels.rewards)."
   },
-  "scope_no_xp": "No XP",
+  "scope_no_xp": "No XP for",
   "@scope_no_xp": {
-    "description": "Scope label (levels.no_xp): members who earn no XP."
+    "description": "Exception label (levels.no_xp): members who earn no XP."
   },
   "scope_no_xp_help": "Their messages earn no XP.",
   "@scope_no_xp_help": {
@@ -544,13 +544,13 @@
     "placeholders": { "role": { "type": "String" } },
     "example": { "role": "@Regular (1215000000000000303)" }
   },
-  "audit.resync": "resync: {n, plural, one {# member} other {# members}}",
+  "audit.resync": "role sync: {n, plural, one {# member} other {# members}}",
   "@audit.resync": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for this many members (every member whose XP reaches the lowest reward).",
     "placeholders": { "n": { "type": "int" } },
     "example": { "n": 120 }
   },
-  "audit.resync_member": "resync: member {member}",
+  "audit.resync_member": "role sync: member {member}",
   "@audit.resync_member": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for one member, from the member page. member is the member's user ID; not translated.",
     "placeholders": { "member": { "type": "String" } },
@@ -703,13 +703,13 @@
   "@cap_cards": {
     "description": "Access page: name of the capability to change how the rank and leaderboard images look."
   },
-  "cap_cards_help": "Change the colour and background of rank and leaderboard cards.",
+  "cap_cards_help": "Change the color and background of rank and leaderboard cards.",
   "@cap_cards_help": {
-    "description": "Access page: help of the capability to change how the rank and leaderboard images look."
+    "description": "Access page: help of the permission to change how the rank and leaderboard images look."
   },
-  "cards.accent": "Colour must be #RRGGBB.",
+  "cards.accent": "Color must be #RRGGBB.",
   "@cards.accent": {
-    "description": "Dashboard, Level cards page: error under the accent colour. RRGGBB stays as it is."
+    "description": "Dashboard, Level cards page: error under the accent color. RRGGBB stays as it is."
   },
   "cards.background": "Unknown background.",
   "@cards.background": {
@@ -788,11 +788,11 @@
   "@health.not_recorded": {
     "description": "Health figure: messages that earned no XP since the bot started, because too much XP was waiting to be saved."
   },
-  "health.parent_unknown": "Parent unknown",
+  "health.parent_unknown": "Thread channel unknown",
   "@health.parent_unknown": {
     "description": "Health figure: messages in threads whose channel the bot did not know, which earned no XP."
   },
-  "health.scope_misses": "Scope cache misses",
+  "health.scope_misses": "Member roles unknown",
   "@health.scope_misses": {
     "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
   },
@@ -838,9 +838,9 @@
   "@health.roles_refused": {
     "description": "Health figure: level roles Discord did not let the bot give or remove, since it started."
   },
-  "health.would_sync": "Would sync roles",
+  "health.would_sync": "Would change roles",
   "@health.would_sync": {
-    "description": "Health figure in shadow mode: how many members' level roles the bot would have changed."
+    "description": "Health figure in Shadow: how many members' level roles the bot would have changed."
   },
   "health.last": "Last members",
   "@health.last": {

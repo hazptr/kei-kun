@@ -110,19 +110,19 @@ func msgHealthDetectorFull(window time.Duration) core.Msg {
 	}
 }
 
-// msgHealthEvicted: "Posts forgotten"
+// msgHealthEvicted: "Messages forgotten early"
 func msgHealthEvicted() core.Msg {
 	return core.Msg{
 		ID:      "antispam.health.evicted",
-		Pattern: "Posts forgotten",
+		Pattern: "Messages forgotten early",
 	}
 }
 
-// msgHealthForgotten: "Bursts forgotten"
+// msgHealthForgotten: "Spammers forgotten early"
 func msgHealthForgotten() core.Msg {
 	return core.Msg{
 		ID:      "antispam.health.forgotten",
-		Pattern: "Bursts forgotten",
+		Pattern: "Spammers forgotten early",
 	}
 }
 
@@ -226,11 +226,11 @@ func msgHealthRefused(reason string) core.Msg {
 	}
 }
 
-// msgHealthTracked: "Tracked posts"
+// msgHealthTracked: "Messages remembered"
 func msgHealthTracked() core.Msg {
 	return core.Msg{
 		ID:      "antispam.health.tracked",
-		Pattern: "Tracked posts",
+		Pattern: "Messages remembered",
 	}
 }
 
@@ -276,11 +276,11 @@ func msgOffNote() core.Msg {
 	}
 }
 
-// msgScopeExempt: "Anti-spam exempt"
+// msgScopeExempt: "No anti-spam for"
 func msgScopeExempt() core.Msg {
 	return core.Msg{
 		ID:      "antispam.scope_exempt",
-		Pattern: "Anti-spam exempt",
+		Pattern: "No anti-spam for",
 	}
 }
 

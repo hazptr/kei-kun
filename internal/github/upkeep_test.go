@@ -459,7 +459,7 @@ func TestLookupGivesUpOn429(t *testing.T) {
 		t.Errorf("clock moved")
 	}
 	got := h.m.Health(h.ctx)
-	if healthtest.Figure(&got, "Lookups given up") != "2" {
+	if healthtest.Figure(&got, "Lookups without answer") != "2" {
 		t.Errorf("health = %+v", got)
 	}
 	// Never the repository's backoff.

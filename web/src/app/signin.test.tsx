@@ -18,9 +18,9 @@ describe("sign-in screen", () => {
 
   it.each([
     ["denied", "No dashboard access"],
-    ["cancelled", "Sign-in cancelled"],
+    ["cancelled", "Sign-in canceled"],
     ["expired", "Sign-in expired"],
-    ["busy", "Sign-in rate limited"],
+    ["busy", "Too many sign-ins"],
     ["unavailable", "Discord unavailable"],
     ["blocked", "Sign-in blocked"],
   ])("words ?signin=%s and drops it from the URL", async (outcome, title) => {

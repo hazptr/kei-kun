@@ -1,11 +1,11 @@
 == well: ok
-* Items: 7
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
-[Hints] ok
+[Issue hints] ok
   Sent: 0
   Dismissed: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
@@ -13,13 +13,13 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == token rejected, a channel paused: degraded
 ! degraded GitHub token rejected. Set a new GITHUB_TOKEN
 ! degraded channel 9001: Missing permissions
-* Items: 7
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
-[Hints] ok
+[Issue hints] ok
   Sent: 0
   Dismissed: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
@@ -27,13 +27,13 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == hints on trial: degraded
 ! degraded channel 9001: Missing permissions
 silent github.hints
-* Items: 7
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
-[Hints] ok
+[Issue hints] ok
   Sent: 0
   Dismissed: 0
 [Shadow] ok
@@ -41,43 +41,43 @@ Scope cache misses: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == fixed replies: ok
-* Items: 7
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
-[Fixed replies] ok
+[Fix notices] ok
   Fixes waiting: 1
   Sent: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == fixed replies on trial: ok
 silent github.fixed
-* Items: 7
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
-[Fixed replies] ok
+[Fix notices] ok
   Fixes waiting: 1
-  Would announce: 0
+  Would post: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == fixed replies that can't work: degraded
-! degraded Fixed replies: No extension repositories. Add one
+! degraded Fix notices: No extension repositories. Add one
   fix: extensions/repositories
-! degraded Fixed replies: No repository to match. Turn on Match
+! degraded Fix notices: No repository with extension issues. Turn on Extension issues
   fix: github/repositories
-! degraded Fixed replies: GitHub query failing
-* Items: 7
+! degraded Fix notices: GitHub query failing
+* Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Scope cache misses: 0
+Member roles unknown: 0
 [example-org/app] ok
-  Items: 7
+  Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
-[Fixed replies] ok
+[Fix notices] ok
   Fixes waiting: 1
   Sent: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
@@ -104,55 +104,55 @@ silent github.hints
   fix: github/repositories
 ! degraded example-org/check: Full check failing: Server error (HTTP 503), retry 2026-12-12T13:02:00Z
   fix: github/repositories
-* Items: 0
+* Issues and PRs: 0
 * Last sync: never
 * Calls left: 4210/5000
 Limit resets: 2026-12-12T13:02:00Z
 [example-org/new] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
 [example-org/moved] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
 [example-org/private] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
 [example-org/gone] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
 [example-org/quiet] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
 [example-org/busy] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
   Error: Server error (HTTP 503)
   Failures in a row: 3
   Next try: 2026-12-12T13:02:00Z
 [example-org/capped] ok
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
-  Backfill: Capped
+  First read: Cut short: too many issues
 [example-org/first] ok
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
-  Backfill page: 5
+  First read page: 5
 [example-org/check] degraded
-  Items: 0
+  Issues and PRs: 0
   Last sync: never
   Full check error: Server error (HTTP 503)
   Full check failures in a row: 3
   Full check next try: 2026-12-12T13:02:00Z
 
 == extension settings not valid: degraded
-! degraded Hints: Extension settings not valid
+! degraded Issue hints: Extension settings not valid
   fix: extensions/
 
 == no extension repositories: degraded
-! degraded Hints: No extension repositories. Add one
+! degraded Issue hints: No extension repositories. Add one
   fix: extensions/repositories
 
 == no extensions: degraded
-! degraded Hints: No extensions read yet
+! degraded Issue hints: No extensions read yet
   fix: extensions/repositories
 

@@ -9,9 +9,9 @@
   "@settings.section.groups": {
     "description": "Access settings section: the role groups."
   },
-  "settings.section.overrides": "Overrides",
+  "settings.section.overrides": "Changed from default",
   "@settings.section.overrides": {
-    "description": "Access settings section: grants and scopes changed from their defaults."
+    "description": "Access settings section: permissions and exceptions changed from their defaults."
   },
   "settings.staff_roles.label": "Staff roles",
   "@settings.staff_roles.label": {
@@ -33,7 +33,7 @@
   "@settings.groups.label": {
     "description": "Access setting label: role groups the server defines."
   },
-  "settings.groups.help": "Named sets of roles that grants and scopes name.",
+  "settings.groups.help": "Named sets of roles, used by permissions and exceptions.",
   "@settings.groups.help": {
     "description": "Access setting help."
   },
@@ -61,17 +61,17 @@
   "@settings.groups.roles.help": {
     "description": "Access record field help."
   },
-  "settings.grants.label": "Grants",
+  "settings.grants.label": "Permissions",
   "@settings.grants.label": {
-    "description": "Access setting label: capabilities whose grant differs from the default."
+    "description": "Access setting label: permissions whose groups, roles or Discord permission differ from the default."
   },
-  "settings.grants.help": "Each replaces a capability's default grant.",
+  "settings.grants.help": "Each replaces who has a permission by default.",
   "@settings.grants.help": {
     "description": "Access setting help."
   },
-  "settings.grants.capability.label": "Capability",
+  "settings.grants.capability.label": "Permission",
   "@settings.grants.capability.label": {
-    "description": "Access record field label: the capability a grant is for."
+    "description": "Access record field label: the permission a record is for."
   },
   "settings.grants.capability.help": "Its ID, as tags.manage.",
   "@settings.grants.capability.help": {
@@ -81,7 +81,7 @@
   "@settings.grants.groups.label": {
     "description": "Access record field label: the groups a grant names."
   },
-  "settings.grants.groups.help": "Group IDs whose members hold it.",
+  "settings.grants.groups.help": "Group IDs whose members have it.",
   "@settings.grants.groups.help": {
     "description": "Access record field help."
   },
@@ -89,7 +89,7 @@
   "@settings.grants.roles.label": {
     "description": "Access record field label: the roles a grant names."
   },
-  "settings.grants.roles.help": "Members with any of them hold it.",
+  "settings.grants.roles.help": "Members with any of them have it.",
   "@settings.grants.roles.help": {
     "description": "Access record field help."
   },
@@ -97,21 +97,21 @@
   "@settings.grants.hand.label": {
     "description": "Access record field label: whether holding the capability's Discord permission grants it."
   },
-  "settings.grants.hand.help": "Members with the capability's Discord permission hold it.",
+  "settings.grants.hand.help": "Members with the matching Discord permission have it too.",
   "@settings.grants.hand.help": {
     "description": "Access record field help."
   },
-  "settings.scopes.label": "Scopes",
+  "settings.scopes.label": "Exceptions",
   "@settings.scopes.label": {
-    "description": "Access setting label: scopes whose groups differ from the default."
+    "description": "Access setting label: exceptions whose groups differ from the default."
   },
-  "settings.scopes.help": "Each replaces a scope's default groups.",
+  "settings.scopes.help": "Each replaces an exception's default groups.",
   "@settings.scopes.help": {
     "description": "Access setting help."
   },
-  "settings.scopes.scope.label": "Scope",
+  "settings.scopes.scope.label": "Exception",
   "@settings.scopes.scope.label": {
-    "description": "Access record field label: the scope a record is for."
+    "description": "Access record field label: the exception a record is for."
   },
   "settings.scopes.scope.help": "Its ID, as antispam.exempt.",
   "@settings.scopes.scope.help": {
@@ -129,9 +129,9 @@
   "@cap_manage": {
     "description": "Capability label (access.manage): change role groups and grants."
   },
-  "cap_manage_help": "Change role groups and grants, and remove stale or ignored records.",
+  "cap_manage_help": "Change groups and who may do what, and remove entries that no longer apply.",
   "@cap_manage_help": {
-    "description": "Capability help (access.manage)."
+    "description": "Permission help (access.manage)."
   },
   "group_staff": "Staff",
   "@group_staff": {
@@ -145,9 +145,9 @@
   "@health.invalid": {
     "description": "Health problem."
   },
-  "health.stale": "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}",
+  "health.stale": "{n, plural, one {# entry for something the bot no longer has} other {# entries for things the bot no longer has}}",
   "@health.stale": {
-    "description": "Health problem: access overrides that do nothing.",
+    "description": "Health problem: stored permissions and exceptions that do nothing.",
     "placeholders": {
       "n": {
         "type": "int"

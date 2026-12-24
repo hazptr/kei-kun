@@ -121,7 +121,7 @@ func TestAwardNoXPScope(t *testing.T) {
 			if got := h.m.scopeMisses.Load(); (got == 1) != tt.missed {
 				t.Errorf("scope misses = %d, want counted %v", got, tt.missed)
 			}
-			if hl := h.m.Health(t.Context()); (healthtest.Figure(&hl, "Scope cache misses") == "1") != tt.missed {
+			if hl := h.m.Health(t.Context()); (healthtest.Figure(&hl, "Member roles unknown") == "1") != tt.missed {
 				t.Errorf("health = %+v, want the misses shown %v", hl.Groups, tt.missed)
 			}
 		})

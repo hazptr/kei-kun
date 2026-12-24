@@ -210,7 +210,7 @@ which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built 
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
-| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard's Modules page restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
+| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard's Features page restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
 | `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
@@ -327,7 +327,7 @@ logs a warning at start and keeps running. See [ADR 0007](adr/0007-international
 
 ## Bot profile
 
-What Discord shows of the bot, on the dashboard's Shared page. Everyone who meets the bot sees it;
+What Discord shows of the bot, on the dashboard's General page. Everyone who meets the bot sees it;
 its name, avatar and banner are set in Discord's developer portal.
 
 | Variable | Setting | Default | Description |
@@ -344,7 +344,7 @@ its name, avatar and banner are set in Discord's developer portal.
   the description is sent, so nothing else of the application changes.
 - **A description Discord didn't take** shows on the Overview and in `/status` with the reason
   (`Bot profile`: *Description: Refused by Discord: …*). A refusal is tried again after the next
-  save of any Shared setting and at the next start, never by itself. After a temporary failure (Discord
+  save of any General setting and at the next start, never by itself. After a temporary failure (Discord
   down, a rate limit, no connection) the bot also tries again by itself, after 1 minute, then twice as
   long each time up to an hour.
 - All four are protected on the dashboard ([access](access.md)). While the stored `shared` group is
@@ -389,7 +389,7 @@ The settings have no variables: they start at their defaults and are set on the 
 | Variable | Setting | Default | Valid | Description |
 |---|---|---|---|---|
 | `DUPLICATE_CHANNELS` | `antispam` `duplicate_channels` | `3` | ≥ 2 | Distinct channels the same content must reach to trigger. |
-| `DUPLICATE_WINDOW` | `antispam` `duplicate_window` | `30s` | above `0` | How far back copies count. |
+| `DUPLICATE_WINDOW` | `antispam` `duplicate_window` | `30s` | above `0` | Within how long the copies have to appear. |
 | `DUPLICATE_MIN_TEXT_LENGTH` | `antispam` `duplicate_min_text_length` | `10` | ≥ 1 | Normalised texts shorter than this many characters are ignored. Attachments, and texts over 1024 normalised characters, always count. |
 | `DUPLICATE_TIMEOUT` | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
 | `ANTISPAM_ALERT_ROLE_ID` | `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
@@ -445,22 +445,22 @@ removing it and adding another: its index is deleted and the new key backfills f
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `github` `repositories` | none | at most 10 records | Public GitHub repositories, one record each: `repo` (`owner/name` in lower case: an owner of 1 to 39 letters, digits and `-`, not starting with `-`, a name of 1 to 100 letters, digits, `.`, `_` and `-`, not only `.` and `-` and not ending in `.git`; unique), `alias` (optional, 1 to 20 lower-case letters, digits and `-`, not starting with `-`, unique: the prefix of `alias#123`), `match` (`on` or `off`: whether its open issues feed hints and `/ext`), `form_fields` (optional, at most 302 characters: up to 3 issue-form labels separated by `\|`, each 1 to 100 characters once trimmed, no control or format characters (zero-width, bidi), unique ignoring case; empty: hints match titles only), `skip_labels` (optional, *Labels to leave out*, at most 509 characters: up to 10 GitHub issue labels separated by `\|`, each 1 to 50 characters once trimmed, checked like `form_fields`; an open issue with one of them, ignoring case, is tied to no extension). Text form: `'example-org/app' alias=app match=off; 'example-org/extensions' alias=ext match=on form_fields='Extension name\|Source' skip_labels='New extension\|Question'`. The first repository is the default for a bare `#123` and for search. |
+| `github` `repositories` | none | at most 10 records | Public GitHub repositories, one record each: `repo` (`owner/name` in lower case: an owner of 1 to 39 letters, digits and `-`, not starting with `-`, a name of 1 to 100 letters, digits, `.`, `_` and `-`, not only `.` and `-` and not ending in `.git`; unique), `alias` (optional, 1 to 20 lower-case letters, digits and `-`, not starting with `-`, unique: the prefix of `alias#123`), `match` (`on` or `off`: whether its open issues feed hints and `/ext`), `form_fields` (optional, at most 302 characters: up to 3 issue-form labels separated by `\|`, each 1 to 100 characters once trimmed, no control or format characters (zero-width, bidi), unique ignoring case; empty: hints match titles only), `skip_labels` (optional, *Ignored labels*, at most 509 characters: up to 10 GitHub issue labels separated by `\|`, each 1 to 50 characters once trimmed, checked like `form_fields`; an open issue with one of them, ignoring case, is tied to no extension). Text form: `'example-org/app' alias=app match=off; 'example-org/extensions' alias=ext match=on form_fields='Extension name\|Source' skip_labels='New extension\|Question'`. The first repository is the default for a bare `#123` and for search. |
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`, or in every channel. |
 | `github` `reference_scope` | `selected` | `all`, `selected` | Where references are answered: in every channel, thread and forum post the bot may reply in, later ones included, or only in `reference_channels`. |
-| `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on and `reference_scope` is `selected` | Where references are answered; threads under them count too. Kept but not used with `reference_scope` `all`. |
+| `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on and `reference_scope` is `selected` | Where issue links are posted, their threads included. Kept but not used with `reference_scope` `all`. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
 | `github` `search_answers` | `private` | `private`, `public` | Where `/issue search` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
 | `github` `embed_image` | `true` | | GitHub's card image on the compact embed (references and a picked search choice) ([github.md](github.md#replies)). |
-| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (shown as Shadow: *Hints: Shadow*; and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
-| `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
+| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (shown as Shadow: *Issue hints: Shadow*; and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
+| `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are posted, their threads included. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint, nor tie an issue to a publish for fixed replies. |
 | `github` `hint_wait_member` | `10s` | `0s` to `1h` | After a hint, how long that member gets none, across channels; `0s` no limit. The three waits hold at once for hints already given; [limits](github.md#support-hints). |
 | `github` `hint_wait_member_extension` | `6h` | `0s` to `1w` | How long until the same member gets another hint about the same extension; `0s` no limit. |
 | `github` `hint_wait_channel_extension` | `2m` | `0s` to `1d` | How long until a channel gets another hint about the same extension, whoever asks; threads don't count; `0s` no limit. |
 | `github` `hint_fixed_days` | `7` | `0` to `30` | How many days after its closing a hint still shows a fixed issue, once its extension has a new version, with the version to be on; `0` never ([github.md](github.md#fixed-issues)). |
-| `github` `fixed` | `off` | `off`, `trial`, `on` | [Fixed replies](github.md#fixed-replies): say so where an issue came up once its fix is published; `trial` (shown as Shadow: *Fixed replies: Shadow*; and `on` while the module runs in Shadow) logs and lists them without posting. |
-| `github` `fixed_channels` | empty | at most 25 text, announcement or forum channels; required while `fixed` is `trial` or `on` | Where fixed replies are given; threads under them count too. |
+| `github` `fixed` | `off` | `off`, `trial`, `on` | [Fixed replies](github.md#fixed-replies): say so where an issue came up once its fix is published; `trial` (shown as Shadow: *Fix notices: Shadow*; and `on` while the module runs in Shadow) logs and lists them without posting. |
+| `github` `fixed_channels` | empty | at most 25 text, announcement or forum channels; required while `fixed` is `trial` or `on` | Where fix notices are posted, their threads included. |
 | `github` `fixed_ping` | `true` | | Ping who asked, within 14 days, except members in `github.fixed_no_ping` (Staff by default, [access](access.md)). |
 
 Process configuration (never a setting, never logged):
@@ -478,7 +478,7 @@ are connected too; those aren't settings, and no setting names another repositor
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `filing` `mode` | `off` | `off`, `trusted`, `on` | Who may file issues with `/issue new` or the posted button: nobody, *Files past limits* only, or everyone. Off also sends nothing that waits. |
+| `filing` `mode` | `off` | `off`, `trusted`, `on` | Who may file issues with `/issue new` or the posted button: nobody, *Trusted members* only, or everyone. Off also sends nothing that waits. |
 | `filing` `show_reporter` | `false` | `true` or `false` | The member's username in the issue. Issues submitted before keep what was shown. |
 | `filing` `member_daily` | `5` | 1 to 20 | Issues a member may submit in 24 hours. |
 | `filing` `server_hourly` | `10` | 1 to 60 | Issues filed in an hour for everyone; the rest waits. |
@@ -495,10 +495,10 @@ Who files past the limits, and who may file at all, are the scopes `github.filin
 The `modules` group ([ADR 0020](adr/0020-module-modes.md), [architecture.md](architecture.md#module-modes))
 holds each feature module's mode, applied at the next start. It has no seed variables: every module
 starts Off. Each key is Protected (`settings.modules` and `settings.protected`), and is set on the
-dashboard's Modules page ([dashboard.md](dashboard.md#modules-page)) or with the
+dashboard's Features page ([dashboard.md](dashboard.md#features-page)) or with the
 [settings CLI](#settings-cli) (`kei-kun settings set modules antispam shadow`). The bot reads it key
 by key: a value that isn't one of its module's modes makes that module Off, and a key no module has
-is ignored; both are logged at start and listed on the Modules page, and never stop the bot.
+is ignored; both are logged at start and listed on the Features page, and never stop the bot.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
@@ -535,7 +535,7 @@ defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `mod` `native_cases` | `true` | | *Native cases*. A ban, unban, kick or timeout done outside the bot opens a case, posted to the mod log. Off, `modlog` posts them without a case. |
+| `mod` `native_cases` | `true` | | *Cases from Discord*. A ban, unban, kick or timeout done outside the bot opens a case, posted to the mod log. Off, `modlog` posts them without a case. |
 
 ## Emoji
 
@@ -557,7 +557,7 @@ and reports health.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `levels` `cooldown` | `1m` | `10s` to `1h` | Least time between two awards to one member. |
+| `levels` `cooldown` | `1m` | `10s` to `1h` | Time before a member's next message earns XP. |
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
 | `levels` `reward_roles` | `false` | | *Give reward roles*: whether reward roles are given and taken. Turning it on changes roles from then on; a resync gives them to members who have the level already. Announcements don't depend on it. No effect in Shadow, where role changes are logged. |

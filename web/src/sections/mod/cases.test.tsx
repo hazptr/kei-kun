@@ -607,7 +607,7 @@ describe("case page", () => {
     await screen.findByRole("heading", { level: 1, name: "Case 42" });
     const values = screen.getAllByRole("definition").map((e) => e.textContent);
     expect(values[1]).toBe("Unknown");
-    expect(values).toContain("Audit log");
+    expect(values).toContain("Discord");
   });
 
   it("leaves out what a case doesn't have", async () => {

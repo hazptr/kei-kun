@@ -20,7 +20,7 @@ queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), faile
 * Last save: never
 Unsaved members: 1
 * Not recorded: 5
-Parent unknown: 1
+Thread channel unknown: 1
 * Role changes refused: 2
 [Since start] ok
   Roles changed: 0
@@ -35,7 +35,7 @@ Unsaved members: 0
   Roles changed: 0
   Announced: 0
 [Shadow] ok
-  Would sync roles: 0
+  Would change roles: 0
   Would announce: 3
 queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0

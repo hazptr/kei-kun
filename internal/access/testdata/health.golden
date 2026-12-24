@@ -13,7 +13,7 @@
   fix: access/
 ! degraded n: Includes everyone: default used
   fix: access/
-! degraded 2 overrides for things the bot no longer has
+! degraded 2 entries for things the bot no longer has
   fix: access/
 
 == not valid: down

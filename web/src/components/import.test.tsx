@@ -67,13 +67,13 @@ describe("import flow", () => {
   it("runs a dry run, shows the report, then imports the same choice", async () => {
     const { sent, imported, user } = setup(true);
     const run = await screen.findByRole("button", { name: "Import" });
-    expect(screen.getByRole("button", { name: "Dry run" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Preview" }).hasAttribute("disabled")).toBe(true);
     await user.selectOptions(screen.getByRole("combobox", { name: "Format" }), "b");
     await user.click(screen.getByRole("checkbox", { name: "Overwrite" }));
     await user.upload(screen.getByLabelText("File"), new File(["{}"], "f.json"));
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     const report = await screen.findByRole("region", { name: "Report" });
-    expect(within(report).getByRole("status").textContent).toBe("Dry run: nothing written.");
+    expect(within(report).getByRole("status").textContent).toBe("Preview: nothing imported yet.");
     expect(within(report).getByText("1 added")).toBeDefined();
     expect(within(report).getByText("w1")).toBeDefined();
     expect(
@@ -94,14 +94,14 @@ describe("import flow", () => {
 
   it("leaves Replace out without its label, and a changed choice asks for a new dry run", async () => {
     const { user } = setup(false);
-    await screen.findByRole("button", { name: "Dry run" });
+    await screen.findByRole("button", { name: "Preview" });
     expect(screen.queryByRole("checkbox")).toBeNull();
     await user.upload(screen.getByLabelText("File"), new File(["{}"], "f.json"));
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
-    await screen.findByText("Dry run: nothing written.");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Preview: nothing imported yet.");
     expect(screen.getByRole("button", { name: "Import" }).hasAttribute("disabled")).toBe(false);
     await user.selectOptions(screen.getByRole("combobox", { name: "Format" }), "b");
-    expect(screen.queryByText("Dry run: nothing written.")).toBeNull();
+    expect(screen.queryByText("Preview: nothing imported yet.")).toBeNull();
     expect(screen.getByRole("button", { name: "Import" }).hasAttribute("disabled")).toBe(true);
   });
 });

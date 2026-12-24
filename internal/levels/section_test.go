@@ -394,7 +394,7 @@ func TestResyncMemberRoute(t *testing.T) {
 	if got := decodeAs[Resynced](t, rec, http.StatusOK); got.Queued != 1 || got.Outbox != (Outbox{Due: 1}) {
 		t.Errorf("resynced %+v", got)
 	}
-	if want := "resync: member " + member2.String(); summary != want {
+	if want := "role sync: member " + member2.String(); summary != want {
 		t.Errorf("summary %q, want %q", summary, want)
 	}
 	if s, ok := h.db.sync(member2); !ok || !s.full {
@@ -428,7 +428,7 @@ func TestResyncRoute(t *testing.T) {
 	if got.Queued != 2 || got.Outbox != (Outbox{Due: 2}) {
 		t.Errorf("resynced %+v", got)
 	}
-	if summary != "resync: 2 members" {
+	if summary != "role sync: 2 members" {
 		t.Errorf("summary %q", summary)
 	}
 	for _, u := range []snowflake.ID{member1, member2} {

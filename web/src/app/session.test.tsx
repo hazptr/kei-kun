@@ -33,7 +33,7 @@ function deferred<T>() {
 describe("session", () => {
   it("clears every cached response at sign-out", async () => {
     const { user, queryClient } = renderApp(fakeApi());
-    await screen.findByText("No modules");
+    await screen.findByText("No features");
     expect(queryClient.getQueryData(statusKey)).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await screen.findByRole("link", { name: "Sign in with Discord" });
@@ -47,7 +47,7 @@ describe("session", () => {
       .mockResolvedValueOnce(status())
       .mockRejectedValue(apiError(401, "unauthenticated"));
     const { queryClient } = renderApp(fakeApi({ me: meFn, status: statusFn }));
-    await screen.findByText("No modules");
+    await screen.findByText("No features");
     await act(() => queryClient.refetchQueries({ queryKey: statusKey }));
     await screen.findByRole("link", { name: "Sign in with Discord" });
     expect(cached(queryClient)).toEqual([]);
@@ -60,7 +60,7 @@ describe("session", () => {
       .mockResolvedValueOnce(me())
       .mockRejectedValue(apiError(401, "unauthenticated"));
     const { queryClient } = renderApp(fakeApi({ me: meFn }));
-    await screen.findByText("No modules");
+    await screen.findByText("No features");
     await act(() => queryClient.refetchQueries({ queryKey: meKey }));
     await screen.findByRole("link", { name: "Sign in with Discord" });
     expect(cached(queryClient)).toEqual([]);
@@ -76,7 +76,7 @@ describe("session", () => {
       .mockResolvedValueOnce(status())
       .mockReturnValue(statusCall.promise);
     const { queryClient } = renderApp(fakeApi({ me: meFn, status: statusFn }));
-    await screen.findByText("No modules");
+    await screen.findByText("No features");
     // Both in flight at once: the revocation is found by one, the other then finds no session.
     void queryClient.refetchQueries({ queryKey: meKey });
     void queryClient.refetchQueries({ queryKey: statusKey });
@@ -100,7 +100,7 @@ describe("session", () => {
         return new Promise(() => undefined);
       });
     const { queryClient } = renderApp(fakeApi({ me: meFn, status: statusFn }));
-    await screen.findByText("No modules");
+    await screen.findByText("No features");
     void queryClient.refetchQueries({ queryKey: meKey });
     void queryClient.refetchQueries({ queryKey: statusKey });
     await act(async () => {

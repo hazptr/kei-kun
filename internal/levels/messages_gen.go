@@ -60,21 +60,21 @@ func msgAuditImportRefused(reasons string) core.Msg {
 	}
 }
 
-// msgAuditResync: "resync: {n, plural, one {# member} other {# members}}"
+// msgAuditResync: "role sync: {n, plural, one {# member} other {# members}}"
 func msgAuditResync(n int) core.Msg {
 	return core.Msg{
 		ID:      "levels.audit.resync",
 		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "resync: {n, plural, one {# member} other {# members}}",
+		Pattern: "role sync: {n, plural, one {# member} other {# members}}",
 	}
 }
 
-// msgAuditResyncMember: "resync: member {member}"
+// msgAuditResyncMember: "role sync: member {member}"
 func msgAuditResyncMember(member string) core.Msg {
 	return core.Msg{
 		ID:      "levels.audit.resync_member",
 		Args:    []core.Arg{{Name: "member", Value: member}},
-		Pattern: "resync: member {member}",
+		Pattern: "role sync: member {member}",
 	}
 }
 
@@ -121,11 +121,11 @@ func msgCapCards() core.Msg {
 	}
 }
 
-// msgCapCardsHelp: "Change the colour and background of rank and leaderboard cards."
+// msgCapCardsHelp: "Change the color and background of rank and leaderboard cards."
 func msgCapCardsHelp() core.Msg {
 	return core.Msg{
 		ID:      "levels.cap_cards_help",
-		Pattern: "Change the colour and background of rank and leaderboard cards.",
+		Pattern: "Change the color and background of rank and leaderboard cards.",
 	}
 }
 
@@ -257,11 +257,11 @@ func msgCardTotal(xp int) core.Msg {
 	}
 }
 
-// msgCardsAccent: "Colour must be #RRGGBB."
+// msgCardsAccent: "Color must be #RRGGBB."
 func msgCardsAccent() core.Msg {
 	return core.Msg{
 		ID:      "levels.cards.accent",
-		Pattern: "Colour must be #RRGGBB.",
+		Pattern: "Color must be #RRGGBB.",
 	}
 }
 
@@ -444,11 +444,11 @@ func msgHealthNotSaved(age time.Duration) core.Msg {
 	}
 }
 
-// msgHealthParentUnknown: "Parent unknown"
+// msgHealthParentUnknown: "Thread channel unknown"
 func msgHealthParentUnknown() core.Msg {
 	return core.Msg{
 		ID:      "levels.health.parent_unknown",
-		Pattern: "Parent unknown",
+		Pattern: "Thread channel unknown",
 	}
 }
 
@@ -508,11 +508,11 @@ func msgHealthSaved() core.Msg {
 	}
 }
 
-// msgHealthScopeMisses: "Scope cache misses"
+// msgHealthScopeMisses: "Member roles unknown"
 func msgHealthScopeMisses() core.Msg {
 	return core.Msg{
 		ID:      "levels.health.scope_misses",
-		Pattern: "Scope cache misses",
+		Pattern: "Member roles unknown",
 	}
 }
 
@@ -557,11 +557,11 @@ func msgHealthWouldAnnounce() core.Msg {
 	}
 }
 
-// msgHealthWouldSync: "Would sync roles"
+// msgHealthWouldSync: "Would change roles"
 func msgHealthWouldSync() core.Msg {
 	return core.Msg{
 		ID:      "levels.health.would_sync",
-		Pattern: "Would sync roles",
+		Pattern: "Would change roles",
 	}
 }
 
@@ -866,11 +866,11 @@ func msgRoleReason(level int) core.Msg {
 	}
 }
 
-// msgScopeNoXp: "No XP"
+// msgScopeNoXp: "No XP for"
 func msgScopeNoXp() core.Msg {
 	return core.Msg{
 		ID:      "levels.scope_no_xp",
-		Pattern: "No XP",
+		Pattern: "No XP for",
 	}
 }
 

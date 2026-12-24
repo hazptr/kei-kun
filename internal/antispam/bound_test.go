@@ -364,7 +364,7 @@ func TestBoundHealth(t *testing.T) {
 	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Too many messages: duplicates checked over 1s only" {
 		t.Errorf("health %s %q, want Degraded, window cut to 1s", h.Worst(), healthtest.Problems(&h))
 	}
-	if healthtest.Figure(&h, "Posts forgotten") != "3" || healthtest.Figure(&h, "Tracked posts") != "2" {
+	if healthtest.Figure(&h, "Messages forgotten early") != "3" || healthtest.Figure(&h, "Messages remembered") != "2" {
 		t.Errorf("figures = %+v", h.Groups)
 	}
 	if n := logs.count(slog.LevelWarn); n != 1 {
@@ -375,7 +375,7 @@ func TestBoundHealth(t *testing.T) {
 	m.noteForgotten(t.Context(), 4)
 	h = m.Health(t.Context())
 	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Too many spammers at once: some may be counted twice" ||
-		healthtest.Figure(&h, "Bursts forgotten") != "4" {
+		healthtest.Figure(&h, "Spammers forgotten early") != "4" {
 		t.Errorf("health %s %q %+v, want Degraded, claims forgotten", h.Worst(), healthtest.Problems(&h), h.Groups)
 	}
 	if n := logs.count(slog.LevelWarn); n != 3 { // the evictions held back, then the claims

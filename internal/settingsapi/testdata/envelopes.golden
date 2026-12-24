@@ -17,5 +17,5 @@ settingsapi.go checkKeys: protected
   error:    "missing_capability: Needs Edit protected settings."
   envelope: 403 {"error":{"code":"missing_capability","message":"Needs Edit protected settings.","fields":[],"data":{"capability":"settings.protected"}}}
 settingsapi.go checkKeys: group
-  error:    "missing_capability: Needs Edit Sample settings."
-  envelope: 403 {"error":{"code":"missing_capability","message":"Needs Edit Sample settings.","fields":[],"data":{"capability":"settings.sample"}}}
+  error:    "missing_capability: Needs Edit settings: Sample."
+  envelope: 403 {"error":{"code":"missing_capability","message":"Needs Edit settings: Sample.","fields":[],"data":{"capability":"settings.sample"}}}

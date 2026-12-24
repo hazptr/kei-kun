@@ -12,7 +12,7 @@ import (
 )
 
 // capSettingsView is the settings section's view capability (settingsapi.CapView), which the
-// Modules page shares (ADR 0020 §5): the dashboard doesn't import the section.
+// Features page shares (ADR 0020 §5): the dashboard doesn't import the section.
 const capSettingsView core.CapID = "settings.view"
 
 // minRestartUptime is how long the bot runs before POST /api/restart is taken: a restart loop
@@ -23,7 +23,7 @@ const minRestartUptime = time.Minute
 // restart already asked for included.
 var ErrShuttingDown = errors.New("shutting down")
 
-// ModuleMode is one feature module as the Modules page shows it (main's view over the modules
+// ModuleMode is one feature module as the Features page shows it (main's view over the modules
 // group, the running modes and the last runs).
 type ModuleMode struct {
 	Name  string
@@ -43,7 +43,7 @@ type ModuleMode struct {
 	OnNote core.Msg
 }
 
-// modulesView gives the Modules page the feature modules, in the modules group's order, and
+// modulesView gives the Features page the feature modules, in the modules group's order, and
 // the group's problems (main's).
 type modulesView interface {
 	Modules() (mods []ModuleMode, problems []core.FieldError)

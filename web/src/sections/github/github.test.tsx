@@ -189,7 +189,7 @@ describe("connecting an account", () => {
 
   it("offers no change without github.connect", async () => {
     render(githubApi({}, undefined, ["settings.view"]).api);
-    await screen.findByText("Connecting needs the capability Connect GitHub account.");
+    await screen.findByText("Needs the permission Connect GitHub account.");
     expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
   });
 });
@@ -360,7 +360,7 @@ describe("who may file and the limits", () => {
     // The card above has the forms.
     expect(within(settings).queryByRole("heading", { name: "Forms" })).toBeNull();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    const daily = within(settings).getByRole("textbox", { name: /^Per member/ });
+    const daily = within(settings).getByRole("textbox", { name: /^Daily limit per member/ });
     await user.clear(daily);
     await user.type(daily, "8");
     await user.click(within(settings).getByRole("button", { name: "Save" }));
@@ -374,7 +374,7 @@ describe("who may file and the limits", () => {
     );
     const { user } = render(api);
     const settings = await screen.findByRole("form", { name: "Issue filing" });
-    const daily = within(settings).getByRole("textbox", { name: /^Per member/ });
+    const daily = within(settings).getByRole("textbox", { name: /^Daily limit per member/ });
     await user.clear(daily);
     await user.type(daily, "8");
     await user.click(await screen.findByRole("switch", { name: "Offer Bug report" }));
@@ -395,7 +395,7 @@ describe("who may file and the limits", () => {
 describe("the filing group's settings page", () => {
   it("is the setup page while the viewer has the section", async () => {
     const { router } = render(githubApi().api, "/m/settings/filing");
-    await screen.findByRole("heading", { name: "Setup", level: 1 });
+    await screen.findByRole("heading", { name: "Filing", level: 1 });
     expect(router.state.location.pathname).toBe("/m/github/setup");
     const link = screen.getByRole("link", { name: "Issue filing" });
     expect(link.getAttribute("href")).toBe("/m/github/setup");

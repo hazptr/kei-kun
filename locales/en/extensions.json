@@ -1,9 +1,9 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/extindex",
-  "settings.title": "Extensions",
+  "settings.title": "Extension list",
   "@settings.title": {
-    "description": "Settings form: heading of the settings group for the extension repositories the bot indexes, used by the extension lookup, support hints and announcements."
+    "description": "Settings form: heading of the settings group for the extension repositories the bot indexes, used by the extension lookup, issue hints and announcements."
   },
   "settings.section.repositories": "Repositories",
   "@settings.section.repositories": {
@@ -21,7 +21,7 @@
   "@settings.repositories.label": {
     "description": "Settings form: label of the list of extension repositories."
   },
-  "settings.repositories.help": "Extension index URLs (index.min.json or index.json). Used by /ext, support hints and announcements.",
+  "settings.repositories.help": "Extension index URLs (index.min.json or index.json). Used by /ext, issue hints and announcements.",
   "@settings.repositories.help": {
     "description": "Settings form: help under the extension repositories. index.min.json and index.json are file names; /ext is a command name."
   },

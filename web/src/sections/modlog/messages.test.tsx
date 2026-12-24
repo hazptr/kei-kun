@@ -151,7 +151,7 @@ describe("messages page", () => {
     expect(inThread?.textContent).toContain("#devcrash-reports");
     // Yesterday: sora, then an uncached delete under its own header, which alone says so.
     expect(within(yesterday).getAllByRole("article")).toHaveLength(2);
-    expect(within(yesterday).getAllByText("Not cached")).toHaveLength(1);
+    expect(within(yesterday).getAllByText("Not kept")).toHaveLength(1);
     expect(calls()).toEqual([list]);
     expect(screen.getByText("Last 7 days")).toBeDefined();
     // Every entry links to its message's history, deletes included.
@@ -318,7 +318,7 @@ describe("messages page", () => {
     open(api);
     const article = await screen.findByRole("article");
     expect(within(article).getByText("new text")).toBeDefined();
-    expect(within(article).getByText("Not cached")).toBeDefined();
+    expect(within(article).getByText("Not kept")).toBeDefined();
     expect(within(article).queryByRole("radio", { name: "Before" })).toBeNull();
   });
 

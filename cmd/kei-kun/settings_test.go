@@ -564,7 +564,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {
-		if h := rows[m]; h.Worst() != core.StateDown || healthtest.Problems(&h) != "Mod actions not a channel" {
+		if h := rows[m]; h.Worst() != core.StateDown || healthtest.Problems(&h) != "Mod log not a channel" {
 			t.Errorf("%s health = %+v", m, h)
 		}
 	}

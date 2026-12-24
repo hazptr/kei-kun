@@ -81,7 +81,7 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 // testSilent is main's silent labels: github.hints', and the key itself for the rest.
 func testSilent(key string) core.Msg {
 	if key == "github.hints" {
-		return core.Msg{ID: "github.settings.hints.silent", Pattern: "Hints: Shadow"}
+		return core.Msg{ID: "github.settings.hints.silent", Pattern: "Issue hints: Shadow"}
 	}
 	return core.Literal(key)
 }

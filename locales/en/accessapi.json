@@ -17,23 +17,27 @@
   "@title_status": {
     "description": "Access page: heading of the /status capability."
   },
-  "reason_stale": "Not declared.",
+  "title_shadow_log": "Shadow log",
+  "@title_shadow_log": {
+    "description": "Access page: heading of the shadow log's capability."
+  },
+  "reason_stale": "No longer exists.",
   "@reason_stale": {
-    "description": "Access page: a stored record whose capability or scope no running module declares; it is not applied."
+    "description": "Access page: a stored record whose permission or exception no running module declares; it is not applied."
   },
   "reason_locked": "Locked.",
   "@reason_locked": {
     "description": "Access page: a stored grant of a locked capability (owner and Administrators only); it is not applied."
   },
-  "reason_hand": "Hand without a permission.",
+  "reason_hand": "No Discord permission belongs to it.",
   "@reason_hand": {
-    "description": "Access page: a stored grant with hand on for a capability without a Discord permission; it is not applied."
+    "description": "Access page: a stored record gives a permission to the members with its Discord permission, but it has none; it is not applied."
   },
-  "reason_everyone": "Reaches @everyone.",
+  "reason_everyone": "Would include @everyone.",
   "@reason_everyone": {
     "description": "Access page: a stored record reaching the @everyone role; it is not applied."
   },
-  "reason_everyone_via": "Reaches @everyone through {group}.",
+  "reason_everyone_via": "Would include @everyone through {group}.",
   "@reason_everyone_via": {
     "description": "Access page: a stored record reaching the @everyone role through a custom group; group is the group's name.",
     "placeholders": {
@@ -46,9 +50,9 @@
   "@refused": {
     "description": "Dashboard error: an access change leaves records the bot wouldn't apply; each is listed below it."
   },
-  "refused_unknown": "{id}: not declared.",
+  "refused_unknown": "{id}: doesn't exist.",
   "@refused_unknown": {
-    "description": "Dashboard error on a record: the capability or scope ID is declared by no running module. id is the ID as sent, not translated.",
+    "description": "Dashboard error on a record: the permission or exception ID is declared by no running module. id is the ID as sent, not translated.",
     "placeholders": {
       "id": {
         "type": "String"
@@ -64,27 +68,27 @@
       }
     }
   },
-  "refused_hand": "{label}: no permission for hand.",
+  "refused_hand": "{label}: no Discord permission belongs to it.",
   "@refused_hand": {
-    "description": "Dashboard error on a record: hand is on for a capability without a Discord permission. label is the capability's label.",
+    "description": "Dashboard error on a record: it gives a permission to the members with its Discord permission, but it has none. label is the permission's label.",
     "placeholders": {
       "label": {
         "type": "Msg"
       }
     }
   },
-  "refused_everyone": "{label}: reaches @everyone.",
+  "refused_everyone": "{label}: would include @everyone.",
   "@refused_everyone": {
-    "description": "Dashboard error on a record: the grant or scope reaches the @everyone role, which only some capabilities allow. label is the capability's or scope's label.",
+    "description": "Dashboard error on a record: the permission or exception would include the @everyone role, which only some permissions allow. label is the permission's or exception's label.",
     "placeholders": {
       "label": {
         "type": "Msg"
       }
     }
   },
-  "refused_everyone_via": "{label}: reaches @everyone through {group}.",
+  "refused_everyone_via": "{label}: would include @everyone through {group}.",
   "@refused_everyone_via": {
-    "description": "Dashboard error on a record: the grant or scope reaches the @everyone role through a custom group. label is the capability's or scope's label, group the group's name.",
+    "description": "Dashboard error on a record: the permission or exception would include the @everyone role through a custom group. label is the permission's or exception's label, group the group's name.",
     "placeholders": {
       "label": {
         "type": "Msg"
@@ -98,7 +102,7 @@
   "@invalid": {
     "description": "Dashboard error: an access change was refused; the problems are listed below it."
   },
-  "invalid_base": "Invalid document: reset only.",
+  "invalid_base": "Access settings invalid: only Reset works.",
   "@invalid_base": {
     "description": "Dashboard error: the stored access document is invalid, so a change may only reset keys to their defaults."
   },
@@ -129,7 +133,7 @@
       }
     }
   },
-  "no_record": "{id}: no such record.",
+  "no_record": "{id}: nothing stored.",
   "@no_record": {
     "description": "Dashboard error: an access change removes a record the document doesn't hold. id is the ID as sent, not translated.",
     "placeholders": {
@@ -221,9 +225,9 @@
   "@part_removed": {
     "description": "Change line part: a custom group was deleted."
   },
-  "part_override": "override",
+  "part_override": "changed from default",
   "@part_override": {
-    "description": "Change line part: a capability's or scope's default was replaced by a stored override."
+    "description": "Change line part: a permission's or exception's default was replaced."
   },
   "part_reset": "reset to default",
   "@part_reset": {
@@ -256,13 +260,13 @@
       }
     }
   },
-  "part_hand_on": "hand on",
+  "part_hand_on": "+ members with the Discord permission",
   "@part_hand_on": {
-    "description": "Change line part: members holding the capability's Discord permission now hold it."
+    "description": "Change line part: members with the matching Discord permission now have the permission too."
   },
-  "part_hand_off": "hand off",
+  "part_hand_off": "− members with the Discord permission",
   "@part_hand_off": {
-    "description": "Change line part: holding the capability's Discord permission no longer grants it."
+    "description": "Change line part: members with the matching Discord permission no longer have the permission by it."
   },
   "part_nobody": "owner and Administrators only",
   "@part_nobody": {

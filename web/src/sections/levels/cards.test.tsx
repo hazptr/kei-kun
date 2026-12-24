@@ -47,7 +47,7 @@ const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "
 describe("level cards page", () => {
   it("shows the look and both previews, Save waiting for a change", async () => {
     render();
-    const accent = await screen.findByLabelText<HTMLInputElement>("Accent colour");
+    const accent = await screen.findByLabelText<HTMLInputElement>("Accent color");
     expect(accent.value).toBe("#6d7cff");
     expect(screen.getByRole("radio", { name: "Glow" }).getAttribute("aria-checked")).toBe("true");
     expect(drawn("Rank card preview")).toEqual({
@@ -65,7 +65,7 @@ describe("level cards page", () => {
   it("draws the edited look before it is saved, then saves it", async () => {
     const saved = cards({ accent: "#ff8800", background: "waves" });
     const { user, sent } = render(() => saved);
-    const accent = await screen.findByLabelText("Accent colour");
+    const accent = await screen.findByLabelText("Accent color");
     await user.clear(accent);
     await user.type(accent, "FF88");
     expect(accent.getAttribute("aria-invalid")).toBe("true");
@@ -96,7 +96,7 @@ describe("level cards page", () => {
       finish = resolve;
     });
     const { user, sent } = render(() => saving);
-    const accent = await screen.findByLabelText<HTMLInputElement>("Accent colour");
+    const accent = await screen.findByLabelText<HTMLInputElement>("Accent color");
     fireEvent.change(accent, { target: { value: "#FF8800" } });
     await user.click(screen.getByRole("radio", { name: "Waves" }));
     await user.click(saveButton());
@@ -127,7 +127,7 @@ describe("level cards page", () => {
     expect(notice.getByText("Rings")).toBeDefined();
     expect(saveButton().disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Reload" }));
-    expect(screen.getByLabelText<HTMLInputElement>("Accent colour").value).toBe("#112233");
+    expect(screen.getByLabelText<HTMLInputElement>("Accent color").value).toBe("#112233");
     await user.click(saveButton());
     expect(sent.map((s) => s.body)).toEqual([
       { baseVersion: 3, accent: "#6d7cff", background: "waves" },

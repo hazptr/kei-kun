@@ -98,7 +98,7 @@ Account token expires: 2027-03-22T12:30:00Z
 == targets unavailable: degraded
 ! degraded example/app: Not found. Correct the name, or make it public.
   fix: filing/
-! degraded example/app: Access refused. Allow fine-grained tokens in the organisation's settings.
+! degraded example/app: Access refused. Allow fine-grained tokens in the organization's settings.
   fix: filing/
 ! degraded example/app: Renamed or moved. Enter the new name.
   fix: filing/

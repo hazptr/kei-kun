@@ -13,19 +13,19 @@ func msgAuthor(login string) core.Msg {
 	}
 }
 
-// msgCapDismiss: "Dismiss hints"
+// msgCapDismiss: "Dismiss issue hints"
 func msgCapDismiss() core.Msg {
 	return core.Msg{
 		ID:      "github.cap_dismiss",
-		Pattern: "Dismiss hints",
+		Pattern: "Dismiss issue hints",
 	}
 }
 
-// msgCapDismissHelp: "Dismiss a support hint someone else got; its author always may."
+// msgCapDismissHelp: "Dismiss an issue hint someone else got; its author always may."
 func msgCapDismissHelp() core.Msg {
 	return core.Msg{
 		ID:      "github.cap_dismiss_help",
-		Pattern: "Dismiss a support hint someone else got; its author always may.",
+		Pattern: "Dismiss an issue hint someone else got; its author always may.",
 	}
 }
 
@@ -142,27 +142,27 @@ func msgFixedUpdate(count int) core.Msg {
 	}
 }
 
-// msgHealthBackfill: "Backfill"
+// msgHealthBackfill: "First read"
 func msgHealthBackfill() core.Msg {
 	return core.Msg{
 		ID:      "github.health.backfill",
-		Pattern: "Backfill",
+		Pattern: "First read",
 	}
 }
 
-// msgHealthBackfillPage: "Backfill page"
+// msgHealthBackfillPage: "First read page"
 func msgHealthBackfillPage() core.Msg {
 	return core.Msg{
 		ID:      "github.health.backfill_page",
-		Pattern: "Backfill page",
+		Pattern: "First read page",
 	}
 }
 
-// msgHealthCapped: "Capped"
+// msgHealthCapped: "Cut short: too many issues"
 func msgHealthCapped() core.Msg {
 	return core.Msg{
 		ID:      "github.health.capped",
-		Pattern: "Capped",
+		Pattern: "Cut short: too many issues",
 	}
 }
 
@@ -222,19 +222,19 @@ func msgHealthFailures() core.Msg {
 	}
 }
 
-// msgHealthFixed: "Fixed replies"
+// msgHealthFixed: "Fix notices"
 func msgHealthFixed() core.Msg {
 	return core.Msg{
 		ID:      "github.health.fixed",
-		Pattern: "Fixed replies",
+		Pattern: "Fix notices",
 	}
 }
 
-// msgHealthFixedNoMatch: "No repository to match. Turn on Match"
+// msgHealthFixedNoMatch: "No repository with extension issues. Turn on Extension issues"
 func msgHealthFixedNoMatch() core.Msg {
 	return core.Msg{
 		ID:      "github.health.fixed_no_match",
-		Pattern: "No repository to match. Turn on Match",
+		Pattern: "No repository with extension issues. Turn on Extension issues",
 	}
 }
 
@@ -254,27 +254,27 @@ func msgHealthFixesWaiting() core.Msg {
 	}
 }
 
-// msgHealthGivenUp: "Lookups given up"
+// msgHealthGivenUp: "Lookups without answer"
 func msgHealthGivenUp() core.Msg {
 	return core.Msg{
 		ID:      "github.health.given_up",
-		Pattern: "Lookups given up",
+		Pattern: "Lookups without answer",
 	}
 }
 
-// msgHealthHints: "Hints"
+// msgHealthHints: "Issue hints"
 func msgHealthHints() core.Msg {
 	return core.Msg{
 		ID:      "github.health.hints",
-		Pattern: "Hints",
+		Pattern: "Issue hints",
 	}
 }
 
-// msgHealthItems: "Items"
+// msgHealthItems: "Issues and PRs"
 func msgHealthItems() core.Msg {
 	return core.Msg{
 		ID:      "github.health.items",
-		Pattern: "Items",
+		Pattern: "Issues and PRs",
 	}
 }
 
@@ -384,11 +384,11 @@ func msgHealthResyncNext() core.Msg {
 	}
 }
 
-// msgHealthScopeMisses: "Scope cache misses"
+// msgHealthScopeMisses: "Member roles unknown"
 func msgHealthScopeMisses() core.Msg {
 	return core.Msg{
 		ID:      "github.health.scope_misses",
-		Pattern: "Scope cache misses",
+		Pattern: "Member roles unknown",
 	}
 }
 
@@ -424,11 +424,11 @@ func msgHealthTokenRejected() core.Msg {
 	}
 }
 
-// msgHealthWouldFixed: "Would announce"
+// msgHealthWouldFixed: "Would post"
 func msgHealthWouldFixed() core.Msg {
 	return core.Msg{
 		ID:      "github.health.would_fixed",
-		Pattern: "Would announce",
+		Pattern: "Would post",
 	}
 }
 
@@ -570,51 +570,51 @@ func msgRepoNumber(repo string, number int) core.Msg {
 	}
 }
 
-// msgScopeFixedNoPing: "No fixed reply pings"
+// msgScopeFixedNoPing: "No fix notice pings for"
 func msgScopeFixedNoPing() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_fixed_no_ping",
-		Pattern: "No fixed reply pings",
+		Pattern: "No fix notice pings for",
 	}
 }
 
-// msgScopeFixedNoPingHelp: "Fixed replies never ping them. When they answer someone with an issue, that person is pinged."
+// msgScopeFixedNoPingHelp: "Fix notices never ping them. When they answer someone with an issue, that member is pinged."
 func msgScopeFixedNoPingHelp() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_fixed_no_ping_help",
-		Pattern: "Fixed replies never ping them. When they answer someone with an issue, that person is pinged.",
+		Pattern: "Fix notices never ping them. When they answer someone with an issue, that member is pinged.",
 	}
 }
 
-// msgScopeHintExempt: "No support hints"
+// msgScopeHintExempt: "No issue hints for"
 func msgScopeHintExempt() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_hint_exempt",
-		Pattern: "No support hints",
+		Pattern: "No issue hints for",
 	}
 }
 
-// msgScopeHintExemptHelp: "Their messages never trigger a support hint."
+// msgScopeHintExemptHelp: "Their messages never get an issue hint."
 func msgScopeHintExemptHelp() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_hint_exempt_help",
-		Pattern: "Their messages never trigger a support hint.",
+		Pattern: "Their messages never get an issue hint.",
 	}
 }
 
-// msgScopeReferenceLimitExempt: "No reference limit"
+// msgScopeReferenceLimitExempt: "No issue link limit for"
 func msgScopeReferenceLimitExempt() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_reference_limit_exempt",
-		Pattern: "No reference limit",
+		Pattern: "No issue link limit for",
 	}
 }
 
-// msgScopeReferenceLimitExemptHelp: "Their issue and pull request references aren't counted against the per-member limit."
+// msgScopeReferenceLimitExemptHelp: "Their issue links aren't counted against the limit per member."
 func msgScopeReferenceLimitExemptHelp() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_reference_limit_exempt_help",
-		Pattern: "Their issue and pull request references aren't counted against the per-member limit.",
+		Pattern: "Their issue links aren't counted against the limit per member.",
 	}
 }
 

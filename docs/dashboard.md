@@ -125,8 +125,8 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/emoji` | The server's emoji the bot can use, by name, for the [text fields](#text-fields): `emoji` (each `id`, `name`, `animated`), those available and not limited to roles the bot lacks; `dashboard.use`. Listed over Discord's REST API at most once a minute for everyone together, as the bot caches no emoji ([ADR 0022](adr/0022-emoji.md)); a failure answers with the last list, or `503` `discord_unavailable` without one. Works with the Emoji module Off. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote` and `onNote`: what Off leaves behind and what On does, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
-| `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
+| `/api/modules` | `GET`, `settings.view`: the [Features page](#features-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `problems` and `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote` and `onNote`: what Off leaves behind and what On does, in the request's locale, `""` none), `problems`, `services` (each `name`, `label`, `state`, `problems`) and `restart`. |
+| `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#features-page)). |
 | `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's, `/api/m/antispam/…` [Anti-spam](#anti-spam)'s. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
@@ -145,7 +145,7 @@ every row whole for every viewer:
   it adds the bot to the server), or `{"group", "key", "title"}`, a settings group, its key (`""`: the
   group) and its title; `null` none;
 - `silent`: the inner switches that keep a running feature silent, each `{"key", "label"}`: the setting
-  key, `github.hints`, and its silent state as the settings name it, "Hints: Shadow";
+  key, `github.hints`, and its silent state as the settings name it, "Issue hints: Shadow";
 - `groups`: its figures, `{"title", "state", "figures": [{"label", "value", "headline"}]}`; `title` is
   `null` for the module's own;
 - `queues`: `{"label", "waiting", "max", "bytes", "oldestAt", "dropped", "droppedProtected", "failed",
@@ -320,14 +320,14 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Sign-in screen**, whenever there is no session: a button to `/auth/login?next=<the page>`
   (path, query and fragment), and the outcome `/auth/login` or the callback reported in
   `?signin=`, which the app then drops from the address: `denied` "No dashboard access", `cancelled`
-  "Sign-in cancelled", `expired` "Sign-in expired", `busy` "Sign-in rate limited", `unavailable`
+  "Sign-in canceled", `expired` "Sign-in expired", `busy` "Too many sign-ins", `unavailable`
   "Discord unavailable", `blocked` "Sign-in blocked. Try again later.". A session revoked while the app is open shows "Access revoked". Any
   `401` from the API returns here and drops every cached response; calls still in flight are
   cancelled.
 - **Navigation**: Overview, then the sections `/api/me` lists, in its order, each only when `caps`
   holds its `cap`. A section the server lists but this build of the app has no pages for isn't
   listed; a section page the viewer can't open (not listed, or without its capability) shows
-  "Section unavailable", and a path a section doesn't define "Not found". On
+  "Page unavailable", and a path a section doesn't define "Not found". On
   phones the navigation is a sheet behind the header's button; on wider screens the sidebar
   collapses, and stays collapsed across visits.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
@@ -346,10 +346,10 @@ Codes, tokens, the state and cookies never appear in logs or responses.
     may not update its role (untested, [ADR 0009](adr/0009-required-permissions.md)); a permission that
     still shows missing is granted by editing the bot's role in *Server Settings → Roles*. A gateway
     that isn't connected and a Moderators group without roles are rows here too.
-  - *Features*: every feature module in the order of the Modules page, whatever its state: **Off** or
-    **Shadow**, its state when not OK, its silent switches ("Hints: Shadow"), its headline figures and what
+  - *Features*: every feature module in the order of the Features page, whatever its state: **Off** or
+    **Shadow**, its state when not OK, its silent switches ("Issue hints: Shadow"), its headline figures and what
     its queues dropped or failed. The row opens the module's own page, else its settings, else the
-    Modules page; the button on its right opens the details.
+    Features page; the button on its right opens the details.
   - *Services*: the core services, "10 / 11 OK"; closed at first on a phone.
   - *Details*: the problems, the figures, the queues ("Replies: Idle", or what waits, the oldest and
     the size) and what the host counted. Counters show above zero only. A feature in Shadow, or with a
@@ -367,7 +367,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   as a chat log, newest first: a divider per day (again when recorded times run out of order,
   as a bulk delete across midnight can), one header (avatar, name) per run of an author's
   entries no more than 7 minutes apart, and per entry **Deleted** or **Edited**, **Bulk**,
-  **Not cached** (once: an entry without an author says it in its header), the channel (a
+  **Not kept** (once: an entry without an author says it in its header), the channel (a
   thread's under its channel, with the thread's name when the bot's cache holds it), and the
   time (sent and recorded on hover and tap). A deleted entry shows its text; an edit shows one
   word diff of before and after (removed words struck through in red, added ones underlined in
@@ -393,7 +393,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   and may be refused.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
   **Dashboard** (`dashboard.audit`), **Settings** (`settings.view`, the [settings
-  history](#settings-history)) and **Binding** (`dashboard.setup`; its path goes to Dashboard
+  history](#settings-history)) and **Server link** (`dashboard.setup`; its path goes to Dashboard
   otherwise). A tab the viewer may not open is absent; `/audit` opens the first they may.
 - **Lists** (the audit's tabs, the case list, and the history pages to come): newest first,
   **Load more** at the end while there is a next page, a table from `md` up and one card per row
@@ -625,7 +625,7 @@ document (a JSON object).
   3339 times; with `before` and `limit`. Keyset on time, group and revision.
 
 The app shows it as the Audit page's **Settings** tab (`/audit/settings`), filtered by group, member
-and days; **History** on each settings page, the Modules page and GitHub's setup opens it for that
+and days; **History** on each settings page, the Features page and GitHub's setup opens it for that
 group. A long change starts collapsed (**More**).
 
 **Restore** on a revision opens the group's form with that revision's values filled in as unsaved
@@ -642,27 +642,27 @@ changes ("Revision 5: filled in, not saved"), each marked with the value in use.
 - When the group is saved elsewhere meanwhile, **Reload** also fills in the settings changed there that
   the revision held otherwise, marked; those taken back by hand stay out. With nothing left to save the
   notice says "no changes".
-- It is offered with `settings.<group>`, for every readable revision before the one in use. The Modules page and
+- It is offered with `settings.<group>`, for every readable revision before the one in use. The Features page and
   the issue filing group (edited on GitHub's setup page) have forms of their own and no Restore.
 
 ## Settings pages
 
 The Settings entry in the navigation lists every group `GET /api/m/settings/groups` returns, in its
 order; `/m/settings` opens the first. The `modules` group's entry opens the [Modules
-page](#modules-page) instead of a form. A group's page is its form, generated from the field
+page](#features-page) instead of a form. A group's page is its form, generated from the field
 descriptions: the app has no validation rules of its own.
 
 - **Header**: the group's title, its revision ("Revision 7"), how that revision was written
-  (`seed`, `cli`, `dashboard`) and how long ago (`cli · 2 days ago`, the full time on hover).
-  **History** opens its [revisions](#settings-history). **Show keys** adds each setting's key under its label (kept in the browser where it allows
+  (First start, Command line, Dashboard) and how long ago (`Command line · 2 days ago`, the full time on hover).
+  **History** opens its [revisions](#settings-history). **Show setting IDs** adds each setting's key under its label (kept in the browser where it allows
   storage); labels name settings everywhere else, problems included.
 - **Mode** (a feature module's own group): a card with the module's mode control (Off, Shadow where
-  it has one, On), the [Modules page](#modules-page)'s, with "<mode> at restart" when the saved mode
+  it has one, On), the [Features page](#features-page)'s, with "<mode> after restart" when the saved mode
   waits for a restart. It is read-only ("Read-only") without `settings.modules` and
   `settings.protected`. Auto responses, sticky messages and extension lookup have no group:
-  their control is on the Modules page only.
+  their control is on the Features page only.
 - **Banners**: "Restart required" (`restart`; "Restart required: Anti-spam" when the module's mode
-  changes), with **Restart** as on the Modules page; "Invalid: not in use" with the stored document's
+  changes), with **Restart** as on the Features page; "Invalid: not in use" with the stored document's
   problems; "Problems: N" after a refused save; "Conflict: revision N saved elsewhere".
 - **Sections**: one card per `section`, its fields in order. Each field shows its label, help
   (one line), the input, its problems and its state: "Default: <value>" (checked when the value in
@@ -693,7 +693,7 @@ descriptions: the app has no validation rules of its own.
   Description ([configuration.md](configuration.md#bot-profile)), while it is empty, the text Discord
   has ("In Discord now"), read once each time it comes into view and not polled.
 - **Unused** settings are hidden while another one leaves them without effect, unless they hold an
-  unsaved change or a problem: GitHub's Reference channels while references are answered everywhere,
+  unsaved change or a problem: GitHub's Issue link channels while references are answered everywhere,
   the bot's Status text while its Status is None.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
@@ -706,8 +706,8 @@ descriptions: the app has no validation rules of its own.
   in flight items can't be moved or removed.
 - **Protected** fields are marked "Protected". A field the viewer can't change (`readOnly`)
   shows the value (lists as chips) without an input, with "Read-only".
-- **Scopes**: after a section's fields, one read-only line per scope, marked "Scope": its label,
-  the assigned groups as chips ("No groups" for none), "Read-only: set in Access" and "Default"
+- **Exceptions**: after a section's fields, one read-only line per scope, marked "Exception": its label,
+  the assigned groups as chips ("No groups" for none), "Change in Access" and "Default"
   when no override applies. Show keys adds the scope ID. Nothing on it is editable here; the groups
   change in the `access` group ([access](access.md#scopes-on-settings-pages)).
 - **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
@@ -745,25 +745,25 @@ reload**, which shows the newer version ("Reload failed" with **Retry** when it 
 settings group's **Reload** and the Level cards' keep the changes instead ([Settings pages](#settings-pages)). Something
 deleted meanwhile says "Deleted".
 
-On the Access page and the Modules page each grant, scope, group and mode counts on its own: only a
+On the Access page and the Features page each grant, scope, group and mode counts on its own: only a
 change to the one being edited stops its save. How a form is built on this:
 [development.md](development.md#edit-forms).
 
-## Modules page
+## Features page
 
 `/m/settings/modules` (`/modules` redirects there; Settings → Modules in the navigation;
 `settings.view`), from `GET /api/modules` ([ADR 0020](adr/0020-module-modes.md) §5):
 
-- **Feature modules**: one row per module, in the `modules` group's order: its label, the mode it
+- **Features**: one row per module, in the `modules` group's order: its label, the mode it
   runs in (badge for Off and Shadow), its health state and its problems with their links while it runs, its silent
-  switches ("Hints: Shadow"), for `modlog` the categories that post ("Posting: Messages, Mod
-  actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
+  switches ("Issue hints: Shadow"), for `modlog` the categories that post ("Posting: Messages, Mod
+  log", "Posting: off"), "<mode> after restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
   group's page, a **Shadow log** link to its entries while it is in Shadow or has a silent switch (for viewers
   with `shadowlog.view`), and its mode control: a toggle per mode it offers. While a control shows Off, the
   module's Off note (`offNote`) is shown under it and names what Off leaves behind (anti-spam:
   "Off leaves the honeypot notice posted."), and while it shows On, the On note (`onNote`), what the module does from the
-  restart on (tags: "Answers prefix calls and /tag."); the group page's Mode card shows the same. The
+  restart on (tags: "Answers prefix commands and /tag."); the group page's Mode card shows the same. The
   controls are read-only without `settings.modules` and `settings.protected` (the keys are
   Protected).
 - **Saving**: picked modes collect in a bar under the list ("Unsaved changes: N", **Discard**,
@@ -778,7 +778,7 @@ change to the one being edited stops its save. How a form is built on this:
 - **Problems**: the `modules` group's values that don't read (that module is Off) and its keys no
   module has (ignored). They block every save of the group, so the bar counts them as pending
   changes: the next save sends each bad value's shown mode (Off) and resets each unknown key.
-- **Core services**: every other health row, its state and problems; no control.
+- **Services**: every other health row, its state and problems; no control.
 - **Restart required**: while a saved mode differs from the running one, a banner names the
   modules ("Restart required: Anti-spam, Tags") with **Restart** behind a confirmation, for a
   viewer with `dashboard.setup` when the bot's `RESTART_POLICY` is `unless-stopped`, `always` or
@@ -901,7 +901,7 @@ it in the navigation (`/m/mod` opens it).
   | **Unban** | Reason | `mod.ban` |
 
   Each opens a dialog that stays open while the request runs and shows a refusal in the command's
-  words (`Protected member.`). Done, the menu shows beside it the case (a link), the DM's fate and what
+  words (`No mod actions on this member.`). Done, the menu shows beside it the case (a link), the DM's fate and what
   the action did besides (`End changed`, `Was temporary`, `Ban not lifted`). When Discord gave no clear
   answer the dialog says so and can't be sent again: look, then open it anew.
 - **Active** (`/m/mod/active`), what ends by itself:
@@ -1014,7 +1014,7 @@ statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](
 
 ## Anti-spam
 
-The `antispam` module's section, "Anti-spam", with **Hits** under it in the navigation for holders of
+The `antispam` module's section, "Anti-spam", with **Honeypot hits** under it in the navigation for holders of
 `antispam.hits`: the messages posted in the honeypot and what the bot did about them, by member and date,
 in every mode of the module. Page and API: [antispam.md](antispam.md#hits-on-the-dashboard).
 
@@ -1102,10 +1102,10 @@ sticky, a new sticky, editing and deleting. Pages, API and errors: [sticky.md](s
 
 The `levels` module's section, "Levels", under `dashboard.use`, with **Leaderboard** and
 **Rewards** under it in the navigation: the members by XP, searchable by name or ID; the role rewards by level with each role's state and the role syncs waiting, and for
-holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Resync**, the
+holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Sync roles**, the
 dashboard's `kei-kun levels resync`; on the member page a **Levels** panel with the member's level,
 rank, XP and messages, for holders of `levels.xp` the last changes to their XP and **Adjust XP**, for
-those of `levels.rewards` **Resync roles**; for holders of `levels.cards`, **Cards**: the colour and
+those of `levels.rewards` **Sync roles**; for holders of `levels.cards`, **Cards**: the colour and
 background of the rank and leaderboard images with a live preview
 ([levels.md](levels.md#cards)); for holders of `levels.import` (owner and Administrators),
 **Import**: Amari's leaderboard export uploaded to a dry run with its report, then imported
@@ -1121,13 +1121,13 @@ holders of `emoji.add` adding by **Search** (7TV, previews through the bot), **P
 
 ## GitHub
 
-The `github` module's section, "GitHub", under `dashboard.use`. **Setup**: the account
+The `github` module's section, "GitHub", under `dashboard.use`. **Filing**: the account
 issues are filed as and its repositories, for holders of `settings.view`, connected, tested and
 disconnected by holders of `github.connect` (owner and Administrators until granted), and the
 repositories' issue forms with a switch each for holders of `settings.filing`. It replaces the
 generated page of the `filing` group. Steps, API and refusals: [filing.md](filing.md).
 
-*Setup* also has *Post button* (`settings.filing`) and the *Blocked members* (`github.filing`).
+*Filing* also has *Post button* (`settings.filing`) and the *Blocked members* (`github.filing`).
 
 **Issues**, for holders of `github.filing` (Staff), lists what members filed from Discord, by state, member
 and form; an issue's page has its text and history with **Retry**, **Close issue**, **Remove text** and
@@ -1164,7 +1164,7 @@ its method and route, its section ("–" for the dashboard's own), its status an
 takes a member's ID, and offers the sections the app has pages for. The app's
 **To** day includes that whole day.
 
-The **Binding** tab reads `GET /api/binding` (`dashboard.setup`, the owner and Administrators by default): every bind, adoption and
+The **Server link** tab reads `GET /api/binding` (`dashboard.setup`, the owner and Administrators by default): every bind, adoption and
 unbind of the bound server in `binding_log` (`id`, `at`, `action`: `bound`, `adopted` or
 `unbound`, `guildId`), newest first, keyset on `id`, with `before` and `limit`. A server bound
 before keeps its rows, unread while another is bound.
@@ -1301,7 +1301,7 @@ Before a dashboard release, against a test server and a real application, once t
 `DASHBOARD_WEB_DIR=$PWD/web/dist`):
 
 1. Sign in as staff, as an Administrator and as a member without `dashboard.use` ("No dashboard access"); cancel
-   Discord's consent screen ("Sign-in cancelled"); sign out.
+   Discord's consent screen ("Sign-in canceled"); sign out.
 2. Open the overview and a section on a phone-sized window and a desktop one; switch the theme.
 3. On every screen the browser console shows no Content Security Policy violation.
 4. `curl -I <base URL>/` and `curl -I <base URL>/api/me` show the headers above.

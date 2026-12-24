@@ -148,8 +148,8 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 		t.Fatalf("show = %d, %q", code, errOut)
 	}
 	for _, want := range []string{
-		"shared (Shared): revision 1, seed at ", "\n\nantispam (Anti-spam): revision 1, seed at ", "\n\nmodlog (Logging): revision 1, seed at ",
-		"\n\nextensions (Extensions): revision 1, seed at ",
+		"shared (General): revision 1, seed at ", "\n\nantispam (Anti-spam): revision 1, seed at ", "\n\nmodlog (Logging): revision 1, seed at ",
+		"\n\nextensions (Extension list): revision 1, seed at ",
 		"\n\nextannounce (Extension announcements): revision 1, seed at ", "\n\ngithub (GitHub): revision 1, seed at ",
 	} {
 		if !strings.Contains(out, want) {

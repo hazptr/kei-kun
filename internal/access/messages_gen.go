@@ -12,11 +12,11 @@ func msgCapManage() core.Msg {
 	}
 }
 
-// msgCapManageHelp: "Change role groups and grants, and remove stale or ignored records."
+// msgCapManageHelp: "Change groups and who may do what, and remove entries that no longer apply."
 func msgCapManageHelp() core.Msg {
 	return core.Msg{
 		ID:      "access.cap_manage_help",
-		Pattern: "Change role groups and grants, and remove stale or ignored records.",
+		Pattern: "Change groups and who may do what, and remove entries that no longer apply.",
 	}
 }
 
@@ -68,11 +68,11 @@ func msgHealthLocked() core.Msg {
 	}
 }
 
-// msgHealthStale: "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}"
+// msgHealthStale: "{n, plural, one {# entry for something the bot no longer has} other {# entries for things the bot no longer has}}"
 func msgHealthStale(n int) core.Msg {
 	return core.Msg{
 		ID:      "access.health.stale",
 		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}",
+		Pattern: "{n, plural, one {# entry for something the bot no longer has} other {# entries for things the bot no longer has}}",
 	}
 }

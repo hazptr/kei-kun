@@ -81,7 +81,7 @@ func TestModulesRoute(t *testing.T) {
 		`"since":"2026-12-20T10:00:00Z","state":"ok","problems":[],"silent":[],"posting":null,"group":"antispam",` +
 		`"offNote":"Off leaves the honeypot notice posted.","onNote":""},` +
 		`{"name":"github","label":"GitHub","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"problems":[],"silent":[{"key":"github.hints","label":"Hints: Shadow"}],"posting":null,"group":"github","offNote":"","onNote":"Answers right away."},` +
+		`"problems":[],"silent":[{"key":"github.hints","label":"Issue hints: Shadow"}],"posting":null,"group":"github","offNote":"","onNote":"Answers right away."},` +
 		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
 		`"problems":[],"silent":[],"posting":null,"group":"levels","offNote":"","onNote":""},` +
 		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +

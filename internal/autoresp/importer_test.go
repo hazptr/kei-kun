@@ -110,7 +110,7 @@ func TestImportRoute(t *testing.T) {
 		!slices.Equal(dry.Warnings, []string{"entry 4: no trigger text, skipped"}) {
 		t.Fatalf("dry run %+v", dry)
 	}
-	if summary != "auto responses import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 1 skipped; dry run" {
+	if summary != "auto responses import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 1 skipped; preview" {
 		t.Errorf("dry run audited as %q", summary)
 	}
 	if rows := e.stored(); len(rows) != 0 {

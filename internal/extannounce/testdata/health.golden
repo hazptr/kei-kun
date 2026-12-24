@@ -2,7 +2,7 @@
 ! degraded Repo: No channel. Choose one
   fix: extannounce/routes
 Unsent posts: 1
-Unused routes: https://gone.example.org/index.json
+Repositories not read: https://gone.example.org/index.json
 
 == shadow: ok
 * Would announce: 0

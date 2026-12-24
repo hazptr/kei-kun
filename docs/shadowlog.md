@@ -14,7 +14,7 @@ An entry is written each time a feature would have acted:
 | Auto responses | Shadow | `auto_response` |
 | Sticky messages | Shadow | `sticky` |
 | Levels | Shadow | `level_up`, `roles` |
-| GitHub | Shadow (references, hints, fixed replies), or On with *Hints: Shadow* or *Fixed replies: Shadow* | `reference`, `hint`, `fixed` |
+| GitHub | Shadow (references, hints, fixed replies), or On with *Issue hints: Shadow* or *Fix notices: Shadow* | `reference`, `hint`, `fixed` |
 | Extension announcements | Shadow | `announcement` |
 
 Nothing else a feature that is On does is stored. An entry holds:
@@ -59,7 +59,7 @@ last entry as from an answer), in a paused channel, or with nothing to send. Wha
 [access.md](access.md)): newest first, live, filtered by feature, member and dates. The channel's name opens
 the message in Discord, or the channel without one; a member's name their [member page](dashboard.md#member-page); the
 feature's name its settings, for viewers with `settings.view`. A feature in Shadow, or with a silent
-switch, links to its entries from the Overview and from the Modules page.
+switch, links to its entries from the Overview and from the Features page.
 
 A viewer sees only entries of channels they can read in Discord, by the same permissions. A thread counts by its channel, a
 private thread needs Manage Threads there, and entries of a channel the bot doesn't hold (deleted, or

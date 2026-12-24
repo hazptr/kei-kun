@@ -30,7 +30,7 @@ describe("access nav", () => {
     renderApp(fakeApi({ me: () => Promise.resolve(me({ caps: ["dashboard.health"] })) }), {
       path: "/access",
     });
-    expect(await screen.findByText("Section unavailable")).toBeDefined();
+    expect(await screen.findByText("Page unavailable")).toBeDefined();
     const nav = screen.getByRole("navigation", { name: "Navigation" });
     expect(within(nav).queryByRole("link", { name: "Access" })).toBeNull();
   });
@@ -43,7 +43,7 @@ describe("access page", () => {
     const ban = row("Ban");
     expect(within(ban).getByText("Dangerous")).toBeDefined();
     expect(within(ban).getByText("Also needs Ban Members")).toBeDefined();
-    expect(within(ban).getByText("Picker: Ban Members")).toBeDefined();
+    expect(within(ban).getByText("In Discord, visible with Ban Members")).toBeDefined();
     expect(within(row("Read")).getByText("Sensitive")).toBeDefined();
     expect(within(row("Read")).getByText("Changed")).toBeDefined();
     expect(within(row("Manage access")).getByText("Owner and Administrators only")).toBeDefined();
@@ -86,9 +86,9 @@ describe("access page", () => {
     await user.click(await screen.findByRole("option", { name: "Helpers" }));
     await user.click(within(row("Ban")).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Grant Ban?")).toBeDefined();
+    expect(within(dialog).getByText("Allow Ban?")).toBeDefined();
     expect(send).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "Grant" }));
+    await user.click(within(dialog).getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     const body = send.mock.calls[0]?.[2] as Patch;
     expect(body).toEqual({
@@ -144,7 +144,7 @@ describe("access page", () => {
       }),
       { send },
     );
-    await user.click(await screen.findByRole("button", { name: "Remove grant gone.cap" }));
+    await user.click(await screen.findByRole("button", { name: "Remove permission gone.cap" }));
     await user.click(screen.getByRole("button", { name: "Reset Read" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send.mock.calls.map((c) => (c as unknown[])[2])).toEqual([

@@ -79,7 +79,7 @@ describe("audit page", () => {
     expect(second?.textContent).toContain("–403");
     expect(calls).toEqual(["/api/audit"]);
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Binding" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Server link" })).toBeNull();
   });
 
   it("reads the filters from the URL into the request and shows them as chips", async () => {
@@ -106,7 +106,7 @@ describe("audit page", () => {
     expect(q.get("from")).toBe(new Date(2026, 11, 1).toISOString());
     expect(q.get("to")).toBe(new Date(2026, 11, 3).toISOString());
     expect(calls).toEqual([path]);
-    for (const name of ["Member: 42", "Section: mod", "Status: Failed"]) {
+    for (const name of ["Member: 42", "Page: mod", "Status: Failed"]) {
       expect(screen.getByRole("button", { name: `Remove ${name}` })).toBeDefined();
     }
     await user.click(screen.getByRole("button", { name: "Remove Member: 42" }));
@@ -156,7 +156,7 @@ describe("audit page", () => {
     const { user } = renderApp(api, { path: "/audit?section=gone" });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Filters" }));
-    expect((screen.getByLabelText("Section") as HTMLSelectElement).value).toBe("gone");
+    expect((screen.getByLabelText("Page") as HTMLSelectElement).value).toBe("gone");
   });
 
   it("offers only the sections with pages", async () => {
@@ -175,7 +175,7 @@ describe("audit page", () => {
     const { user } = renderApp(api, { path: "/audit", sections: [{ name: "mod" }] });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Filters" }));
-    const options = within(screen.getByLabelText("Section")).getAllByRole("option");
+    const options = within(screen.getByLabelText("Page")).getAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(["All", "Moderation"]);
   });
 
@@ -191,7 +191,7 @@ describe("audit page", () => {
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("switch", { name: "Failed" }));
     await waitFor(() => expect(router.state.location.search).toBe("?failed=true"));
-    await user.selectOptions(screen.getByLabelText("Section"), "mod");
+    await user.selectOptions(screen.getByLabelText("Page"), "mod");
     await waitFor(() => expect(router.state.location.search).toBe("?section=mod&failed=true"));
     await user.type(screen.getByLabelText("Member"), "7{Enter}");
     await waitFor(() =>
@@ -323,7 +323,7 @@ describe("binding tab", () => {
     const { api, calls } = listApi({ "/api/audit": page([]), "/api/binding": page(log) }, true);
     const { user } = renderApp(api, { path: "/audit" });
     await screen.findByText("No results.");
-    await user.click(screen.getByRole("link", { name: "Binding" }));
+    await user.click(screen.getByRole("link", { name: "Server link" }));
     await screen.findByRole("table");
     expect(
       rows().map((r) =>
@@ -333,9 +333,9 @@ describe("binding tab", () => {
           .map((c) => c.textContent),
       ),
     ).toEqual([
-      ["Adopted", "100"],
-      ["Unbound", "100"],
-      ["Bound", "100"],
+      ["Linked from config", "100"],
+      ["Unlinked", "100"],
+      ["Linked", "100"],
     ]);
     expect(calls).toContain("/api/binding");
   });
@@ -345,7 +345,7 @@ describe("binding tab", () => {
     const { router } = renderApp(api, { path: "/audit/binding" });
     await screen.findByText("No results.");
     expect(router.state.location.pathname).toBe("/audit");
-    expect(screen.queryByRole("link", { name: "Binding" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Server link" })).toBeNull();
     expect(calls).not.toContain("/api/binding");
   });
 });

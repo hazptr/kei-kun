@@ -197,7 +197,7 @@ describe("new tag", () => {
     const create = screen.getByRole("button", { name: "Create" });
     expect(create.hasAttribute("disabled")).toBe(true);
     await user.type(screen.getByRole("textbox", { name: "Name" }), " rules ");
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "Be nice.");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "Be nice.");
     expect(screen.getByText("8 / 2,000")).toBeDefined();
     await user.click(create);
     await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/9"));
@@ -216,7 +216,7 @@ describe("new tag", () => {
     const { api } = tagsApi({});
     const { user } = render(api, "/m/tags/new");
     await user.type(await screen.findByRole("textbox", { name: "Name" }), "a".repeat(33));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "x");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "x");
     expect(screen.getByText("33 / 32")).toBeDefined();
     expect(screen.getByRole("textbox", { name: "Name" }).getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
@@ -236,7 +236,7 @@ describe("new tag", () => {
     const { api } = tagsApi({}, () => apiError(409, "refused", "The name faq is taken."));
     const { user, router } = render(api, "/m/tags/new");
     await user.type(await screen.findByRole("textbox", { name: "Name" }), "faq");
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "x");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "x");
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByText("The name faq is taken.")).toBeDefined();
     expect(router.state.location.pathname).toBe("/m/tags/new");
@@ -257,9 +257,9 @@ describe("tag page", () => {
     const terms = [...document.querySelectorAll("dt")].map((d) => d.textContent);
     expect(terms).toEqual([
       "Aliases",
-      "Body",
+      "Text",
       "Allowed roles",
-      "Delete prefix call",
+      "Delete command message",
       "Owner",
       "Uses",
       "Created",
@@ -283,7 +283,7 @@ describe("tag page", () => {
     );
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const box = screen.getByRole("textbox", { name: "Body" }) as HTMLTextAreaElement;
+    const box = screen.getByRole("textbox", { name: "Text" }) as HTMLTextAreaElement;
     expect(box.value).toBe(tag().content);
     await user.clear(box);
     await user.type(box, "Ask in #help.");
@@ -301,7 +301,7 @@ describe("tag page", () => {
         },
       },
     ]);
-    expect(screen.queryByRole("textbox", { name: "Body" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull();
   });
 
   const theirs = () =>
@@ -312,18 +312,18 @@ describe("tag page", () => {
     const { api, sent } = tagsApi(gets);
     const { user, queryClient } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
     gets[path] = theirs();
     await refetched(queryClient);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
     expect(within(alert).getByText("ana")).toBeDefined();
-    const box = screen.getByRole("textbox", { name: "Body" });
+    const box = screen.getByRole("textbox", { name: "Text" });
     expect(box).toHaveProperty("value", `${tag().content}!`);
     expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
     expect(sent).toEqual([]);
     await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
-    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty("value", "Theirs.");
+    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty("value", "Theirs.");
   });
 
   it("says a refused save's tag changed elsewhere, the edit kept", async () => {
@@ -334,10 +334,10 @@ describe("tag page", () => {
     });
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Changed elsewhere");
-    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty(
+    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty(
       "value",
       `${tag().content}!`,
     );
@@ -348,10 +348,10 @@ describe("tag page", () => {
     const { api } = tagsApi(gets);
     const { user, queryClient } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
     gets[path] = new Error("offline");
     await refetched(queryClient);
-    expect(screen.getByRole("textbox", { name: "Body" })).toHaveProperty(
+    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty(
       "value",
       `${tag().content}!`,
     );
@@ -363,7 +363,7 @@ describe("tag page", () => {
     const { api } = tagsApi(gets, theirs);
     const { user, queryClient } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
     const late = deferred<unknown>();
     gets[path] = late.promise;
     void queryClient.refetchQueries();
@@ -379,7 +379,7 @@ describe("tag page", () => {
     const { api } = tagsApi({ [path]: tag() }, () => answer.promise);
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const box = screen.getByRole("textbox", { name: "Body" });
+    const box = screen.getByRole("textbox", { name: "Text" });
     await user.type(box, "!");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await user.type(box, "lost");
@@ -410,13 +410,13 @@ describe("tag page", () => {
     );
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
       await screen.findByText("Your roles aren't known yet. Try again shortly."),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("textbox", { name: "Body" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull();
     expect(document.querySelector("pre")?.textContent).toBe(tag().content);
   });
 
@@ -496,7 +496,7 @@ describe("tag options", () => {
     const { api, calls } = tagsApi({ [rolesPath]: roles, [channelsPath]: { channels } });
     const who = await api.me();
     const typed = async (text: string) => {
-      const box = await screen.findByLabelText<HTMLTextAreaElement>("Body");
+      const box = await screen.findByLabelText<HTMLTextAreaElement>("Text");
       await user.clear(box);
       await user.type(box, text);
       return box;
@@ -532,8 +532,8 @@ describe("tag options", () => {
     const [first, second] = items();
     const badges = within(first as HTMLElement).getByRole("list", { name: "Allowed roles" });
     await waitFor(() => expect(badges.textContent).toBe("HelperDeleted role"));
-    expect(within(first as HTMLElement).getByText("Deletes call")).toBeDefined();
-    expect(second?.textContent).not.toContain("Deletes call");
+    expect(within(first as HTMLElement).getByText("Deletes command")).toBeDefined();
+    expect(second?.textContent).not.toContain("Deletes command");
     expect(within(second as HTMLElement).queryByRole("list", { name: "Allowed roles" })).toBeNull();
     expect(calls).toContain(rolesPath);
   });
@@ -550,14 +550,14 @@ describe("tag options", () => {
     const { api, sent } = tagsApi({ [rolesPath]: roles }, () => created);
     const { user } = render(api, "/m/tags/new");
     await user.type(await screen.findByRole("textbox", { name: "Name" }), "mods");
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "x");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "x");
     expect(screen.getByText("Everyone")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Add role" }));
     await user.click(await screen.findByRole("option", { name: "Helper" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Remove Helper" })).toBeDefined();
     expect(screen.getByText("1 / 25")).toBeDefined();
-    const box = screen.getByRole("checkbox", { name: "Delete prefix call" });
+    const box = screen.getByRole("checkbox", { name: "Delete command message" });
     expect(box.getAttribute("aria-checked")).toBe("false");
     await user.click(box);
     expect(box.getAttribute("aria-checked")).toBe("true");
@@ -582,7 +582,7 @@ describe("tag options", () => {
     expect(screen.getByText("On")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("button", { name: "Remove Helper" })).toBeDefined();
-    const box = screen.getByRole("checkbox", { name: "Delete prefix call" });
+    const box = screen.getByRole("checkbox", { name: "Delete command message" });
     expect(box.getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Remove Deleted role" }));
     await user.click(screen.getByRole("button", { name: "Add role" }));
@@ -628,7 +628,7 @@ describe("tag options", () => {
     const { api } = tagsApi({ [path]: tag() });
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    expect(screen.getAllByText("Body")).toHaveLength(1);
+    expect(screen.getAllByText("Text")).toHaveLength(1);
   });
 });
 
@@ -688,7 +688,7 @@ describe("tag embeds", () => {
     const { api, sent } = tagsApi({}, () => tag({ id: 9 }));
     const { user } = render(api, "/m/tags/new");
     await user.type(await screen.findByRole("textbox", { name: "Name" }), "x");
-    await user.type(screen.getByRole("textbox", { name: "Body" }), "text");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "text");
     await user.click(screen.getByRole("button", { name: "Add embed" }));
     await user.type(screen.getByRole("textbox", { name: "Title" }), "t");
     await user.click(screen.getByRole("button", { name: "Remove embed" }));
@@ -736,7 +736,7 @@ describe("tag placeholders", () => {
 
   it("explains them all behind the button, and leaves the part to write selected", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
     await user.type(body, "Hi !");
     act(() => body.setSelectionRange(3, 3));
     const [button] = screen.getAllByRole("button", { name: "Placeholders" });
@@ -768,7 +768,7 @@ describe("tag placeholders", () => {
 
   it("lists them behind a brace, closed once, and in an embed's links", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
     await user.type(body, "{{");
     expect(await screen.findAllByRole("option")).toHaveLength(15);
     await user.keyboard("}");
@@ -803,7 +803,7 @@ describe("tag placeholders", () => {
 
   it("keeps the dates listed while a format is typed, and takes the whole one's place", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
     await user.type(body, "{{date:");
     const names = () => options().map((o) => /^\{date:[^}]*\}/.exec(o ?? "")?.[0]);
     expect(names()).toEqual([
@@ -828,7 +828,7 @@ describe("tag placeholders", () => {
 
   it("explains a pattern's parts once one is chosen or typed", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Body" });
+    const body = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
     const parts = () =>
       screen.queryByText(/^5 March 2026, 09:07: /)?.textContent?.replaceAll("\u00a0", " ");
     await user.type(body, "{{date:short} {{date:ti");
@@ -859,7 +859,7 @@ describe("tag placeholders", () => {
 
   it("says what is sent as written", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole("textbox", { name: "Body" });
+    const body = await screen.findByRole("textbox", { name: "Text" });
     await user.type(body, "{{user} {{usr}");
     const note = screen.getByText("Sent as written: {usr}");
     expect(body.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
@@ -869,7 +869,7 @@ describe("tag placeholders", () => {
 
   it("previews body and embed filled in", async () => {
     const { user } = render(tagsApi({}).api, "/m/tags/new");
-    const body = await screen.findByRole("textbox", { name: "Body" });
+    const body = await screen.findByRole("textbox", { name: "Text" });
     expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();
     body.focus();
     await user.paste("Hi {mention}, {args:**all**}: [find](https://e.org/?q={args_url:a b})");
@@ -900,13 +900,13 @@ describe("tag import", () => {
         action: "created",
         name: "guide",
         detail: "",
-        translated: ["{delete}: Delete prefix call"],
+        translated: ["{delete}: Delete command message"],
         review: [],
       },
       {
         action: "conflict",
         name: "faq",
-        detail: "body differs",
+        detail: "text differs",
         translated: [],
         review: ["{random}: random choice"],
       },
@@ -968,11 +968,11 @@ describe("tag import", () => {
       screen.getByLabelText("File"),
       new File(["{}"], "carl.json", { type: "application/json" }),
     );
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
-    await screen.findByText("Dry run: nothing written.");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Preview: nothing imported yet.");
     expect(screen.getByText("entry 3: no name, skipped")).toBeDefined();
-    expect(screen.getByText("Translated: {delete}: Delete prefix call")).toBeDefined();
-    expect(screen.getByText("body differs")).toBeDefined();
+    expect(screen.getByText("Translated: {delete}: Delete command message")).toBeDefined();
+    expect(screen.getByText("text differs")).toBeDefined();
     expect(
       screen.getByText("1 created, 0 replaced, 0 unchanged, 1 conflicts, 0 skipped, 0 aliases"),
     ).toBeDefined();
@@ -981,10 +981,10 @@ describe("tag import", () => {
     ]);
     // Replace changes what Import would do: the report goes, Import waits for a new dry run.
     await user.click(screen.getByRole("checkbox", { name: "Replace differing tags" }));
-    expect(screen.queryByText("Dry run: nothing written.")).toBeNull();
+    expect(screen.queryByText("Preview: nothing imported yet.")).toBeNull();
     expect(run.hasAttribute("disabled")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
-    await screen.findByText("Dry run: nothing written.");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Preview: nothing imported yet.");
     await user.click(run);
     await screen.findByText("Imported.");
     expect(forms.map((f) => [f.dryRun, f.replace])).toEqual([
@@ -1002,7 +1002,7 @@ describe("tag import", () => {
       screen.getByLabelText("File"),
       new File(["{}"], "tags.json", { type: "application/json" }),
     );
-    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(forms).toHaveLength(1));
     expect(forms[0]?.format).toBe("kei");
   });

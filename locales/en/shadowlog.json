@@ -45,7 +45,7 @@
   "@kind.hint": {
     "description": "Shadow log: what a feature would have done. It would have hinted at open issues."
   },
-  "kind.fixed": "Fixed reply",
+  "kind.fixed": "Fix notice",
   "@kind.fixed": {
     "description": "Shadow log: what a feature would have done. It would have told a channel that issues are fixed."
   },

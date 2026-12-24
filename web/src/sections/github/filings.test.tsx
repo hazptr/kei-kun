@@ -230,7 +230,7 @@ describe("blocking", () => {
 describe("the section", () => {
   it.each([
     [allCaps, "Issues"],
-    [["settings.view"], "Setup"],
+    [["settings.view"], "Filing"],
   ])("opens for %s on %s", async (caps, title) => {
     const { api } = githubApi({ [filingsUrl]: filings() }, undefined, caps);
     render(api, "/m/github");

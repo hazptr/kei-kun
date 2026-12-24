@@ -4,11 +4,11 @@ package cmdsync
 
 import "github.com/hazptr/kei-kun/internal/core"
 
-// msgHealthNoAnswer: "Commands not registered: Discord didn't answer"
+// msgHealthNoAnswer: "Commands not registered: no answer from Discord"
 func msgHealthNoAnswer() core.Msg {
 	return core.Msg{
 		ID:      "cmdsync.health.no_answer",
-		Pattern: "Commands not registered: Discord didn't answer",
+		Pattern: "Commands not registered: no answer from Discord",
 	}
 }
 

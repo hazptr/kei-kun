@@ -66,7 +66,7 @@
   "@discord_unavailable": {
     "description": "Dashboard error: the server couldn't reach Discord to check the user's access or read the member an action is about; trying again later may work."
   },
-  "rate_limited": "Rate limited.",
+  "rate_limited": "Too many requests.",
   "@rate_limited": {
     "description": "Dashboard error: too many requests in a short time; the app waits before trying again."
   },

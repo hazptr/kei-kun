@@ -13,9 +13,9 @@
   "@problem.not_found": {
     "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: the repository doesn't exist or is private."
   },
-  "problem.forbidden": "Access refused. Allow fine-grained tokens in the organisation's settings.",
+  "problem.forbidden": "Access refused. Allow fine-grained tokens in the organization's settings.",
   "@problem.forbidden": {
-    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refused to show the repository; the organisation's token policy is the usual cause."
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refused to show the repository; the organization's token policy is the usual cause."
   },
   "problem.moved": "Renamed or moved. Enter the new name.",
   "@problem.moved": {
@@ -312,11 +312,11 @@
   "@settings.section.forms": {
     "description": "Settings form: heading of the section listing the issue forms that are offered."
   },
-  "settings.mode.label": "Mode",
+  "settings.mode.label": "Who can file",
   "@settings.mode.label": {
     "description": "Settings form: label of who may file issues from Discord."
   },
-  "settings.mode.help": "Who may file issues.",
+  "settings.mode.help": "Off: waiting issues aren't sent either.",
   "@settings.mode.help": {
     "description": "Settings form: help under the filing mode."
   },
@@ -393,17 +393,17 @@
   "@health.not_connected": {
     "description": "Health problem of an issue form, named before it."
   },
-  "scope_trusted": "Files past limits",
+  "scope_trusted": "Trusted members",
   "@scope_trusted": {
-    "description": "Access page: scope label: members who may file issues past the limits of one member."
+    "description": "Access page: exception label: members who may file issues past the limits of one member."
   },
-  "scope_trusted_help": "In the mode Trusted only they file issues. Limits per member don't apply.",
+  "scope_trusted_help": "No limits per member. They are the trusted members of Who can file.",
   "@scope_trusted_help": {
-    "description": "Access page: help of the scope of members who may file issues past the limits."
+    "description": "Access page: help of the exception for members who may file issues past the limits."
   },
-  "scope_only": "Filing limited to",
+  "scope_only": "Filing only for",
   "@scope_only": {
-    "description": "Access page: scope label: who may file issues at all."
+    "description": "Access page: exception label: who may file issues at all."
   },
   "scope_only_help": "Only they file issues. Empty: every member.",
   "@scope_only_help": {
@@ -813,11 +813,11 @@
   "@settings.section.limits": {
     "description": "Settings form: heading of the section about how many issues may be filed."
   },
-  "settings.mode.trusted": "Trusted",
+  "settings.mode.trusted": "Trusted members",
   "@settings.mode.trusted": {
     "description": "Settings form: filing mode: only trusted members."
   },
-  "settings.mode.on": "On",
+  "settings.mode.on": "Everyone",
   "@settings.mode.on": {
     "description": "Settings form: filing mode: every member."
   },
@@ -829,7 +829,7 @@
   "@settings.show_reporter.help": {
     "description": "Settings form: help under \"Show member's name\"."
   },
-  "settings.member_daily.label": "Per member",
+  "settings.member_daily.label": "Daily limit per member",
   "@settings.member_daily.label": {
     "description": "Settings form: label of an issue filing setting."
   },
@@ -837,7 +837,7 @@
   "@settings.member_daily.help": {
     "description": "Settings form: help under \"Per member\"."
   },
-  "settings.server_hourly.label": "Per hour",
+  "settings.server_hourly.label": "Server limit per hour",
   "@settings.server_hourly.label": {
     "description": "Settings form: label of an issue filing setting."
   },
@@ -845,7 +845,7 @@
   "@settings.server_hourly.help": {
     "description": "Settings form: help under \"Per hour\"."
   },
-  "settings.server_daily.label": "Per day",
+  "settings.server_daily.label": "Server limit per day",
   "@settings.server_daily.label": {
     "description": "Settings form: label of an issue filing setting."
   },
@@ -857,15 +857,15 @@
   "@settings.account_age.label": {
     "description": "Settings form: label of an issue filing setting."
   },
-  "settings.account_age.help": "Least age of the Discord account. 0: any.",
+  "settings.account_age.help": "How old the Discord account has to be. 0: any.",
   "@settings.account_age.help": {
     "description": "Settings form: help under \"Account age\"."
   },
-  "settings.member_age.label": "Member age",
+  "settings.member_age.label": "Time in server",
   "@settings.member_age.label": {
     "description": "Settings form: label of an issue filing setting."
   },
-  "settings.member_age.help": "Least time in the server. 0: any.",
+  "settings.member_age.help": "How long they have to be in the server. 0: any.",
   "@settings.member_age.help": {
     "description": "Settings form: help under \"Member age\"."
   },
@@ -895,9 +895,9 @@
       }
     }
   },
-  "cap_filing": "Filed issues",
+  "cap_filing": "Manage filed issues",
   "@cap_filing": {
-    "description": "Access page: label of the capability to see the GitHub issues members filed and act on them."
+    "description": "Access page: label of the permission to see the GitHub issues members filed and act on them."
   },
   "cap_filing_help": "See the issues members filed, retry, close and remove them, and block members from filing.",
   "@cap_filing_help": {
@@ -923,9 +923,9 @@
   "@button.start": {
     "description": "Discord: button of a public message; it opens the form of a GitHub issue."
   },
-  "shadow": "GitHub runs in shadow mode.",
+  "shadow": "GitHub is in Shadow.",
   "@shadow": {
-    "description": "Dashboard, GitHub issues: refusal: nothing is changed on Discord or GitHub while the module runs in shadow mode."
+    "description": "Dashboard, GitHub issues: refusal: nothing is changed on Discord or GitHub while the feature runs in Shadow."
   },
   "no_issue": "No issue on GitHub.",
   "@no_issue": {

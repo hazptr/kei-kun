@@ -444,8 +444,8 @@ func TestHintsWho(t *testing.T) {
 			t.Errorf("%s: hint = %v, want %v", tt.name, got, tt.want)
 		}
 	}
-	if v := healthFigure(h.m, "Scope cache misses"); v == "0" || v == "" {
-		t.Errorf("Scope cache misses = %q, want the uncached role's", v)
+	if v := healthFigure(h.m, "Member roles unknown"); v == "0" || v == "" {
+		t.Errorf("Member roles unknown = %q, want the uncached role's", v)
 	}
 }
 

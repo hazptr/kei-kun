@@ -113,33 +113,33 @@ function modesApi({
 }
 
 function featureRows() {
-  return [...screen.getByRole("list", { name: "Feature modules" }).children];
+  return [...screen.getByRole("list", { name: "Features" }).children];
 }
 
-describe("Modules page", () => {
+describe("Features page", () => {
   it("opens from /modules and shows each module's modes, health and the services", async () => {
     const { user } = renderApp(modesApi(), { path: "/modules", sections: [section] });
-    await screen.findByRole("heading", { level: 1, name: "Modules" });
+    await screen.findByRole("heading", { level: 1, name: "Features" });
     const [spam, tags, modlog] = await waitFor(() => featureRows());
     expect(within(spam as HTMLElement).getAllByText("Shadow").length).toBe(2); // badge and toggle
-    expect(spam?.textContent).toContain("On at restart");
+    expect(spam?.textContent).toContain("On after restart");
     expect(spam?.textContent).toContain("Changed");
     expect(
       within(spam as HTMLElement).getByRole("link", { name: "Settings: Anti-spam" }),
     ).toBeDefined();
     expect(tags?.textContent).toContain("Degraded");
     expect(tags?.textContent).toContain("slow");
-    expect(tags?.textContent).toContain("Hints: Shadow");
-    expect(tags?.textContent).not.toContain("Answers prefix calls and /tag."); // shows Off
+    expect(tags?.textContent).toContain("Issue hints: Shadow");
+    expect(tags?.textContent).not.toContain("Answers prefix commands and /tag."); // shows Off
     await user.click(within(tags as HTMLElement).getByRole("radio", { name: "On" }));
-    expect(tags?.textContent).toContain("Answers prefix calls and /tag.");
+    expect(tags?.textContent).toContain("Answers prefix commands and /tag.");
     await user.click(within(tags as HTMLElement).getByRole("radio", { name: "Off" }));
     expect(tags?.textContent).not.toContain("github.hints");
     expect(tags?.textContent).not.toContain("Posting");
     expect(modlog?.textContent).toContain("Posting: Messages, Moderation");
-    expect(tags?.textContent).toContain("Off at restart");
+    expect(tags?.textContent).toContain("Off after restart");
     expect(screen.getByText("bogus is not a setting")).toBeDefined();
-    const services = screen.getByRole("list", { name: "Core services" });
+    const services = screen.getByRole("list", { name: "Services" });
     expect(services.textContent).toContain("Log posts");
   });
 
@@ -161,7 +161,7 @@ describe("Modules page", () => {
       ],
     };
     renderApp(modesApi({ modules }), { path: "/modules", sections: [section] });
-    const services = await screen.findByRole("list", { name: "Core services" });
+    const services = await screen.findByRole("list", { name: "Services" });
     expect(services.textContent).toContain("Degraded");
     expect(services.textContent).toContain("Not answering");
     expect(
@@ -422,7 +422,7 @@ describe("a feature module's settings page", () => {
       "true",
     );
     expect(screen.getByText("Restart required: Anti-spam")).toBeDefined();
-    expect(screen.getByText("On at restart")).toBeDefined();
+    expect(screen.getByText("On after restart")).toBeDefined();
     expect(screen.queryByText("Read-only")).toBeNull();
   });
 
@@ -437,10 +437,10 @@ describe("a feature module's settings page", () => {
     expect(screen.getByText("Read-only")).toBeDefined();
   });
 
-  it("lists no modules group page of its own in the navigation but the Modules page", async () => {
+  it("lists no modules group page of its own in the navigation but the Features page", async () => {
     renderApp(modesApi(), { path: "/m/settings/antispam", sections: [section] });
     const nav = await screen.findByRole("navigation", { name: "Navigation" });
-    const link = await within(nav).findByRole("link", { name: "Modules" });
+    const link = await within(nav).findByRole("link", { name: "Features" });
     expect(link.getAttribute("href")).toBe("/m/settings/modules");
   });
 });

@@ -61,7 +61,7 @@
   "@service.permissions": {
     "description": "Name of a core service of the bot on /status and the dashboard: the check of the bot's own server permissions."
   },
-  "service.cmdsync": "Commands",
+  "service.cmdsync": "Command registration",
   "@service.cmdsync": {
     "description": "Name of a core service of the bot on /status and the dashboard: the registration of slash commands with Discord."
   },
@@ -69,11 +69,11 @@
   "@service.dashboard": {
     "description": "Name of a core service of the bot on /status and the dashboard: the web dashboard."
   },
-  "service.chain": "Messages",
+  "service.chain": "Message handling",
   "@service.chain": {
     "description": "Name of a core service of the bot on /status and the dashboard: the steps each new message goes through."
   },
-  "service.router": "Interactions",
+  "service.router": "Command handling",
   "@service.router": {
     "description": "Name of a core service of the bot on /status and the dashboard: the answers to commands, buttons and forms."
   }

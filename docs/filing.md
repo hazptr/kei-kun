@@ -12,18 +12,18 @@ On the dashboard, **GitHub → Setup** (`/m/github/setup`, also reached from Set
 It needs `github.connect`, which only the owner and Administrators hold until it is granted
 ([access.md](access.md#catalog)). The card *Account* lists the steps with their links:
 
-1. On GitHub, as an owner of the organisation, invite the bot's own GitHub account as a *Member*.
+1. On GitHub, as an owner of the organization, invite the bot's own GitHub account as a *Member*.
    Signed in as the bot's account, accept the invitation: until then GitHub doesn't offer the
-   organisation as a token's owner. Then give the account the role *Triage* on each repository.
+   organization as a token's owner. Then give the account the role *Triage* on each repository.
 2. Enter the repositories as `owner/name` (or paste their address): 1 to 10, public, all of one
    owner. They don't have to be in `github.repositories`.
 3. Signed in as the bot's account, open **Create token** (it can be copied to another browser). The
    form comes filled in: owner, *Issues: Read and write*, a year. Pick *Only select repositories* and
    the same repositories.
-4. As the owner, approve the token under *Pending requests*, if the organisation asks for that.
+4. As the owner, approve the token under *Pending requests*, if the organization asks for that.
 5. Paste the token and **Check**. The dialog shows whose token it is, its expiry and the account's
    role in each repository. **Connect** stores it.
-6. Switch the forms on under *Forms*, and set *Mode*: Trusted to try it with Staff, On for everyone.
+6. Switch the forms on under *Forms*, and set *Who can file*: Trusted members to try it with Staff, or Everyone.
 7. *Filing button*, if wanted: pick a channel and **Post button** ([below](#the-button)).
 
 The token is a second one: `GITHUB_TOKEN` ([setup.md](setup.md#github-token)) goes on reading the
@@ -175,8 +175,8 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 
 | Check | |
 |---|---|
-| `mode` | Off: nobody, and nothing that waits is sent. Trusted: the scope *Files past limits* (`github.filing_trusted`, Staff). On: everyone |
-| *Filing limited to* (`github.filing_only`) | with groups in it, only they file; empty, everyone |
+| `mode` | *Who can file*. Off: nobody, and nothing that waits is sent. Trusted members: that list (`github.filing_trusted`, Staff). Everyone |
+| *Filing only for* (`github.filing_only`) | with groups in it, only they file; empty, everyone |
 | Blocked | not while [blocked](#blocking); the member reads `Not allowed.` as for the two above |
 | `account_age`, `member_age` | least age of the Discord account and of the membership |
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
@@ -184,7 +184,7 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 | Waiting | 200 per server, `Full` beyond |
 | The same title and text | refused for 7 days, with the first one's link; one that failed doesn't count |
 
-The ages and `member_daily` don't apply to *Files past limits*. They are checked before the form opens
+The ages and `member_daily` don't apply to *Trusted members*. They are checked before the form opens
 and again, one member at a time, on *Submit*.
 
 ### Duplicates
@@ -193,7 +193,7 @@ From the module's index ([github.md](github.md)): issues, open or closed in the 
 least half of the title's words of three letters and more, and issues another member filed from Discord
 under the same title in the last 24 hours. A repository is searched when it is in `github.repositories`,
 its first sync is done and `GITHUB_TOKEN` is set. Otherwise the preview says `Duplicates: not checked`
-with a link to GitHub's search, and *Setup* says why.
+with a link to GitHub's search, and *Filing* says why.
 
 ## Sending
 
@@ -210,7 +210,7 @@ twice, and none is lost without a word**, whatever happens in between:
    |---|---|
    | `201` | filed; a label GitHub left out is noted |
    | `401`, a rate limit | not created: waits for the account, or as long as GitHub says (else 1 minute, doubling to 1 hour) |
-   | a redirect, `403`, `404`, `410` | not created: the repository is unavailable, its issues wait. After `403`, `404` or `410` only **Test** on *Setup* clears it |
+   | a redirect, `403`, `404`, `410` | not created: the repository is unavailable, its issues wait. After `403`, `404` or `410` only **Test** on *Filing* clears it |
    | any other `4xx` but `408` | not created: failed |
    | anything else: a timeout, a lost connection, `408`, `5xx`, a `201` that can't be read | **unclear** |
    | the bot stopped meanwhile | **unclear** |
@@ -237,8 +237,8 @@ An issue may have waited for days, so the member is read from Discord right befo
 |---|---|
 | blocked | not filed; the member reads `Not filed: not allowed.` |
 | not in the server: left, kicked, banned, or the account deleted | not filed; a DM is tried, which mostly fails |
-| *Filing limited to* has groups and the member is in none | not filed, `not allowed` |
-| mode Trusted and the member isn't in *Files past limits* | waits, as while the mode is Off: a switch turned back sends it |
+| *Filing only for* has groups and the member is in none | not filed, `not allowed` |
+| *Who can file* is Trusted members and the member isn't on that list | waits, as while the mode is Off: a switch turned back sends it |
 | the ages and `member_daily` | not asked again: they held at *Submit* |
 | Discord doesn't answer | this one waits a minute, the others go on |
 
@@ -282,14 +282,14 @@ deleting the issue, and the mod log keeps the title in its post.
 *Block* on an entry's page or on the member page, for 7 days, 30 days or permanently, with a reason
 for staff. At once the member can't open, continue or submit an issue, and what they have waiting is not
 filed. One whose request is running can't be called back; *Close issue* and *Remove text* are for that. The
-member is told `not allowed`, never that they are blocked or why. *Setup* lists the *Blocked members*, each
+member is told `not allowed`, never that they are blocked or why. *Filing* lists the *Blocked members*, each
 with *Unblock*.
 
 The member page's panel *GitHub issues* has the member's last ten and the block.
 
 ### The button
 
-*Post button* on *Setup* (`settings.filing`) posts a message with the button **File an issue** in a text or
+*Post button* on *Filing* (`settings.filing`) posts a message with the button **File an issue** in a text or
 announcement channel the viewer can see. Pressing it is `/issue new`, answered to the member alone. The
 message is an ordinary one: delete it in Discord. One pressed while the mode is
 Off says so; while the whole GitHub module is Off or in Shadow it answers `Expired.`

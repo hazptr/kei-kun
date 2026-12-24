@@ -266,17 +266,17 @@ func TestGroupsPseudo(t *testing.T) {
 		}
 	}
 	want := []string{
-		"Mod actions must be between 1 and 2.",
+		"Mod log must be between 1 and 2.",
 		"Anti-spam must be a string.",
-		"Delete history must be above 0 when Action is Softban.",
+		"Delete messages must be above 0 when Honeypot action is Softban.",
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
-		"Default channel must be set when Routes is unset.",
+		"Default channel must be set when Channel per repository is unset.",
 		"Answers must be a string.",
-		"Hint channels must be set when Hints is Shadow.",
+		"Hint channels must be set when Issue hints is Shadow.",
 		"Forms 1: Form must be an issue form as owner/name/file.yml.",
 		"Prefixes must have at most 5 items.",
-		"Most XP must be at least 15.",
+		"Maximum XP must be at least 15.",
 		"Cases from Discord must be true or false.",
 		"7TV must be true or false.",
 	}

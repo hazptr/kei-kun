@@ -98,7 +98,7 @@ export function kindsGroup(over: Partial<Group> = {}): Group {
           field({
             key: "honeypot_delete_messages",
             kind: "duration",
-            label: "Delete history",
+            label: "Delete messages",
             value: "1h",
             default: "1h",
           }),
@@ -148,7 +148,7 @@ export function recordsGroup(over: Partial<Field> = {}): Group {
   return group({
     name: "extensions",
     module: "extensions",
-    title: "Extensions",
+    title: "Extension list",
     version: 2,
     via: "dashboard",
     sections: [
@@ -197,7 +197,7 @@ export function profileGroup(over: Readonly<Record<string, Field["value"]>> = {}
   return group({
     name: "shared",
     module: "core",
-    title: "Shared",
+    title: "General",
     sections: [
       {
         title: "Bot profile",
@@ -281,12 +281,12 @@ export function scopesGroup(): Group {
         scopes: [],
       },
       {
-        title: "Exemptions",
+        title: "Exceptions",
         fields: [],
         scopes: [
           {
             scope: "antispam.exempt",
-            label: "Anti-spam exempt",
+            label: "No anti-spam for",
             groups: ["Staff", "Trusted"],
             isDefault: false,
           },
@@ -304,11 +304,11 @@ export function modulesGroupFixture(readOnly = false, over: Partial<Group> = {})
   return group({
     name: "modules",
     module: "core",
-    title: "Modules",
+    title: "Features",
     version: 3,
     sections: [
       {
-        title: "Feature modules",
+        title: "Features",
         scopes: [],
         fields: [
           field({
@@ -375,11 +375,11 @@ export function modulesFixture(available = true): Modules {
             fix: { invite: "", join: false, group: "tags", key: "shadow", title: "Tags" },
           },
         ],
-        silent: [{ key: "github.hints", label: "Hints: Shadow" }],
+        silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],
         posting: null,
         group: "tags",
         offNote: "",
-        onNote: "Answers prefix calls and /tag.",
+        onNote: "Answers prefix commands and /tag.",
       },
       {
         name: "modlog",

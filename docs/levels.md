@@ -23,13 +23,13 @@ A message counts when, in order:
    reply (a thread's or forum post's first message is a default message). Edits never count;
 2. its channel isn't in `exempt_channels`, nor a thread whose parent is. The parent comes from the
    channel cache: with `exempt_channels` set, a channel the cache lacks (in practice an uncached
-   thread) earns nothing and is counted in health as *Parent unknown*, so a no-XP forum's threads
+   thread) earns nothing and is counted in health as *Thread channel unknown*, so a no-XP forum's threads
    never earn through a cache miss. With no exempt channels the cache isn't read;
 3. the member isn't in the scope `levels.no_xp` ([access.md](access.md#catalog); no group by
    default, so staff earn like anyone; its groups changed with `settings.levels`). The member comes
    from the caches (the message's roles, the cached guild's owner and roles' permissions; no REST
    call); a guild or role the cache lacks reads as in no scope, so the message earns, counted in
-   health as *Scope cache misses*.
+   health as *Member roles unknown*.
 
 A counted message adds one to the member's messages. If `cooldown` has passed since their last
 award (or they have none since the bot started), it also awards a random whole number of XP from
@@ -56,7 +56,7 @@ The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next st
 - **Shadow**: XP is counted and saved, leaves and rejoins are tracked, and role changes and
   announcements are logged and counted, never made or sent: role changes whatever `reward_roles` says,
   announcements unless `announce` is `off`, which gives them no channel. `/rank`,
-  `/leaderboard` and `/xp` aren't registered. The section works; its **Resync** queues rows that the
+  `/leaderboard` and `/xp` aren't registered. The section works; its **Sync roles** queues rows that the
   shadow sync logs as `would sync roles`. Each is in the dashboard's [shadow log](shadowlog.md).
 - **On**: everything runs; role changes follow `reward_roles` and announcements `announce`, each on its own.
 
@@ -75,7 +75,7 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
 | `rank_answers`, `leaderboard_answers` | `private` | Where [`/rank`](#rank) and [`/leaderboard`](#leaderboard) answer: `private` or `public` ([Post here](commands.md#post-here)). |
 
-The settings page shows `levels.no_xp`'s groups as a read-only line under Exemptions, after
+The settings page shows `levels.no_xp`'s groups as a read-only line under Exceptions, after
 `exempt_channels`; they are edited in the `access` group.
 
 ## Saving XP
@@ -279,11 +279,11 @@ runs what waits beside the last flush, inside the host's budget; the rest keep t
 next start.
 
 **Rewards added later** reach the members already past their level at their next full sync; a
-resync (the Rewards page's **Resync**, or `levels resync`) gives them to everyone now.
+resync (the Rewards page's **Sync roles**, or `levels resync`) gives them to everyone now.
 
 ### Resync
 
-The Rewards page's **Resync**, the member page's **Resync roles** for one member ([Dashboard](#dashboard),
+The Rewards page's **Sync roles**, the member page's **Sync roles** for one member ([Dashboard](#dashboard),
 `levels.rewards`) and the command
 
 ```sh
@@ -378,7 +378,7 @@ In this order:
 4. the leaderboard exported, then a dry run and the import;
 5. reconcile run, so imported members who have left are marked left: a minute or two after a
    dashboard import (it runs reconcile at once), up to an hour after the command's;
-6. **Resync** on the Rewards page: every member's roles matched to their imported level.
+6. **Sync roles** on the Rewards page: every member's roles matched to their imported level.
 
 XP kei-kun counted before the import is replaced (Amari counted the same messages); XP earned
 between stopping Amari and the import is lost (minutes). The Import page lists these steps with
@@ -491,7 +491,7 @@ written, its role sync only logged and its mod-log post not sent.
 `/rank` and `/leaderboard` answer with PNG images the bot draws itself (`cards.go`,
 `internal/levels/internal/card`), 840 pixels wide for the ~400 Discord gives an image on a phone,
 where the smallest text is 12 pixels. They are dark cards that read on both of Discord's themes,
-in shades of one accent colour, which is lightened or darkened where it wouldn't be legible. The
+in shades of one accent color, which is lightened or darkened where it wouldn't be legible. The
 leaderboard gives the first three places a larger row in gold, silver and bronze, and marks the row
 of the member who ran the command.
 
@@ -535,7 +535,7 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
 - **Rewards** (`/m/levels/rewards`): the rewards by level, each with its role (colour and name;
   "Deleted role <id>" for one gone from the server) and, when the bot can't give it, its state:
   *Above the bot*, *Managed* or *Deleted* (skipped at sync, as [Role rewards](#role-rewards) says).
-  Above them the reward mode in force (`reward_mode`, "Reward roles held: All reached" or "Highest
+  Above them the reward mode in force (`reward_mode`, "Reward roles kept: All reached" or "Highest
   only"; a *Settings* link opens the Levels settings for a viewer with the settings section) and
   the count against the limit (`5 / 100`).
 - Holders of `levels.rewards` also get **Add reward** (a level and a role) and a *Remove* button
@@ -545,7 +545,7 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
   the list having changed meanwhile (another member added that role, or removed the reward) the
   list reloads beside it.
 
-- **Cards** (`/m/levels/cards`, `levels.cards`): how the [cards](#cards) look: the accent colour, the
+- **Cards** (`/m/levels/cards`, `levels.cards`): how the [cards](#cards) look: the accent color, the
   background (*Glow*, *Aurora*, *Waves*, *Rings*, *Plain*, or *Image*, the uploaded one), and
   **Upload**, **Replace** and **Remove** for that image. Beside the form both cards as the bot would
   draw them in the look being edited, redrawn as it changes: the viewer's own rank card with made-up
@@ -557,7 +557,7 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
 
 - **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
   file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
-  import* and *Allow incomplete export*; **Dry run**, which shows the report; **Import**, enabled
+  import* and *Allow incomplete export*; **Preview**, which shows the report; **Import**, enabled
   after a dry run without refusals of the same file and choices, which asks first with the
   counts and sends the file again. Changing the file or a choice drops the report.
 - **The member page's Levels panel**: the member's level, rank (*Not ranked* for one who left or has
@@ -565,7 +565,7 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
   `levels.xp` also see the last 10 changes to their XP and **Adjust XP**: *Add*, *Remove* or *Set*,
   an amount and a reason, as [`/xp`](#xp). Setting XP that someone else changed since the panel was
   loaded is held back and shows their change; adding and removing go on top of it. Holders of
-  `levels.rewards` see **Resync roles**.
+  `levels.rewards` see **Sync roles**.
 
 Reading needs `dashboard.use`; adding, removing and resyncing need `levels.rewards`, which also
 requires Manage Roles: the permission a person needs to give roles by hand. The cards' look needs
@@ -604,22 +604,22 @@ Errors on a change:
 Adding or removing a reward queues no role sync: members who reach a new reward's level later get
 it with their level-up; those already past it get it at their next full sync, and a resync gives it
 to them all now. The page's **Role syncs** box shows the outbox and whether syncs run, and, for
-`levels.rewards`, **Resync**, which asks first, naming how many members it would queue
+`levels.rewards`, **Sync roles**, which asks first, naming how many members it would queue
 (`GET /resync`); two resyncs at once merge (one row per member). A resync of 50,000 members
 answers in well under a second; while syncs are due and not off the page asks again every 3 s, so
-the counts fall as `rolesync` works through them. The member page's **Resync roles** is for that
+the counts fall as `rolesync` works through them. The member page's **Sync roles** is for that
 member, with the same confirmation (`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's
 language: `reward: level 10 @Regular (<id>)`, `reward removed: @Regular (<id>)` (a deleted role by
-its ID alone), `resync: 412 members`, `resync: member <id>`, `XP of <id>: 1,500 → 1,600`, `level cards: #6d7cff, glow`,
+its ID alone), `role sync: 412 members`, `role sync: member <id>`, `XP of <id>: 1,500 → 1,600`, `level cards: #6d7cff, glow`,
 `level cards: background uploaded`, `level cards: background removed`.
 
 ## Health
 
 *Last save* (the last run that left nothing unwritten); *Unsaved members* (held with unsaved counts, a
 kept batch's included; while a batch is kept, the larger of the two, so approximate); *Not recorded*,
-*Parent unknown* and *Scope cache misses* once nonzero. The group *Since start* has *Roles changed*,
+*Thread channel unknown* and *Member roles unknown* once nonzero. The group *Since start* has *Roles changed*,
 and *Announced* with `announce` on; *Role changes refused* and *Announcements dropped* show once
-nonzero. In Shadow the group *Shadow* has *Would sync roles* (with the last 5 members) and *Would
+nonzero. In Shadow the group *Shadow* has *Would change roles* (with the last 5 members) and *Would
 announce*. Its queues are *Role changes* and, with `announce` on, *Announcements*.
 
 Never Down. Degraded with:

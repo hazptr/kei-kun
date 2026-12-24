@@ -262,7 +262,7 @@ export interface HealthQueue {
  */
 export interface SilentSwitch {
   key: string; // its setting key, "<group>.<key>" ("github.hints")
-  label: string; // its silent state as the settings name it ("Hints: Shadow")
+  label: string; // its silent state as the settings name it ("Issue hints: Shadow")
 }
 /**
  * HostStats is what the host counted for a module since start.
@@ -343,7 +343,7 @@ export interface Modules {
   restart: RestartState;
 }
 /**
- * FeatureModule is one feature module on the Modules page.
+ * FeatureModule is one feature module on the Features page.
  */
 export interface FeatureModule {
   name: string; // the module's name, its key in the modules group

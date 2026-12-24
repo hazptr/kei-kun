@@ -92,11 +92,11 @@ func msgKindDelete() core.Msg {
 	}
 }
 
-// msgKindFixed: "Fixed reply"
+// msgKindFixed: "Fix notice"
 func msgKindFixed() core.Msg {
 	return core.Msg{
 		ID:      "shadowlog.kind.fixed",
-		Pattern: "Fixed reply",
+		Pattern: "Fix notice",
 	}
 }
 

@@ -5,7 +5,7 @@
   "@health.pending": {
     "description": "Health problem: Discord doesn't know the bot's slash commands yet; a link that fixes it can follow."
   },
-  "health.no_answer": "Commands not registered: Discord didn't answer",
+  "health.no_answer": "Commands not registered: no answer from Discord",
   "@health.no_answer": {
     "description": "Health problem."
   },

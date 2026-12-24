@@ -701,7 +701,7 @@ func TestSyncHealth(t *testing.T) {
 	h.run(syncEvery)
 	got := h.m.Health(h.ctx)
 	synced := h.clk.now().UTC().Format(time.RFC3339)
-	if healthtest.Problems(&got) != "" || healthtest.Figure(&got, "Items") != "7" || healthtest.Figure(&got, "Last sync") != synced {
+	if healthtest.Problems(&got) != "" || healthtest.Figure(&got, "Issues and PRs") != "7" || healthtest.Figure(&got, "Last sync") != synced {
 		t.Errorf("health = %s, want 7 items synced at %s", healthtest.Text(&got), synced)
 	}
 }
@@ -724,52 +724,52 @@ func TestReposHealth(t *testing.T) {
 		{
 			"ok",
 			repoRow{Repo: "example-org/app", FullName: "Example-Org/App", RepoID: 1, CheckedAt: ago(time.Hour)},
-			now.Add(-3 * time.Minute), nil, core.StateOK, "", "ok. Items: 3, Last sync: 2026-12-12T11:57:00Z",
+			now.Add(-3 * time.Minute), nil, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: 2026-12-12T11:57:00Z",
 		},
 		{
 			"backfilling",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Since: ago(0), Cursor: "x", Pages: 4},
 			time.Time{},
-			nil, core.StateOK, "", "ok. Items: 3, Last sync: never, Backfill page: 5",
+			nil, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: never, First read page: 5",
 		},
 		{
 			"capped",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Since: ago(0), Capped: true},
 			time.Time{},
-			nil, core.StateOK, "", "ok. Items: 3, Last sync: never, Backfill: Capped",
+			nil, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: never, First read: Cut short: too many issues",
 		},
 		{
 			"one 503",
 			repoRow{Repo: "example-org/app", Failures: 1, LastError: "HTTP 503", NextAt: in(2 * time.Minute)},
 			time.Time{},
 			nil, core.StateOK, "",
-			"degraded. Items: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 1, Next try: 2026-12-12T12:02:00Z",
+			"degraded. Issues and PRs: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 1, Next try: 2026-12-12T12:02:00Z",
 		},
 		{
 			"three 503s",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Failures: 3, LastError: "HTTP 503", NextAt: in(8 * time.Minute)},
 			time.Time{},
 			nil, core.StateDegraded, "example-org/app: Server error (HTTP 503)",
-			"degraded. Items: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 3, Next try: 2026-12-12T12:08:00Z",
+			"degraded. Issues and PRs: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 3, Next try: 2026-12-12T12:08:00Z",
 		},
 		{
 			"a 403",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Failures: 1, LastError: "HTTP 403"},
 			time.Time{},
 			nil, core.StateDegraded, "example-org/app: Access refused (HTTP 403)",
-			"degraded. Items: 3, Last sync: never, Error: Access refused (HTTP 403), Failures in a row: 1, Next try: never",
+			"degraded. Issues and PRs: 3, Last sync: never, Error: Access refused (HTTP 403), Failures in a row: 1, Next try: never",
 		},
 		{
 			"issues disabled",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), State: stateIssuesDisabled},
 			time.Time{},
-			nil, core.StateDegraded, "example-org/app: Issues are off on GitHub", "degraded. Items: 3, Last sync: never",
+			nil, core.StateDegraded, "example-org/app: Issues are off on GitHub", "degraded. Issues and PRs: 3, Last sync: never",
 		},
 		{
 			"rate limit",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0)},
 			time.Time{},
-			&Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "ok. Items: 3, Last sync: never",
+			&Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: never",
 		},
 	}
 	for _, tt := range tests {

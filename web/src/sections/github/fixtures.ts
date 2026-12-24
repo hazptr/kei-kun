@@ -120,7 +120,7 @@ export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {
           field({
             key: "mode",
             kind: "string",
-            label: "Mode",
+            label: "Who can file",
             value: "off",
             default: "off",
             choices: [{ value: "off", label: "Off" }],
@@ -138,7 +138,13 @@ export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {
         title: "Limits",
         scopes: [],
         fields: [
-          field({ key: "member_daily", kind: "int", label: "Per member", value: 5, default: 5 }),
+          field({
+            key: "member_daily",
+            kind: "int",
+            label: "Daily limit per member",
+            value: 5,
+            default: 5,
+          }),
         ],
       },
       {

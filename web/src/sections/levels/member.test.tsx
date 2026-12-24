@@ -55,11 +55,11 @@ describe("member page's Levels panel", () => {
   it("resyncs the member after confirming the count of 1", async () => {
     const { api, gets, sent } = memberApi();
     const { user } = renderApp(api, { path: `/members/${ana}`, sections: [section] });
-    await user.click(await screen.findByRole("button", { name: "Resync roles" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Resync reward roles?" });
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Sync reward roles?" });
     expect(await within(dialog).findByText("Members: 1")).toBeDefined();
     expect(gets).toContain(`${resyncPath}?member=${ana}`);
-    await user.click(within(dialog).getByRole("button", { name: "Resync" }));
+    await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect((await screen.findByRole("status")).textContent).toBe("Queued: 1");
     expect(sent).toEqual([{ method: "POST", path: resyncPath, body: { member: ana } }]);
   });
@@ -87,14 +87,14 @@ describe("member page's Levels panel", () => {
     const panel = screen.getByRole("region", { name: "Levels" });
     expect(within(panel).getByText("Not ranked")).toBeDefined();
     expect(within(panel).queryByText("Messages")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Resync roles" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync roles" })).toBeNull();
   });
 
   it("keeps the resync when their level can't be read", async () => {
     const { api } = memberApi({ levels: () => new Error("down") });
     renderApp(api, { path: `/members/${ana}`, sections: [section] });
     expect(await screen.findByRole("button", { name: "Retry" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Resync roles" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Sync roles" })).toBeDefined();
   });
 
   it("shows a refused resync", async () => {
@@ -102,10 +102,10 @@ describe("member page's Levels panel", () => {
       answer: () => new ApiError(403, { code: "forbidden", message: "Forbidden.", fields: [] }),
     });
     const { user } = renderApp(api, { path: `/members/${ana}`, sections: [section] });
-    await user.click(await screen.findByRole("button", { name: "Resync roles" }));
+    await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog");
     await within(dialog).findByText("Members: 1");
-    await user.click(within(dialog).getByRole("button", { name: "Resync" }));
+    await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect(await screen.findByText("Forbidden.")).toBeDefined();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });

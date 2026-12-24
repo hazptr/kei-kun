@@ -184,7 +184,7 @@ describe("settings history", () => {
     expect(rows[0]).toContain("Wait1m Default5m");
     expect(rows[0]).toContain("Log#newsNot set");
     expect(rows[0]).toContain("Steps−Span: 1m+Span: 2m");
-    expect(rows[1]).toContain("cli");
+    expect(rows[1]).toContain("Command line");
     expect(rows[1]).toContain("No changes");
     expect(rows[2]).toContain("First start");
     // The page's own tab, beside the audit trail's.
@@ -202,13 +202,13 @@ describe("settings history", () => {
       `/audit/settings?group=antispam&member=${ana}&from=2026-12-01&to=2026-12-02`,
       { history: { [asked]: page(entry()), [historyPath]: page() } },
     );
-    await screen.findByRole("button", { name: "Remove Group: Anti-spam" });
+    await screen.findByRole("button", { name: "Remove Page: Anti-spam" });
     expect(await screen.findByRole("button", { name: "Remove Member: ana" })).toBeDefined();
     expect(calls).toContain(asked);
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await screen.findByText("No results.");
     await user.click(screen.getByRole("button", { name: "Filters" }));
-    await user.selectOptions(screen.getByLabelText("Group"), "antispam");
+    await user.selectOptions(screen.getByLabelText("Page"), "antispam");
     await waitFor(() => expect(router.state.location.search).toBe("?group=antispam"));
   });
 
@@ -240,7 +240,7 @@ describe("settings history", () => {
         entry({ revision: 9 }),
         entry(),
         entry({ group: "gone", title: "gone", revision: 2 }),
-        entry({ group: "modules", title: "Modules", revision: 1 }),
+        entry({ group: "modules", title: "Features", revision: 1 }),
       ),
     };
     const groups = [antispam(), modulesGroupFixture()];

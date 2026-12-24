@@ -76,19 +76,19 @@ func msgServiceBotprofile() core.Msg {
 	}
 }
 
-// msgServiceChain: "Messages"
+// msgServiceChain: "Message handling"
 func msgServiceChain() core.Msg {
 	return core.Msg{
 		ID:      "host.service.chain",
-		Pattern: "Messages",
+		Pattern: "Message handling",
 	}
 }
 
-// msgServiceCmdsync: "Commands"
+// msgServiceCmdsync: "Command registration"
 func msgServiceCmdsync() core.Msg {
 	return core.Msg{
 		ID:      "host.service.cmdsync",
-		Pattern: "Commands",
+		Pattern: "Command registration",
 	}
 }
 
@@ -132,11 +132,11 @@ func msgServicePermissions() core.Msg {
 	}
 }
 
-// msgServiceRouter: "Interactions"
+// msgServiceRouter: "Command handling"
 func msgServiceRouter() core.Msg {
 	return core.Msg{
 		ID:      "host.service.router",
-		Pattern: "Interactions",
+		Pattern: "Command handling",
 	}
 }
 

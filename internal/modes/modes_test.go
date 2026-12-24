@@ -227,7 +227,7 @@ func TestStartEmbed(t *testing.T) {
 		"tags: Off → On · " + when,
 		"levels: On → Off",
 	}
-	if e.Title != "Module modes changed" || !slices.Equal(got, want) {
+	if e.Title != "Features changed" || !slices.Equal(got, want) {
 		t.Errorf("embed %q: %q, want %q", e.Title, got, want)
 	}
 

@@ -74,9 +74,9 @@
   "@cap_health": {
     "description": "Capability label (dashboard.health): the overview's health rows."
   },
-  "cap_health_help": "See each module's health on the overview.",
+  "cap_health_help": "See each feature's and service's health on the overview.",
   "@cap_health_help": {
-    "description": "Capability help (dashboard.health)."
+    "description": "Permission help (dashboard.health)."
   },
   "cap_audit": "View dashboard audit",
   "@cap_audit": {
@@ -86,13 +86,13 @@
   "@cap_audit_help": {
     "description": "Capability help (dashboard.audit)."
   },
-  "cap_setup": "View setup",
+  "cap_setup": "Restart and view setup",
   "@cap_setup": {
-    "description": "Capability label (dashboard.setup): binding history and deployment details."
+    "description": "Permission label (dashboard.setup): server links and deployment details."
   },
-  "cap_setup_help": "See the binding history and the deployment details on the overview: listen address, web folder, listen error.",
+  "cap_setup_help": "Restart the bot; see its server links, listen address, web folder and listen error.",
   "@cap_setup_help": {
-    "description": "Capability help (dashboard.setup)."
+    "description": "Permission help (dashboard.setup)."
   },
   "health.not_serving": "Not reachable: the web server isn't running",
   "@health.not_serving": {
@@ -102,7 +102,7 @@
   "@health.web_missing": {
     "description": "Health problem of the dashboard: its pages aren't in the installation."
   },
-  "health.audit_failed": "A change couldn't be recorded in the audit log",
+  "health.audit_failed": "A change couldn't be recorded on the Audit page",
   "@health.audit_failed": {
     "description": "Health problem of the dashboard, for minutes after it happened."
   },

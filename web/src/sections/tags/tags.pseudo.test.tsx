@@ -102,7 +102,7 @@ const values = [
   "tags.json",
   "dry.json",
   "guide",
-  "{delete}: Delete prefix call",
+  "{delete}: Delete command message",
   "{random}: random choice",
   "entry 3: no name, skipped",
   (1234).toLocaleString(),
@@ -134,7 +134,7 @@ describe("tags section in en-XA", () => {
     await waitFor(() => expect(document.body.textContent).toContain("Helper"));
     expectNoEnglish(renderedTexts(), values);
     await user.click(screen.getByRole("button", { name: pseudo("Edit") }));
-    await screen.findByRole("checkbox", { name: pseudo("Delete prefix call") });
+    await screen.findByRole("checkbox", { name: pseudo("Delete command message") });
     await user.click(screen.getByRole("button", { name: pseudo("Add role") }));
     await screen.findByRole("option", { name: "Helper" });
     expectNoEnglish(renderedTexts(), values);
@@ -148,7 +148,7 @@ describe("tags section in en-XA", () => {
       await user.click(screen.getByRole("button", { name: pseudo(part) }));
     }
     await user.click(screen.getByRole("button", { name: pseudo("Add field") }));
-    await user.type(screen.getByRole("textbox", { name: pseudo("Body") }), "||");
+    await user.type(screen.getByRole("textbox", { name: pseudo("Text") }), "||");
     await user.paste("Pins|| two pins");
     await screen.findByRole("button", { name: pseudo("Spoiler") });
     expectNoEnglish(renderedTexts(), values);
@@ -170,7 +170,7 @@ describe("tags section in en-XA", () => {
           action: "created",
           name: "guide",
           detail: "",
-          translated: ["{delete}: Delete prefix call"],
+          translated: ["{delete}: Delete command message"],
           review: [],
         },
         {
@@ -207,7 +207,7 @@ describe("tags section in en-XA", () => {
       screen.getByLabelText(pseudo("File")),
       new File(["{}"], "dry.json", { type: "application/json" }),
     );
-    await user.click(screen.getByRole("button", { name: pseudo("Dry run") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Preview") }));
     await screen.findByText("entry 3: no name, skipped");
     expectNoEnglish(renderedTexts(), values);
   });

@@ -9,7 +9,7 @@
 
 == audit failed: degraded
 ! degraded Not reachable: the web server isn't running
-! degraded A change couldn't be recorded in the audit log
+! degraded A change couldn't be recorded on the Audit page
 * Sessions: 1
 
 == no trusted proxies: degraded

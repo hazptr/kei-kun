@@ -13,9 +13,9 @@
   "@cap_manage_help": {
     "description": "Access page: what the capability to manage auto responses allows."
   },
-  "scope_exempt": "No auto responses",
+  "scope_exempt": "No auto responses for",
   "@scope_exempt": {
-    "description": "Access page: the scope of members whose messages get no auto response."
+    "description": "Access page: the exception for members whose messages get no auto response."
   },
   "scope_exempt_help": "Their messages get no auto response.",
   "@scope_exempt_help": {
@@ -302,9 +302,9 @@
       }
     }
   },
-  "audit_import_dry": "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run",
+  "audit_import_dry": "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; preview",
   "@audit_import_dry": {
-    "description": "Dashboard audit trail: a dry run of an import, which wrote nothing.",
+    "description": "Dashboard audit trail: a preview of an import, which wrote nothing.",
     "placeholders": {
       "created": {
         "type": "int"
@@ -406,7 +406,7 @@
   "@health.paused": {
     "description": "Health figure: channels where the bot has stopped answering for a few minutes, because it lacks permissions there."
   },
-  "health.access_misses": "Access cache misses",
+  "health.access_misses": "Member roles unknown",
   "@health.access_misses": {
     "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
   },
