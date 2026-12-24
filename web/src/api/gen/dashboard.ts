@@ -118,6 +118,10 @@ export interface Feature {
   title: string;
   mode: string; // the mode it runs in: "off", "shadow" or "on"
   group: string; // its settings group; "" none
+  /**
+   * Search holds other words people use for it, separated by commas, for the dashboard's search.
+   */
+  search: string;
 }
 /**
  * Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

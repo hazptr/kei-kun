@@ -63,8 +63,8 @@ func testCatalog(tb testing.TB) *Catalog {
 			{ID: capAdmin, Label: msg("a"), Help: msg("a")},
 			{ID: capStatus, Label: msg("st"), Help: msg("st"), Default: core.Grant{Groups: staff}, EveryoneOK: true},
 		}, Scopes: []core.Scope{
-			{ID: scopeExem, Label: msg("e"), Help: msg("e"), Default: staff},
-			{ID: scopeNone, Label: msg("n"), Help: msg("n")},
+			{ID: scopeExem, Label: msg("e"), Help: msg("e"), Search: msg("e"), Default: staff},
+			{ID: scopeNone, Label: msg("n"), Help: msg("n"), Search: msg("n")},
 		}},
 		Declarer{Name: "settings", Caps: []core.Capability{{ID: capSetTest, Label: msg("s"), Help: msg("s"), Default: core.Grant{Groups: staff}}}},
 		Declarer{Name: Name, Caps: Capabilities()},
@@ -285,7 +285,7 @@ func TestLastScope(t *testing.T) {
 	t.Parallel()
 	d := Declarer{Name: "x", Caps: []core.Capability{{ID: "x.edit", Label: msg("l"), Help: msg("h")}}}
 	for i := range maxScopes {
-		d.Scopes = append(d.Scopes, core.Scope{ID: core.ScopeID(fmt.Sprintf("x.s%d", i)), Label: msg("l"), Help: msg("h"), Editor: "x.edit"})
+		d.Scopes = append(d.Scopes, core.Scope{ID: core.ScopeID(fmt.Sprintf("x.s%d", i)), Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: "x.edit"})
 	}
 	cat, err := NewCatalog(d)
 	if err != nil {
@@ -296,7 +296,7 @@ func TestLastScope(t *testing.T) {
 	if m := member(roles(plainRole), 0); !s.In(m, last) || s.In(m, d.Scopes[0].ID) || s.In(member(roles(helpRole), 0), last) {
 		t.Error("the last scope's role isn't in it alone")
 	}
-	d.Scopes = append(d.Scopes, core.Scope{ID: "x.more", Label: msg("l"), Help: msg("h"), Editor: "x.edit"})
+	d.Scopes = append(d.Scopes, core.Scope{ID: "x.more", Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: "x.edit"})
 	if _, err := NewCatalog(d); err == nil {
 		t.Error("a scope too many is taken")
 	}
@@ -553,10 +553,11 @@ func TestCatalogRefuses(t *testing.T) {
 		{"everyone OK and dangerous", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), EveryoneOK: true, Dangerous: true}}}}, "everyone OK with"},
 		{"everyone OK and sensitive", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), EveryoneOK: true, Sensitive: true}}}}, "everyone OK with"},
 		{"too many capabilities", []Declarer{tooMany}, "exceed the 128-bit"},
-		{"public scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: core.Public}}}}, "editor core.Public"},
-		{"undeclared scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: "x.nothing"}}}}, "editor x.nothing is no declared"},
-		{"default editor undeclared", []Declarer{{Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h")}}}}, "editor settings.x is no declared"},
-		{"scope prefix", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "y.s", Label: msg("l"), Help: msg("h"), Editor: "settings.x"}}}}, `scope "y.s" of x`},
+		{"public scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: core.Public}}}}, "editor core.Public"},
+		{"undeclared scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: "x.nothing"}}}}, "editor x.nothing is no declared"},
+		{"default editor undeclared", []Declarer{{Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Search: msg("s")}}}}, "editor settings.x is no declared"},
+		{"scope without other words", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: "settings.x"}}}}, "scope x.s: label, help and search"},
+		{"scope prefix", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "y.s", Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: "settings.x"}}}}, `scope "y.s" of x`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -566,7 +567,7 @@ func TestCatalogRefuses(t *testing.T) {
 			}
 		})
 	}
-	if _, err := NewCatalog(set, Declarer{Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: "settings.x"}}}); err != nil {
+	if _, err := NewCatalog(set, Declarer{Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Search: msg("s"), Editor: "settings.x"}}}); err != nil {
 		t.Errorf("valid: %v", err)
 	}
 }

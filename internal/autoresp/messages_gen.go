@@ -514,6 +514,14 @@ func msgScopeExemptHelp() core.Msg {
 	}
 }
 
+// msgScopeExemptSearch: "staff, reply, replying, ignored, quiet, exempt, skipped, mods, team"
+func msgScopeExemptSearch() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.scope_exempt_search",
+		Pattern: "staff, reply, replying, ignored, quiet, exempt, skipped, mods, team",
+	}
+}
+
 // msgSectionTitle: "Auto responses"
 func msgSectionTitle() core.Msg {
 	return core.Msg{

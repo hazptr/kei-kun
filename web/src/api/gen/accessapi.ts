@@ -174,6 +174,10 @@ export interface Scope {
   id: string;
   label: string;
   help: string;
+  /**
+   * Search holds other words people use for it, separated by commas, for the dashboard's search.
+   */
+  search: string;
   default: Members;
   /**
    * Members are who is in it: the stored record's when it applies, else the default.

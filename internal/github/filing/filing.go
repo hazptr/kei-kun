@@ -74,10 +74,10 @@ const (
 func Scopes() []core.Scope {
 	return []core.Scope{
 		{
-			ID: ScopeTrusted, Label: msgScopeTrusted(), Help: msgScopeTrustedHelp(), Default: []core.GroupID{core.GroupStaff},
+			ID: ScopeTrusted, Label: msgScopeTrusted(), Help: msgScopeTrustedHelp(), Search: msgScopeTrustedSearch(), Default: []core.GroupID{core.GroupStaff},
 			Editor: capForms,
 		},
-		{ID: ScopeOnly, Label: msgScopeOnly(), Help: msgScopeOnlyHelp(), Editor: capForms},
+		{ID: ScopeOnly, Label: msgScopeOnly(), Help: msgScopeOnlyHelp(), Search: msgScopeOnlySearch(), Editor: capForms},
 	}
 }
 

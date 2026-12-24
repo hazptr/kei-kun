@@ -1817,6 +1817,14 @@ func msgScopeLockExemptHelp() core.Msg {
 	}
 }
 
+// msgScopeLockExemptSearch: "staff, lockdown, bypass, mods, team"
+func msgScopeLockExemptSearch() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_lock_exempt_search",
+		Pattern: "staff, lockdown, bypass, mods, team",
+	}
+}
+
 // msgScopeProtected: "No mod actions on"
 func msgScopeProtected() core.Msg {
 	return core.Msg{
@@ -1830,6 +1838,14 @@ func msgScopeProtectedHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.scope_protected_help",
 		Pattern: "The moderation commands can't warn, time out, kick or ban them.",
+	}
+}
+
+// msgScopeProtectedSearch: "staff, can't be banned, immune, exempt, mods, team"
+func msgScopeProtectedSearch() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_protected_search",
+		Pattern: "staff, can't be banned, immune, exempt, mods, team",
 	}
 }
 

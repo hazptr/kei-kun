@@ -292,6 +292,14 @@ func msgScopeExemptHelp() core.Msg {
 	}
 }
 
+// msgScopeExemptSearch: "staff, ignored, whitelisted, exempt, mods, bots"
+func msgScopeExemptSearch() core.Msg {
+	return core.Msg{
+		ID:      "antispam.scope_exempt_search",
+		Pattern: "staff, ignored, whitelisted, exempt, mods, bots",
+	}
+}
+
 // msgSectionTitle: "Anti-spam"
 func msgSectionTitle() core.Msg {
 	return core.Msg{

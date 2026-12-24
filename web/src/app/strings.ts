@@ -45,6 +45,33 @@ const messages = {
   "shell.theme.light": "Light",
   "shell.theme.system": "Auto",
 
+  "search.title": "Search",
+  "search.shortcut": "/",
+  "search.pages": "Pages",
+  "search.settings": "Settings",
+  "search.access": "Access",
+  "search.members": "Members",
+  "search.in": "{place} › {part}",
+  "search.count": "Results: {count}",
+  "search.nothing": "Nothing found",
+  "search.failed": "Search failed",
+  // Other words people use, separated by commas, and the words left out of a search that has others:
+  // never shown, and not translated but written anew for each language.
+  "search.words.overview": "home, status, health, restart, features, bot offline, errors, problems",
+  "search.words.access": "permissions, roles",
+  "search.words.shadowLog": "testing, test mode, shadow mode, dry run",
+  "search.words.audit": "history, who changed",
+  "search.words.mode": "off, shadow, on, modes, enabled, disabled, activated",
+  "search.words.cases": "warnings, infractions, strikes, notes, punishments",
+  "search.words.filing": "issue forms, connect account, block members",
+  "search.words.cards": "rank cards, colors, colours, backgrounds",
+  "search.words.rewards": "level roles, sync roles",
+  "search.words.levelsImport": "amari",
+  "search.words.group": "groups, roles, members, permissions",
+  "search.words.permission": "permissions, who can",
+  "search.words.small":
+    "a, an, and, are, be, can, do, does, don't, for, from, how, i, in, is, it, make, my, of, set, stop, that, the, to, turn, what, where, which, with, you",
+
   "state.loading": "Loading",
   "state.error": "Error",
   "state.retry": "Retry",
@@ -282,8 +309,6 @@ const messages = {
   "people.searchFailed": "Search failed",
 
   "member.title": "Member",
-  "member.find": "Find member",
-  "member.findShortcut": "/",
   "member.panels": "Member history",
   "member.inServer": "In server",
   "member.left": "Left",

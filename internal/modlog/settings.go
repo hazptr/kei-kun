@@ -124,7 +124,7 @@ func SettingsSpec() settings.Spec[Settings] {
 	logChannel := func(key string, f func(*Settings) *snowflake.ID) settings.Field[Settings] {
 		// Admin-only: staff could otherwise send logged message content elsewhere.
 		return settings.Channel(key, f, settings.Opts{
-			Section: "log_channels", ChannelTypes: settings.LogChannelTypes(), Protected: true, UnsetOff: true,
+			Section: "log_channels", Search: true, ChannelTypes: settings.LogChannelTypes(), Protected: true, UnsetOff: true,
 		})
 	}
 	return settings.Spec[Settings]{
@@ -137,20 +137,20 @@ func SettingsSpec() settings.Spec[Settings] {
 			logChannel(KeyLogMemberUpdates, func(s *Settings) *snowflake.ID { return &s.LogMemberUpdates }),
 			// Admin-only, like the log channels: staff could otherwise turn logging off for a channel.
 			settings.Channels("ignored_channels", func(s *Settings) *[]snowflake.ID { return &s.IgnoredChannels }, settings.Opts{
-				Section: section, Protected: true,
+				Section: section, Search: true, Protected: true,
 			}),
-			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{Section: section}),
+			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{Section: section, Search: true}),
 			// Admin-only, like ignored_channels: it decides how long deleted content stays readable.
 			settings.Duration(keyMessageLogTTL, func(s *Settings) *time.Duration { return &s.LogTTL }, settings.Opts{
-				Section: section, Protected: true,
+				Section: section, Search: true, Protected: true,
 			}),
 			// Admin-only: it decides how long a person's history is kept.
 			settings.Duration(keyMemberEventsTTL, func(s *Settings) *time.Duration { return &s.MemberEventsTTL }, settings.Opts{
-				Section: "member_history", Protected: true,
+				Section: "member_history", Search: true, Protected: true,
 			}),
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
 			settings.Bool(KeyAttachmentCopies, func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
-				Section: attachments, Protected: true,
+				Section: attachments, Search: true, Protected: true,
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
 				Section: attachments, Protected: true, When: settings.When{Key: KeyAttachmentCopies},

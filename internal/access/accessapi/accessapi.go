@@ -263,7 +263,7 @@ func (a *API) declarerView(p *i18n.Printer, can func(core.CapID) bool, d access.
 	for i := range d.Scopes {
 		sc, _ := cat.Scope(d.Scopes[i].ID) // declared: the declarer's own
 		sv := Scope{
-			ID: string(sc.ID), Label: p.Text(sc.Label), Help: p.Text(sc.Help), Default: wireMembers(access.Members{Groups: sc.Default}),
+			ID: string(sc.ID), Label: p.Text(sc.Label), Help: p.Text(sc.Help), Search: p.Text(sc.Search), Default: wireMembers(access.Members{Groups: sc.Default}),
 			Members: wireMembers(res.Scopes[sc.ID]), Changed: res.ScopeChanged[sc.ID], Editor: string(sc.Editor), Editable: can(sc.Editor),
 		}
 		if rec, ok := ignored[access.KindScope+" "+string(sc.ID)]; ok {

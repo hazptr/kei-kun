@@ -27,7 +27,7 @@ func Capabilities() []core.Capability {
 // settings.antispam.
 func Scopes() []core.Scope {
 	return []core.Scope{{
-		ID: ScopeExempt, Label: msgScopeExempt(), Help: msgScopeExemptHelp(), Default: []core.GroupID{core.GroupStaff},
+		ID: ScopeExempt, Label: msgScopeExempt(), Help: msgScopeExemptHelp(), Search: msgScopeExemptSearch(), Default: []core.GroupID{core.GroupStaff},
 	}}
 }
 

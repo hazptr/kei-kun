@@ -90,6 +90,10 @@
   "@settings.reward_roles.help": {
     "description": "Settings form: help under the switch that lets the bot give reward roles: turning it on changes roles from then on only. Sync roles is the button of that name on the dashboard's Rewards page."
   },
+  "settings.reward_roles.search": "level roles, auto roles",
+  "@settings.reward_roles.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Give reward roles, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.reward_mode.label": "Reward roles kept",
   "@settings.reward_mode.label": {
     "description": "Settings form: label of the choice of which reward roles a member keeps as they reach higher levels."
@@ -97,6 +101,10 @@
   "settings.reward_mode.help": "Which reward roles a member keeps as they level up.",
   "@settings.reward_mode.help": {
     "description": "Settings form: help under the choice of which reward roles a member keeps."
+  },
+  "settings.reward_mode.search": "stack, remove old roles",
+  "@settings.reward_mode.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Reward roles kept, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.reward_mode.stack": "All reached",
   "@settings.reward_mode.stack": {
@@ -118,6 +126,10 @@
   "@settings.cooldown.help": {
     "description": "Settings form: help under the cooldown."
   },
+  "settings.cooldown.search": "rate limits, how often",
+  "@settings.cooldown.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Cooldown, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.xp_min.label": "Minimum XP",
   "@settings.xp_min.label": {
     "description": "Settings form: label of the smallest XP one award gives (each award is a random amount between the least and the most)."
@@ -126,6 +138,10 @@
   "@settings.xp_min.help": {
     "description": "Settings form: help under the least XP of an award."
   },
+  "settings.xp_min.search": "xp per message, xp rate",
+  "@settings.xp_min.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Minimum XP, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.xp_max.label": "Maximum XP",
   "@settings.xp_max.label": {
     "description": "Settings form: label of the largest XP one award gives."
@@ -133,6 +149,10 @@
   "settings.xp_max.help": "Most XP a message earns.",
   "@settings.xp_max.help": {
     "description": "Settings form: help under the most XP of an award."
+  },
+  "settings.xp_max.search": "xp per message, xp rate",
+  "@settings.xp_max.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Maximum XP, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.section.announcements": "Announcements",
   "@settings.section.announcements": {
@@ -149,6 +169,10 @@
   "settings.announce.help": "Where a member reaching a new level is announced.",
   "@settings.announce.help": {
     "description": "Settings form: help under the level-up announcements choice."
+  },
+  "settings.announce.search": "levelup, level up messages, congratulations",
+  "@settings.announce.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Level-up announcements, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.announce.off": "Off",
   "@settings.announce.off": {
@@ -170,6 +194,10 @@
   "@settings.announce_channel.help": {
     "description": "Settings form: help under the announcement channel."
   },
+  "settings.announce_channel.search": "level up channels",
+  "@settings.announce_channel.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Announcement channel, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.section.commands": "Commands",
   "@settings.section.commands": {
     "description": "Settings form: heading of the section about the /rank and /leaderboard commands."
@@ -181,6 +209,10 @@
   "settings.rank_answers.help": "Public: posted in the channel. Private during the cooldown.",
   "@settings.rank_answers.help": {
     "description": "Settings form: help under where /rank answers. The limit is per channel and per member; past it the answer is private."
+  },
+  "settings.rank_answers.search": "hide answers, hidden, ephemeral",
+  "@settings.rank_answers.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting /rank answers, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.rank_answers.private": "Private",
   "@settings.rank_answers.private": {
@@ -198,6 +230,10 @@
   "@settings.leaderboard_answers.help": {
     "description": "Settings form: help under where /leaderboard answers. The limit is per channel and per member; past it the answer is private."
   },
+  "settings.leaderboard_answers.search": "hide answers, hidden, ephemeral",
+  "@settings.leaderboard_answers.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting /leaderboard answers, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.leaderboard_answers.private": "Private",
   "@settings.leaderboard_answers.private": {
     "description": "Settings form: choice: only the member who asked sees the answer to /leaderboard, with a button to post it."
@@ -213,6 +249,10 @@
   "settings.exempt_channels.help": "Messages here earn no XP, nor in their threads.",
   "@settings.exempt_channels.help": {
     "description": "Settings form: help under the no-XP channels."
+  },
+  "settings.exempt_channels.search": "disable xp, excluded, blacklist channels",
+  "@settings.exempt_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ignored channels, separated by commas. Write the words of your language, not a translation of these."
   },
   "cmd_rank": "Show a member's level and rank",
   "@cmd_rank": {
@@ -435,7 +475,7 @@
   "@cap_xp": {
     "description": "Capability label (levels.xp): set, add or remove a member's XP."
   },
-  "cap_xp_help": "Set, add or remove a member's XP with /xp or on their page.",
+  "cap_xp_help": "Set (0 resets), add or remove a member's XP with /xp or on their page.",
   "@cap_xp_help": {
     "description": "Capability help (levels.xp)."
   },
@@ -454,6 +494,10 @@
   "scope_no_xp_help": "Their messages earn no XP.",
   "@scope_no_xp_help": {
     "description": "Scope help (levels.no_xp)."
+  },
+  "scope_no_xp_search": "staff, disable xp, excluded, exempt, blacklisted, mods",
+  "@scope_no_xp_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No XP for, separated by commas. Write the words of your language, not a translation of these."
   },
   "section.title": "Levels",
   "@section.title": {

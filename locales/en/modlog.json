@@ -50,6 +50,10 @@
   "@settings.log_messages.help": {
     "description": "Settings form: help under the message log channel: what it logs."
   },
+  "settings.log_messages.search": "log channels, deleted messages, edited messages",
+  "@settings.log_messages.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Messages, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.log_members.label": "Members",
   "@settings.log_members.label": {
     "description": "Settings form: label of the channel the member log (joins, leaves) posts to."
@@ -58,6 +62,10 @@
   "@settings.log_members.help": {
     "description": "Settings form: help under the member log channel: what it logs."
   },
+  "settings.log_members.search": "log channels, joins, leaves",
+  "@settings.log_members.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Members, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.log_member_updates.label": "Member updates",
   "@settings.log_member_updates.label": {
     "description": "Settings form: label of the channel the member update log posts to."
@@ -65,6 +73,10 @@
   "settings.log_member_updates.help": "Nickname, role and server avatar changes. No channel: off.",
   "@settings.log_member_updates.help": {
     "description": "Settings form: help under the member update log channel: what it logs."
+  },
+  "settings.log_member_updates.search": "log channels, nicknames, renames, username changes",
+  "@settings.log_member_updates.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Member updates, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.section.message_logging": "Message logging",
   "@settings.section.message_logging": {
@@ -86,6 +98,10 @@
   "@settings.ignored_channels.help": {
     "description": "Settings form: help under the ignored channels."
   },
+  "settings.ignored_channels.search": "don't log, excluded, quiet, blacklist channels",
+  "@settings.ignored_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ignored channels, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.message_cache_ttl.label": "Keep messages for",
   "@settings.message_cache_ttl.label": {
     "description": "Settings form: label of how long message content is kept for the message log."
@@ -93,6 +109,10 @@
   "settings.message_cache_ttl.help": "To show what an edited or deleted message said.",
   "@settings.message_cache_ttl.help": {
     "description": "Settings form: help under how long message content is kept."
+  },
+  "settings.message_cache_ttl.search": "retention, delete after",
+  "@settings.message_cache_ttl.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Keep messages for, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.message_log_ttl.label": "Keep edits and deletes for",
   "@settings.message_log_ttl.label": {
@@ -102,6 +122,10 @@
   "@settings.message_log_ttl.help": {
     "description": "Settings form: help under the message log duration."
   },
+  "settings.message_log_ttl.search": "retention, delete after",
+  "@settings.message_log_ttl.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Keep edits and deletes for, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.member_events_ttl.label": "Keep member history for",
   "@settings.member_events_ttl.label": {
     "description": "Settings form: label of how long member events (joins, leaves, bans) are kept."
@@ -110,6 +134,10 @@
   "@settings.member_events_ttl.help": {
     "description": "Settings form: help under the member history duration."
   },
+  "settings.member_events_ttl.search": "retention, delete after",
+  "@settings.member_events_ttl.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Keep member history for, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.attachment_copies.label": "Attachment copies",
   "@settings.attachment_copies.label": {
     "description": "Settings form: label of the toggle that keeps copies of files posted in logged channels."
@@ -117,6 +145,10 @@
   "settings.attachment_copies.help": "Copies of files in logged channels.",
   "@settings.attachment_copies.help": {
     "description": "Settings form: help under the attachment copies toggle."
+  },
+  "settings.attachment_copies.search": "images, files, pictures",
+  "@settings.attachment_copies.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Attachment copies, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.attachment_max_size.label": "Largest file",
   "@settings.attachment_max_size.label": {

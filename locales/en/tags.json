@@ -367,6 +367,10 @@
   "@settings.prefix.help": {
     "description": "Settings help: Moderation's saved commands are called with the same prefixes, and how to write several; the two characters at the end are the example and stay as written."
   },
+  "settings.prefix.search": "command characters, triggers",
+  "@settings.prefix.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Prefixes, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.cooldown.label": "Cooldown",
   "@settings.cooldown.label": {
     "description": "Settings label."
@@ -375,6 +379,10 @@
   "@settings.cooldown.help": {
     "description": "Settings help."
   },
+  "settings.cooldown.search": "rate limits, slow",
+  "@settings.cooldown.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Cooldown, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.reply_ping.label": "Ping members",
   "@settings.reply_ping.label": {
     "description": "Settings form: label of the toggle that makes a tag called in a message ping the author of the message the call replies to and the members the call mentions."
@@ -382,6 +390,10 @@
   "settings.reply_ping.help": "Ping the member replied to or mentioned.",
   "@settings.reply_ping.help": {
     "description": "Settings form: help under the toggle that pings the member a tag call replies to and those it mentions. Bots and the caller themself are never pinged."
+  },
+  "settings.reply_ping.search": "mentions",
+  "@settings.reply_ping.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ping members, separated by commas. Write the words of your language, not a translation of these."
   },
   "cap_manage": "Manage tags",
   "@cap_manage": {

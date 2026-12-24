@@ -127,6 +127,10 @@
   "@settings.honeypot_channel.help": {
     "description": "Settings form: help under the honeypot channel: whoever posts there is acted on."
   },
+  "settings.honeypot_channel.search": "traps",
+  "@settings.honeypot_channel.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Honeypot channel, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.honeypot_action.label": "Honeypot action",
   "@settings.honeypot_action.label": {
     "description": "Settings form: label of what happens to a member who posts in the honeypot channel."
@@ -199,6 +203,10 @@
   "@settings.honeypot_notice_color.help": {
     "description": "Settings form: help under the honeypot notice's color; keep #ffaa00 as it is."
   },
+  "settings.honeypot_notice_color.search": "colour",
+  "@settings.honeypot_notice_color.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Notice color, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.honeypot_notice_counter.label": "Ban counter",
   "@settings.honeypot_notice_counter.label": {
     "description": "Settings form: label of the switch that shows the number of bans on the honeypot notice."
@@ -222,6 +230,10 @@
   "settings.duplicate_channels.help": "In how many channels the same message has to appear.",
   "@settings.duplicate_channels.help": {
     "description": "Settings form: help under the duplicate channel count."
+  },
+  "settings.duplicate_channels.search": "cross-posts, crossposts, spam, repeated messages",
+  "@settings.duplicate_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Channel count, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.duplicate_window.label": "Time window",
   "@settings.duplicate_window.label": {
@@ -247,6 +259,10 @@
   "@settings.duplicate_timeout.help": {
     "description": "Settings form: help under the duplicate timeout."
   },
+  "settings.duplicate_timeout.search": "mutes",
+  "@settings.duplicate_timeout.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Timeout, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.alert_role.label": "Alert role",
   "@settings.alert_role.label": {
     "description": "Settings form: label of the role mentioned in duplicate-spam alerts."
@@ -254,6 +270,10 @@
   "settings.alert_role.help": "Pinged on duplicate-spam alerts.",
   "@settings.alert_role.help": {
     "description": "Settings form: help under the alert role."
+  },
+  "settings.alert_role.search": "mentions, notify",
+  "@settings.alert_role.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Alert role, separated by commas. Write the words of your language, not a translation of these."
   },
   "section_title": "Anti-spam",
   "@section_title": {
@@ -274,6 +294,10 @@
   "scope_exempt_help": "Every anti-spam rule skips them.",
   "@scope_exempt_help": {
     "description": "Scope help (antispam.exempt)."
+  },
+  "scope_exempt_search": "staff, ignored, whitelisted, exempt, mods, bots",
+  "@scope_exempt_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No anti-spam for, separated by commas. Write the words of your language, not a translation of these."
   },
   "health.actions": "Actions",
   "@health.actions": {

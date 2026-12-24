@@ -271,7 +271,7 @@ describe("emoji page", () => {
     expect(screen.getByRole("radio", { name: "Search" }).getAttribute("aria-checked")).toBe("true");
     await screen.findByRole("button", { name: "Pick catKISS" });
     await user.type(screen.getByRole("searchbox", { name: "Search 7TV" }), " cat ");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     await screen.findByRole("button", { name: "Pick Cat" });
     const results = screen.getByRole("list", { name: "7TV results" });
     expect(searches).toEqual([searchPath("", 1, "week"), searchPath("cat", 1, "week")]);
@@ -323,7 +323,7 @@ describe("emoji page", () => {
     await screen.findByText("Static: 37/50 · Animated: 12/50");
     expect(await screen.findByText("Page 1 of 3")).toBeDefined();
     // An empty query submitted is the hot list already shown: nothing sent.
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     expect(screen.getByRole("button", { name: "Previous page" }).hasAttribute("disabled")).toBe(
       true,
     );
@@ -380,12 +380,12 @@ describe("emoji page", () => {
     await screen.findByRole("button", { name: "Pick catKISS" });
     const box = screen.getByRole("searchbox", { name: "Search 7TV" });
     await user.type(box, "cat");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     await screen.findByRole("button", { name: "Pick Cat" });
     expect(screen.queryByRole("heading", { name: "Hot on 7TV" })).toBeNull();
     await user.clear(box);
     await user.type(box, "\u0085");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     expect(await screen.findByRole("heading", { name: "Hot on 7TV" })).toBeDefined();
     expect(screen.getByRole("radiogroup", { name: "Period" })).toBeDefined();
     await screen.findByRole("button", { name: "Pick catKISS" });
@@ -402,14 +402,14 @@ describe("emoji page", () => {
     await screen.findByRole("button", { name: "Pick catKISS" });
     const box = screen.getByRole("searchbox", { name: "Search 7TV" });
     await user.type(box, "cat");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     await screen.findByRole("button", { name: "Pick Cat" });
     expect(screen.queryByRole("heading", { name: "Hot on 7TV" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull();
     expect(searches.at(-1)).toBe(`${apiBase}${PathSearch}?q=cat&page=1`);
     await user.clear(box);
     await user.type(box, "  ");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     expect(await screen.findByRole("heading", { name: "Hot on 7TV" })).toBeDefined();
     expect(screen.getByRole("radio", { name: "This month" }).getAttribute("aria-checked")).toBe(
       "true",
@@ -435,7 +435,7 @@ describe("emoji page", () => {
     });
     expect(await screen.findByText(`7TV unavailable until ${time}`)).toBeDefined();
     await user.type(screen.getByRole("searchbox", { name: "Search 7TV" }), "cat");
-    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Search" }));
     expect(await screen.findByText("7TV search busy.")).toBeDefined();
   });
 

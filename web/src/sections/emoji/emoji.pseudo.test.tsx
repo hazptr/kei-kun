@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { MaxImage } from "@/api/gen/emoji";
 import { fakeApi, me, renderApp } from "@/test/app";
@@ -98,7 +98,9 @@ describe("emoji page in en-XA", () => {
   it("leaves no English on Search, its results and the pick", async () => {
     const { user } = render();
     await screen.findByText("wave");
-    await user.click(screen.getByRole("button", { name: pseudo("Search") }));
+    await user.click(
+      within(screen.getByRole("main")).getByRole("button", { name: pseudo("Search") }),
+    );
     await screen.findByRole("list", { name: pseudo("7TV results") });
     await user.click(
       screen.getByRole("button", { name: pseudo("Pick {emoji}", { emoji: "Cat" }) }),

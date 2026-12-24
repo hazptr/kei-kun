@@ -1225,6 +1225,14 @@ func msgScopeOnlyHelp() core.Msg {
 	}
 }
 
+// msgScopeOnlySearch: "staff, who can file, allowed, testers"
+func msgScopeOnlySearch() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_only_search",
+		Pattern: "staff, who can file, allowed, testers",
+	}
+}
+
 // msgScopeTrusted: "No filing limits for"
 func msgScopeTrusted() core.Msg {
 	return core.Msg{
@@ -1238,6 +1246,14 @@ func msgScopeTrustedHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted_help",
 		Pattern: "Their accounts can be new and they can file any number of issues.",
+	}
+}
+
+// msgScopeTrustedSearch: "staff, trusted, unlimited, exempt, mods, team"
+func msgScopeTrustedSearch() core.Msg {
+	return core.Msg{
+		ID:      "filing.scope_trusted_search",
+		Pattern: "staff, trusted, unlimited, exempt, mods, team",
 	}
 }
 

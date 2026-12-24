@@ -17,6 +17,10 @@
   "@settings.answers.help": {
     "description": "Settings form: help under where /ext answers. The limit is per channel and per member; past it the answer is private."
   },
+  "settings.answers.search": "hide answers, hidden, ephemeral",
+  "@settings.answers.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Answers, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.answers.private": "Private",
   "@settings.answers.private": {
     "description": "Settings form: choice: only the member who asked sees the answer to /ext, with a button to post it."

@@ -17,6 +17,10 @@
   "@settings.antispam.help": {
     "description": "Settings form: help under the antispam module's mode: what the module does."
   },
+  "settings.antispam.search": "antispam, automod, auto moderation, antiraid, raids, scams, phishing, hacked accounts, traps",
+  "@settings.antispam.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Anti-spam, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.antispam.off": "Off",
   "@settings.antispam.off": {
     "description": "Settings form: the antispam module's mode: not running; its pages are hidden."
@@ -37,6 +41,10 @@
   "@settings.modlog.help": {
     "description": "Settings form: help under the modlog module's mode: what the module does."
   },
+  "settings.modlog.search": "logs, audit, deleted messages, message logs",
+  "@settings.modlog.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Logging, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.modlog.off": "Off",
   "@settings.modlog.off": {
     "description": "Settings form: the modlog module's mode: not running; its pages are hidden."
@@ -52,6 +60,10 @@
   "settings.tags.help": "Prefix commands and /tag.",
   "@settings.tags.help": {
     "description": "Settings form: help under the tags feature's mode: what it does."
+  },
+  "settings.tags.search": "custom commands, canned responses, canned reply, canned replies, snippets, faq",
+  "@settings.tags.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Tags, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.tags.off": "Off",
   "@settings.tags.off": {
@@ -73,6 +85,10 @@
   "@settings.autoresp.help": {
     "description": "Settings form: help under the autoresp module's mode: what the module does."
   },
+  "settings.autoresp.search": "auto reply, auto replies, autoreply, autoreplies, autoresponders, autoresponses, triggers, trigger words, keywords",
+  "@settings.autoresp.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Auto responses, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.autoresp.off": "Off",
   "@settings.autoresp.off": {
     "description": "Settings form: the autoresp module's mode: not running; its pages are hidden."
@@ -92,6 +108,10 @@
   "settings.sticky.help": "Messages kept at the bottom of a channel.",
   "@settings.sticky.help": {
     "description": "Settings form: help under the sticky module's mode: what the module does."
+  },
+  "settings.sticky.search": "pins, pinned messages, sticky notes, bottom of channel",
+  "@settings.sticky.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Sticky messages, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.sticky.off": "Off",
   "@settings.sticky.off": {
@@ -113,6 +133,10 @@
   "@settings.levels.help": {
     "description": "Settings form: help under the levels module's mode: what the module does."
   },
+  "settings.levels.search": "xp, ranks, leveling, leaderboard, amari",
+  "@settings.levels.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Levels, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.levels.off": "Off",
   "@settings.levels.off": {
     "description": "Settings form: the levels module's mode: not running; its pages are hidden."
@@ -132,6 +156,10 @@
   "settings.github.help": "Issue links, issue hints, fix notices and /issue.",
   "@settings.github.help": {
     "description": "Settings form: help under the github feature's mode: what it does."
+  },
+  "settings.github.search": "issues, bugs",
+  "@settings.github.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature GitHub, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.github.off": "Off",
   "@settings.github.off": {
@@ -153,6 +181,10 @@
   "@settings.extannounce.help": {
     "description": "Settings form: help under the extannounce module's mode: what the module does."
   },
+  "settings.extannounce.search": "updates, releases, news",
+  "@settings.extannounce.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Extension announcements, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.extannounce.off": "Off",
   "@settings.extannounce.off": {
     "description": "Settings form: the extannounce module's mode: not running; its pages are hidden."
@@ -173,6 +205,10 @@
   "@settings.extlookup.help": {
     "description": "Settings form: help under the extlookup module's mode: what the module does."
   },
+  "settings.extlookup.search": "find extensions, extension search, ext",
+  "@settings.extlookup.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Extension lookup, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.extlookup.off": "Off",
   "@settings.extlookup.off": {
     "description": "Settings form: the extlookup module's mode: not running; its pages are hidden."
@@ -189,6 +225,10 @@
   "@settings.mod.help": {
     "description": "Settings form: help under the mod module's mode: what the module does."
   },
+  "settings.mod.search": "bans, kicks, mutes, warnings, timeouts, punishments",
+  "@settings.mod.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Moderation, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.mod.off": "Off",
   "@settings.mod.off": {
     "description": "Settings form: the mod module's mode: not running; its pages are hidden."
@@ -204,6 +244,10 @@
   "settings.emoji.help": "/emoji, Add emoji and the Emoji page.",
   "@settings.emoji.help": {
     "description": "Settings form: help under the emoji module's mode: what the module does."
+  },
+  "settings.emoji.search": "emotes, 7tv, bttv",
+  "@settings.emoji.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Emoji, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.emoji.off": "Off",
   "@settings.emoji.off": {

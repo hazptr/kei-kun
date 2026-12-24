@@ -51,10 +51,10 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.String(KeyPrefix, func(s *Settings) *string { return &s.Prefix }, settings.Opts{
-				Section: calls, Optional: true, Words: true,
+				Section: calls, Search: true, Optional: true, Words: true,
 			}),
-			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: calls}),
-			settings.Bool(keyReplyPing, func(s *Settings) *bool { return &s.ReplyPing }, settings.Opts{Section: calls}),
+			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: calls, Search: true}),
+			settings.Bool(keyReplyPing, func(s *Settings) *bool { return &s.ReplyPing }, settings.Opts{Section: calls, Search: true}),
 		},
 	}
 }

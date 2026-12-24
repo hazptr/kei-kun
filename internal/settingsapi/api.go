@@ -146,8 +146,10 @@ type Field struct {
 	Multiline bool `json:"multiline"`
 	// Placeholder is what the empty input shows (a string's: what an empty value stands for);
 	// "" none.
-	Placeholder string   `json:"placeholder"`
-	Choices     []Choice `json:"choices"` // an enum's values, in order
+	Placeholder string `json:"placeholder"`
+	// Search holds other words people use for it, separated by commas, for the dashboard's search; "" none.
+	Search  string   `json:"search"`
+	Choices []Choice `json:"choices"` // an enum's values, in order
 	// ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
 	ChannelTypes []int `json:"channelTypes"`
 	// UnsetOff: unset turns the feature off (a log channel), so the form shows Off.

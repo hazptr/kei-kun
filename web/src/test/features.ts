@@ -29,12 +29,17 @@ export const adminCaps: readonly string[] = [
   "levels.cards",
   "levels.import",
   "levels.rewards",
+  "mod.cases.view",
+  "modlog.messages",
   "settings.view",
   "shadowlog.view",
   "tags.import",
 ];
 
+/** What a section needs, `dashboard.use` the others. */
 const viewed: Readonly<Record<string, string>> = {
+  mod: "mod.cases.view",
+  modlog: "modlog.messages",
   settings: "settings.view",
   shadowlog: "shadowlog.view",
 };

@@ -2,7 +2,7 @@ import { useContext } from "react";
 import type { Feature, Me } from "@/api/gen/dashboard";
 import { type FeatureTab, opens, type Section, SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
-import type { MessageId } from "./strings";
+import { type MessageId, t } from "./strings";
 
 // The features' pages (ADR 0032 §1, §2): which tabs a viewer has, and which page edits a setting.
 
@@ -26,6 +26,8 @@ export interface FeaturePage {
 export interface TabLink {
   readonly path: string;
   readonly label: MessageId;
+  /** Other words for it (FeatureTab). */
+  readonly search?: MessageId | undefined;
 }
 
 /** Whether the viewer may open the section `name`. */
@@ -38,9 +40,10 @@ export function hasSection(me: Me, name: string): boolean {
 function tabsOf(me: Me, feature: Feature, section: Section): TabLink[] {
   const settings = hasSection(me, settingsTab);
   const open = hasSection(me, section.name) && opens(me, section);
-  const own = (section.tabs ?? []).map((tab) => ({
+  const own: (TabLink & { readonly shown: boolean })[] = (section.tabs ?? []).map((tab) => ({
     path: tab.path,
     label: tab.label,
+    search: tab.search,
     shown:
       tab.alone === true && !open
         ? settings
@@ -49,7 +52,7 @@ function tabsOf(me: Me, feature: Feature, section: Section): TabLink[] {
   if (feature.group !== "") {
     own.splice(1, 0, { path: settingsTab, label: "settings.tab", shown: settings });
   }
-  return own.filter((tab) => tab.shown).map(({ path, label }) => ({ path, label }));
+  return own.filter((tab) => tab.shown).map(({ shown: _, ...tab }) => tab);
 }
 
 /** The features the viewer has something to open of, in the server's order; who sees the settings has
@@ -88,8 +91,28 @@ const moved: Readonly<Record<string, string>> = {
   "shared.log_member_updates": "modlog",
 };
 
-/** The page that edits a settings group, at `key` when one is given: a setting or a list of members. A
- * feature without a group goes by its name. */
+/** The feature's tab that edits a settings group, at `key` when one is given; undefined for a group of
+ * no feature's. A feature without a group goes by its name. */
+export function placeOf(
+  pages: readonly FeaturePage[],
+  group: string,
+  key = "",
+): { readonly page: FeaturePage; readonly tab: string } | undefined {
+  for (const page of pages) {
+    const { feature } = page;
+    const tab = openTabs(page).find(
+      (x) =>
+        x.groups?.includes(group) === true ||
+        (feature.group === group && x.settings?.includes(key) === true),
+    );
+    if (tab !== undefined || (feature.group === "" ? feature.name : feature.group) === group) {
+      return { page, tab: tab?.path ?? settingsTab };
+    }
+  }
+  return undefined;
+}
+
+/** The page that edits a settings group, at `key` when one is given: a setting or a list of members. */
 export function settingsPage(pages: readonly FeaturePage[], group: string, key = ""): string {
   const at = key === "" ? "" : `#${key}`;
   if (group === "access") {
@@ -99,22 +122,19 @@ export function settingsPage(pages: readonly FeaturePage[], group: string, key =
     return "/";
   }
   const name = moved[`${group}.${key}`] ?? group;
-  for (const page of pages) {
-    const { feature } = page;
-    const tab = openTabs(page).find(
-      (x) =>
-        x.groups?.includes(name) === true ||
-        (feature.group === name && x.settings?.includes(key) === true),
-    );
-    if (tab !== undefined || (feature.group === "" ? feature.name : feature.group) === name) {
-      return `/m/${feature.name}/${tab?.path ?? settingsTab}${at}`;
-    }
-  }
-  return `/m/settings/${name}${at}`;
+  const place = placeOf(pages, name, key);
+  return place === undefined
+    ? `/m/settings/${name}${at}`
+    : `/m/${place.page.feature.name}/${place.tab}${at}`;
 }
 
 /** settingsPage for the viewer. */
 export function useSettingsPage(): (group: string, key?: string) => string {
   const pages = useFeaturePages();
   return (group, key) => settingsPage(pages, group, key);
+}
+
+/** What the tab of General with the settings group `g` is called. */
+export function generalTab(g: { readonly name: string; readonly title: string }): string {
+  return g.name === "shared" ? t("settings.sharedTab") : g.title;
 }

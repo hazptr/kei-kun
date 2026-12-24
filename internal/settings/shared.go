@@ -25,12 +25,12 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 		Fields: []Field[core.Shared]{
 			// Protected: staff could otherwise turn the mod log off.
 			Channel("log_mod", func(s *core.Shared) *snowflake.ID { return &s.Logs.Mod }, Opts{
-				Section: "log_channels", ChannelTypes: LogChannelTypes(), Protected: true, UnsetOff: true,
+				Section: "log_channels", Search: true, ChannelTypes: LogChannelTypes(), Protected: true, UnsetOff: true,
 			}),
 			// Protected, like the mod log: it sets the language of every post. A stored
 			// tag no longer shipped reads as English rather than taking the modules down.
 			LiteralEnum("locale", func(s *core.Shared) *string { return &s.Locale }, locales, Opts{
-				Section: "language", Protected: true, StaleAsDefault: true,
+				Section: "language", Search: true, Protected: true, StaleAsDefault: true,
 			}),
 			// Protected: everyone who meets the bot reads them.
 			Enum(core.KeyBotStatusType, func(s *core.Shared) *core.BotStatusType { return &s.Bot.StatusType }, []Choice{
@@ -40,7 +40,7 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 				{Value: string(core.BotStatusWatching)},
 				{Value: string(core.BotStatusListening)},
 				{Value: string(core.BotStatusCompeting)},
-			}, Opts{Section: "bot_profile", Protected: true}),
+			}, Opts{Section: "bot_profile", Search: true, Protected: true}),
 			String(core.KeyBotStatusText, func(s *core.Shared) *string { return &s.Bot.StatusText }, Opts{
 				Section: "bot_profile", Protected: true, Optional: true, MaxLen: maxBotStatus,
 				When: When{Key: core.KeyBotStatusType, Values: []string{
@@ -52,7 +52,7 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 				{Value: string(core.BotOnline)}, {Value: string(core.BotIdle)}, {Value: string(core.BotDND)},
 			}, Opts{Section: "bot_profile", Protected: true}),
 			String(core.KeyBotDescription, func(s *core.Shared) *string { return &s.Bot.Description }, Opts{
-				Section: "bot_profile", Protected: true, Optional: true, MaxLen: maxBotDescription, Multiline: true,
+				Section: "bot_profile", Search: true, Protected: true, Optional: true, MaxLen: maxBotDescription, Multiline: true,
 			}),
 		},
 	}

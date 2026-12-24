@@ -35,12 +35,12 @@ func Capabilities() []core.Capability {
 func Scopes() []core.Scope {
 	staff := []core.GroupID{core.GroupStaff}
 	return append([]core.Scope{
-		{ID: ScopeHintExempt, Label: msgScopeHintExempt(), Help: msgScopeHintExemptHelp(), Default: staff},
+		{ID: ScopeHintExempt, Label: msgScopeHintExempt(), Help: msgScopeHintExemptHelp(), Search: msgScopeHintExemptSearch(), Default: staff},
 		{
-			ID: ScopeReferenceLimitExempt, Label: msgScopeReferenceLimitExempt(), Help: msgScopeReferenceLimitExemptHelp(),
+			ID: ScopeReferenceLimitExempt, Label: msgScopeReferenceLimitExempt(), Help: msgScopeReferenceLimitExemptHelp(), Search: msgScopeReferenceLimitExemptSearch(),
 			Default: staff,
 		},
-		{ID: ScopeFixedNoPing, Label: msgScopeFixedNoPing(), Help: msgScopeFixedNoPingHelp(), Default: staff},
+		{ID: ScopeFixedNoPing, Label: msgScopeFixedNoPing(), Help: msgScopeFixedNoPingHelp(), Search: msgScopeFixedNoPingSearch(), Default: staff},
 	}, filing.Scopes()...)
 }
 

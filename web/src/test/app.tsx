@@ -22,6 +22,7 @@ export function feature(over: Partial<Feature> & { readonly name: string }): Fea
     title: over.name,
     mode: "on",
     group: plain.has(over.name) ? "" : over.name,
+    search: "",
     ...over,
   };
 }

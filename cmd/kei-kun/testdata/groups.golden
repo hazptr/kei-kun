@@ -27,6 +27,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "log channels, case logs",
               "choices": [],
               "channelTypes": [
                 0,
@@ -58,6 +59,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "translations",
               "choices": [
                 {
                   "value": "en",
@@ -91,6 +93,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "activity, playing",
               "choices": [
                 {
                   "value": "none",
@@ -138,6 +141,7 @@
               "maxLen": 128,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -169,6 +173,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [
                 {
                   "value": "online",
@@ -204,6 +209,7 @@
               "maxLen": 400,
               "multiline": true,
               "placeholder": "",
+              "search": "about me, bio",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -245,6 +251,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "bans, kicks, mutes, warnings, timeouts, punishments",
               "choices": [
                 {
                   "value": "off",
@@ -276,6 +283,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "logs, audit, deleted messages, message logs",
               "choices": [
                 {
                   "value": "off",
@@ -307,6 +315,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "antispam, automod, auto moderation, antiraid, raids, scams, phishing, hacked accounts, traps",
               "choices": [
                 {
                   "value": "off",
@@ -342,6 +351,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "custom commands, canned responses, canned reply, canned replies, snippets, faq",
               "choices": [
                 {
                   "value": "off",
@@ -377,6 +387,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "auto reply, auto replies, autoreply, autoreplies, autoresponders, autoresponses, triggers, trigger words, keywords",
               "choices": [
                 {
                   "value": "off",
@@ -412,6 +423,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "pins, pinned messages, sticky notes, bottom of channel",
               "choices": [
                 {
                   "value": "off",
@@ -447,6 +459,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "xp, ranks, leveling, leaderboard, amari",
               "choices": [
                 {
                   "value": "off",
@@ -482,6 +495,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "issues, bugs",
               "choices": [
                 {
                   "value": "off",
@@ -517,6 +531,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "updates, releases, news",
               "choices": [
                 {
                   "value": "off",
@@ -552,6 +567,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "find extensions, extension search, ext",
               "choices": [
                 {
                   "value": "off",
@@ -583,6 +599,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "emotes, 7tv, bttv",
               "choices": [
                 {
                   "value": "off",
@@ -633,6 +650,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "traps",
               "choices": [],
               "channelTypes": [
                 0,
@@ -658,6 +676,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [
                 {
                   "value": "ban",
@@ -692,6 +711,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -717,6 +737,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -742,6 +763,7 @@
               "maxLen": 200,
               "multiline": false,
               "placeholder": "DO NOT SEND MESSAGES IN THIS CHANNEL",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -767,6 +789,7 @@
               "maxLen": 2000,
               "multiline": true,
               "placeholder": "Ban: This channel is a trap for spam bots. Any message sent here results in **an immediate ban**.\nSoftban: This channel is a trap for spam bots. Anyone who posts here is **removed from the server** and their recent messages are deleted.",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -792,6 +815,7 @@
               "maxLen": 2048,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -817,6 +841,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "colour",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -842,6 +867,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -867,6 +893,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -898,6 +925,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "cross-posts, crossposts, spam, repeated messages",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -920,6 +948,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -942,6 +971,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -964,6 +994,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "mutes",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -992,6 +1023,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "mentions, notify",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1045,6 +1077,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "log channels, deleted messages, edited messages",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1070,6 +1103,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "log channels, joins, leaves",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1095,6 +1129,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "log channels, nicknames, renames, username changes",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1126,6 +1161,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "don't log, excluded, quiet, blacklist channels",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1148,6 +1184,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "retention, delete after",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1170,6 +1207,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "retention, delete after",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1198,6 +1236,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "retention, delete after",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1226,6 +1265,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "images, files, pictures",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1248,6 +1288,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1273,6 +1314,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1314,6 +1356,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "repos, index, stores",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1392,6 +1435,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [
                 {
                   "value": "all",
@@ -1427,6 +1471,7 @@
               "maxLen": 500,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1455,6 +1500,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1496,6 +1542,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "announcement channels, where",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1527,6 +1574,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1596,6 +1644,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "hide answers, hidden, ephemeral",
               "choices": [
                 {
                   "value": "private",
@@ -1646,6 +1695,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "auto reply, auto replies, support, reply",
               "choices": [
                 {
                   "value": "off",
@@ -1681,6 +1731,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "support channels, where",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1712,6 +1763,7 @@
               "maxLen": 1000,
               "multiline": false,
               "placeholder": "",
+              "search": "excluded, blacklisted",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1734,6 +1786,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1762,6 +1815,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1790,6 +1844,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1818,6 +1873,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1865,6 +1921,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "#123, reply, replies",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -1887,6 +1944,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [
                 {
                   "value": "all",
@@ -1921,6 +1979,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [
                 0,
@@ -1968,6 +2027,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "ping when fixed, resolved, solved",
               "choices": [
                 {
                   "value": "off",
@@ -2003,6 +2063,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [
                 0,
@@ -2035,6 +2096,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "mentions, notify",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2079,6 +2141,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2101,6 +2164,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "hide answers, hidden, ephemeral",
               "choices": [
                 {
                   "value": "private",
@@ -2141,6 +2205,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2249,6 +2314,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2290,6 +2356,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "reports, create issues, open issues, submit, bug reports",
               "choices": [
                 {
                   "value": "off",
@@ -2325,6 +2392,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "usernames, anonymous",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2371,6 +2439,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "rate limits",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2399,6 +2468,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "rate limits",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2427,6 +2497,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "rate limits",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2455,6 +2526,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "new accounts",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2483,6 +2555,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2530,6 +2603,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2584,6 +2658,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "command characters, triggers",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2606,6 +2681,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "rate limits, slow",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2628,6 +2704,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "mentions",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2669,6 +2746,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "levelup, level up messages, congratulations",
               "choices": [
                 {
                   "value": "off",
@@ -2704,6 +2782,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "level up channels",
               "choices": [],
               "channelTypes": [
                 0,
@@ -2740,6 +2819,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "rate limits, how often",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2762,6 +2842,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "xp per message, xp rate",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2784,6 +2865,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "xp per message, xp rate",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2812,6 +2894,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "level roles, auto roles",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -2834,6 +2917,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "stack, remove old roles",
               "choices": [
                 {
                   "value": "stack",
@@ -2871,6 +2955,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "disable xp, excluded, blacklist channels",
               "choices": [],
               "channelTypes": [
                 0,
@@ -2912,6 +2997,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "hide answers, hidden, ephemeral",
               "choices": [
                 {
                   "value": "private",
@@ -2943,6 +3029,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "hide answers, hidden, ephemeral",
               "choices": [
                 {
                   "value": "private",
@@ -2993,6 +3080,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "right-click bans, manual bans",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -3021,6 +3109,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "custom commands, shortcuts, mutes, presets, quick bans",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -3128,6 +3217,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "templates, canned reasons, presets, rules",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -3212,6 +3302,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,
@@ -3234,6 +3325,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,

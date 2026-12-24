@@ -86,6 +86,7 @@ export function accessDoc(over: Partial<Access> = {}): Access {
             id: "mod.exempt",
             label: "No logs for",
             help: "Exempt help",
+            search: "",
             default: { groups: ["staff"], roles: [] },
             members: { groups: ["staff"], roles: [] },
             changed: false,

@@ -365,13 +365,13 @@ describe("member page", () => {
     expect(calls).toEqual([]);
   });
 
-  it("opens a member from the header's search", async () => {
+  it("opens a member from the search", async () => {
     const found: Members = { items: [person(ana, "ana")] };
     const { api } = memberApi({ ...all, "/api/members?q=an": found });
     const { user, router } = open(api, "/");
-    await screen.findByRole("button", { name: "Find member" });
+    await screen.findByRole("button", { name: "Search" });
     await user.keyboard("/");
-    const box = await screen.findByRole("combobox", { name: "Find member" });
+    const box = await screen.findByRole("combobox", { name: "Search" });
     await user.type(box, "an");
     await user.click(await screen.findByRole("option", { name: "ana" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/members/${ana}`));

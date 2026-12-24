@@ -303,6 +303,27 @@ export function MemberPicker({ id, labelId, value, people, onChange, max }: Memb
   );
 }
 
+/** The members `text` finds, asked once typing pauses; `settled`: they are the answer to what is typed
+ * now, or that failed. */
+export function useMemberSearch(text: string, enabled = true) {
+  const api = useApi();
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const id = setTimeout(() => setQ(text.trim()), searchDelay);
+    return () => clearTimeout(id);
+  }, [text]);
+  const found = useQuery({
+    queryKey: ["members", q],
+    queryFn: ({ signal }) => api.get<Members>(`${PathMembers}?q=${encodeURIComponent(q)}`, signal),
+    enabled: enabled && q !== "",
+    staleTime: 30_000,
+    refetchInterval: false,
+  });
+  // Offline it waits, pending but not loading.
+  const asked = !found.isLoading && found.fetchStatus !== "paused";
+  return { q, found, settled: text.trim() === q && asked };
+}
+
 interface MemberSearchProps {
   readonly listboxId: string;
   readonly selected: readonly string[];
@@ -326,22 +347,10 @@ export function MemberSearch({
   onPick,
   multi = true,
 }: MemberSearchProps) {
-  const api = useApi();
   const [text, setText] = useState("");
-  const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const base = useId();
-  useEffect(() => {
-    const id = setTimeout(() => setQ(text.trim()), searchDelay);
-    return () => clearTimeout(id);
-  }, [text]);
-  const found = useQuery({
-    queryKey: ["members", q],
-    queryFn: ({ signal }) => api.get<Members>(`${PathMembers}?q=${encodeURIComponent(q)}`, signal),
-    enabled: q !== "" && !full,
-    staleTime: 30_000,
-    refetchInterval: false,
-  });
+  const { q, found } = useMemberSearch(text, !full);
   const items = q === "" || full ? [] : (found.data?.items ?? []);
   const current = Math.min(active, items.length - 1);
   const optionId = (i: number) => `${base}-o${i}`;

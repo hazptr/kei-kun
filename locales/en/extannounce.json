@@ -272,6 +272,10 @@
   "@settings.channel.help": {
     "description": "Settings form: help under the default channel."
   },
+  "settings.channel.search": "announcement channels, where",
+  "@settings.channel.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Default channel, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.routes.label": "Channel per repository",
   "@settings.routes.label": {
     "description": "Settings form: label of the list of repositories whose posts go to their own channel."

@@ -16,7 +16,8 @@ const builtinNamespace = "settings"
 
 // MessageIDs are the IDs of s's text, each once, in spec order: the title
 // <group>.settings.title; each section <group>.settings.section.<key>, a scope line's section among them; each field's
-// <group>.settings.<key>.label and .help, a silent field's .silent, a field with a placeholder's .placeholder, an enum's choices
+// <group>.settings.<key>.label and .help, a silent field's .silent, a field with a placeholder's .placeholder,
+// one with other words' .search (Opts.Search), an enum's choices
 // <group>.settings.<key>.<value> (none for a LiteralEnum's), and a records field's record fields
 // <group>.settings.<key>.<item>.label, .help and .<value>. The English catalog must have each
 // (CheckSpec).
@@ -67,6 +68,9 @@ func resolve[T core.Settings](s Spec[T], english English) resolution {
 		}
 		if info.placeholder {
 			fields[i].Placeholder = r.msg(core.MsgID(s.Name + ".settings." + info.Key + ".placeholder"))
+		}
+		if info.search {
+			fields[i].Search = r.msg(core.MsgID(s.Name + ".settings." + info.Key + ".search"))
 		}
 	}
 	scopes := make([]ScopeInfo, len(s.Scopes))

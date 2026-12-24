@@ -159,8 +159,8 @@ func (c *Catalog) addScope(owner string, sc core.Scope) error {
 	if _, dup := c.scopeIdx[sc.ID]; dup {
 		return fmt.Errorf("access: scope %s declared twice", sc.ID)
 	}
-	if sc.Label.ID == "" || sc.Help.ID == "" {
-		return fmt.Errorf("access: scope %s: label and help are catalog messages", sc.ID)
+	if sc.Label.ID == "" || sc.Help.ID == "" || sc.Search.ID == "" {
+		return fmt.Errorf("access: scope %s: label, help and search are catalog messages", sc.ID)
 	}
 	if err := checkBuiltin(string(sc.ID), sc.Default); err != nil {
 		return err

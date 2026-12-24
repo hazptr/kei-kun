@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Access,
   type Check,
@@ -11,7 +11,7 @@ import {
   type Revision,
   type Role,
 } from "@/api/gen/accessapi";
-import { ApiError, useApi } from "./api";
+import { type Api, ApiError, useApi } from "./api";
 import {
   type Conflict,
   type FieldEdits,
@@ -48,12 +48,18 @@ interface AccessOpts {
   readonly every?: number;
 }
 
-/** GET /api/access. */
-export function useAccess({ enabled = true, every = pollMs }: AccessOpts = {}) {
-  const api = useApi();
-  return useQuery({
+/** The query of GET /api/access. */
+export function accessQuery(api: Api) {
+  return queryOptions({
     queryKey: accessKey,
     queryFn: ({ signal }) => api.get<Access>(PathAccess, signal),
+  });
+}
+
+/** GET /api/access. */
+export function useAccess({ enabled = true, every = pollMs }: AccessOpts = {}) {
+  return useQuery({
+    ...accessQuery(useApi()),
     enabled,
     refetchInterval: pollEvery(every),
   });

@@ -91,11 +91,11 @@ func Capabilities() []core.Capability {
 func Scopes() []core.Scope {
 	return []core.Scope{
 		{
-			ID: ScopeProtected, Label: msgScopeProtected(), Help: msgScopeProtectedHelp(),
+			ID: ScopeProtected, Label: msgScopeProtected(), Help: msgScopeProtectedHelp(), Search: msgScopeProtectedSearch(),
 			Default: []core.GroupID{core.GroupStaff}, Editor: "access.manage",
 		},
 		{
-			ID: ScopeLockExempt, Label: msgScopeLockExempt(), Help: msgScopeLockExemptHelp(),
+			ID: ScopeLockExempt, Label: msgScopeLockExempt(), Help: msgScopeLockExemptHelp(), Search: msgScopeLockExemptSearch(),
 			Default: []core.GroupID{core.GroupStaff}, Editor: "access.manage",
 		},
 	}

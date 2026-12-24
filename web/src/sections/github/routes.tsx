@@ -18,6 +18,7 @@ export const section: Section = {
     {
       path: "filing",
       label: "github.filing",
+      search: "search.words.filing",
       // Before it held the settings too.
       was: ["setup"],
       page: FilingTab,

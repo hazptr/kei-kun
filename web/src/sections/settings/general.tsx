@@ -1,7 +1,7 @@
 import { Navigate, useLocation, useParams } from "react-router";
 import type { Group } from "@/api/gen/settingsapi";
 import { TabBar } from "@/app/feature-page";
-import { settingsPage, useFeaturePages, useSettingsPage } from "@/app/features";
+import { generalTab, settingsPage, useFeaturePages, useSettingsPage } from "@/app/features";
 import { Moved, useElsewhere } from "@/app/moved";
 import { ErrorState } from "@/app/states";
 import { t } from "@/app/strings";
@@ -62,7 +62,7 @@ export function GeneralPage() {
         label={t("shell.general")}
         links={groups.map((g) => ({
           to: `/m/settings/${g.name}`,
-          label: g.name === "shared" ? t("settings.sharedTab") : g.title,
+          label: generalTab(g),
         }))}
       />
       <div className="flex flex-col gap-4">

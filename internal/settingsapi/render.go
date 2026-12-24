@@ -57,6 +57,9 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 		if f.Placeholder.ID != "" {
 			field.Placeholder = p.Text(f.Placeholder)
 		}
+		if f.Search.ID != "" {
+			field.Search = p.Text(f.Search)
+		}
 		for i := range f.Items {
 			it := &f.Items[i]
 			field.Items[i] = Item{

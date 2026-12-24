@@ -673,6 +673,11 @@ field); `CheckSpec` refuses anything else. It hides the field and nothing more: 
 validated either way, so the feature checks the other setting itself, and its health reports no problem
 with a value it doesn't use. Leave it out where the setting still counts for something else.
 
+**Other words.** `Search: true` in `settings.Opts` takes a message `<group>.settings.<key>.search`: what people call the setting
+and its label doesn't say, separated by commas, for the dashboard's [search](dashboard.md#search). A setting without is found by its
+label, choices and help. A feature's mode in the `modules` group and every scope (`core.Scope.Search`) have to have some: their
+tests fail without.
+
 **Access and scopes.** Who may do what is the access service
 ([access.md](access.md), [ADR 0018](adr/0018-access-control.md)): a feature declares capabilities
 and scopes (`core.Capable`, `core.Scoped`), names one in `Command.Caps`, `ComponentCaps` and every

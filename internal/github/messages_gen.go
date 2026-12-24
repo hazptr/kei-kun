@@ -602,6 +602,14 @@ func msgScopeFixedNoPingHelp() core.Msg {
 	}
 }
 
+// msgScopeFixedNoPingSearch: "staff, mentions, notify, quiet, exempt, mods, team"
+func msgScopeFixedNoPingSearch() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_fixed_no_ping_search",
+		Pattern: "staff, mentions, notify, quiet, exempt, mods, team",
+	}
+}
+
 // msgScopeHintExempt: "No issue hints for"
 func msgScopeHintExempt() core.Msg {
 	return core.Msg{
@@ -618,6 +626,14 @@ func msgScopeHintExemptHelp() core.Msg {
 	}
 }
 
+// msgScopeHintExemptSearch: "reply to staff, replying, ignored, quiet, excluded, exempt, skipped, mods, team"
+func msgScopeHintExemptSearch() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_hint_exempt_search",
+		Pattern: "reply to staff, replying, ignored, quiet, excluded, exempt, skipped, mods, team",
+	}
+}
+
 // msgScopeReferenceLimitExempt: "No issue link limit for"
 func msgScopeReferenceLimitExempt() core.Msg {
 	return core.Msg{
@@ -631,6 +647,14 @@ func msgScopeReferenceLimitExemptHelp() core.Msg {
 	return core.Msg{
 		ID:      "github.scope_reference_limit_exempt_help",
 		Pattern: "Their issue links aren't counted against the limit per member.",
+	}
+}
+
+// msgScopeReferenceLimitExemptSearch: "staff, unlimited, exempt, mods, team, cooldown"
+func msgScopeReferenceLimitExemptSearch() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_reference_limit_exempt_search",
+		Pattern: "staff, unlimited, exempt, mods, team, cooldown",
 	}
 }
 

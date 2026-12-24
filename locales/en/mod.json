@@ -75,6 +75,10 @@
   "@scope_protected_help": {
     "description": "Scope help (mod.protected)."
   },
+  "scope_protected_search": "staff, can't be banned, immune, exempt, mods, team",
+  "@scope_protected_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No mod actions on, separated by commas. Write the words of your language, not a translation of these."
+  },
   "off_note": "Temporary bans and locks don't end while off.",
   "@off_note": {
     "description": "Note under the module's mode control on the dashboard when Off is chosen: a temporary ban or a channel's lock whose end comes while the module is off stays until it is on again."
@@ -844,6 +848,10 @@
   "@scope_lock_exempt_help": {
     "description": "Scope help (mod.lock_exempt)."
   },
+  "scope_lock_exempt_search": "staff, lockdown, bypass, mods, team",
+  "@scope_lock_exempt_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members Can write when locked, separated by commas. Write the words of your language, not a translation of these."
+  },
   "lock.done": "Locked.{kept, plural, =0 {} other { # changed since: kept.}}",
   "@lock.done": {
     "description": "Reply to /lock: the channel is locked. kept is how many permissions someone else changed while it was being locked, which stay as they are.",
@@ -1091,6 +1099,10 @@
   "@settings.native_cases.help": {
     "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   },
+  "settings.native_cases.search": "right-click bans, manual bans",
+  "@settings.native_cases.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Cases from Discord, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.section.exemptions": "Exceptions",
   "@settings.section.exemptions": {
     "description": "Moderation settings section: the members moderation commands can't act on (mod.protected) and who writes in a locked channel (mod.lock_exempt)."
@@ -1106,6 +1118,10 @@
   "settings.saved_commands.help": "Used in a message: !name @member, or !name as a reply, but not to kick. The prefixes are those of Tags.",
   "@settings.saved_commands.help": {
     "description": "Settings form: help of the saved commands: how a message calls one, that a kick takes no reply, and that Tags' prefixes start it."
+  },
+  "settings.saved_commands.search": "custom commands, shortcuts, mutes, presets, quick bans",
+  "@settings.saved_commands.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Saved commands, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.saved_commands.name.label": "Name",
   "@settings.saved_commands.name.label": {
@@ -1170,6 +1186,10 @@
   "settings.saved_reasons.help": "Suggested at the reason of a command and in the dashboard's dialogs.",
   "@settings.saved_reasons.help": {
     "description": "Settings form: help of the saved reasons: where they are offered, namely the slash commands' option reason and the dialogs of the moderation actions."
+  },
+  "settings.saved_reasons.search": "templates, canned reasons, presets, rules",
+  "@settings.saved_reasons.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Saved reasons, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.saved_reasons.name.label": "Name",
   "@settings.saved_reasons.name.label": {

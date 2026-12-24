@@ -35,9 +35,10 @@ type ModuleModes struct {
 
 // ModuleMode is one feature module (main's view over the modules group and the running modes).
 type ModuleMode struct {
-	Name  string
-	Label core.Msg // the modules group's label for it
-	Modes []core.Mode
+	Name   string
+	Label  core.Msg // the modules group's label for it
+	Search core.Msg // other words for it
+	Modes  []core.Mode
 	// Running is the mode the module was built in; Stored the modules group's value now.
 	Running, Stored core.Mode
 	Group           string // its settings group; "" none
@@ -124,7 +125,7 @@ func (d *Dashboard) features(p *i18n.Printer, v webapi.Viewer) []Feature {
 	for i := range mods {
 		m := &mods[i]
 		if settings || slices.ContainsFunc(d.sections, func(s *webapi.Section) bool { return s.Name == m.Name && v.Can(s.Cap) }) {
-			out = append(out, Feature{Name: m.Name, Title: p.Text(m.Label), Mode: string(m.Running), Group: m.Group})
+			out = append(out, Feature{Name: m.Name, Title: p.Text(m.Label), Search: p.Text(m.Search), Mode: string(m.Running), Group: m.Group})
 		}
 	}
 	return out

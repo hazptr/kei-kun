@@ -17,6 +17,10 @@
   "@settings.log_mod.help": {
     "description": "Settings form: help under the moderation log channel: what it logs."
   },
+  "settings.log_mod.search": "log channels, case logs",
+  "@settings.log_mod.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Mod log, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.section.language": "Language",
   "@settings.section.language": {
     "description": "Settings form: heading of the section with the server's language."
@@ -29,6 +33,10 @@
   "@settings.locale.help": {
     "description": "Settings form: help under the server language: it applies to the bot's text everyone sees, which grows as more of the bot is translated, and it stands in when a member's own language has no translation."
   },
+  "settings.locale.search": "translations",
+  "@settings.locale.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Server language, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.section.bot_profile": "Bot profile",
   "@settings.section.bot_profile": {
     "description": "Settings form: heading of the section with the bot's own status and description in Discord."
@@ -40,6 +48,10 @@
   "settings.bot_status_type.help": "Seen by everyone.",
   "@settings.bot_status_type.help": {
     "description": "Settings form: help under the bot's status: every member sees it."
+  },
+  "settings.bot_status_type.search": "activity, playing",
+  "@settings.bot_status_type.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Status, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.bot_status_type.none": "None",
   "@settings.bot_status_type.none": {
@@ -100,5 +112,9 @@
   "settings.bot_description.help": "About Me, seen by everyone. Empty: the text in Discord stays.",
   "@settings.bot_description.help": {
     "description": "Settings form: help under the bot's description: it is the About Me on the bot's profile; with the setting empty the bot leaves the text Discord has as it is."
+  },
+  "settings.bot_description.search": "about me, bio",
+  "@settings.bot_description.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Description, separated by commas. Write the words of your language, not a translation of these."
   }
 }

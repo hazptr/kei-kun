@@ -117,7 +117,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 
 | Path | What |
 |---|---|
-| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner, for display), `caps` (the capabilities they hold, sorted; [access.md](access.md)), the session's CSRF token, and the sections they may view in navigation order (each with its title, rendered in the request's `Accept-Language`, and `cap`, its view capability), `features`, the features the viewer sees in the menu's order (each `name`, `title`, its running `mode` and `group`, its settings group, `""` none, and `access`, whether the Access page has a part for it), and `app`, a hash of the built `index.html` (`""` while the app isn't built; [Live pages](#live-pages)). Any live session. |
+| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner, for display), `caps` (the capabilities they hold, sorted; [access.md](access.md)), the session's CSRF token, and the sections they may view in navigation order (each with its title, rendered in the request's `Accept-Language`, and `cap`, its view capability), `features`, the features the viewer sees in the menu's order (each `name`, `title`, its running `mode` and `group`, its settings group, `""` none, and `search`, other words the [search](#search) finds it by), and `app`, a hash of the built `index.html` (`""` while the app isn't built; [Live pages](#live-pages)). Any live session. |
 | `/api/status` | What `/status` shows (below); `dashboard.health`. |
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)); `dashboard.audit`. |
 | `/api/binding` | The binding log, a list; `dashboard.setup`, the owner and Administrators by default. |
@@ -155,7 +155,7 @@ A **value** is `{"text"}`, with `at` for a time (`text` is then `""`), `url` for
 `of` for a ratio. Channels, roles and members are named from the bot's caches; one the cache lacks reads
 "Unknown channel 123".
 
-**`/api/members?q=`**: finds people for the header's search and every member filter, never a
+**`/api/members?q=`**: finds people for the [search](#search) and every member filter, never a
 full list: `{"items": [Person, …]}`, at most 25, each person once, in this order:
 
 1. **an ID**: a `q` of 17 to 19 digits without a leading zero and at most 2⁶³−1, bare or as a
@@ -360,9 +360,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
     the size). Counters show above zero only. Closed under them, *Technical* holds the figures nobody can act on
     here, the host's counters among them. A feature in Shadow, or with a
     part in Shadow, links to its [shadow log](#shadow-log) entries.
-- **Header search**: the member search in the header (**/** focuses it) opens the
-  [member page](#member-page) of the person picked: a name in the server, a person who left, or
-  a pasted ID.
+- **Search**: a page, a setting, a list of members, a permission or a member, from anywhere, [below](#search).
 - **Member page** (`/members/<id>`): one person's history, [below](#member-page). Every person's
   name in the case list and a case, the Messages log and the audit opens it.
 - **Moderation** (`/m/mod/cases`): the case list, a case, the locked channels and the channels, [below](#moderation).
@@ -416,6 +414,29 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   When the access check can't reach Discord (`503` `discord_unavailable`) the app says "Discord
   unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
   changed) fetches `/api/me` once and is sent again.
+
+### Search
+
+One search for everything the dashboard opens ([ADR 0032](adr/0032-feature-pages.md) §10): the box in the menu, the icon in the
+top bar where the menu isn't shown, **/** outside a field, or Ctrl or Cmd+**K** anywhere, but not over another dialog.
+
+| Kind | What | For |
+|---|---|---|
+| Pages | the features and their tabs, General's tabs, Overview, Access, Shadow log, Audit | who can open them |
+| Settings | settings and lists of members | `settings.view` |
+| Access | groups and permissions | `dashboard.use` |
+| Members | a name in the server, a person who left, a pasted ID (`/api/members`) | `dashboard.use` |
+
+- Every word typed has to start a word of the entry: of its label, the other words for it, its choices, columns and key, its help, or,
+  beside one of those, its place ("tags cooldown"). Case, accents and punctuation don't count, and small words ("how do I …") only
+  alone. When nothing matches, a plural finds what its singular does. The best match is first in its kind.
+- A result says where it is and, unless it is On, its feature's mode. A setting that is hidden names the choice that hides it, where
+  the link lands.
+- What tags, messages, cases or issues say isn't found here: their pages have their own search.
+- The browser puts it together (`web/src/app/search-index.ts`) from `/api/me`, the settings index and `/api/access`, read as it
+  opens unless a page did in the last 30 s; results wait for them. "Search failed" over the others when one of the reads did.
+- **Other words**: `search` of a settings field, a feature and a scope, texts of the catalog; a tab's are in the dashboard's
+  strings ([translating.md](translating.md#other-words-for-the-search)). A new setting is found by its texts without more work.
 
 ### Live pages
 
@@ -547,7 +568,7 @@ history row), `restart`, `problems` (the stored document's, as field errors belo
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of several lines),
-`placeholder` (what the empty input shows, rendered in the request's locale; `""` none), `choices` (`[{"value", "label"}]`, enums),
+`placeholder` (what the empty input shows, rendered in the request's locale; `""` none), `search` (other words the [search](#search) finds it by; `""` none), `choices` (`[{"value", "label"}]`, enums),
 `channelTypes` (Discord type numbers a channel picker offers; empty any), `unsetOff`
 (unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
 `readOnly` (this viewer can't change it: no `settings.<group>`, a protected field without
@@ -858,7 +879,7 @@ the PATCH decides what each change needs itself.
 
 | Route | What |
 |---|---|
-| `GET /api/access` | `revision`, `updatedAt`, `updatedBy`, `via`, `restart` (the bot runs on the owner and Administrators only since start), `problems` (the stored document's, `[]` none), `everyone` (`@everyone`'s role ID), `manage` (the viewer holds `access.manage`), `roles` (the bot's cache, highest first) and `rolesKnown`, `groups` (Staff, Moderators, then custom: `id`, `name`, `builtin`, `roles`, `usedBy`), `declarers` (by module: `title`, `caps`, `scopes`, each with its default, what is in force, `changed`, the stored record, why it's `ignored`, the flags, `picker`, and a scope's `editor` and `editable`), `skipped` and `limits`. |
+| `GET /api/access` | `revision`, `updatedAt`, `updatedBy`, `via`, `restart` (the bot runs on the owner and Administrators only since start), `problems` (the stored document's, `[]` none), `everyone` (`@everyone`'s role ID), `manage` (the viewer holds `access.manage`), `roles` (the bot's cache, highest first) and `rolesKnown`, `groups` (Staff, Moderators, then custom: `id`, `name`, `builtin`, `roles`, `usedBy`), `declarers` (by module: `title`, `caps`, `scopes`, a scope with the other words the search finds it by (`search`), each with its default, what is in force, `changed`, the stored record, why it's `ignored`, the flags, `picker`, and a scope's `editor` and `editable`), `skipped` and `limits`. |
 | `PATCH /api/access` | `{"baseRevision", "staffRoles"?, "moderatorRoles"?, "groups"?, "removeGroups"?, "grants"?, "resetGrants"?, "scopes"?, "resetScopes"?, "resetKeys"?}`: records set by ID, removed or reset, applied to the document at `baseRevision` and diffed by record (order is no difference; no difference saves nothing). A scope record needs its scope's editor; everything else, any change to a stale or ignored record and `resetKeys` need `access.manage`, judged on the session's member against the document at `baseRevision` (`403` `missing_capability` naming the first). Then the result must pass the document rules (`422` `validation`), add only roles the server has (`503` `discord_unavailable` while its roles aren't cached), and keep every record the bot would apply (`422` `access_refused`, one field per record: `staffRoles`, `moderatorRoles`, `groups.<id>`, `grants.<capability>`, `scopes.<scope>`). Another revision saved since is `409` `conflict` with the page as `data`. An invalid stored document takes only `resetKeys`. Answers the page; a save posts to the mod log. |
 | `GET /api/access/check/{user}` | One member as Discord has them now: `person`, `owner`, `admin`, `roles`, `groups`, `fallback`, `caps` (`ok`, `missing`, and why: `owner`, `admin`, `groups`, `roles`, `everyone`, `hand`) and `scopes` (`in`). `404` for a user who isn't a member, `503` while Discord can't be asked. |
 | `GET /api/access/history` | The group's revisions newest first: `items` (`revision`, `at`, `by`, `via`, `changes`: one line per record changed), `next` and `people`; `?before=` and `?limit=`. |
@@ -905,7 +926,7 @@ time ([logging.md](logging.md#member-history)); its case is the nearest within 6
 matches (`kick`; `ban`, `tempban` or `softban`; `unban` or `softban` for an unban). An ID that isn't
 one is `404` `not_found`; a person with no rows gets an empty `events`.
 
-The member search (`/api/members`, and the header's) finds people who left through the names their
+The member search (`/api/members`) finds people who left through the names their
 rows recorded, folded as the search folds the query (case, accents, punctuation), from a run of
 3 letters or digits; one result per person, the newest names. A common short name (`kai`) reads every
 row containing it, about 190 ms at 750,000 rows (`TestScaleMemberEvents`).
@@ -1352,7 +1373,7 @@ Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
 optionally a `cap` (a capability all its pages need besides the section's, for a section whose API also
 serves viewers without it: they see neither the entry nor the pages), a navigation `icon`,
-`tabs` (a feature module's: each a `path`, `label`, `page`, and optionally a `cap`, `was` (its old paths), `alone` (the tab
+`tabs` (a feature module's: each a `path`, `label`, `page`, and optionally other words for the [search](#search) (`search`), a `cap`, `was` (its old paths), `alone` (the tab
 is there while the feature isn't running too), `groups` and `settings` (settings edited there instead of on the Settings tab); with them
 the section is a [feature page](#feature-pages), and `routes` holds what the tabs lead to; `[]` for
 one of settings alone), `featureTab` (a tab on every feature's page: Settings and Shadow log are the settings' and the shadow log's) and

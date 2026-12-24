@@ -320,6 +320,10 @@
   "@settings.mode.help": {
     "description": "Settings form: help under the filing mode."
   },
+  "settings.mode.search": "reports, create issues, open issues, submit, bug reports",
+  "@settings.mode.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Who can file, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.mode.off": "Off",
   "@settings.mode.off": {
     "description": "Settings form: filing mode: nobody."
@@ -401,6 +405,10 @@
   "@scope_trusted_help": {
     "description": "Access page: help of the exception for members who may file issues past the limits."
   },
+  "scope_trusted_search": "staff, trusted, unlimited, exempt, mods, team",
+  "@scope_trusted_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No filing limits for, separated by commas. Write the words of your language, not a translation of these."
+  },
   "scope_only": "Can file",
   "@scope_only": {
     "description": "Access and settings page: exception label: the members who may file issues while Who can file is Selected members."
@@ -408,6 +416,10 @@
   "scope_only_help": "Who can file issues with Who can file on Selected members.",
   "@scope_only_help": {
     "description": "Access page: help of the exception of who may file issues; Who can file and Selected members are the setting and its choice (settings.mode.trusted)."
+  },
+  "scope_only_search": "staff, who can file, allowed, testers",
+  "@scope_only_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members Can file, separated by commas. Write the words of your language, not a translation of these."
   },
   "cmd.new": "File a GitHub issue",
   "@cmd.new": {
@@ -829,6 +841,10 @@
   "@settings.show_reporter.help": {
     "description": "Settings form: help under \"Show member's name\"."
   },
+  "settings.show_reporter.search": "usernames, anonymous",
+  "@settings.show_reporter.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Show member's name, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.member_daily.label": "Daily limit per member",
   "@settings.member_daily.label": {
     "description": "Settings form: label of an issue filing setting."
@@ -836,6 +852,10 @@
   "settings.member_daily.help": "Submitted in 24 hours. 1 to 20.",
   "@settings.member_daily.help": {
     "description": "Settings form: help under \"Per member\"."
+  },
+  "settings.member_daily.search": "rate limits",
+  "@settings.member_daily.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Daily limit per member, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.server_hourly.label": "Server limit per hour",
   "@settings.server_hourly.label": {
@@ -845,6 +865,10 @@
   "@settings.server_hourly.help": {
     "description": "Settings form: help under \"Per hour\"."
   },
+  "settings.server_hourly.search": "rate limits",
+  "@settings.server_hourly.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Server limit per hour, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.server_daily.label": "Server limit per day",
   "@settings.server_daily.label": {
     "description": "Settings form: label of an issue filing setting."
@@ -853,6 +877,10 @@
   "@settings.server_daily.help": {
     "description": "Settings form: help under \"Per day\"."
   },
+  "settings.server_daily.search": "rate limits",
+  "@settings.server_daily.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Server limit per day, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.account_age.label": "Account age",
   "@settings.account_age.label": {
     "description": "Settings form: label of an issue filing setting."
@@ -860,6 +888,10 @@
   "settings.account_age.help": "How old the Discord account has to be. 0: any.",
   "@settings.account_age.help": {
     "description": "Settings form: help under \"Account age\"."
+  },
+  "settings.account_age.search": "new accounts",
+  "@settings.account_age.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Account age, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.member_age.label": "Time in server",
   "@settings.member_age.label": {

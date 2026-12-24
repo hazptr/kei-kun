@@ -72,7 +72,7 @@ func testCatalog(tb testing.TB) *access.Catalog {
 			},
 			{ID: capStatus, Label: msg("Status"), Help: msg("s"), Default: core.Grant{Groups: staff}, EveryoneOK: true},
 			{ID: capRead, Label: msg("Read"), Help: msg("r"), Default: core.Grant{Groups: staff}, Sensitive: true},
-		}, Scopes: []core.Scope{{ID: scopeExem, Label: msg("Exempt"), Help: msg("e"), Default: staff}}},
+		}, Scopes: []core.Scope{{ID: scopeExem, Label: msg("Exempt"), Help: msg("e"), Search: msg("other words"), Default: staff}}},
 		access.Declarer{Name: "settings", Caps: []core.Capability{{ID: capEdit, Label: msg("Edit test"), Help: msg("e"), Default: core.Grant{Groups: mods}}}},
 		access.Declarer{Name: "dashboard", Caps: []core.Capability{{ID: webapi.CapUse, Label: msg("Use"), Help: msg("u"), Default: core.Grant{Groups: staff}, Sensitive: true}}},
 		access.Declarer{Name: access.Name, Caps: access.Capabilities()},
@@ -381,7 +381,7 @@ func TestGet(t *testing.T) {
 		t.Errorf("test.status = %+v", c)
 	}
 	want := accessapi.Members{Groups: []string{"staff"}, Roles: []snowflake.ID{}}
-	if scope.ID != string(scopeExem) || scope.Editable || scope.Editor != string(capEdit) || !reflect.DeepEqual(scope.Members, want) || !reflect.DeepEqual(scope.Default, want) {
+	if scope.ID != string(scopeExem) || scope.Search != "other words" || scope.Editable || scope.Editor != string(capEdit) || !reflect.DeepEqual(scope.Members, want) || !reflect.DeepEqual(scope.Default, want) {
 		t.Errorf("scope for staff = %+v", scope)
 	}
 

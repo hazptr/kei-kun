@@ -69,9 +69,12 @@ type Grant struct {
 
 // Scope is a set of members a feature applies to differently: skipped, exempt, protected.
 type Scope struct {
-	ID      ScopeID
-	Label   Msg
-	Help    Msg
+	ID    ScopeID
+	Label Msg
+	Help  Msg
+	// Search holds the other words people use for the list, separated by commas: its label names what
+	// stops, not for whom. The dashboard's search finds it by them.
+	Search  Msg
 	Default []GroupID
 	// Editor may change who is in it; "" is the declaring module's settings capability
 	// ("settings.<module>"), else name one (access.manage for a module without a settings group).

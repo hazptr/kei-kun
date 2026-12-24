@@ -169,11 +169,11 @@ func msgCapXp() core.Msg {
 	}
 }
 
-// msgCapXpHelp: "Set, add or remove a member's XP with /xp or on their page."
+// msgCapXpHelp: "Set (0 resets), add or remove a member's XP with /xp or on their page."
 func msgCapXpHelp() core.Msg {
 	return core.Msg{
 		ID:      "levels.cap_xp_help",
-		Pattern: "Set, add or remove a member's XP with /xp or on their page.",
+		Pattern: "Set (0 resets), add or remove a member's XP with /xp or on their page.",
 	}
 }
 
@@ -887,6 +887,14 @@ func msgScopeNoXpHelp() core.Msg {
 	return core.Msg{
 		ID:      "levels.scope_no_xp_help",
 		Pattern: "Their messages earn no XP.",
+	}
+}
+
+// msgScopeNoXpSearch: "staff, disable xp, excluded, exempt, blacklisted, mods"
+func msgScopeNoXpSearch() core.Msg {
+	return core.Msg{
+		ID:      "levels.scope_no_xp_search",
+		Pattern: "staff, disable xp, excluded, exempt, blacklisted, mods",
 	}
 }
 

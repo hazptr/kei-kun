@@ -395,6 +395,10 @@
   "@settings.references.help": {
     "description": "Settings form: help under the issue links toggle. The references show the syntax; keep them."
   },
+  "settings.references.search": "#123, reply, replies",
+  "@settings.references.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Issue links, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.reference_scope.label": "Post issue links in",
   "@settings.reference_scope.label": {
     "description": "Settings form: label of where issue links are posted: every channel, or the ones picked below."
@@ -435,6 +439,10 @@
   "@settings.search_answers.help": {
     "description": "Settings form: help under where /issue search answers. The limit is per channel and per member; past it the answer is private."
   },
+  "settings.search_answers.search": "hide answers, hidden, ephemeral",
+  "@settings.search_answers.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Answers, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.search_answers.private": "Private",
   "@settings.search_answers.private": {
     "description": "Settings form: choice: only the member who asked sees the answer to /issue search, with a button to post it."
@@ -458,6 +466,10 @@
   "settings.hints.help": "Point out open and recently fixed issues for the extensions a message names.",
   "@settings.hints.help": {
     "description": "Settings form: help under the support hints mode."
+  },
+  "settings.hints.search": "auto reply, auto replies, support, reply",
+  "@settings.hints.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Issue hints, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.hints.off": "Off",
   "@settings.hints.off": {
@@ -483,6 +495,10 @@
   "@settings.hint_channels.help": {
     "description": "Settings form: help under the hint channels."
   },
+  "settings.hint_channels.search": "support channels, where",
+  "@settings.hint_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Issue hint channels, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.hint_ignore.label": "Ignored extensions",
   "@settings.hint_ignore.label": {
     "description": "Settings form: label of the extension names that never trigger a hint."
@@ -490,6 +506,10 @@
   "settings.hint_ignore.help": "Extension names that never trigger a hint, separated by commas.",
   "@settings.hint_ignore.help": {
     "description": "Settings form: help under the ignored names."
+  },
+  "settings.hint_ignore.search": "excluded, blacklisted",
+  "@settings.hint_ignore.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ignored extensions, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.hint_wait_member.label": "Cooldown per member",
   "@settings.hint_wait_member.label": {
@@ -531,6 +551,10 @@
   "@settings.fixed.help": {
     "description": "Settings form: help under the fix notices mode."
   },
+  "settings.fixed.search": "ping when fixed, resolved, solved",
+  "@settings.fixed.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Fix notices, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.fixed.off": "Off",
   "@settings.fixed.off": {
     "description": "Settings form: fixed replies choice: off."
@@ -563,6 +587,10 @@
   "@settings.fixed_ping.help": {
     "description": "Settings form: help under the ping toggle."
   },
+  "settings.fixed_ping.search": "mentions, notify",
+  "@settings.fixed_ping.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ping the asker, separated by commas. Write the words of your language, not a translation of these."
+  },
   "cap_dismiss": "Dismiss issue hints",
   "@cap_dismiss": {
     "description": "Permission label (github.dismiss): delete an issue hint another member got."
@@ -579,6 +607,10 @@
   "@scope_hint_exempt_help": {
     "description": "Exception help (github.hint_exempt)."
   },
+  "scope_hint_exempt_search": "reply to staff, replying, ignored, quiet, excluded, exempt, skipped, mods, team",
+  "@scope_hint_exempt_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No issue hints for, separated by commas. Write the words of your language, not a translation of these."
+  },
   "scope_reference_limit_exempt": "No issue link limit for",
   "@scope_reference_limit_exempt": {
     "description": "Exception label (github.reference_limit_exempt): members not counted against the issue link limit per member."
@@ -587,6 +619,10 @@
   "@scope_reference_limit_exempt_help": {
     "description": "Exception help (github.reference_limit_exempt)."
   },
+  "scope_reference_limit_exempt_search": "staff, unlimited, exempt, mods, team, cooldown",
+  "@scope_reference_limit_exempt_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No issue link limit for, separated by commas. Write the words of your language, not a translation of these."
+  },
   "scope_fixed_no_ping": "No fix notice pings for",
   "@scope_fixed_no_ping": {
     "description": "Exception label (github.fixed_no_ping): members a fix notice never pings."
@@ -594,6 +630,10 @@
   "scope_fixed_no_ping_help": "Fix notices never ping them. When they answer someone with an issue, that member is pinged.",
   "@scope_fixed_no_ping_help": {
     "description": "Exception help (github.fixed_no_ping)."
+  },
+  "scope_fixed_no_ping_search": "staff, mentions, notify, quiet, exempt, mods, team",
+  "@scope_fixed_no_ping_search": {
+    "description": "Dashboard search, never shown: other words people use for the list of members No fix notice pings for, separated by commas. Write the words of your language, not a translation of these."
   },
   "health.repositories": "Repositories",
   "@health.repositories": {

@@ -21,7 +21,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  Name,
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Enum("answers", func(s *Settings) *posthere.Answers { return &s.Answers }, posthere.Choices(), settings.Opts{Section: "commands"}),
+			settings.Enum("answers", func(s *Settings) *posthere.Answers { return &s.Answers }, posthere.Choices(), settings.Opts{Section: "commands", Search: true}),
 		},
 	}
 }

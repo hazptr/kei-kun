@@ -125,6 +125,9 @@ type Opts struct {
 	// Placeholder, on a String: the field has the message <group>.settings.<key>.placeholder,
 	// shown in the empty input (what an empty value stands for).
 	Placeholder bool
+	// Search: the field has the message <group>.settings.<key>.search, the other words people use
+	// for it, separated by commas: the dashboard's search finds it by them.
+	Search bool
 	// When names the setting this one depends on; zero: it always counts.
 	When When
 }
@@ -179,12 +182,14 @@ type FieldInfo struct {
 	Multiline bool // Opts.Multiline: a text area
 	// Placeholder is the text the empty input shows (Opts.Placeholder); zero for none.
 	Placeholder core.Msg
-	Protected   bool         // Opts.Protected
-	Caps        []core.CapID // Opts.Caps
-	Items       []FieldInfo  // Records: the record's fields, in order
-	MaxItems    int          // Records: the most records the value holds
-	NaturalKey  bool         // a record field: its records' identity
-	When        When         // Opts.When
+	// Search holds other words for the field (Opts.Search); zero for none.
+	Search     core.Msg
+	Protected  bool         // Opts.Protected
+	Caps       []core.CapID // Opts.Caps
+	Items      []FieldInfo  // Records: the record's fields, in order
+	MaxItems   int          // Records: the most records the value holds
+	NaturalKey bool         // a record field: its records' identity
+	When       When         // Opts.When
 
 	section string // Opts.Section, the section's key
 	silent  bool   // Opts.Silent
@@ -194,6 +199,8 @@ type FieldInfo struct {
 	staleAsDefault bool
 	// placeholder: Opts.Placeholder.
 	placeholder bool
+	// search: Opts.Search.
+	search bool
 	// words: Opts.Words.
 	words bool
 }
@@ -333,6 +340,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			silent:         o.Silent,
 			staleAsDefault: o.StaleAsDefault,
 			placeholder:    o.Placeholder,
+			search:         o.Search,
 			words:          o.Words,
 		},
 		ptr:   ptr,

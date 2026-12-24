@@ -270,14 +270,17 @@ One search, for everything the dashboard can open. It replaces the header's memb
   "github" not every setting of GitHub.
   - The pickers match inside words as well. Over this many texts that is noise: "ana" found ten "Manage …" before the member
     ana. Typing errors find nothing, as in the pickers.
+  - **Plurals**: when nothing matches, once more without the final "s" of the words typed ("rate limits" finds *rate limit*). Only
+    then: "kick members" isn't "kick member".
   - **Small words** ("how do I make it … to") are left out when others remain: a list in the dashboard's strings.
-- **Order in a kind**: the whole text typed in the label, in the other words; the words side by side; then the better places.
-  Ties keep the menu's order.
+- **Order in a kind**: what was typed is the label, is in it, is in the other words, small words aside; then the better places on
+  average. Ties keep the menu's order.
 - **Other words**: what people call it and the label doesn't say. "reply to staff, ignore, quiet, …" for *No issue hints for*;
   "xp, rank, …" for Levels. A catalog message beside the label, words separated by commas:
   `settings.<key>.search` with `settings.Opts.Search`, `scope_<name>_search` for every list (a list's label names what stops,
-  not for whom), `search` for a feature. A translator writes the words of their language and doesn't translate these. A tab's
-  are strings of the dashboard. The API's `Field`, the settings index's scopes and `/api/me`'s features carry them as `search`.
+  not for whom); a feature's are its mode's, `modules.settings.<name>.search`. A translator writes the words of their language
+  and doesn't translate these. The longest form, since a word is found by its start: "warnings", not "warn". A tab's are strings of the dashboard. The API's `Field`, `/api/access`'s scopes and `/api/me`'s
+  features carry them as `search`.
 - **Built in the browser**, by one function of `/api/me`, the settings index and `/api/access`: no new endpoint, and nothing
   about a page the viewer can't open. The results wait for those reads. Members come last, so their later answer moves nothing.
 - **States**: an empty field shows nothing else; "Nothing found" only after the member search answered; "Search failed" when one

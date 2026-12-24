@@ -1,0 +1,1743 @@
+{
+  "revision": 0,
+  "updatedAt": null,
+  "updatedBy": "",
+  "via": "",
+  "restart": false,
+  "problems": [],
+  "everyone": "1215000000000000001",
+  "manage": true,
+  "roles": [],
+  "rolesKnown": false,
+  "groups": [
+    {
+      "id": "staff",
+      "name": "Staff",
+      "builtin": true,
+      "roles": [],
+      "usedBy": []
+    },
+    {
+      "id": "moderators",
+      "name": "Moderators",
+      "builtin": true,
+      "roles": [],
+      "usedBy": []
+    }
+  ],
+  "declarers": [
+    {
+      "name": "dashboard",
+      "title": "Dashboard",
+      "caps": [
+        {
+          "id": "dashboard.use",
+          "label": "Use the dashboard",
+          "help": "Sign in; see the overview, member search, member pages, tag and leaderboard lists, and who may do what.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "dashboard.health",
+          "label": "View health",
+          "help": "See each feature's and service's health on the overview.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "dashboard.audit",
+          "label": "View dashboard audit",
+          "help": "See who did what on the dashboard: the audit page's Dashboard tab.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "dashboard.features",
+          "label": "Turn features on or off",
+          "help": "Set features to Off, Shadow or On, and restart the bot.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "dashboard.setup",
+          "label": "View setup",
+          "help": "See the bot's server links, listen address, web folder and listen error.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "shadowlog",
+      "title": "Shadow log",
+      "caps": [
+        {
+          "id": "shadowlog.view",
+          "label": "View the shadow log",
+          "help": "Read what features in Shadow would have done, members' messages included.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "status",
+      "title": "Status",
+      "caps": [
+        {
+          "id": "status.view",
+          "label": "View bot status",
+          "help": "Run /status: version, uptime, Discord ping and each feature's health.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": true,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "mod",
+      "title": "Moderation",
+      "caps": [
+        {
+          "id": "mod.cases.view",
+          "label": "View cases",
+          "help": "Read moderation cases: /case, /history, the Moderation pages and the member page's cases.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.cases.edit",
+          "label": "Edit case reasons",
+          "help": "Change a case's reason with /reason or on its page.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.cases.void",
+          "label": "Void cases",
+          "help": "Void a case or undo the void.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.warn",
+          "label": "Warn and note",
+          "help": "Warn a member or add a note about them.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.timeout",
+          "label": "Time out members",
+          "help": "Time members out and lift timeouts with /timeout and /untimeout or on the dashboard.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Moderate Members",
+          "required": true,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.kick",
+          "label": "Kick members",
+          "help": "Kick members with /kick or on the dashboard.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Kick Members",
+          "required": true,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.ban",
+          "label": "Ban members",
+          "help": "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban or on the dashboard.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Ban Members",
+          "required": true,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.purge",
+          "label": "Purge messages",
+          "help": "Delete messages in bulk with /purge, Purge to here or on the Channels page.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": true,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.channels",
+          "label": "Manage channels",
+          "help": "Set slowmode, lock and unlock channels with /slowmode, /lock and /unlock or on the Channels page.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Channels",
+          "required": true,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "mod.lockdown",
+          "label": "Lock down the server",
+          "help": "Lock all open channels at once with /lockdown or on the Channels page, and end it.",
+          "default": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "moderators"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Channels",
+          "required": true,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.mod",
+          "label": "Edit settings: Moderation",
+          "help": "Change the settings under Moderation, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": [
+        {
+          "id": "mod.protected",
+          "label": "No mod actions on",
+          "help": "The moderation commands can't warn, time out, kick or ban them.",
+          "search": "staff, can't be banned, immune, exempt, mods, team",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "access.manage",
+          "editable": true
+        },
+        {
+          "id": "mod.lock_exempt",
+          "label": "Can write when locked",
+          "help": "They keep writing in a locked channel if they could before.",
+          "search": "staff, lockdown, bypass, mods, team",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "access.manage",
+          "editable": true
+        }
+      ]
+    },
+    {
+      "name": "modlog",
+      "title": "Logging",
+      "caps": [
+        {
+          "id": "modlog.messages",
+          "label": "View logged messages",
+          "help": "Read recorded deletes and edits, the member page's messages and attachment copies.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "modlog.files.remove",
+          "label": "Remove copied files",
+          "help": "Delete a file's copies. The same file is never copied again.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.modlog",
+          "label": "Edit settings: Logging",
+          "help": "Change the settings under Logging, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "antispam",
+      "title": "Anti-spam",
+      "caps": [
+        {
+          "id": "antispam.hits",
+          "label": "View honeypot hits",
+          "help": "Read honeypot hits, their content and attachment copies.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.antispam",
+          "label": "Edit settings: Anti-spam",
+          "help": "Change the settings under Anti-spam, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": [
+        {
+          "id": "antispam.exempt",
+          "label": "No anti-spam for",
+          "help": "Every anti-spam rule skips them.",
+          "search": "staff, ignored, whitelisted, exempt, mods, bots",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.antispam",
+          "editable": true
+        }
+      ]
+    },
+    {
+      "name": "tags",
+      "title": "Tags",
+      "caps": [
+        {
+          "id": "tags.manage",
+          "label": "Manage tags",
+          "help": "Create, edit, delete, alias and export tags, by command or on the dashboard.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "tags.import",
+          "label": "Import tags",
+          "help": "Import a tags file on the dashboard; can replace stored tags.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.tags",
+          "label": "Edit settings: Tags",
+          "help": "Change the settings under Tags, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "autoresp",
+      "title": "Auto responses",
+      "caps": [
+        {
+          "id": "autoresp.manage",
+          "label": "Manage auto responses",
+          "help": "Create, edit, test, switch and delete auto responses.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "autoresp.import",
+          "label": "Import auto responses",
+          "help": "Import Carl-bot triggers on the dashboard; can replace stored rules.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": [
+        {
+          "id": "autoresp.exempt",
+          "label": "No auto responses for",
+          "help": "Their messages get no auto response.",
+          "search": "staff, reply, replying, ignored, quiet, exempt, skipped, mods, team",
+          "default": {
+            "groups": [],
+            "roles": []
+          },
+          "members": {
+            "groups": [],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "access.manage",
+          "editable": true
+        }
+      ]
+    },
+    {
+      "name": "sticky",
+      "title": "Sticky messages",
+      "caps": [
+        {
+          "id": "sticky.manage",
+          "label": "Manage sticky messages",
+          "help": "Create, edit, switch and delete sticky messages.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "levels",
+      "title": "Levels",
+      "caps": [
+        {
+          "id": "levels.xp",
+          "label": "Change XP",
+          "help": "Set (0 resets), add or remove a member's XP with /xp or on their page.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "levels.rewards",
+          "label": "Manage role rewards",
+          "help": "Add and remove role rewards; also needs Manage Roles.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Roles",
+          "required": true,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "levels.cards",
+          "label": "Edit level cards",
+          "help": "Change the color and background of rank and leaderboard cards.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "levels.import",
+          "label": "Import from Amari",
+          "help": "Replace members' XP with Amari's leaderboard export.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.levels",
+          "label": "Edit settings: Levels",
+          "help": "Change the settings under Levels, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": [
+        {
+          "id": "levels.no_xp",
+          "label": "No XP for",
+          "help": "Their messages earn no XP.",
+          "search": "staff, disable xp, excluded, exempt, blacklisted, mods",
+          "default": {
+            "groups": [],
+            "roles": []
+          },
+          "members": {
+            "groups": [],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.levels",
+          "editable": true
+        }
+      ]
+    },
+    {
+      "name": "github",
+      "title": "GitHub",
+      "caps": [
+        {
+          "id": "github.dismiss",
+          "label": "Dismiss issue hints",
+          "help": "Dismiss an issue hint someone else got; its author always may.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": true,
+          "picker": false
+        },
+        {
+          "id": "github.connect",
+          "label": "Connect GitHub account",
+          "help": "Connect the account issues are filed as and choose its repositories.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "github.filing",
+          "label": "Manage filed issues",
+          "help": "See the issues members filed, retry, close and remove them, and block members from filing.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": true,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.github",
+          "label": "Edit settings: GitHub",
+          "help": "Change the settings under GitHub, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.filing",
+          "label": "Edit settings: Issue filing",
+          "help": "Change the settings under Issue filing, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": [
+        {
+          "id": "github.hint_exempt",
+          "label": "No issue hints for",
+          "help": "Their messages never get an issue hint.",
+          "search": "reply to staff, replying, ignored, quiet, excluded, exempt, skipped, mods, team",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.github",
+          "editable": true
+        },
+        {
+          "id": "github.reference_limit_exempt",
+          "label": "No issue link limit for",
+          "help": "Their issue links aren't counted against the limit per member.",
+          "search": "staff, unlimited, exempt, mods, team, cooldown",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.github",
+          "editable": true
+        },
+        {
+          "id": "github.fixed_no_ping",
+          "label": "No fix notice pings for",
+          "help": "Fix notices never ping them. When they answer someone with an issue, that member is pinged.",
+          "search": "staff, mentions, notify, quiet, exempt, mods, team",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.github",
+          "editable": true
+        },
+        {
+          "id": "github.filing_trusted",
+          "label": "No filing limits for",
+          "help": "Their accounts can be new and they can file any number of issues.",
+          "search": "staff, trusted, unlimited, exempt, mods, team",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "members": {
+            "groups": [
+              "staff"
+            ],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.filing",
+          "editable": true
+        },
+        {
+          "id": "github.filing_only",
+          "label": "Can file",
+          "help": "Who can file issues with Who can file on Selected members.",
+          "search": "staff, who can file, allowed, testers",
+          "default": {
+            "groups": [],
+            "roles": []
+          },
+          "members": {
+            "groups": [],
+            "roles": []
+          },
+          "changed": false,
+          "ignored": "",
+          "editor": "settings.filing",
+          "editable": true
+        }
+      ]
+    },
+    {
+      "name": "extannounce",
+      "title": "Extension announcements",
+      "caps": [
+        {
+          "id": "settings.extannounce",
+          "label": "Edit settings: Extension announcements",
+          "help": "Change the settings under Extension announcements, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "extlookup",
+      "title": "Extension lookup",
+      "caps": [
+        {
+          "id": "settings.extlookup",
+          "label": "Edit settings: Extension lookup",
+          "help": "Change the settings under Extension lookup, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "emoji",
+      "title": "Emoji",
+      "caps": [
+        {
+          "id": "emoji.add",
+          "label": "Add emoji",
+          "help": "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Create Expressions",
+          "required": true,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "emoji.manage",
+          "label": "Manage emoji",
+          "help": "Rename and delete the server's emoji and restrict them to roles, by command or on the dashboard.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Expressions",
+          "required": true,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.emoji",
+          "label": "Edit settings: Emoji",
+          "help": "Change the settings under Emoji, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "settings",
+      "title": "Settings",
+      "caps": [
+        {
+          "id": "settings.view",
+          "label": "View settings",
+          "help": "Read every settings page, its history, and the audit page's Settings tab.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.shared",
+          "label": "Edit settings: General",
+          "help": "Change the settings under General, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.extensions",
+          "label": "Edit settings: Extension list",
+          "help": "Change the settings under Extension list, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.protected",
+          "label": "Edit protected settings",
+          "help": "Change protected settings: log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
+      "name": "access",
+      "title": "Access",
+      "caps": [
+        {
+          "id": "access.manage",
+          "label": "Manage access",
+          "help": "Change groups and who may do what, and remove entries that no longer apply.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": true,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    }
+  ],
+  "skipped": [],
+  "limits": {
+    "customGroups": 20,
+    "groupRoles": 25,
+    "groupId": 32,
+    "groupName": 50
+  }
+}

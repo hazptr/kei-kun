@@ -121,7 +121,7 @@ func TestSharedLocale(t *testing.T) {
 	localeIDs := slices.DeleteFunc(MessageIDs(s), func(id core.MsgID) bool {
 		return id != "shared.settings.section.language" && !strings.HasPrefix(string(id), "shared.settings.locale.")
 	})
-	if want := []core.MsgID{"shared.settings.section.language", "shared.settings.locale.label", "shared.settings.locale.help"}; !slices.Equal(localeIDs, want) {
+	if want := []core.MsgID{"shared.settings.section.language", "shared.settings.locale.label", "shared.settings.locale.help", "shared.settings.locale.search"}; !slices.Equal(localeIDs, want) {
 		t.Errorf("MessageIDs = %v, want %v", localeIDs, want)
 	}
 }

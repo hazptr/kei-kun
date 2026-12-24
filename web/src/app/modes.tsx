@@ -216,6 +216,30 @@ export function RestartNotice({ needed = false }: { readonly needed?: boolean })
   );
 }
 
+/** A feature's mode beside its name in a list, said unless it is On, and the one that waits: the same in
+ * the navigation and the search. */
+export function ModeMark({
+  mode,
+  next = mode,
+}: {
+  readonly mode: string;
+  /** The mode saved for it, once known. */
+  readonly next?: string | undefined;
+}) {
+  return mode === modeOn && next === mode ? null : (
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+      <span
+        className={
+          mode === modeShadow ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"
+        }
+      >
+        {modeLabel(mode)}
+      </span>
+      {next !== mode && <Waiting mode={next} />}
+    </span>
+  );
+}
+
 /** The mode a restart brings: the same mark in the navigation, on the switch and on the Overview. */
 export function Waiting({ mode }: { readonly mode: string }) {
   return (

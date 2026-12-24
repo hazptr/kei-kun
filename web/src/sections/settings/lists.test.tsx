@@ -29,6 +29,7 @@ function scope(id: string, over: Partial<Scope> = {}): Scope {
     id,
     label: labels[id] ?? id,
     help: "",
+    search: "",
     default: staff,
     members: staff,
     changed: false,

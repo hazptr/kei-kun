@@ -71,7 +71,7 @@ func ModulesSpec(features []Feature) Spec[Modules] {
 			choices = append(choices, Choice{Value: string(core.ModeShadow)})
 		}
 		choices = append(choices, Choice{Value: string(core.ModeOn)})
-		fields = append(fields, Enum(f.Name, ptr, choices, Opts{Section: "features"}))
+		fields = append(fields, Enum(f.Name, ptr, choices, Opts{Section: "features", Search: true}))
 	}
 	return Spec[Modules]{
 		Name:    ModulesGroup,

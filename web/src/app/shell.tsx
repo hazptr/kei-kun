@@ -7,20 +7,18 @@ import {
   Moon,
   Puzzle,
   RefreshCw,
-  Search,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import type { ReactNode } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
 import type { MeUser } from "@/api/gen/dashboard";
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   Sidebar,
@@ -46,14 +44,12 @@ import {
   hasSection,
   modeOff,
   modeOn,
-  modeShadow,
   settingsTab,
   shadowLogTab,
   useFeaturePages,
 } from "./features";
-import { modeLabel } from "./health";
-import { useModules, Waiting } from "./modes";
-import { MemberSearch, memberPath } from "./people";
+import { ModeMark, useModules } from "./modes";
+import { SearchBox, SearchIcon, SearchProvider } from "./search-dialog";
 import { useSession } from "./session";
 import { errorText } from "./states";
 import { type MessageId, t } from "./strings";
@@ -63,19 +59,21 @@ import { type Theme, themes, useTheme } from "./theme";
 export function Shell() {
   return (
     <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger />
-          <BotAvatar className="size-6 text-xs md:hidden" />
-          <PageTitle />
-          <HeaderSearch />
-        </header>
-        <div className="flex-1 p-4 md:p-8">
-          <NewVersion />
-          <Outlet />
-        </div>
-      </SidebarInset>
+      <SearchProvider>
+        <AppSidebar />
+        <SidebarInset>
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+            <SidebarTrigger />
+            <BotAvatar className="size-6 text-xs md:hidden" />
+            <PageTitle />
+            <SearchIcon />
+          </header>
+          <div className="flex-1 p-4 md:p-8">
+            <NewVersion />
+            <Outlet />
+          </div>
+        </SidebarInset>
+      </SearchProvider>
     </SidebarProvider>
   );
 }
@@ -124,66 +122,6 @@ function PageTitle() {
   return <span className="min-w-0 flex-1 truncate font-medium text-sm">{title}</span>;
 }
 
-/** Whether a key press belongs to a field (typing there), not to the page. */
-function typing(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-  );
-}
-
-/**
- * The header's member search (ADR 0013 §14): people in the server or not, through the member
- * search; picking one opens their member page. "/" opens it from anywhere but a field.
- */
-function HeaderSearch() {
-  const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
-  const listboxId = useId();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) {
-        e.preventDefault();
-        setOpen(true);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-muted-foreground"
-          aria-label={t("member.find")}
-          aria-keyshortcuts={t("member.findShortcut")}
-        >
-          <Search aria-hidden />
-          <span className="hidden sm:inline">{t("member.find")}</span>
-          <kbd className="hidden rounded border px-1 font-mono text-xs md:inline">
-            {t("member.findShortcut")}
-          </kbd>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 p-2">
-        <MemberSearch
-          listboxId={listboxId}
-          selected={[]}
-          full={false}
-          max={0}
-          multi={false}
-          onPick={(p) => {
-            setOpen(false);
-            void navigate(memberPath(p.id));
-          }}
-        />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function AppSidebar() {
   const { me } = useSession();
   const pages = useFeaturePages();
@@ -209,6 +147,7 @@ function AppSidebar() {
             </SheetClose>
           )}
         </div>
+        <SearchBox before={close} />
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label={t("shell.navigation")}>
@@ -292,7 +231,6 @@ interface NavItemProps {
 function NavItem({ to, label, end, onNavigate, mode = modeOn, next, children }: NavItemProps) {
   const { pathname } = useLocation();
   const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
-  const waiting = next !== undefined && next !== mode;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={active}>
@@ -301,20 +239,7 @@ function NavItem({ to, label, end, onNavigate, mode = modeOn, next, children }: 
           <span className={cn("min-w-0 truncate", mode === modeOff && "text-muted-foreground")}>
             {label}
           </span>
-          {(mode !== modeOn || waiting) && (
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
-              <span
-                className={
-                  mode === modeShadow
-                    ? "text-amber-700 dark:text-amber-400"
-                    : "text-muted-foreground"
-                }
-              >
-                {modeLabel(mode)}
-              </span>
-              {waiting && <Waiting mode={next} />}
-            </span>
-          )}
+          <ModeMark mode={mode} next={next} />
         </NavLink>
       </SidebarMenuButton>
     </SidebarMenuItem>

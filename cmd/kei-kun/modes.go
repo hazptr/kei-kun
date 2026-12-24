@@ -326,6 +326,15 @@ func (t fieldText) label(key string) core.Msg {
 	return core.Literal(key)
 }
 
+// search holds the other words for the setting key of group; zero for none.
+func (t fieldText) search(group, key string) core.Msg {
+	fields := t.fields[group]
+	if i := slices.IndexFunc(fields, func(f settings.FieldInfo) bool { return f.Key == key }); i >= 0 {
+		return fields[i].Search
+	}
+	return core.Msg{}
+}
+
 // modesView gives the dashboard the feature modules: their modes offered, the mode each runs in and
 // the one stored now (the modules group, read per call), each one's settings group, and the modules
 // group's version and problems.
@@ -357,7 +366,7 @@ func (v modesView) Modules() dashboard.ModuleModes {
 			offered = []core.Mode{core.ModeOff, core.ModeShadow, core.ModeOn}
 		}
 		m := dashboard.ModuleMode{
-			Name: f.Name, Label: v.text.label(settings.ModulesGroup + "." + f.Name), Modes: offered,
+			Name: f.Name, Label: v.text.label(settings.ModulesGroup + "." + f.Name), Search: v.text.search(settings.ModulesGroup, f.Name), Modes: offered,
 			Running: v.running[f.Name], Stored: stored[f.Name], Group: v.text.groups[f.Name],
 		}
 		if i := slices.IndexFunc(mods, func(s staticModule) bool { return s.name == f.Name }); i >= 0 {

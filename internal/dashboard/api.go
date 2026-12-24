@@ -86,6 +86,8 @@ type Feature struct {
 	Title string `json:"title"`
 	Mode  string `json:"mode"`  // the mode it runs in: "off", "shadow" or "on"
 	Group string `json:"group"` // its settings group; "" none
+	// Search holds other words people use for it, separated by commas, for the dashboard's search.
+	Search string `json:"search"`
 }
 
 // Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

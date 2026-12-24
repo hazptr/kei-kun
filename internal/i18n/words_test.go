@@ -1,21 +1,29 @@
 package i18n_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // TestRetiredWords: no English message and no dashboard string uses a word the glossary replaced
-// (docs/translating.md, Words). The CLI and the logs aren't in the catalogs and keep theirs.
+// (docs/translating.md, Words). The CLI and the logs aren't in the catalogs and keep theirs. The other
+// words the dashboard's search finds things by are never shown, and are often the replaced ones.
 func TestRetiredWords(t *testing.T) {
 	t.Parallel()
 	texts := dashboardStrings(t)
+	maps.DeleteFunc(texts, func(id, _ string) bool { return strings.HasPrefix(id, "search.words.") })
 	c := i18ntest.Catalog(t)
 	for _, m := range shippedMessages(t) {
+		// Not a section's title, "Search".
+		if id := string(m.id); (strings.HasSuffix(id, ".search") && !strings.Contains(id, ".section.")) || strings.HasSuffix(id, "_search") {
+			continue
+		}
 		pattern, ok := c.English(m.id)
 		if !ok {
 			t.Fatalf("%s: not in the catalog", m.id)

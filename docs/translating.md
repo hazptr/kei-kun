@@ -98,6 +98,14 @@ One idea has one word, in the bot and on the dashboard, in English and in a tran
 
 `TestRetiredWords` (`internal/i18n`) fails when an English text or a dashboard string uses a retired word; texts in code aren't checked.
 
+## Other words for the search
+
+A message whose ID ends in `.search` or `_search` holds other words people use for a setting, a feature or a list, separated by
+commas: the dashboard's search finds it by them, nobody sees them. Don't translate them: write what people call it in your
+language, the replaced words of [Words](#words) included, and leave out what the label says already. A search finds a word by its
+start, so write the longest form: "warnings" is found by warn, warning and warnings, "warn" only by warn. The same goes for the dashboard's `search.words.*` strings; its
+`search.words.small` are the words a question has and a label doesn't.
+
 ## Message format
 
 Messages are ICU MessageFormat (a subset, ADR 0007 §4).

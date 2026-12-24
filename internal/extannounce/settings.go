@@ -63,7 +63,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Channel(keyChannel, func(s *Settings) *snowflake.ID { return &s.Channel }, settings.Opts{
-				Section: posts, ChannelTypes: textChannels(),
+				Section: posts, Search: true, ChannelTypes: textChannels(),
 			}),
 			settings.Records(keyRoutes, func(s *Settings) *[]Route { return &s.Routes }, record, settings.Opts{
 				Section: routes, MaxItems: maxRoutes,

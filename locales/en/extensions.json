@@ -25,6 +25,10 @@
   "@settings.repositories.help": {
     "description": "Settings form: help under the extension repositories. index.min.json and index.json are file names; /ext is a command name."
   },
+  "settings.repositories.search": "repos, index, stores",
+  "@settings.repositories.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Repositories, separated by commas. Write the words of your language, not a translation of these."
+  },
   "settings.repositories.url.label": "URL",
   "@settings.repositories.url.label": {
     "description": "Settings form: label of a repository's index URL."

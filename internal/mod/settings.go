@@ -155,7 +155,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "mod",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Bool(keyNativeCases, func(s *Settings) *bool { return &s.NativeCases }, settings.Opts{Section: "cases"}),
+			settings.Bool(keyNativeCases, func(s *Settings) *bool { return &s.NativeCases }, settings.Opts{Section: "cases", Search: true}),
 			settings.Records(KeySavedCommands, func(s *Settings) *[]SavedCommand { return &s.SavedCommands }, []settings.Field[SavedCommand]{
 				settings.String(FieldName, func(c *SavedCommand) *string { return &c.Name },
 					settings.Opts{MaxLen: reply.MaxName, NaturalKey: true}),
@@ -166,14 +166,14 @@ func SettingsSpec() settings.Spec[Settings] {
 				settings.String(fieldReason, func(c *SavedCommand) *string { return &c.Reason },
 					settings.Opts{MaxLen: maxSavedReason, Optional: true}),
 			}, settings.Opts{
-				Section: "saved_commands", MaxItems: maxSavedCommands, Protected: true,
+				Section: "saved_commands", Search: true, MaxItems: maxSavedCommands, Protected: true,
 				Caps: []core.CapID{CapWarn, CapTimeout, CapKick},
 			}),
 			settings.Records(keySavedReasons, func(s *Settings) *[]SavedReason { return &s.SavedReasons }, []settings.Field[SavedReason]{
 				settings.String(FieldName, func(r *SavedReason) *string { return &r.Name },
 					settings.Opts{MaxLen: maxReasonName, NaturalKey: true}),
 				settings.String(fieldReason, func(r *SavedReason) *string { return &r.Reason }, settings.Opts{MaxLen: maxSavedReason}),
-			}, settings.Opts{Section: "saved_reasons", MaxItems: maxSavedReasons}),
+			}, settings.Opts{Section: "saved_reasons", Search: true, MaxItems: maxSavedReasons}),
 		},
 		Scopes: []settings.ScopeRef{{Scope: ScopeProtected, Section: exemptions}, {Scope: ScopeLockExempt, Section: exemptions}},
 	}

@@ -17,9 +17,27 @@ export const section: Section = {
   icon: Trophy,
   tabs: [
     { path: "leaderboard", label: "levels.board", page: LeaderboardPage },
-    { path: "rewards", label: "levels.rewards", page: RewardsPage, settings: rewardSettings },
-    { path: "cards", label: "levels.cards", cap: capCards, page: CardsPage },
-    { path: "import", label: "levels.import", cap: capImport, page: ImportPage },
+    {
+      path: "rewards",
+      label: "levels.rewards",
+      search: "search.words.rewards",
+      page: RewardsPage,
+      settings: rewardSettings,
+    },
+    {
+      path: "cards",
+      label: "levels.cards",
+      search: "search.words.cards",
+      cap: capCards,
+      page: CardsPage,
+    },
+    {
+      path: "import",
+      label: "levels.import",
+      search: "search.words.levelsImport",
+      cap: capImport,
+      page: ImportPage,
+    },
   ],
   memberPanels: [
     {

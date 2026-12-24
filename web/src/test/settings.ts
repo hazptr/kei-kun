@@ -13,6 +13,7 @@ export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label
     maxLen: 0,
     multiline: false,
     placeholder: "",
+    search: "",
     choices: [],
     channelTypes: [],
     unsetOff: false,

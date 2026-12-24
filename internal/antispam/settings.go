@@ -117,7 +117,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Channel(keyHoneypotChannel, func(s *Settings) *snowflake.ID { return &s.HoneypotChannel }, settings.Opts{
-				Section:      honeypot,
+				Section: honeypot, Search: true,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
 			settings.Enum(keyHoneypotAction, func(s *Settings) *Action { return &s.HoneypotAction },
@@ -134,15 +134,15 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxURL,
 			}),
 			settings.String(keyHoneypotNoticeColor, func(s *Settings) *string { return &s.HoneypotNoticeColor }, settings.Opts{
-				Section: honeypot, When: noticed, Optional: true,
+				Section: honeypot, Search: true, When: noticed, Optional: true,
 			}),
 			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot, When: noticed}),
 			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot, When: settings.When{Key: keyHoneypotNoticeCounter}}),
-			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup}),
+			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup, Search: true}),
 			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),
-			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup}),
-			settings.Role("alert_role", func(s *Settings) *snowflake.ID { return &s.AlertRoleID }, settings.Opts{Section: alerts}),
+			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup, Search: true}),
+			settings.Role("alert_role", func(s *Settings) *snowflake.ID { return &s.AlertRoleID }, settings.Opts{Section: alerts, Search: true}),
 		},
 		Scopes: []settings.ScopeRef{{Scope: ScopeExempt, Section: exemptions}},
 	}

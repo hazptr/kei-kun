@@ -37,7 +37,7 @@ func Capabilities() []core.Capability {
 
 // Scopes are the module's scopes.
 func Scopes() []core.Scope {
-	return []core.Scope{{ID: ScopeExempt, Label: msgScopeExempt(), Help: msgScopeExemptHelp(), Editor: "access.manage"}}
+	return []core.Scope{{ID: ScopeExempt, Label: msgScopeExempt(), Help: msgScopeExemptHelp(), Search: msgScopeExemptSearch(), Editor: "access.manage"}}
 }
 
 // Capabilities implements core.Capable.

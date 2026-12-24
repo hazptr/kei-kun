@@ -133,9 +133,11 @@ type Capability struct {
 
 // Scope is one scope as the page shows it.
 type Scope struct {
-	ID      string  `json:"id"`
-	Label   string  `json:"label"`
-	Help    string  `json:"help"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Help  string `json:"help"`
+	// Search holds other words people use for it, separated by commas, for the dashboard's search.
+	Search  string  `json:"search"`
 	Default Members `json:"default"`
 	// Members are who is in it: the stored record's when it applies, else the default.
 	Members Members `json:"members"`

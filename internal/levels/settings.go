@@ -110,24 +110,24 @@ func SettingsSpec() settings.Spec[Settings] {
 			// In the page's order: what staff change first.
 			settings.Enum(keyAnnounce, func(s *Settings) *AnnounceMode { return &s.Announce }, []settings.Choice{
 				{Value: string(AnnounceOff)}, {Value: string(AnnounceHere)}, {Value: string(AnnounceChannel)},
-			}, settings.Opts{Section: announcements}),
+			}, settings.Opts{Section: announcements, Search: true}),
 			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
-				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+				Section: announcements, Search: true, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
 				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceChannel)}},
 			}),
-			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
-			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
-			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
-			settings.Bool(keyRewardRoles, func(s *Settings) *bool { return &s.RewardRoles }, settings.Opts{Section: rewards}),
+			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning, Search: true}),
+			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning, Search: true}),
+			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning, Search: true}),
+			settings.Bool(keyRewardRoles, func(s *Settings) *bool { return &s.RewardRoles }, settings.Opts{Section: rewards, Search: true}),
 			// Without When: Shadow logs what it would do with it whatever reward_roles says.
 			settings.Enum(keyRewardMode, func(s *Settings) *RewardMode { return &s.RewardMode }, []settings.Choice{
 				{Value: string(RewardStack)}, {Value: string(RewardReplace)},
-			}, settings.Opts{Section: rewards}),
+			}, settings.Opts{Section: rewards, Search: true}),
 			settings.Channels(keyExemptChannels, func(s *Settings) *[]snowflake.ID { return &s.ExemptChannels }, settings.Opts{
-				Section: exemptions, ChannelTypes: exemptChannelTypes(),
+				Section: exemptions, Search: true, ChannelTypes: exemptChannelTypes(),
 			}),
-			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
-			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
+			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands, Search: true}),
+			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands, Search: true}),
 		},
 		Scopes: []settings.ScopeRef{{Scope: ScopeNoXP, Section: exemptions}},
 	}

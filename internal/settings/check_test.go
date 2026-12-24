@@ -362,3 +362,35 @@ func TestPlaceholderMessage(t *testing.T) {
 		t.Errorf("CheckSpec without the placeholder = %v", err)
 	}
 }
+
+// TestSearchMessage: a field with Opts.Search has the message <group>.settings.<key>.search, among
+// MessageIDs after its help and required in English; the others have none.
+func TestSearchMessage(t *testing.T) {
+	t.Parallel()
+	s := sampleSpec()
+	for i := range s.Fields {
+		if s.Fields[i].Info().Key == "wait" {
+			s.Fields[i] = Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main", Search: true})
+		}
+	}
+	const id = "sample.settings.wait.search"
+	ids := MessageIDs(s)
+	if i := slices.Index(ids, id); i < 1 || ids[i-1] != "sample.settings.wait.help" {
+		t.Errorf("message IDs = %v, want %s after the help", ids, id)
+	}
+	for _, f := range resolved(t, s) {
+		if want := f.Key == "wait"; (f.Search.ID == id) != want || (f.Search.ID == "") == want {
+			t.Errorf("%s: search %+v", f.Key, f.Search)
+		}
+	}
+	all := testEnglish(t)
+	err := CheckSpec(s, func(m core.MsgID) (string, bool) {
+		if m == id {
+			return "", false
+		}
+		return all(m)
+	})
+	if err == nil || !strings.Contains(err.Error(), "message "+id+": not in the English catalog") {
+		t.Errorf("CheckSpec without the words = %v", err)
+	}
+}

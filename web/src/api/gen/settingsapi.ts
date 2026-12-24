@@ -195,6 +195,10 @@ export interface Field {
    * "" none.
    */
   placeholder: string;
+  /**
+   * Search holds other words people use for it, separated by commas, for the dashboard's search; "" none.
+   */
+  search: string;
   choices: Choice[]; // an enum's values, in order
   /**
    * ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.

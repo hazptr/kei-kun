@@ -14,7 +14,7 @@ export const section: Section = {
   name: "mod",
   icon: Gavel,
   tabs: [
-    { path: "cases", label: "mod.cases", page: CasesPage },
+    { path: "cases", label: "mod.cases", search: "search.words.cases", page: CasesPage },
     { path: "active", label: "mod.active", page: ActivePage },
     { path: "channels", label: "mod.channels", page: ChannelsPage },
   ],

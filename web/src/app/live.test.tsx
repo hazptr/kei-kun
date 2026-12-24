@@ -432,6 +432,20 @@ describe("a minute of each page", () => {
     expect(counts(calls)[api]).toBe(want);
   });
 
+  it("reads what the search finds once as it opens", async () => {
+    const { calls } = await open("/audit");
+    calls.length = 0;
+    fireEvent.keyDown(document.body, { key: "/" });
+    await pass(60_500);
+    expect(screen.getByRole("combobox", { name: "Search" })).toBeDefined();
+    expect(counts(calls)).toEqual({
+      ...everywhere,
+      "/api/audit": 6,
+      "/api/m/settings/groups": 1,
+      "/api/access": 1,
+    });
+  });
+
   it("reads the bot's description from Discord once", async () => {
     const { calls } = await open("/m/settings/shared");
     expect(counts(calls)["/api/m/settings/bot/description"]).toBe(1);

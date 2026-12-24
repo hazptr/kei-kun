@@ -210,21 +210,21 @@ func SettingsSpec() settings.Spec[Settings] {
 			// In the page's order: what staff change first.
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
-			}, settings.Opts{Section: hints, Silent: true}),
+			}, settings.Opts{Section: hints, Search: true, Silent: true}),
 			settings.Channels(keyHintChannels, func(s *Settings) *[]snowflake.ID { return &s.HintChannels }, settings.Opts{
-				Section:      hints,
+				Section: hints, Search: true,
 				When:         hinting,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
 			// Without When: it holds for /ext's issues and the fixed replies too.
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
-				Section: hints, Optional: true, MaxLen: maxHintIgnore,
+				Section: hints, Search: true, Optional: true, MaxLen: maxHintIgnore,
 			}),
 			settings.Duration(keyHintWaitMember, func(s *Settings) *time.Duration { return &s.HintWaitMember }, settings.Opts{Section: hints, When: hinting}),
 			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints, When: hinting}),
 			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints, When: hinting}),
 			settings.Int(keyHintFixedDays, func(s *Settings) *int { return &s.HintFixedDays }, settings.Opts{Section: hints, When: hinting}),
-			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
+			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs, Search: true}),
 			settings.Enum(keyReferenceScope, func(s *Settings) *ReferenceScope { return &s.ReferenceScope }, []settings.Choice{
 				{Value: string(ReferencesAll)}, {Value: string(ReferencesSelected)},
 			}, settings.Opts{Section: refs, When: answered}),
@@ -235,15 +235,15 @@ func SettingsSpec() settings.Spec[Settings] {
 			}),
 			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
 				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
-			}, settings.Opts{Section: fixed, Silent: true}),
+			}, settings.Opts{Section: fixed, Search: true, Silent: true}),
 			settings.Channels(keyFixedChannels, func(s *Settings) *[]snowflake.ID { return &s.FixedChannels }, settings.Opts{
 				Section:      fixed,
 				When:         fixing,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
-			settings.Bool(keyFixedPing, func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, When: fixing}),
+			settings.Bool(keyFixedPing, func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, Search: true, When: fixing}),
 			settings.Bool(keySearch, func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
-			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, When: settings.When{Key: keySearch}}),
+			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, Search: true, When: settings.When{Key: keySearch}}),
 			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
 				Section: repos, MaxItems: maxRepositories,
 			}),
