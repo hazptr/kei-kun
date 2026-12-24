@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type CardAbout, GroupForm } from "./form";
 import { HistoryLink } from "./history-link";
+import { useReadOnly } from "./lists";
 import { displayValue, fieldsOf } from "./model";
 import { useGroups, usePickers, useRevision } from "./queries";
 
@@ -57,7 +58,7 @@ export function SettingsTab({ feature }: FeatureTabProps) {
   );
   return (
     <div className="flex flex-col gap-4">
-      <FormTools group={group} permissions={feature.access ? feature.name : undefined} />
+      <FormTools group={group} permissions={feature.name} />
       {others.length > 0 && <NeedList needs={others} />}
       <RestorableForm group={group} without={without} about={about} noticed />
     </div>
@@ -159,13 +160,13 @@ export function FormTools({
   readonly group: Group;
   readonly permissions?: string | undefined;
 }) {
-  const fields = [...fieldsOf(group).values()];
+  const readOnly = useReadOnly(group);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {fields.length > 0 && fields.every((f) => f.readOnly) ? <ReadOnlyBadge /> : <span />}
+      {readOnly ? <ReadOnlyBadge /> : <span />}
       <span className="flex flex-wrap items-center gap-2">
         {permissions !== undefined && <PermissionsLink feature={permissions} />}
-        <HistoryLink group={group} />
+        {group.name !== "" && <HistoryLink group={group} />}
       </span>
     </div>
   );

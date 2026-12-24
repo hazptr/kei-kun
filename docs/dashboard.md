@@ -543,7 +543,7 @@ The audit row of a refused attempt that did so ends `; installed revision 6 (cli
 A **group** is `name`, `module`, `title`, `version` (its revision: a number each save raises),
 `updatedAt` (`null` for a group never saved: version 0), `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
 (how that revision was written: `seed`, `cli`, `dashboard` or `upgrade`, a migration; `""` for a revision with no
-history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title`, its `fields` in the spec's order and its `scopes` (the module's scopes placed there: `scope`, `label`, `groups`, the names of the groups assigned to it, and `isDefault`, no override in the `access` group; `[]` none). A section may hold only scopes. A
+history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title`, its `fields` in the spec's order and its `scopes` (the lists of members placed there: `scope`, `label`, `after`, the key of the field it follows, `""` last, and `when`, as a field's; who is in one is `GET /api/access`'s; `[]` none). A section may hold only scopes. A
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of several lines),
@@ -793,10 +793,10 @@ descriptions: the app has no validation rules of its own.
   in flight items can't be moved or removed.
 - **Protected** fields are marked "Protected". A field the viewer can't change (`readOnly`)
   shows the value (lists as chips) without an input, with "Read-only".
-- **Exceptions**: after a section's fields, one read-only line per scope, marked "Exception": its label,
-  the assigned groups as chips ("No groups" for none), "Change in Access" and "Default"
-  when no override applies. Show keys adds the scope ID. Nothing on it is editable here; the groups
-  change on the Access page ([access](access.md#scopes-on-settings-pages)).
+- **Lists of members** ([access](access.md#scopes-on-settings-pages)) stand among the settings, each after
+  the one it goes with: groups and roles as chips, **Add role or group** with one list of both (a group says
+  "Group"), its default with **Reset**, and why its stored record isn't in use. They come from `GET /api/access`,
+  read every 30 s while the form has one. Who isn't the list's editor sees the chips, "Read-only".
 - **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
   Save sends one `PATCH` with the revision the changes were made on as `baseVersion` (a refetch
   meanwhile doesn't move it; a newer revision it brings shows the conflict below at once), changed values in `values` and Reset fields in `reset`. A change
@@ -816,6 +816,13 @@ descriptions: the app has no validation rules of its own.
   "Changed elsewhere: <their value>" with **Use theirs**; Save then goes against the new revision.
   A save is sent again on its own (at most twice) only when the newer revision changed no setting of
   this form, as a save on another tab of the feature does. Any other refusal shows "Not saved" with the server's message.
+- **Saving lists**: the same Save sends the changed lists as one `PATCH /api/access` once the settings'
+  answer is there, whatever it was; without changed settings it is the only request. What one of the two
+  refuses stays unsaved, a list with the reason at it, and what the other took is saved. The lists go as they are by then;
+  one taken back while its own request runs stays as an unsaved change back. A list equal to its
+  default is reset, so it follows the default. A newer `access` revision that left the lists of this form alone
+  is no conflict: the save goes against it, at most twice. Otherwise "Conflict: lists of members changed
+  elsewhere", with **Reload** and **Use theirs** as for settings.
 - **Leaving** with unsaved changes (another group, another page, signing out) asks first: "Unsaved changes",
   **Stay**, **Discard** or **Save**. Save leaves once everything is saved; refused, the
   form stays, at the conflict, the error or the first problem; staying gives the focus back. Closing or reloading the tab gets the browser's own prompt.
@@ -836,7 +843,7 @@ reload**, which shows the newer version ("Reload failed" with **Retry** when it 
 settings group's **Reload** and the Level cards' keep the changes instead ([Settings pages](#settings-pages)). Something
 deleted meanwhile says "Deleted".
 
-On the Access page each grant, scope and group counts on its own, as does each feature's mode: only a
+On the Access page each grant and group counts on its own, on a settings page each list of members, as does each feature's mode: only a
 change to the one being edited stops its save. How a form is built on this:
 [development.md](development.md#edit-forms).
 

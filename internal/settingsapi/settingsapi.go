@@ -63,10 +63,10 @@ type Cache interface {
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
-// Scopes names the groups assigned to a scope, for the scope lines, and a capability, for the
+// Scopes names a scope, for the scope lists, and a capability, for the
 // refusals (access.Service).
 type Scopes interface {
-	Assignment(scope core.ScopeID) (core.ScopeAssignment, bool)
+	ScopeLabel(scope core.ScopeID) (core.Msg, bool)
 	Label(c core.CapID) (core.Msg, bool)
 }
 
@@ -85,7 +85,7 @@ type Deps struct {
 	// Locales picks the printer of each request, which renders the groups' text and field errors,
 	// and the server's, which renders the audit summaries (i18n.NewLocales); required.
 	Locales locales
-	// Scopes names the groups of each group's scope lines; required.
+	// Scopes names each group's scope lists; required.
 	Scopes Scopes
 	// Revisions lists the groups' history and People names its members; required.
 	Revisions Revisions

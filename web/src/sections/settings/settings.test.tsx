@@ -12,7 +12,6 @@ import {
   recordsGroup,
   roles,
   savedCommandsGroup,
-  scopesGroup,
 } from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
@@ -805,51 +804,6 @@ describe("protected fields", () => {
     expect(screen.getByRole("button", { name: "Add role" })).toBeDefined();
     expect(screen.queryByText("Protected")).toBeNull();
     expect(screen.queryByText("Read-only")).toBeNull();
-  });
-});
-
-describe("scope lines", () => {
-  it("show the groups read-only under their section, with no role list or input", async () => {
-    render(settingsApi([scopesGroup()]));
-    await form("Anti-spam");
-    expect(screen.getByRole("heading", { level: 2, name: "Exceptions" })).toBeDefined();
-    const box = screen.getByRole("group", { name: "No anti-spam for" });
-    expect(within(box).getByText("Staff")).toBeDefined();
-    expect(within(box).getByText("Trusted")).toBeDefined();
-    expect(box.getAttribute("aria-describedby")).toBe("scope-antispam-exempt-note");
-    expect(screen.getByRole("link", { name: "Change in Access" }).getAttribute("href")).toBe(
-      "/access#antispam",
-    );
-    expect(screen.getByText("Exception")).toBeDefined();
-    // Not the default: no Default marker.
-    expect(screen.queryByText("Default")).toBeNull();
-    // The role list the scope replaced is gone: nothing to pick, reset or save.
-    expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Reset/ })).toBeNull();
-    expect(screen.queryByText(/Exempt roles/)).toBeNull();
-  });
-
-  it("show No groups and the Default marker, and the scope ID with the keys", async () => {
-    const g = scopesGroup();
-    const sec = g.sections[1];
-    if (sec === undefined) {
-      throw new Error("no Exemptions section");
-    }
-    const line = {
-      scope: "antispam.exempt",
-      label: "No anti-spam for",
-      groups: [],
-      isDefault: true,
-    };
-    const one = { ...g, sections: [g.sections[0], { ...sec, scopes: [line] }] } as Group;
-    const { user } = render(settingsApi([one]));
-    await form("Anti-spam");
-    const box = screen.getByRole("group", { name: "No anti-spam for" });
-    expect(within(box).getByText("No groups")).toBeDefined();
-    expect(screen.getByText("Default")).toBeDefined();
-    expect(screen.queryByText("antispam.exempt")).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
-    expect(screen.getByText("antispam.exempt")).toBeDefined();
   });
 });
 

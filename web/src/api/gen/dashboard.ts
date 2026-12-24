@@ -118,10 +118,6 @@ export interface Feature {
   title: string;
   mode: string; // the mode it runs in: "off", "shadow" or "on"
   group: string; // its settings group; "" none
-  /**
-   * Access: it declares a permission or an exception, so the Access page has a card for it.
-   */
-  access: boolean;
 }
 /**
  * Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

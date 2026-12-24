@@ -37,6 +37,7 @@ const (
 	keyEmbedImage        = "embed_image"
 	keyFixed             = "fixed"
 	keyFixedChannels     = "fixed_channels"
+	keyFixedPing         = "fixed_ping"
 
 	fieldRepo       = "repo"
 	fieldAlias      = "alias"
@@ -240,7 +241,7 @@ func SettingsSpec() settings.Spec[Settings] {
 				When:         fixing,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
-			settings.Bool("fixed_ping", func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, When: fixing}),
+			settings.Bool(keyFixedPing, func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, When: fixing}),
 			settings.Bool(keySearch, func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
 			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, When: settings.When{Key: keySearch}}),
 			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
@@ -249,9 +250,9 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
 		},
 		Scopes: []settings.ScopeRef{
-			{Scope: ScopeReferenceLimitExempt, Section: refs},
-			{Scope: ScopeHintExempt, Section: hints},
-			{Scope: ScopeFixedNoPing, Section: fixed},
+			{Scope: ScopeReferenceLimitExempt, Section: refs, When: answered},
+			{Scope: ScopeHintExempt, Section: hints, After: keyHintChannels, When: hinting},
+			{Scope: ScopeFixedNoPing, Section: fixed, When: settings.When{Key: keyFixedPing}},
 		},
 	}
 }

@@ -366,6 +366,7 @@ describe("a minute of each page", () => {
         "/api/m/github/account": 6,
         "/api/m/github/forms": 6,
         "/api/m/github/blocks": 6,
+        "/api/access": 2,
       },
     ],
     ["/m/github/fixes", { "/api/m/github/fixes": 6 }],

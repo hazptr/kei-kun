@@ -148,19 +148,19 @@ func (s *Service) Can(m core.Member, c core.CapID) bool {
 	return ok
 }
 
-// In is whether m is in any group assigned to scope; an undeclared scope is false (logged once).
-// The owner and Administrators are in Staff, and otherwise only in a group holding @everyone.
+// In is whether m is in any group assigned to scope, or holds a role assigned to it; an undeclared
+// scope is false (logged once). The owner and Administrators are in Staff, and otherwise only where a
+// role of theirs is.
 func (s *Service) In(m core.Member, scope core.ScopeID) bool {
 	i, declared := s.cat.scopeIdx[scope]
 	if !declared {
 		s.undeclared("scope", string(scope))
 		return false
 	}
-	snap := s.current()
-	return snap.memberGroups(&m)&snap.scopes[i] != 0
+	return s.current().in(i, &m)
 }
 
-// Roles are the roles of the groups assigned to scope, sorted, for a feature that acts on roles
+// Roles are the roles assigned to scope and those of its groups, sorted, for a feature that acts on roles
 // rather than a member; none for an undeclared scope (logged once). @everyone is never one: a
 // record that would make it one doesn't apply. The owner and Administrators, who count as Staff without a role of it, aren't told.
 func (s *Service) Roles(scope core.ScopeID) []snowflake.ID {
@@ -172,7 +172,7 @@ func (s *Service) Roles(scope core.ScopeID) []snowflake.ID {
 	snap := s.current()
 	var out []snowflake.ID
 	for id, r := range snap.roles {
-		if r.groups&snap.scopes[i] != 0 {
+		if r.groups&snap.scopes[i] != 0 || r.scopes&(1<<i) != 0 {
 			out = append(out, id)
 		}
 	}
@@ -186,37 +186,10 @@ func (s *Service) ScopeDeclared(scope core.ScopeID) bool {
 	return ok
 }
 
-// Assignment is scope's groups in force, named for a settings page (ADR 0018 §8): Staff and
-// Moderators by their catalog names, a custom group by its name; false for an undeclared scope.
-func (s *Service) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
-	i, declared := s.cat.scopeIdx[scope]
-	if !declared {
-		return core.ScopeAssignment{}, false
-	}
-	snap := s.current()
-	a := core.ScopeAssignment{
-		Label: s.cat.scopes[i].Label, Groups: make([]core.Msg, 0, len(snap.scopeGroups[i])), Default: !snap.scopeChanged[i],
-	}
-	for _, g := range snap.scopeGroups[i] {
-		a.Groups = append(a.Groups, groupName(snap, g))
-	}
-	return a, true
-}
-
-// groupName is g's name: a built-in group's catalog message, a custom group's own.
-func groupName(snap *snapshot, g core.GroupID) core.Msg {
-	switch g {
-	case core.GroupStaff:
-		return msgGroupStaff()
-	case core.GroupModerators:
-		return msgGroupModerators()
-	}
-	for _, rec := range snap.from.Groups {
-		if rec.ID == string(g) {
-			return core.Literal(rec.Name)
-		}
-	}
-	return core.Literal(string(g))
+// ScopeLabel is scope's label, and false for an undeclared scope.
+func (s *Service) ScopeLabel(scope core.ScopeID) (core.Msg, bool) {
+	sc, ok := s.cat.Scope(scope)
+	return sc.Label, ok
 }
 
 // Caps are the capabilities m holds, sorted.
@@ -293,7 +266,7 @@ func (s *Service) Explain(m core.Member) Explanation {
 		})
 	}
 	for i := range s.cat.scopes {
-		e.Scopes = append(e.Scopes, ScopeAnswer{ID: s.cat.scopes[i].ID, In: g&snap.scopes[i] != 0})
+		e.Scopes = append(e.Scopes, ScopeAnswer{ID: s.cat.scopes[i].ID, In: snap.in(i, &m)})
 	}
 	return e
 }

@@ -20,11 +20,11 @@ func TestSettingsSpec(t *testing.T) {
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
-	// The scopes close the sections their role list or rule was in (ADR 0018 §8).
+	// Each list stands where what it exempts from is (ADR 0032 §5), and closes its section without After.
 	wantScopes := []settings.ScopeRef{
-		{Scope: ScopeReferenceLimitExempt, Section: "references"},
-		{Scope: ScopeHintExempt, Section: "hints"},
-		{Scope: ScopeFixedNoPing, Section: "fixed"},
+		{Scope: ScopeReferenceLimitExempt, Section: "references", When: settings.When{Key: "references"}},
+		{Scope: ScopeHintExempt, Section: "hints", After: "hint_channels", When: settings.When{Key: "hints", Values: []string{"trial", "on"}}},
+		{Scope: ScopeFixedNoPing, Section: "fixed", When: settings.When{Key: "fixed_ping"}},
 	}
 	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, wantScopes) {
 		t.Errorf("scopes = %+v, want %+v", got, wantScopes)

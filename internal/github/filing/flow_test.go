@@ -264,8 +264,9 @@ func TestFlowRefusals(t *testing.T) {
 	}{
 		{"off", func(e *env) { e.set.Mode = ModeOff }, "Off."},
 		{"settings invalid", func(e *env) { e.s.Settings = nil }, "Off."},
-		{"not trusted", func(e *env) { e.set.Mode = ModeTrusted }, "Not allowed."},
-		{"not one of the only", func(e *env) { e.acc.only = []snowflake.ID{bob} }, "Not allowed."},
+		{"nobody selected", func(e *env) { e.set.Mode = ModeTrusted }, "Not allowed."},
+		{"not selected", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "Not allowed."},
+		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "Not allowed."},
 		{"new account", func(e *env) { e.set.AccountAge = maxAge * 3 }, "account is too new"},
 		{"new member", func(e *env) { e.set.MemberAge = maxAge * 3 }, "joined too recently"},
 		{"form off", func(e *env) { e.set.Forms = nil }, "No forms."},
@@ -296,11 +297,34 @@ func TestFlowRefusals(t *testing.T) {
 	}
 }
 
+// TestSelectedLimits: a selected member files within the limits like any other.
+func TestSelectedLimits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.set.Mode, e.set.MemberDaily, e.acc.only = ModeTrusted, 1, []snowflake.ID{alice}
+	e.file(alice, "First")
+	if got := e.command(alice, "new", ""); !strings.Contains(got.text, "Limit: 1 in 24 hours.") {
+		t.Errorf("/issue new: %q", got.text)
+	}
+}
+
+// TestEveryoneFiles: in the mode on nobody needs to be selected.
+func TestEveryoneFiles(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.acc.only = []snowflake.ID{bob}
+	e.file(alice, "First")
+	e.workFor(time.Minute)
+	e.wantMade("First")
+}
+
 func TestTrustedPassLimits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	e.acc.trusted = append(e.acc.trusted, alice)
+	e.acc.trusted, e.acc.only = []snowflake.ID{alice}, []snowflake.ID{alice}
 	e.set.Mode, e.set.MemberDaily, e.set.AccountAge = ModeTrusted, 1, maxAge*3
 	e.disc.Caches.AddMember(member(alice))
 	e.file(alice, "First")

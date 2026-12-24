@@ -70,7 +70,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 		field.ChannelTypes = wireChannelTypes(f.ChannelTypes)
 		// CheckSpec keeps a section's fields together.
 		if n := len(out.Sections); n == 0 || fields[i-1].Section.ID != f.Section.ID {
-			out.Sections = append(out.Sections, Section{Title: p.Text(f.Section), Fields: []Field{}, Scopes: []ScopeLine{}})
+			out.Sections = append(out.Sections, Section{Title: p.Text(f.Section), Fields: []Field{}, Scopes: []ScopeList{}})
 			ids = append(ids, f.Section.ID)
 		}
 		s := &out.Sections[len(out.Sections)-1]
@@ -80,26 +80,25 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 	return out, nil
 }
 
-// addScopes adds the group's scope lines to out: each under its section, after the fields; a
+// addScopes adds the group's scope lists to out, each under its section; a
 // section no field has gets a heading of its own, after the others. A scope the access service
-// doesn't know (never, for a registered module: the host refuses one) shows no line.
+// doesn't know (never, for a registered module: the host refuses one) shows none.
 func (a *API) addScopes(out *Group, ids []core.MsgID, scopes []settings.ScopeInfo, p settings.Printer) {
-	for _, sc := range scopes {
-		as, ok := a.scopes.Assignment(sc.Scope)
+	for i := range scopes {
+		sc := &scopes[i]
+		label, ok := a.scopes.ScopeLabel(sc.Scope)
 		if !ok {
 			continue
 		}
-		line := ScopeLine{Scope: string(sc.Scope), Label: p.Text(as.Label), Groups: make([]string, len(as.Groups)), IsDefault: as.Default}
-		for i, g := range as.Groups {
-			line.Groups[i] = p.Text(g)
-		}
 		k := slices.Index(ids, sc.Section.ID)
 		if k < 0 {
-			out.Sections = append(out.Sections, Section{Title: p.Text(sc.Section), Fields: []Field{}, Scopes: []ScopeLine{}})
+			out.Sections = append(out.Sections, Section{Title: p.Text(sc.Section), Fields: []Field{}, Scopes: []ScopeList{}})
 			ids = append(ids, sc.Section.ID)
 			k = len(ids) - 1
 		}
-		out.Sections[k].Scopes = append(out.Sections[k].Scopes, line)
+		out.Sections[k].Scopes = append(out.Sections[k].Scopes, ScopeList{
+			Scope: string(sc.Scope), Label: p.Text(label), After: sc.After, When: wireWhen(sc.When),
+		})
 	}
 }
 

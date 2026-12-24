@@ -103,9 +103,9 @@
   },
   "settings.scopes.label": "Exceptions",
   "@settings.scopes.label": {
-    "description": "Access setting label: exceptions whose groups differ from the default."
+    "description": "Access setting label: exceptions whose groups or roles differ from the default."
   },
-  "settings.scopes.help": "Each replaces an exception's default groups.",
+  "settings.scopes.help": "Each replaces an exception's default groups and roles.",
   "@settings.scopes.help": {
     "description": "Access setting help."
   },
@@ -123,6 +123,14 @@
   },
   "settings.scopes.groups.help": "Group IDs whose members it covers.",
   "@settings.scopes.groups.help": {
+    "description": "Access record field help."
+  },
+  "settings.scopes.roles.label": "Roles",
+  "@settings.scopes.roles.label": {
+    "description": "Access record field label: the roles assigned to an exception."
+  },
+  "settings.scopes.roles.help": "Members with any of them are covered.",
+  "@settings.scopes.roles.help": {
     "description": "Access record field help."
   },
   "cap_manage": "Manage access",

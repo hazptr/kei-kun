@@ -4,7 +4,7 @@ import type { Access, Check } from "@/api/gen/accessapi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { roleText } from "./access-grants";
+import { roleText } from "./access-members";
 import { accessHistory, groupName, useAccessCheck } from "./access-model";
 import { useNow } from "./clock";
 import { ListState } from "./list";

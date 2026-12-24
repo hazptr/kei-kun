@@ -157,7 +157,7 @@ func TestSavedCommandsUpgraded(t *testing.T) {
 	}
 }
 
-// TestSavedCommandsRollback: the block of docs/operations.md for a version that has 00066: Down and the
+// TestSavedCommandsRollback: the block of docs/operations.md for a version that has 00066 (and so neither 00068): Down and the
 // version's row in one transaction, twice, give the old document back, and the next upgrade migrates again. Down of 00063 after
 // it leaves nothing the version before that doesn't know; upgrading from there is TestOneSwitchRollback.
 func TestSavedCommandsRollback(t *testing.T) {
@@ -166,7 +166,7 @@ func TestSavedCommandsRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"for m in 00067_saved_commands; do", "IN (67)"} {
+	for _, want := range []string{"for m in 00068_who_can_file 00067_saved_commands; do", "IN (67, 68)"} {
 		if !strings.Contains(string(doc), want) {
 			t.Errorf("operations.md lacks %s", want)
 		}
@@ -174,7 +174,8 @@ func TestSavedCommandsRollback(t *testing.T) {
 	pool, _ := migratedDB(t)
 	up, down := savedCommandsMigration(t)
 	log := slog.New(slog.DiscardHandler)
-	block := "BEGIN;" + down + forgetSavedCommands + "COMMIT;"
+	_, filingDown := whoCanFile(t)
+	block := "BEGIN;" + filingDown + down + forgetSavedCommands + forgetWhoCanFile + "COMMIT;"
 	const old, upgraded = `{"saved_timeouts": [` + calmTimeout + `]}`, `{"saved_commands": [` + calmCommand + `]}`
 	put(t, pool, testGuild, map[string]string{"mod": old, "tags": `{"prefix": "?"}`, "modules": `{"tags": "on"}`})
 	runSQL(t, pool, up)

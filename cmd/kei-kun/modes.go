@@ -338,7 +338,7 @@ func (v modesView) Modules() dashboard.ModuleModes {
 			Running: v.running[f.Name], Stored: stored[f.Name], Group: v.text.groups[f.Name],
 		}
 		if i := slices.IndexFunc(mods, func(s staticModule) bool { return s.name == f.Name }); i >= 0 {
-			m.OffNote, m.OnNote, m.Access = mods[i].offNote, mods[i].onNote, mods[i].declares()
+			m.OffNote, m.OnNote = mods[i].offNote, mods[i].onNote
 		}
 		out.Features = append(out.Features, m)
 	}

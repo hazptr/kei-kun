@@ -75,8 +75,8 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
 | `rank_answers`, `leaderboard_answers` | `private` | Where [`/rank`](#rank) and [`/leaderboard`](#leaderboard) answer: `private` or `public` ([Post here](commands.md#post-here)). |
 
-The settings page shows `levels.no_xp`'s groups as a read-only line under Exceptions, after
-`exempt_channels`; they are edited in the `access` group.
+*No XP for* on the same page, under Exceptions after `exempt_channels`, is the scope `levels.no_xp`, stored in the
+`access` group.
 
 ## Saving XP
 

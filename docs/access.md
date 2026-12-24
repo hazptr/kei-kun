@@ -18,7 +18,7 @@ A member holds a capability when:
    (Discord enforces the same for the action itself). Refused then: `Missing: Ban Members.`
 
 The grant in force is the stored override for the capability, else its default (the catalog below).
-A member is in a scope when they are in one of the scope's groups.
+A member is in a scope when one of their roles is among the scope's, or they are in one of its groups.
 
 ## Groups
 
@@ -49,7 +49,7 @@ and Administrators, and the member actions only those Discord lets act by hand.
 | `moderator_roles` | Moderators' roles |
 | `groups` | custom groups: `id`, `name`, `roles` |
 | `grants` | overrides of a capability's default, whole: `capability`, `groups`, `roles`, `hand`; no subjects is the owner and Administrators only |
-| `scopes` | overrides of a scope's default: `scope`, `groups` |
+| `scopes` | overrides of a scope's default, whole: `scope`, `groups`, `roles` (at most 25); neither is nobody |
 
 It is edited on the dashboard's [Access page](#the-access-page); the Settings pages don't show it.
 The CLI ([configuration](configuration.md#settings-cli)) is the fallback without the dashboard. The
@@ -67,7 +67,7 @@ kei-kun settings set access grants 'mod.warn groups=staff'
   with the CLI; the bot keeps the owner and Administrators only until a restart.
 - **A record the running code can't apply** (its capability or scope is gone, the capability is
   locked, `hand` on one without a permission, a grant reaching `@everyone` for a capability not
-  marked everyone OK, a scope record naming a group that holds `@everyone`) is skipped on its own: its capability or scope runs on its default, and the health row is Degraded,
+  marked everyone OK, a scope record naming `@everyone` or a group that holds it) is skipped on its own: its capability or scope runs on its default, and the health row is Degraded,
   naming it. Nothing removes it automatically; the Access page lists it with *Remove*.
 
 ## The Access page
@@ -79,20 +79,24 @@ module's capabilities and scopes appear there without a page of their own.
   capability with yes or no and why (Owner, Administrator, the groups and roles, `@everyone`, the
   hand permission, or the permission missing), and every scope.
 - **Groups**: Staff's and Moderators' roles, custom groups (create, rename, roles, delete; a group
-  a grant or scope names can't be deleted). An empty Moderators group shows a notice here and on
+  a grant or scope names can't be deleted). A new group's ID is made from its name. An empty Moderators group shows a notice here and on
   the Overview.
-- **Capabilities**, by module: the grant in force (groups, roles, *Members with Ban Members* for
-  hand), *Default* or *Changed* with *Reset*, marks for dangerous, locked, sensitive and everyone
+- **Permissions**, a closed row per feature, its settings' among them: the grant in force (groups and
+  roles in one list, *Members with Ban Members* for hand), *Default* or *Not default* with *Reset*, marks for dangerous, locked, sensitive and everyone
   OK, *Also needs Ban Members* for a required permission, and *Picker: Ban Members* under a
   capability gating a command Discord's picker hides ([below](#discords-command-permissions)).
   Widening a dangerous grant asks to confirm. `@everyone` is offered only to an everyone-OK grant.
-- **Exceptions**: the groups assigned, *Default* or *Changed*, editable by the scope's editor (the
-  module's settings capability).
+  Roles that hold a permission but can't open the dashboard are named under it, with *Allow dashboard*
+  (grants them `dashboard.use`; `access.manage`).
+- **Exceptions**, under the permissions of their feature: each scope and who is in it, read-only, linking to
+  the feature's page, which [changes it](#scopes-on-settings-pages).
 - **Not applied**: stale and ignored records, each with *Remove*.
 - **History**: the group's revisions, who saved each and what changed.
+- **Show setting IDs** shows the IDs of groups, capabilities and scopes; `/access#<ID>` leads to one (a
+  group's is `group.<ID>`, a feature's its name).
 
 Each row saves on its own. Groups, grants, *Remove* and any change to a record not applied need
-`access.manage` (the owner and Administrators); a scope needs its editor, judged on what the member
+`access.manage` (the owner and Administrators); a scope needs its editor, wherever it is changed, judged on what the member
 holds now; the server checks every change against the revision it
 was made on (a row someone else changed meanwhile keeps the edit and offers
 [**Discard and reload**](dashboard.md#changed-elsewhere); other rows don't hold a save up) and refuses one that would leave a record the bot
@@ -128,11 +132,19 @@ grants.
 
 ## Scopes on settings pages
 
-Each scope shows on its module's settings page as a read-only line naming the groups assigned to
-it, where the module's own role list used to be: `antispam.exempt` under Anti-spam's Exceptions,
-`levels.no_xp` under Levels' Exceptions, `github.reference_limit_exempt` under Issue links,
-`github.hint_exempt` under Issue hints and `github.fixed_no_ping` under Fix notices. No feature has a role list of its own: a role a feature should
-skip goes in a custom group assigned to the scope.
+Each scope is a list on its feature's settings page, beside the settings it goes with, and is changed
+there: groups and roles, picked from one list. `mod.protected` and `mod.lock_exempt` are under Moderation's
+Exceptions, `antispam.exempt` under Anti-spam's, `levels.no_xp` under Levels', `github.hint_exempt` under
+Issue hints, `github.reference_limit_exempt` under Issue links, `github.fixed_no_ping` under Fix notices,
+`github.filing_only` and `github.filing_trusted` on the *Filing* tab, and `autoresp.exempt` alone on Auto
+responses' *Settings* tab. A list that counts only with some choice of a setting shows with that choice.
+
+- **Who may change one** is its editor, as the catalog names it: `settings.<feature>`, or `access.manage` for
+  `mod.protected`, `mod.lock_exempt` and `autoresp.exempt`. Everyone else with `settings.view` reads it.
+- **Saving** goes with the page's settings ([Settings pages](dashboard.md#settings-pages)). The list itself is a
+  record of the `access` group: its history is the Access page's.
+- `@everyone` is in no list, directly or through a group.
+- No feature has a list of members of its own.
 
 Two lists of roles are kept where they are used: a tag's *Allowed roles*, and the *Roles* of a
 [saved command](commands.md#saved-commands), a second way to that one warning, timeout or kick beside `mod.warn`, `mod.timeout`
@@ -145,7 +157,7 @@ Defaults: groups, `hand` (holding the permission grants it), or the owner and Ad
 (`–`). Flags: **locked** (no grant may name it), **dangerous** (hard to undo), **sensitive** (reads
 other members' content), **everyone OK** (may be granted to `@everyone`). Any other grant reaching
 `@everyone` is refused, or ignored when stored. A scope's editor is the capability
-that may change its groups.
+that may change who is in it.
 
 <!-- catalog:start (generated by TestAccessDocCatalog; GOLDEN_UPDATE=1 rewrites it) -->
 
@@ -211,7 +223,7 @@ that may change its groups.
 | `github.hint_exempt` | github | No issue hints for | staff | `settings.github` |
 | `github.reference_limit_exempt` | github | No issue link limit for | staff | `settings.github` |
 | `github.fixed_no_ping` | github | No fix notice pings for | staff | `settings.github` |
-| `github.filing_trusted` | github | Trusted members | staff | `settings.filing` |
-| `github.filing_only` | github | Filing only for | – | `settings.filing` |
+| `github.filing_trusted` | github | No filing limits for | staff | `settings.filing` |
+| `github.filing_only` | github | Can file | – | `settings.filing` |
 
 <!-- catalog:end -->

@@ -117,7 +117,7 @@
   },
   "settings.section.exemptions": "Exceptions",
   "@settings.section.exemptions": {
-    "description": "Anti-spam settings section: the line naming the groups anti-spam skips (the antispam.exempt exception), edited on the Access page."
+    "description": "Anti-spam settings section: the groups and roles anti-spam skips (the antispam.exempt exception)."
   },
   "settings.honeypot_channel.label": "Honeypot channel",
   "@settings.honeypot_channel.label": {

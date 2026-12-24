@@ -47,7 +47,7 @@ It skips a message entirely, with neither check, when the sender is:
 - **exempt**: the server owner (from the guild cache), a member whose server-wide permissions (from
   the cached roles) include Administrator, or a member in the scope `antispam.exempt`
   ([access.md](access.md#catalog); Staff by default, its groups changed with `settings.antispam`;
-  members who aren't staff, such as trusted regulars, go in a custom group assigned to it).
+  members who aren't staff, such as trusted regulars, go in the list by a role or a custom group).
   The owner and Administrators are skipped whatever the scope holds. Moderator permissions alone
   (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't put a member in a group, so
   anti-spam acts on a moderator outside the scope like on anyone else.
@@ -442,8 +442,8 @@ anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads O
 
 Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
 Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
-honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page shows the
-scope's groups as a read-only line under Exceptions; they are edited in the `access` group.
+honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page
+has the list under Exceptions; it is stored in the `access` group.
 
 ## Configuration
 

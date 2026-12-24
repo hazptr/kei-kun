@@ -322,13 +322,13 @@ func TestMayStillFile(t *testing.T) {
 	}{
 		{"blocked", func(e *env) {
 			call[Block](e, "POST "+PathBlocks, NewBlock{UserID: alice, Days: 7, Reason: "spam"})
-		}, "rejected blocked", "Not filed: not allowed."},
+		}, "rejected blocked", "Not filed: you can't file issues now."},
 		{"left, kicked or banned", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, discordtest.ErrUnknownMember) }, "rejected left", "Not filed: member left the server."},
 		{"account deleted", func(e *env) {
 			e.rest.Fail(discordtest.MethodGetMember, &rest.Error{Code: rest.JSONErrorCodeUnknownUser, Response: &http.Response{StatusCode: http.StatusNotFound}})
 		}, "rejected left", "Not filed: member left the server."},
-		{"outside the scope", func(e *env) { e.acc.only = []snowflake.ID{bob} }, "rejected not_allowed", "Not filed: not allowed."},
-		{"not trusted now", func(e *env) { e.set.Mode = ModeTrusted }, "queued untrusted", ""},
+		{"not a selected member now", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "rejected not_allowed", "Not filed: you can't file issues now."},
+		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "rejected not_allowed", "Not filed: you can't file issues now."},
 		{"Discord doesn't say", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, errors.New("503")) }, "queued discord", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -393,7 +393,7 @@ func TestBlock(t *testing.T) {
 			t.Errorf("%s: %q", what, got.text)
 		}
 	}
-	if got := e.command(alice, "mine", ""); !strings.Contains(got.text, "Not filed: not allowed.") || strings.Contains(got.text, "block") {
+	if got := e.command(alice, "mine", ""); !strings.Contains(got.text, "Not filed: you can't file issues now.") || strings.Contains(got.text, "block") {
 		t.Errorf("mine %q", got.text)
 	}
 
@@ -666,7 +666,7 @@ func TestFilings(t *testing.T) {
 	}
 	e.failed("D")
 	e.set.Mode = ModeTrusted
-	e.acc.trusted = []snowflake.ID{bob}
+	e.acc.only = []snowflake.ID{bob}
 	e.file(bob, "E")
 	e.set.Mode = ModeOff
 	e.work()

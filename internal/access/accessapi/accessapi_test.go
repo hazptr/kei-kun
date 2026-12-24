@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -197,7 +198,11 @@ func newEnvWith(t *testing.T, roles cache.Caches, pre func(pool *pgxpool.Pool)) 
 		Posts: p, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer(language.English)},
 		Picker:  func() map[core.CapID]bool { return map[core.CapID]bool{capBan: true} },
-		Log:     log,
+		Home: func(c core.CapID) (string, bool) {
+			home, ok := map[core.CapID]string{capEdit: "test", capStatus: "nothing"}[c]
+			return home, ok
+		},
+		Log: log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -359,6 +364,13 @@ func TestGet(t *testing.T) {
 			scope = s
 		}
 	}
+	// settings.test stands with the test feature, after its own; a home that isn't there moves nothing.
+	if d := got.Declarers[0]; d.Name != "test" || len(d.Caps) != 5 || d.Caps[4].ID != string(capEdit) || d.Caps[2].ID != string(capStatus) {
+		t.Errorf("test's permissions = %+v", d.Caps)
+	}
+	if slices.ContainsFunc(got.Declarers, func(d accessapi.Declarer) bool { return d.Name == "settings" }) {
+		t.Error("a feature without a permission left is shown")
+	}
 	if c := caps[string(capBan)]; !c.Dangerous || !c.Required || !c.Picker || c.Permission == "" || c.Changed {
 		t.Errorf("test.ban = %+v", c)
 	}
@@ -368,7 +380,8 @@ func TestGet(t *testing.T) {
 	if c := caps[string(capStatus)]; !c.EveryoneOK {
 		t.Errorf("test.status = %+v", c)
 	}
-	if scope.ID != string(scopeExem) || scope.Editable || scope.Editor != string(capEdit) {
+	want := accessapi.Members{Groups: []string{"staff"}, Roles: []snowflake.ID{}}
+	if scope.ID != string(scopeExem) || scope.Editable || scope.Editor != string(capEdit) || !reflect.DeepEqual(scope.Members, want) || !reflect.DeepEqual(scope.Default, want) {
 		t.Errorf("scope for staff = %+v", scope)
 	}
 
@@ -384,6 +397,18 @@ func TestGet(t *testing.T) {
 	if !decode[accessapi.Access](t, rec).Manage {
 		t.Error("admin can't manage")
 	}
+}
+
+// scopeOf is the one scope of the page in rec.
+func scopeOf(t *testing.T, rec *httptest.ResponseRecorder) accessapi.Scope {
+	t.Helper()
+	for _, d := range decode[accessapi.Access](t, rec).Declarers {
+		if len(d.Scopes) > 0 {
+			return d.Scopes[0]
+		}
+	}
+	t.Fatal("no scope")
+	return accessapi.Scope{}
 }
 
 // TestPatchAuthorised: every difference outside scopes needs access.manage; a scope record,
@@ -403,6 +428,7 @@ func TestPatchAuthorised(t *testing.T) {
 		{"grant", editor(), accessapi.Patch{Grants: []accessapi.GrantRecord{{Capability: string(capView), Groups: []string{"moderators"}}}}, access.CapManage},
 		{"reset key", editor(), accessapi.Patch{ResetKeys: []string{"scopes"}}, access.CapManage},
 		{"scope by staff", staff(), accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"moderators"}}}}, capEdit},
+		{"scope roles by staff", staff(), accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"staff"}, Roles: []snowflake.ID{plainRole}}}}, capEdit},
 		{"scope with a grant", editor(), accessapi.Patch{
 			Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"moderators"}}},
 			Grants: []accessapi.GrantRecord{{Capability: string(capView), Groups: []string{"moderators"}}},
@@ -439,6 +465,18 @@ func TestPatchAuthorised(t *testing.T) {
 		t.Errorf("revision %d, want 3", v)
 	}
 
+	// So a role alone, which is in force at once and leaves the groups as sent.
+	rec, _ = e.patch(t, editor(), accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"staff"}, Roles: []snowflake.ID{plainRole}}}})
+	wantStatus(t, rec, http.StatusOK, "")
+	if sc := scopeOf(t, rec); !sc.Changed || !reflect.DeepEqual(sc.Members, accessapi.Members{Groups: []string{"staff"}, Roles: []snowflake.ID{plainRole}}) {
+		t.Errorf("scope after a role was added: %+v", sc)
+	}
+	if !e.svc.In(core.Member{UserID: memberID, RoleIDs: []snowflake.ID{plainRole}}, scopeExem) {
+		t.Error("the saved role isn't in the scope")
+	}
+	rec, _ = e.patch(t, editor(), accessapi.Patch{ResetScopes: []string{string(scopeExem)}})
+	wantStatus(t, rec, http.StatusOK, "")
+
 	// The admin changes the rest; the revision is the dashboard's, by the admin.
 	rec, _ = e.patch(t, admin(), accessapi.Patch{
 		StaffRoles: ids(staffRole, plainRole),
@@ -447,7 +485,7 @@ func TestPatchAuthorised(t *testing.T) {
 	})
 	wantStatus(t, rec, http.StatusOK, "")
 	got := decode[accessapi.Access](t, rec)
-	if got.Revision != 4 || got.UpdatedBy != adminID.String() || got.Via != settings.ViaDashboard {
+	if got.Revision != 6 || got.UpdatedBy != adminID.String() || got.Via != settings.ViaDashboard {
 		t.Errorf("after save: revision %d by %s via %s", got.Revision, got.UpdatedBy, got.Via)
 	}
 	if ok, _ := e.svc.Check(core.Member{UserID: memberID, RoleIDs: []snowflake.ID{helpRole}}, capView); !ok {
@@ -534,6 +572,14 @@ func TestPatchRefused(t *testing.T) {
 			Groups: []accessapi.GroupRecord{{ID: "all", Name: "All", Roles: []snowflake.ID{guild}}},
 			Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"all"}}},
 		}, code: accessapi.CodeRefused, field: "scopes.test.exempt"},
+		{
+			name: "scope with @everyone directly", p: accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Roles: []snowflake.ID{plainRole, guild}}}},
+			code: accessapi.CodeRefused, field: "scopes.test.exempt", text: "Exempt: would include @everyone",
+		},
+		{
+			name: "unknown role in a scope", p: accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Roles: []snowflake.ID{999}}}},
+			code: webapi.CodeValidation, field: "scopes.test.exempt",
+		},
 		{
 			name: "locked", p: accessapi.Patch{Grants: []accessapi.GrantRecord{{Capability: string(access.CapManage), Roles: []snowflake.ID{plainRole}}}},
 			code: accessapi.CodeRefused, field: "grants.access.manage",
@@ -673,6 +719,7 @@ func TestModLogPost(t *testing.T) {
 		{"group added", accessapi.Patch{Groups: []accessapi.GroupRecord{{ID: "helpers", Name: "Help*ers*", Roles: []snowflake.ID{helpRole}}}}, []string{"Help", "<@&23>"}},
 		{"grant", accessapi.Patch{Grants: []accessapi.GrantRecord{{Capability: string(capBan), Groups: []string{"helpers"}, Hand: false}}}, []string{"Ban", "Help"}},
 		{"scope", accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"helpers"}}}}, []string{"Exempt"}},
+		{"scope role", accessapi.Patch{Scopes: []accessapi.ScopeRecord{{Scope: string(scopeExem), Groups: []string{"helpers"}, Roles: []snowflake.ID{plainRole}}}}, []string{"Exempt", "<@&24>"}},
 		{"group removed", accessapi.Patch{ResetGrants: []string{string(capBan)}, ResetScopes: []string{string(scopeExem)}, RemoveGroups: []string{"helpers"}}, []string{"Ban", "Exempt"}},
 		{"reset", accessapi.Patch{ResetKeys: []string{"staff_roles"}}, []string{"Staff", "<@&21>"}},
 		{"renamed", accessapi.Patch{Groups: []accessapi.GroupRecord{{ID: "other", Name: "x"}}}, []string{"x"}},

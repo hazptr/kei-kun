@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -39,18 +40,20 @@ func ownPages(guild snowflake.ID, set botSettings, pick *i18n.Locales, acc *acce
 
 // accessPage builds the dashboard's Access page API over the registered access group: the
 // member check reads the member over REST as the dashboard's access check does, declarers are
-// named by their module's label on its page (else their settings group's title), and
+// named by their module's label on its page (else their settings group's title), a settings
+// capability stands with its group's module, and
 // the picker note comes from the commands' registration.
 func accessPage(guild snowflake.ID, set botSettings, acc *access.Service, client *bot.Client, ppl *people.Resolver,
 	posts *logpost.Poster, pick *i18n.Locales, picker func() map[core.CapID]bool, log *slog.Logger,
 ) (*accessapi.API, error) {
 	var g *settings.Group
-	titles := map[string]core.Msg{}
+	titles, homes := map[string]core.Msg{}, map[core.CapID]string{}
 	for _, sg := range set.groups {
 		if sg.Name() == access.Name {
 			g = sg
 		}
 		titles[sg.Module()] = sg.Title()
+		homes[settingsapi.CapGroup(sg.Name())] = sg.Module()
 	}
 	if g == nil {
 		return nil, errors.New("access page: no access settings group")
@@ -68,6 +71,10 @@ func accessPage(guild snowflake.ID, set botSettings, acc *access.Service, client
 		Titles: func(name string) (core.Msg, bool) {
 			m, ok := titles[name]
 			return m, ok
+		},
+		Home: func(c core.CapID) (string, bool) {
+			name, ok := homes[c]
+			return name, ok
 		},
 		Picker: picker, Log: log,
 	})

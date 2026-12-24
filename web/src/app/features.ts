@@ -87,7 +87,8 @@ const moved: Readonly<Record<string, string>> = {
   "shared.log_member_updates": "modlog",
 };
 
-/** The page that edits a settings group, at `key` when one is given. */
+/** The page that edits a settings group, at `key` when one is given: a setting or a list of members. A
+ * feature without a group goes by its name. */
 export function settingsPage(pages: readonly FeaturePage[], group: string, key = ""): string {
   const at = key === "" ? "" : `#${key}`;
   if (group === "access") {
@@ -104,7 +105,7 @@ export function settingsPage(pages: readonly FeaturePage[], group: string, key =
         x.groups?.includes(name) === true ||
         (feature.group === name && x.settings?.includes(key) === true),
     );
-    if (tab !== undefined || feature.group === name) {
+    if (tab !== undefined || (feature.group === "" ? feature.name : feature.group) === name) {
       return `/m/${feature.name}/${tab?.path ?? settingsTab}${at}`;
     }
   }

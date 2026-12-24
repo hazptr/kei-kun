@@ -71,7 +71,7 @@ One idea has one word, in the bot and on the dashboard, in English and in a tran
 | Feature | what can be Off, Shadow or On | module (code, the CLI and logs keep it) |
 | Service | a part of the bot nobody switches | module |
 | Shadow | only logged, not done | trial, silent, shadow mode |
-| Permission | what a group may do in the bot; Discord's own is a *Discord permission* | capability, grant, scope |
+| Permission | what a group or role may do in the bot; Discord's own is a *Discord permission* | capability, grant, scope |
 | Group | a set of roles | role group |
 | Exception | members a feature treats differently, labelled *No … for* | scope, exempt |
 | Ignored | channels, labels or names a feature skips; never members | left out |

@@ -419,9 +419,7 @@ type noScopes struct{}
 
 func (noScopes) Label(core.CapID) (core.Msg, bool) { return core.Msg{}, false }
 
-func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
-	return core.ScopeAssignment{}, false
-}
+func (noScopes) ScopeLabel(core.ScopeID) (core.Msg, bool) { return core.Msg{}, false }
 
 // TestSettingsHistory: a save shows in the history with its author, and an earlier revision's
 // values saved again are the next revision; a stale one is refused as any change.

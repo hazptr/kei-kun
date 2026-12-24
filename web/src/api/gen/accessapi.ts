@@ -66,7 +66,7 @@ export interface Access {
    */
   groups: Group[];
   /**
-   * Declarers are the capabilities and scopes, by declarer in the catalog's order.
+   * Declarers are the capabilities and scopes, by declarer in the catalog's order; none is empty.
    */
   declarers: Declarer[];
   /**
@@ -110,7 +110,8 @@ export interface Group {
   usedBy: string[];
 }
 /**
- * Declarer is one module's (or the dashboard's, the settings', access's) declarations.
+ * Declarer is one module's (or the dashboard's, the settings', access's) declarations; a module's
+ * settings capabilities are among its own.
  */
 export interface Declarer {
   name: string;
@@ -173,24 +174,31 @@ export interface Scope {
   id: string;
   label: string;
   help: string;
-  default: string[];
+  default: Members;
   /**
-   * Groups are the groups in force: the stored record's when it applies, else the default.
+   * Members are who is in it: the stored record's when it applies, else the default.
    */
-  groups: string[];
+  members: Members;
+  /**
+   * Changed: a stored record applies.
+   */
   changed: boolean;
   /**
-   * Stored is the stored record's groups, applied or not; null none.
+   * Ignored is why the stored record doesn't apply, rendered; "" when it does or there is none.
    */
-  stored: string[] | null;
   ignored: string;
   /**
-   * Editor is the capability that changes it, EditorLabel its label; Editable whether the
-   * viewer holds it.
+   * Editor is the capability that changes it; Editable whether the viewer may.
    */
   editor: string;
-  editorLabel: string;
   editable: boolean;
+}
+/**
+ * Members are who is in a scope: groups, and roles of their own.
+ */
+export interface Members {
+  groups: string[];
+  roles: string[];
 }
 /**
  * Skipped is a stored record the running code doesn't apply.
@@ -239,11 +247,12 @@ export interface GrantRecord {
   hand: boolean;
 }
 /**
- * ScopeRecord is an override of a scope's default groups.
+ * ScopeRecord is an override of a scope's default, whole; no subjects is nobody.
  */
 export interface ScopeRecord {
   scope: string;
   groups: string[];
+  roles: string[];
 }
 /**
  * Check is GET /api/access/check/{user}: what the member holds now, from Discord and the

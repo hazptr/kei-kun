@@ -80,32 +80,32 @@ export interface Group {
   sections: Section[];
 }
 /**
- * Section is one heading of a group's form, its fields in spec order, then its scope lines.
+ * Section is one heading of a group's form, its fields and scope lists in spec order.
  */
 export interface Section {
   title: string;
   fields: Field[];
   /**
-   * Scopes are the module's scopes shown under the heading: read-only, edited on the Access
-   * page (ADR 0018 §8). [] none.
+   * Scopes are the module's scopes edited under the heading (ADR 0032 §5). [] none.
    */
-  scopes: ScopeLine[];
+  scopes: ScopeList[];
 }
 /**
- * ScopeLine is one of the module's scopes on its settings page: who the feature applies to
- * differently, by role group.
+ * ScopeList is one of the module's scopes on its settings page: who the feature applies to
+ * differently. Who that is, and whether the viewer may change it, is the Access page's API's
+ * (accessapi.Scope), which saves it too.
  */
-export interface ScopeLine {
+export interface ScopeList {
   scope: string; // its ID ("antispam.exempt")
   label: string;
   /**
-   * Groups are the names of the groups assigned to it, in order; [] none.
+   * After is the key of the section's field the list follows; "" for the last one.
    */
-  groups: string[];
+  after: string;
   /**
-   * IsDefault: the scope runs on its default groups (no override in the access document).
+   * When is the choice of a setting of the group the list counts with; null none.
    */
-  isDefault: boolean;
+  when: When | null;
 }
 /**
  * KindBool is a boolean.

@@ -37,21 +37,27 @@ type Spec[T core.Settings] struct {
 	Scopes []ScopeRef
 }
 
-// ScopeRef places one of the module's scopes in its group's form (ADR 0018 §8): a read-only line
-// naming the groups assigned to the scope, which the Access page edits. It stores nothing and no
-// editor sets it; it is what the form shows where a role list of the feature's own used to be.
+// ScopeRef places one of the module's scopes in its group's form (ADR 0032 §5): the list of who is
+// in it, edited there. The group stores nothing of it: the access document does, saved through the
+// Access page's API and by the scope's own editor.
 type ScopeRef struct {
 	// Scope is the group's module's scope ("<module>.<name>").
 	Scope core.ScopeID
-	// Section is the key of the heading the line sits under, after the section's fields; a
-	// section no field names is a heading of its own, after the fields' sections.
+	// Section is the key of the heading the list sits under; a section no field names is a heading
+	// of its own, after the fields' sections.
 	Section string
+	// After is the key of the section's field the list follows; "" puts it after the last one.
+	After string
+	// When names the setting the list depends on, as Opts.When; zero: it always counts.
+	When When
 }
 
 // ScopeInfo is a ScopeRef with its heading resolved (Group.Scopes).
 type ScopeInfo struct {
 	Scope   core.ScopeID
 	Section core.Msg
+	After   string
+	When    When
 }
 
 // Field is one setting of T. Built by the constructors in this package; its other methods are

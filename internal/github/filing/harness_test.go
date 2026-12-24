@@ -525,7 +525,7 @@ func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, _ int64, title string,
 
 func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }
 
-// fakeAccess has the users of its scopes; only nil leaves ScopeOnly without a group.
+// fakeAccess has the users of its scopes.
 type fakeAccess struct{ trusted, only []snowflake.ID }
 
 func (f *fakeAccess) In(m core.Member, s core.ScopeID) bool {
@@ -533,14 +533,6 @@ func (f *fakeAccess) In(m core.Member, s core.ScopeID) bool {
 		return slices.Contains(f.trusted, m.UserID)
 	}
 	return slices.Contains(f.only, m.UserID)
-}
-
-func (f *fakeAccess) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
-	a := core.ScopeAssignment{}
-	if f.only != nil {
-		a.Groups = []core.Msg{core.Literal("Testers")}
-	}
-	return a, true
 }
 
 // fakeDMs records the DMs, "user: text", which end in state, and their nonces.

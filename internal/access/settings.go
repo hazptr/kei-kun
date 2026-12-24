@@ -25,7 +25,7 @@ const (
 	// MaxCustomGroups is the most custom groups the document holds: with the two built-in ones,
 	// 22 of the snapshot's 64 group bits.
 	MaxCustomGroups = 20
-	// MaxGroupRoles is the most roles one group (or a grant record) names: the role pickers'
+	// MaxGroupRoles is the most roles one group (or a grant or scope record) names: the role pickers'
 	// limit.
 	MaxGroupRoles = 25
 	// MaxGroupID and MaxGroupName bound a custom group's ID and name, in characters.
@@ -62,10 +62,11 @@ type GrantRecord struct {
 	Hand       bool
 }
 
-// ScopeRecord overrides one scope's default groups.
+// ScopeRecord overrides one scope's default, whole. No subjects is nobody.
 type ScopeRecord struct {
 	Scope  string
 	Groups []string
+	Roles  []snowflake.ID
 }
 
 // SettingsSpec describes the access group for guild (its ID is @everyone's, which the built-in
@@ -95,6 +96,7 @@ func SettingsSpec(guild snowflake.ID) settings.Spec[Settings] {
 			settings.Records(keyScopes, func(s *Settings) *[]ScopeRecord { return &s.Scopes }, []settings.Field[ScopeRecord]{
 				settings.String("scope", func(r *ScopeRecord) *string { return &r.Scope }, settings.Opts{NaturalKey: true, MaxLen: maxIDLen}),
 				settings.NameList("groups", func(r *ScopeRecord) *[]string { return &r.Groups }, settings.Opts{}),
+				settings.Roles("roles", func(r *ScopeRecord) *[]snowflake.ID { return &r.Roles }, settings.Opts{}),
 			}, settings.Opts{Section: overrides, MaxItems: maxCaps}),
 		},
 	}
@@ -151,6 +153,7 @@ func (s Settings) Validate() error {
 		n := i + 1
 		errs = append(errs, checkRecordID(keyScopes, "scope", n, r.Scope, scopes)...)
 		errs = append(errs, checkGroupRefs(core.ItemField(keyScopes, n, "groups"), r.Groups, defined)...)
+		errs = append(errs, checkRoles(core.ItemField(keyScopes, n, "roles"), r.Roles)...)
 	}
 	return errors.Join(errs...)
 }

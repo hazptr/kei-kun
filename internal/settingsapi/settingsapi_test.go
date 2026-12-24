@@ -256,7 +256,7 @@ func (n titled) Title() core.Msg {
 	return core.Msg{ID: core.MsgID(string(n) + ".settings.title"), Pattern: "Sample"}
 }
 
-// scopeNames names the scopes "sample.exempt" (Staff and a custom group, changed) and
+// scopeNames names the scopes "sample.exempt" and
 // "sample.quiet" (none, default); others are undeclared.
 type scopeNames struct{}
 
@@ -278,16 +278,14 @@ func (scopeNames) Label(c core.CapID) (core.Msg, bool) {
 	return core.Msg{}, false
 }
 
-func (scopeNames) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
+func (scopeNames) ScopeLabel(scope core.ScopeID) (core.Msg, bool) {
 	switch scope {
 	case "sample.exempt":
-		return core.ScopeAssignment{
-			Label: core.Msg{ID: "sample.scope_exempt", Pattern: "Exempt"}, Groups: []core.Msg{core.Literal("Staff"), core.Literal("Bots")},
-		}, true
+		return core.Msg{ID: "sample.scope_exempt", Pattern: "Exempt"}, true
 	case "sample.quiet":
-		return core.ScopeAssignment{Label: core.Msg{ID: "sample.scope_quiet", Pattern: "Quiet"}, Groups: []core.Msg{}, Default: true}, true
+		return core.Msg{ID: "sample.scope_quiet", Pattern: "Quiet"}, true
 	default:
-		return core.ScopeAssignment{}, false
+		return core.Msg{}, false
 	}
 }
 
@@ -1115,5 +1113,35 @@ func TestNew(t *testing.T) {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)
 		}
+	}
+}
+
+// TestScopeLists: a group's member lists are listed in their sections with the field each follows and
+// the choice it needs, one in no field's section after the others, and one no module declares not at all.
+func TestScopeLists(t *testing.T) {
+	t.Parallel()
+	spec := sampleSpec()
+	spec.Scopes = []settings.ScopeRef{
+		{Scope: "sample.quiet", Section: "exemptions"},
+		{Scope: "sample.exempt", Section: "behaviour", After: "mode", When: settings.When{Key: "mode", Values: []string{"b"}}},
+		{Scope: "sample.gone", Section: "behaviour"},
+	}
+	staff, _ := viewers()
+	rec, _ := call(t, newAPI(t, english(t), describe(t, spec)), staff, http.MethodGet, settingsapi.PathGroups, "", "")
+	got := map[string][]settingsapi.ScopeList{}
+	sections := decode[settingsapi.Index](t, rec).Groups[0].Sections
+	for _, s := range sections {
+		if s.Scopes == nil {
+			t.Errorf("%s: null for no list", s.Title)
+		}
+		got[s.Title] = s.Scopes
+	}
+	want := map[string][]settingsapi.ScopeList{
+		"Limits":     {},
+		"Behaviour":  {{Scope: "sample.exempt", Label: "Exempt", After: "mode", When: &settingsapi.When{Key: "mode", Values: []string{"b"}}}},
+		"Exemptions": {{Scope: "sample.quiet", Label: "Quiet"}},
+	}
+	if !reflect.DeepEqual(got, want) || sections[len(sections)-1].Title != "Exemptions" {
+		t.Errorf("lists = %+v, want %+v", got, want)
 	}
 }

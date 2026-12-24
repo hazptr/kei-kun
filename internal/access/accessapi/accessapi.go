@@ -90,6 +90,9 @@ type Deps struct {
 	// Titles names a declarer (a module's label); false for one it doesn't know, which the
 	// API names itself (the dashboard, the settings, access, status) or shows by name.
 	Titles func(declarer string) (core.Msg, bool)
+	// Home names the declarer a capability is shown under, when that is another one than its own (a
+	// module's settings capability); nil: none is.
+	Home func(c core.CapID) (declarer string, ok bool)
 	// Picker is the capabilities gating a command Discord's picker hides from members without
 	// the capability's permission (cmdsync); nil none. Called per request.
 	Picker func() map[core.CapID]bool
@@ -109,6 +112,7 @@ type API struct {
 	shared  core.Source[core.Shared]
 	locales locales
 	titles  func(string) (core.Msg, bool)
+	home    func(core.CapID) (string, bool)
 	picker  func() map[core.CapID]bool
 	log     *slog.Logger
 }
@@ -128,7 +132,7 @@ func New(deps Deps) (*API, error) {
 	return &API{
 		svc: deps.Service, group: deps.Group, spec: access.SettingsSpec(deps.GuildID), guild: deps.GuildID,
 		roles: deps.Roles, members: deps.Members, people: deps.People, posts: deps.Posts, shared: deps.Shared,
-		locales: deps.Locales, titles: deps.Titles, picker: deps.Picker, log: deps.Log.With(slog.String("module", "accessapi")),
+		locales: deps.Locales, titles: deps.Titles, home: deps.Home, picker: deps.Picker, log: deps.Log.With(slog.String("module", "accessapi")),
 	}, nil
 }
 
@@ -198,10 +202,36 @@ func (a *API) view(r *http.Request, doc settings.Doc) Access {
 	if a.picker != nil {
 		picker = a.picker()
 	}
-	for _, d := range cat.Declarers() {
-		out.Declarers = append(out.Declarers, a.declarerView(p, can, d, stored, res, ignored, picker))
+	for _, d := range a.atHome(cat.Declarers()) {
+		if len(d.Caps)+len(d.Scopes) > 0 {
+			out.Declarers = append(out.Declarers, a.declarerView(p, can, d, stored, res, ignored, picker))
+		}
 	}
 	return out
+}
+
+// atHome is ds with each capability under the declarer Home names, after that one's own; a declarer
+// that isn't among them leaves it where it is.
+func (a *API) atHome(ds []access.Declarer) []access.Declarer {
+	if a.home == nil {
+		return ds
+	}
+	moved := make([][]core.Capability, len(ds))
+	for i := range ds {
+		ds[i].Caps = slices.DeleteFunc(slices.Clone(ds[i].Caps), func(c core.Capability) bool {
+			name, ok := a.home(c.ID)
+			to := slices.IndexFunc(ds, func(d access.Declarer) bool { return d.Name == name })
+			if !ok || to < 0 || to == i {
+				return false
+			}
+			moved[to] = append(moved[to], c)
+			return true
+		})
+	}
+	for i := range ds {
+		ds[i].Caps = append(ds[i].Caps, moved[i]...)
+	}
+	return ds
 }
 
 // declarerView is one declarer's capabilities and scopes.
@@ -232,15 +262,9 @@ func (a *API) declarerView(p *i18n.Printer, can func(core.CapID) bool, d access.
 	cat := a.svc.Catalog()
 	for i := range d.Scopes {
 		sc, _ := cat.Scope(d.Scopes[i].ID) // declared: the declarer's own
-		label, _ := cat.Capability(sc.Editor)
 		sv := Scope{
-			ID: string(sc.ID), Label: p.Text(sc.Label), Help: p.Text(sc.Help), Default: groupStrings(sc.Default),
-			Groups: groupStrings(res.Scopes[sc.ID]), Changed: res.ScopeChanged[sc.ID], Editor: string(sc.Editor),
-			EditorLabel: p.Text(label.Label), Editable: can(sc.Editor),
-		}
-		if j := slices.IndexFunc(stored.Scopes, func(s access.ScopeRecord) bool { return s.Scope == string(sc.ID) }); j >= 0 {
-			gs := orEmpty(stored.Scopes[j].Groups)
-			sv.Stored = &gs
+			ID: string(sc.ID), Label: p.Text(sc.Label), Help: p.Text(sc.Help), Default: wireMembers(access.Members{Groups: sc.Default}),
+			Members: wireMembers(res.Scopes[sc.ID]), Changed: res.ScopeChanged[sc.ID], Editor: string(sc.Editor), Editable: can(sc.Editor),
 		}
 		if rec, ok := ignored[access.KindScope+" "+string(sc.ID)]; ok {
 			// Only Remove (access.manage) changes a record the bot doesn't apply.
@@ -371,6 +395,10 @@ func groupName(doc access.Settings, id string) string {
 
 func wireGrant(g core.Grant) Grant {
 	return Grant{Groups: groupStrings(g.Groups), Roles: orEmpty(g.Roles), Hand: g.Hand}
+}
+
+func wireMembers(m access.Members) Members {
+	return Members{Groups: groupStrings(m.Groups), Roles: orEmpty(m.Roles)}
 }
 
 func groupStrings(gs []core.GroupID) []string {

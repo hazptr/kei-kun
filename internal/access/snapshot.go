@@ -22,11 +22,12 @@ const (
 	moderatorBit = 1
 )
 
-// roleEntry is what one role holds: the capabilities it is granted (through its groups too)
-// and the groups it is in.
+// roleEntry is what one role holds: the capabilities it is granted (through its groups too), the
+// groups it is in, and the scopes, by catalog index, that name the role itself.
 type roleEntry struct {
 	caps   capBits
 	groups uint64
+	scopes uint64
 }
 
 // Record is an override record the service doesn't apply, and why: stale (its capability or
@@ -63,6 +64,12 @@ func (r Record) String() string {
 	return fmt.Sprintf("%s %s ignored: %s", r.Kind, r.ID, r.Reason)
 }
 
+// Members are who is in a scope: groups, and roles of their own.
+type Members struct {
+	Groups []core.GroupID
+	Roles  []snowflake.ID
+}
+
 // snapshot is the access document resolved against the catalog (ADR 0018 §9): read-only once
 // built, swapped whole.
 type snapshot struct {
@@ -79,10 +86,10 @@ type snapshot struct {
 	everyone roleEntry
 	// hand are the capabilities a hand grant gives, each to the holders of its Permission.
 	hand capBits
-	// scopes are each scope's groups, by catalog index; scopeGroups the same groups as named
-	// (the defined ones), scopeChanged whether an override assigned them.
+	// scopes are each scope's groups, by catalog index; scopeMembers its groups as named (the
+	// defined ones) and its roles, scopeChanged whether an override assigned them.
 	scopes       []uint64
-	scopeGroups  [][]core.GroupID
+	scopeMembers []Members
 	scopeChanged []bool
 	// grants are each capability's grant in force, by catalog index (zero for a locked one, and
 	// in the fallback the defaults, whose groups then hold no role), capChanged whether an
@@ -107,9 +114,9 @@ func fallback(c *Catalog) *snapshot {
 			s.grants[i] = c.caps[i].Default
 		}
 	}
-	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
+	s.scopes, s.scopeMembers, s.scopeChanged = make([]uint64, len(c.scopes)), make([]Members, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
-		s.scopes[i], s.scopeGroups[i] = s.groupSet(c.scopes[i].Default), s.defined(c.scopes[i].Default)
+		s.scopes[i], s.scopeMembers[i].Groups = s.groupSet(c.scopes[i].Default), s.defined(c.scopes[i].Default)
 	}
 	return s
 }
@@ -120,7 +127,7 @@ func builtinBits() map[core.GroupID]int {
 
 // build resolves a valid document doc for guild against c: group roles, the grant in force for
 // each capability (its override unless the record is stale or ignored, else its default), and
-// each scope's groups. A document failing Validate gives the fallback.
+// each scope's groups and roles. A document failing Validate gives the fallback.
 func build(c *Catalog, doc Settings) *snapshot {
 	if err := doc.Validate(); err != nil {
 		s := fallback(c)
@@ -183,31 +190,35 @@ func (s *snapshot) applyGrants(c *Catalog, grants map[core.CapID]core.Grant, mem
 	}
 }
 
-// applyScopes resolves each scope's groups: its override in doc, else its default; a record for
-// an undeclared scope is stale, and one naming a group that holds @everyone is ignored: exempting
-// or protecting every member is the feature switched off, which its own setting does.
+// applyScopes resolves who is in each scope: its override in doc, else its default; a record for
+// an undeclared scope is stale, and one naming @everyone, itself or through a group, is ignored:
+// exempting or protecting every member is the feature switched off, which its own setting does.
 func (s *snapshot) applyScopes(c *Catalog, doc Settings, members map[core.GroupID][]snowflake.ID) {
-	scopes := map[core.ScopeID][]core.GroupID{}
+	scopes := map[core.ScopeID]Members{}
 	for _, r := range doc.Scopes {
-		groups := groupIDs(r.Groups)
+		g := core.Grant{Groups: groupIDs(r.Groups), Roles: r.Roles}
 		switch _, ok := c.scopeIdx[core.ScopeID(r.Scope)]; {
 		case !ok:
 			s.skipped = append(s.skipped, Record{Kind: kindScope, ID: r.Scope, Stale: true})
-		case namesEveryone(core.Grant{Groups: groups}, members, doc.guild):
-			s.skipped = append(s.skipped, Record{
-				Kind: kindScope, ID: r.Scope, Reason: ReasonEveryone, Via: everyoneVia(core.Grant{Groups: groups}, members, doc.guild),
-			})
+		case namesEveryone(g, members, doc.guild):
+			s.skipped = append(s.skipped, Record{Kind: kindScope, ID: r.Scope, Reason: ReasonEveryone, Via: everyoneVia(g, members, doc.guild)})
 		default:
-			scopes[core.ScopeID(r.Scope)] = groups
+			scopes[core.ScopeID(r.Scope)] = Members{Groups: g.Groups, Roles: g.Roles}
 		}
 	}
-	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
+	s.scopes, s.scopeMembers, s.scopeChanged = make([]uint64, len(c.scopes)), make([]Members, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
-		groups, ok := scopes[c.scopes[i].ID]
+		in, ok := scopes[c.scopes[i].ID]
 		if !ok {
-			groups = c.scopes[i].Default
+			in = Members{Groups: c.scopes[i].Default}
 		}
-		s.scopes[i], s.scopeGroups[i], s.scopeChanged[i] = s.groupSet(groups), s.defined(groups), ok
+		in.Groups = s.defined(in.Groups)
+		s.scopes[i], s.scopeMembers[i], s.scopeChanged[i] = s.groupSet(in.Groups), in, ok
+		for _, r := range in.Roles {
+			e := s.roles[r]
+			e.scopes |= 1 << i
+			s.roles[r] = e
+		}
 	}
 }
 
@@ -344,4 +355,12 @@ func (s *snapshot) memberGroups(m *core.Member) uint64 {
 		g |= s.roles[r].groups
 	}
 	return g
+}
+
+// in is whether m is in the scope at index i: in one of its groups, or holding one of its roles.
+func (s *snapshot) in(i int, m *core.Member) bool {
+	if s.memberGroups(m)&s.scopes[i] != 0 {
+		return true
+	}
+	return slices.ContainsFunc(m.RoleIDs, func(r snowflake.ID) bool { return s.roles[r].scopes&(1<<i) != 0 })
 }

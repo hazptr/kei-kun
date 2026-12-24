@@ -1091,6 +1091,10 @@
   "@settings.native_cases.help": {
     "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   },
+  "settings.section.exemptions": "Exceptions",
+  "@settings.section.exemptions": {
+    "description": "Moderation settings section: the members moderation commands can't act on (mod.protected) and who writes in a locked channel (mod.lock_exempt)."
+  },
   "settings.section.saved_commands": "Saved commands",
   "@settings.section.saved_commands": {
     "description": "Settings form: heading of the warnings, timeouts and kicks with a saved reason that a message calls by name."

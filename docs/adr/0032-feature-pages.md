@@ -159,7 +159,7 @@ prints IDs only with *Show setting IDs*, and makes a new group's ID from its nam
   screen readers. The same one for permissions on Access.
 - They are edited on their feature's page, by their `Editor` as now, with the page's *Save*: it sends the settings, then
   `PATCH /api/access`. A part that is refused stays unsaved and says why at its field. Every save ends with *Saved*, one of
-  lists alone too. `settings.ScopeRef` gains the setting the list follows. Auto responses, without a group, gets a Settings
+  lists alone too. `settings.ScopeRef` gains the setting the list follows (`After`) and the choice it counts with (`When`). Auto responses, without a group, gets a Settings
   tab with its list alone.
 - **Leaving with unsaved changes** asks: *Save* (the main button; a refusal stays on the page), *Discard*, *Stay*.
 - *Protected* shows only to those it stops.
@@ -187,7 +187,8 @@ prints IDs only with *Show setting IDs*, and makes a new group's ID from its nam
   replaces `settings.modules`, which was Staff's by default but did nothing without `settings.protected`, and the restart in
   `dashboard.setup`. A new ID, so no stored grant widens; whoever had both by a grant needs this one.
 - *Settings* tabs need `settings.view`, and are read-only, said once, without `settings.<group>`.
-- **Access** keeps groups, permissions, the member check, records not applied and history, and loses its scope rows.
+- **Access** keeps groups, permissions, the member check, records not applied and history. Its scope rows become read-only lines
+  under their feature's permissions, each linking to the list, so Access still shows the whole.
   Permissions are a closed row per feature, `settings.<group>` with its feature. Under a permission: the roles in it that
   can't open the dashboard, with *Allow dashboard*.
 - **`/api/me`** gains `features`: name, title, running mode and group of each feature the viewer can open something of (all with
@@ -214,13 +215,15 @@ One migration, before the modes are read. A missing key or row counts as its def
    stay.
 2. The two keys leave their documents; the three log channels move to `modlog`. `LOG_CHANNEL_*` seeds them there.
 3. `filing.mode`, so that nobody new may file: `trusted` with an empty `filing_only` gets `filing_trusted`'s groups there; with
-   both set, the groups in both, and none in common turns filing off. `on` with a `filing_only` becomes `trusted`.
+   both set, the groups and single roles in both (Moderators, where one has Staff and the other Moderators), and none in common
+   turns filing off. `on` with a `filing_only` becomes `trusted`.
 4. Every changed group gets a new version and a history row, `via` `upgrade` (the check on `guild_settings_audit` is widened).
 
 The mod log's start post says "Tags: On → Shadow". `/tag`, which did answer on such a server, stops until Tags is switched
 On; the release notes say so in a line of their own. Going back to an older version needs Down
 first: that version alone reads the missing switches as silent and the missing log channels as off. Down sets the switches where
-the mode is On and moves the channels back; both directions can run twice (`docs/operations.md`, *Rolling back*). Old revisions
+the mode is On and moves the channels back. It never opens filing: `trusted` stays, with *Can file*'s groups in both old lists, or
+becomes Off where the access document can't be read. Both directions can run twice (`docs/operations.md`, *Rolling back*). Old revisions
 stay as written, an exception to [ADR 0004](0004-settings-in-database.md); restoring one leaves settings the upgrade brought into
 the group as they are and names them.
 

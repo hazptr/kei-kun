@@ -695,6 +695,7 @@ created up front:
 | `00064_attachment_copies_kept.sql` | `modlog` | `attachment_copies` | loses `protected_until` and its index: a copy is kept while the cache or the log lists its file ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §16, amendment `attachments`) |
 | `00065_attachment_copies_off.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: `modlog.attachment_copies` stored as `true` becomes `false`, a revision by `upgrade` |
 | `00067_saved_commands.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: `mod.saved_timeouts` becomes `mod.saved_commands`, each item with `command` `timeout`, a revision by `upgrade` ([ADR 0035](adr/0035-saved-commands.md) §8) |
+| `00068_who_can_file.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column but a comment on `guild_settings.value`, which says it ran: who may file moves into `github.filing_only`, `filing.mode` following, revisions by `upgrade` ([ADR 0032](adr/0032-feature-pages.md) §8) |
 
 Rules the tables carry (the migrations' tests in `internal/db` pin them):
 
@@ -867,9 +868,9 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `github`, `filing`,
   `FieldInfo.Items`), each with a key (`[a-z][a-z0-9_]*`), an accessor (`func(*T) *V`) and form options (section
   key, optional, maximum length, channel types, the setting it depends on: `Opts.When`); every field has a section, a section's fields
   listed together. One list drives encoding, decoding, text input
-  and the dashboard form. `Spec.Scopes` (`ScopeRef`: a scope of the module and a section key)
-  places the module's scopes in the form as read-only lines (`Group.Scopes`), storing nothing
-  ([ADR 0018](adr/0018-access-control.md) §8). `settings.CheckSpec` checks a spec; each group's tests call it.
+  and the dashboard form. `Spec.Scopes` (`ScopeRef`: a scope of the module, a section key, the field it follows and the choice it
+  counts with) places the module's lists of members in the form (`Group.Scopes`), storing nothing: they are saved in the
+  `access` group ([ADR 0032](adr/0032-feature-pages.md) §5). `settings.CheckSpec` checks a spec; each group's tests call it.
 - **Text.** The title, sections, labels, help and choice labels aren't in the spec: each is a
   catalog message in the group's namespace whose ID the keys derive (`<group>.settings.title`,
   `<group>.settings.section.<section>`, `<group>.settings.<key>.label`, `.help`,

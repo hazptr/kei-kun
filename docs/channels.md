@@ -105,8 +105,8 @@ Text, announcement, voice and stage channels, forums, media channels and open th
 (`No lock here.`). A lock takes four permissions: **Send Messages**, **Send Messages in Threads**, **Create Public Threads** and
 **Create Private Threads**. In this order:
 
-1. The roles of the scope `mod.lock_exempt` (*Can write when locked*, Staff by default; the
-   [Access page](access.md#the-access-page)) are allowed those of the four that a member with only that
+1. The roles of the scope `mod.lock_exempt` (*Can write when locked*, Staff by default; on
+   Moderation's settings page) are allowed those of the four that a member with only that
    role had before and those that anyone else had, so a lock doesn't silence staff who see the channel or write
    in it by a member role. Who can't see the channel gets nothing by it. A role with Administrator is left alone.
 2. The bot, by an overwrite for itself, the same way.

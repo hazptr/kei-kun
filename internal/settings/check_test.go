@@ -136,6 +136,17 @@ func TestCheckSpec(t *testing.T) {
 			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}, {Scope: "sample.exempt", Section: "main"}}
 		}, `scope "sample.exempt": listed twice`},
 		{"scope section not a key part", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "Main"}} }, `scope "sample.exempt": section "Main": want [a-z][a-z0-9_]*`},
+		{"scope after a field", func(s *Spec[sample]) {
+			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main", After: "on", When: When{Key: "mode", Values: []string{"a"}}}}
+		}, ""},
+		{"scope after no field", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main", After: "gone"}} }, `scope "sample.exempt": After: "gone" is no field of section "main"`},
+		{"scope after another section's field", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "exempt", After: "on"}} }, `After: "on" is no field of section "exempt"`},
+		{"scope when no field", func(s *Spec[sample]) {
+			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main", When: When{Key: "gone"}}}
+		}, `scope "sample.exempt": When: "gone" isn't listed`},
+		{"scope when no choice", func(s *Spec[sample]) {
+			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main", When: When{Key: "mode", Values: []string{"z"}}}}
+		}, `scope "sample.exempt": When: value "z"`},
 		{"section of its own", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "other"})), ""},
 	}
 	for _, tt := range tests {

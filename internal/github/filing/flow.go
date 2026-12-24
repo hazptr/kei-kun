@@ -151,11 +151,10 @@ func (s *Service) mode() Mode {
 
 // allowed refuses who may not file at all; the zero Msg: p may.
 func (s *Service) allowed(ctx context.Context, q db.DBTX, p *person) (core.Msg, error) {
-	mode := s.mode()
-	if mode == ModeOff {
+	if s.mode() == ModeOff {
 		return msgOff(), nil
 	}
-	if (mode == ModeTrusted && !s.Access.In(p.member, ScopeTrusted)) || s.outside(&p.member) {
+	if s.outside(&p.member) {
 		return msgNotAllowed(), nil
 	}
 	blocked, err := isBlocked(ctx, q, s.GuildID, p.id, s.stamp())
@@ -165,10 +164,9 @@ func (s *Service) allowed(ctx context.Context, q db.DBTX, p *person) (core.Msg, 
 	return msgNotAllowed(), nil
 }
 
-// outside reports whether filing is limited to ScopeOnly and m isn't in it.
+// outside reports whether only selected members may file and m is none.
 func (s *Service) outside(m *core.Member) bool {
-	only, ok := s.Access.Assignment(ScopeOnly)
-	return ok && len(only.Groups) > 0 && !s.Access.In(*m, ScopeOnly)
+	return s.mode() == ModeTrusted && !s.Access.In(*m, ScopeOnly)
 }
 
 // within refuses who is past a limit now (ADR 0026 §8), naming it and when it ends; the zero Msg: p

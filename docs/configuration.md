@@ -279,7 +279,7 @@ source ([access](access.md)). Moderators, custom groups and who holds what are s
 no staff roles, only the owner and Administrators are staff.
 
 Who a feature skips (anti-spam, hints, the reference limit, XP) is a scope in the `access` group,
-assigned role groups there; no feature has a role list of its own, and `ANTISPAM_EXEMPT_ROLE_IDS`
+a list of groups and roles changed on the feature's page; no feature has a role list of its own, and `ANTISPAM_EXEMPT_ROLE_IDS`
 is gone (no group to seed it into).
 
 ## Log channels
@@ -479,7 +479,7 @@ are connected too; those aren't settings, and no setting names another repositor
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `filing` `mode` | `off` | `off`, `trusted`, `on` | Who may file issues with `/issue new` or the posted button: nobody, *Trusted members* only, or everyone. Off also sends nothing that waits. |
+| `filing` `mode` | `off` | `off`, `trusted`, `on` | Who may file issues with `/issue new` or the posted button: nobody, *Selected members* (the scope `github.filing_only`), or everyone. Off also sends nothing that waits. |
 | `filing` `show_reporter` | `false` | `true` or `false` | The member's username in the issue. Issues submitted before keep what was shown. |
 | `filing` `member_daily` | `5` | 1 to 20 | Issues a member may submit in 24 hours. |
 | `filing` `server_hourly` | `10` | 1 to 60 | Issues filed in an hour for everyone; the rest waits. |
@@ -488,8 +488,8 @@ are connected too; those aren't settings, and no setting names another repositor
 | `filing` `member_age` | `0` | 0 to 365 days | Least time since the member joined; 0 for any. |
 | `filing` `forms` | none | at most 50 records | The issue forms that are on, one record each: `form` (`owner/name/file.yml`, unique). One of a repository that isn't connected is never offered and degrades health. |
 
-Who files past the limits, and who may file at all, are the scopes `github.filing_trusted` (Staff) and
-`github.filing_only` (none: everyone), assigned on the Access page ([access.md](access.md#catalog)).
+*Can file* and *No filing limits for* on the same page are the scopes `github.filing_only` (nobody) and
+`github.filing_trusted` (Staff), stored in the `access` group ([access.md](access.md#scopes-on-settings-pages)).
 
 ## Modules
 

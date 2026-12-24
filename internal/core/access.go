@@ -73,18 +73,9 @@ type Scope struct {
 	Label   Msg
 	Help    Msg
 	Default []GroupID
-	// Editor may change the scope's groups; "" is the declaring module's settings capability
+	// Editor may change who is in it; "" is the declaring module's settings capability
 	// ("settings.<module>"), else name one (access.manage for a module without a settings group).
 	Editor CapID
-}
-
-// ScopeAssignment is a scope's groups in force, as a settings page names them (ADR 0018 §8):
-// its label, the groups' names in the assignment's order (none for an empty one), and whether
-// the scope runs on its default.
-type ScopeAssignment struct {
-	Label   Msg
-	Groups  []Msg
-	Default bool
 }
 
 // Capable is a module (or editor, or dashboard provider) that declares capabilities. The list

@@ -195,8 +195,8 @@ The Auto responses section, under `dashboard.use`:
   text only, not at channels, roles, the
   scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
   changed it.
-- **Settings** (`/m/autoresp/settings`, `settings.view`): who gets no answers (`autoresp.exempt`), with a
-  link to change it on the Access page.
+- **Settings** (`/m/autoresp/settings`, `settings.view`): who gets no answers (`autoresp.exempt`), changed
+  with `access.manage`. The list is stored in the `access` group, so the tab has no history of its own.
 - **Import** (`/m/autoresp/import`, `autoresp.import`): a file with Carl-bot's triggers and *Replace
   differing rules*. *Preview* shows the report without writing; *Import* then runs the same file and
   choice. See [Import](#import).

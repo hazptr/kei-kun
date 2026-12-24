@@ -222,7 +222,7 @@ func apply(doc access.Settings, req Patch) access.Settings {
 		})
 	next.Scopes = upsert(doc.Scopes, req.Scopes, req.ResetScopes, func(s access.ScopeRecord) string { return s.Scope },
 		func(s ScopeRecord) access.ScopeRecord {
-			return access.ScopeRecord{Scope: s.Scope, Groups: slices.Clone(s.Groups)}
+			return access.ScopeRecord{Scope: s.Scope, Groups: slices.Clone(s.Groups), Roles: slices.Clone(s.Roles)}
 		})
 	for _, k := range req.ResetKeys {
 		switch k {

@@ -1146,3 +1146,6 @@ refused when a record that passed in the base fails in the result, a stale base 
 - 2026-12-24, [ADR 0013](0013-dashboard-history-and-actions.md) amendment `attachments`: the capability
   `modlog.files.remove` (dangerous; owner and Administrators). **No honeypot route for copies** (§8), so no
   `core.AttachmentCopies`: the message of a hit is deleted, so its files are on the Messages page.
+- 2026-12-24, [ADR 0032](0032-feature-pages.md) §5 and §6: **a scope record takes `roles` as well as `groups`** (§5), with a
+  grant's limits and never `@everyone`. **A scope is edited on its feature's settings page** (§8), by the same editor;
+  the Access page shows it read-only.

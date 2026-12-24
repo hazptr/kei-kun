@@ -710,7 +710,8 @@ func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, 
 	ds := []access.Declarer{{Name: "dashboard", Caps: dashboard.Capabilities()}}
 	mods := staticModules()
 	for i := range mods {
-		if m := &mods[i]; m.declares() {
+		// A feature without declarations has its settings capability shown with it.
+		if m := &mods[i]; m.declares() || m.feature {
 			ds = append(ds, access.Declarer{Name: m.name, Caps: m.st.Capabilities, Scopes: m.st.Scopes})
 		}
 	}

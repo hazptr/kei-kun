@@ -47,6 +47,8 @@ export interface PickerOption {
   readonly id: string;
   readonly name: string;
   readonly marker: ReactNode;
+  /** What tells it from an option of the same name, after the name. */
+  readonly note?: string;
 }
 
 export interface OptionGroup {
@@ -105,6 +107,8 @@ export interface PickerKind {
   /** A value's name; an ID the list lacks shows bare once the list has loaded. */
   readonly nameOf: (id: string) => string;
   readonly markerOf: (id: string) => ReactNode;
+  /** A value's PickerOption.note. */
+  readonly noteOf?: (id: string) => string | undefined;
   readonly addLabel: string;
   readonly searchLabel: string;
 }
@@ -143,6 +147,15 @@ function ValueName({ kind, id }: { readonly kind: PickerKind; readonly id: strin
     );
   }
   return <>{kind.nameOf(id)}</>;
+}
+
+function Note({ text }: { readonly text: string | undefined }) {
+  return text === undefined ? null : (
+    <>
+      {" "}
+      <span className="font-normal text-muted-foreground text-xs">{text}</span>
+    </>
+  );
 }
 
 /** One ID or none: a trigger showing the value, a clear button, and a listbox in a popover. */
@@ -236,6 +249,7 @@ export function ListPicker(p: ListProps) {
     >
       {p.value.map((id) => {
         const name = p.status === "pending" ? id : p.nameOf(id);
+        const note = p.noteOf?.(id);
         return (
           <span
             key={id}
@@ -243,11 +257,14 @@ export function ListPicker(p: ListProps) {
           >
             {p.status !== "pending" && p.markerOf(id)}
             <ValueName kind={p} id={id} />
+            <Note text={note} />
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={t("settings.remove", { name })}
+              aria-label={t("settings.remove", {
+                name: note === undefined ? name : t("settings.noted", { name, note }),
+              })}
               onClick={() => {
                 p.onChange(p.value.filter((v) => v !== id));
                 add.current?.focus();
@@ -444,6 +461,7 @@ function OptionList(p: OptionListProps) {
                     )}
                     {o.marker}
                     <span className="flex-1 truncate">{o.name}</span>
+                    <Note text={o.note} />
                     {multiple !== true && isSelected && <Check aria-hidden className="size-4" />}
                   </div>
                 );

@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { type Access, PathAccess } from "@/api/gen/accessapi";
 import type { Group, Patch } from "@/api/gen/settingsapi";
+import { accessDoc } from "@/app/access-fixtures";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { channels, field, group, quiet, roles, scopesGroup } from "@/test/settings";
@@ -11,12 +13,13 @@ vi.mock("@/app/strings", async (importOriginal) =>
   (await import("@/test/pseudo")).pseudoStrings(importOriginal),
 );
 
-function render(g: Group, sent: Patch[] = []) {
+function render(g: Group, sent: Patch[] = [], access?: Access) {
   const data: Record<string, unknown> = {
     ...quiet,
     [groupsPath]: { groups: [g] },
     [channelsPath]: { channels },
     [rolesPath]: { roles },
+    [PathAccess]: access,
   };
   return renderApp(
     fakeApi({
@@ -70,6 +73,7 @@ function noticeGroup(): Group {
 // bot; longer first, as each is cut out in order.
 const values = [
   "No anti-spam for",
+  "Moderators",
   "antispam.exempt",
   "Settings",
   "Anti-spam",
@@ -79,7 +83,9 @@ const values = [
   "Mode",
   "Exceptions",
   "Staff",
-  "Trusted",
+  "Helpers",
+  "Mods",
+  "Reaches @everyone",
   "Rowan",
   "Helper", // the bot
 ];
@@ -120,36 +126,41 @@ describe("multi-line text in en-XA", () => {
   });
 });
 
-describe("settings scope line in en-XA", () => {
-  it("leaves no English, keys shown", async () => {
-    const { user } = render(group({ ...scopesGroup(), updatedAt: null, version: 0, via: "" }));
-    await screen.findByRole("form", { name: "Anti-spam" });
-    await screen.findByText(pseudo("Change in Access"));
+describe("settings list of members in en-XA", () => {
+  it("leaves no English: changed, reset, its reason and the keys shown", async () => {
+    const doc = accessDoc();
+    const [scope] = doc.declarers[0]?.scopes ?? [];
+    if (scope === undefined) {
+      throw new Error("no list");
+    }
+    const exempt = { ...scope, id: "antispam.exempt", label: "No anti-spam for" };
+    const scopes = [{ ...exempt, ignored: "Reaches @everyone" }];
+    doc.declarers = [{ name: "antispam", title: "Anti-spam", caps: [], scopes }];
+    const { user } = render(
+      group({ ...scopesGroup(), updatedAt: null, version: 0, via: "" }),
+      [],
+      doc,
+    );
+    await user.click(await screen.findByRole("button", { name: pseudo("Add role or group") }));
+    await user.click(await screen.findByRole("option", { name: "Mods" }));
+    expectNoEnglish(renderedTexts(), values);
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("switch", { name: pseudo("Show setting IDs") }));
+    await screen.findByText("antispam.exempt");
     expectNoEnglish(renderedTexts(), values);
   });
 
-  it("leaves no English with no groups and the default", async () => {
-    const g = scopesGroup();
-    const [mode, ex] = g.sections;
-    if (mode === undefined || ex === undefined) {
-      throw new Error("sections");
+  it("leaves no English where it can't be changed, with nobody in it", async () => {
+    const doc = accessDoc();
+    const [scope] = doc.declarers[0]?.scopes ?? [];
+    if (scope === undefined) {
+      throw new Error("no list");
     }
-    const line = {
-      scope: "antispam.exempt",
-      label: "No anti-spam for",
-      groups: [],
-      isDefault: true,
-    };
-    render({
-      ...g,
-      updatedAt: null,
-      version: 0,
-      via: "",
-      sections: [mode, { ...ex, scopes: [line] }],
-    });
-    await screen.findByText(pseudo("No groups"));
-    await screen.findByText(pseudo("Default"));
+    const members = { groups: [], roles: [] };
+    const scopes = [{ ...scope, id: "antispam.exempt", members, changed: true, editable: false }];
+    doc.declarers = [{ name: "antispam", title: "Anti-spam", caps: [], scopes }];
+    render(group({ ...scopesGroup(), updatedAt: null, version: 0, via: "" }), [], doc);
+    await screen.findByText(pseudo("Nobody"));
     expectNoEnglish(renderedTexts(), values);
   });
 });

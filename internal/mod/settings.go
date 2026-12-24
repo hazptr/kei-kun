@@ -149,6 +149,7 @@ func checkSavedName(key, name string) []error {
 // SettingsSpec describes the mod group. Changing the saved commands needs settings.protected and the
 // capability of every command one can save: they give what those do to whoever they name.
 func SettingsSpec() settings.Spec[Settings] {
+	const exemptions = "exemptions"
 	return settings.Spec[Settings]{
 		Name:    "mod",
 		Module:  "mod",
@@ -174,5 +175,6 @@ func SettingsSpec() settings.Spec[Settings] {
 				settings.String(fieldReason, func(r *SavedReason) *string { return &r.Reason }, settings.Opts{MaxLen: maxSavedReason}),
 			}, settings.Opts{Section: "saved_reasons", MaxItems: maxSavedReasons}),
 		},
+		Scopes: []settings.ScopeRef{{Scope: ScopeProtected, Section: exemptions}, {Scope: ScopeLockExempt, Section: exemptions}},
 	}
 }

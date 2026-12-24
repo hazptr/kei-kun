@@ -1,3 +1,4 @@
+import { type Access, PathAccess } from "@/api/gen/accessapi";
 import type {
   Account,
   Block,
@@ -13,6 +14,7 @@ import type {
 } from "@/api/gen/filing";
 import type { Fix } from "@/api/gen/github";
 import type { Group } from "@/api/gen/settingsapi";
+import { accessDoc } from "@/app/access-fixtures";
 import type { Api } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
 import { channels, field, group, item } from "@/test/settings";
@@ -111,9 +113,9 @@ export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {
         scopes: [
           {
             scope: "github.filing_trusted",
-            label: "Files without limits",
-            groups: ["Staff"],
-            isDefault: true,
+            label: "No filing limits for",
+            after: "",
+            when: null,
           },
         ],
         fields: [
@@ -239,6 +241,24 @@ export const blockOfUrl = `${blocksUrl}?user=${ana}`;
 
 export const allCaps = ["settings.view", capForms, capConnect, capFiling];
 
+/** The access document with the list the filing settings show. */
+function access(): Access {
+  const doc = accessDoc();
+  const [first] = doc.declarers;
+  const [scope] = first?.scopes ?? [];
+  return first === undefined || scope === undefined
+    ? doc
+    : {
+        ...doc,
+        declarers: [
+          {
+            ...first,
+            scopes: [{ ...scope, id: "github.filing_trusted", label: "No filing limits for" }],
+          },
+        ],
+      };
+}
+
 /** A fake API: GETs answered from `gets` by path (nothing connected, no forms, the filing group
  * unless it says otherwise), any other call by `answer`; both recorded. */
 export function githubApi(
@@ -267,6 +287,7 @@ export function githubApi(
     [`${base}/forms`]: { items: [], readAt: null, failed: [] },
     [settingsGroups]: { groups: [filingGroup()] },
     "/api/m/settings/guild/channels": { channels },
+    [PathAccess]: access(),
     [filingsUrl]: filings(),
     [blocksUrl]: blocks(),
     [blockOfUrl]: blocks(),

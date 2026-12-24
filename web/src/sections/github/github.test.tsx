@@ -356,7 +356,7 @@ describe("who may file and the limits", () => {
     const { user } = render(api);
     const settings = await screen.findByRole("form", { name: "Issue filing" });
     within(settings).getByRole("heading", { name: "Limits" });
-    within(settings).getByText("Files without limits");
+    within(settings).getByText("No filing limits for");
     // The card above has the forms.
     expect(within(settings).queryByRole("heading", { name: "Forms" })).toBeNull();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

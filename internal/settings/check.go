@@ -32,7 +32,11 @@ func CheckSpec[T core.Settings](s Spec[T], english English) error {
 	}
 	fieldErrs := append(checkFields(s.Fields), checkLeaves(s.Fields)...)
 	errs = append(errs, fieldErrs...)
-	errs = append(errs, checkScopes(s.Module, s.Scopes)...)
+	infos := make([]FieldInfo, len(s.Fields))
+	for i, f := range s.Fields {
+		infos[i] = f.Info()
+	}
+	errs = append(errs, checkScopes(s.Module, s.Scopes, infos)...)
 	if english == nil {
 		errs = append(errs, errors.New("no English catalog"))
 	} else {
@@ -113,22 +117,23 @@ func checkFields[T any](fields []Field[T]) []error {
 func checkWhen(fields []FieldInfo) []error {
 	var errs []error
 	for n := range fields {
-		w := fields[n].When
-		if w.Key == "" && len(w.Values) == 0 {
-			continue
-		}
-		at := slices.IndexFunc(fields[:n], func(i FieldInfo) bool { return i.Key == w.Key })
-		var err error
-		if at < 0 {
-			err = fmt.Errorf("%q isn't listed before it", w.Key)
-		} else {
-			err = checkWhenValues(&fields[at], w.Values)
-		}
-		if err != nil {
+		if err := checkOneWhen(fields[n].When, fields[:n], " before it"); err != nil {
 			errs = append(errs, fmt.Errorf("key %q: Opts.When: %w", fields[n].Key, err))
 		}
 	}
 	return errs
+}
+
+// checkOneWhen checks w against the fields it may name; where says which those are.
+func checkOneWhen(w When, before []FieldInfo, where string) error {
+	if w.Key == "" && len(w.Values) == 0 {
+		return nil
+	}
+	at := slices.IndexFunc(before, func(i FieldInfo) bool { return i.Key == w.Key })
+	if at < 0 {
+		return fmt.Errorf("%q isn't listed%s", w.Key, where)
+	}
+	return checkWhenValues(&before[at], w.Values)
 }
 
 // checkWhenValues checks a When's values against the field it names.
@@ -153,9 +158,10 @@ func checkWhenValues(on *FieldInfo, values []string) error {
 	return nil
 }
 
-// checkScopes checks a spec's scope lines: each names one of module's scopes, once, under a
-// section whose key is a key part.
-func checkScopes(module string, refs []ScopeRef) []error {
+// checkScopes checks a spec's scope lists: each names one of module's scopes, once, under a
+// section whose key is a key part, after a field of that section, and depends on a field as a field
+// does (checkWhen).
+func checkScopes(module string, refs []ScopeRef, fields []FieldInfo) []error {
 	var errs []error
 	seen := map[core.ScopeID]bool{}
 	for _, r := range refs {
@@ -168,6 +174,12 @@ func checkScopes(module string, refs []ScopeRef) []error {
 		seen[r.Scope] = true
 		if err := checkKeyPart("section", r.Section, reservedParts()...); err != nil {
 			errs = append(errs, fmt.Errorf("scope %q: %w", r.Scope, err))
+		}
+		if r.After != "" && !slices.ContainsFunc(fields, func(i FieldInfo) bool { return i.Key == r.After && i.section == r.Section }) {
+			errs = append(errs, fmt.Errorf("scope %q: After: %q is no field of section %q", r.Scope, r.After, r.Section))
+		}
+		if err := checkOneWhen(r.When, fields, ""); err != nil {
+			errs = append(errs, fmt.Errorf("scope %q: When: %w", r.Scope, err))
 		}
 	}
 	return errs

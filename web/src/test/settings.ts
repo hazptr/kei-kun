@@ -359,8 +359,8 @@ export function scopesGroup(): Group {
           {
             scope: "antispam.exempt",
             label: "No anti-spam for",
-            groups: ["Staff", "Trusted"],
-            isDefault: false,
+            after: "",
+            when: null,
           },
         ],
       },

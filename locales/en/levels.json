@@ -140,7 +140,7 @@
   },
   "settings.section.exemptions": "Exceptions",
   "@settings.section.exemptions": {
-    "description": "Levels settings section: the channels that earn no XP, and the line naming the groups that earn none (the levels.no_xp exception)."
+    "description": "Levels settings section: the channels that earn no XP, and the groups and roles that earn none (the levels.no_xp exception)."
   },
   "settings.announce.label": "Level-up announcements",
   "@settings.announce.label": {

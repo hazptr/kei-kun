@@ -47,7 +47,7 @@ export function accessDoc(over: Partial<Access> = {}): Access {
     groups: [
       { id: "staff", name: "Staff", builtin: true, roles: ["21"], usedBy: [] },
       { id: "moderators", name: "Moderators", builtin: true, roles: ["22"], usedBy: [] },
-      { id: "helpers", name: "Helpers", builtin: false, roles: ["23"], usedBy: ["Read"] },
+      { id: "helpers", name: "Helpers", builtin: false, roles: ["23"], usedBy: ["mod.read"] },
     ],
     declarers: [
       {
@@ -84,15 +84,13 @@ export function accessDoc(over: Partial<Access> = {}): Access {
         scopes: [
           {
             id: "mod.exempt",
-            label: "Exempt",
+            label: "No logs for",
             help: "Exempt help",
-            default: ["staff"],
-            groups: ["staff"],
+            default: { groups: ["staff"], roles: [] },
+            members: { groups: ["staff"], roles: [] },
             changed: false,
-            stored: null,
             ignored: "",
             editor: "settings.test",
-            editorLabel: "Edit test",
             editable: true,
           },
         ],

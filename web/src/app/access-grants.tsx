@@ -1,14 +1,9 @@
-import { Lock, ShieldAlert, TriangleAlert, Users } from "lucide-react";
+import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { Link } from "react-router";
 import type { Access, Capability, Grant, Role, Scope } from "@/api/gen/accessapi";
 import { ConflictNotice } from "@/components/form";
-import {
-  ListPicker,
-  type OptionGroup,
-  type PickerKind,
-  RoleDot,
-  roleGroups,
-} from "@/components/picker";
+import { ListPicker, type PickerKind, RoleDot, roleGroups } from "@/components/picker";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,48 +16,32 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { MemberChips, memberIds, membersKind, membersOf, roleText } from "./access-members";
 import {
   type AccessRecord,
   accessHistory,
+  CapUse,
   concerns,
   fieldMessages,
-  groupName,
-  pickableRoles,
   sameGrant,
-  sameSet,
   useAccessRecord,
+  useSaveAccess,
   widens,
+  withoutDashboard,
 } from "./access-model";
+import { landingFrame } from "./landing";
 import { When } from "./list";
 import { useNewest } from "./list-data";
 import { PersonName } from "./people";
 import { errorText } from "./states";
-import { t } from "./strings";
+import { list, t } from "./strings";
 
-// The Access page's rows: a capability's grant and a scope's groups, each edited and saved on
-// its own (one record per PATCH, authorised by the server per record).
+// The Access page's rows: a capability's grant, edited and saved on its own (one record per PATCH,
+// authorised by the server per record), and a feature's lists of members, which its page edits.
 
-/** A picker kind over the document's groups. */
-export function groupsKind(access: Access): PickerKind {
-  const groups: OptionGroup[] = [
-    {
-      id: "",
-      options: access.groups.map((g) => ({ id: g.id, name: g.name, marker: <GroupMark /> })),
-    },
-  ];
-  return {
-    groups,
-    status: "success",
-    nameOf: (id) => groupName(access, id),
-    markerOf: () => <GroupMark />,
-    addLabel: t("access.addGroup"),
-    searchLabel: t("access.searchGroups"),
-  };
-}
-
-function GroupMark() {
-  return <Users aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
-}
+/** The ID of the name a link lands on: a feature's, a permission's, a list's, a group's (group.staff). */
+export const landingId = (hash: string) => `access-${hash}-label`;
 
 /** A picker kind over roles: a role the server doesn't have reads as deleted. */
 export function roleKind(access: Access, roles: readonly Role[]): PickerKind {
@@ -74,18 +53,6 @@ export function roleKind(access: Access, roles: readonly Role[]): PickerKind {
     addLabel: t("settings.addRole"),
     searchLabel: t("settings.searchRoles"),
   };
-}
-
-/** A role's name; @everyone by its own; deleted while the server's roles are known. */
-export function roleText(access: Access, id: string): string {
-  if (id === access.everyone) {
-    return t("access.everyoneRole");
-  }
-  const r = access.roles.find((x) => x.id === id);
-  if (r !== undefined) {
-    return r.name;
-  }
-  return access.rolesKnown ? t("access.deletedRole", { id }) : id;
 }
 
 /** Read-only chips. */
@@ -113,10 +80,6 @@ export function Chips({
       ))}
     </span>
   );
-}
-
-export function groupChips(access: Access, ids: readonly string[]) {
-  return ids.map((id) => ({ key: id, text: groupName(access, id), mark: <GroupMark /> }));
 }
 
 export function roleChips(access: Access, ids: readonly string[]) {
@@ -200,7 +163,7 @@ export function RowConflict<V>({ record }: { readonly record: AccessRecord<V> })
   );
 }
 
-function Written({ access }: { readonly access: Access }) {
+export function Written({ access }: { readonly access: Access }) {
   const history = useNewest(accessHistory);
   const by = access.updatedBy;
   return (
@@ -212,7 +175,7 @@ function Written({ access }: { readonly access: Access }) {
   );
 }
 
-/** Save, off during a conflict, and Cancel, shown while a row has an edit. */
+/** Save, off during a conflict, and Discard, shown while a row has an edit. */
 export function RowActions<V>({
   record: { dirty, saving, conflict, discard },
   onSave,
@@ -229,7 +192,7 @@ export function RowActions<V>({
         {saving ? t("access.saving") : t("access.save")}
       </Button>
       <Button size="sm" variant="outline" disabled={saving} onClick={discard}>
-        {t("access.cancel")}
+        {t("settings.discard")}
       </Button>
     </span>
   );
@@ -239,9 +202,11 @@ export function RowActions<V>({
 export function CapabilityRow({
   access,
   cap,
+  showKeys,
 }: {
   readonly access: Access;
   readonly cap: Capability;
+  readonly showKeys: boolean;
 }) {
   const record = useAccessRecord<Grant>(
     access,
@@ -250,7 +215,7 @@ export function CapabilityRow({
     sameGrant,
   );
   const [confirm, setConfirm] = useState(false);
-  const labelId = useId();
+  const labelId = landingId(cap.id);
   const editable = access.manage && !cap.locked;
   const { value: grant, dirty, saving } = record;
   const field = `grants.${cap.id}`;
@@ -263,14 +228,19 @@ export function CapabilityRow({
     send();
   };
   return (
-    <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
+    <div
+      className={cn(
+        landingFrame,
+        "grid gap-3 border-t py-4 before:inset-y-0 before:-inset-x-2 first:border-t-0 md:grid-cols-2 md:gap-8",
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-1">
-        <span id={labelId} className="font-medium text-sm">
+        <span id={labelId} data-setting-name className="font-medium text-sm outline-none">
           {cap.label}
         </span>
         <CapMarks cap={cap} />
         <p className="text-muted-foreground text-sm">{cap.help}</p>
-        <code className="text-muted-foreground text-xs">{cap.id}</code>
+        {showKeys && <code className="text-muted-foreground text-xs">{cap.id}</code>}
         <CapNotes cap={cap} />
       </div>
       <div className="flex min-w-0 flex-col gap-2">
@@ -302,6 +272,7 @@ export function CapabilityRow({
           )}
         </span>
         <SaveError error={record.error} field={field} />
+        {!dirty && !cap.locked && <NoDashboard access={access} cap={cap} />}
       </div>
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
@@ -345,74 +316,99 @@ function GrantEditor({ access, cap, labelId, grant, editable, onChange }: GrantE
       <label htmlFor={`${base}-hand`}>{t("access.hand", { permission: cap.permission })}</label>
     </span>
   );
-  if (!editable) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <Chips items={groupChips(access, grant.groups)} empty={t("access.noGroups")} />
-        {grant.roles.length > 0 && <Chips items={roleChips(access, grant.roles)} empty="" />}
-        {hand}
-      </div>
-    );
-  }
-  const roles = pickableRoles(access, cap.everyoneOk);
   return (
     <div className="flex flex-col gap-1.5">
-      <ListPicker
-        {...groupsKind(access)}
-        id={`${base}-groups`}
-        labelId={labelId}
-        label={t("access.groupsOf", { label: cap.label })}
-        invalid={false}
-        describedBy={undefined}
-        value={grant.groups}
-        onChange={(groups) => onChange({ ...grant, groups: [...groups] })}
-      />
-      <ListPicker
-        {...roleKind(access, roles)}
-        id={`${base}-roles`}
-        labelId={labelId}
-        label={t("access.rolesOf", { label: cap.label })}
-        invalid={false}
-        describedBy={undefined}
-        value={grant.roles}
-        onChange={(r) => onChange({ ...grant, roles: [...r] })}
-      />
+      {editable ? (
+        <ListPicker
+          {...membersKind(access, cap.everyoneOk)}
+          id={`${base}-members`}
+          labelId={labelId}
+          label={cap.label}
+          invalid={false}
+          describedBy={undefined}
+          value={memberIds(grant)}
+          onChange={(v) => onChange({ ...grant, ...membersOf(v) })}
+        />
+      ) : (
+        <MemberChips
+          access={access}
+          members={grant}
+          empty={t(grant.hand ? "access.noMembers" : "access.nobody")}
+        />
+      )}
       {hand}
     </div>
   );
 }
 
-/** One scope: its groups, editable by its editor. */
-export function ScopeRow({ access, scope }: { readonly access: Access; readonly scope: Scope }) {
-  const record = useAccessRecord<readonly string[]>(
-    access,
-    (a) => a.declarers.flatMap((d) => d.scopes).find((s) => s.id === scope.id)?.groups,
-    scope.groups,
-    sameSet,
-  );
-  const labelId = useId();
-  const base = useId();
-  const { value: shown, dirty, saving } = record;
+/** Who has the permission but can't open the dashboard, where most are used, and the way to let them. */
+function NoDashboard({ access, cap }: { readonly access: Access; readonly cap: Capability }) {
+  const save = useSaveAccess();
+  const out = withoutDashboard(access, cap.id);
+  if (out === undefined) {
+    return null;
+  }
   return (
-    <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
-      <div className="flex min-w-0 flex-col gap-1">
-        <span id={labelId} className="font-medium text-sm">
-          {scope.label}
+    <div className="flex flex-col gap-1">
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 text-amber-700 dark:text-amber-400">
+          {t("access.noDashboard", { roles: list(out.roles.map((r) => roleText(access, r))) })}
         </span>
-        <span className="flex flex-wrap gap-1">
-          <Badge variant="outline">
-            <Users aria-hidden />
-            {t("settings.scope")}
-          </Badge>
-          <Badge variant={scope.changed ? "default" : "secondary"}>
-            {scope.changed ? t("access.changed") : t("access.default")}
-          </Badge>
-        </span>
-        <p className="text-muted-foreground text-sm">{scope.help}</p>
-        <code className="text-muted-foreground text-xs">{scope.id}</code>
-        <p className="text-muted-foreground text-xs">
-          {t("access.editor", { label: scope.editorLabel })}
+        {access.manage && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={save.isPending}
+            aria-label={t("access.allowDashboardOf", { label: cap.label })}
+            onClick={() =>
+              save.mutate({
+                base: access,
+                change: { grants: [{ capability: CapUse, ...out.grant }] },
+              })
+            }
+          >
+            {t("access.allowDashboard")}
+          </Button>
+        )}
+      </p>
+      {save.error !== null && (
+        <p role="alert" className="text-destructive text-xs">
+          {errorText(save.error)}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** One list of members of a feature, whose page edits it. */
+export function ScopeLine({
+  access,
+  scope,
+  to,
+  showKeys,
+}: {
+  readonly access: Access;
+  readonly scope: Scope;
+  /** The list on its page; undefined without one the viewer can open. */
+  readonly to: string | undefined;
+  readonly showKeys: boolean;
+}) {
+  return (
+    <li className={cn(landingFrame, "grid gap-1.5 py-2 md:grid-cols-2 md:gap-8")}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span id={landingId(scope.id)} data-setting-name className="text-sm outline-none">
+          {to === undefined ? (
+            scope.label
+          ) : (
+            <Link
+              to={to}
+              className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+            >
+              {scope.label}
+            </Link>
+          )}
+        </span>
+        {showKeys && <code className="text-muted-foreground text-xs">{scope.id}</code>}
         {scope.ignored !== "" && (
           <p className="flex items-center gap-1 text-destructive text-xs">
             <TriangleAlert aria-hidden className="size-3" />
@@ -420,41 +416,7 @@ export function ScopeRow({ access, scope }: { readonly access: Access; readonly 
           </p>
         )}
       </div>
-      <div className="flex min-w-0 flex-col gap-2">
-        {scope.editable ? (
-          <ListPicker
-            {...groupsKind(access)}
-            id={`${base}-groups`}
-            labelId={labelId}
-            label={t("access.groupsOf", { label: scope.label })}
-            invalid={false}
-            describedBy={undefined}
-            value={shown}
-            onChange={(g) => record.change([...g])}
-          />
-        ) : (
-          <Chips items={groupChips(access, shown)} empty={t("settings.scopeNone")} />
-        )}
-        <RowConflict record={record} />
-        <span className="flex flex-wrap items-center gap-2">
-          <RowActions
-            record={record}
-            onSave={() => record.save({ scopes: [{ scope: scope.id, groups: [...shown] }] })}
-          />
-          {scope.editable && scope.changed && !dirty && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={saving}
-              aria-label={t("access.resetLabel", { label: scope.label })}
-              onClick={() => record.save({ resetScopes: [scope.id] })}
-            >
-              {t("access.reset")}
-            </Button>
-          )}
-        </span>
-        <SaveError error={record.error} field={`scopes.${scope.id}`} />
-      </div>
-    </div>
+      <MemberChips access={access} members={scope.members} />
+    </li>
   );
 }

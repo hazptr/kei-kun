@@ -541,12 +541,6 @@ func TestModesView(t *testing.T) {
 	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "mod" {
 		t.Errorf("mod %+v", mod)
 	}
-	for name, m := range byName {
-		// Those two declare neither a capability nor a scope.
-		if want := name != "extannounce" && name != "extlookup"; m.Access != want {
-			t.Errorf("%s: access %v, want %v", name, m.Access, want)
-		}
-	}
 	msgs := make([]string, 0, len(problems))
 	for _, p := range problems {
 		msgs = append(msgs, p.Field())

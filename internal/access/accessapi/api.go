@@ -52,7 +52,7 @@ type Access struct {
 	RolesKnown bool   `json:"rolesKnown"`
 	// Groups are Staff, Moderators, then the custom groups in stored order.
 	Groups []Group `json:"groups"`
-	// Declarers are the capabilities and scopes, by declarer in the catalog's order.
+	// Declarers are the capabilities and scopes, by declarer in the catalog's order; none is empty.
 	Declarers []Declarer `json:"declarers"`
 	// Skipped are the stored records the running code doesn't apply: stale (nothing declares
 	// their capability or scope) and ignored ones. [] none.
@@ -88,7 +88,8 @@ type Group struct {
 	UsedBy []string `json:"usedBy"`
 }
 
-// Declarer is one module's (or the dashboard's, the settings', access's) declarations.
+// Declarer is one module's (or the dashboard's, the settings', access's) declarations; a module's
+// settings capabilities are among its own.
 type Declarer struct {
 	Name   string       `json:"name"`
 	Title  string       `json:"title"`
@@ -132,21 +133,25 @@ type Capability struct {
 
 // Scope is one scope as the page shows it.
 type Scope struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Help    string   `json:"help"`
-	Default []string `json:"default"`
-	// Groups are the groups in force: the stored record's when it applies, else the default.
-	Groups  []string `json:"groups"`
-	Changed bool     `json:"changed"`
-	// Stored is the stored record's groups, applied or not; null none.
-	Stored  *[]string `json:"stored" tstype:"string[] | null,required"`
-	Ignored string    `json:"ignored"`
-	// Editor is the capability that changes it, EditorLabel its label; Editable whether the
-	// viewer holds it.
-	Editor      string `json:"editor"`
-	EditorLabel string `json:"editorLabel"`
-	Editable    bool   `json:"editable"`
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Help    string  `json:"help"`
+	Default Members `json:"default"`
+	// Members are who is in it: the stored record's when it applies, else the default.
+	Members Members `json:"members"`
+	// Changed: a stored record applies.
+	Changed bool `json:"changed"`
+	// Ignored is why the stored record doesn't apply, rendered; "" when it does or there is none.
+	Ignored string `json:"ignored"`
+	// Editor is the capability that changes it; Editable whether the viewer may.
+	Editor   string `json:"editor"`
+	Editable bool   `json:"editable"`
+}
+
+// Members are who is in a scope: groups, and roles of their own.
+type Members struct {
+	Groups []string       `json:"groups"`
+	Roles  []snowflake.ID `json:"roles"`
 }
 
 // Skipped is a stored record the running code doesn't apply.
@@ -191,10 +196,11 @@ type GrantRecord struct {
 	Hand       bool           `json:"hand"`
 }
 
-// ScopeRecord is an override of a scope's default groups.
+// ScopeRecord is an override of a scope's default, whole; no subjects is nobody.
 type ScopeRecord struct {
-	Scope  string   `json:"scope"`
-	Groups []string `json:"groups"`
+	Scope  string         `json:"scope"`
+	Groups []string       `json:"groups"`
+	Roles  []snowflake.ID `json:"roles"`
 }
 
 // Check is GET /api/access/check/{user}: what the member holds now, from Discord and the

@@ -408,10 +408,6 @@ func TestHeld(t *testing.T) {
 		state string
 	}{
 		{"off", func(e *env) { e.set.Mode = ModeOff }, func(e *env) { e.set.Mode = ModeOn }, "queued off"},
-		{"trusted only", func(e *env) { e.set.Mode = ModeTrusted }, func(e *env) { e.set.Mode = ModeOn }, "queued untrusted"},
-		{"trusted, the member now is", func(e *env) { e.set.Mode = ModeTrusted }, func(e *env) {
-			e.acc.trusted = append(e.acc.trusted, alice)
-		}, "queued untrusted"},
 		{"repository archived", func(e *env) { e.gh.repos[0].archived = true }, func(e *env) { e.gh.repos[0].archived = false }, "queued target"},
 		{"GitHub down", func(e *env) { e.gh.status["/repos/Example/App"] = 503 }, func(e *env) { clear(e.gh.status) }, "queued github"},
 		{"account refused", func(e *env) { delete(e.gh.tokens, tokenA) }, func(e *env) { e.connect(tokenB, "example/app") }, "queued account"},

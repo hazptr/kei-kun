@@ -119,13 +119,15 @@ func grantChange(kind, id string, b, n *GrantRecord) (Change, bool) {
 func scopeChange(kind, id string, b, n *ScopeRecord) (Change, bool) {
 	switch {
 	case b == nil:
-		return Change{Kind: kind, ID: id, Added: true, AddGroups: sortedSet(n.Groups)}, true
+		c, _ := roleChange(kind, id, nil, n.Roles)
+		c.Added, c.AddGroups = true, sortedSet(n.Groups)
+		return c, true
 	case n == nil:
 		return Change{Kind: kind, ID: id, Removed: true}, true
 	}
-	c := Change{Kind: kind, ID: id}
+	c, changed := roleChange(kind, id, b.Roles, n.Roles)
 	c.AddGroups, c.DropGroups = setDiff(b.Groups, n.Groups)
-	return c, len(c.AddGroups)+len(c.DropGroups) > 0
+	return c, changed || len(c.AddGroups)+len(c.DropGroups) > 0
 }
 
 // roleChange is the change of a role list from b to n, and whether there is one.
@@ -201,14 +203,14 @@ func (c *Catalog) Refused(base, next Settings, changes []Change) []Record {
 }
 
 // Resolved is a document resolved against the catalog, as the Access page shows it: each
-// capability's grant in force and whether an override applies, each scope's groups and whether
+// capability's grant in force and whether an override applies, each scope's members and whether
 // an override applies, and the records not applied. Invalid: the document fails Validate, and
 // every value is the fallback's (the defaults, their groups holding no role).
 type Resolved struct {
 	Invalid      bool
 	Grants       map[core.CapID]core.Grant
 	CapChanged   map[core.CapID]bool
-	Scopes       map[core.ScopeID][]core.GroupID
+	Scopes       map[core.ScopeID]Members
 	ScopeChanged map[core.ScopeID]bool
 	Skipped      []Record
 }
@@ -218,13 +220,13 @@ func (c *Catalog) Resolve(doc Settings) Resolved {
 	s := build(c, doc)
 	out := Resolved{
 		Invalid: s.invalid, Grants: map[core.CapID]core.Grant{}, CapChanged: map[core.CapID]bool{},
-		Scopes: map[core.ScopeID][]core.GroupID{}, ScopeChanged: map[core.ScopeID]bool{}, Skipped: s.skipped,
+		Scopes: map[core.ScopeID]Members{}, ScopeChanged: map[core.ScopeID]bool{}, Skipped: s.skipped,
 	}
 	for i := range c.caps {
 		out.Grants[c.caps[i].ID], out.CapChanged[c.caps[i].ID] = s.grants[i], s.capChanged[i]
 	}
 	for i := range c.scopes {
-		out.Scopes[c.scopes[i].ID], out.ScopeChanged[c.scopes[i].ID] = s.scopeGroups[i], s.scopeChanged[i]
+		out.Scopes[c.scopes[i].ID], out.ScopeChanged[c.scopes[i].ID] = s.scopeMembers[i], s.scopeChanged[i]
 	}
 	return out
 }

@@ -2,6 +2,7 @@ package access
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -199,8 +200,8 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// TestIn: scopes resolve through groups; the owner and Administrators are in Staff and in no
-// other group.
+// TestIn: scopes resolve through groups and their own roles; the owner and Administrators are in Staff
+// and nowhere else without a role.
 func TestIn(t *testing.T) {
 	t.Parallel()
 	doc := baseDoc()
@@ -229,6 +230,75 @@ func TestIn(t *testing.T) {
 		if got := s.In(tt.m, tt.scope); got != tt.want {
 			t.Errorf("%s: In = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestScopeRoles: a role of a scope's own puts its members in, in that scope alone, beside its groups; it
+// replaces the default like a group does, gives no capability and no group, and nobody is in a scope
+// without a subject.
+func TestScopeRoles(t *testing.T) {
+	t.Parallel()
+	doc := baseDoc()
+	doc.Groups = []Group{{ID: "muted", Name: "Muted", Roles: roles(helpRole)}}
+	doc.Scopes = []ScopeRecord{{Scope: string(scopeExem), Groups: []string{"muted"}, Roles: roles(plainRole)}}
+	s := newService(t, doc)
+	plain := member(roles(77, plainRole), 0)
+	if !s.In(plain, scopeExem) || !s.In(member(roles(helpRole), 0), scopeExem) {
+		t.Error("the role or the group beside it isn't in")
+	}
+	if s.In(plain, scopeNone) || s.In(member(roles(staffRole), 0), scopeExem) || s.In(member(nil, discord.PermissionAdministrator), scopeExem) {
+		t.Error("in another scope, or by the replaced default")
+	}
+	if caps := s.Caps(plain); len(caps) != 0 {
+		t.Errorf("the role gives %v", caps)
+	}
+	if e := s.Explain(plain); len(e.Groups) != 0 || !slices.Contains(e.Scopes, ScopeAnswer{ID: scopeExem, In: true}) || !slices.Contains(e.Scopes, ScopeAnswer{ID: scopeNone}) {
+		t.Errorf("explained as %+v %+v", e.Groups, e.Scopes)
+	}
+	if got, want := s.Roles(scopeExem), roles(helpRole, plainRole); !slices.Equal(got, want) {
+		t.Errorf("roles %v, want %v", got, want)
+	}
+
+	doc.Scopes = []ScopeRecord{{Scope: string(scopeExem)}}
+	if s := newService(t, doc); s.In(member(roles(staffRole), 0), scopeExem) || len(s.Roles(scopeExem)) != 0 {
+		t.Error("someone is in a scope emptied")
+	}
+}
+
+// TestScopeRolesEveryone: a scope record naming @everyone's role itself is ignored whole: its scope runs
+// on its default, and @everyone never exempts or lets in every member.
+func TestScopeRolesEveryone(t *testing.T) {
+	t.Parallel()
+	doc := baseDoc()
+	doc.Scopes = []ScopeRecord{{Scope: string(scopeExem), Roles: roles(plainRole, guild)}, {Scope: string(scopeNone), Roles: roles(guild)}}
+	s := newService(t, doc)
+	if s.In(member(roles(plainRole), 0), scopeExem) || s.In(member(nil, 0), scopeNone) || !s.In(member(roles(staffRole), 0), scopeExem) {
+		t.Error("the record applied")
+	}
+	if got := s.Skipped(); len(got) != 2 || got[0].String() != "scope test.exempt ignored: names @everyone" || got[0].Via != "" {
+		t.Errorf("skipped %+v", got)
+	}
+}
+
+// TestLastScope: the last scope the catalog holds has its own bit, and one more is refused.
+func TestLastScope(t *testing.T) {
+	t.Parallel()
+	d := Declarer{Name: "x", Caps: []core.Capability{{ID: "x.edit", Label: msg("l"), Help: msg("h")}}}
+	for i := range maxScopes {
+		d.Scopes = append(d.Scopes, core.Scope{ID: core.ScopeID(fmt.Sprintf("x.s%d", i)), Label: msg("l"), Help: msg("h"), Editor: "x.edit"})
+	}
+	cat, err := NewCatalog(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := d.Scopes[maxScopes-1].ID
+	s := New(cat, core.Fixed(Settings{Scopes: []ScopeRecord{{Scope: string(last), Roles: roles(plainRole)}}}), nil, slog.New(slog.DiscardHandler))
+	if m := member(roles(plainRole), 0); !s.In(m, last) || s.In(m, d.Scopes[0].ID) || s.In(member(roles(helpRole), 0), last) {
+		t.Error("the last scope's role isn't in it alone")
+	}
+	d.Scopes = append(d.Scopes, core.Scope{ID: "x.more", Label: msg("l"), Help: msg("h"), Editor: "x.edit"})
+	if _, err := NewCatalog(d); err == nil {
+		t.Error("a scope too many is taken")
 	}
 }
 
@@ -303,7 +373,7 @@ func TestValidate(t *testing.T) {
 		{"full", Settings{
 			StaffRoles: roles(1), ModeratorRoles: roles(2), Groups: []Group{group("helpers", "Helpers", 3)},
 			Grants: []GrantRecord{{Capability: "mod.ban", Groups: []string{"staff", "helpers"}, Roles: roles(4), Hand: true}},
-			Scopes: []ScopeRecord{{Scope: "antispam.exempt", Groups: []string{"moderators"}}},
+			Scopes: []ScopeRecord{{Scope: "antispam.exempt", Groups: []string{"moderators"}, Roles: roles(4)}},
 		}, ""},
 		{"everyone in staff_roles", Settings{StaffRoles: roles(guild)}, "staff_roles: holds @everyone"},
 		{"everyone in moderator_roles", Settings{ModeratorRoles: roles(5, guild)}, "moderator_roles: holds @everyone"},
@@ -322,6 +392,10 @@ func TestValidate(t *testing.T) {
 		{"two records for one scope", Settings{Scopes: []ScopeRecord{{Scope: "a.b"}, {Scope: "a.b"}}}, "scopes.2.scope: is the same as in item 1"},
 		{"capability not an ID", Settings{Grants: []GrantRecord{{Capability: "Mod Ban"}}}, `grants.1.capability: must be an ID`},
 		{"scope not an ID", Settings{Scopes: []ScopeRecord{{Scope: "nodot"}}}, `scopes.1.scope: must be an ID`},
+		{"scope role zero", Settings{Scopes: []ScopeRecord{{Scope: "a.b", Roles: roles(0)}}}, "scopes.1.roles: contains 0"},
+		{"scope role twice", Settings{Scopes: []ScopeRecord{{Scope: "a.b", Roles: roles(4, 4)}}}, "scopes.1.roles: lists 4 twice"},
+		{"scope roles too many", Settings{Scopes: []ScopeRecord{{Scope: "a.b", Roles: many}}}, "scopes.1.roles: must have at most 25"},
+		{"everyone in a scope is no document rule", Settings{Scopes: []ScopeRecord{{Scope: "a.b", Roles: roles(guild)}}}, ""},
 		{"grant role zero", Settings{Grants: []GrantRecord{{Capability: "a.b", Roles: roles(0)}}}, "grants.1.roles: contains 0"},
 	}
 	for _, tt := range tests {
@@ -546,9 +620,11 @@ func BenchmarkCheck(b *testing.B) {
 //
 //nolint:paralleltest // AllocsPerRun refuses a parallel test
 func TestCheckAllocs(t *testing.T) {
-	s := newService(t, baseDoc())
-	m := member(roles(plainRole, modRole), 0)
-	if n := testing.AllocsPerRun(100, func() { s.Can(m, capWarn); s.In(m, scopeExem) }); n != 0 {
+	doc := baseDoc()
+	doc.Scopes = []ScopeRecord{{Scope: string(scopeNone), Roles: roles(plainRole)}}
+	s := newService(t, doc)
+	m := member(roles(modRole, plainRole), 0)
+	if n := testing.AllocsPerRun(100, func() { s.Can(m, capWarn); s.In(m, scopeExem); s.In(m, scopeNone) }); n != 0 {
 		t.Errorf("%v allocations per check", n)
 	}
 }

@@ -72,6 +72,13 @@ func TestDiff(t *testing.T) {
 			{Kind: KindScope, ID: string(scopeExem), AddGroups: []string{"trial"}, DropGroups: []string{"helpers"}},
 			{Kind: KindScope, ID: string(scopeNone), Added: true},
 		}},
+		{"scope roles", func(d *Settings) {
+			d.Scopes[0].Roles = roles(plainRole)
+			d.Scopes = append(d.Scopes, ScopeRecord{Scope: string(scopeNone), Groups: []string{"trial"}, Roles: roles(modRole, helpRole)})
+		}, []Change{
+			{Kind: KindScope, ID: string(scopeExem), AddRoles: roles(plainRole)},
+			{Kind: KindScope, ID: string(scopeNone), Added: true, AddRoles: roles(modRole, helpRole), AddGroups: []string{"trial"}},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,6 +139,12 @@ func TestRefused(t *testing.T) {
 			"@everyone joins a granted group", nil, func(d *Settings) { d.Groups[0].Roles = roles(guild) },
 			[]string{"grant " + string(capView), "scope " + string(scopeExem)},
 		},
+		{
+			"@everyone directly in a scope", nil, func(d *Settings) {
+				d.Scopes = []ScopeRecord{{Scope: string(scopeExem), Roles: roles(plainRole, guild)}}
+			},
+			[]string{"scope " + string(scopeExem)},
+		},
 		{"stale added", nil, func(d *Settings) { d.Grants = append(d.Grants, stale) }, []string{"grant gone.cap"}},
 		{
 			"stale carried", func(d *Settings) { d.Grants = append(d.Grants, stale) },
@@ -177,6 +190,7 @@ func TestResolve(t *testing.T) {
 	c := testCatalog(t)
 	doc := editDoc()
 	doc.Grants = append(doc.Grants, GrantRecord{Capability: "gone.cap"})
+	doc.Scopes[0].Roles = roles(plainRole)
 	r := c.Resolve(doc)
 	if r.Invalid {
 		t.Fatal("valid document resolved invalid")
@@ -187,7 +201,7 @@ func TestResolve(t *testing.T) {
 	if g := r.Grants[capWarn]; r.CapChanged[capWarn] || !slices.Equal(g.Groups, []core.GroupID{core.GroupModerators}) {
 		t.Errorf("test.warn = %+v changed %v", g, r.CapChanged[capWarn])
 	}
-	if !r.ScopeChanged[scopeExem] || !slices.Equal(r.Scopes[scopeExem], []core.GroupID{"helpers"}) {
+	if !r.ScopeChanged[scopeExem] || !reflect.DeepEqual(r.Scopes[scopeExem], Members{Groups: []core.GroupID{"helpers"}, Roles: roles(plainRole)}) {
 		t.Errorf("test.exempt = %v changed %v", r.Scopes[scopeExem], r.ScopeChanged[scopeExem])
 	}
 	if len(r.Skipped) != 1 || r.Skipped[0].ID != "gone.cap" || !r.Skipped[0].Stale {

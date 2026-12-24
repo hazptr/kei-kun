@@ -24,7 +24,7 @@ It needs `github.connect`, which only the owner and Administrators hold until it
 4. As the owner, approve the token under *Pending requests*, if the organization asks for that.
 5. Paste the token and **Check**. The dialog shows whose token it is, its expiry and the account's
    role in each repository. **Connect** stores it.
-6. Switch the forms on under *Forms*, and set *Who can file*: Trusted members to try it with Staff, or Everyone.
+6. Switch the forms on under *Forms*, and set *Who can file*: *Selected members* to try it with those under *Can file*, or *Everyone*.
 7. *Filing button*, if wanted: pick a channel and **Post button** ([below](#the-button)).
 
 The token is a second one: `GITHUB_TOKEN` ([setup.md](setup.md#github-token)) goes on reading the
@@ -176,16 +176,16 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 
 | Check | |
 |---|---|
-| `mode` | *Who can file*. Off: nobody, and nothing that waits is sent. Trusted members: that list (`github.filing_trusted`, Staff). Everyone |
-| *Filing only for* (`github.filing_only`) | with groups in it, only they file; empty, everyone |
-| Blocked | not while [blocked](#blocking); the member reads `Not allowed.` as for the two above |
+| `mode` | *Who can file*. Off: nobody, and nothing that waits is sent. Everyone. Selected members: those under *Can file* (`github.filing_only`; nobody to begin with) |
+| Blocked | not while [blocked](#blocking); the member reads `Not allowed.` as for *Who can file* |
 | `account_age`, `member_age` | least age of the Discord account and of the membership |
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
 | `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
 | Waiting | 200 per server, `Full` beyond |
 | The same title and text | refused for 7 days, with the first one's link; one that failed doesn't count |
 
-The ages and `member_daily` don't apply to *Trusted members*. They are checked before the form opens
+The ages and `member_daily` don't apply to *No filing limits for* (`github.filing_trusted`, Staff), who still have
+to be among those who may file. They are checked before the form opens
 and again, one member at a time, on *Submit*.
 
 ### Duplicates
@@ -236,10 +236,9 @@ An issue may have waited for days, so the member is read from Discord right befo
 
 | Found | Then |
 |---|---|
-| blocked | not filed; the member reads `Not filed: not allowed.` |
+| blocked | not filed; the member reads `Not filed: you can't file issues now.`, as when they aren't on the list |
 | not in the server: left, kicked, banned, or the account deleted | not filed; a DM is tried, which mostly fails |
-| *Filing only for* has groups and the member is in none | not filed, `not allowed` |
-| *Who can file* is Trusted members and the member isn't on that list | waits, as while the mode is Off: a switch turned back sends it |
+| *Who can file* is Selected members and the member isn't under *Can file* | not filed; the member reads `Not filed: you can't file issues now.` |
 | the ages and `member_daily` | not asked again: they held at *Submit* |
 | Discord doesn't answer | this one waits a minute, the others go on |
 
@@ -283,7 +282,7 @@ deleting the issue, and the mod log keeps the title in its post.
 *Block* on an entry's page or on the member page, for 7 days, 30 days or permanently, with a reason
 for staff. At once the member can't open, continue or submit an issue, and what they have waiting is not
 filed. One whose request is running can't be called back; *Close issue* and *Remove text* are for that. The
-member is told `not allowed`, never that they are blocked or why. *Filing* lists the *Blocked members*, each
+member is told they can't file issues now, never that they are blocked or why. *Filing* lists the *Blocked members*, each
 with *Unblock*.
 
 The member page's panel *GitHub issues* has the member's last ten and the block.

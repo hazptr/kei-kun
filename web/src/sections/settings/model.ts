@@ -302,7 +302,7 @@ function holds(w: When, v: FormValue): boolean {
 /** Whether `f` has an effect with the values `value` gives: the setting it depends on holds its
  * choice and has an effect itself. */
 export function counts(
-  f: Field,
+  f: Pick<Field, "when">,
   fields: ReadonlyMap<string, Field>,
   value: (f: Field) => FormValue,
 ): boolean {

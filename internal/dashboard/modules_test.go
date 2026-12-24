@@ -38,7 +38,7 @@ func (fakeModes) Modules() dashboard.ModuleModes {
 		Version: 7,
 		Features: []dashboard.ModuleMode{
 			{
-				Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Group: "antispam", Access: true,
+				Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Group: "antispam",
 				OffNote: core.Literal("Off leaves the honeypot notice posted."),
 			},
 			{Name: "github", Label: core.Literal("GitHub"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "github", OnNote: core.Literal("Answers right away.")},
@@ -196,9 +196,9 @@ func TestMeFeatures(t *testing.T) {
 		want []dashboard.Feature
 	}{
 		{"nothing", []core.CapID{dashboard.CapUse}, []dashboard.Feature{}},
-		{"a section", []core.CapID{capHits, dashboard.CapUse}, []dashboard.Feature{{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam", Access: true}}},
+		{"a section", []core.CapID{capHits, dashboard.CapUse}, []dashboard.Feature{{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam"}}},
 		{"settings.view", []core.CapID{dashboard.CapUse, "settings.view"}, []dashboard.Feature{
-			{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam", Access: true},
+			{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam"},
 			{Name: "github", Title: "GitHub", Mode: "on", Group: "github"},
 			{Name: "levels", Title: "Levels", Mode: "off", Group: "levels"},
 			{Name: "mod", Title: "Moderation", Mode: "off"},

@@ -17,6 +17,7 @@ import {
   type FieldEdits,
   isConflict,
   latest,
+  newer,
   useFormBase,
   useInstall,
   useReread,
@@ -65,7 +66,12 @@ export type AccessChange = Omit<Patch, "baseRevision">;
 export interface AccessSave {
   readonly base: Access;
   readonly change: AccessChange;
+  /** Whether a newer document still holds what the change was made on: it then goes against that one. */
+  readonly same?: (now: Access) => boolean;
 }
+
+/** How often a save is sent again after other records were saved meanwhile. */
+const saveTries = 3;
 
 const revision = (a: Access) => a.revision;
 
@@ -78,18 +84,29 @@ export function useSaveAccess() {
   const queryClient = useQueryClient();
   const install = useInstall();
   return useMutation({
-    mutationFn: async ({ base, change }: AccessSave) => {
-      try {
-        return await api.send<Access>("PATCH", PathAccess, {
-          baseRevision: base.revision,
-          ...change,
-        });
-      } catch (err) {
-        if (isConflict(err) && isAccess(err.data)) {
-          await install(accessKey, latest(err.data, revision));
-          void queryClient.invalidateQueries({ queryKey: accessHistoryKey });
+    mutationFn: async ({ base, change, same }: AccessSave) => {
+      for (let at = base, left = saveTries; ; left--) {
+        try {
+          return await api.send<Access>("PATCH", PathAccess, {
+            baseRevision: at.revision,
+            ...change,
+          });
+        } catch (err) {
+          const theirs = isConflict(err) && isAccess(err.data) ? err.data : undefined;
+          if (theirs !== undefined) {
+            await install(accessKey, latest(theirs, revision));
+            void queryClient.invalidateQueries({ queryKey: accessHistoryKey });
+          }
+          if (
+            left <= 1 ||
+            theirs === undefined ||
+            !newer(theirs.revision, at.revision) ||
+            same?.(theirs) !== true
+          ) {
+            throw err;
+          }
+          at = theirs;
         }
-        throw err;
       }
     },
     onSuccess: async (saved) => {
@@ -251,5 +268,52 @@ export function widens(grant: Grant, next: Grant): boolean {
   );
 }
 
-/** A group ID as the document takes it: lower-case letters, digits and dashes. */
-export const groupIdPattern = /^[a-z0-9-]+$/;
+/** The ID of a new group, made from its name: lower-case letters, digits and dashes, unlike the others'. */
+export function newGroupId(access: Access, name: string): string {
+  const max = access.limits.groupId;
+  const plain = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, max)
+    .replace(/^-|-$/g, "");
+  const base = plain === "" ? "group" : plain;
+  for (let n = 1; ; n++) {
+    const end = n === 1 ? "" : `-${n}`;
+    const id = base.slice(0, max - end.length) + end;
+    if (!access.groups.some((g) => g.id === id)) {
+      return id;
+    }
+  }
+}
+
+/** The roles with the permission `id` that can't open the dashboard, and the grant that lets them;
+ * undefined when every one can. */
+export function withoutDashboard(
+  access: Access,
+  id: string,
+): { readonly roles: readonly string[]; readonly grant: Grant } | undefined {
+  const grantOf = (cap: string) =>
+    access.declarers.flatMap((d) => d.caps).find((c) => c.id === cap)?.grant;
+  // Moderators are Staff, whose own roles don't name theirs.
+  const inGrant = (g: Grant, group: string) =>
+    g.groups.includes(group) || (group === GroupModerators && g.groups.includes(GroupStaff));
+  const rolesOf = (g: Grant) => [
+    ...g.roles,
+    ...access.groups.filter((x) => inGrant(g, x.id)).flatMap((x) => x.roles),
+  ];
+  const use = grantOf(CapUse);
+  const grant = grantOf(id);
+  if (use === undefined || grant === undefined) {
+    return undefined;
+  }
+  const open = new Set(rolesOf(use));
+  if (open.has(access.everyone)) {
+    return undefined;
+  }
+  const roles = [...new Set(rolesOf(grant))].filter((r) => !open.has(r) && r !== access.everyone);
+  return roles.length === 0
+    ? undefined
+    : { roles, grant: { ...use, roles: [...use.roles, ...roles] } };
+}

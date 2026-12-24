@@ -41,7 +41,6 @@ type ModuleMode struct {
 	// Running is the mode the module was built in; Stored the modules group's value now.
 	Running, Stored core.Mode
 	Group           string // its settings group; "" none
-	Access          bool   // it declares a capability or a scope
 	// OffNote is what switching it off leaves behind; zero for none.
 	OffNote core.Msg
 	// OnNote is what the module does from the restart on; zero for none.
@@ -125,7 +124,7 @@ func (d *Dashboard) features(p *i18n.Printer, v webapi.Viewer) []Feature {
 	for i := range mods {
 		m := &mods[i]
 		if settings || slices.ContainsFunc(d.sections, func(s *webapi.Section) bool { return s.Name == m.Name && v.Can(s.Cap) }) {
-			out = append(out, Feature{Name: m.Name, Title: p.Text(m.Label), Mode: string(m.Running), Group: m.Group, Access: m.Access})
+			out = append(out, Feature{Name: m.Name, Title: p.Text(m.Label), Mode: string(m.Running), Group: m.Group})
 		}
 	}
 	return out

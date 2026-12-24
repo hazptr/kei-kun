@@ -253,7 +253,7 @@ func (r reason) told() core.Msg {
 	if r == reasonLeft {
 		return r.msg()
 	}
-	return reasonNotAllowed.msg()
+	return msgReasonYouNotAllowed()
 }
 
 // msg is r as staff read it, and the member all but a rejection's.

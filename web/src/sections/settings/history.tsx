@@ -388,7 +388,7 @@ function Value({ value }: { readonly value: SettingValue }) {
 }
 
 function DefaultMark() {
-  return <Badge variant="outline">{t("settings.scopeDefault")}</Badge>;
+  return <Badge variant="outline">{t("access.default")}</Badge>;
 }
 
 /** A list's entries that went, or came. */

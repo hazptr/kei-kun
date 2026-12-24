@@ -71,7 +71,7 @@ func resolve[T core.Settings](s Spec[T], english English) resolution {
 	}
 	scopes := make([]ScopeInfo, len(s.Scopes))
 	for i, sc := range s.Scopes {
-		scopes[i] = ScopeInfo{Scope: sc.Scope, Section: r.msg(core.MsgID(s.Name + ".settings.section." + sc.Section))}
+		scopes[i] = ScopeInfo{Scope: sc.Scope, Section: r.msg(core.MsgID(s.Name + ".settings.section." + sc.Section)), After: sc.After, When: sc.When}
 	}
 	return resolution{title: title, fields: fields, scopes: scopes, missing: r.missing}
 }

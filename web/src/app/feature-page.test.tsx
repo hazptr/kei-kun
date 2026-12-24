@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { PathAccess } from "@/api/gen/accessapi";
 import type { FeatureModule } from "@/api/gen/dashboard";
 import type { Group } from "@/api/gen/settingsapi";
 import { ApiError } from "@/app/api";
@@ -9,6 +10,7 @@ import { accountPath } from "@/sections/github/model";
 import { problem, settled } from "@/test/app";
 import { adminCaps, features, open, type ServerOpts, server, viewer } from "@/test/features";
 import { field, group } from "@/test/settings";
+import { accessDoc } from "./access-fixtures";
 
 /** A group with one switch per key. */
 function groupOf(name: string, title: string, ...keys: string[]): Group {
@@ -628,12 +630,6 @@ describe("the links of a feature's settings", () => {
     expect(await links(/^History/)).toBe("/audit/settings?group=tags");
   });
 
-  it.each(["extannounce", "extlookup"])("don't lead %s, without any, to Access", async (name) => {
-    open(`/m/${name}`, site());
-    await screen.findByRole("link", { name: /^History/ });
-    expect(screen.queryByRole("link", { name: "Permissions" })).toBeNull();
-  });
-
   it("don't lead who can't open it to the shadow log", async () => {
     const part = running("github", {
       silent: [{ key: "github.hints", name: "Issue hints", label: "Issue hints: Shadow" }],
@@ -644,10 +640,25 @@ describe("the links of a feature's settings", () => {
     expect(said.closest("a")).toBeNull();
   });
 
-  it("of a feature without a group are its exceptions, on Access", async () => {
-    open("/m/autoresp/settings", site({ autoresp: "off" }));
-    expect((await screen.findByRole("link", { name: "Permissions" })).getAttribute("href")).toBe(
-      "/access#autoresp",
+  it("lead to a feature without a group, whose list is there, and from Access back", async () => {
+    const doc = accessDoc();
+    const scope = doc.declarers[0]?.scopes[0];
+    if (scope === undefined) {
+      throw new Error("no list");
+    }
+    const scopes = [
+      { ...scope, id: "autoresp.exempt", label: "Never replied to", editor: "access.manage" },
+    ];
+    doc.declarers.push({ name: "autoresp", title: "Auto responses", caps: [], scopes });
+    const { user } = open(
+      "/m/autoresp/settings",
+      site({ autoresp: "off" }, [], { gets: { [PathAccess]: doc } }),
     );
+    const form = await screen.findByRole("form", { name: "Auto responses" });
+    expect(await within(form).findByRole("group", { name: "Never replied to" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: /^History/ })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Permissions" }));
+    const back = await screen.findByRole("link", { name: "Never replied to" });
+    expect(back.getAttribute("href")).toBe("/m/autoresp/settings#autoresp.exempt");
   });
 });

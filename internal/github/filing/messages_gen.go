@@ -1134,11 +1134,19 @@ func msgReasonUnclear() core.Msg {
 	}
 }
 
-// msgReasonUntrusted: "filing is limited to trusted members."
+// msgReasonUntrusted: "not allowed to file now."
 func msgReasonUntrusted() core.Msg {
 	return core.Msg{
 		ID:      "filing.reason.untrusted",
-		Pattern: "filing is limited to trusted members.",
+		Pattern: "not allowed to file now.",
+	}
+}
+
+// msgReasonYouNotAllowed: "you can't file issues now."
+func msgReasonYouNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "filing.reason.you_not_allowed",
+		Pattern: "you can't file issues now.",
 	}
 }
 
@@ -1201,35 +1209,35 @@ func msgRevoking() core.Msg {
 	}
 }
 
-// msgScopeOnly: "Filing only for"
+// msgScopeOnly: "Can file"
 func msgScopeOnly() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_only",
-		Pattern: "Filing only for",
+		Pattern: "Can file",
 	}
 }
 
-// msgScopeOnlyHelp: "Only they file issues. Empty: every member."
+// msgScopeOnlyHelp: "Who can file issues with Who can file on Selected members."
 func msgScopeOnlyHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_only_help",
-		Pattern: "Only they file issues. Empty: every member.",
+		Pattern: "Who can file issues with Who can file on Selected members.",
 	}
 }
 
-// msgScopeTrusted: "Trusted members"
+// msgScopeTrusted: "No filing limits for"
 func msgScopeTrusted() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted",
-		Pattern: "Trusted members",
+		Pattern: "No filing limits for",
 	}
 }
 
-// msgScopeTrustedHelp: "No limits per member. With Who can file on Trusted members, only they can file."
+// msgScopeTrustedHelp: "Their accounts can be new and they can file any number of issues."
 func msgScopeTrustedHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted_help",
-		Pattern: "No limits per member. With Who can file on Trusted members, only they can file.",
+		Pattern: "Their accounts can be new and they can file any number of issues.",
 	}
 }
 

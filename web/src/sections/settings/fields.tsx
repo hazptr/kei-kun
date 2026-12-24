@@ -1,5 +1,6 @@
 import { Check, Lock, RotateCcw } from "lucide-react";
 import type { Field } from "@/api/gen/settingsapi";
+import { landingFrame } from "@/app/landing";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import type { PickerKind } from "@/components/picker";
@@ -70,7 +71,7 @@ export function FieldRow(p: FieldRowProps) {
       data-setting={key}
       className={cn(
         // What a link landed on (its name has the focus) gets a frame.
-        "relative before:pointer-events-none before:absolute before:inset-x-2 before:-inset-y-2 before:rounded-lg has-[[data-setting-name]:focus]:before:border-2 has-[[data-setting-name]:focus]:before:border-ring",
+        landingFrame,
         "-mx-6 grid gap-3 border-l-2 border-transparent px-6 py-1",
         // Records take the full width: their rows hold several inputs.
         field.kind !== "records" && "md:grid-cols-2 md:gap-8",

@@ -3,6 +3,7 @@ package levels
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestSettingsSpec(t *testing.T) {
 		t.Errorf("defaults: %v", err)
 	}
 	// levels.no_xp shows where exempt_roles was: closing the exemptions section (ADR 0018 §13).
-	if got := SettingsSpec().Scopes; len(got) != 1 || got[0] != (settings.ScopeRef{Scope: ScopeNoXP, Section: "exemptions"}) {
+	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, []settings.ScopeRef{{Scope: ScopeNoXP, Section: "exemptions"}}) {
 		t.Errorf("scopes = %+v", got)
 	}
 	if d := DefaultSettings(); d.RewardRoles || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||

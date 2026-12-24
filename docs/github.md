@@ -33,9 +33,8 @@ The `github` settings group: the repositories (at most 10 records of `repo`, `al
 `hint_channels`, `hint_ignore`, `hint_wait_member`, `hint_wait_member_extension`, `hint_wait_channel_extension`, `hint_fixed_days`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
-with `settings.github` (the settings page shows each as a read-only line, the reference limit's
-under Issue links, the hints' under Issue hints, the pings' under Fix notices; members who aren't staff go in a custom group assigned
-to it). `/issue search` is public.
+with `settings.github` (each a list on the settings page, the reference limit's
+under Issue links, the hints' under Issue hints, the pings' under Fix notices). `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
 (`hints` in Shadow counts as on).

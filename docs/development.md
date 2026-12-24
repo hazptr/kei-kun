@@ -683,9 +683,9 @@ in a feature (no permission-based "moderator" checks, no role-list setting of it
 feature that acts on members and should leave some members alone declares a scope (anti-spam's
 `antispam.exempt`, levels' `levels.no_xp`), asks `In` with the member from
 `core.MemberFromCache`, and places the scope in its settings form with `Spec.Scopes`
-(`settings.ScopeRef{Scope, Section}`): a read-only line naming the assigned groups, under the
-section's heading after its fields, or a heading of its own; the groups are edited where every
-scope is, in the `access` group.
+(`settings.ScopeRef{Scope, Section, After, When}`): a list of groups and roles in that section, after the
+field `After` or after them all, shown while the setting `When` names has that choice, as `Opts.When`. The form
+edits it there; it is stored where every scope is, in the `access` group, and its `Editor` decides who may.
 
 ```go
 func DefaultSettings() Settings { return Settings{Reply: "pong"} }

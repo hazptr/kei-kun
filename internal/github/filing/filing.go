@@ -64,9 +64,9 @@ func Capabilities() []core.Capability {
 
 // The scopes of who may file (ADR 0026 §8), edited with the filing group.
 const (
-	// ScopeTrusted files in the mode trusted, and past the limits of one member.
+	// ScopeTrusted files past the limits of one member. It doesn't decide who may file.
 	ScopeTrusted core.ScopeID = "github.filing_trusted"
-	// ScopeOnly, once it has a group, is who may file.
+	// ScopeOnly is who may file in the mode trusted; nobody by default.
 	ScopeOnly core.ScopeID = "github.filing_only"
 )
 
@@ -97,7 +97,6 @@ type locales interface {
 // accessChecker says who is in a scope (access.Service).
 type accessChecker interface {
 	In(m core.Member, s core.ScopeID) bool
-	Assignment(s core.ScopeID) (core.ScopeAssignment, bool)
 }
 
 // caches are the gateway caches (the client's).

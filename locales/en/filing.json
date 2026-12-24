@@ -393,21 +393,21 @@
   "@health.not_connected": {
     "description": "Health problem of an issue form, named before it."
   },
-  "scope_trusted": "Trusted members",
+  "scope_trusted": "No filing limits for",
   "@scope_trusted": {
-    "description": "Access page: exception label: members who may file issues past the limits of one member."
+    "description": "Access and settings page: exception label: members who may file issues past the limits of one member."
   },
-  "scope_trusted_help": "No limits per member. With Who can file on Trusted members, only they can file.",
+  "scope_trusted_help": "Their accounts can be new and they can file any number of issues.",
   "@scope_trusted_help": {
     "description": "Access page: help of the exception for members who may file issues past the limits."
   },
-  "scope_only": "Filing only for",
+  "scope_only": "Can file",
   "@scope_only": {
-    "description": "Access page: exception label: who may file issues at all."
+    "description": "Access and settings page: exception label: the members who may file issues while Who can file is Selected members."
   },
-  "scope_only_help": "Only they file issues. Empty: every member.",
+  "scope_only_help": "Who can file issues with Who can file on Selected members.",
   "@scope_only_help": {
-    "description": "Access page: help of the scope of who may file issues."
+    "description": "Access page: help of the exception of who may file issues; Who can file and Selected members are the setting and its choice (settings.mode.trusted)."
   },
   "cmd.new": "File a GitHub issue",
   "@cmd.new": {
@@ -702,7 +702,7 @@
   "@reason.off": {
     "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
   },
-  "reason.untrusted": "filing is limited to trusted members.",
+  "reason.untrusted": "not allowed to file now.",
   "@reason.untrusted": {
     "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
   },
@@ -813,9 +813,9 @@
   "@settings.section.limits": {
     "description": "Settings form: heading of the section about how many issues may be filed."
   },
-  "settings.mode.trusted": "Trusted members",
+  "settings.mode.trusted": "Selected members",
   "@settings.mode.trusted": {
-    "description": "Settings form: filing mode: only trusted members."
+    "description": "Settings form: filing mode: only the members in the list Can file below it (scope_only)."
   },
   "settings.mode.on": "Everyone",
   "@settings.mode.on": {
@@ -917,7 +917,11 @@
   },
   "reason.not_allowed": "not allowed.",
   "@reason.not_allowed": {
-    "description": "Discord and dashboard, after \"Not filed: \": the member may not file issues any more."
+    "description": "Dashboard, after \"Not filed: \": the member may not file issues any more. Staff only."
+  },
+  "reason.you_not_allowed": "you can't file issues now.",
+  "@reason.you_not_allowed": {
+    "description": "Discord, after \"Not filed: \", to the member: they may not file issues any more, also when they are blocked, which it doesn't say."
   },
   "button.start": "File an issue",
   "@button.start": {

@@ -15,8 +15,6 @@ const staffCaps = ["dashboard.audit", "dashboard.health", "dashboard.use"];
 
 /** The features without a settings group. */
 const plain: ReadonlySet<string> = new Set(["autoresp", "sticky"]);
-/** Those without a permission or an exception. */
-const open: ReadonlySet<string> = new Set(["extannounce", "extlookup"]);
 
 /** A feature that is On, with a settings group of its name unless it has none. */
 export function feature(over: Partial<Feature> & { readonly name: string }): Feature {
@@ -24,7 +22,6 @@ export function feature(over: Partial<Feature> & { readonly name: string }): Fea
     title: over.name,
     mode: "on",
     group: plain.has(over.name) ? "" : over.name,
-    access: !open.has(over.name),
     ...over,
   };
 }

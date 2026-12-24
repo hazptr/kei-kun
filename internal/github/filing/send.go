@@ -447,7 +447,7 @@ func (s *Service) rejects(ctx context.Context, q db.DBTX, user snowflake.ID, m *
 // start commits that f's request is about to be made, checking again in the same transaction what
 // allows it, among that m, its member, may still file. false: f isn't to be sent now, which is stored.
 func (s *Service) start(ctx context.Context, f *queued, a *account, m *core.Member) (bool, error) {
-	var fail, wait reason
+	var fail reason
 	var started bool
 	err := s.inTx(ctx, func(q db.DBTX) error {
 		if err := lockFilings(ctx, q, s.GuildID); err != nil {
@@ -470,8 +470,6 @@ func (s *Service) start(ctx context.Context, f *queued, a *account, m *core.Memb
 			fail = reasonOtherAccount
 		case !s.switchedOn(t.name, f.file):
 			fail = reasonFormOff
-		case s.mode() == ModeTrusted && !s.Access.In(*m, ScopeTrusted):
-			wait = reasonNotIn
 		default:
 			now := s.stamp()
 			from := s.Client.clock().Add(-lookBack)
@@ -484,8 +482,6 @@ func (s *Service) start(ctx context.Context, f *queued, a *account, m *core.Memb
 		return false, err
 	case fail != "":
 		return false, s.fail(ctx, f.attempt, fail)
-	case wait != "":
-		return false, s.wait(ctx, f.attempt, wait, retryEvery)
 	}
 	return started, nil
 }

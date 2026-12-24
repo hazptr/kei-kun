@@ -53,15 +53,15 @@ type Mode string
 const (
 	// ModeOff files nothing, also nothing that waits.
 	ModeOff Mode = "off"
-	// ModeTrusted lets only ScopeTrusted file.
+	// ModeTrusted lets only ScopeOnly file: the selected members.
 	ModeTrusted Mode = "trusted"
-	// ModeOn lets every member file, or only ScopeOnly's.
+	// ModeOn lets every member file.
 	ModeOn Mode = "on"
 )
 
 // modes are the modes offered.
 func modes() []settings.Choice {
-	return []settings.Choice{{Value: string(ModeOff)}, {Value: string(ModeTrusted)}, {Value: string(ModeOn)}}
+	return []settings.Choice{{Value: string(ModeOff)}, {Value: string(ModeOn)}, {Value: string(ModeTrusted)}}
 }
 
 // Settings are the filing group.
@@ -111,7 +111,10 @@ func SettingsSpec() settings.Spec[Settings] {
 				settings.String(fieldForm, func(f *FormRef) *string { return &f.Form }, settings.Opts{MaxLen: maxFormName, NaturalKey: true}),
 			}, settings.Opts{Section: keyForms, MaxItems: maxForms}),
 		},
-		Scopes: []settings.ScopeRef{{Scope: ScopeTrusted, Section: sectionFiling}, {Scope: ScopeOnly, Section: sectionFiling}},
+		Scopes: []settings.ScopeRef{
+			{Scope: ScopeOnly, Section: sectionFiling, After: keyMode, When: settings.When{Key: keyMode, Values: []string{string(ModeTrusted)}}},
+			{Scope: ScopeTrusted, Section: sectionLimits, When: filing},
+		},
 	}
 }
 

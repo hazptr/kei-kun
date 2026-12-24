@@ -1,13 +1,14 @@
+import type { Group } from "@/api/gen/settingsapi";
 import { useAccess } from "@/app/access-model";
 import { sessionPollMs } from "@/app/query";
 import { ErrorState, Loading } from "@/app/states";
-import { Card, CardContent } from "@/components/ui/card";
-import { ScopeRow } from "@/sections/settings/scope-row";
-import { PermissionsLink } from "@/sections/settings/settings-tab";
+import { t } from "@/app/strings";
+import { GroupForm } from "@/sections/settings/form";
+import { FormTools } from "@/sections/settings/settings-tab";
 
 const exempt = "autoresp.exempt";
 
-/** /m/autoresp/settings: the feature's settings are its exceptions, which change on Access. */
+/** /m/autoresp/settings: the feature has no settings group, only its list of members. */
 export function SettingsTab() {
   const access = useAccess({ every: sessionPollMs });
   if (access.data === undefined) {
@@ -17,28 +18,33 @@ export function SettingsTab() {
       <ErrorState error={access.error} onRetry={() => void access.refetch()} />
     );
   }
-  const { declarers, groups } = access.data;
-  const scope = declarers.flatMap((d) => d.scopes).find((s) => s.id === exempt);
+  const declarer = access.data.declarers.find((d) => d.name === "autoresp");
+  const scope = declarer?.scopes.find((s) => s.id === exempt);
+  if (declarer === undefined || scope === undefined) {
+    return null;
+  }
+  const group: Group = {
+    name: "",
+    module: declarer.name,
+    title: declarer.title,
+    version: 0,
+    updatedAt: null,
+    updatedBy: "",
+    via: "",
+    restart: false,
+    problems: [],
+    sections: [
+      {
+        title: t("access.scopes"),
+        fields: [],
+        scopes: [{ scope: exempt, label: scope.label, after: "", when: null }],
+      },
+    ],
+  };
   return (
     <div className="flex flex-col gap-4">
-      <span className="flex justify-end">
-        <PermissionsLink feature="autoresp" />
-      </span>
-      {scope !== undefined && (
-        <Card>
-          <CardContent>
-            <ScopeRow
-              line={{
-                scope: scope.id,
-                label: scope.label,
-                groups: scope.groups.map((id) => groups.find((g) => g.id === id)?.name ?? id),
-                isDefault: !scope.changed,
-              }}
-              showKeys={false}
-            />
-          </CardContent>
-        </Card>
-      )}
+      <FormTools group={group} permissions={declarer.name} />
+      <GroupForm current={group} />
     </div>
   );
 }

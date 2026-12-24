@@ -86,8 +86,6 @@ type Feature struct {
 	Title string `json:"title"`
 	Mode  string `json:"mode"`  // the mode it runs in: "off", "shadow" or "on"
 	Group string `json:"group"` // its settings group; "" none
-	// Access: it declares a permission or an exception, so the Access page has a card for it.
-	Access bool `json:"access"`
 }
 
 // Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

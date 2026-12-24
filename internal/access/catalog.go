@@ -10,10 +10,11 @@ import (
 )
 
 // The snapshot's widths (ADR 0018 §1, §9): a capability bitset of 128 and a group bitset of 64.
-// Raising either is a change to the bitset width, made deliberately.
+// Raising one is a change to the bitset width, made deliberately. A role's scopes are a bitset of 64.
 const (
 	maxCaps   = 128
 	maxGroups = 64
+	maxScopes = 64
 	// builtinGroups are Staff and Moderators, bits 0 and 1.
 	builtinGroups = 2
 )
@@ -55,7 +56,7 @@ type Catalog struct {
 // an EveryoneOK one that is also dangerous, sensitive or locked,
 // a default naming a group other than Staff and Moderators or naming roles, a scope whose editor
 // is core.Public or names a capability nobody declared ("" is "settings.<declarer>", which must
-// be declared too), more than 128 capabilities, and more groups than the group bitset holds.
+// be declared too), more than 128 capabilities, more than 64 scopes, and more groups than the group bitset holds.
 func NewCatalog(ds ...Declarer) (*Catalog, error) {
 	c := &Catalog{capIdx: map[core.CapID]int{}, scopeIdx: map[core.ScopeID]int{}, declarers: slices.Clone(ds)}
 	var errs []error
@@ -80,6 +81,9 @@ func NewCatalog(ds ...Declarer) (*Catalog, error) {
 				errs = append(errs, err)
 			}
 		}
+	}
+	if len(c.scopes) > maxScopes {
+		errs = append(errs, fmt.Errorf("access: %d scopes exceed the %d-bit scope set", len(c.scopes), maxScopes))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

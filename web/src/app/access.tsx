@@ -1,5 +1,5 @@
-import { CircleAlert, RotateCw, Trash2, TriangleAlert, Users } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ChevronRight, CircleAlert, RotateCw, Trash2, TriangleAlert, Users } from "lucide-react";
+import { useId, useLayoutEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { Access, Group } from "@/api/gen/accessapi";
 import { ListPicker } from "@/components/picker";
@@ -8,15 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { CheckPanel, HistoryPanel } from "./access-check";
 import {
   CapabilityRow,
   Chips,
+  landingId,
   RowActions,
   RowConflict,
   roleChips,
   roleKind,
-  ScopeRow,
+  ScopeLine,
 } from "./access-grants";
 import {
   type AccessChange,
@@ -24,32 +26,30 @@ import {
   fieldMessages,
   GroupModerators,
   GroupStaff,
-  groupIdPattern,
   moderatorsEmpty,
+  newGroupId,
   pickableRoles,
   sameSet,
   useAccess,
   useAccessRecord,
   useSaveAccess,
 } from "./access-model";
+import { hasSection, settingsTab, useSettingsPage } from "./features";
+import { landingFrame, useLanding } from "./landing";
+import { useSession } from "./session";
+import { ShowKeysSwitch, useShowKeys } from "./show-keys";
 import { ErrorState, errorText, Loading } from "./states";
 import { list, t } from "./strings";
 
 // The Access page (ADR 0018 §8), /access: generated from the catalog the server sends. Every
-// change is one record, saved on its own and decided by the server.
+// change is one record, saved on its own and decided by the server. A feature's lists of members change on
+// its page (ADR 0032 §5).
 
 export function AccessPage() {
   const access = useAccess();
   const [params, setParams] = useSearchParams();
   const check = params.get("check") ?? "";
-  const { hash } = useLocation();
-  const loaded = access.data !== undefined;
-  // One feature's permissions, from its page.
-  useEffect(() => {
-    if (loaded && hash !== "") {
-      document.getElementById(hash.slice(1))?.scrollIntoView?.();
-    }
-  }, [loaded, hash]);
+  const [showKeys, setShowKeys] = useShowKeys();
   if (access.data === undefined) {
     return (
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -67,7 +67,7 @@ export function AccessPage() {
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-semibold text-2xl">{t("access.title")}</h1>
-        <Badge variant="outline">{t("access.revision", { revision: a.revision })}</Badge>
+        <ShowKeysSwitch show={showKeys} onChange={setShowKeys} />
       </div>
       <Notices access={a} />
       <CheckPanel
@@ -75,27 +75,107 @@ export function AccessPage() {
         user={check}
         onPick={(id) => setParams(id === "" ? {} : { check: id }, { replace: true })}
       />
-      <GroupsCard access={a} />
-      {a.declarers.map((d) => (
-        <Card key={d.name} id={d.name}>
-          <CardHeader>
-            <CardTitle>
-              <h2>{d.title}</h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {d.caps.map((c) => (
-              <CapabilityRow key={c.id} access={a} cap={c} />
-            ))}
-            {d.scopes.map((s) => (
-              <ScopeRow key={s.id} access={a} scope={s} />
-            ))}
-          </CardContent>
-        </Card>
-      ))}
+      <GroupsCard access={a} showKeys={showKeys} />
+      <Permissions access={a} showKeys={showKeys} />
       <SkippedCard access={a} />
       <HistoryPanel />
     </div>
+  );
+}
+
+/** The permissions, a closed row per feature with its lists of members; a link opens the one it is about
+ * (#tags, #tags.manage). */
+function Permissions({
+  access,
+  showKeys,
+}: {
+  readonly access: Access;
+  readonly showKeys: boolean;
+}) {
+  const { hash, key: visit } = useLocation();
+  const about = hash.slice(1);
+  const target = access.declarers.find(
+    (d) => d.name === about || [...d.caps, ...d.scopes].some((x) => x.id === about),
+  )?.name;
+  const [open, setOpen] = useState<readonly string[]>([]);
+  // The visit whose row is open: what is closed can't take the landing's focus.
+  const [opened, setOpened] = useState("");
+  // Once per visit, so it can be closed again.
+  useLayoutEffect(() => {
+    if (target !== undefined) {
+      setOpen((o) => [...o.filter((name) => name !== target), target]);
+    }
+    setOpened(visit);
+  }, [target, visit]);
+  useLanding(landingId, opened === visit);
+  const settings = useSettingsPage();
+  const { me } = useSession();
+  return (
+    <Card className="gap-0 py-0">
+      <CardHeader className="border-b py-4">
+        <CardTitle>
+          <h2>{t("settings.permissions")}</h2>
+        </CardTitle>
+      </CardHeader>
+      {access.declarers.map((d) => (
+        <details
+          key={d.name}
+          open={open.includes(d.name)}
+          onToggle={(e) => {
+            const now = e.currentTarget.open;
+            setOpen((o) => [...o.filter((name) => name !== d.name), ...(now ? [d.name] : [])]);
+          }}
+          className="group border-b last:border-b-0"
+        >
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-6 outline-none hover:bg-muted/50 focus-visible:bg-muted/50 has-[[data-setting-name]:focus]:ring-2 has-[[data-setting-name]:focus]:ring-ring has-[[data-setting-name]:focus]:ring-inset">
+            <h3
+              id={landingId(d.name)}
+              data-setting-name
+              className="min-w-0 flex-1 font-medium text-sm outline-none"
+            >
+              {d.title}
+            </h3>
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {d.caps.length.toLocaleString()}
+            </span>
+            <ChevronRight
+              aria-hidden
+              className="size-4 text-muted-foreground transition-transform group-open:rotate-90"
+            />
+          </summary>
+          <div className="border-t px-6">
+            {d.caps.map((c) => (
+              <CapabilityRow key={c.id} access={access} cap={c} showKeys={showKeys} />
+            ))}
+            {d.scopes.length > 0 && (
+              <div className="border-t py-4 first:border-t-0">
+                <h4 className="font-medium text-sm">{t("access.scopes")}</h4>
+                <ul className="flex flex-col">
+                  {d.scopes.map((s) => (
+                    <ScopeLine
+                      key={s.id}
+                      access={access}
+                      scope={s}
+                      to={
+                        hasSection(me, settingsTab)
+                          ? settings(
+                              s.editor.startsWith("settings.")
+                                ? s.editor.slice("settings.".length)
+                                : d.name,
+                              s.id,
+                            )
+                          : undefined
+                      }
+                      showKeys={showKeys}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </details>
+      ))}
+    </Card>
   );
 }
 
@@ -159,7 +239,7 @@ function ModeratorsNotice({ access }: { readonly access: Access }) {
   ) : null;
 }
 
-function GroupsCard({ access }: { readonly access: Access }) {
+function GroupsCard({ access, showKeys }: { readonly access: Access; readonly showKeys: boolean }) {
   const custom = access.groups.filter((g) => !g.builtin).length;
   // The groups edited here: one deleted elsewhere meanwhile keeps its row, and the edit.
   const [touched, setTouched] = useState<readonly Group[]>([]);
@@ -180,6 +260,7 @@ function GroupsCard({ access }: { readonly access: Access }) {
             key={g.id}
             access={access}
             group={g}
+            showKeys={showKeys}
             onEdit={() => setTouched((ts) => [...ts.filter((x) => x.id !== g.id), g])}
           />
         ))}
@@ -217,13 +298,21 @@ function groupField(group: Group): string {
   return group.id === GroupModerators ? "moderatorRoles" : `groups.${group.id}`;
 }
 
+/** What a permission or list of members is called; its ID when nothing declares it. */
+function labelOf(access: Access, id: string): string {
+  const all = access.declarers.flatMap((d) => [...d.caps, ...d.scopes]);
+  return all.find((x) => x.id === id)?.label ?? id;
+}
+
 function GroupRow({
   access,
   group,
+  showKeys,
   onEdit,
 }: {
   readonly access: Access;
   readonly group: Group;
+  readonly showKeys: boolean;
   readonly onEdit: () => void;
 }) {
   const record = useAccessRecord<GroupFields>(
@@ -234,7 +323,7 @@ function GroupRow({
   );
   const { dirty, saving, error } = record;
   const { name, roles } = record.value;
-  const labelId = useId();
+  const labelId = landingId(`group.${group.id}`);
   const nameId = useId();
   const field = groupField(group);
   const errors = error !== null && concerns(error, field) ? fieldMessages(error, field) : [];
@@ -246,20 +335,27 @@ function GroupRow({
     record.change({ name, roles, ...v });
   };
   return (
-    <div className="grid gap-3 border-t py-4 first:border-t-0 md:grid-cols-2 md:gap-8">
+    <div
+      className={cn(
+        landingFrame,
+        "grid gap-3 border-t py-4 before:inset-y-0 before:-inset-x-2 first:border-t-0 md:grid-cols-2 md:gap-8",
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2">
           <Users aria-hidden className="size-4 text-muted-foreground" />
-          <span id={labelId} className="font-medium text-sm">
+          <span id={labelId} data-setting-name className="font-medium text-sm outline-none">
             {group.name}
           </span>
           {group.builtin && <Badge variant="secondary">{t("access.group.builtin")}</Badge>}
         </span>
-        <code className="text-muted-foreground text-xs">{group.id}</code>
+        {showKeys && <code className="text-muted-foreground text-xs">{group.id}</code>}
         <p className="text-muted-foreground text-xs">
           {group.usedBy.length === 0
             ? t("access.group.unused")
-            : t("access.group.usedBy", { list: list(group.usedBy) })}
+            : t("access.group.usedBy", {
+                list: list(group.usedBy.map((id) => labelOf(access, id))),
+              })}
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
@@ -316,15 +412,9 @@ function GroupRow({
 
 function NewGroup({ access }: { readonly access: Access }) {
   const save = useSaveAccess();
-  const [id, setId] = useState("");
   const [name, setName] = useState("");
-  const idId = useId();
   const nameId = useId();
-  const valid =
-    groupIdPattern.test(id) &&
-    id.length <= access.limits.groupId &&
-    name.trim() !== "" &&
-    !access.groups.some((g) => g.id === id);
+  const valid = name.trim() !== "";
   return (
     <form
       className="flex flex-col gap-2 border-t pt-4"
@@ -332,29 +422,19 @@ function NewGroup({ access }: { readonly access: Access }) {
         e.preventDefault();
         if (valid) {
           save.mutate(
-            { base: access, change: { groups: [{ id, name: name.trim(), roles: [] }] } },
             {
-              onSuccess: () => {
-                setId("");
-                setName("");
+              base: access,
+              change: {
+                groups: [{ id: newGroupId(access, name), name: name.trim(), roles: [] }],
               },
             },
+            { onSuccess: () => setName("") },
           );
         }
       }}
     >
       <span className="font-medium text-sm">{t("access.group.new")}</span>
       <div className="flex flex-wrap items-end gap-2">
-        <label htmlFor={idId} className="flex flex-col gap-1 text-sm">
-          {t("access.group.id")}
-          <Input
-            id={idId}
-            value={id}
-            maxLength={access.limits.groupId}
-            placeholder={t("access.group.idHint")}
-            onChange={(e) => setId(e.target.value)}
-          />
-        </label>
         <label htmlFor={nameId} className="flex flex-col gap-1 text-sm">
           {t("access.group.name")}
           <Input

@@ -290,9 +290,7 @@ type noScopes struct{}
 
 func (noScopes) Label(core.CapID) (core.Msg, bool) { return core.Msg{}, false }
 
-func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
-	return core.ScopeAssignment{}, false
-}
+func (noScopes) ScopeLabel(core.ScopeID) (core.Msg, bool) { return core.Msg{}, false }
 
 // noPeople names nobody.
 type noPeople struct{}

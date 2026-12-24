@@ -1,23 +1,26 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Access, Grant, Patch } from "@/api/gen/accessapi";
 import { ApiError } from "@/app/api";
 import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import { accessDoc, accessGet } from "./access-fixtures";
 
-function renderAccess(doc: Access, over: Parameters<typeof fakeApi>[0] = {}, path = "/access") {
+function renderAccess(doc: Access, over: Parameters<typeof fakeApi>[0] = {}, path = "/access#mod") {
   return renderApp(fakeApi({ get: accessGet(() => doc), ...over }), { path });
 }
 
-/** The row holding a capability's or scope's label. */
+/** The row holding the label of a permission or a list of members. */
 function row(label: string): HTMLElement {
   const el = screen.getAllByText(label, { selector: "span" })[0];
-  const r = el?.closest<HTMLElement>("div.grid");
+  const r = el?.closest<HTMLElement>(".grid");
   if (r === null || r === undefined) {
     throw new Error(`no row ${label}`);
   }
   return r;
 }
+
+/** The button that adds to a row's list. */
+const add = "Add role or group";
 
 describe("access nav", () => {
   it("lists Access for dashboard.use and hides it without", async () => {
@@ -45,34 +48,117 @@ describe("access page", () => {
     expect(within(ban).getByText("Also needs Ban Members")).toBeDefined();
     expect(within(ban).getByText("In Discord, visible with Ban Members")).toBeDefined();
     expect(within(row("Read")).getByText("Sensitive")).toBeDefined();
-    expect(within(row("Read")).getByText("Changed")).toBeDefined();
+    expect(within(row("Read")).getByText("Not default")).toBeDefined();
     expect(within(row("Manage access")).getByText("Owner and Administrators only")).toBeDefined();
-    expect(within(row("Manage access")).queryByRole("button", { name: "Add group" })).toBeNull();
+    expect(within(row("Manage access")).queryByRole("button", { name: add })).toBeNull();
   });
 
-  it("is read-only without access.manage, the scope still editable by its editor", async () => {
-    const doc = accessDoc({ manage: false });
-    renderAccess(doc);
+  it("is read-only without access.manage", async () => {
+    renderAccess(accessDoc({ manage: false }));
     await screen.findByText("Read-only: needs Manage access");
-    expect(within(row("Ban")).queryByRole("button", { name: "Add group" })).toBeNull();
+    expect(within(row("Ban")).queryByRole("button", { name: add })).toBeNull();
     expect(within(row("Ban")).getByRole("switch")).toHaveProperty("disabled", true);
     expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
-    expect(within(row("Exempt")).getByRole("button", { name: "Add group" })).toBeDefined();
+    expect(screen.queryByText("New group")).toBeNull();
   });
 
-  it("shows a scope read-only to a viewer who isn't its editor", async () => {
-    const doc = accessDoc({ manage: false });
-    const scope = doc.declarers[0]?.scopes[0];
-    if (scope !== undefined) {
-      doc.declarers[0] = {
-        ...(doc.declarers[0] ?? { name: "", title: "", caps: [] }),
-        scopes: [{ ...scope, editable: false }],
-      };
+  it("shows a feature's lists of members, which its page changes", async () => {
+    renderAccess(accessDoc(), {
+      me: () =>
+        Promise.resolve(
+          me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
+        ),
+    });
+    const link = await screen.findByRole("link", { name: "No logs for" });
+    const line = within(link.closest("li") as HTMLElement);
+    expect(line.getByText("Staff")).toBeDefined();
+    expect(line.queryByRole("button")).toBeNull();
+    expect(line.getByRole("link").getAttribute("href")).toBe("/m/settings/test#mod.exempt");
+  });
+
+  it("opens the feature a link is about, and nothing else", async () => {
+    const doc = accessDoc();
+    const [mod] = doc.declarers;
+    if (mod === undefined) {
+      throw new Error("no declarer");
     }
-    renderAccess(doc);
-    await screen.findByText("Exempt");
-    expect(within(row("Exempt")).queryByRole("button", { name: "Add group" })).toBeNull();
-    expect(within(row("Exempt")).getByText("Editable with Edit test")).toBeDefined();
+    doc.declarers.push({ name: "tags", title: "Tags", caps: [], scopes: [] });
+    // A browser focuses nothing in a closed row.
+    const focus = HTMLElement.prototype.focus;
+    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options,
+    ) {
+      if (this.closest("details")?.open !== false || this.closest("summary") !== null) {
+        focus.call(this, options);
+      }
+    });
+    const { user, router } = renderAccess(doc, {}, "/access#mod.read");
+    const details = (title: string) =>
+      screen.getByRole("heading", { level: 3, name: title }).closest("details");
+    await screen.findByRole("heading", { level: 3, name: "Moderation" });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Read"));
+    expect(details("Moderation")?.open).toBe(true);
+    expect(details("Tags")?.open).toBe(false);
+    await user.click(screen.getByText("Moderation"));
+    expect(details("Moderation")?.open).toBe(false);
+    // The same link again opens it again.
+    await act(() => router.navigate("/access#mod.read"));
+    expect(details("Moderation")?.open).toBe(true);
+    await act(() => router.navigate("/access#group.helpers"));
+    expect(document.activeElement?.textContent).toBe("Helpers");
+    spy.mockRestore();
+  });
+
+  it("shows IDs only when asked", async () => {
+    const { user } = renderAccess(accessDoc());
+    await screen.findByText("Ban", { selector: "span" });
+    expect(screen.queryByText("mod.ban")).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
+    for (const id of ["mod.ban", "mod.exempt", "moderators"]) {
+      expect(screen.getByText(id, { selector: "code" })).toBeDefined();
+    }
+    await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
+  });
+
+  it("names what uses a group, and makes a new one's ID from its name", async () => {
+    const send = vi.fn((_m: string, _p: string, _body?: unknown) =>
+      Promise.resolve(accessDoc({ revision: 4 }) as never),
+    );
+    const { user } = renderAccess(accessDoc(), { send });
+    expect(await screen.findByText("Used by: Read")).toBeDefined();
+    const names = screen.getAllByRole("textbox", { name: "Name" });
+    await user.type(names[names.length - 1] as HTMLElement, "Hélpers{Enter}");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]?.[2]).toEqual({
+      baseRevision: 3,
+      groups: [{ id: "helpers-2", name: "Hélpers", roles: [] }],
+    });
+  });
+
+  it("names the roles that can't open the dashboard, and lets them", async () => {
+    const doc = accessDoc();
+    const [mod] = doc.declarers;
+    const read = mod?.caps.find((c) => c.id === "mod.read");
+    if (mod === undefined || read === undefined) {
+      throw new Error("no permission");
+    }
+    const use = { groups: ["staff"], roles: [], hand: false };
+    mod.caps.push({ ...read, id: "dashboard.use", label: "Use the dashboard", grant: use });
+    const send = vi.fn((_m: string, _p: string, _body?: unknown) =>
+      Promise.resolve(accessDoc({ revision: 4 }) as never),
+    );
+    const { user } = renderAccess(doc, { send });
+    await screen.findByText("Read", { selector: "span" });
+    expect(within(row("Read")).getByText("No dashboard: Helpers")).toBeDefined();
+    // Mods can open it: Moderators are Staff.
+    expect(within(row("Ban")).queryByText(/^No dashboard/)).toBeNull();
+    await user.click(within(row("Read")).getByRole("button", { name: "Allow dashboard, Read" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]?.[2]).toEqual({
+      baseRevision: 3,
+      grants: [{ capability: "dashboard.use", ...use, roles: ["23"] }],
+    });
   });
 
   it("asks to confirm widening a dangerous grant, then saves the record against the revision", async () => {
@@ -82,8 +168,8 @@ describe("access page", () => {
     });
     const { user } = renderAccess(accessDoc(), { send });
     await screen.findByText("Ban", { selector: "span" });
-    await user.click(within(row("Ban")).getByRole("button", { name: "Add group" }));
-    await user.click(await screen.findByRole("option", { name: "Helpers" }));
+    await user.click(within(row("Ban")).getByRole("button", { name: add }));
+    await user.click(await screen.findByRole("option", { name: "Helpers Group" }));
     await user.click(within(row("Ban")).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Allow Ban?")).toBeDefined();
@@ -100,14 +186,12 @@ describe("access page", () => {
   it("offers @everyone only where the capability allows it", async () => {
     const { user } = renderAccess(accessDoc());
     await screen.findByText("Status", { selector: "span" });
-    const adds = within(row("Status")).getAllByRole("button", { name: "Add role" });
+    const adds = within(row("Status")).getAllByRole("button", { name: add });
     await user.click(adds[0] as HTMLElement);
     expect(await screen.findByRole("option", { name: "@everyone" })).toBeDefined();
     await user.keyboard("{Escape}");
-    await user.click(
-      within(row("Read")).getAllByRole("button", { name: "Add role" })[0] as HTMLElement,
-    );
-    await screen.findByRole("option", { name: "Helpers" });
+    await user.click(within(row("Read")).getAllByRole("button", { name: add })[0] as HTMLElement);
+    await screen.findByRole("option", { name: "Helpers Group" });
     expect(screen.queryByRole("option", { name: "@everyone" })).toBeNull();
   });
 
@@ -125,9 +209,7 @@ describe("access page", () => {
     });
     const { user } = renderAccess(accessDoc(), { send: () => Promise.reject(refused) });
     await screen.findByText("Read", { selector: "span" });
-    await user.click(
-      within(row("Read")).getAllByRole("button", { name: "Add role" })[0] as HTMLElement,
-    );
+    await user.click(within(row("Read")).getAllByRole("button", { name: add })[0] as HTMLElement);
     await user.click(await screen.findByRole("option", { name: "Mods" }));
     await user.click(within(row("Read")).getByRole("button", { name: "Save" }));
     expect(
@@ -168,8 +250,8 @@ describe("access page", () => {
   };
   const addHelpers = async (user: ReturnType<typeof renderAccess>["user"], label: string) => {
     await screen.findByText(label, { selector: "span" });
-    await user.click(within(row(label)).getByRole("button", { name: "Add group" }));
-    await user.click(await screen.findByRole("option", { name: "Helpers" }));
+    await user.click(within(row(label)).getByRole("button", { name: add }));
+    await user.click(await screen.findByRole("option", { name: "Helpers Group" }));
   };
 
   it("refuses to save a grant another admin changed, and keeps the edit", async () => {
@@ -234,27 +316,21 @@ describe("access page", () => {
     expect(within(row("Status")).getByText("Helpers")).toBeDefined();
   });
 
-  it("keeps the edits of a scope and of a group another admin changed or deleted", async () => {
+  it("keeps the edit of a group another admin changed or deleted", async () => {
     let doc = accessDoc();
     const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc) });
-    await addHelpers(user, "Exempt");
-    const name = screen.getAllByRole<HTMLInputElement>("textbox", {
-      name: "Name",
-    })[0] as HTMLInputElement;
+    const [name] = await screen.findAllByRole<HTMLInputElement>("textbox", { name: "Name" });
+    if (name === undefined) {
+      throw new Error("no name");
+    }
     await user.type(name, "!");
     const d = accessDoc({ revision: 4 });
     doc = {
       ...d,
       groups: d.groups.map((g) => (g.id === "helpers" ? { ...g, roles: ["22"] } : g)),
-      declarers: d.declarers.map((x) => ({
-        ...x,
-        scopes: x.scopes.map((s) => ({ ...s, groups: ["moderators"] })),
-      })),
     };
     await refetched(queryClient, ["access"]);
-    expect(screen.getAllByText("Changed elsewhere")).toHaveLength(2);
-    expect(within(row("Exempt")).getByText("Helpers")).toBeDefined();
-    expect(within(row("Exempt")).queryByText("Moderators")).toBeNull();
+    expect(screen.getAllByText("Changed elsewhere")).toHaveLength(1);
     expect(name.value).toBe("Helpers!");
     doc = accessDoc({ revision: 5, groups: d.groups.filter((g) => g.id !== "helpers") });
     await refetched(queryClient, ["access"]);
@@ -285,7 +361,7 @@ describe("access page", () => {
     });
     await addHelpers(user, "Status");
     await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
-    await user.click(within(row("Status")).getByRole("button", { name: "Add role" }));
+    await user.click(within(row("Status")).getByRole("button", { name: add }));
     await user.click(await screen.findByRole("option", { name: "Mods" }));
     answers[0]?.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }));
     const save = await within(row("Status")).findByRole("button", { name: "Save" });

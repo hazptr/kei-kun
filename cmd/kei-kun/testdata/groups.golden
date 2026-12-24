@@ -1011,10 +1011,8 @@
             {
               "scope": "antispam.exempt",
               "label": "No anti-spam for",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
+              "after": "",
+              "when": null
             }
           ]
         }
@@ -1840,10 +1838,14 @@
             {
               "scope": "github.hint_exempt",
               "label": "No issue hints for",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
+              "after": "hint_channels",
+              "when": {
+                "key": "hints",
+                "values": [
+                  "trial",
+                  "on"
+                ]
+              }
             }
           ]
         },
@@ -1942,10 +1944,11 @@
             {
               "scope": "github.reference_limit_exempt",
               "label": "No issue link limit for",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
+              "after": "",
+              "when": {
+                "key": "references",
+                "values": []
+              }
             }
           ]
         },
@@ -2052,10 +2055,11 @@
             {
               "scope": "github.fixed_no_ping",
               "label": "No fix notice pings for",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
+              "after": "",
+              "when": {
+                "key": "fixed_ping",
+                "values": []
+              }
             }
           ]
         },
@@ -2292,12 +2296,12 @@
                   "label": "Off"
                 },
                 {
-                  "value": "trusted",
-                  "label": "Trusted members"
-                },
-                {
                   "value": "on",
                   "label": "Everyone"
+                },
+                {
+                  "value": "trusted",
+                  "label": "Selected members"
                 }
               ],
               "channelTypes": [],
@@ -2339,18 +2343,15 @@
           ],
           "scopes": [
             {
-              "scope": "github.filing_trusted",
-              "label": "Trusted members",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
-            },
-            {
               "scope": "github.filing_only",
-              "label": "Filing only for",
-              "groups": [],
-              "isDefault": true
+              "label": "Can file",
+              "after": "mode",
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted"
+                ]
+              }
             }
           ]
         },
@@ -2498,7 +2499,20 @@
               }
             }
           ],
-          "scopes": []
+          "scopes": [
+            {
+              "scope": "github.filing_trusted",
+              "label": "No filing limits for",
+              "after": "",
+              "when": {
+                "key": "mode",
+                "values": [
+                  "trusted",
+                  "on"
+                ]
+              }
+            }
+          ]
         },
         {
           "title": "Forms",
@@ -2877,8 +2891,8 @@
             {
               "scope": "levels.no_xp",
               "label": "No XP for",
-              "groups": [],
-              "isDefault": true
+              "after": "",
+              "when": null
             }
           ]
         },
@@ -3150,6 +3164,24 @@
             }
           ],
           "scopes": []
+        },
+        {
+          "title": "Exceptions",
+          "fields": [],
+          "scopes": [
+            {
+              "scope": "mod.protected",
+              "label": "No mod actions on",
+              "after": "",
+              "when": null
+            },
+            {
+              "scope": "mod.lock_exempt",
+              "label": "Can write when locked",
+              "after": "",
+              "when": null
+            }
+          ]
         }
       ]
     },

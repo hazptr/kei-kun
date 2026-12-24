@@ -1,24 +1,20 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, History } from "lucide-react";
-import {
-  type ComponentType,
-  Fragment,
-  type ReactNode,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
-import { useBlocker, useLocation } from "react-router";
-import type { Field, Group, Patch, Revision } from "@/api/gen/settingsapi";
+import { type ComponentType, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { useBlocker } from "react-router";
+import type { Members } from "@/api/gen/accessapi";
+import type { Field, Group, Patch, Revision, ScopeList } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
+import { Written as AccessWritten } from "@/app/access-grants";
 import { ApiError, useApi } from "@/app/api";
 import { useNow } from "@/app/clock";
 import { type Need, NeedList } from "@/app/feature-page";
 import { newer, useFormBase } from "@/app/form-base";
+import { useLanding } from "@/app/landing";
 import { modulesKey } from "@/app/modes";
 import { statusKey } from "@/app/query";
 import { useSession } from "@/app/session";
+import { ShowKeysSwitch, useShowKeys } from "@/app/show-keys";
 import { ErrorState, errorText } from "@/app/states";
 import { useSteadyControl } from "@/app/steady";
 import { list, t } from "@/app/strings";
@@ -34,10 +30,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
 import { BotDescription } from "./bot-description";
 import { FieldRow } from "./fields";
 import { HoneypotCard } from "./honeypot-card";
+import { ListRow, useLists, useReadOnly } from "./lists";
 import {
   afterSave,
   cellCounts,
@@ -69,31 +65,6 @@ import {
   writtenLine,
 } from "./model";
 import { useInstallGroup, usePickers, useRereadGroup } from "./queries";
-import { ScopeRow } from "./scope-row";
-
-const showKeysStorage = "kei-kun.settings.showKeys";
-
-/** Show keys, kept in the browser when it allows storage. */
-function useShowKeys(): [boolean, (v: boolean) => void] {
-  const [show, setShow] = useState(() => {
-    try {
-      return window.localStorage.getItem(showKeysStorage) === "1";
-    } catch {
-      return false;
-    }
-  });
-  return [
-    show,
-    (v) => {
-      setShow(v);
-      try {
-        window.localStorage.setItem(showKeysStorage, v ? "1" : "0");
-      } catch {
-        // Storage refused (private mode, quota): the choice lasts for this page.
-      }
-    },
-  ];
-}
 
 /** What was asked for while there are unsaved changes: another page, or signing out. */
 interface Leaving {
@@ -145,44 +116,6 @@ function useLeaveGuard(dirty: boolean): Leaving {
   };
 }
 
-/** Brings the setting the address names (/m/settings/levels#announce_channel) into view and gives its
- * name the focus, and with that its frame, once per visit: focus in its field would open a phone's
- * keyboard. `land` gives the setting to go to instead of one that isn't shown. Until the reader
- * does something, it stays in view as cards over it come in. */
-function useLinkedSetting(land: (key: string) => string) {
-  const { hash, key: visit } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: following the same link again is a new visit, a change of the form isn't
-  useEffect(() => {
-    const label = document.getElementById(ids.label(land(hash.slice(1))));
-    if (label === null) {
-      return;
-    }
-    const show = () => label.scrollIntoView?.({ block: "center" });
-    label.tabIndex = -1;
-    label.focus({ preventScroll: true });
-    show();
-    const page = new ResizeObserver(show);
-    page.observe(document.body);
-    const done = new AbortController();
-    const stop = () => {
-      page.disconnect();
-      done.abort();
-    };
-    for (const act of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-      window.addEventListener(act, stop, { passive: true, signal: done.signal });
-    }
-    label.addEventListener(
-      "blur",
-      () => {
-        label.removeAttribute("tabindex");
-        stop();
-      },
-      { once: true },
-    );
-    return stop;
-  }, [hash, visit]);
-}
-
 /** What a preview gets: the form's value of one of the group's settings, unsaved changes included. */
 export interface PreviewProps {
   readonly setting: (key: string) => FormValue;
@@ -201,9 +134,8 @@ export interface CardAbout {
   readonly link?: ReactNode;
 }
 
-/** A save's outcome to report: a new revision, or none when nothing changed. */
+/** A save's outcome to report; `noChange`: no part of it changed anything. */
 interface Saved {
-  readonly version: number;
   readonly noChange: boolean;
 }
 
@@ -241,6 +173,9 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  *
  * A setting without effect, by its choice in the form of another one (Field.when), isn't shown
  * unless it holds a change or a problem; its value stays.
+ *
+ * The group's lists of members (useLists) are edited like its settings and saved by the same Save, as a
+ * request of their own: what of the two is refused stays unsaved.
  *
  * `restore`, an earlier revision, is filled in as changes to save (restoring); onRestored then
  * drops it. Until a save or Discard, moving onto a newer revision adds what restoring takes since
@@ -282,9 +217,9 @@ export function GroupForm({
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
+  const listConflictRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
-  const showKeysId = useId();
   const using = useSteadyControl(formRef);
 
   const mine = (key: string) => (only === undefined ? !without.includes(key) : only.includes(key));
@@ -341,7 +276,7 @@ export function GroupForm({
       setFromSave(false);
       setRestored(null);
       setHeld(none);
-      setSaved({ version: g.version, noChange: g.version === sent.base.version });
+      setSaved((s) => ({ noChange: g.version === sent.base.version && s?.noChange !== false }));
     },
     onError: async (err, sent) => {
       if (isCode(err, 409, CodeConflict)) {
@@ -377,6 +312,17 @@ export function GroupForm({
     same: unmoved,
   });
   const { edits: draft, base: group, conflict } = form;
+  const lists = useLists(group, () => {
+    setHeld(none);
+    setSaved({ noChange: false });
+    void queryClient.invalidateQueries({ queryKey: modulesKey });
+    void queryClient.invalidateQueries({ queryKey: statusKey });
+  });
+  // As last rendered, for the lists' turn in a save: they may have changed since it began.
+  const listsRef = useRef(lists);
+  listsRef.current = lists;
+  const saving = save.isPending || lists.saving;
+  const conflicted = conflict !== null || lists.conflict !== null;
   // The draft as last rendered, for a save's answer arriving after the changes were taken back.
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -391,7 +337,9 @@ export function GroupForm({
   // Until a save or an edit, the stored document's own problems show.
   const stored = mapProblems(group, group.problems);
   const shown = problems ?? stored;
-  const changes = draftSize(draft);
+  const problemCount = shown.count + lists.refusals;
+  const refusedSave = fromSave || lists.refusals > 0;
+  const changes = draftSize(draft) + lists.changes;
   const leaving = useLeaveGuard(changes > 0);
   // A save asked for while leaving was refused.
   const refused = useRef(false);
@@ -410,13 +358,20 @@ export function GroupForm({
     const wrong = formRef.current?.querySelector<HTMLElement>(
       '[aria-invalid="true"]:not(:disabled)',
     );
-    const at = [conflictRef.current, errorRef.current, wrong, summaryRef.current, barRef.current];
+    const at = [
+      conflictRef.current,
+      listConflictRef.current,
+      errorRef.current,
+      wrong,
+      summaryRef.current,
+      barRef.current,
+    ];
     at.find((el) => el != null)?.focus();
   };
   // Refused while leaving, the page stays; the focus moves once the dialog is gone.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per refusal
   useEffect(() => {
-    if (save.error === null) {
+    if (save.error === null && lists.refusal === null) {
       return;
     }
     if (leaving.asked) {
@@ -425,7 +380,7 @@ export function GroupForm({
     } else {
       showRefusal();
     }
-  }, [save.error]);
+  }, [save.error, lists.refusal]);
 
   // Once: onRestored takes the revision away.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for a revision, not for what the form does since
@@ -471,18 +426,23 @@ export function GroupForm({
     return f === undefined ? null : fieldValue(f);
   };
 
-  const inEffect = (f: Field) => counts(f, byKey, fieldValue);
+  const inEffect = (f: Pick<Field, "when">) => counts(f, byKey, fieldValue);
   const visible = (f: Field): boolean =>
     (mine(f.key) && (inEffect(f) || held.has(f.key))) ||
     (draft !== null && edits(draft, f.key)) ||
     [...shown.at.keys()].some((path) => settingOf(path) === f.key);
+  const listVisible = (l: ScopeList): boolean =>
+    only === undefined && (inEffect(l) || held.has(l.scope) || lists.edited(l.scope));
   const hold = (path: string) => setHeld((h) => (h.has(path) ? h : new Set(h).add(path)));
-  /** The setting `key`, or, while that isn't shown, the choice that hides it. */
+  const allLists = group.sections.flatMap((s) => s.scopes);
+  /** The setting or list `key`, or, while that isn't shown, the choice that hides it. */
   const land = (key: string): string => {
-    const f = byKey.get(key);
-    return f === undefined || f.when === null || visible(f) ? key : land(f.when.key);
+    const l = allLists.find((x) => x.scope === key);
+    const f = l ?? byKey.get(key);
+    const shows = l !== undefined ? listVisible(l) : f === undefined || visible(f as Field);
+    return f === undefined || f.when === null || shows ? key : land(f.when.key);
   };
-  useLinkedSetting(land);
+  useLanding((key) => ids.label(land(key)));
 
   // A setting that goes with the focus in it (a save by Enter, a change made elsewhere) hands it to
   // the choice that hides it.
@@ -549,6 +509,14 @@ export function GroupForm({
     touch((p) => withoutKey(p, f.key));
   };
 
+  const editList = (l: ScopeList, v: Members) => {
+    if (!inEffect(l)) {
+      hold(l.scope);
+    }
+    lists.change(l.scope, v);
+    setSaved(null);
+  };
+
   const takeTheirs = (f: Field) => {
     form.edit((d) => (d === null ? null : dropKey(d, f.key)));
     setHeld((h) => new Set([...h].filter((path) => settingOf(path) !== f.key)));
@@ -557,6 +525,8 @@ export function GroupForm({
 
   const discard = () => {
     form.discard();
+    lists.discard();
+    setSaved(null);
     setHeld(none);
     setRestored(null);
     setProblems(null);
@@ -575,11 +545,16 @@ export function GroupForm({
   };
 
   const submit = () => {
-    if (draft === null || save.isPending || conflict !== null) {
+    if (changes === 0 || saving || conflicted) {
       return;
     }
     setSaved(null);
-    save.mutate({ ...draft, base: group });
+    if (draft === null) {
+      lists.save();
+    } else {
+      // The lists after the settings, whatever becomes of those.
+      save.mutate({ ...draft, base: group }, { onSettled: () => listsRef.current.save() });
+    }
   };
 
   const otherError =
@@ -587,13 +562,15 @@ export function GroupForm({
     !(conflict !== null && isCode(save.error, 409, CodeConflict)) &&
     !isCode(save.error, 422, CodeValidation)
       ? save.error
-      : null;
+      : lists.problem;
 
   const notRestored = restored === null ? [] : restoring(group, restored.from).kept;
 
   const conflictTitle =
     conflict === null
-      ? undefined
+      ? lists.conflict === null
+        ? undefined
+        : t("settings.listConflict")
       : conflict.theirs === undefined
         ? t("settings.conflictUnknown")
         : t("settings.conflict", { revision: conflict.theirs.version });
@@ -605,12 +582,18 @@ export function GroupForm({
         s.fields.map((f) => f.key),
         setting,
       ),
-      fields: s.fields.filter(visible),
-      scopes: only === undefined ? s.scopes : [],
+      // Each list after the setting it follows, else last.
+      rows: [
+        ...s.fields.flatMap((f): readonly (Field | ScopeList)[] => [
+          ...(visible(f) ? [f] : []),
+          ...s.scopes.filter((l) => l.after === f.key && listVisible(l)),
+        ]),
+        ...s.scopes.filter((l) => l.after === "" && listVisible(l)),
+      ],
     }))
-    .filter((s) => s.fields.length > 0 || s.scopes.length > 0);
+    .filter((s) => s.rows.length > 0);
   // Said once, over the form.
-  const readOnly = fields.every((f) => f.readOnly);
+  const readOnly = useReadOnly(group);
 
   return (
     <form
@@ -631,10 +614,18 @@ export function GroupForm({
       <ConflictNotice
         ref={conflictRef}
         conflict={conflict}
-        title={conflictTitle ?? ""}
+        title={conflict === null ? "" : (conflictTitle ?? "")}
         detail={(g) => <Written group={g} />}
         action={t("settings.reload")}
         onReload={reload}
+      />
+      <ConflictNotice
+        ref={listConflictRef}
+        conflict={lists.conflict}
+        title={t("settings.listConflict")}
+        detail={(a) => a && <AccessWritten access={a} />}
+        action={t("settings.reload")}
+        onReload={lists.reload}
       />
 
       {restored !== null && (
@@ -653,17 +644,17 @@ export function GroupForm({
         </Alert>
       )}
 
-      {shown.count > 0 && (
+      {problemCount > 0 && (
         <Alert
           ref={summaryRef}
           tabIndex={-1}
-          role={fromSave ? "alert" : undefined}
+          role={refusedSave ? "alert" : undefined}
           variant="destructive"
           className="border-destructive/40"
         >
           <CircleAlert aria-hidden />
           <AlertTitle>
-            {fromSave ? t("settings.problems", { count: shown.count }) : t("settings.invalid")}
+            {refusedSave ? t("settings.problems", { count: problemCount }) : t("settings.invalid")}
           </AlertTitle>
           {shown.general.length > 0 && (
             <AlertDescription>
@@ -693,7 +684,19 @@ export function GroupForm({
           </CardHeader>
           <CardContent className="gap-6">
             <Needed needs={s.about?.needs} />
-            {s.fields.map((f) => {
+            {s.rows.map((f) => {
+              if ("scope" in f) {
+                return (
+                  <ListRow
+                    key={f.scope}
+                    list={f}
+                    lists={lists}
+                    showKeys={showKeys}
+                    formReadOnly={readOnly}
+                    onChange={(v) => editList(f, v)}
+                  />
+                );
+              }
               const Preview = inEffect(f) ? previews[`${group.name}.${f.key}`] : undefined;
               return (
                 <Fragment key={f.key}>
@@ -721,23 +724,21 @@ export function GroupForm({
                 </Fragment>
               );
             })}
-            {s.scopes.map((l) => (
-              <ScopeRow key={l.scope} line={l} showKeys={showKeys} />
-            ))}
             {s.about?.link}
           </CardContent>
         </Card>
       ))}
 
-      <div className="flex items-center justify-end gap-2">
-        <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
-        <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
-          {t("settings.showKeys")}
-        </label>
+      <div className="flex justify-end">
+        <ShowKeysSwitch show={showKeys} onChange={setShowKeys} />
       </div>
 
       <p role="status" className="sr-only">
-        {saved === null ? "" : saved.noChange ? t("settings.noChanges") : t("settings.saved")}
+        {saved === null || changes > 0
+          ? ""
+          : saved.noChange
+            ? t("settings.noChanges")
+            : t("settings.saved")}
       </p>
 
       {(changes > 0 || saved !== null) && (
@@ -759,9 +760,9 @@ export function GroupForm({
                   ? t("settings.noChanges")
                   : t("settings.saved")}
             </span>
-            {fromSave && shown.count > 0 && (
+            {refusedSave && problemCount > 0 && (
               <span className="text-destructive text-xs">
-                {t("settings.problems", { count: shown.count })}
+                {t("settings.problems", { count: problemCount })}
               </span>
             )}
             {conflictTitle !== undefined && (
@@ -773,17 +774,11 @@ export function GroupForm({
           </div>
           {changes > 0 && (
             <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={save.isPending}
-                onClick={discard}
-              >
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discard}>
                 {t("settings.discard")}
               </Button>
-              <Button type="submit" size="sm" disabled={save.isPending || conflict !== null}>
-                {save.isPending ? t("settings.saving") : t("settings.save")}
+              <Button type="submit" size="sm" disabled={saving || conflicted}>
+                {saving ? t("settings.saving") : t("settings.save")}
               </Button>
             </>
           )}
@@ -792,7 +787,7 @@ export function GroupForm({
 
       <LeaveDialog
         leaving={leaving}
-        saving={save.isPending}
+        saving={saving}
         // A newer revision has to be taken first.
         conflict={conflictTitle}
         unsaved={changes > 0}

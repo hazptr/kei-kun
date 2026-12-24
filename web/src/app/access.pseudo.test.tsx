@@ -13,7 +13,9 @@ vi.mock("@/app/strings", async (importOriginal) =>
 // first, so a label inside a longer value doesn't split it.
 const values = [
   "Moderation",
-  ...["Ban", "Read", "Status", "Manage access", "Exempt"].flatMap((l) => [l, `${l} help`]),
+  ...["Ban", "Read", "Status", "Manage access"].flatMap((l) => [l, `${l} help`]),
+  "No logs for",
+  "4", // how many permissions
   "mod.ban",
   "mod.read",
   "status.view",
@@ -27,7 +29,6 @@ const values = [
   "Helpers",
   "Mods",
   "Ban Members",
-  "Edit test",
   "Nothing declares it",
   "gone.cap",
   ...(history.items[0]?.changes ?? []),
