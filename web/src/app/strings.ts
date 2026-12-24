@@ -341,15 +341,16 @@ const messages = {
   "member.deleteData": "Delete data",
   "member.deleteDataOf": "Delete the data of {name}?",
   "member.dataGoes": "Deleted:",
-  "member.dataGoesList": "XP, messages, files, names, joins and leaves, issue drafts.",
+  "member.dataGoesList": "XP, messages, files, names, joins and leaves, issues not yet on GitHub.",
   "member.dataStays": "Stays:",
   "member.dataStaysList":
     "Posts in log channels, issues on GitHub, backups, a temporary ban until it ends.",
   "member.dataModeration": "Moderation history too",
-  "member.dataModerationList": "Cases, honeypot hits, filing blocks",
+  "member.dataModerationList": "Cases, kicks and bans, honeypot hits, filing blocks",
   "member.dataFinal": "This can't be undone.",
   "member.delete": "Delete",
   "member.cancel": "Cancel",
+  "member.close": "Close",
 
   "audit.title": "Audit",
   "audit.tabs": "Audit",

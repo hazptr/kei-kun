@@ -342,8 +342,13 @@ type RestartState struct {
 
 // DeleteMemberData is the body of POST /api/members/{user}/delete-data.
 type DeleteMemberData struct {
-	// Moderation deletes their moderation history too: cases, honeypot hits, filing block.
+	// Moderation deletes their moderation history too: cases, kicks and bans, honeypot hits, filing block.
 	Moderation bool `json:"moderation"`
+}
+
+// DeletedMemberData is the answer once a member's data is deleted.
+type DeletedMemberData struct {
+	Problem string `json:"problem"` // what couldn't be deleted: some files; "" nothing
 }
 
 // Error codes of the dashboard's own routes, besides webapi's.

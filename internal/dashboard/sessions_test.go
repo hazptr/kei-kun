@@ -43,6 +43,7 @@ type harness struct {
 	clock  *clock
 	access *fakeAccess
 	doc    *accesstest.Doc // the access document in force
+	data   *fakeMemberData
 	host   string
 	webDir string // the built app
 }
@@ -63,10 +64,10 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, doc: staffDoc(), webDir: webDir}
+	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, data: &fakeMemberData{}, doc: staffDoc(), webDir: webDir}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
 	deps := testDeps(t, slog.New(logHandler{l: h.logs}), h.pool, h.access)
-	deps.Now, deps.Caps = h.clock.Now, testCaps(t, h.doc)
+	deps.Now, deps.Caps, deps.MemberData = h.clock.Now, testCaps(t, h.doc), h.data
 	if over != nil {
 		over(&deps)
 	}

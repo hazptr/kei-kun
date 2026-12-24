@@ -1054,7 +1054,8 @@ A table with anything of a member's (their ID, name or words) needs a decision o
 `DeleteMember` deletes the member's rows, or empties their columns where the row belongs to something else;
 what they did as staff stays. A module that holds such data in memory and writes it later gets a `Settle` that writes it first,
 called in `cmd/kei-kun/memberdata.go`. `cmd/kei-kun/memberdata_test.go` lists every table, and fails for a new one:
-add a row of a member's to `memberRows`, or the table to `noMemberData`.
+add a row of a member's to `memberRows`, or the table to `noMemberData`. It doesn't see a new column of a table it knows:
+one that holds something of a member's goes into `memberRows` by hand.
 
 ## Testing
 

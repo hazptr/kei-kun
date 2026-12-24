@@ -1,7 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
-import { CapMemberData, type DeleteMemberData, PathMemberData } from "@/api/gen/dashboard";
+import {
+  CapMemberData,
+  type DeletedMemberData,
+  type DeleteMemberData,
+  PathMemberData,
+} from "@/api/gen/dashboard";
 import { Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -66,16 +71,29 @@ function Confirm({
   const send = useMutation({
     mutationFn: () => {
       const body: DeleteMemberData = { moderation };
-      return api.send<unknown>("POST", PathMemberData.replace("{user}", userId), body);
+      return api.send<DeletedMemberData>("POST", PathMemberData.replace("{user}", userId), body);
     },
     onMutate: () => onBusy(true),
     onSettled: () => {
       onBusy(false);
-      // Any list may have shown them, also after a failure that left only files.
+      // Any list may have shown them.
       void queryClient.invalidateQueries();
     },
-    onSuccess: onDone,
+    onSuccess: (done) => done.problem === "" && onDone(),
   });
+  if (send.data !== undefined && send.data.problem !== "") {
+    return (
+      <>
+        <AlertDialogTitle className="break-words">
+          {t("member.deleteDataOf", { name })}
+        </AlertDialogTitle>
+        <AlertDialogDescription role="alert">{send.data.problem}</AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("member.close")}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </>
+    );
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!send.isPending) {

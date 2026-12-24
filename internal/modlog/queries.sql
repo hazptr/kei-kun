@@ -435,8 +435,16 @@ DELETE FROM message_cache WHERE author_id = sqlc.arg(user_id);
 DELETE FROM message_log WHERE author_id = sqlc.arg(user_id)::bigint;
 
 -- name: DeleteMemberCopies :many
--- The hashes of the files stored, NULL for a copy without one.
-DELETE FROM attachment_copies WHERE author_id = sqlc.arg(user_id) RETURNING sha256;
+-- The hashes of the files stored, NULL for a copy without a file.
+DELETE FROM attachment_copies WHERE author_id = sqlc.arg(user_id) RETURNING (CASE WHEN state = 'stored' THEN sha256 END)::bytea AS sha256;
 
 -- name: DeleteMemberEvents :exec
-DELETE FROM member_events WHERE user_id = sqlc.arg(user_id);
+-- Without moderation the kicks, bans and unbans stay, for BlankMemberEvents.
+DELETE FROM member_events
+WHERE user_id = sqlc.arg(user_id) AND (sqlc.arg(moderation)::boolean OR kind NOT IN ('kicked', 'banned', 'unbanned'));
+
+-- name: BlankMemberEvents :exec
+-- names_folded is '' and not NULL, which the purge job would fill.
+UPDATE member_events
+SET username = '', global_name = NULL, nick = NULL, avatar = NULL, before = NULL, names_folded = ''
+WHERE user_id = sqlc.arg(user_id);

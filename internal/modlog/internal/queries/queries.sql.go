@@ -34,6 +34,18 @@ func (q *Queries) AttachmentStored(ctx context.Context, db DBTX, sha256 []byte) 
 	return exists, err
 }
 
+const blankMemberEvents = `-- name: BlankMemberEvents :exec
+UPDATE member_events
+SET username = '', global_name = NULL, nick = NULL, avatar = NULL, before = NULL, names_folded = ''
+WHERE user_id = $1
+`
+
+// names_folded is ” and not NULL, which the purge job would fill.
+func (q *Queries) BlankMemberEvents(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, blankMemberEvents, userID)
+	return err
+}
+
 const copiesOf = `-- name: CopiesOf :many
 SELECT attachment_id, message_id, state, size, content_type
 FROM attachment_copies
@@ -150,10 +162,10 @@ func (q *Queries) DeleteMemberCached(ctx context.Context, db DBTX, userID int64)
 }
 
 const deleteMemberCopies = `-- name: DeleteMemberCopies :many
-DELETE FROM attachment_copies WHERE author_id = $1 RETURNING sha256
+DELETE FROM attachment_copies WHERE author_id = $1 RETURNING (CASE WHEN state = 'stored' THEN sha256 END)::bytea AS sha256
 `
 
-// The hashes of the files stored, NULL for a copy without one.
+// The hashes of the files stored, NULL for a copy without a file.
 func (q *Queries) DeleteMemberCopies(ctx context.Context, db DBTX, userID int64) ([][]byte, error) {
 	rows, err := db.Query(ctx, deleteMemberCopies, userID)
 	if err != nil {
@@ -175,11 +187,18 @@ func (q *Queries) DeleteMemberCopies(ctx context.Context, db DBTX, userID int64)
 }
 
 const deleteMemberEvents = `-- name: DeleteMemberEvents :exec
-DELETE FROM member_events WHERE user_id = $1
+DELETE FROM member_events
+WHERE user_id = $1 AND ($2::boolean OR kind NOT IN ('kicked', 'banned', 'unbanned'))
 `
 
-func (q *Queries) DeleteMemberEvents(ctx context.Context, db DBTX, userID int64) error {
-	_, err := db.Exec(ctx, deleteMemberEvents, userID)
+type DeleteMemberEventsParams struct {
+	UserID     int64
+	Moderation bool
+}
+
+// Without moderation the kicks, bans and unbans stay, for BlankMemberEvents.
+func (q *Queries) DeleteMemberEvents(ctx context.Context, db DBTX, arg DeleteMemberEventsParams) error {
+	_, err := db.Exec(ctx, deleteMemberEvents, arg.UserID, arg.Moderation)
 	return err
 }
 

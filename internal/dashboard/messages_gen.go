@@ -26,6 +26,15 @@ func msgAuditMemberDataAll(id string) core.Msg {
 	}
 }
 
+// msgAuditMemberDataFiles: "{summary}, except some files"
+func msgAuditMemberDataFiles(summary core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_member_data_files",
+		Args:    []core.Arg{{Name: "summary", Value: summary}},
+		Pattern: "{summary}, except some files",
+	}
+}
+
 // msgAuditRestart: "Restart requested"
 func msgAuditRestart() core.Msg {
 	return core.Msg{
@@ -248,6 +257,14 @@ func msgHealthWebMissing() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.health.web_missing",
 		Pattern: "Web files missing. Install the bot again",
+	}
+}
+
+// msgMemberDataFiles: "Data deleted, but some files couldn't be."
+func msgMemberDataFiles() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.member_data_files",
+		Pattern: "Data deleted, but some files couldn't be.",
 	}
 }
 

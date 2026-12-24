@@ -12,7 +12,10 @@ afterEach(() => {
 });
 
 /** The member page of someone the bot can't name, whose deletions answer `answer`. */
-function open(caps: string[], answer: () => Promise<unknown> = () => Promise.resolve({})) {
+function open(
+  caps: string[],
+  answer: () => Promise<unknown> = () => Promise.resolve({ problem: "" }),
+) {
   const sent: unknown[] = [];
   const viewer = me({});
   renderApp(
@@ -46,6 +49,8 @@ describe("delete a member's data", () => {
     const dialog = screen.getByRole("alertdialog", { name: `Delete the data of ${ana}?` });
     const box = within(dialog).getByRole("checkbox", { name: "Moderation history too" });
     expect(box.getAttribute("aria-checked")).toBe("false");
+    within(dialog).getByText(/issues not yet on GitHub/);
+    within(dialog).getByText("Cases, kicks and bans, honeypot hits, filing blocks");
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -64,6 +69,20 @@ describe("delete a member's data", () => {
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(sent).toEqual([["POST", path, { moderation: true }]]));
+  });
+
+  it("says when only files are left", async () => {
+    const sent = open([CapMemberData], () =>
+      Promise.resolve({ problem: "Data deleted, but some files couldn't be." }),
+    );
+    const user = userEvent.setup();
+    await user.click(await trigger());
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText("Data deleted, but some files couldn't be.");
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent.length).toBe(1);
   });
 
   it("stays open while it runs and when it fails", async () => {

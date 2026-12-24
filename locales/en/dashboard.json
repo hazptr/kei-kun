@@ -113,12 +113,26 @@
   },
   "audit_member_data_all": "Deleted the data of {id}, moderation history too",
   "@audit_member_data_all": {
-    "description": "Audit summary: as audit_member_data, with the member's cases, honeypot hits and filing block.",
+    "description": "Audit summary: as audit_member_data, with the member's cases, kicks and bans, honeypot hits and filing block.",
     "placeholders": {
       "id": {
         "type": "String"
       }
     }
+  },
+  "audit_member_data_files": "{summary}, except some files",
+  "@audit_member_data_files": {
+    "description": "Audit summary: a deletion of a member's data that couldn't delete some copied files.",
+    "placeholders": {
+      "summary": {
+        "type": "Msg",
+        "description": "audit_member_data or audit_member_data_all"
+      }
+    }
+  },
+  "member_data_files": "Data deleted, but some files couldn't be.",
+  "@member_data_files": {
+    "description": "Delete data's dialog: everything about the member was deleted, except some copied files on the bot's disk."
   },
   "cap_setup": "View setup",
   "@cap_setup": {

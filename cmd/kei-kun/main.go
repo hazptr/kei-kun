@@ -503,7 +503,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if ops.presence == nil { // the status would be missing without a sign
 		return builtHost{}, errors.New("bot profile: no presence")
 	}
-	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, cfg.AttachmentDir, mods, log)
+	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, cfg.AttachmentDir, mods)
 	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement

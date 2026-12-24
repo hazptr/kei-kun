@@ -8,3 +8,9 @@ access.go recheck: revoked on a read, a row of its own
   row: "33 GET /api/m/things/things/{id} things 401 Access revoked"
 access.go recheck: revoked on a change, the change's row
   row: "34 POST /api/m/things/things things 401 Access revoked"
+memberdata.go: a member's data
+  row: "35 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061"
+memberdata.go: the moderation history too
+  row: "36 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061, moderation history too"
+memberdata.go: files left
+  row: "37 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061, moderation history too, except some files"

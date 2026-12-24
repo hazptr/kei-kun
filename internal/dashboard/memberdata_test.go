@@ -3,6 +3,7 @@ package dashboard_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -52,6 +53,7 @@ func TestDeleteMemberDataRoute(t *testing.T) {
 		{"data", path, `{"moderation":false}`, admin, nil, http.StatusOK, []deletion{{member, false}}},
 		{"moderation too", path, `{"moderation":true}`, admin, nil, http.StatusOK, []deletion{{member, true}}},
 		{"failed", path, `{"moderation":true}`, admin, errors.New("boom"), http.StatusInternalServerError, []deletion{{member, true}}},
+		{"files left", path, `{"moderation":false}`, admin, fmt.Errorf("x: %w", dashboard.ErrFilesLeft), http.StatusOK, []deletion{{member, false}}},
 		{"no ID", "/api/members/ann/delete-data", `{"moderation":true}`, admin, nil, http.StatusNotFound, nil},
 		{"bad body", path, `{"all":true}`, admin, nil, http.StatusBadRequest, nil},
 		{
@@ -68,6 +70,9 @@ func TestDeleteMemberDataRoute(t *testing.T) {
 			rec := do(t, d, http.MethodPost, tt.path, strings.NewReader(tt.body))
 			if rec.Code != tt.wantCode {
 				t.Errorf("status %d %s, want %d", rec.Code, rec.Body, tt.wantCode)
+			}
+			if left := errors.Is(tt.err, dashboard.ErrFilesLeft); rec.Code == http.StatusOK && left != strings.Contains(rec.Body.String(), "some files") {
+				t.Errorf("answer %s, files left: %v", rec.Body, left)
 			}
 			if len(data.asked) != len(tt.want) || len(tt.want) == 1 && data.asked[0] != tt.want[0] {
 				t.Errorf("deleted %v, want %v", data.asked, tt.want)

@@ -1068,3 +1068,20 @@ func hashOf(b []byte) fileHash { return sha256.Sum256(b) }
 
 // png is the test image n.
 func png(n int) []byte { return pngBytes(byte(n)) }
+
+// TestDropFilesNotReady: without a directory, or before the start's sweep is done, DropFiles fails at once
+// instead of waiting for a store that may never come; without files it has nothing to do.
+func TestDropFilesNotReady(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for _, dir := range []string{"", t.TempDir()} {
+		h := copyHarnessOn(t, dir, &fakeCDN{})
+		if err := h.m.DropFiles(ctx, Files{{1}}); err == nil || ctx.Err() != nil {
+			t.Errorf("%q: DropFiles = %v, context %v; want an error at once", dir, err, ctx.Err())
+		}
+		if err := h.m.DropFiles(ctx, nil); err != nil {
+			t.Errorf("%q without files: %v", dir, err)
+		}
+	}
+}

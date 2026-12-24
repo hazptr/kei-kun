@@ -26,6 +26,15 @@ func auditSites() []auditSite {
 		h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{user: true} })
 		h.clock.advance(after)
 	}
+	deletion := func(moderation bool, err error) func(*harness, snowflake.ID, map[string]string) {
+		return func(h *harness, user snowflake.ID, header map[string]string) {
+			h.data.err = err
+			h.do(req{
+				method: "POST", path: "/api/members/1215000000000000061/delete-data", ck: h.signIn(user, true), header: header,
+				body: fmt.Sprintf(`{"moderation":%v}`, moderation),
+			})
+		}
+	}
 	return []auditSite{
 		{"sessions.go signIn: signed in", func(h *harness, user snowflake.ID, _ map[string]string) {
 			h.signIn(user, false)
@@ -46,6 +55,9 @@ func auditSites() []auditSite {
 			revoke(h, user, 31*time.Second)
 			h.do(req{method: "POST", path: "/api/m/things/things", ck: ck, header: header})
 		}},
+		{"memberdata.go: a member's data", deletion(false, nil)},
+		{"memberdata.go: the moderation history too", deletion(true, nil)},
+		{"memberdata.go: files left", deletion(true, dashboard.ErrFilesLeft)},
 	}
 }
 

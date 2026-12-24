@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -30,12 +29,11 @@ type memberData struct {
 	settle  []func(context.Context) error
 	logging *modlog.Module // nil while it doesn't run
 	dir     string         // the attachment directory; "" none
-	log     *slog.Logger
 }
 
 // newMemberData finds the modules in mods that hold members' data; a stand-in holds none.
-func newMemberData(pool *pgxpool.Pool, dir string, mods []core.Module, log *slog.Logger) *memberData {
-	d := &memberData{pool: pool, dir: dir, log: log}
+func newMemberData(pool *pgxpool.Pool, dir string, mods []core.Module) *memberData {
+	d := &memberData{pool: pool, dir: dir}
 	for _, m := range mods {
 		switch m := m.(type) {
 		case *levels.Module:
@@ -49,9 +47,8 @@ func newMemberData(pool *pgxpool.Pool, dir string, mods []core.Module, log *slog
 	return d
 }
 
-// Delete deletes member's data in one transaction, then their files; moderation deletes their cases,
-// honeypot hits and filing block too. After a failure
-// it can be called again.
+// Delete deletes member's data in one transaction, then their files; moderation deletes their moderation
+// history too. After a failure it can be called again; dashboard.ErrFilesLeft is one of the files only.
 func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation bool) error {
 	for _, settle := range d.settle {
 		if err := settle(ctx); err != nil {
@@ -60,10 +57,6 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 	}
 	var files modlog.Files
 	err := db.InTx(ctx, d.pool, func(tx pgx.Tx) error {
-		var err error
-		if files, err = modlog.DeleteMember(ctx, tx, member); err != nil {
-			return err //nolint:wrapcheck // names the step, as those below
-		}
 		steps := []func(context.Context, db.DBTX, snowflake.ID) error{
 			levels.DeleteMember, shadowlog.DeleteMember, mod.DeleteMember, github.DeleteMember, dashboard.DeleteMember,
 			func(ctx context.Context, q db.DBTX, member snowflake.ID) error {
@@ -78,7 +71,10 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 				return err
 			}
 		}
-		return nil
+		// Last: a delete event waits for the messages' rows from here on only.
+		var err error
+		files, err = modlog.DeleteMember(ctx, tx, member, moderation)
+		return err //nolint:wrapcheck // names the step, as those above
 	})
 	if err != nil {
 		return fmt.Errorf("delete member data: %w", err)
@@ -86,10 +82,10 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 	if d.logging != nil {
 		err = d.logging.DropFiles(ctx, files)
 	} else {
-		err = modlog.SweepFiles(ctx, d.dir, d.pool, files, d.log)
+		err = modlog.DropFilesIn(ctx, d.dir, d.pool, files)
 	}
 	if err != nil {
-		return fmt.Errorf("delete member data: rows deleted, files not: %w", err)
+		return fmt.Errorf("delete member data: %w: %w", dashboard.ErrFilesLeft, err)
 	}
 	return nil
 }

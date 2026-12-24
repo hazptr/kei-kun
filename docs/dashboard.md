@@ -1229,20 +1229,20 @@ told, newest closing first, filtered by state: [github.md](github.md#fixed-repli
 
 **Delete data** in the header, for holders of `dashboard.member_data` (Administrators by default), deletes what the bot
 keeps about the person: members, people who left, and anyone whose ID opens the page. It asks first, and can't be
-undone. **Moderation history too**, off at first, also deletes the cases, honeypot hits and filing block. It works whatever the features'
+undone. **Moderation history too**, off at first, also deletes the cases, kicks and bans, honeypot hits and filing block. It works whatever the features'
 modes, and a second time does no harm. `POST /api/members/{user}/delete-data` takes `{"moderation": false}`.
 
 | | What |
 |---|---|
-| Deleted | XP and its changes; cached, deleted and edited messages, and the copies of their files; joins, leaves, kicks, bans and names; shadow log entries that name them; ended temporary bans' schedules; their issue draft, and issues that weren't filed (one waiting is never sent); dashboard sessions and sign-ins |
-| Emptied of them | issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
-| With **Moderation history too** | cases, honeypot hits (the honeypot's ban count falls with them), filing block |
-| Stays | a temporary ban in force, with its case, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |
-| Out of reach | the bot's posts in log channels, issues on GitHub, [backups](operations.md#backups); level roles in Discord |
+| Deleted | XP and its changes; cached, deleted and edited messages, and the copies of their files; joins, leaves and names; shadow log entries that name them, whole, also those about others too; ended temporary bans' schedules; their issue draft, and issues that weren't filed (one waiting is never sent); dashboard sessions and sign-ins |
+| Emptied of them | kicks, bans and unbans in the timeline (their names; who did it and why stays); issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
+| With **Moderation history too** | cases, the timeline's kicks, bans and unbans, honeypot hits (the honeypot's ban count falls with them), filing block |
+| Stays | a temporary ban in force, with its case and those of their other bans, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |
+| Out of reach | the bot's posts in log channels, issues on GitHub, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
 
 Someone still in the server starts again from nothing with their next message. A file being copied during the deletion is
-deleted by Logging's next hourly purge. If files can't be deleted the answer is an error with everything else deleted: Logging
-tries again every hour, and while it is Off the next deletion does.
+deleted by Logging's next hourly purge. If some of their files can't be deleted, the dialog and the audit row say
+so (`problem` in the answer, `""` otherwise); the rest is deleted. Logging tries again every hour, or when it next starts.
 
 ## Privacy page
 

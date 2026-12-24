@@ -302,10 +302,14 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 }
 
 const deleteMember = `-- name: DeleteMember :exec
-DELETE FROM cases WHERE target_id = $1 AND NOT (action = 'tempban' AND active)
+DELETE FROM cases AS c WHERE c.target_id = $1 AND NOT (c.action = 'tempban' AND c.active)
+  AND NOT (c.action = 'ban' AND EXISTS (
+      SELECT 1 FROM cases AS t
+      WHERE t.guild_id = c.guild_id AND t.target_id = c.target_id AND t.action = 'tempban' AND t.active))
 `
 
-// A temporary ban still in force keeps its case, which its end closes.
+// A temporary ban still in force keeps its case, which its end closes, and the member's bans, one of
+// which may have made it permanent (FirstBanSince).
 func (q *Queries) DeleteMember(ctx context.Context, db DBTX, targetID int64) error {
 	_, err := db.Exec(ctx, deleteMember, targetID)
 	return err

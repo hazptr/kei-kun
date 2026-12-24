@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"os"
@@ -11,12 +12,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -65,8 +68,9 @@ func memberRows() []memberRow {
 		{table: "attachment_copies", sql: `(attachment_id, guild_id, message_id, author_id, filename, state, sha256, size)
 			VALUES ({k}1, {g}, {k}, {id}, '{name}.png', 'stored', '\x{file}', 5), ({k}2, {g}, {k}, {id}, 'a.png', 'stored', '\x{shared}', 6),
 				({k}3, {g}, {k}, {id}, 'b.png', 'failed', NULL, NULL)`},
-		{table: "member_events", sql: `(guild_id, user_id, kind, username, nick, event_at) VALUES ({g}, {id}, 'joined', '{name}', '{name}', now()),
-			({g}, {id}, 'banned', '{name}', NULL, now())`},
+		{table: "member_events", sql: `(guild_id, user_id, kind, username, global_name, nick, avatar, names_folded, before, moderator_id, reason, event_at)
+			SELECT {g}, {id}, kind, '{name}', '{name}', '{name}', '{name}', '{name}', '{"username": "{name}"}', 7, 'raid', now()
+			FROM unnest(ARRAY['joined', 'left', 'renamed', 'kicked', 'banned', 'unbanned']) kind`, stays: []string{"user_id"}},
 		{table: "shadow_log", sql: `(guild_id, module, kind, at, private_thread, user_ids, content, detail) VALUES
 			({g}, 'antispam', 'ban', now(), false, '{{id}}', '{name}', '{}'), ({g}, 'mod', 'x', now(), false, '{}', '', '{"text": "<@{id}>"}')`},
 		{table: "dashboard_sessions", sql: `(token_hash, guild_id, user_id, display_name, username, admin, created_at, seen_at, checked_at, expires_at, role_ids, permissions, owner)
@@ -88,7 +92,7 @@ func memberRows() []memberRow {
 		// The temporary ban in force keeps its case and its end, whatever is ticked.
 		{
 			table: "cases", sql: `(id, guild_id, number, action, target_id, moderator_id, reason, active, expires_at) VALUES
-			({k}1, {g}, {k}1, 'warn', {id}, 7, '{name}', false, NULL), ({k}2, {g}, {k}2, 'tempban', {id}, 7, 'a reason', true, now() + interval '1 day')`,
+			({k}1, {g}, {k}1, 'warn', {id}, 7, '{name}', false, NULL), ({k}3, {g}, {k}3, 'ban', {id}, 7, 'a later ban', false, NULL), ({k}2, {g}, {k}2, 'tempban', {id}, 7, 'a reason', true, now() + interval '1 day')`,
 			stays: []string{"target_id", "reason"}, staysAll: []string{"target_id"},
 		},
 		{table: "scheduled_actions", sql: `(guild_id, case_id, action, target_id, run_at, wake_at, state, finished_at) VALUES
@@ -277,6 +281,7 @@ func TestDeleteMemberData(t *testing.T) {
 				}
 				checkFiles(t, dir)
 				checkBanStands(t, pool)
+				checkEvents(t, pool, moderation)
 			})
 		}
 	}
@@ -305,8 +310,8 @@ func memberDataHost(t *testing.T, mode core.Mode, dir string) (*memberData, *pgx
 		t.Errorf("%s: %d modules settle, Logging %v", mode, len(built.data.settle), built.data.logging != nil)
 	}
 	if logging { // its start's sweep would delete the files put there before their rows
-		if err := built.data.logging.DropFiles(t.Context(), modlog.Files{{}}); err != nil {
-			t.Fatal(err)
+		if !waitUpTo(10*time.Second, func() bool { return built.data.logging.DropFiles(t.Context(), modlog.Files{{}}) == nil }) {
+			t.Fatal("the attachment directory isn't ready")
 		}
 	}
 	return built.data, pool
@@ -324,7 +329,26 @@ func checkFiles(t *testing.T, dir string) {
 	}
 }
 
-// checkBanStands fails t unless the member's temporary ban still has its end and an open case.
+// checkEvents fails t unless the member's kicks and bans are left, with why and by whom, but with the
+// moderation history.
+func checkEvents(t *testing.T, pool *pgxpool.Pool, moderation bool) {
+	t.Helper()
+	var got string
+	if err := pool.QueryRow(t.Context(), `SELECT coalesce(string_agg(kind || ' ' || reason || ' ' || moderator_id, ', ' ORDER BY kind), '')
+		FROM member_events WHERE user_id = $1`, int64(goneMember)).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := "banned raid 7, kicked raid 7, unbanned raid 7"
+	if moderation {
+		want = ""
+	}
+	if got != want {
+		t.Errorf("member events left %q, want %q", got, want)
+	}
+}
+
+// checkBanStands fails t unless the member's temporary ban still has its end and an open case, and a later
+// ban, which makes it permanent, its own.
 func checkBanStands(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	var n int
@@ -334,6 +358,12 @@ func checkBanStands(t *testing.T, pool *pgxpool.Pool) {
 	}
 	if n != 1 {
 		t.Errorf("%d pending ends with an open case, want 1", n)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM cases WHERE target_id = $1 AND action = 'ban'`, int64(goneMember)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("%d later bans, want 1", n)
 	}
 }
 
@@ -365,8 +395,8 @@ func TestMemberDataCoversSchema(t *testing.T) {
 }
 
 // TestDeleteMemberDataFiles: while Logging is Off, a deletion of someone without files passes over a
-// directory that isn't there or isn't the copies', and one whose files it can't delete fails with the
-// rows gone.
+// directory that isn't there or isn't the copies', and one whose files it can't delete says that only
+// files are left, with the rows gone.
 func TestDeleteMemberDataFiles(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -375,7 +405,7 @@ func TestDeleteMemberDataFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{"", foreign, filepath.Join(foreign, "none")} {
-		d := newMemberData(pool, dir, nil, slog.New(slog.DiscardHandler))
+		d := newMemberData(pool, dir, nil)
 		if err := d.Delete(t.Context(), goneMember, true); err != nil {
 			t.Errorf("%q without files: %v", dir, err)
 		}
@@ -383,11 +413,40 @@ func TestDeleteMemberDataFiles(t *testing.T) {
 			VALUES (1, 1, 1, $1, 'a', 'stored', sha256('a'))`, int64(goneMember)); err != nil {
 			t.Fatal(err)
 		}
-		if err := d.Delete(t.Context(), goneMember, true); err == nil {
-			t.Errorf("%q with a file: no error", dir)
+		if err := d.Delete(t.Context(), goneMember, true); !errors.Is(err, dashboard.ErrFilesLeft) {
+			t.Errorf("%q with a file: %v, want ErrFilesLeft", dir, err)
 		}
 		if _, rows := naming(t, database(t, pool), goneMember); len(rows) != 0 {
 			t.Errorf("%q: left %v", dir, rows)
+		}
+	}
+}
+
+// TestDeleteMemberDataOthersFiles: while Logging is Off, a deletion touches no one else's copies, also
+// with the directory's volume missing: an empty directory, in which their files aren't.
+func TestDeleteMemberDataOthersFiles(t *testing.T) {
+	t.Parallel()
+	for _, own := range []bool{false, true} {
+		pool, dir := testdb.Pool(t), t.TempDir()
+		for id, member := range map[int]snowflake.ID{1: keptMember, 2: goneMember} {
+			if member == goneMember && !own {
+				continue
+			}
+			if _, err := pool.Exec(t.Context(), `INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256)
+				VALUES ($1::bigint, 1, 1, $2, 'a', 'stored', sha256($1::bigint::text::bytea))`, id, int64(member)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d := newMemberData(pool, dir, nil)
+		if err := d.Delete(t.Context(), goneMember, true); err != nil {
+			t.Fatal(err)
+		}
+		var state string
+		if err := pool.QueryRow(t.Context(), `SELECT string_agg(state, ' ') FROM attachment_copies`).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state != "stored" {
+			t.Errorf("own file %v: the other member's copy reads %q, want stored", own, state)
 		}
 	}
 }

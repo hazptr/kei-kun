@@ -2029,11 +2029,13 @@ sections (§13) are amendments with their modules.
   - **Its own capability**, `dashboard.member_data`, Administrators by default: it deletes what staff work with.
   - **Memory first**: Levels and the shadow log write what waits before the transaction, so nothing old is written after it.
     Levels failing to refuses the deletion.
-  - **Files after**: a hash is dropped once no stored row names it, as the purge does. While Logging is Off nothing else
-    uses the directory, so it is swept.
-  - **The moderation history** is a tick, off: cases and hits are the server's record of what was done and why.
+  - **Files after**: a hash is dropped once no stored row names it, as the purge does. Only the member's: the
+    directory is never swept from here, which would mark everyone's copies failed while its volume is missing. A file left over
+    is a problem in the answer and the audit row, not a failure: the rows are gone for good.
+  - **The moderation history** is a tick, off: cases, kicks, bans and hits are the server's record of what was done and why.
+    Without it the timeline's kicks, bans and unbans stay, without the names in them: with native cases off no case says the same.
   - **A temporary ban in force** keeps its schedule and its case even then: without the case the end would open a new one.
+    Their bans' cases stay as long: a later one says that the ban became permanent.
   - **Filed issues** keep their row without the member: by it the bot tells its own issues, and won't file one twice.
-  - **Kicks and bans in the timeline** go without the tick: they are the member's history, and the cases say the same.
   - **The audit trail** loses their ID from summaries and their sign-ins, no other row. The deletion's own row keeps the ID:
     it is the record that it was done.
