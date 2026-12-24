@@ -141,7 +141,7 @@ so the refusals below, the case, the DM and the post are the same on both.
 Reasons (and a note's text) are trimmed of leading and trailing spaces and capped at 512 characters,
 which Discord's client enforces too. One that is empty after trimming (`Reason: empty.`, `Note: empty.`)
 or longer (`Reason: over 512 characters.`, `Note: over 512 characters.`) is refused and nothing is
-written; `/reason` never clears a reason. The cap keeps the escaped reason (escaping at most doubles it) within an embed field's 1024
+written; `/reason` never clears a reason. The reasons of `/warn` and `/reason` can be [saved ones](commands.md#saved-reasons), a note's text can't. The cap keeps the escaped reason (escaping at most doubles it) within an embed field's 1024
 characters, in the case post and the DM alike, and it is the most Discord keeps of an audit-log reason.
 
 `/warn` refuses, before anything is written or sent: the moderator themselves (`Not for yourself.`),

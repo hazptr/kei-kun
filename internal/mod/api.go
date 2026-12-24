@@ -69,6 +69,20 @@ const (
 	ActionUnban     = "unban"
 )
 
+// PathReasons is the saved reasons the dialogs offer: SavedReasons, in the settings' order.
+const PathReasons = "/reasons"
+
+// SavedReasons is GET /reasons.
+type SavedReasons struct {
+	Items []SavedReason `json:"items"`
+}
+
+// SavedReason is a reason to pick by name (ADR 0035 §6), a setting and in SavedReasons.
+type SavedReason struct {
+	Name   string `json:"name"`   // unique by reply.FoldName; may hold spaces
+	Reason string `json:"reason"` // one line
+}
+
 // ActionReason is the case action editing its reason (Case.Actions).
 const ActionReason = "reason"
 

@@ -97,6 +97,7 @@ import {
   memberActionPath,
   reasonPath,
 } from "./model";
+import { SavedReasonsButton } from "./reason";
 
 // The moderation actions (ADR 0025 §10): the Actions menu of a member page and a case, a dialog per
 // action, and a case's Edit reason. An action the viewer may not take isn't listed. The server
@@ -281,6 +282,7 @@ function NoteDialog(props: ActionDialogProps) {
       title={t("mod.action.note")}
       label={t("mod.text")}
       body={(text, once): Note => ({ text, once })}
+      saved={false}
     />
   );
 }
@@ -607,6 +609,8 @@ function useReloadCases() {
 
 /** What a dialog's text may have around it. */
 interface TextOptions {
+  /** Whether it is a reason, which a saved one may fill in: true by default. */
+  readonly saved?: boolean;
   /** The text may be left empty. */
   readonly optional?: boolean;
   readonly destructive?: boolean;
@@ -632,6 +636,7 @@ function TextDialog({
   trigger,
   onSubmit,
   onClose,
+  saved = true,
   optional = false,
   destructive = false,
   lead,
@@ -687,7 +692,12 @@ function TextDialog({
           <Labelled
             id={id}
             label={label}
-            aside={<Counter id={`${id}-aside`} count={count} max={MaxReason} />}
+            aside={
+              <span className="flex items-baseline gap-2">
+                {saved && <SavedReasonsButton field={field} />}
+                <Counter id={`${id}-aside`} count={count} max={MaxReason} />
+              </span>
+            }
             errors={undefined}
           >
             <PostText

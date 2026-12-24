@@ -68,6 +68,7 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Post(r.Need(memberCap(ActionTempban)), PathTempban, m.tempbanMember)
 	webapi.Post(r.Need(memberCap(ActionSoftban)), PathSoftban, m.softbanMember)
 	webapi.Post(r.Need(memberCap(ActionUnban)), PathUnban, m.unbanMember)
+	webapi.Get(view, PathReasons, m.listReasons)
 	webapi.Get(view, PathChannels, m.listChannels)
 	webapi.Get(view, PathChannelActions, m.listChannelActions)
 	webapi.Get(view, PathChannelAction, m.getChannelAction)

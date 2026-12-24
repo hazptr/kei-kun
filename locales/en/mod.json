@@ -243,6 +243,10 @@
   "@saved_one_member": {
     "description": "Refusal of a saved command: the message names two members after the name."
   },
+  "saved_reason_not_found": "Saved reason not found.",
+  "@saved_reason_not_found": {
+    "description": "Refusal of a slash command: the saved reason picked from the suggestions was renamed or removed meanwhile. Nothing was done."
+  },
   "not_timed_out": "Not timed out.",
   "@not_timed_out": {
     "description": "Refusal: /untimeout of a member who has no timeout."
@@ -1150,5 +1154,33 @@
   "settings.saved_commands.reason.help": "Required to warn. Shown in the answer, the DM and the case.",
   "@settings.saved_commands.reason.help": {
     "description": "Settings form: help of a saved command's reason, which a warning must have."
+  },
+  "settings.section.saved_reasons": "Saved reasons",
+  "@settings.section.saved_reasons": {
+    "description": "Settings form: heading of the reasons staff can pick by name when they warn, time out, kick or ban."
+  },
+  "settings.saved_reasons.label": "Saved reasons",
+  "@settings.saved_reasons.label": {
+    "description": "Settings form: label of the list of reasons staff can pick by name."
+  },
+  "settings.saved_reasons.help": "Suggested at the reason of a command and in the dashboard's dialogs.",
+  "@settings.saved_reasons.help": {
+    "description": "Settings form: help of the saved reasons: where they are offered, namely the slash commands' option reason and the dialogs of the moderation actions."
+  },
+  "settings.saved_reasons.name.label": "Name",
+  "@settings.saved_reasons.name.label": {
+    "description": "Settings form: label of a saved reason's name, shown before its text in the suggestions."
+  },
+  "settings.saved_reasons.name.help": "Type it to find the reason.",
+  "@settings.saved_reasons.name.help": {
+    "description": "Settings form: help of a saved reason's name, which finds it in the suggestions of a slash command."
+  },
+  "settings.saved_reasons.reason.label": "Reason",
+  "@settings.saved_reasons.reason.label": {
+    "description": "Settings form: label of a saved reason's text."
+  },
+  "settings.saved_reasons.reason.help": "Shown in the DM and the case.",
+  "@settings.saved_reasons.reason.help": {
+    "description": "Settings form: help of a saved reason's text: where the member and staff see it."
   }
 }

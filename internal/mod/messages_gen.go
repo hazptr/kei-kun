@@ -1784,6 +1784,14 @@ func msgSavedOneMember() core.Msg {
 	}
 }
 
+// msgSavedReasonNotFound: "Saved reason not found."
+func msgSavedReasonNotFound() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_reason_not_found",
+		Pattern: "Saved reason not found.",
+	}
+}
+
 // msgSavedWarned: "{member} Warned."
 func msgSavedWarned(member string) core.Msg {
 	return core.Msg{

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -17,8 +18,10 @@ import (
 const (
 	keyNativeCases   = "native_cases"
 	KeySavedCommands = "saved_commands"
+	keySavedReasons  = "saved_reasons"
 
-	// FieldName is a saved command's name, which main reads from the stored value for Tags.
+	// FieldName is a saved command's or reason's name; main reads a command's from the stored value for
+	// Tags.
 	FieldName     = "name"
 	fieldCommand  = "command"
 	fieldDuration = "duration"
@@ -26,11 +29,13 @@ const (
 	fieldReason   = "reason"
 )
 
-// Bounds of the saved commands (ADR 0035 §1).
+// Bounds of the saved commands and reasons (ADR 0035 §1, §6).
 const (
 	maxSavedCommands = 25
 	maxSavedRoles    = 25
 	maxSavedReason   = 512 // characters
+	maxSavedReasons  = 25  // as many as Discord suggests
+	maxReasonName    = 32  // characters
 	minSavedDuration = time.Minute
 )
 
@@ -40,6 +45,8 @@ type Settings struct {
 	NativeCases bool
 	// SavedCommands are the actions taken by name in a message ("!name @member", saved.go).
 	SavedCommands []SavedCommand
+	// SavedReasons are the reasons the commands and the dashboard's dialogs suggest (reasons.go).
+	SavedReasons []SavedReason
 }
 
 // SavedCommand is a warning, timeout or kick with a saved reason (ADR 0035).
@@ -58,10 +65,11 @@ func savedChoices() []settings.Choice {
 	return []settings.Choice{{Value: ActionWarn}, {Value: ActionTimeout}, {Value: ActionKick}}
 }
 
-// DefaultSettings are the defaults: native cases on, no saved commands.
+// DefaultSettings are the defaults: native cases on, no saved commands or reasons.
 func DefaultSettings() Settings { return Settings{NativeCases: true} }
 
-// Validate implements core.Settings: the saved commands' names, lengths, reasons and roles.
+// Validate implements core.Settings: the names, reasons, lengths and roles of the saved commands and
+// reasons.
 func (s Settings) Validate() error {
 	var errs []error
 	names := make(map[string]int, len(s.SavedCommands))
@@ -77,7 +85,35 @@ func (s Settings) Validate() error {
 		}
 		errs = append(errs, checkSaved(c, field)...)
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, checkSavedReasons(s.SavedReasons)...)...)
+}
+
+// checkSavedReasons checks the saved reasons (decoding refused a blank, padded or long name or reason).
+func checkSavedReasons(saved []SavedReason) []error {
+	var errs []error
+	names := make(map[string]int, len(saved))
+	for i, r := range saved {
+		field := func(f string) string { return core.ItemField(keySavedReasons, i+1, f) }
+		if at := strings.IndexFunc(r.Name, unicode.IsControl); at >= 0 {
+			errs = append(errs, core.ErrForbiddenChar(field(FieldName), r.Name[at:at+1]))
+		}
+		key := reply.FoldName(r.Name)
+		if first, ok := names[key]; ok {
+			errs = append(errs, core.ErrSameKey(field(FieldName), first))
+		} else {
+			names[key] = i + 1
+		}
+		errs = append(errs, checkOneLine(field(fieldReason), r.Reason)...)
+	}
+	return errs
+}
+
+// checkOneLine checks a reason is one line.
+func checkOneLine(key, reason string) []error {
+	if at := strings.IndexAny(reason, "\n\r\t"); at >= 0 {
+		return []error{core.ErrForbiddenChar(key, reason[at:at+1])}
+	}
+	return nil
 }
 
 // checkSaved checks what c's command needs, and its roles; field is the path of one of its fields.
@@ -93,10 +129,7 @@ func checkSaved(c *SavedCommand, field func(string) string) []error {
 	if c.Command == ActionWarn && c.Reason == "" {
 		errs = append(errs, core.ErrRequiredWhen(field(fieldReason), field(fieldCommand), ActionWarn))
 	}
-	if at := strings.IndexAny(c.Reason, "\n\r\t"); at >= 0 {
-		errs = append(errs, core.ErrForbiddenChar(field(fieldReason), c.Reason[at:at+1]))
-	}
-	return errs
+	return append(errs, checkOneLine(field(fieldReason), c.Reason)...)
 }
 
 // checkSavedName checks a name by a tag name's rules: one word a message can hold, not only dots
@@ -135,6 +168,11 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: "saved_commands", MaxItems: maxSavedCommands, Protected: true,
 				Caps: []core.CapID{CapWarn, CapTimeout, CapKick},
 			}),
+			settings.Records(keySavedReasons, func(s *Settings) *[]SavedReason { return &s.SavedReasons }, []settings.Field[SavedReason]{
+				settings.String(FieldName, func(r *SavedReason) *string { return &r.Name },
+					settings.Opts{MaxLen: maxReasonName, NaturalKey: true}),
+				settings.String(fieldReason, func(r *SavedReason) *string { return &r.Reason }, settings.Opts{MaxLen: maxSavedReason}),
+			}, settings.Opts{Section: "saved_reasons", MaxItems: maxSavedReasons}),
 		},
 	}
 }

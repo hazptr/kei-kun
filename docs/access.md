@@ -137,7 +137,7 @@ skip goes in a custom group assigned to the scope.
 Two lists of roles are kept where they are used: a tag's *Allowed roles*, and the *Roles* of a
 [saved command](commands.md#saved-commands), a second way to that one warning, timeout or kick beside `mod.warn`, `mod.timeout`
 and `mod.kick`, for members without the Discord permission. Changing saved commands therefore takes `settings.mod`,
-`settings.protected` and all three.
+`settings.protected` and all three. [Saved reasons](commands.md#saved-reasons) give nobody an action, so `settings.mod` is enough.
 
 ## Catalog
 

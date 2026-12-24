@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   type ActionResult,
@@ -8,6 +8,7 @@ import {
   CodeDiscordNoAnswer,
   CodeRefused,
   MaxReason,
+  type SavedReason,
 } from "@/api/gen/mod";
 import { CodeConflict, CodeTimedOut } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
@@ -45,6 +46,11 @@ function fullCase(over: Partial<Case> = {}): Case {
   };
 }
 
+const reasonsPath = "/api/m/mod/reasons";
+const saved: readonly SavedReason[] = [
+  { name: "Off topic", reason: "Not here, see <#201>" },
+  { name: "Spam", reason: "No advertising" },
+];
 const casePage = "/m/mod/cases/42";
 const caseApi = "/api/m/mod/cases/42";
 const panel = `${casesQuery({ ...noFilters, members: [ana] })}&limit=10`;
@@ -58,7 +64,13 @@ function setup(
     caps = ["mod.warn"],
     c = fullCase(),
     others = [],
-  }: { caps?: string[]; c?: Case; others?: readonly Case[] } = {},
+    reasons = [],
+  }: {
+    caps?: string[];
+    c?: Case;
+    others?: readonly Case[];
+    reasons?: readonly SavedReason[];
+  } = {},
 ) {
   const sent: unknown[] = [];
   const got: string[] = [];
@@ -80,6 +92,9 @@ function setup(
       }
       if (p.startsWith("/api/m/mod/active/")) {
         return Promise.resolve({ items: [], next: "", total: 0, people: {} } as T);
+      }
+      if (p === reasonsPath) {
+        return Promise.resolve({ items: reasons } as T);
       }
       if (p === channelsPath) {
         return Promise.resolve({
@@ -156,6 +171,118 @@ describe("Actions", () => {
     await user.click(await screen.findByRole("option", { name: "rules" }));
     expect(reason).toHaveProperty("value", "See <#201>");
     expect(got.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
+  });
+
+  it.each([1280, 390])(
+    "puts a saved reason in place of the text at %i px, to edit and send",
+    async (width) => {
+      window.innerWidth = width;
+      const { user, sent, got } = setup(`/members/${ana}`, [result()], { reasons: saved });
+      const dialog = await choose(user, "Warn");
+      const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+      await user.type(reason, "rude");
+      await user.click(await within(dialog).findByRole("button", { name: "Saved reasons" }));
+      const items = await screen.findAllByRole("menuitem");
+      await waitFor(() =>
+        expect(items.map((i) => i.textContent)).toEqual([
+          "Off topicNot here, see #rules",
+          "SpamNo advertising",
+        ]),
+      );
+      await user.click(await screen.findByRole("menuitem", { name: /Spam/ }));
+      await waitFor(() => expect(reason).toHaveProperty("value", "No advertising"));
+      expect(document.activeElement).toBe(reason);
+      await user.keyboard("!");
+      await user.click(within(dialog).getByRole("button", { name: "Warn" }));
+      await screen.findByRole("status");
+      expect(sent).toEqual([
+        [
+          "POST",
+          `/api/m/mod/members/${ana}/warn`,
+          { reason: "No advertising!", dm: true, once: anId },
+        ],
+      ]);
+      expect(got.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
+    },
+  );
+
+  it.each(["Read #rules", "Hello :wave:"])(
+    "takes the saved reason %s as it is: no list opens, nothing is filled in",
+    async (text) => {
+      const { user } = setup(`/members/${ana}`, [], { reasons: [{ name: "Own", reason: text }] });
+      const dialog = await choose(user, "Warn");
+      const reason = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Reason" });
+      // The channels and the emoji are loaded.
+      await user.type(reason, "#ru");
+      await screen.findByRole("option", { name: "rules" });
+      await user.clear(reason);
+      await user.type(reason, ":wave");
+      await screen.findByRole("option", { name: ":wave:" });
+      await user.click(within(dialog).getByRole("button", { name: "Saved reasons" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Own/ }));
+      await waitFor(() => expect(reason.value).toBe(text));
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(screen.queryByRole("option")).toBeNull();
+      expect(reason.value).toBe(text);
+      // Typing opens it as ever.
+      await user.type(reason, " #ru");
+      await screen.findByRole("option", { name: "rules" });
+    },
+  );
+
+  it("goes on behind the old text after a picked reason is undone", async () => {
+    const { user } = setup(`/members/${ana}`, [], { reasons: saved });
+    const dialog = await choose(user, "Warn");
+    const reason = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Reason" });
+    await user.type(reason, "rude");
+    await user.click(await within(dialog).findByRole("button", { name: "Saved reasons" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Spam/ }));
+    await waitFor(() => expect(reason.value).toBe("No advertising"));
+    // What the browser does: the text is back, and selected.
+    fireEvent.input(reason, { target: { value: "rude" }, inputType: "historyUndo" });
+    reason.setSelectionRange(0, 4);
+    await waitFor(() => expect(reason.selectionStart).toBe(4));
+    await user.keyboard("!");
+    expect(reason.value).toBe("rude!");
+  });
+
+  it("keeps the text and the dialog when the saved reasons close without a pick", async () => {
+    const { user } = setup(`/members/${ana}`, [], { reasons: saved });
+    const dialog = await choose(user, "Warn");
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "rude");
+    const button = await within(dialog).findByRole("button", { name: "Saved reasons" });
+    await user.click(button);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    expect(screen.getByRole("alertdialog", { name: "Warn" })).toBe(dialog);
+    expect(reason).toHaveProperty("value", "rude");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("offers saved reasons in Edit reason, not for a note", async () => {
+    const { user, got } = setup(casePage, [], { reasons: saved });
+    await user.click(await screen.findByRole("button", { name: "Edit reason" }));
+    await user.click(await screen.findByRole("button", { name: "Saved reasons" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Spam/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Reason" })).toHaveProperty(
+        "value",
+        "No advertising",
+      ),
+    );
+    await user.keyboard("{Escape}");
+    const asked = got.filter((p) => p === reasonsPath).length;
+    const note = await choose(user, "Note");
+    expect(within(note).queryByRole("button", { name: "Saved reasons" })).toBeNull();
+    expect(got.filter((p) => p === reasonsPath)).toHaveLength(asked);
+  });
+
+  it("has no Saved reasons without any", async () => {
+    const { user, got } = setup(`/members/${ana}`);
+    const dialog = await choose(user, "Warn");
+    await waitFor(() => expect(got).toContain(reasonsPath));
+    expect(within(dialog).queryByRole("button", { name: "Saved reasons" })).toBeNull();
   });
 
   it("completes a channel in Edit reason", async () => {

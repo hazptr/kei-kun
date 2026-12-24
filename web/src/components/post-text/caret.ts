@@ -83,3 +83,18 @@ export function replaceText(field: Field, from: number, to: number, text: string
   // Nothing else goes into a field's undo history.
   return document.execCommand("insertText", false, text);
 }
+
+let pasting = false;
+
+/** Whether the input event at hand is pasteText's: the browser calls it typing. */
+export const isPasting = () => pasting;
+
+/** replaceText for a text of somebody else's, which like a paste opens no list and is never changed. */
+export function pasteText(field: Field, from: number, to: number, text: string): boolean {
+  pasting = true;
+  try {
+    return replaceText(field, from, to, text); // its input event comes before it returns
+  } finally {
+    pasting = false;
+  }
+}

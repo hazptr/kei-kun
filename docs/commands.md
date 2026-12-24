@@ -106,6 +106,7 @@ since Discord deletes whole seconds of history.
 **Reason.** Optional, trimmed, at most 512 characters; one that is blank after trimming is none. It is
 the case's reason and the DM's text, and it goes to Discord's audit log as `By <moderator>: <reason>`
 (`By <moderator>` without one), cut to the 512 characters Discord keeps; the case keeps it whole.
+The [saved reasons](#saved-reasons) are suggested there.
 
 **DM.** `dm` is on unless set to false. The DM has the layout of every DM about a case
 ([cases.md](cases.md#commands)): title `<action> · <server>`, the reason as its text, and `Case
@@ -220,6 +221,23 @@ Nothing in the reason pings.
 - **Moderation Off**: nothing happens, and a tag of that name [doesn't answer](tags.md#using-a-tag).
 - **Health** of Moderation is Degraded while there are saved commands and no prefix: `Prefixes: not set`, or `Prefixes: not
   readable`.
+
+### Saved reasons
+
+At most 25 reasons to pick by name ([ADR 0035](adr/0035-saved-commands.md)), saved in Moderation › *Settings*, *Saved reasons*
+([configuration.md](configuration.md#moderation)).
+
+- **Where**: suggested at the `reason` of `/warn`, `/timeout`, `/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban`, `/unban` and
+  `/reason`, to who may run the command; in the dashboard, a button in [the dialogs](dashboard.md#moderation).
+- **Finding one**: type part of its name or text. Names that start with it come first, else they stay in the list's order.
+  Each shows as `<name>: <reason>`, cut at 100 characters.
+- **Pick it as it is, or type your own reason.** The case and the DM get the saved text in full, the audit log as much as fits. Anything typed is a reason
+  as it stands, a saved name too: `/warn` with the reason `spam` warns for "spam". `/reason` corrects a case.
+- **Changed since**: one renamed or removed before the command was sent answers `Saved reason not found.`, and nothing is done.
+  A later change alters no case.
+- **What the client sends** for a picked one is `saved:<name>`, read by these commands only. `saved: see the log`, with a space, is an
+  ordinary reason.
+- **One language**: sent as written. For another language, save another.
 
 ### Temporary bans
 

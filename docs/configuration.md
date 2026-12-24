@@ -538,6 +538,7 @@ defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 |---|---|---|---|
 | `mod` `native_cases` | `true` | | *Cases from Discord*. A ban, unban, kick or timeout done outside the bot opens a case, posted to the mod log. Off, `modlog` posts them without a case. |
 | `mod` `saved_commands` | none | at most 25 records; protected | *[Saved commands](commands.md#saved-commands)*, one record each: `name` (1 to 32 characters, no white space; unique without case), `command` (`warn`, `timeout` or `kick`), `duration` (`1m` to `27d23h59m`; only for `timeout`), `reason` (up to 512 characters, one line; required for `warn`) and `roles` (at most 25 role IDs; none: only who may use the slash command). Text form: `calm command=timeout duration=10m reason='Calm down.' roles='123 456'`. On the dashboard a change also needs `mod.warn`, `mod.timeout` and `mod.kick`; the CLI checks no capability. |
+| `mod` `saved_reasons` | none | at most 25 records | *[Saved reasons](commands.md#saved-reasons)*, one record each: `name` (1 to 32 characters, spaces allowed; unique without case) and `reason` (1 to 512 characters, one line). Text form: `'Off topic' reason='Please stay on topic.'` |
 
 ## Emoji
 

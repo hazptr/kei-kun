@@ -443,6 +443,7 @@ const messages = {
   "mod.none": "–",
   "mod.actions": "Actions",
   "mod.editReason": "Edit reason",
+  "mod.savedReasons": "Saved reasons",
   "mod.text": "Text",
   "mod.save": "Save",
   "mod.cancel": "Cancel",

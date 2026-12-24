@@ -27,7 +27,7 @@ func (m *Module) actionCommands() []core.Command {
 	dm := discord.ApplicationCommandOptionBool{
 		Name: optDM, Description: msgOptDm().English(), DescriptionLocalizations: m.describe(msgOptDm()),
 	}
-	reason := m.stringOption(optReason, msgOptReasonLog(), maxText)
+	reason, required := suggested(m.stringOption(optReason, msgOptReasonLog(), maxText)), suggested(m.textOption(optReason, msgOptReason()))
 	deletes := func(lo, def time.Duration) discord.ApplicationCommandOptionString {
 		return m.stringOption(optDeleteMessages, msgOptDelete(lo, duration.MaxBanDelete, def), maxDurationText)
 	}
@@ -37,20 +37,20 @@ func (m *Module) actionCommands() []core.Command {
 		return o
 	}
 	return []core.Command{
-		m.command(cmdReason, msgCmdReason(), CapCasesEdit, m.slashReason, discord.ApplicationCommandOptionInt{
+		m.reasonCommand(cmdReason, msgCmdReason(), CapCasesEdit, m.slashReason, discord.ApplicationCommandOptionInt{
 			Name: optCase, Description: msgOptNumber().English(), DescriptionLocalizations: m.describe(msgOptNumber()),
 			Required: true, MinValue: &minNumber,
-		}, m.textOption(optReason, msgOptReason())),
+		}, required),
 		m.command(cmdNote, msgCmdNote(), CapWarn, m.slashNote, member, m.textOption(optText, msgOptText())),
-		m.command(cmdWarn, msgCmdWarn(), CapWarn, m.slashWarn, member, m.textOption(optReason, msgOptReason()), dm),
-		m.command(cmdTimeout, msgCmdTimeout(), CapTimeout, m.slashTimeout, member, length(time.Second, duration.MaxTimeout), reason, dm),
-		m.command(cmdUntimeout, msgCmdUntimeout(), CapTimeout, m.slashUntimeout, member, reason),
-		m.command(cmdKick, msgCmdKick(), CapKick, m.slashKick, member, reason, dm),
-		m.command(cmdBan, msgCmdBan(), CapBan, m.slashBan, user, reason, deletes(0, 0), dm),
-		m.command(cmdTempban, msgCmdTempban(), CapBan, m.slashTempban, user, length(duration.MinTempban, duration.MaxTempban), reason,
+		m.reasonCommand(cmdWarn, msgCmdWarn(), CapWarn, m.slashWarn, member, required, dm),
+		m.reasonCommand(cmdTimeout, msgCmdTimeout(), CapTimeout, m.slashTimeout, member, length(time.Second, duration.MaxTimeout), reason, dm),
+		m.reasonCommand(cmdUntimeout, msgCmdUntimeout(), CapTimeout, m.slashUntimeout, member, reason),
+		m.reasonCommand(cmdKick, msgCmdKick(), CapKick, m.slashKick, member, reason, dm),
+		m.reasonCommand(cmdBan, msgCmdBan(), CapBan, m.slashBan, user, reason, deletes(0, 0), dm),
+		m.reasonCommand(cmdTempban, msgCmdTempban(), CapBan, m.slashTempban, user, length(duration.MinTempban, duration.MaxTempban), reason,
 			deletes(0, 0), dm),
-		m.command(cmdSoftban, msgCmdSoftban(), CapBan, m.slashSoftban, member, reason, deletes(time.Second, softbanDeleteSpan), dm),
-		m.command(cmdUnban, msgCmdUnban(), CapBan, m.slashUnban, user, reason),
+		m.reasonCommand(cmdSoftban, msgCmdSoftban(), CapBan, m.slashSoftban, member, reason, deletes(time.Second, softbanDeleteSpan), dm),
+		m.reasonCommand(cmdUnban, msgCmdUnban(), CapBan, m.slashUnban, user, reason),
 	}
 }
 
@@ -103,7 +103,11 @@ func (m *Module) slashReason(data discord.SlashCommandInteractionData, e *handle
 	if err != nil {
 		return fmt.Errorf("/reason: %w", err)
 	}
-	p, refusal, err := m.PrepareReason(e.Ctx, a, data.Int(optCase), data.String(optReason), nil)
+	reason, refusal := m.commandReason(data.String(optReason))
+	if refused(refusal) {
+		return m.answerNow(e, cmdReason, Prepared{}, refusal, nil)
+	}
+	p, refusal, err := m.PrepareReason(e.Ctx, a, data.Int(optCase), reason, nil)
 	return m.answerNow(e, cmdReason, p, refusal, err)
 }
 
@@ -218,7 +222,12 @@ func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.
 	if err != nil {
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
-	prep, refusal, err := prepare(e.Ctx, a, commandTarget(data, opt), commandOptions(data))
+	o := commandOptions(data)
+	var refusal core.Msg
+	if o.Reason, refusal = m.commandReason(o.Reason); refused(refusal) {
+		return m.runPrepared(e, cmd, Prepared{}, refusal, nil)
+	}
+	prep, refusal, err := prepare(e.Ctx, a, commandTarget(data, opt), o)
 	return m.runPrepared(e, cmd, prep, refusal, err)
 }
 

@@ -109,6 +109,23 @@ export const ActionSoftban = "softban";
  */
 export const ActionUnban = "unban";
 /**
+ * PathReasons is the saved reasons the dialogs offer: SavedReasons, in the settings' order.
+ */
+export const PathReasons = "/reasons";
+/**
+ * SavedReasons is GET /reasons.
+ */
+export interface SavedReasons {
+  items: SavedReason[];
+}
+/**
+ * SavedReason is a reason to pick by name (ADR 0035 §6), a setting and in SavedReasons.
+ */
+export interface SavedReason {
+  name: string; // unique by reply.FoldName; may hold spaces
+  reason: string; // one line
+}
+/**
  * ActionReason is the case action editing its reason (Case.Actions).
  */
 export const ActionReason = "reason";

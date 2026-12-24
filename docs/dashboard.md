@@ -785,7 +785,7 @@ descriptions: the app has no validation rules of its own.
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"
   (`naturalKey`), "Optional" and the length limit; strings take the room left. On narrow screens
-  each row stacks its inputs under their own labels. A text Discord shows (a saved command's Reason) is a growing
+  each row stacks its inputs under their own labels. A text Discord shows (a saved command's or saved reason's Reason) is a growing
   [text field](#text-fields) below the row's others, over its whole width. A new item starts with an enum's first
   choice, a zero duration, an empty string, no channel and no roles. All buttons work from the keyboard;
   focus stays on a moved item, moves to the next item (or Add item) after a removal and to a new
@@ -951,6 +951,9 @@ The `mod` module's section, "Moderation", under `mod.cases.view` ([ADR 0013](adr
   words (`No mod actions on this member.`). Done, the menu shows beside it the case (a link), the DM's fate and what
   the action did besides (`End changed`, `Was temporary`, `Ban not lifted`). When Discord gave no clear
   answer the dialog says so and can't be sent again: look, then open it anew.
+
+  **Saved reasons**, at the Reason of these dialogs and of *Edit reason* when there are [any](commands.md#saved-reasons): a menu of
+  them. A pick replaces the text, to be edited or sent as it is; one Ctrl+Z brings the old text back. A note has none.
 - **Active** (`/m/mod/active`), what ends by itself:
   - **Timeouts**: everyone timed out, by whomever, the first to end first, at most 200 ("200 of 300").
     The case, moderator and reason are there when a case gave the timeout its end. **Untimeout** if
@@ -993,6 +996,7 @@ The API:
 | `POST /api/m/mod/members/{user}/ban` | `{"reason"?, "deleteMessages"?, "dm"?, "once"?}` (`mod.ban`; `dm` true by default): `/ban`, about anyone. |
 | `POST /api/m/mod/members/{user}/softban` | the same (`mod.ban`; `deleteMessages` `1d` by default): `/softban`. |
 | `POST /api/m/mod/members/{user}/unban` | `{"reason"?, "once"?}` (`mod.ban`): `/unban`, about anyone. |
+| `GET /api/m/mod/reasons` | `{"items": [{"name", "reason"}]}`: the saved reasons, in the settings' order. |
 | `GET /api/m/mod/active/timeouts` | `{"items", "total", "people"}`: who is timed out by the member cache, the first to end first, at most 200 of `total`: `userId`, `endsAt`, `case`, `moderatorId`, `reason` (those of the newest timeout case with that end, to the second, else `null`, `null` and `""`) and `canLift`. `member` asks for one person. |
 | `GET /api/m/mod/active/bans` | `{"items", "next", "people"}`: the temporary bans that haven't ended, by `(end, id)`: `userId`, `endsAt`, `case` (`null` until it is opened), `moderatorId`, `reason`, `cause` (why the last check or unban failed: `permissions`, `rate_limited`, `no_answer`, `other`, else `""`) and `canUnban`. `member` asks for one person; `before`, `limit`. |
 | `GET /api/m/mod/channels` | `{"channels": [{"id", "name", "type", "parentId", "delay", "actions", "lock"}]}`: the channels, categories and active threads the viewer can see, by position; `delay` is the slowmode in seconds, `actions` what they may do there (`purge`, `slowmode`, `lock`, `unlock`), `lock` its lock (`{"state", "endsAt", "lockdown"}`, `state` being `applying`, `active` or `lifting`, `lockdown` whether a lockdown holds it) or `null`. |
@@ -1084,7 +1088,7 @@ Every field whose text the bot posts is one component (`web/src/components/post-
 tags, auto responses and stickies, an embed's texts, moderation reasons, the reason and closing
 comment of GitHub filings, and the bot's status text and description. What is put in is what is stored,
 so a limit counts it whole; the limit never cuts it, the form refuses. One Ctrl+Z takes it back, and
-typing goes on behind what is back. A pasted text is never changed, but for its line breaks in a saved command's Reason,
+typing goes on behind what is back. A pasted text is never changed, but for its line breaks in a saved command's or saved reason's Reason,
 which holds one line: they become spaces, as Enter does.
 
 - **Emoji button**: a search over what this browser used last, the server's emoji and the standard ones
@@ -1101,7 +1105,7 @@ which holds one line: they become spaces, as Enter does.
 - **`@` and `#`** with a letter list up to ten of the server's roles and channels, without @everyone and
   the categories, and put in the mention; `#123` stays an issue. They come from the lists the pages read
   anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
-  pings, which the list says. A case's reason, a saved command's included, takes channels only. Neither in the reason of a lock,
+  pings, which the list says. A case's reason, a saved one or a saved command's included, takes channels only. Neither in the reason of a lock,
   GitHub's texts, or an embed's author and footer, where Discord shows the code; an embed's title and field names take channels only.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
   becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)

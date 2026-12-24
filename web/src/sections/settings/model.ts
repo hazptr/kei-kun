@@ -130,7 +130,7 @@ export function formValue(field: Field, value: unknown): FormValue {
 
 /** The records' texts Discord shows, by setting and item field: one line each, in a text area of their
  * own below the item's other fields. */
-const itemTexts: ReadonlySet<string> = new Set(["saved_commands.reason"]);
+const itemTexts: ReadonlySet<string> = new Set(["saved_commands.reason", "saved_reasons.reason"]);
 
 export function isItemText(key: string, it: Item): boolean {
   return itemTexts.has(`${key}.${it.key}`);

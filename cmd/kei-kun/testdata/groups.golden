@@ -3097,6 +3097,59 @@
             }
           ],
           "scopes": []
+        },
+        {
+          "title": "Saved reasons",
+          "fields": [
+            {
+              "key": "saved_reasons",
+              "kind": "records",
+              "label": "Saved reasons",
+              "help": "Suggested at the reason of a command and in the dashboard's dialogs.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [
+                {
+                  "key": "name",
+                  "kind": "string",
+                  "label": "Name",
+                  "help": "Type it to find the reason.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 32,
+                  "channelTypes": [],
+                  "naturalKey": true,
+                  "when": null
+                },
+                {
+                  "key": "reason",
+                  "kind": "string",
+                  "label": "Reason",
+                  "help": "Shown in the DM and the case.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 512,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                }
+              ],
+              "maxItems": 25,
+              "when": null
+            }
+          ],
+          "scopes": []
         }
       ]
     },

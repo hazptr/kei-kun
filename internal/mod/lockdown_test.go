@@ -953,7 +953,7 @@ func TestLockdownCommands(t *testing.T) {
 	if got := e.lockdownCommand(t, "end", ""); got != "No lockdown." {
 		t.Errorf("end %q", got)
 	}
-	if got := e.lockdownCommand(t, "start", fmt.Sprintf(terms, "2h", "raid")); got != "Lock 1 channel? Already locked: 1. No permission: 1." {
+	if got := e.lockdownCommand(t, "start", fmt.Sprintf(terms, "2h", "saved:raid")); got != "Lock 1 channel? Already locked: 1. No permission: 1." {
 		t.Errorf("preview %q", got)
 	}
 	old := e.lastButton(t)
@@ -974,7 +974,7 @@ func TestLockdownCommands(t *testing.T) {
 	if got := e.press(t, general, button); got != "Expired." {
 		t.Errorf("a second press %q", got)
 	}
-	if r := e.lastOf(t, ActionLockdown); r.reason != "raid" || r.endsAt == nil || !r.endsAt.Equal(testNow().Add(2*time.Hour)) || r.channel != 0 {
+	if r := e.lastOf(t, ActionLockdown); r.reason != "saved:raid" || r.endsAt == nil || !r.endsAt.Equal(testNow().Add(2*time.Hour)) || r.channel != 0 {
 		t.Errorf("row %+v", r)
 	}
 	if got := e.lockdownCommand(t, "start", ""); got != "Lockdown running." {

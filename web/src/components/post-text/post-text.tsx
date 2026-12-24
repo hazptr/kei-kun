@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { charRect, replaceText } from "./caret";
+import { charRect, isPasting, replaceText } from "./caret";
 import { inComposition } from "./composition";
 import { emojiNamed, rememberEmoji, useEmoji } from "./emoji";
 import { EmojiButton } from "./emoji-button";
@@ -161,7 +161,8 @@ export function PostText({
     }
     // Only what is typed opens the list or is filled in: not what an undo or a paste brings. Deleting
     // keeps an open list.
-    const typed = inputType === "insertText" || inputType === "insertCompositionText";
+    const typed =
+      !isPasting() && (inputType === "insertText" || inputType === "insertCompositionText");
     const deleted = inputType.startsWith("delete") && trigger !== null;
     if (composing.current || caret !== el.selectionEnd || !(typed || deleted)) {
       show(null);

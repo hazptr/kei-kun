@@ -111,7 +111,7 @@ one action doesn't hold the others for other members; one member's calls stay in
 - **In Discord**: the `reason` of `/warn`, `/timeout`, `/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban`, `/unban` and
   `/reason`. Not for `/note`, whose text is no reason, nor for locks, which aren't about a member.
 - **The suggestions**: those whose name or text holds what was typed, names that start with it first, else the list's order.
-  Shown as `<name>: <reason>`, cut at 100 characters, a channel mention as `#name`. Read from memory, nothing from Discord or
+  Shown as `<name>: <reason>`, cut at 100 UTF-16 units (Discord's count), a channel mention as `#name`. Read from memory, nothing from Discord or
   the database.
 - **Picked**, the value is `saved:<name>`, and the command puts in the full reason before its checks. The marker is the
   option's whole value: `saved:` followed at once by 1 to 32 characters that don't start with a space. The name is looked up without
@@ -162,11 +162,11 @@ there already, `Down` nothing without `saved_commands`.
 - **History** stays as written. Where `Up` moved a list, restoring a version from before leaves the saved commands as they are and
   names `saved_timeouts` as gone. Else both lists, like any setting that version didn't hold, are filled in as empty, to save or
   take back.
-- **Rolling back**: Down first, with the bot stopped, by a block in `docs/operations.md` like that of `00063`, which deletes its
-  own `goose_db_version` row. Without it the older version has no saved timeouts: nobody is timed out, but a tag of the same name
+- **Rolling back**: Down first, with the bot stopped, by the block in `docs/operations.md`, which also deletes the
+  `goose_db_version` rows of what it takes back. Without it the older version has no saved timeouts: nobody is timed out, but a tag of the same name
   answers again, and timeouts saved in the older version aren't taken over by a later upgrade, since this migration counts as
   applied.
-- **A rollback past `00063`** runs both blocks, this one first. With only `00063` taken back its version row is missing below a
+- **A rollback past `00063`** takes back all of them in that one block, the newest first. With only `00063` taken back its version row is missing below a
   later one, and goose refuses the next upgrade ("missing (out-of-order) migration"): the bot wouldn't start.
 - **After a rollback** `saved_reasons` stays stored and unused, and is back after the next upgrade. Warnings and kicks come back
   by restoring the version before the rollback.

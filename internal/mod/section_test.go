@@ -192,7 +192,7 @@ func TestSectionProvider(t *testing.T) {
 		"POST /members/{user}/untimeout change mod.timeout", "POST /members/{user}/kick change mod.kick",
 		"POST /members/{user}/ban change mod.ban", "POST /members/{user}/tempban change mod.ban",
 		"POST /members/{user}/softban change mod.ban", "POST /members/{user}/unban change mod.ban",
-		"GET /channels read mod.cases.view", "GET /channel-actions read mod.cases.view",
+		"GET /reasons read mod.cases.view", "GET /channels read mod.cases.view", "GET /channel-actions read mod.cases.view",
 		"GET /channel-actions/{id} read mod.cases.view", "POST /channels/{channel}/purge/preview query mod.purge",
 		"POST /channels/{channel}/purge change mod.purge", "POST /channels/{channel}/slowmode change mod.channels",
 		"POST /channels/{channel}/lock change mod.channels", "POST /channels/{channel}/unlock change mod.channels",

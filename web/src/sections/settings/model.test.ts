@@ -118,6 +118,7 @@ describe("values", () => {
     };
     expect(wireValue(f, [row])).toEqual([{ ...row, reason: "Slow down." }]);
     expect(sameValue(f, [row], [{ ...row, reason: "Slow down." }])).toBe(true);
+    expect(wireValue({ ...f, key: "saved_reasons" }, [row])).toEqual(wireValue(f, [row]));
     expect(wireValue({ ...f, key: "other" }, [row])).toEqual([row]);
   });
 

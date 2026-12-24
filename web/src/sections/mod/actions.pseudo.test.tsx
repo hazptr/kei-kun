@@ -21,6 +21,8 @@ const values = [
   "Moderation",
   "Rowan",
   "Spam links",
+  "Saved name",
+  "Saved text",
   "ana",
   fullTime(opened),
   relativeTime(opened, now),
@@ -67,7 +69,12 @@ function render(answer: unknown, shown = c) {
         Promise.resolve(
           me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
         ),
-      get: <T,>() => Promise.resolve(shown as T),
+      get: <T,>(p: string) =>
+        Promise.resolve(
+          (p === "/api/m/mod/reasons"
+            ? { items: [{ name: "Saved name", reason: "Saved text" }] }
+            : shown) as T,
+        ),
       send: <T,>() => Promise.resolve(answer as T),
     }),
     { path: "/m/mod/cases/42", sections: [section] },
@@ -113,7 +120,8 @@ describe("a case's actions in en-XA", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now });
     const { user } = render(c);
     await user.click(await screen.findByRole("button", { name: pseudo("Edit reason") }));
-    await screen.findByRole("alertdialog");
+    await user.click(await screen.findByRole("button", { name: pseudo("Saved reasons") }));
+    await screen.findByRole("menuitem");
     expectNoEnglish(renderedTexts(), values);
     vi.useRealTimers();
   });
