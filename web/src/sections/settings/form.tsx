@@ -114,8 +114,10 @@ function useLeaveGuard(dirty: boolean): Leaving {
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
+  // Also while a page asked for is on its way: until then nothing else may lead away.
+  const held = dirty || blocker.state !== "unblocked";
   useEffect(() => {
-    if (!dirty) {
+    if (!held) {
       return;
     }
     const release = holdSignOut((go) => setSignOut(() => go));
@@ -125,7 +127,7 @@ function useLeaveGuard(dirty: boolean): Leaving {
       release();
       window.removeEventListener("beforeunload", onUnload);
     };
-  }, [dirty, holdSignOut]);
+  }, [held, holdSignOut]);
   return {
     asked: blocker.state === "blocked" || signOut !== null,
     stay: () => {

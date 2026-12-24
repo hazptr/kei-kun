@@ -34,6 +34,8 @@ export interface FeatureTab {
   /** Its path under /m/<feature>/. */
   readonly path: string;
   readonly label: MessageId;
+  /** Paths it had before, which lead to it. */
+  readonly was?: readonly string[];
   /** The capability it needs besides the section's own. */
   readonly cap?: string;
   readonly page: ComponentType;

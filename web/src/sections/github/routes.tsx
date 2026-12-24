@@ -1,5 +1,4 @@
 import { GitPullRequest } from "lucide-react";
-import { Moved } from "@/app/moved";
 import type { Section } from "@/app/sections";
 import { FilingPage } from "./filing";
 import { FilingTab } from "./filing-tab";
@@ -7,7 +6,7 @@ import { capFiling } from "./filings-model";
 import { FixesPage } from "./fixes";
 import { IssuesPage } from "./issues";
 import { MemberFilings } from "./member";
-import { filingGroup, filingPage } from "./model";
+import { filingGroup } from "./model";
 
 /** GitHub: what members filed; the account issues are filed as, its repositories, their forms and who
  * may file; and the closed issues channels asked about. */
@@ -19,6 +18,8 @@ export const section: Section = {
     {
       path: "filing",
       label: "github.filing",
+      // Before it held the settings too.
+      was: ["setup"],
       page: FilingTab,
       alone: true,
       groups: [filingGroup],
@@ -34,9 +35,5 @@ export const section: Section = {
       component: MemberFilings,
     },
   ],
-  routes: [
-    { path: "issues/:n", element: <FilingPage /> },
-    // The page's address before it held the settings too.
-    { path: "setup", element: <Moved to={filingPage} /> },
-  ],
+  routes: [{ path: "issues/:n", element: <FilingPage /> }],
 };

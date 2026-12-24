@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "@/api/gen/dashboard";
@@ -42,6 +43,14 @@ export function useSession(): Session {
     throw new Error("useSession outside AuthGate");
   }
   return s;
+}
+
+const never = () => () => undefined;
+
+/** Whether a form on the page has unsaved changes, or is being left; only looked at when `asked`. */
+export function useUnsaved(asked: boolean): boolean {
+  const { isHeld, onHeld } = useSession();
+  return useSyncExternalStore(asked ? onHeld : never, () => asked && isHeld());
 }
 
 /** The session ended; `outcome` says why when there is more to say than "signed out". */

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FeatureModule } from "@/api/gen/dashboard";
 import type { Group } from "@/api/gen/settingsapi";
 import { ApiError } from "@/app/api";
+import { sections } from "@/app/sections";
 import { account } from "@/sections/github/fixtures";
 import { accountPath } from "@/sections/github/model";
 import { problem, settled } from "@/test/app";
@@ -123,6 +124,39 @@ describe("old addresses", () => {
   });
 });
 
+describe("a feature that is Off or down", () => {
+  /** Every address of a feature's own: its tabs, their old ones and what they lead to. */
+  const addresses = sections
+    .filter((s) => s.tabs !== undefined)
+    .flatMap((s) =>
+      [
+        ...(s.tabs ?? []).flatMap((tab) => [tab.path, ...(tab.was ?? [])]),
+        ...(s.routes ?? []).map((r) => (r.path ?? "").replace(/:\w+/, "5")),
+      ].map((path) => [s.name, path] as const),
+    );
+  /** Where `path` ends: Filing stays without the feature, Anti-spam's hits while it is Off. */
+  const end = (name: string, path: string, off: boolean) => {
+    if (name === "sticky") {
+      return "/m/sticky";
+    }
+    if (name === "github" && ["filing", "setup"].includes(path)) {
+      return "/m/github/filing";
+    }
+    return name === "antispam" && off ? "/m/antispam/hits" : `/m/${name}/settings`;
+  };
+
+  it.each(addresses)("%s/%s opens what is there of it", async (name, path) => {
+    for (const off of [true, false]) {
+      const s = off ? site({ [name]: "off" }) : site({}, [], { down: [name] });
+      const { router, unmount } = open(`/m/${name}/${path}`, s);
+      await screen.findByRole("heading", { level: 1 });
+      await waitFor(() => expect(router.state.location.pathname).toBe(end(name, path, off)));
+      expect(screen.queryByText("Page unavailable")).toBeNull();
+      unmount();
+    }
+  });
+});
+
 describe("a feature's tabs", () => {
   it.each([
     ["mod", "Moderation", ["[Cases]", "Settings", "Active", "Channels"]],
@@ -168,9 +202,7 @@ describe("a feature's tabs", () => {
     await router.navigate("/m/github/filing");
     await screen.findByRole("form", { name: "Issue filing" });
     await router.navigate("/m/github/issues");
-    await screen.findByRole("heading", { level: 2, name: "Page unavailable" });
-    // The page around it stays, to go on from.
-    expect(screen.getByRole("heading", { level: 1, name: "GitHub" })).toBeDefined();
+    await waitFor(async () => expect(await tabs("GitHub")).toEqual(["[Settings]", "Filing"]));
   });
 
   it("keep a tab the viewer may not open closed, whatever the address", async () => {
@@ -436,6 +468,50 @@ describe("a restart by someone else", () => {
     await app.user.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(app.router.state.location.pathname).toBe("/m/levels/settings"));
     expect(screen.queryByText("Page unavailable")).toBeNull();
+  });
+
+  it("that turns Emoji Off goes from its list to Settings", async () => {
+    const app = open("/m/emoji/list", site());
+    await screen.findByRole("heading", { level: 1, name: "Emoji" });
+    await restarted(app, { emoji: "off" });
+    await form("emoji");
+    expect(app.router.state.location.pathname).toBe("/m/emoji/settings");
+    expect(screen.queryByText("Page unavailable")).toBeNull();
+  });
+
+  const saves = {
+    sends: () => Promise.resolve(groupOf("levels", "Levels", "cooldown", "reward_roles")),
+  };
+
+  it.each(["Discard", "Save"])(
+    "that takes Rewards away leaves it for the page asked for, by %s",
+    async (button) => {
+      const app = open("/m/levels/rewards", site({}, [], saves));
+      await form("Levels");
+      await app.user.click(screen.getByRole("switch", { name: "reward_roles" }));
+      await restarted(app, { levels: "off" });
+      const went: string[] = [];
+      app.router.subscribe((s) => went.push(s.location.pathname));
+      await app.user.click(screen.getByRole("link", { name: "Audit" }));
+      const dialog = within(await screen.findByRole("alertdialog"));
+      await app.user.click(dialog.getByRole("button", { name: button }));
+      await waitFor(() => expect(app.router.state.location.pathname).toBe("/audit"));
+      await settled();
+      expect(app.router.state.location.pathname).toBe("/audit");
+      expect(went).not.toContain("/m/levels/settings");
+    },
+  );
+
+  it("that moves the address's setting is followed once it is saved, without asking", async () => {
+    const app = open("/m/levels/settings#reward_roles", site({ levels: "off" }, [], saves));
+    await form("Levels");
+    await app.user.click(screen.getByRole("switch", { name: "reward_roles" }));
+    await restarted(app, {});
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(on("reward_roles")).not.toBeNull();
+    await app.user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe("/m/levels/rewards"));
+    expect(app.router.state.location.hash).toBe("#reward_roles");
   });
 });
 

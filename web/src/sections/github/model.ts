@@ -42,8 +42,6 @@ export const formsKey = ["github", "forms"] as const;
 /** The settings group the forms' switches are in, and its setting. */
 export const filingGroup = "filing";
 
-/** The page of the account and who may file. */
-export const filingPage = "/m/github/filing";
 export const formsField = "forms";
 
 /** Poll interval while GitHub's answer is on its way. */

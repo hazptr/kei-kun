@@ -673,10 +673,11 @@ whoever may open at least one of its tabs or has `settings.view`:
   the feature or a part of it is in Shadow), then its other tabs. `/m/<module>` opens the first, and
   Settings while the feature is Off or isn't running after a problem; then it has no other tab but
   GitHub's Filing and Anti-spam's Honeypot hits. A tab
-  the viewer may not open is absent and its address says "Page unavailable". With a single tab
-  there is no bar.
+  the viewer may not open is absent and its address says "Page unavailable"; while the feature is Off
+  or isn't running, the addresses of its tabs and of what they lead to open its Settings (Sticky
+  messages, which has none, its header alone). With a single tab there is no bar.
 - **Settings of a tab that isn't there** (Rewards while Levels is Off, say) are on the Settings tab
-  meanwhile, and the tab's address leads there. A tab with unsaved changes stays open, and with it
+  meanwhile. A tab with unsaved changes stays open, and with it
   what was typed, when a restart elsewhere takes it away.
 
 | Feature | Tabs (besides Settings and Shadow log) |
@@ -1335,7 +1336,7 @@ Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
 optionally a `cap` (a capability all its pages need besides the section's, for a section whose API also
 serves viewers without it: they see neither the entry nor the pages), a navigation `icon`,
-`tabs` (a feature module's: each a `path`, `label`, `page`, and optionally a `cap`, `alone` (the tab
+`tabs` (a feature module's: each a `path`, `label`, `page`, and optionally a `cap`, `was` (its old paths), `alone` (the tab
 is there while the feature isn't running too), `groups` and `settings` (settings edited there instead of on the Settings tab); with them
 the section is a [feature page](#feature-pages), and `routes` holds what the tabs lead to; `[]` for
 one of settings alone), `featureTab` (a tab on every feature's page: Settings and Shadow log are the settings' and the shadow log's) and

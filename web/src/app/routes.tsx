@@ -1,5 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { Component, type ReactNode, useState, useSyncExternalStore } from "react";
+import { Component, type ReactNode, useState } from "react";
 import { Outlet, type RouteObject, useRouteError } from "react-router";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { MemberPage } from "./member";
 import { Moved } from "./moved";
 import { OverviewPage } from "./overview";
 import { type FeatureTab, opens, type Section } from "./sections";
-import { AuthGate, useSession } from "./session";
+import { AuthGate, useSession, useUnsaved } from "./session";
 import { SectionUnavailable } from "./states";
 import { t } from "./strings";
 
@@ -89,6 +89,12 @@ function featureRoute(
     path: tab.path,
     element: <TabGate key={tab.path} section={section} tab={tab} />,
   }));
+  const old = tabs.flatMap((tab) =>
+    (tab.was ?? []).map((path) => ({
+      path,
+      element: <Moved to={`/m/${section.name}/${tab.path}`} />,
+    })),
+  );
   const shared = sections.flatMap((s) =>
     s.featureTab === undefined || own.some((tab) => tab.path === s.name)
       ? []
@@ -101,6 +107,7 @@ function featureRoute(
         element: <FeaturePage section={section} />,
         children: [{ index: true, element: <FeatureIndex section={section} /> }, ...own, ...shared],
       },
+      ...old,
       {
         element: <SectionGate section={section} />,
         children: [...(section.routes ?? []), { path: "*", element: <NotFound /> }],
@@ -114,33 +121,37 @@ function usePage(section: Section) {
   return useFeaturePages().find((p) => p.section.name === section.name);
 }
 
-const never = () => () => undefined;
-
-/** Whether a form on the page has unsaved changes; not asked while `there`. */
-function useUnsaved(there: boolean): boolean {
-  const { isHeld, onHeld } = useSession();
-  return useSyncExternalStore(there ? never : onHeld, () => !there && isHeld());
-}
-
 /** A feature's own tab, for whoever has it. One that goes while it is open (a restart turned the
- * feature Off) stays until its unsaved changes are saved or discarded; the settings it held are then
- * on the Settings tab, and so is its address. */
+ * feature Off) stays until its unsaved changes are saved or discarded. */
 function TabGate({ section, tab }: { readonly section: Section; readonly tab: FeatureTab }) {
   const page = usePage(section);
-  const has = (path: string) => page?.tabs.some((x) => x.path === path) === true;
-  const there = has(tab.path);
+  const there = page?.tabs.some((x) => x.path === tab.path) === true;
   const [opened, setOpened] = useState(there);
   if (there && !opened) {
     setOpened(true);
   }
-  const unsaved = useUnsaved(there);
+  const unsaved = useUnsaved(!there);
   if (there || (opened && unsaved)) {
     return <tab.page />;
   }
-  return tab.settings !== undefined && has(settingsTab) ? (
-    <Moved to={`/m/${section.name}/${settingsTab}`} />
+  return <Unavailable section={section} heading="h2" />;
+}
+
+/** In place of a feature's page the viewer can't open: while the feature is Off or down, what is
+ * there of it, its settings (FeatureIndex); else that it is unavailable. */
+function Unavailable({
+  section,
+  heading = "h1",
+}: {
+  readonly section: Section;
+  readonly heading?: "h1" | "h2";
+}) {
+  const { me } = useSession();
+  const page = usePage(section);
+  return page !== undefined && !hasSection(me, section.name) ? (
+    <Moved to={`/m/${section.name}`} />
   ) : (
-    <SectionUnavailable heading="h2" />
+    <SectionUnavailable heading={heading} />
   );
 }
 
@@ -185,7 +196,7 @@ function CapGate({ cap, page }: { readonly cap: string; readonly page: ReactNode
 function SectionGate({ section }: { readonly section: Section }) {
   const { me } = useSession();
   if (!hasSection(me, section.name) || !opens(me, section)) {
-    return <SectionUnavailable />;
+    return <Unavailable section={section} />;
   }
   return <Outlet />;
 }
