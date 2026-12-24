@@ -75,7 +75,15 @@ export function moduleRow(over: Partial<ModuleStatus> & { readonly module: strin
 
 /** A problem without a subject, a retry or a fix. */
 export function problem(over: Partial<HealthProblem> = {}): HealthProblem {
-  return { state: "degraded", subject: null, text: "Slow", retry: null, fix: null, ...over };
+  return {
+    state: "degraded",
+    subject: null,
+    text: "Slow",
+    retry: null,
+    fix: null,
+    part: "",
+    ...over,
+  };
 }
 
 /** A promise and the function that settles it: an answer still on its way. */

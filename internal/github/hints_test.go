@@ -1339,7 +1339,8 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 	}
 	s.Repositories = nil
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Repositories") != "None" || healthtest.Problems(&got) != "" || len(got.Silent) != 0 {
+	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Repositories") != "None" ||
+		healthtest.Problems(&got) != "Issue hints: No repository with extension issues. Turn on Extension issues" || len(got.Silent) != 0 {
 		t.Errorf("On, hints trial, no repositories: %+v", got)
 	}
 	s.Hints = HintsOn

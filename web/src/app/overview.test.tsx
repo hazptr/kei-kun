@@ -29,6 +29,7 @@ const figure = (
   label,
   value,
   headline: false,
+  technical: false,
 });
 const headline = (label: string, value: Parameters<typeof figure>[1]) => ({
   ...figure(label, value),
@@ -519,6 +520,7 @@ describe("the details", () => {
         headline("Calls left", { text: "3,120 / 5,000", n: 3120, of: 5000 }),
         headline("Notice", { text: "Posted", url: "https://discord.com/channels/1/2/3" }),
         figure("Resets", { text: "", at: "2026-12-12T17:07:00Z" }),
+        { ...figure("Member roles unknown", text("3")), technical: true },
       ),
       {
         title: { text: "example-org/app", url: "https://github.com/example-org/app" },
@@ -546,7 +548,7 @@ describe("the details", () => {
       (d) => `${d.querySelector("dt")?.textContent}: ${d.querySelector("dd")?.textContent}`,
     );
 
-  it("are lines of figures, queues and events", async () => {
+  it("are lines of figures and queues, then what is technical, folded", async () => {
     const { user } = show([full]);
     await verdict();
     await user.click(toggle("GitHub") as HTMLElement);
@@ -563,7 +565,7 @@ describe("the details", () => {
       "Dropped: 7",
       "Dropped protected: 2",
       "Posts: 5",
-      "Handled: 0",
+      "Member roles unknown: 3",
       "Errors: 2",
       "Queued size: 3.1 MiB",
     ]);
@@ -571,7 +573,14 @@ describe("the details", () => {
       within(row)
         .getAllByRole("heading", { level: 4 })
         .map((h) => h.textContent),
-    ).toEqual([`example-org/app ${newTab}Degraded`, "Queues", "Events"]);
+    ).toEqual([`example-org/app ${newTab}Degraded`, "Queues"]);
+    const fold = within(row).getByText("Technical").closest("details");
+    expect(fold?.open).toBe(false);
+    expect([...(fold?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual([
+      "Member roles unknown",
+      "Errors",
+      "Queued size",
+    ]);
     expect(within(row).getByText("Token rejected")).toBeDefined();
   });
 

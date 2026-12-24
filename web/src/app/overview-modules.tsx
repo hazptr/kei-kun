@@ -267,21 +267,22 @@ function headlines(m: ModuleStatus): HealthFigure[] {
   ].filter(({ n }) => n > 0);
   return [
     ...m.groups.flatMap((g) => g.figures.filter((f) => f.headline)),
-    ...lost.map(({ label, n }) => ({ label, value: number(n), headline: true })),
+    ...lost.map(({ label, n }) => ({ label, value: number(n), headline: true, technical: false })),
   ];
 }
 
-/** A group's lines: no headline the row already says in full. */
+/** A group's lines: no headline the row already says in full, and no technical figure. */
 function lines(g: HealthGroup): HealthFigure[] {
   return g.figures.filter(
-    ({ headline, value: v }) =>
-      !headline || (v.url !== undefined && v.url !== "") || v.of !== undefined,
+    ({ headline, technical, value: v }) =>
+      (!headline && !technical) || (v.url !== undefined && v.url !== "") || v.of !== undefined,
   );
 }
 
 const shownGroup = (g: HealthGroup) => g.state !== "ok" || lines(g).length > 0;
 
 const hostCounters: readonly (readonly [keyof HostStats, MessageId])[] = [
+  ["handled", "counter.handled"],
   ["errors", "counter.errors"],
   ["panics", "counter.panics"],
   ["queued", "counter.queued"],
@@ -292,19 +293,19 @@ const hostCounters: readonly (readonly [keyof HostStats, MessageId])[] = [
   ["jobRestarts", "counter.jobRestarts"],
 ];
 
-/** What the host counted: nothing while it is all zero. */
-function events(h: HostStats): HealthFigure[] {
-  const above = hostCounters.filter(([k]) => h[k] > 0);
-  if (h.handled === 0 && above.length === 0) {
-    return [];
-  }
+/** What nobody can act on (ADR 0032 §4): the module's technical figures, then what the host
+ * counted, above zero only. */
+function technical({ groups, host }: ModuleStatus): HealthFigure[] {
   return [
-    { label: t("counter.handled"), value: number(h.handled), headline: false },
-    ...above.map(([k, label]) => ({
-      label: t(label),
-      value: k === "queuedBytes" ? { text: sizeText(h[k]) } : number(h[k]),
-      headline: false,
-    })),
+    ...groups.flatMap((g) => g.figures.filter((f) => f.technical)),
+    ...hostCounters
+      .filter(([k]) => host[k] > 0)
+      .map(([k, label]) => ({
+        label: t(label),
+        value: k === "queuedBytes" ? { text: sizeText(host[k]) } : number(host[k]),
+        headline: false,
+        technical: true,
+      })),
   ];
 }
 
@@ -315,15 +316,15 @@ function hasDetails(m: ModuleStatus): boolean {
     (m.problems.length > 0 ||
       m.queues.length > 0 ||
       m.groups.some(shownGroup) ||
-      events(m.host).length > 0)
+      technical(m).length > 0)
   );
 }
 
-/** A module's problems, then its figures beside its queues and events: each keeps its column
- * whatever comes and goes in the other. */
+/** A module's problems, then its figures beside its queues: each keeps its column whatever comes and
+ * goes in the other. What nobody can act on is folded away under them. */
 function Details({ module: m }: { readonly module: ModuleStatus }) {
   const groups = m.groups.filter(shownGroup);
-  const counted = events(m.host);
+  const folded = technical(m);
   const figures = groups.length > 0 && (
     <div className="flex min-w-0 flex-col gap-4">
       {groups.map((g, i) => (
@@ -338,21 +339,14 @@ function Details({ module: m }: { readonly module: ModuleStatus }) {
       ))}
     </div>
   );
-  const activity = (m.queues.length > 0 || counted.length > 0) && (
+  const activity = m.queues.length > 0 && (
     <div className="flex min-w-0 flex-col gap-4">
-      {m.queues.length > 0 && (
-        <Block title={t(m.queues.length === 1 ? "overview.queue" : "overview.queues")}>
-          {m.queues.map((q, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: labels can repeat; the list is the server's order
-            <Queue key={i} queue={q} />
-          ))}
-        </Block>
-      )}
-      {counted.length > 0 && (
-        <Block title={t("overview.events")}>
-          <Lines figures={counted} />
-        </Block>
-      )}
+      <Block title={t(m.queues.length === 1 ? "overview.queue" : "overview.queues")}>
+        {m.queues.map((q, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: labels can repeat; the list is the server's order
+          <Queue key={i} queue={q} />
+        ))}
+      </Block>
     </div>
   );
   return (
@@ -368,6 +362,16 @@ function Details({ module: m }: { readonly module: ModuleStatus }) {
           {figures}
           {activity}
         </div>
+      )}
+      {folded.length > 0 && (
+        <details>
+          <summary className="min-h-6 cursor-pointer text-muted-foreground text-xs">
+            {t("overview.technical")}
+          </summary>
+          <div className="max-w-sm pt-1.5">
+            <Lines figures={folded} />
+          </div>
+        </details>
       )}
     </div>
   );

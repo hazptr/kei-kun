@@ -314,9 +314,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if n := m.cool.Paused(m.now()); n > 0 {
 		h.Figure(msgHealthPaused(), core.Count(n))
 	}
-	if n := m.accessMisses.Load(); n > 0 {
-		h.Figure(msgHealthAccessMisses(), core.Count(n))
-	}
+	h.Technical(msgHealthAccessMisses(), m.accessMisses.Load())
 	m.queue.Report(ctx, &h, msgHealthReplies())
 	return h
 }

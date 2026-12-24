@@ -133,7 +133,8 @@ func (s *Module) Jobs() []core.Job {
 }
 
 // Health implements core.Reporter: the estimated number of cached messages, and the attachment
-// copies. A failed read is Down: without the cache, delete and edit logs have no content.
+// copies. A failed read is Down: without the cache, delete and edit logs have no content. Without a
+// log channel, the mod log among them, nothing is posted: a problem.
 func (s *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
 	n, ok, err := estimateMessages(ctx, s.db)
@@ -145,6 +146,10 @@ func (s *Module) Health(ctx context.Context) core.Health {
 		h.Headline(msgHealthCached(), msgHealthEstimate(int(n)))
 	default:
 		h.Headline(msgHealthCached(), msgHealthNotCounted())
+	}
+	set := s.settings.Current()
+	if !slices.ContainsFunc(s.logChannels(&set), func(ch snowflake.ID) bool { return ch != 0 }) {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNoChannel(), Fix: core.FixSetting(Name, KeyLogMessages)})
 	}
 	s.copies.health(ctx, &h)
 	return h

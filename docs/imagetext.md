@@ -57,7 +57,7 @@ The *Image reader* row on the dashboard's Overview, and in `/status`:
 
 None of these is a fault of the bot's, so the row stays OK. It is Degraded, `Slow: too many images take
 too long to read`, while more than 5 of the last 50 images came too late. Its figures count since the
-start:
+start; the dashboard has *Median time*, *Too late* and *Several images* under *Technical*:
 
 | Figure | Counts |
 |---|---|

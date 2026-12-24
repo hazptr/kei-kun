@@ -160,6 +160,8 @@ type HealthProblem struct {
 	Text    string       `json:"text"`
 	Retry   *time.Time   `json:"retry" tstype:"string | null,required"` // the next try or the end of a pause; null none
 	Fix     *HealthFix   `json:"fix" tstype:"HealthFix | null,required"`
+	// Part is the setting ("github.hints") of the part it is about; "": fix's, or the module.
+	Part string `json:"part"`
 }
 
 // HealthFix is where a problem is fixed: the invite link, or a settings group.
@@ -183,6 +185,8 @@ type HealthFigure struct {
 	Label    string      `json:"label"`
 	Value    HealthValue `json:"value"`
 	Headline bool        `json:"headline"` // on the module's row too
+	// Technical: nobody can act on it, so the page folds it away.
+	Technical bool `json:"technical"`
 }
 
 // HealthValue is a value as text; At, URL and N of Of are what the page adds to it.

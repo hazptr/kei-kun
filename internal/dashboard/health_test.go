@@ -62,7 +62,7 @@ func valueRows() healthRows {
 				Problems: []core.Problem{
 					{State: core.StateDown, Text: core.MsgHealthNoStatus()},
 					{State: core.StateDegraded, Subject: core.ChannelID(5), Text: core.MsgHealthMissingPermissions(), Retry: at},
-					{State: core.StateDegraded, Subject: core.RoleID(6), Text: core.Literal("x"), Fix: core.FixSetting("levels", "rewards")},
+					{State: core.StateDegraded, Subject: core.RoleID(6), Text: core.Literal("x"), Fix: core.FixSetting("levels", "rewards"), Part: "levels.rewards"},
 					{State: core.StateDegraded, Text: core.Literal("y"), Fix: &core.Fix{Invite: testInvite, Join: true}},
 				},
 				Silent: []string{"github.hints"},

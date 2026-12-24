@@ -70,7 +70,7 @@ func TestHealthShowsLongRunningCalls(t *testing.T) {
 	}
 	since := clk.Now().Add(-9 * time.Second)
 	clk.Advance(6 * time.Second)
-	want := "[Running] ok\n  GuildMessageCreate: " + since.UTC().Format(time.RFC3339) + "\n"
+	want := "[Running] ok\n  ~ GuildMessageCreate: " + since.UTC().Format(time.RFC3339) + "\n"
 	if row := healthOf(t, h, "slow"); healthtest.Text(&row.Health) != want || row.State != core.StateOK {
 		t.Errorf("after 15 s: %v %q, want the running call", row.State, healthtest.Text(&row.Health))
 	}

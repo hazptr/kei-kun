@@ -8,9 +8,9 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-the [honeypot notice](#honeypot-notice)'s status and, when nonzero, *Messages forgotten early* and *Spammers
-forgotten early* ([below](#cross-channel-duplicates)); the dashboard adds *Messages remembered*, *Old notice*
-while one couldn't be deleted, and the queue *Actions*.
+the [honeypot notice](#honeypot-notice)'s status; the dashboard adds *Old notice* while one couldn't be
+deleted, the queue *Actions*, and under *Technical*, when nonzero, *Messages remembered*, *Messages forgotten
+early* and *Spammers forgotten early* ([below](#cross-channel-duplicates)).
 
 ## Who is checked
 

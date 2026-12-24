@@ -34,10 +34,12 @@ const modules: ModuleStatus[] = [
         text: "HTTP 404",
         retry: "2026-12-09T12:31:00Z",
         fix: { invite: "", join: false, group: "tags", key: "", title: "Tags" },
+        part: "",
       }),
       problem({
         text: "HTTP 404",
         fix: { invite: "https://example.com", join: false, group: "", key: "", title: "" },
+        part: "",
       }),
     ],
     silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],

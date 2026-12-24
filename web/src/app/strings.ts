@@ -82,7 +82,7 @@ const messages = {
   "overview.details": "Details",
   "overview.queue": "Queue",
   "overview.queues": "Queues",
-  "overview.events": "Events",
+  "overview.technical": "Technical",
   "overview.grant": "Grant permissions",
   "overview.copyLink": "Copy link",
   "overview.copied": "Copied",

@@ -34,12 +34,12 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 ! degraded and 2 more
 * Active rules: 1/15
 * Messages not deleted: 1
-Member roles unknown: 3
+~ Member roles unknown: 3
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == not loaded: degraded
 ! degraded Rules not loaded: none answered yet
 * Messages not deleted: 1
-Member roles unknown: 3
+~ Member roles unknown: 3
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 

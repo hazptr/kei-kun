@@ -615,9 +615,9 @@ its ID alone), `role sync: 412 members`, `role sync: member <id>`, `XP of <id>: 
 
 ## Health
 
-*Last save* (the last run that left nothing unwritten); *Unsaved members* (held with unsaved counts, a
-kept batch's included; while a batch is kept, the larger of the two, so approximate); *Not recorded*,
-*Thread channel unknown* and *Member roles unknown* once nonzero. The group *Since start* has *Roles changed*,
+*Last save* (the last run that left nothing unwritten) and, once nonzero, *Not recorded*; under
+*Technical*, also once nonzero, *Unsaved members* (held with unsaved counts, a kept batch's included; while a
+batch is kept, the larger of the two, so approximate), *Thread channel unknown* and *Member roles unknown*. The group *Since start* has *Roles changed*,
 and *Announced* with `announce` on; *Role changes refused* and *Announcements dropped* show once
 nonzero. In Shadow the group *Shadow* has *Would change roles* (with the last 5 members) and *Would
 announce*. Its queues are *Role changes* and, with `announce` on, *Announcements*.

@@ -1,6 +1,5 @@
 == saved: ok
 * Last save: 2000-01-01T00:00:00Z
-Unsaved members: 0
 [Since start] ok
   Roles changed: 0
   Announced: 0
@@ -18,9 +17,9 @@ queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), faile
 ! degraded Announcement channel deleted. Choose another
   fix: levels/announce_channel
 * Last save: never
-Unsaved members: 1
+~ Unsaved members: 1
 * Not recorded: 5
-Thread channel unknown: 1
+~ Thread channel unknown: 1
 * Role changes refused: 2
 [Since start] ok
   Roles changed: 0
@@ -30,7 +29,6 @@ queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), faile
 
 == shadow: ok
 * Last save: never
-Unsaved members: 0
 [Since start] ok
   Roles changed: 0
   Announced: 0

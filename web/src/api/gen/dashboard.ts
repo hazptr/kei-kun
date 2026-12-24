@@ -206,6 +206,10 @@ export interface HealthProblem {
   text: string;
   retry: string | null; // the next try or the end of a pause; null none
   fix: HealthFix | null;
+  /**
+   * Part is the setting ("github.hints") of the part it is about; "": fix's, or the module.
+   */
+  part: string;
 }
 /**
  * HealthFix is where a problem is fixed: the invite link, or a settings group.
@@ -232,6 +236,10 @@ export interface HealthFigure {
   label: string;
   value: HealthValue;
   headline: boolean; // on the module's row too
+  /**
+   * Technical: nobody can act on it, so the page folds it away.
+   */
+  technical: boolean;
 }
 /**
  * HealthValue is a value as text; At, URL and N of Of are what the page adds to it.

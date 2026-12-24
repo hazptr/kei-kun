@@ -367,18 +367,18 @@ func (m *Module) fixesHealth(ctx context.Context, s *Settings, h *core.Health) {
 	}
 	h.Groups = append(h.Groups, core.Group{Title: msgHealthFixed(), Figures: figs})
 	n, valid := m.catalogConfigured()
-	extensionsProblem(nil, n, valid, msgHealthFixed(), h)
-	if !slices.ContainsFunc(s.Repositories, func(r Repository) bool { return r.Match == MatchOn }) {
+	extensionsProblem(nil, n, valid, msgHealthFixed(), "github.fixed", h)
+	if !matches(s) {
 		h.Add(core.Problem{
 			State: core.StateDegraded, Subject: msgHealthFixed(), Text: msgHealthFixedNoMatch(),
-			Fix: core.FixSetting("github", "repositories"),
+			Fix: core.FixSetting("github", "repositories"), Part: "github.fixed",
 		})
 	}
 	m.mu.Lock()
 	failing := slices.ContainsFunc(slices.Collect(maps.Values(m.queryFails)), func(n int) bool { return n >= queryFailsShown })
 	m.mu.Unlock()
 	if failing {
-		h.Add(core.Problem{State: core.StateDegraded, Subject: msgHealthFixed(), Text: msgHealthFixedQuery()})
+		h.Add(core.Problem{State: core.StateDegraded, Subject: msgHealthFixed(), Text: msgHealthFixedQuery(), Part: "github.fixed"})
 	}
 }
 

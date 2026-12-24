@@ -415,6 +415,7 @@ export function modulesFixture(available = true): Modules {
             text: "slow",
             retry: null,
             fix: { invite: "", join: false, group: "tags", key: "shadow", title: "Tags" },
+            part: "",
           },
         ],
         silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],

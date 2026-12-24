@@ -262,8 +262,8 @@ below).
 **Purge**: hint and dismissal rows older than 90 days are deleted once a day.
 
 **Health**, with repositories and a token: *Issues and PRs* of all repositories, the oldest *Last sync* (in
-memory) and *Calls left* with *Limit resets* once a response reported it; *Lookups without answer* once one
-was, and *Extensions used* while the catalog is cut ([Catalog](#catalog)). Then a group per
+memory) and *Calls left* with *Limit resets* once a response reported it; under *Technical*, *Lookups without
+answer* once one was; and *Extensions used* while the catalog is cut ([Catalog](#catalog)). Then a group per
 repository, named by its `full_name` (its key when renamed): *Issues and PRs*, *Last sync*, the *First read page*
 while it runs or *First read* `Cut short: too many issues`, and a failure's *Error*, *Failures in a row* and *Next try*.
 Degraded, `GitHub token rejected` first, while the token is rejected; while `hints` is on or in Shadow
@@ -718,7 +718,8 @@ no would-be hint holds back a real one), is logged at info (`would hint`, `chann
 
 **Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent*, *From images* (those of them [from an image](#from-images)) and *Dismissed* (hints
 `Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
-Degraded while hints have nothing to match ([Index](#index)). While hints
+Degraded while hints have nothing to match: no repository with *Extension issues*, or no extension
+([Index](#index)). While hints
 alone are in Shadow, the row's silent switches name it (*Issue hints: Shadow*); a module in Shadow shows the mode
 instead.
 

@@ -352,7 +352,8 @@ Codes, tokens, the state and cookies never appear in logs or responses.
     Features page; the button on its right opens the details.
   - *Services*: the core services, "10 / 11 OK"; closed at first on a phone.
   - *Details*: the problems, the figures, the queues ("Replies: Idle", or what waits, the oldest and
-    the size) and what the host counted. Counters show above zero only. A feature in Shadow, or with a
+    the size). Counters show above zero only. Closed under them, *Technical* holds the figures nobody can act on
+    here, the host's counters among them. A feature in Shadow, or with a
     silent switch, links to its [shadow log](#shadow-log) entries.
 - **Header search**: the member search in the header (**/** focuses it) opens the
   [member page](#member-page) of the person picked: a name in the server, a person who left, or

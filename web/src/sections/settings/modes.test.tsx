@@ -155,6 +155,7 @@ describe("Features page", () => {
             problem({
               text: "Not answering",
               fix: { invite: "", join: false, group: "imagetext", key: "", title: "Image reader" },
+              part: "",
             }),
           ],
         },

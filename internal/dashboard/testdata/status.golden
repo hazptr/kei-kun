@@ -18,7 +18,8 @@
           "subject": null,
           "text": "Status not available",
           "retry": null,
-          "fix": null
+          "fix": null,
+          "part": ""
         },
         {
           "state": "degraded",
@@ -27,7 +28,8 @@
           },
           "text": "Missing permissions",
           "retry": "2026-12-01T12:00:00Z",
-          "fix": null
+          "fix": null,
+          "part": ""
         },
         {
           "state": "degraded",
@@ -42,7 +44,8 @@
             "group": "levels",
             "key": "rewards",
             "title": "levels"
-          }
+          },
+          "part": "levels.rewards"
         },
         {
           "state": "degraded",
@@ -55,7 +58,8 @@
             "group": "",
             "key": "",
             "title": ""
-          }
+          },
+          "part": ""
         }
       ],
       "silent": [
@@ -74,7 +78,8 @@
               "value": {
                 "text": "12,345"
               },
-              "headline": true
+              "headline": true,
+              "technical": false
             },
             {
               "label": "Ratio",
@@ -83,7 +88,8 @@
                 "n": 0,
                 "of": 1500
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "At",
@@ -91,21 +97,24 @@
                 "text": "",
                 "at": "2026-12-01T12:00:00Z"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "Never",
               "value": {
                 "text": "Never"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "Word",
               "value": {
                 "text": "Off"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "Link",
@@ -113,35 +122,40 @@
                 "text": "Posted",
                 "url": "https://discord.com/channels/1/2"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "Role",
               "value": {
                 "text": "Unknown role 66"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "Member",
               "value": {
                 "text": "ann"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "No member",
               "value": {
                 "text": "Unknown member 77"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             },
             {
               "label": "List",
               "value": {
                 "text": "Unknown channel 55, ann, 1"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             }
           ]
         },
@@ -156,7 +170,8 @@
               "value": {
                 "text": "3"
               },
-              "headline": false
+              "headline": false,
+              "technical": false
             }
           ]
         }

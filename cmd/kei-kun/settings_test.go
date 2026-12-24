@@ -38,12 +38,14 @@ import (
 
 // defaultSettings is every group at its defaults, as fixed sources.
 func defaultSettings() botSettings {
-	return botSettings{ // extannounce needs a channel to be healthy
+	logging := modlog.DefaultSettings()
+	logging.LogMessages = 7
+	return botSettings{ // Logging and extannounce need a channel to be healthy
 		modes:       allModes(core.ModeOn),
 		shared:      group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
 		access:      group[access.Settings]{src: core.Fixed(access.SettingsSpec(0).Default())},
 		antispam:    group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
-		modlog:      group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
+		modlog:      group[modlog.Settings]{src: core.Fixed(logging)},
 		extensions:  group[extindex.Settings]{src: core.Fixed(extindex.DefaultSettings())},
 		extannounce: group[extannounce.Settings]{src: core.Fixed(extannounce.Settings{Channel: 7})},
 		extlookup:   group[extlookup.Settings]{src: core.Fixed(extlookup.DefaultSettings())},
@@ -461,6 +463,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 	pool := testdb.Pool(t)
 	load(t, pool, base())
 
+	setStored(t, pool, "modlog", `{"log_messages": "7"}`)
 	setStored(t, pool, "antispam", `{"duplicate_channels": 1}`)
 	differing := base()
 	differing["HONEYPOT_CHANNEL_ID"] = "9"

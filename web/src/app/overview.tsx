@@ -213,7 +213,7 @@ interface VerdictRow {
 }
 
 const said = (state: string, text: string): ModuleStatus["problems"] => [
-  { state, subject: null, text, retry: null, fix: null },
+  { state, subject: null, text, retry: null, fix: null, part: "" },
 ];
 
 /** The notice for a Moderators group without roles (ADR 0018 §13). */

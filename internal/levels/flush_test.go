@@ -104,7 +104,7 @@ func TestFlushEvery10s(t *testing.T) {
 		if n := h.logs.count(slog.LevelError, ""); n != 0 {
 			t.Errorf("%d error logs, want none", n)
 		}
-		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "0" || healthtest.Figure(&hl, "Last save") == "never" {
+		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "" || healthtest.Figure(&hl, "Last save") == "never" {
 			t.Errorf("health = %+v, want OK, 0 unsaved, saved", hl)
 		}
 	})
@@ -159,7 +159,7 @@ func TestFlushFailedKeptWrittenOnce(t *testing.T) {
 		landedEqual(t, h.db, 1, 2)
 		awardOf(t, h.db, member1)
 		awardOf(t, h.db, member2)
-		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "0" {
+		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "" {
 			t.Errorf("health = %+v, want OK, 0 unsaved", hl)
 		}
 	})

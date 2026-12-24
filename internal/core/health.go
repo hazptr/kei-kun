@@ -55,6 +55,9 @@ type Problem struct {
 	Text    Msg       // "HTTP 404", "Missing permissions"
 	Retry   time.Time // the next try or the end of a pause; zero: none
 	Fix     *Fix      // where to fix it; nil: nowhere
+	// Part is the setting ("github.hints") that turns on the part of the module it is about, so
+	// that part's settings show it; "": Fix's setting, or the module as a whole.
+	Part string
 }
 
 // Fix is where a problem is fixed: the invite link, or a settings group.
@@ -81,6 +84,8 @@ type Figure struct {
 	Value Value
 	// Headline puts it on the module's row too, at most three a module.
 	Headline bool
+	// Technical is a figure nobody can act on from the dashboard: it is folded away there.
+	Technical bool
 }
 
 // QueueHealth is a queue of a module's side effects.
@@ -197,6 +202,14 @@ func (h *Health) Headline(label Msg, v Value) { h.own(Figure{Label: label, Value
 
 // Figure appends a figure of the module's own to the details.
 func (h *Health) Figure(label Msg, v Value) { h.own(Figure{Label: label, Value: v}) }
+
+// Technical appends a count of the module's own that nobody can act on, folded away in the
+// details; none at zero (ADR 0032 §4).
+func (h *Health) Technical(label Msg, n int64) {
+	if n > 0 {
+		h.own(Figure{Label: label, Value: Count(n), Technical: true})
+	}
+}
 
 // own appends f to the untitled group, which comes first.
 func (h *Health) own(f Figure) {

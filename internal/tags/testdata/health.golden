@@ -6,12 +6,12 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == a reply waiting: ok
 * Tags: 1
 * Command messages not deleted: 2
-Member roles unknown: 1
+~ Member roles unknown: 1
 queue Replies: 1 of 100, 1 KiB, oldest 2026-12-13T10:00:00Z, dropped 0 (0 protected), failed 0, expired 0
 
 == not loaded: degraded
 ! degraded Tags not loaded: none answered yet
 * Command messages not deleted: 2
-Member roles unknown: 1
+~ Member roles unknown: 1
 queue Replies: 1 of 100, 1 KiB, oldest 2026-12-13T10:00:00Z, dropped 0 (0 protected), failed 0, expired 0
 

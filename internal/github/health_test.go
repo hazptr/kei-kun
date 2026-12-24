@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,6 +33,16 @@ func TestHealth(t *testing.T) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	cancel()
 	down := h.m.Health(ctx)
+	matched := s.Repositories
+	s.Repositories = slices.Clone(matched)
+	for i := range s.Repositories {
+		s.Repositories[i].Match = MatchOff
+	}
+	h.set.set(s)
+	noMatch := h.m.Health(h.ctx)
+	s.Hints = HintsOff
+	h.set.set(s)
+	noHints := h.m.Health(h.ctx)
 	s.Repositories = nil
 	h.set.set(s)
 	none := h.m.Health(h.ctx)
@@ -44,6 +55,8 @@ func TestHealth(t *testing.T) {
 		{Name: "fixed replies on trial", Health: fixedTrial},
 		{Name: "fixed replies that can't work", Health: fixedBad},
 		{Name: "database down", Health: down},
+		{Name: "hints without extension issues", Health: noMatch},
+		{Name: "no hints, no extension issues", Health: noHints},
 		{Name: "no repositories", Health: none},
 		{Name: "repositories", Health: repositoriesHealth(h.clk.now())},
 		{Name: "extension settings not valid", Health: hintsHealth(nil, 0, false)},

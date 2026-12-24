@@ -10,7 +10,8 @@ Only events from the bound server ([configuration.md](configuration.md#server)) 
 Message events (create, edit, delete, bulk delete) are handled per channel in gateway order, one at a
 time, so a message's edit or delete always finds what its create cached; member events per user. Its
 `/status` row shows the estimated number of cached messages (Postgres's planner estimate, refreshed by
-autovacuum; "Not counted yet" on a fresh table) and is Down when the cache can't be read.
+autovacuum; "Not counted yet" on a fresh table). It is Down when the cache can't be read, and Degraded, `No log
+channel. Choose one`, while neither a channel of its own nor the mod log is set: nothing would be posted.
 
 ## Categories
 

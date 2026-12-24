@@ -26,6 +26,7 @@ const File = "testdata/health.golden"
 const (
 	QueuePrefix = "queue "
 	FixPrefix   = "  fix: "
+	PartPrefix  = "  part: "
 )
 
 // Case is one report and what it shows.
@@ -84,8 +85,8 @@ func fromCatalog(tb testing.TB, h *core.Health) {
 	}
 }
 
-// Text is h in English, a line each: its problems, silent switches, figures (a headline marked *)
-// and queues.
+// Text is h in English, a line each: its problems, silent switches, figures (a headline marked *, a
+// technical one ~) and queues.
 func Text(h *core.Health) string {
 	var b strings.Builder
 	for i := range h.Problems {
@@ -106,6 +107,9 @@ func Text(h *core.Health) string {
 			if f.Headline {
 				mark = "* "
 			}
+			if f.Technical {
+				mark = "~ "
+			}
 			fmt.Fprintf(&b, "%s%s%s: %s\n", indent, mark, f.Label.English(), Value(f.Value))
 		}
 	}
@@ -117,7 +121,7 @@ func Text(h *core.Health) string {
 	return b.String()
 }
 
-// Problem is p in English: its state, subject and text, its next try, and its fix on a line.
+// Problem is p in English: its state, subject and text, its next try, and its fix and part on a line each.
 func Problem(p *core.Problem) string {
 	var b strings.Builder
 	b.WriteString("! " + p.State.String() + " ")
@@ -134,6 +138,9 @@ func Problem(p *core.Problem) string {
 		fmt.Fprintf(&b, "\n  invite: %s (join %t)", f.Invite, f.Join)
 	default:
 		b.WriteString("\n" + FixPrefix + f.Group + "/" + f.Key)
+	}
+	if p.Part != "" {
+		b.WriteString("\n" + PartPrefix + p.Part)
 	}
 	return b.String()
 }

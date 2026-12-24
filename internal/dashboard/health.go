@@ -66,7 +66,7 @@ func (d *Dashboard) moduleStatus(p *i18n.Printer, row *core.ModuleHealth) Module
 		g := &h.Groups[i]
 		m.Groups[i] = HealthGroup{Title: d.subject(p, g.Title), State: g.State.String(), Figures: make([]HealthFigure, len(g.Figures))}
 		for j, f := range g.Figures {
-			m.Groups[i].Figures[j] = HealthFigure{Label: p.Text(f.Label), Value: d.healthValue(p, f.Value), Headline: f.Headline}
+			m.Groups[i].Figures[j] = HealthFigure{Label: p.Text(f.Label), Value: d.healthValue(p, f.Value), Headline: f.Headline, Technical: f.Technical}
 		}
 	}
 	for i := range h.Queues {
@@ -84,7 +84,7 @@ func (d *Dashboard) healthProblems(p *i18n.Printer, problems []core.Problem) []H
 	for i := range problems {
 		pr := &problems[i]
 		out[i] = HealthProblem{
-			State: pr.State.String(), Subject: d.subject(p, pr.Subject), Text: p.Text(pr.Text), Retry: orNull(pr.Retry),
+			State: pr.State.String(), Subject: d.subject(p, pr.Subject), Text: p.Text(pr.Text), Retry: orNull(pr.Retry), Part: pr.Part,
 		}
 		if f := pr.Fix; f != nil {
 			out[i].Fix = &HealthFix{Invite: f.Invite, Join: f.Join, Group: f.Group, Key: f.Key}

@@ -301,14 +301,19 @@ func catalogHealth(c *catalogBuild, n int, valid bool, hints HintMode, h *core.H
 		h.Figure(msgHealthCatalogCut(), core.Count(c.exts.Len()))
 	}
 	if hints != HintsOff {
-		extensionsProblem(c, n, valid, msgHealthHints(), h)
+		extensionsProblem(c, n, valid, msgHealthHints(), "github.hints", h)
 	}
 }
 
-// extensionsProblem adds the problem subject has with the extension index: settings that are invalid
+// matches reports whether a repository has extension issues (its Match).
+func matches(s *Settings) bool {
+	return slices.ContainsFunc(s.Repositories, func(r Repository) bool { return r.Match == MatchOn })
+}
+
+// extensionsProblem adds the problem subject, the part with the setting part, has with the extension index: settings that are invalid
 // or hold no repository, or an empty build of the catalog (c, nil when none matters).
-func extensionsProblem(c *catalogBuild, n int, valid bool, subject core.Msg, h *core.Health) {
-	p := core.Problem{State: core.StateDegraded, Subject: subject, Fix: core.FixSetting(extindex.Name, "repositories")}
+func extensionsProblem(c *catalogBuild, n int, valid bool, subject core.Msg, part string, h *core.Health) {
+	p := core.Problem{State: core.StateDegraded, Subject: subject, Part: part, Fix: core.FixSetting(extindex.Name, "repositories")}
 	switch {
 	case !valid:
 		p.Text, p.Fix = msgHealthExtensionsInvalid(), core.FixSetting(extindex.Name, "")

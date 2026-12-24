@@ -526,7 +526,7 @@ func (c *copier) health(ctx context.Context, h *core.Health) {
 			Label: msgHealthDownloads(), Waiting: len(c.jobs), Max: copyQueueMax, Dropped: dropped, Failed: failed,
 		})
 	}
-	p := core.Problem{State: core.StateDegraded, Subject: msgHealthCopies()}
+	p := core.Problem{State: core.StateDegraded, Subject: msgHealthCopies(), Part: Name + "." + KeyAttachmentCopies}
 	switch {
 	case c.cfg.Dir == "":
 		p.Text = msgHealthDirUnset()

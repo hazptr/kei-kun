@@ -617,11 +617,12 @@ func (m *Module) Health(ctx context.Context) core.Health {
 
 - **A problem** is written for the person who runs the server: what is wrong and what to do, in a few
   words. What it is about (a channel, a role, a repository) is its `Subject`, the next try its `Retry`,
-  and where to fix it its `Fix` (`core.FixSetting(group, key)`): never in the text. Down makes the
-  container unhealthy; most problems are Degraded.
+  and where to fix it its `Fix` (`core.FixSetting(group, key)`): never in the text. If the fix isn't among the
+  settings of the part that needs it, `Part` is that part's switch (`github.hints`). Down makes the container
+  unhealthy; most problems are Degraded.
 - **Never an error's text**: log it. A reason stored in the database reads through `failtext`.
 - **Figures**: `Headline` for the one to three that `/status` and the module's row show, `Figure` for the
-  rest; a counter of losses is left out at zero. A time is a `core.At`, a link a `core.Link`, never text.
+  rest, `Technical` for a count nobody can act on, which the dashboard folds away; a counter of losses is left out at zero. A time is a `core.At`, a link a `core.Link`, never text.
 - **Lists** go through `AddAll`, `AddGroups` and `NewList`: 10, then *and N more*.
 - **Test**: `healthtest.Golden(t, cases)`, one case OK and one per problem (`GOLDEN_UPDATE=1` writes
   the golden). `cmd/kei-kun` fails for a module without a golden, a queue missing from it and a fix that

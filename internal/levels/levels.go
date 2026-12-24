@@ -400,16 +400,12 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	m.mu.Unlock()
 	var h core.Health
 	h.Headline(msgHealthSaved(), core.At(last))
-	h.Figure(msgHealthUnsaved(), core.Count(unsaved))
+	h.Technical(msgHealthUnsaved(), int64(unsaved))
 	if n := m.refused.Load(); n > 0 {
 		h.Headline(msgHealthNotRecorded(), core.Count(n))
 	}
-	if n := m.parentUnknown.Load(); n > 0 {
-		h.Figure(msgHealthParentUnknown(), core.Count(n))
-	}
-	if n := m.scopeMisses.Load(); n > 0 {
-		h.Figure(msgHealthScopeMisses(), core.Count(n))
-	}
+	h.Technical(msgHealthParentUnknown(), m.parentUnknown.Load())
+	h.Technical(msgHealthScopeMisses(), m.scopeMisses.Load())
 	problem := func(text core.Msg) { h.Add(core.Problem{State: core.StateDegraded, Text: text}) }
 	if !failing.IsZero() && now.Sub(failing) >= degradedFor {
 		problem(msgHealthNotSaved(now.Sub(failing).Round(time.Minute)))

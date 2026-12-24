@@ -1,7 +1,6 @@
 == well: ok
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
@@ -16,7 +15,6 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 ! degraded channel 9001: Missing permissions
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
@@ -31,7 +29,6 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 silent github.hints
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:01:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:01:00Z
@@ -46,7 +43,6 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == fixed replies: ok
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
@@ -59,7 +55,6 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 silent github.fixed
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
@@ -71,12 +66,14 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == fixed replies that can't work: degraded
 ! degraded Fix notices: No extension repositories. Add one
   fix: extensions/repositories
+  part: github.fixed
 ! degraded Fix notices: No repository with extension issues. Turn on Extension issues
   fix: github/repositories
+  part: github.fixed
 ! degraded Fix notices: GitHub query failing
+  part: github.fixed
 * Issues and PRs: 7
 * Last sync: 2026-12-12T12:06:00Z
-Member roles unknown: 0
 [example-org/app] ok
   Issues and PRs: 7
   Last sync: 2026-12-12T12:06:00Z
@@ -88,6 +85,34 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 == database down: degraded
 ! degraded Status not available
 silent github.hints
+
+== hints without extension issues: degraded
+! degraded channel 9001: Missing permissions
+! degraded Issue hints: No repository with extension issues. Turn on Extension issues
+  fix: github/repositories
+  part: github.hints
+silent github.hints
+* Issues and PRs: 7
+* Last sync: 2026-12-12T12:01:00Z
+[example-org/app] ok
+  Issues and PRs: 7
+  Last sync: 2026-12-12T12:01:00Z
+[Issue hints] ok
+  Sent: 0
+  From images: 0
+  Dismissed: 0
+[Shadow] ok
+  Would hint: example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/42/9003>
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== no hints, no extension issues: degraded
+! degraded channel 9001: Missing permissions
+* Issues and PRs: 7
+* Last sync: 2026-12-12T12:01:00Z
+[example-org/app] ok
+  Issues and PRs: 7
+  Last sync: 2026-12-12T12:01:00Z
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == no repositories: ok
 * Repositories: None
@@ -150,12 +175,15 @@ Limit resets: 2026-12-12T13:02:00Z
 == extension settings not valid: degraded
 ! degraded Issue hints: Extension settings not valid
   fix: extensions/
+  part: github.hints
 
 == no extension repositories: degraded
 ! degraded Issue hints: No extension repositories. Add one
   fix: extensions/repositories
+  part: github.hints
 
 == no extensions: degraded
 ! degraded Issue hints: No extensions read yet
   fix: extensions/repositories
+  part: github.hints
 

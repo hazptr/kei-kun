@@ -141,8 +141,16 @@ func TestHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	counted := m.Health(t.Context())
+	own, shared := m.settings, m.shared
+	m.settings = core.Fixed(Settings{})
+	modLogOnly := m.Health(t.Context())
+	m.shared = core.Fixed(core.Shared{})
+	noChannel := m.Health(t.Context())
+	m.settings, m.shared = own, shared
 	h.breakCache(t)
 	healthtest.Golden(t, append([]healthtest.Case{
+		{Name: "the mod log alone", Health: modLogOnly},
+		{Name: "no log channel", Health: noChannel},
 		{Name: "before ANALYZE", Health: fresh},
 		{Name: "counted", Health: counted},
 		{Name: "no cache table", Health: m.Health(t.Context())},

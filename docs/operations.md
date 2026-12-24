@@ -119,8 +119,8 @@ milliseconds only under a second: `42 ms`, `1 s`, `1 min 5 s`. Sizes are binary:
 KiB, MiB or GiB to one decimal, a whole number without `.0` (`512 B`, `2.4 KiB`, `19 MiB`). Numbers use
 the reader's language's digits and separators where it has the unit's message.
 
-On the dashboard's overview a module's details end with what the host counted (*Events*), each shown when
-nonzero: `Handled`, `Errors`, `Crashes`, `Queued` (events waiting), `Queued size` (their estimated size, the
+On the dashboard's overview a module's details end with *Technical*, closed at first: what the host counted
+is there, each when nonzero: `Handled`, `Errors`, `Crashes`, `Queued` (events waiting), `Queued size` (their estimated size, the
 running events included), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
 deletes, member events, audit entries and guild events among them), `Discarded` (left queued at a
 shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last minute is

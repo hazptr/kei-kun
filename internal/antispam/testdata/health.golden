@@ -1,44 +1,37 @@
 == just started: ok
 * Honeypot notice: Not posted yet
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == shadow: ok
 * Honeypot notice: Would post
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == notice posted: ok
 * Honeypot notice: Posted <https://discord.com/channels/1215000000000000001/1215000000000000040/1>
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == notice refused: degraded
 ! degraded Honeypot notice: Refused by Discord: Missing Permissions
   fix: antispam/honeypot_channel
 * Honeypot notice: Not posted
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == notice retrying: ok
 * Honeypot notice: Trying again
 Notice error: No answer from Discord
 Notice next try: 2026-12-01T13:01:00Z
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == honeypot gone: degraded
 ! degraded Honeypot notice: Channel deleted
   fix: antispam/honeypot_channel
 * Honeypot notice: Not posted
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == honeypot is a log channel: degraded
 ! degraded Honeypot notice: Honeypot is a log channel. Choose another
   fix: antispam/honeypot_channel
 * Honeypot notice: Not posted
-Messages remembered: 0
 queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == everything full: degraded
@@ -46,8 +39,8 @@ queue Actions: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, 
 ! degraded Too many spammers at once: some may be counted twice
 ! degraded Actions: Full: important items dropped
 * Honeypot notice: Not posted yet
-Messages remembered: 2
-* Messages forgotten early: 3
-* Spammers forgotten early: 4
+~ Messages remembered: 2
+~ Messages forgotten early: 3
+~ Spammers forgotten early: 4
 queue Actions: 1000 of 1000, 1,000 KiB, oldest 2026-12-01T13:00:00Z, dropped 1 (1 protected), failed 0, expired 0
 

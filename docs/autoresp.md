@@ -354,7 +354,7 @@ start; [architecture.md](architecture.md#module-modes)):
 - **Changes racing each other** run one at a time, so the limits hold.
 
 **Health**: *Active rules* (enabled and valid, of all), and when above 0 *Messages not deleted*,
-*Paused channels* and *Member roles unknown* (an exemption the caches couldn't tell, read as not
+*Paused channels* and, under *Technical*, *Member roles unknown* (an exemption the caches couldn't tell, read as not
 exempt) and *Rules reading images* (enabled ones), then the queue *Replies*.
 
 **Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT

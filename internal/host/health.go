@@ -45,7 +45,7 @@ func (h *Host) Health(ctx context.Context) []core.ModuleHealth {
 		}
 		if c, ok := long[m.name]; ok {
 			mh.Health.AddGroups([]core.Group{{Title: msgHealthRunning(), Figures: []core.Figure{
-				{Label: core.Literal(c.what), Value: core.At(c.since)},
+				{Label: core.Literal(c.what), Value: core.At(c.since), Technical: true},
 			}}})
 		}
 		addDrops(&mh.Health, &m.c, m.shards, now)
@@ -61,7 +61,7 @@ func (h *Host) Health(ctx context.Context) []core.ModuleHealth {
 	}
 	router := core.ModuleHealth{Module: routerName, Label: msgServiceRouter()}
 	if n := h.notFound.Load(); n > 0 {
-		router.Health.Headline(msgHealthNotFound(), core.Count(n))
+		router.Health.Technical(msgHealthNotFound(), n)
 	}
 	return append(out, router)
 }

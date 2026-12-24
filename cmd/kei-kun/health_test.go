@@ -88,7 +88,7 @@ func moduleSource(tb testing.TB, mod core.Module) (string, int) {
 }
 
 // TestHealthFixes: every fix a report's golden shows is a setting, or a settings group, that
-// exists.
+// exists, and every part a setting.
 func TestHealthFixes(t *testing.T) {
 	t.Parallel()
 	fields := testText(t).fields
@@ -107,14 +107,18 @@ func TestHealthFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		for line := range strings.Lines(string(golden)) {
-			fix, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), healthtest.FixPrefix)
-			if !ok || strings.HasPrefix(fix, "https://") {
+			fix, isFix := strings.CutPrefix(strings.TrimSuffix(line, "\n"), healthtest.FixPrefix)
+			part, isPart := strings.CutPrefix(fix, healthtest.PartPrefix)
+			if !isFix && !isPart || strings.HasPrefix(fix, "https://") {
 				continue
 			}
 			fixes++
 			group, key, _ := strings.Cut(fix, "/")
+			if isPart {
+				group, key, _ = strings.Cut(part, ".")
+			}
 			known, ok := fields[group]
-			if !ok || key != "" && !slices.ContainsFunc(known, func(f settings.FieldInfo) bool { return f.Key == key }) {
+			if !ok || (isPart || key != "") && !slices.ContainsFunc(known, func(f settings.FieldInfo) bool { return f.Key == key }) {
 				t.Errorf("%s: fix %q isn't a setting", file, fix)
 			}
 		}

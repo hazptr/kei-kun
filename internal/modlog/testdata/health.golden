@@ -1,3 +1,11 @@
+== the mod log alone: ok
+* Messages kept: ~2
+
+== no log channel: degraded
+! degraded No log channel. Choose one
+  fix: modlog/log_messages
+* Messages kept: ~2
+
 == before ANALYZE: ok
 * Messages kept: Not counted yet
 
@@ -13,6 +21,7 @@ queue File downloads: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), fai
 
 == copies: queue full: degraded
 ! degraded Attachment copies: Full: files not copied
+  part: modlog.attachment_copies
 * Attachment copies: 616 B / 20 GiB
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
@@ -22,39 +31,48 @@ queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), fai
 
 == copies: disk full: degraded
 ! degraded Attachment copies: Paused: under 2 GiB free
+  part: modlog.attachment_copies
 * Attachment copies: 616 B / 20 GiB
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: no dashboard: degraded
 ! degraded Attachment copies: No dashboard to show them
+  part: modlog.attachment_copies
 * Attachment copies: 616 B / 20 GiB
 
 == copies: sweep failed: degraded
 ! degraded Attachment copies: Start check failed
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: attachment directory missing: degraded
 ! degraded Attachment copies: Directory missing
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: attachment directory not a directory: degraded
 ! degraded Attachment copies: Not a directory
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: attachment directory not empty and has no marker: degraded
 ! degraded Attachment copies: Directory holds other files
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: attachment directory not writable: degraded
 ! degraded Attachment copies: Directory not writable
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: input/output error: degraded
 ! degraded Attachment copies: Directory can't be opened
+  part: modlog.attachment_copies
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
 == copies: no directory: degraded
 ! degraded Attachment copies: No directory set
+  part: modlog.attachment_copies
 
 == copies: switched off: ok
 

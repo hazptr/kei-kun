@@ -143,6 +143,14 @@ func msgHealthLowDisk(free core.Size) core.Msg {
 	}
 }
 
+// msgHealthNoChannel: "No log channel. Choose one"
+func msgHealthNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.no_channel",
+		Pattern: "No log channel. Choose one",
+	}
+}
+
 // msgHealthNoDashboard: "No dashboard to show them"
 func msgHealthNoDashboard() core.Msg {
 	return core.Msg{

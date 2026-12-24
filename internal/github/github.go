@@ -257,7 +257,8 @@ func (m *Module) Drain(ctx context.Context) error {
 // otherwise the items, the oldest sync, the rate limit, the live lookups given up, a cut catalog
 // and a group per repository, with a problem while the token is rejected, hints run without a
 // catalog to match (invalid extension settings, no repositories, no extensions yet), and per
-// repository in any state but ok or failing. Never Down. github.hints and github.fixed are silent while trial keeps
+// repository in any state but ok or failing. Hints on without a repository that has extension issues
+// are a problem too: nothing would get one. Never Down. github.hints and github.fixed are silent while trial keeps
 // the hints and the fixed replies silent in a module On with repositories (ADR 0020 §1; in Shadow the host shows the
 // mode). Filing's figures and problems come after the index's.
 func (m *Module) Health(ctx context.Context) core.Health {
@@ -276,6 +277,12 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNoToken()})
 	default:
 		m.indexHealth(ctx, &s, &h)
+	}
+	if s.Hints != HintsOff && !matches(&s) {
+		h.Add(core.Problem{
+			State: core.StateDegraded, Subject: msgHealthHints(), Text: msgHealthFixedNoMatch(),
+			Fix: core.FixSetting("github", "repositories"), Part: "github.hints",
+		})
 	}
 	if m.filing != nil {
 		m.filing.Health(ctx, &h)
@@ -313,14 +320,12 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	n, valid := m.catalogConfigured()
 	catalogHealth(m.catalog.Load(), n, valid, s.Hints, h)
 	reposHealth(h, configured(s), &in, now)
-	if n := m.live.givenUpCount(); n > 0 {
-		h.Headline(msgHealthGivenUp(), core.Count(n))
-	}
+	h.Technical(msgHealthGivenUp(), int64(m.live.givenUpCount()))
 	m.fixesHealth(ctx, s, h)
 	if !s.References && s.Hints == HintsOff && !m.fixing(s) {
 		return
 	}
-	h.Figure(msgHealthScopeMisses(), core.Count(m.scopeMisses.Load()))
+	h.Technical(msgHealthScopeMisses(), m.scopeMisses.Load())
 	m.repliesHealth(ctx, s, now, h)
 }
 

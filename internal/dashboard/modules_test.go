@@ -89,7 +89,7 @@ func TestModulesRoute(t *testing.T) {
 		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
 		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":"","onNote":""}],` +
 		`"problems":["bogus: is not a setting"],` +
-		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null}]}],` +
+		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null,"part":""}]}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Errorf("%d %s\nwant %s", rec.Code, rec.Body, want)

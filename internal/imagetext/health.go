@@ -131,10 +131,12 @@ func (s *Service) Health(context.Context) core.Health {
 	h.Headline(msgHealthReader(), s.state.msg())
 	h.Headline(msgHealthRead(), core.Count(s.stats.read))
 	if len(s.stats.times) > 0 {
-		h.Figure(msgHealthMedian(), core.Literal(duration.Format(s.stats.median().Round(time.Millisecond))))
+		h.Groups[0].Figures = append(h.Groups[0].Figures, core.Figure{
+			Label: msgHealthMedian(), Value: core.Literal(duration.Format(s.stats.median().Round(time.Millisecond))), Technical: true,
+		})
 	}
-	h.Figure(msgHealthLate(), core.Count(s.stats.late))
-	h.Figure(msgHealthSeveral(), core.Count(s.stats.several))
+	h.Technical(msgHealthLate(), s.stats.late)
+	h.Technical(msgHealthSeveral(), s.stats.several)
 	if s.version != "" {
 		h.Figure(msgHealthVersion(), core.Literal(s.version))
 	}

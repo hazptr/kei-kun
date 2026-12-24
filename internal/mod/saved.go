@@ -290,8 +290,8 @@ func (m *Module) savedHealth(h *core.Health) {
 	setting, ok := m.prefix()
 	switch {
 	case !ok:
-		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPrefixUnread(), Fix: m.prefixFix})
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPrefixUnread(), Fix: m.prefixFix, Part: m.Name() + "." + KeySavedTimeouts})
 	case len(m.prefixes.Of(setting)) == 0:
-		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPrefixUnset(), Fix: m.prefixFix})
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPrefixUnset(), Fix: m.prefixFix, Part: m.Name() + "." + KeySavedTimeouts})
 	}
 }

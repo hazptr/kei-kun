@@ -356,7 +356,7 @@ func TestNotFoundCountedAndRouterErrors(t *testing.T) {
 	if recs := logs.find(slogError, "interaction routing failed"); len(recs) != 1 || recs[0].attrs["path"] != "/gone" {
 		t.Errorf("router error logs = %+v, want the failed NotFound answer", recs)
 	}
-	if row := healthOf(t, h, "router"); healthtest.Text(&row.Health) != "* Not found: 1\n" {
+	if row := healthOf(t, h, "router"); healthtest.Text(&row.Health) != "~ Not found: 1\n" {
 		t.Errorf("router health = %+v", row.Health)
 	}
 }

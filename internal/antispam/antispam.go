@@ -204,18 +204,14 @@ func (s *Module) boundsHealth(ctx context.Context, h *core.Health) {
 	s.mu.Lock()
 	d := s.dup
 	s.mu.Unlock()
-	h.Figure(msgHealthTracked(), core.Count(d.tracked()))
+	h.Technical(msgHealthTracked(), int64(d.tracked()))
 	now := s.now()
 	s.warnEvictions(ctx, s.evictions.takeWarn(now))
 	s.warnForgotten(ctx, s.forgotten.takeWarn(now))
 	evicted, evicting, kept := s.evictions.state(now)
 	forgotten, forgetting, _ := s.forgotten.state(now)
-	if evicted > 0 {
-		h.Headline(msgHealthEvicted(), core.Count(evicted))
-	}
-	if forgotten > 0 {
-		h.Headline(msgHealthForgotten(), core.Count(forgotten))
-	}
+	h.Technical(msgHealthEvicted(), evicted)
+	h.Technical(msgHealthForgotten(), forgotten)
 	if evicting {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDetectorFull(kept.Truncate(time.Second))})
 	}

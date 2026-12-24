@@ -170,6 +170,10 @@
   "@health.unreadable": {
     "description": "Health problem of message logging: edits and deletes are logged without the message's text."
   },
+  "health.no_channel": "No log channel. Choose one",
+  "@health.no_channel": {
+    "description": "Health problem of Logging: none of its log channels nor the mod log is set, so it posts nothing."
+  },
   "health.cached": "Messages kept",
   "@health.cached": {
     "description": "Health figure: messages the bot keeps to show what an edited or deleted one said."
