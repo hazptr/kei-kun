@@ -2332,7 +2332,7 @@
       "problems": [],
       "sections": [
         {
-          "title": "Prefix calls",
+          "title": "Prefix commands",
           "fields": [
             {
               "key": "prefix",
@@ -2359,7 +2359,7 @@
               "key": "cooldown",
               "kind": "duration",
               "label": "Cooldown",
-              "help": "A channel's quiet time after a tag is posted there.",
+              "help": "Time before another tag is posted in the same channel.",
               "value": "5s",
               "default": "5s",
               "stored": false,
@@ -2728,8 +2728,8 @@
             {
               "key": "native_cases",
               "kind": "bool",
-              "label": "Native cases",
-              "help": "Bans, unbans, kicks and timeouts done outside the bot open cases.",
+              "label": "Cases from Discord",
+              "help": "Open cases for bans, unbans, kicks and timeouts done without the bot.",
               "value": true,
               "default": true,
               "stored": false,

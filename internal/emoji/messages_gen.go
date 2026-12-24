@@ -544,12 +544,12 @@ func msgOutOfTime() core.Msg {
 	}
 }
 
-// msgPaused: "Rate limited until {until}."
+// msgPaused: "Rate limited by Discord until {until}."
 func msgPaused(until string) core.Msg {
 	return core.Msg{
 		ID:      "emoji.paused",
 		Args:    []core.Arg{{Name: "until", Value: until}},
-		Pattern: "Rate limited until {until}.",
+		Pattern: "Rate limited by Discord until {until}.",
 	}
 }
 
@@ -561,11 +561,11 @@ func msgPickAnimated() core.Msg {
 	}
 }
 
-// msgRateLimited: "Rate limited."
+// msgRateLimited: "Rate limited by Discord."
 func msgRateLimited() core.Msg {
 	return core.Msg{
 		ID:      "emoji.rate_limited",
-		Pattern: "Rate limited.",
+		Pattern: "Rate limited by Discord.",
 	}
 }
 

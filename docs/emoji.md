@@ -226,7 +226,7 @@ deletes. Discord lets the bot delete 10 emoji per 20 s, so a batch waits for tha
 (25 deletes take about 40 s); meanwhile an add waits for the delete in flight, then goes first.
 Each emoji's wait is cut so the request answers within its 90 s: once no room is left, that emoji
 and the rest answer `Out of time.` without waiting. The first `429` stops the batch: that emoji
-answers `Rate limited.`, the rest `Not deleted.`. The answer lists each emoji's result, and the
+answers `Rate limited by Discord.`, the rest `Not deleted.`. The answer lists each emoji's result, and the
 page keeps the failed ones selected.
 
 ## Dashboard

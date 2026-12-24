@@ -134,7 +134,7 @@ func TestEmbedManyProblems(t *testing.T) {
 	}
 	e := Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows, nil)
 	withinLimits(t, "short", e)
-	if n := len(e.Fields); n != 2+maxProblems+1 || e.Footer == nil || e.Footer.Text != "and 10 more modules" {
+	if n := len(e.Fields); n != 2+maxProblems+1 || e.Footer == nil || e.Footer.Text != "and 10 more" {
 		t.Errorf("%d fields, footer %+v", n, e.Footer)
 	}
 	if v := e.Fields[len(e.Fields)-1].Value; strings.Count(v, "\n") != 24 {

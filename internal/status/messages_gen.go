@@ -24,11 +24,11 @@ func msgCapView() core.Msg {
 	}
 }
 
-// msgCapViewHelp: "Run /status: version, uptime, gateway ping and each module's health."
+// msgCapViewHelp: "Run /status: version, uptime, Discord ping and each feature's health."
 func msgCapViewHelp() core.Msg {
 	return core.Msg{
 		ID:      "status.cap_view_help",
-		Pattern: "Run /status: version, uptime, gateway ping and each module's health.",
+		Pattern: "Run /status: version, uptime, Discord ping and each feature's health.",
 	}
 }
 
@@ -40,11 +40,11 @@ func msgFeatures() core.Msg {
 	}
 }
 
-// msgGatewayPing: "Gateway ping"
+// msgGatewayPing: "Discord ping"
 func msgGatewayPing() core.Msg {
 	return core.Msg{
 		ID:      "status.gateway_ping",
-		Pattern: "Gateway ping",
+		Pattern: "Discord ping",
 	}
 }
 
@@ -65,12 +65,12 @@ func msgList(head, tail core.Msg) core.Msg {
 	}
 }
 
-// msgMoreModules: "{n, plural, one {and # more module} other {and # more modules}}"
+// msgMoreModules: "{n, plural, one {and # more} other {and # more}}"
 func msgMoreModules(n int) core.Msg {
 	return core.Msg{
 		ID:      "status.more_modules",
 		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, plural, one {and # more module} other {and # more modules}}",
+		Pattern: "{n, plural, one {and # more} other {and # more}}",
 	}
 }
 

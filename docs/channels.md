@@ -9,9 +9,9 @@ messages in bulk, setting its slowmode, and locking it, alone or with every othe
 | `/purge [count] [member] [only] [contains] [before] [after]` | Deletes messages of the channel, thread or forum post it is used in. `mod.purge` |
 | *Purge to here* (message) | The same for a message and everything after it. `mod.purge` |
 | `/slowmode <delay> [channel]` | Sets a channel's slowmode: `0` to `6h`, whole seconds. `mod.channels` |
-| `/lock [for] [reason] [channel]` | Only staff can write in a channel, until `/unlock` or for `1m` to `4w`. `mod.channels` |
+| `/lock [duration] [reason] [channel]` | Only staff can write in a channel, until `/unlock` or for `1m` to `4w`. `mod.channels` |
 | `/unlock [channel]` | Puts a channel the bot locked back as it was. `mod.channels` |
-| `/lockdown start [for] [reason]` | [Locks every open channel](#lockdown), until `/lockdown end` or for `1m` to `4w`. `mod.lockdown` |
+| `/lockdown start [duration] [reason]` | [Locks every open channel](#lockdown), until `/lockdown end` or for `1m` to `4w`. `mod.lockdown` |
 | `/lockdown end` | Unlocks them. `mod.lockdown` |
 
 ## Who may, and where
@@ -105,7 +105,7 @@ Text, announcement, voice and stage channels, forums, media channels and open th
 (`No lock here.`). A lock takes four permissions: **Send Messages**, **Send Messages in Threads**, **Create Public Threads** and
 **Create Private Threads**. In this order:
 
-1. The roles of the scope `mod.lock_exempt` (*Write in locked channels*, Staff by default; the
+1. The roles of the scope `mod.lock_exempt` (*Can write when locked*, Staff by default; the
    [Access page](access.md#the-access-page)) are allowed those of the four that a member with only that
    role had before and those that anyone else had, so a lock doesn't silence staff who see the channel or write
    in it by a member role. Who can't see the channel gets nothing by it. A role with Administrator is left alone.
@@ -165,7 +165,7 @@ permission that the bot lacks itself. Taking either from the bot while a channel
 - Locking a channel synced with its category ends the sync, and the category's
   changes meanwhile don't reach it; after the unlock Discord shows it as synced again if both are equal.
 - A member with an allow of their own keeps writing.
-- Changes to *Write in locked channels* reach a locked channel only by `/unlock` and `/lock`.
+- Changes to *Can write when locked* reach a locked channel only by `/unlock` and `/lock`.
 - Another bot that locks the same channel restores what it saw. Use one of them.
 
 ## Lockdown
@@ -173,17 +173,17 @@ permission that the bot lacks itself. Taking either from the bot while a channel
 Locks every open channel at once, with a [lock](#locks) each: `/lockdown start`, or **Lockdown** on the
 dashboard's Channels page. It first says what it would do, `Lock 84 channels? Already locked: 2.`, and
 **Lock** does it. If other channels would be locked by then, it asks again.
-Whoever has no role in *Write in locked channels* is told `You couldn't write either.`, and may start it all the same.
+Whoever has no role in *Can write when locked* is told `You couldn't write either.`, and may start it all the same.
 Without any such role on the server it is refused, `No staff roles.`: it would silence staff everywhere.
 The button works once, for 10 minutes, like a [purge's](#preview).
 
-**Which channels**: those of the kinds `/lock` takes, but for threads, that people outside *Write in locked
-channels* can see by a role, `@everyone` included, and write in by one. Left alone:
+**Which channels**: those of the kinds `/lock` takes, but for threads, that people outside *Can write when
+locked* can see by a role, `@everyone` included, and write in by one. Left alone:
 
 - channels only staff see, so staff rooms and the log channels, and those only staff write in;
 - a channel open only to members allowed by name, or to another bot's own role. That is the one Discord makes
   for the bot: a "Bots" role made by hand counts as people, so a log channel open to it is locked, and the
-  bots in it can't write there meanwhile. Add the role to *Write in locked channels* to keep them writing;
+  bots in it can't write there meanwhile. Add the role to *Can write when locked* to keep them writing;
 - channels the bot isn't allowed to lock, shown as `No permission: 1.`
 
 **Channels locked already** stay as they were: they aren't locked again and stay locked afterwards. One whose
@@ -201,7 +201,7 @@ as one of the lockdown's, and keeps its own lock and end. One just being unlocke
 `/lockdown end` or its **End lockdown** on the dashboard asks nothing. It works at any time, also while channels
 are still being locked, and the next lockdown can start right after: it takes over the channels still
 being unlocked. While channels of one that ended are still locked, `/lockdown end`, or **Retry** on the
-dashboard, tries them all again at once: `Unlocking 3 channels.` A lockdown `for` a time ends up to a minute late, as a lock does.
+dashboard, tries them all again at once: `Unlocking 3 channels.` A lockdown with a `duration` ends up to a minute late, as a lock does.
 
 Channels aren't told. The mod log says it once each: `82 locked, 2 failed` when every channel
 was tried, `84 unlocked` at the end when all are open. Which ones failed is on the dashboard, for those the viewer can

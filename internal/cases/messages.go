@@ -31,7 +31,7 @@ const (
 	valueDMOff        = "Off"
 	valueDMSkipped    = "Skipped"
 	sourceAntispam    = "Anti-spam"
-	sourceAuditLog    = "Audit log"
+	sourceAuditLog    = "Discord"
 	sourceExpiry      = "Expiry"
 	footerDashboard   = "via dashboard"
 )

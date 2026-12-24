@@ -10,7 +10,7 @@
   "@up_since": {
     "description": "/status field name: when the bot started; the value is a relative time Discord renders (in 3 hours)."
   },
-  "gateway_ping": "Gateway ping",
+  "gateway_ping": "Discord ping",
   "@gateway_ping": {
     "description": "/status field name: the latency of the bot's connection to Discord."
   },
@@ -28,9 +28,9 @@
   "@cap_view": {
     "description": "Capability label (status.view): the /status command."
   },
-  "cap_view_help": "Run /status: version, uptime, gateway ping and each module's health.",
+  "cap_view_help": "Run /status: version, uptime, Discord ping and each feature's health.",
   "@cap_view_help": {
-    "description": "Capability help (status.view)."
+    "description": "Permission help (status.view)."
   },
   "problem_title": "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}",
   "@problem_title": {
@@ -80,9 +80,9 @@
   "@add": {
     "description": "/status: the link that adds the bot to the server."
   },
-  "more_modules": "{n, plural, one {and # more module} other {and # more modules}}",
+  "more_modules": "{n, plural, one {and # more} other {and # more}}",
   "@more_modules": {
-    "description": "/status, its last line: how many modules with problems don't fit.",
+    "description": "/status, its last line: how many features and services with problems don't fit.",
     "placeholders": {
       "n": {
         "type": "int"

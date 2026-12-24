@@ -58,7 +58,7 @@ func (m *Module) channelCommands() []core.Command {
 		purge,
 		m.command(cmdSlowmode, msgCmdSlowmode(), CapChannels, m.slashSlowmode, delay, m.channelOption(msgOptSlowmodeChannel(), kinds)),
 		m.command(cmdLock, msgCmdLock(), CapChannels, m.slashLock,
-			m.stringOption(optFor, msgOptLockFor(minLock, maxLock), maxDurationText),
+			m.stringOption(optDuration, msgOptLockFor(minLock, maxLock), maxDurationText),
 			m.stringOption(optReason, msgOptReason(), cases.MaxReason),
 			m.channelOption(msgOptLockChannel(), lockKinds)),
 		unlock,
@@ -208,7 +208,7 @@ func (m *Module) slashLock(data discord.SlashCommandInteractionData, e *handler.
 	if err != nil || refused(refusal) {
 		return m.runPrepared(e, cmdLock, Prepared{}, refusal, err)
 	}
-	prep, refusal, err := m.prepareLock(a, p, data.String(optFor), data.String(optReason))
+	prep, refusal, err := m.prepareLock(a, p, data.String(optDuration), data.String(optReason))
 	return m.runPrepared(e, cmdLock, prep, refusal, err)
 }
 

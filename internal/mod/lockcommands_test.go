@@ -28,7 +28,7 @@ func (e lockEnv) command(t *testing.T, at snowflake.ID, name, forText string, ta
 	t.Helper()
 	var opts []string
 	if forText != "" {
-		opts = append(opts, fmt.Sprintf(`{"type":3,"name":"for","value":%q}`, forText))
+		opts = append(opts, fmt.Sprintf(`{"type":3,"name":"duration","value":%q}`, forText))
 	}
 	if name == "lock" {
 		opts = append(opts, `{"type":3,"name":"reason","value":"a *raid*"}`)
@@ -104,9 +104,9 @@ func TestLockRefusals(t *testing.T) {
 		ch            snowflake.ID
 		answer, route string // "" for the command's text
 	}{
-		{"lock", "59s", general, "For: 1m to 4w.", ""},
-		{"lock", "29d", general, "For: 1m to 4w.", ""},
-		{"lock", "soon", general, "For: 1m to 4w.", ""},
+		{"lock", "59s", general, "Duration: 1m to 4w.", ""},
+		{"lock", "29d", general, "Duration: 1m to 4w.", ""},
+		{"lock", "soon", general, "Duration: 1m to 4w.", ""},
 		{"lock", "", category, "No lock here.", ""},
 		{"lock", "", threadOld, "Archived.", notFound},
 		{"lock", "", noManage, "Missing here: Manage Channels.", ""},

@@ -688,20 +688,20 @@ func msgHealthLocks() core.Msg {
 	}
 }
 
-// msgHealthNativePermission: "Native cases: missing {permission}"
+// msgHealthNativePermission: "Cases from Discord: missing {permission}"
 func msgHealthNativePermission(permission string) core.Msg {
 	return core.Msg{
 		ID:      "mod.health.native_permission",
 		Args:    []core.Arg{{Name: "permission", Value: permission}},
-		Pattern: "Native cases: missing {permission}",
+		Pattern: "Cases from Discord: missing {permission}",
 	}
 }
 
-// msgHealthNativeUnread: "Native cases: audit log not read"
+// msgHealthNativeUnread: "Cases from Discord: audit log not read"
 func msgHealthNativeUnread() core.Msg {
 	return core.Msg{
 		ID:      "mod.health.native_unread",
-		Pattern: "Native cases: audit log not read",
+		Pattern: "Cases from Discord: audit log not read",
 	}
 }
 
@@ -834,12 +834,12 @@ func msgLockPartly(kept int) core.Msg {
 	}
 }
 
-// msgLockRange: "For: {low} to {high}."
+// msgLockRange: "Duration: {low} to {high}."
 func msgLockRange(low, high time.Duration) core.Msg {
 	return core.Msg{
 		ID:      "mod.lock.range",
 		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
-		Pattern: "For: {low} to {high}.",
+		Pattern: "Duration: {low} to {high}.",
 	}
 }
 
@@ -1056,12 +1056,12 @@ func msgLogModerator() core.Msg {
 	}
 }
 
-// msgLogNativeBefore: "Native actions before {date}: not recorded."
+// msgLogNativeBefore: "Actions in Discord before {date}: no cases."
 func msgLogNativeBefore(date string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.native_before",
 		Args:    []core.Arg{{Name: "date", Value: date}},
-		Pattern: "Native actions before {date}: not recorded.",
+		Pattern: "Actions in Discord before {date}: no cases.",
 	}
 }
 
@@ -1345,11 +1345,11 @@ func msgOptDelete(low, high, def time.Duration) core.Msg {
 	}
 }
 
-// msgOptDm: "DM the member (default: on)"
+// msgOptDm: "DM the member (default: true)"
 func msgOptDm() core.Msg {
 	return core.Msg{
 		ID:      "mod.opt_dm",
-		Pattern: "DM the member (default: on)",
+		Pattern: "DM the member (default: true)",
 	}
 }
 
@@ -1436,11 +1436,11 @@ func msgOptPurgeCount() core.Msg {
 	}
 }
 
-// msgOptPurgeMember: "By this user"
+// msgOptPurgeMember: "By this member"
 func msgOptPurgeMember() core.Msg {
 	return core.Msg{
 		ID:      "mod.opt_purge_member",
-		Pattern: "By this user",
+		Pattern: "By this member",
 	}
 }
 
@@ -1509,11 +1509,11 @@ func msgPrevious() core.Msg {
 	}
 }
 
-// msgProtected: "Protected member."
+// msgProtected: "No mod actions on this member."
 func msgProtected() core.Msg {
 	return core.Msg{
 		ID:      "mod.protected",
-		Pattern: "Protected member.",
+		Pattern: "No mod actions on this member.",
 	}
 }
 
@@ -1683,11 +1683,11 @@ func msgReasonUpdated(number string) core.Msg {
 	}
 }
 
-// msgScopeLockExempt: "Write in locked channels"
+// msgScopeLockExempt: "Can write when locked"
 func msgScopeLockExempt() core.Msg {
 	return core.Msg{
 		ID:      "mod.scope_lock_exempt",
-		Pattern: "Write in locked channels",
+		Pattern: "Can write when locked",
 	}
 }
 
@@ -1699,11 +1699,11 @@ func msgScopeLockExemptHelp() core.Msg {
 	}
 }
 
-// msgScopeProtected: "Protected"
+// msgScopeProtected: "No mod actions on"
 func msgScopeProtected() core.Msg {
 	return core.Msg{
 		ID:      "mod.scope_protected",
-		Pattern: "Protected",
+		Pattern: "No mod actions on",
 	}
 }
 

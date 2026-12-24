@@ -58,7 +58,7 @@ func (m *Module) importTags(w http.ResponseWriter, r *http.Request) {
 	summary := fmt.Sprintf("tags import: %d created, %d replaced, %d unchanged, %d conflicts, %d skipped, %d aliases added",
 		out.Created, out.Replaced, out.Unchanged, out.Conflicts, out.Skipped, out.Aliases)
 	if form.dryRun {
-		summary += "; dry run"
+		summary += "; preview"
 	} else {
 		m.Reload(r.Context())
 	}

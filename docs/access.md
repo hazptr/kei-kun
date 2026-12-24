@@ -194,8 +194,8 @@ that may change its groups.
 
 | Scope | Module | Label | Default | Editor |
 |---|---|---|---|---|
-| `mod.protected` | mod | Protected | staff | `access.manage` |
-| `mod.lock_exempt` | mod | Write in locked channels | staff | `access.manage` |
+| `mod.protected` | mod | No mod actions on | staff | `access.manage` |
+| `mod.lock_exempt` | mod | Can write when locked | staff | `access.manage` |
 | `antispam.exempt` | antispam | Anti-spam exempt | staff | `settings.antispam` |
 | `autoresp.exempt` | autoresp | No auto responses | – | `access.manage` |
 | `levels.no_xp` | levels | No XP | – | `settings.levels` |

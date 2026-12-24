@@ -280,7 +280,7 @@ func TestSlashAddBackoffStopsBatch(t *testing.T) {
 	}
 	got := e.deferred(e.slash(subAdd, permsAdd, opt(optEmoji, fmt.Sprintf("<:one:%d> <:two:%d>", emojiA, emojiB))))
 	lines := strings.Split(got, "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "one: Rate limited until <t:") || lines[1] != "two: Not added." {
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "one: Rate limited by Discord until <t:") || lines[1] != "two: Not added." {
 		t.Errorf("answer %q", got)
 	}
 	if len(e.http.urls()) != 1 {

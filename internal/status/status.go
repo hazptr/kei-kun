@@ -44,7 +44,7 @@ func Capabilities() []core.Capability {
 }
 
 // SilentLabel names an inner switch, by its setting key ("github.hints"), as it reads while it
-// keeps a feature silent ("Hints: Shadow"): the settings' text (settings.FieldInfo.Silent).
+// keeps a feature silent ("Issue hints: Shadow"): the settings' text (settings.FieldInfo.Silent).
 type SilentLabel func(key string) core.Msg
 
 // label is key's message, or key itself when l is nil or doesn't know it.

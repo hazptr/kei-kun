@@ -31,9 +31,9 @@ set to be public or posted with [*Post here*](#post-here).
 | `/purge [count] [member] [only] [contains] [before] [after]` | Deletes messages of this channel. | `mod.purge` | [channels.md](channels.md#purge) |
 | *Purge to here* (message) | Deletes a message and everything after it. | `mod.purge` | [channels.md](channels.md#purge) |
 | `/slowmode <delay> [channel]` | Sets a channel's slowmode. | `mod.channels` | [channels.md](channels.md#slowmode) |
-| `/lock [for] [reason] [channel]` | Locks a channel: only staff can write. | `mod.channels` | [channels.md](channels.md#locks) |
+| `/lock [duration] [reason] [channel]` | Locks a channel: only staff can write. | `mod.channels` | [channels.md](channels.md#locks) |
 | `/unlock [channel]` | Unlocks a channel the bot locked. | `mod.channels` | [channels.md](channels.md#locks) |
-| `/lockdown start [for] [reason]` | Locks all open channels, after a preview. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
+| `/lockdown start [duration] [reason]` | Locks all open channels, after a preview. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/lockdown end` | Unlocks the channels the lockdown locked. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
@@ -137,7 +137,7 @@ actions run too:
 | A bot or system user | `Not for bots.` |
 | The server owner | `Not for the server owner.` |
 | A user who isn't a member (all but `/ban`, `/tempban` and `/unban`) | `Not a member.` |
-| A member in the `mod.protected` scope (Staff by default) | `Protected member.` |
+| A member in the `mod.protected` scope (Staff by default) | `No mod actions on this member.` |
 | A member whose highest role is at or above the bot's | `Role not below the bot's.` |
 | A member whose highest role is at or above the moderator's (not checked for the server owner) | `Role not below yours.` |
 

@@ -14,7 +14,7 @@ in Go with Postgres, as one container.
 - **Warnings and notes** ([docs](docs/cases.md#commands)): `/warn` opens a warning and DMs the
   member, recording whether the DM got through; `/note` records a note; `/reason` edits a case's
   reason. For staff only.
-- **Native cases** ([docs](docs/cases.md#cases-and-the-audit-log)): bans, unbans, kicks and timeouts done in
+- **Cases from Discord** ([docs](docs/cases.md#cases-and-the-audit-log)): bans, unbans, kicks and timeouts done in
   Discord or by another bot open cases too, also those from while the bot was down.
 - **Member actions** ([docs](docs/commands.md)): `/timeout`, `/untimeout`, `/kick`, `/ban` (members
   and users not in the server), `/tempban` (the bot lifts it at its end), `/softban` and `/unban`, each recorded as a case with the reason in

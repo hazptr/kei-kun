@@ -52,7 +52,6 @@ const (
 	optAfter          = "after"
 	optDelay          = "delay"
 	optChannel        = "channel"
-	optFor            = "for"
 )
 
 // failCause is why Discord refused a member action, as the answer names it: a key of

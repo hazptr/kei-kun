@@ -103,7 +103,7 @@ func TestEmbed(t *testing.T) {
 			name:  "from the audit log, no reason",
 			c:     cases.Case{Number: 1, Action: "unban", TargetID: 5, ModeratorID: 6, Source: "audit", Active: true},
 			title: "Case 1: unban", color: 0x2ECC71,
-			fields: []string{"Member=<@5> (`5`)", "Moderator=<@6> (`6`)", "Source=Audit log", "Reason=None"},
+			fields: []string{"Member=<@5> (`5`)", "Moderator=<@6> (`6`)", "Source=Discord", "Reason=None"},
 		},
 		{
 			name:  "reason escaped",

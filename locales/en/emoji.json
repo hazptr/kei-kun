@@ -106,7 +106,7 @@
   "@name_with_many": {
     "description": "Refusal: /emoji add was given a name and more than one emoji."
   },
-  "paused": "Rate limited until {until}.",
+  "paused": "Rate limited by Discord until {until}.",
   "@paused": {
     "description": "Refusal: Discord rate-limited the emoji writes (adds, edits, deletes); until is a time Discord shows in the reader's time zone.",
     "placeholders": {
@@ -115,7 +115,7 @@
       }
     }
   },
-  "rate_limited": "Rate limited.",
+  "rate_limited": "Rate limited by Discord.",
   "@rate_limited": {
     "description": "Dashboard refusal: Discord rate-limited the emoji writes; the page shows until when."
   },

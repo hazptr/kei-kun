@@ -372,7 +372,7 @@ func TestNativeDowntime(t *testing.T) {
 		floor := e.clock.now().Add(-nativeMaxAge)
 		all := bans(floor.Add(time.Minute), 3)
 		e.rest.AddAuditEntries(all...)
-		want := []string{fmt.Sprintf("Native actions before <t:%d:f>: not recorded.", floor.Unix())}
+		want := []string{fmt.Sprintf("Actions in Discord before <t:%d:f>: no cases.", floor.Unix())}
 		for range 2 {
 			e = e.restarted()
 			e.read(t)

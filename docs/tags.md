@@ -18,13 +18,13 @@ dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 - **Two words**: when the word after a tag's name, joined to it with `-`, is another name or alias, that tag
   answers, with the rest as `{args}`: `!rule 10 please` posts `rule-10` with `please`. Else `rule` answers,
   with `10 please`. The first word must itself be a tag the member may use, a `rule-10` they may not use counts as
-  no tag, and only one word is joined. Members mentioned before the word are passed over and stay in `{args}` (`!rule @member 10`). Uses, *Delete prefix call* and Shadow's log are those of the tag that answered.
+  no tag, and only one word is joined. Members mentioned before the word are passed over and stay in `{args}` (`!rule @member 10`). Uses, *Delete command message* and Shadow's log are those of the tag that answered.
 - **Mentioning a member** (`!cf @member`), with `reply_ping` on: the tag's message starts with their mention and pings
   them; an embed-only tag gets the mention as its text. The first 3 members mentioned after the name, each once: never the
   caller, a bot, a webhook, someone not in the server (or not loaded yet after a start), a role or everyone. Where the text shows the mention already
   (`{args}`, `{args:text}`), that one pings and none is added; one in code or in a `<…>` link pings nobody, so it doesn't count,
   neither in the text nor in the call. In a reply, the member replied to is pinged as well, nobody twice.
-  Where the call is deleted (*Delete prefix call*) and neither the tag's text nor its embed uses `{user}` or `{mention}`, a small last line
+  Where the call is deleted (*Delete command message*) and neither the tag's text nor its embed uses `{user}` or `{mention}`, a small last line
   names who pinged: `Sent by <name>`. A text at the limit is cut to make room for the mentions and this line.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
@@ -57,13 +57,13 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
   Holders of `tags.manage` see every tag in `/tags list`, restricted ones marked "(restricted)",
   and a restricted tag's options in `/tags info` (an open tag's show to everyone). The check reads the member's roles from the gateway event or the
   interaction; whether a member holds `tags.manage` comes from the access service over the caches,
-  and a member the cache can't resolve is treated as not holding it (health: *Access cache
-  misses*).
-- **Delete prefix call** (off by default): once the tag's reply was sent, the `!name` message is
+  and a member the cache can't resolve is treated as not holding it (health: *Member roles
+  unknown*).
+- **Delete command message** (off by default): once the tag's reply was sent, the `!name` message is
   deleted. Never for `/tag`, and never when the call got no reply: in cooldown, in
   Shadow, not allowed, or a failed send. A reply to another message references that message, not
   the call, so it stands once the call is gone. Deleting needs Manage Messages; a refused or failed
-  delete is counted (health: *Calls not deleted*) and logged, the warnings at most one a minute
+  delete is counted (health: *Command messages not deleted*) and logged, the warnings at most one a minute
   (the rest at debug, the next warning saying how many), and the reply stays. Deletes that keep
   failing transiently pause only the deletes: replies go on, and the calls in the meantime are
   left (counted) until a delete gets through again. A call its author deleted first counts
@@ -184,7 +184,7 @@ answers it) and gets no reply. `/tag` during the cooldown answers ephemerally.
 
 | Command | Who | What |
 |---|---|---|
-| `/tags create [name]` | `tags.manage` | Opens a modal for the name, body, allowed roles (a role select) and Delete prefix call (a checkbox). |
+| `/tags create [name]` | `tags.manage` | Opens a modal for the name, text, allowed roles (a role select) and Delete command message (a checkbox). |
 | `/tags edit <name>` | `tags.manage` | Opens a modal with the current body and options. The tag's embed is kept; with one, the body may be emptied. |
 | `/tags delete <name>` | `tags.manage` | An alias's name removes that alias; a primary name deletes the tag and its aliases. |
 | `/tags alias <name> <alias>` | `tags.manage` | Adds an alias, at most 10 per tag. |
@@ -220,21 +220,21 @@ The Tags section, under `dashboard.use`, has three pages:
 - **Tags** (`/m/tags`): search names, aliases, bodies and embed texts. Each row shows the name,
   its aliases, the start of the body (an embed-only tag's title and description), uses and when it
   was last changed. An imported tag still needing review shows "Needs review"; a tag with an embed
-  "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes call".
+  "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes command".
   *Export* downloads `tags.json`; *Import* (holders of `tags.import`) opens the import.
 - **New tag** (`/m/tags/new`): name (with a line on [two words](#using-a-tag), also under a new alias), body, the embed (*Add embed*:
   [the embed editor](dashboard.md#embeds)), a
   preview of the message as Discord shows it, the [placeholders](#placeholders) filled in as for the
   viewer, without arguments: `{random:…}` shows its first choice, and `{channel}` and arguments without
   a default stay as written, allowed roles (the settings pages' role
-  picker; none reads Everyone) and Delete prefix call.
+  picker; none reads Everyone) and Delete command message.
 - **Tag** (`/m/tags/<id>`): the whole tag with its embed's preview, the review notes of an
   imported tag, and its options. Holders of `tags.manage` can edit the body, embed and options,
   add and remove aliases, and delete the tag.
 - **Import** (`/m/tags/import`, `tags.import`): a file, its format (Detect, the default, Carl-bot or a kei-kun export)
-  and *Replace differing tags*. *Dry run* shows the report (each tag's action, the Carl idioms
+  and *Replace differing tags*. *Preview* shows the report (each tag's action, the Carl idioms
   translated, why a body needs review, the file's warnings and the counts) and writes nothing;
-  *Import* then runs the same file and choices. Changing either asks for a new dry run.
+  *Import* then runs the same file and choices. Changing either asks for a new preview.
 
 The preview loads images only from Discord's CDN (the dashboard's content policy); other image
 links show as their address.
@@ -266,7 +266,7 @@ Errors on a change:
   invalid, a limit reached, `@everyone` among the allowed roles, the tag gone).
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`; an
-import with its summary (`tags import: 3 created, …`, `; dry run` for one).
+import with its summary (`tags import: 3 created, …`, `; preview` for one).
 
 ## Modes
 
@@ -342,7 +342,7 @@ lists them in the report (`translated: …`):
 
 | Carl | kei-kun |
 |---|---|
-| `{delete}`, `{del}` | Delete prefix call on |
+| `{delete}`, `{del}` | Delete command message on |
 | The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix call sent as a reply pings the replied member already (`reply_ping`) |
 | `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case, then without invisible characters); with `role_wl` or another `{require}`, only the roles in all of them (Carl checks each). None left: kept for review. |
 | Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` with a plain value | the tag's [embed](#embeds); the blocks build one when the tag has none |
@@ -369,7 +369,7 @@ One transaction, under the same name and length rules as the commands:
 |---|---|
 | The name is free | **created**, with its free aliases |
 | Stored under that name with the same body, embed, options and "Needs review" | **unchanged**; missing aliases are added |
-| Stored with one of them different | **conflict** (`body differs`, `embed differs`, `options differ`, `review differs`), skipped. With `--replace` the tag is **replaced** (`review differs` says when only the flag was). |
+| Stored with one of them different | **conflict** (`text differs`, `embed differs`, `options differ`, `review differs`), skipped. With `--replace` the tag is **replaced** (`review differs` says when only the flag was). |
 | The name is another tag's alias | **conflict** |
 | Invalid (options included), named twice in the file, no owner (pass `--owner`), or past the tag limit | **skipped** |
 | An alias that is invalid (a control character, NUL included, or only dots) | **alias skipped**, the rest imports |
@@ -413,8 +413,8 @@ within 30 s.
   a time. A name taken, a limit reached, or the tag deleted or edited between the check and the
   write gets the same refusal as at the check, and nothing is written.
 
-**Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Calls not deleted*,
-*Paused channels* and *Access cache misses*; and the queue *Replies*.
+**Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Command messages not deleted*,
+*Paused channels* and *Member roles unknown*; and the queue *Replies*.
 
 ## Permissions
 

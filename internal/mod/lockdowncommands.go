@@ -30,7 +30,7 @@ func (m *Module) lockdownCommand() core.Command {
 			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 			Options: []discord.ApplicationCommandOption{
 				sub(subStart, msgCmdLockdownStart(),
-					m.stringOption(optFor, msgOptLockdownFor(minLock, maxLock), maxDurationText),
+					m.stringOption(optDuration, msgOptLockdownFor(minLock, maxLock), maxDurationText),
 					m.stringOption(optReason, msgOptReason(), cases.MaxReason)),
 				sub(subEnd, msgCmdLockdownEnd()),
 			},
@@ -54,7 +54,7 @@ func (m *Module) slashLockdownStart(data discord.SlashCommandInteractionData, e 
 		ask     lockdownAsk
 		refusal core.Msg
 	)
-	if ask.length, ask.reason, refusal = lockTerms(data.String(optFor), data.String(optReason)); refused(refusal) {
+	if ask.length, ask.reason, refusal = lockTerms(data.String(optDuration), data.String(optReason)); refused(refusal) {
 		return m.runPrepared(e, cmd, Prepared{}, refusal, nil)
 	}
 	if err = e.DeferCreateMessage(true); err != nil {

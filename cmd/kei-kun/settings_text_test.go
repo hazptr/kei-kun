@@ -277,7 +277,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Forms 1: Form must be an issue form as owner/name/file.yml.",
 		"Prefixes must have at most 5 items.",
 		"Most XP must be at least 15.",
-		"Native cases must be true or false.",
+		"Cases from Discord must be true or false.",
 		"7TV must be true or false.",
 	}
 	if !slices.Equal(got, want) {

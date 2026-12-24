@@ -156,7 +156,7 @@ func TestTranslate(t *testing.T) {
 		translated, review  []string
 	}{
 		{name: "plain", content: "Just text.", want: "Just text."},
-		{name: "delete", content: "{delete}\nHi", want: "Hi", del: true, translated: []string{"{delete}: Delete prefix call"}},
+		{name: "delete", content: "{delete}\nHi", want: "Hi", del: true, translated: []string{"{delete}: Delete command message"}},
 		{name: "del", content: "Hi {del}", want: "Hi", del: true},
 		{name: "ping", content: "{if({user(id)} != {target(id)}):<@{target(id)}>}\nRead this.", want: "Read this.", translated: []string{ping}},
 		{name: "ping no spaces", content: "{if({user(id)}!={target(id)}):{target(mention)}}", want: "", translated: []string{ping}},
@@ -164,7 +164,7 @@ func TestTranslate(t *testing.T) {
 		{name: "ping with separator", content: "{if({user(id)} != {target(id)}):<@{target(id)}>, }Sorry.", want: "Sorry.", translated: []string{ping}},
 		{
 			name: "ping after no-op", content: "{delete}\n\n{=():}{if({user(id)}!={target(id)}):{target(mention)}}", want: "", del: true,
-			translated: []string{"{delete}: Delete prefix call", "{=():}: no-op, dropped", ping},
+			translated: []string{"{delete}: Delete command message", "{=():}: no-op, dropped", ping},
 		},
 		{
 			name: "ping with else", content: "{if({user(id)}!={target(id)}):{target(mention)}|nobody}",

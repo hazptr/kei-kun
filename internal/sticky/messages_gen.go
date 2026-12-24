@@ -118,12 +118,12 @@ func msgEmbedEmpty() core.Msg {
 	}
 }
 
-// msgEveryInvalid: "Messages not between {min, number} and {max, number}."
+// msgEveryInvalid: "Message count not between {min, number} and {max, number}."
 func msgEveryInvalid(min, max int) core.Msg {
 	return core.Msg{
 		ID:      "sticky.every_invalid",
 		Args:    []core.Arg{{Name: "min", Value: min}, {Name: "max", Value: max}},
-		Pattern: "Messages not between {min, number} and {max, number}.",
+		Pattern: "Message count not between {min, number} and {max, number}.",
 	}
 }
 

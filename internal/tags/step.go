@@ -239,7 +239,7 @@ func (m *Module) send(ctx context.Context, j *replyJob, mc discord.MessageCreate
 // deleteCall deletes j's call after its reply went out, observed under the delete route; while
 // that route is paused it isn't tried (actionq.Attempt). The call already gone (its author
 // deleted it) is no failure; any other failure, and a deletion not tried, is counted for health
-// (Calls not deleted) and logged, the warnings throttled (reply.LogEvery); the reply stays.
+// (Command messages not deleted) and logged, the warnings throttled (reply.LogEvery); the reply stays.
 func (m *Module) deleteCall(ctx context.Context, j *replyJob) {
 	attrs := []slog.Attr{slog.String("tag", j.name), slog.Uint64("channel", uint64(j.channel)), slog.Uint64("message", uint64(j.call))}
 	if !actionq.Attempt(ctx, routeDelete) {

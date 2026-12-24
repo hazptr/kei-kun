@@ -343,8 +343,8 @@ func TestWarnRefusesTarget(t *testing.T) {
 		want   string
 	}{
 		{"self", target{id: staffID, member: true, roles: []snowflake.ID{staffRole}}, "Not for yourself."},
-		{"staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Protected member."},
-		{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Protected member."},
+		{"staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "No mod actions on this member."},
+		{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "No mod actions on this member."},
 		{"owner", target{id: ownerID, member: true}, "Not for the server owner."},
 		{"bot", target{id: botID, bot: true, member: true}, "Not for bots."},
 		{"system user", target{id: botID, system: true, member: true}, "Not for bots."},

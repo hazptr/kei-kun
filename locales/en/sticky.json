@@ -69,7 +69,7 @@
       }
     }
   },
-  "every_invalid": "Messages not between {min, number} and {max, number}.",
+  "every_invalid": "Message count not between {min, number} and {max, number}.",
   "@every_invalid": {
     "description": "Refusal: after how many messages the sticky is posted again is out of bounds.",
     "placeholders": {

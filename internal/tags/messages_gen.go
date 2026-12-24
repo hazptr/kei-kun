@@ -39,11 +39,11 @@ func msgCapImport() core.Msg {
 	}
 }
 
-// msgCapImportHelp: "Import a tags file on the dashboard; can replace stored bodies."
+// msgCapImportHelp: "Import a tags file on the dashboard; can replace stored tags."
 func msgCapImportHelp() core.Msg {
 	return core.Msg{
 		ID:      "tags.cap_import_help",
-		Pattern: "Import a tags file on the dashboard; can replace stored bodies.",
+		Pattern: "Import a tags file on the dashboard; can replace stored tags.",
 	}
 }
 
@@ -79,20 +79,20 @@ func msgCmdTags() core.Msg {
 	}
 }
 
-// msgContentEmpty: "Body empty."
+// msgContentEmpty: "Text empty."
 func msgContentEmpty() core.Msg {
 	return core.Msg{
 		ID:      "tags.content_empty",
-		Pattern: "Body empty.",
+		Pattern: "Text empty.",
 	}
 }
 
-// msgContentLong: "Body over {max, number} characters."
+// msgContentLong: "Text over {max, number} characters."
 func msgContentLong(max int) core.Msg {
 	return core.Msg{
 		ID:      "tags.content_long",
 		Args:    []core.Arg{{Name: "max", Value: max}},
-		Pattern: "Body over {max, number} characters.",
+		Pattern: "Text over {max, number} characters.",
 	}
 }
 
@@ -140,19 +140,19 @@ func msgExported(count int) core.Msg {
 	}
 }
 
-// msgFieldBody: "Body"
+// msgFieldBody: "Text"
 func msgFieldBody() core.Msg {
 	return core.Msg{
 		ID:      "tags.field_body",
-		Pattern: "Body",
+		Pattern: "Text",
 	}
 }
 
-// msgFieldDelete: "Delete prefix call"
+// msgFieldDelete: "Delete command message"
 func msgFieldDelete() core.Msg {
 	return core.Msg{
 		ID:      "tags.field_delete",
-		Pattern: "Delete prefix call",
+		Pattern: "Delete command message",
 	}
 }
 
@@ -188,19 +188,19 @@ func msgGone() core.Msg {
 	}
 }
 
-// msgHealthAccessMisses: "Access cache misses"
+// msgHealthAccessMisses: "Member roles unknown"
 func msgHealthAccessMisses() core.Msg {
 	return core.Msg{
 		ID:      "tags.health.access_misses",
-		Pattern: "Access cache misses",
+		Pattern: "Member roles unknown",
 	}
 }
 
-// msgHealthNotDeleted: "Calls not deleted"
+// msgHealthNotDeleted: "Command messages not deleted"
 func msgHealthNotDeleted() core.Msg {
 	return core.Msg{
 		ID:      "tags.health.not_deleted",
-		Pattern: "Calls not deleted",
+		Pattern: "Command messages not deleted",
 	}
 }
 
@@ -303,11 +303,11 @@ func msgInfoCreated() core.Msg {
 	}
 }
 
-// msgInfoDelete: "Delete prefix call"
+// msgInfoDelete: "Delete command message"
 func msgInfoDelete() core.Msg {
 	return core.Msg{
 		ID:      "tags.info_delete",
-		Pattern: "Delete prefix call",
+		Pattern: "Delete command message",
 	}
 }
 
@@ -519,11 +519,11 @@ func msgNothing() core.Msg {
 	}
 }
 
-// msgOnNote: "Answers prefix calls and /tag."
+// msgOnNote: "Answers prefix commands and /tag."
 func msgOnNote() core.Msg {
 	return core.Msg{
 		ID:      "tags.on_note",
-		Pattern: "Answers prefix calls and /tag.",
+		Pattern: "Answers prefix commands and /tag.",
 	}
 }
 
@@ -634,11 +634,11 @@ func msgSubDelete() core.Msg {
 	}
 }
 
-// msgSubEdit: "Edit a tag's body"
+// msgSubEdit: "Edit a tag's text"
 func msgSubEdit() core.Msg {
 	return core.Msg{
 		ID:      "tags.sub_edit",
-		Pattern: "Edit a tag's body",
+		Pattern: "Edit a tag's text",
 	}
 }
 

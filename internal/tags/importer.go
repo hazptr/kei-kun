@@ -440,7 +440,7 @@ const reviewDiffers = "review differs"
 func differs(cur *stored, b Body, opts Options, review bool) string {
 	switch {
 	case cur.Content != b.Content:
-		return "body differs"
+		return "text differs"
 	case !equalEmbed(cur.Embed, b.Embed):
 		return "embed differs"
 	case !cur.equal(opts):

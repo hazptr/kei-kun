@@ -91,7 +91,7 @@ func TestTagsImportCLI(t *testing.T) {
 	if code != exitOK || !strings.Contains(errOut, "warning: entry 3: no name, skipped") {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
-	want := "created: guide\n  translated: {delete}: Delete prefix call; reply-target mention: dropped (reply ping)\n" +
+	want := "created: guide\n  translated: {delete}: Delete command message; reply-target mention: dropped (reply ping)\n" +
 		"created: script (review: {random}: random choice)\n" +
 		"tags import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 0 skipped, 0 aliases added; dry run, nothing written\n"
 	if out != want {

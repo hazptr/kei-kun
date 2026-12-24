@@ -944,8 +944,8 @@ func TestLockdownCommands(t *testing.T) {
 	e.lock(t, news, "")
 	<-e.mod.queue.Settled()
 	e.heard(t)
-	terms := `{"type":3,"name":"for","value":"%s"},{"type":3,"name":"reason","value":"%s"}`
-	for _, tt := range [][3]string{{"59s", "", "For: 1m to 4w."}, {"1h", strings.Repeat("x", cases.MaxReason+1), "Reason: over 512 characters."}} {
+	terms := `{"type":3,"name":"duration","value":"%s"},{"type":3,"name":"reason","value":"%s"}`
+	for _, tt := range [][3]string{{"59s", "", "Duration: 1m to 4w."}, {"1h", strings.Repeat("x", cases.MaxReason+1), "Reason: over 512 characters."}} {
 		if got := e.lockdownCommand(t, "start", fmt.Sprintf(terms, tt[0], tt[1])); got != tt[2] {
 			t.Errorf("%s: %q", tt[0], got)
 		}
@@ -1013,7 +1013,7 @@ func TestLockdownRoutes(t *testing.T) {
 	}
 	for body, want := range map[string]string{
 		`{"version":"x"}`: "409 conflict: Conflict.", `{}`: "409 conflict: Conflict.",
-		`{"version":"x","for":"1s"}`: "409 refused: For: 1m to 4w.",
+		`{"version":"x","for":"1s"}`: "409 refused: Duration: 1m to 4w.",
 	} {
 		if got := e.send(t, change{path: PathLockdown, body: body}).problem(t); got != want {
 			t.Errorf("%s: %s, want %s", body, got, want)

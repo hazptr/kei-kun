@@ -67,9 +67,9 @@
   "@cap_ban_help": {
     "description": "Capability help (mod.ban)."
   },
-  "scope_protected": "Protected",
+  "scope_protected": "No mod actions on",
   "@scope_protected": {
-    "description": "Scope label (mod.protected): members the moderation commands can't act on."
+    "description": "Exception label (mod.protected): members the moderation commands can't act on."
   },
   "scope_protected_help": "The moderation commands can't warn, time out, kick or ban them.",
   "@scope_protected_help": {
@@ -185,7 +185,7 @@
   "@not_member": {
     "description": "Refusal: the target of a moderation command isn't in the server."
   },
-  "protected": "Protected member.",
+  "protected": "No mod actions on this member.",
   "@protected": {
     "description": "Refusal: the target is among the members moderation commands can't act on."
   },
@@ -407,7 +407,7 @@
     "description": "Discord option description: the note's text.",
     "x-discord": "description"
   },
-  "opt_dm": "DM the member (default: on)",
+  "opt_dm": "DM the member (default: true)",
   "@opt_dm": {
     "description": "Discord option description: whether to send the member a direct message.",
     "x-discord": "description"
@@ -695,7 +695,7 @@
     "description": "Discord option description: how many matching messages /purge deletes.",
     "x-discord": "description"
   },
-  "opt_purge_member": "By this user",
+  "opt_purge_member": "By this member",
   "@opt_purge_member": {
     "description": "Discord option description: /purge only deletes this user's messages.",
     "x-discord": "description"
@@ -774,9 +774,9 @@
     "description": "Health problem: temporary bans whose end has failed three times or more; the bot keeps trying.",
     "placeholders": { "n": { "type": "int" } }
   },
-  "scope_lock_exempt": "Write in locked channels",
+  "scope_lock_exempt": "Can write when locked",
   "@scope_lock_exempt": {
-    "description": "Scope label (mod.lock_exempt): roles that keep writing in a channel the bot locked."
+    "description": "Exception label (mod.lock_exempt): roles that keep writing in a channel the bot locked."
   },
   "scope_lock_exempt_help": "They keep writing in a locked channel if they could before.",
   "@scope_lock_exempt_help": {
@@ -822,7 +822,7 @@
   "@lock.none_here": {
     "description": "Refusal: the channel is of a kind that can't be locked (a category)."
   },
-  "lock.range": "For: {low} to {high}.",
+  "lock.range": "Duration: {low} to {high}.",
   "@lock.range": {
     "description": "Refusal: how long /lock is for isn't a duration or is out of range.",
     "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
@@ -994,12 +994,12 @@
     "example": { "low": "1m", "high": "4w" },
     "x-discord": "description"
   },
-  "health.native_permission": "Native cases: missing {permission}",
+  "health.native_permission": "Cases from Discord: missing {permission}",
   "@health.native_permission": {
     "description": "Health problem: actions taken outside the bot open no cases, since the bot lacks a Discord permission. permission is its name (View Audit Log).",
     "placeholders": { "permission": { "type": "String" } }
   },
-  "health.native_unread": "Native cases: audit log not read",
+  "health.native_unread": "Cases from Discord: audit log not read",
   "@health.native_unread": {
     "description": "Health problem: reading Discord's audit log for actions taken outside the bot has failed three times or more; the bot keeps trying."
   },
@@ -1008,7 +1008,7 @@
     "description": "Mod-log line: one moderator took the same action outside the bot many times within a minute, and these cases have no post of their own. first and last are case numbers.",
     "placeholders": { "action": { "type": "String" }, "n": { "type": "int" }, "first": { "type": "String" }, "last": { "type": "String" } }
   },
-  "log.native_before": "Native actions before {date}: not recorded.",
+  "log.native_before": "Actions in Discord before {date}: no cases.",
   "@log.native_before": {
     "description": "Mod-log line: the bot was down so long that it opens no cases for what was done outside it before date (Discord's date markup).",
     "placeholders": { "date": { "type": "String" } }
@@ -1021,11 +1021,11 @@
   "@settings.section.cases": {
     "description": "Settings form: heading of the fields about cases."
   },
-  "settings.native_cases.label": "Native cases",
+  "settings.native_cases.label": "Cases from Discord",
   "@settings.native_cases.label": {
     "description": "Settings form: label of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   },
-  "settings.native_cases.help": "Bans, unbans, kicks and timeouts done outside the bot open cases.",
+  "settings.native_cases.help": "Open cases for bans, unbans, kicks and timeouts done without the bot.",
   "@settings.native_cases.help": {
     "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   }

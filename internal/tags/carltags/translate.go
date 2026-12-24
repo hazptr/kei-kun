@@ -13,7 +13,7 @@ import (
 )
 
 // The translation (docs/tags.md#carl): Carl's TagScript is not run. Each top-level block of a body
-// that has a kei-kun equivalent becomes it ({delete} the Delete prefix call option, {require} the
+// that has a kei-kun equivalent becomes it ({delete} the Delete command message option, {require} the
 // allowed roles, the embed blocks the embed's parts, Carl's properties kei-kun's placeholders),
 // one that does nothing is dropped, the reply-target mention is dropped (a prefix call answering
 // a reply pings the replied member), and every other block stays as written, with the reason the
@@ -103,7 +103,7 @@ func (t *translation) drops(b carl.Block, leading, commands bool) (gone, sep boo
 		note = "{override}: no-op without a command block, dropped"
 	case carl.IsDelete(b):
 		t.deleteCall = true
-		note = "{delete}: Delete prefix call"
+		note = "{delete}: Delete command message"
 	case carl.IsReplyPing(b):
 		note = "reply-target mention: dropped (reply ping)"
 	case leading && carl.IsLeadingTargetMention(b):

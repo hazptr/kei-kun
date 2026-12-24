@@ -146,7 +146,7 @@ characters, in the case post and the DM alike, and it is the most Discord keeps 
 
 `/warn` refuses, before anything is written or sent: the moderator themselves (`Not for yourself.`),
 bots (`Not for bots.`), the server owner (`Not for the server owner.`), users who aren't members of
-the server (`Not a member.`) and members in the `mod.protected` scope (`Protected member.`; Staff
+the server (`Not a member.`) and members in the `mod.protected` scope (`No mod actions on this member.`; Staff
 by default, changed with `access.manage`). The member actions
 refuse the same targets and also apply the role hierarchy ([commands.md](commands.md#refusals)).
 `/note` takes anyone, a user who has left included.
@@ -230,7 +230,7 @@ timeouts have entries of their own and open no case.
 
 ## Configuration
 
-`shared.log_mod` is the channel for the posts, and `mod.native_cases` (*Native cases*, on by default) opens cases for
+`shared.log_mod` is the channel for the posts, and `mod.native_cases` (*Cases from Discord*, on by default) opens cases for
 what is done outside the bot ([configuration.md](configuration.md#moderation)); who may use the commands and who they can't target is the `access` group ([access.md](access.md)). The `mod` module is down while the shared or the
 `mod` group is invalid; temporary bans, channel locks and lockdowns then don't end until the first start after it is fixed.
 
@@ -246,7 +246,7 @@ Log.
 
 - A failed case insert is the opening feature's error (anti-spam logs it and carries on with its alert).
 - Without View Audit Log no native case is opened, and `/status` says `Native cases: missing View Audit Log`. When
-  the audit log can't be read three times in a row, it says `Native cases: audit log not read`; the bot keeps
+  the audit log can't be read three times in a row, it says `Cases from Discord: audit log not read`; the bot keeps
   trying, after 1 minute, 2, 4, up to 15, at once when the permission is back, and goes on where it was.
 - A post or edit that fails is logged at error level by the log queue and counted in its `/status` row;
   it is not retried. A post that never went out leaves the case without a post, so later reason edits

@@ -35,13 +35,13 @@
       }
     }
   },
-  "content_empty": "Body empty.",
+  "content_empty": "Text empty.",
   "@content_empty": {
-    "description": "Refusal: a tag's body (the text it posts) was empty."
+    "description": "Refusal: a tag's text was empty."
   },
-  "content_long": "Body over {max, number} characters.",
+  "content_long": "Text over {max, number} characters.",
   "@content_long": {
-    "description": "Refusal: a tag's body is longer than a Discord message.",
+    "description": "Refusal: a tag's text is longer than a Discord message.",
     "placeholders": {
       "max": {
         "type": "int"
@@ -277,7 +277,7 @@
     "description": "Modal field label: the tag's name.",
     "x-max": 45
   },
-  "field_body": "Body",
+  "field_body": "Text",
   "@field_body": {
     "description": "Modal field label: the text the tag posts.",
     "x-max": 45
@@ -307,7 +307,7 @@
     "description": "Discord option description of /tags create's name.",
     "x-discord": "description"
   },
-  "sub_edit": "Edit a tag's body",
+  "sub_edit": "Edit a tag's text",
   "@sub_edit": {
     "description": "Discord subcommand description of /tags edit.",
     "x-discord": "description"
@@ -342,15 +342,15 @@
     "description": "Discord subcommand description of /tags export.",
     "x-discord": "description"
   },
-  "on_note": "Answers prefix calls and /tag.",
+  "on_note": "Answers prefix commands and /tag.",
   "@on_note": {
-    "description": "Dashboard, under the tags module's Off/Shadow/On mode control when On is chosen: from the restart on the bot answers members' prefix calls (!name) and /tag."
+    "description": "Dashboard, under the tags feature's Off/Shadow/On mode control when On is chosen: from the restart on the bot answers members' prefix commands (!name) and /tag."
   },
   "settings.title": "Tags",
   "@settings.title": {
     "description": "Settings group title."
   },
-  "settings.section.calls": "Prefix calls",
+  "settings.section.calls": "Prefix commands",
   "@settings.section.calls": {
     "description": "Settings section: tags called in a message with the prefix."
   },
@@ -366,7 +366,7 @@
   "@settings.cooldown.label": {
     "description": "Settings label."
   },
-  "settings.cooldown.help": "A channel's quiet time after a tag is posted there.",
+  "settings.cooldown.help": "Time before another tag is posted in the same channel.",
   "@settings.cooldown.help": {
     "description": "Settings help."
   },
@@ -413,7 +413,7 @@
     "description": "Modal role select placeholder: no allowed roles picked, so every member may use the tag.",
     "x-max": 150
   },
-  "field_delete": "Delete prefix call",
+  "field_delete": "Delete command message",
   "@field_delete": {
     "description": "Modal checkbox label: delete the member's !name message once the tag answered it.",
     "x-max": 45
@@ -426,7 +426,7 @@
   "@info_everyone": {
     "description": "/tags info: the tag has no allowed roles, so every member may use it."
   },
-  "info_delete": "Delete prefix call",
+  "info_delete": "Delete command message",
   "@info_delete": {
     "description": "/tags info (tag managers only): field name, whether the !name message is deleted once answered."
   },
@@ -451,9 +451,9 @@
   "@cap_import": {
     "description": "Capability label (tags.import): import a tags file on the dashboard."
   },
-  "cap_import_help": "Import a tags file on the dashboard; can replace stored bodies.",
+  "cap_import_help": "Import a tags file on the dashboard; can replace stored tags.",
   "@cap_import_help": {
-    "description": "Capability help (tags.import)."
+    "description": "Permission help (tags.import)."
   },
   "import_format": "Unknown format.",
   "@import_format": {
@@ -485,7 +485,7 @@
   "@health.tags": {
     "description": "Health figure: how many tags there are."
   },
-  "health.not_deleted": "Calls not deleted",
+  "health.not_deleted": "Command messages not deleted",
   "@health.not_deleted": {
     "description": "Health figure: messages calling a tag that the bot should have deleted and could not, since it started."
   },
@@ -501,7 +501,7 @@
   "@health.paused": {
     "description": "Health figure: channels where the bot has stopped answering for a few minutes, because it lacks permissions there."
   },
-  "health.access_misses": "Access cache misses",
+  "health.access_misses": "Member roles unknown",
   "@health.access_misses": {
     "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
   },
