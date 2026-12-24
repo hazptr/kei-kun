@@ -97,14 +97,6 @@ func (c *Cooldowns[K]) Pause(ch snowflake.ID, now time.Time) {
 	}
 }
 
-// Held reports whether ch is paused at now.
-func (c *Cooldowns[K]) Held(ch snowflake.ID, now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	t, ok := c.held[ch]
-	return ok && now.Before(t)
-}
-
 // Paused is how many channels are paused at now.
 func (c *Cooldowns[K]) Paused(now time.Time) int {
 	c.mu.Lock()

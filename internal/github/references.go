@@ -172,19 +172,14 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 		m.wouldReply.Add(1)
 		m.log.InfoContext(ctx, "would reply", slog.Uint64("channel", uint64(e.ChannelID)),
 			slog.Uint64("message", uint64(e.Message.ID)), slog.String("refs", refNames(refs)))
-		m.would.Record(ctx, wouldAnswer(shadowlog.KindReference, &e.Message, refLinks(refs)))
+		m.would.Record(ctx, shadowlog.Entry{
+			Kind: shadowlog.KindReference, Channel: e.ChannelID, Message: e.Message.ID, Content: e.Message.Content,
+			Users: []snowflake.ID{author.ID}, Detail: shadowlog.Detail{Links: refLinks(refs)},
+		})
 		return nil
 	}
 	m.queueReply(ctx, &refJob{channel: e.ChannelID, message: e.Message.ID, refs: refs, at: now})
 	return nil
-}
-
-// wouldAnswer is the shadow log's entry of an answer to msg with links.
-func wouldAnswer(kind shadowlog.Kind, msg *discord.Message, links []shadowlog.Link) shadowlog.Entry {
-	return shadowlog.Entry{
-		Kind: kind, Channel: msg.ChannelID, Message: msg.ID, Content: msg.Content, Users: []snowflake.ID{msg.Author.ID},
-		Detail: shadowlog.Detail{Links: links},
-	}
 }
 
 // refLinks are refs for the shadow log.
@@ -368,8 +363,12 @@ func (m *Module) reply(ctx context.Context, j *refJob) error {
 // pause is logged already.
 var errPaused = errors.New("replies paused")
 
+// errGone is send's answer when the message to reply to is gone and mc must not go out without it.
+var errGone = errors.New("message gone")
+
 // send posts mc in ch and returns the message sent. A reply Discord refuses because the message it replies to is unknown
-// (deleted meanwhile) is sent once more without the reference; no other failure is retried
+// (deleted meanwhile) is sent once more without the reference, unless it says FailIfNotExists: then
+// nothing goes out and send returns errGone. No other failure is retried
 // (§6). A refusal for missing access or permissions pauses replies in ch for pauseFor, with a
 // warning and the health line, and returns errPaused; any other failure is returned. Each call
 // is observed under the send route, which pauses the queue on transient failures.
@@ -377,6 +376,9 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCr
 	sent, err := m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeSend, err)
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
+		if mc.MessageReference.FailIfNotExists {
+			return nil, errGone
+		}
 		mc.MessageReference = nil
 		sent, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)

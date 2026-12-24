@@ -1149,28 +1149,37 @@ func TestPickIssues(t *testing.T) {
 	}
 }
 
+// memoryModule is a module without a database, hints in state hints in hintChan and hintThread under it,
+// one open issue about Example Scans published.
+func memoryModule(tb testing.TB, hints HintMode) (*Module, *bot.Client, *shadowlogtest.Log) {
+	tb.Helper()
+	s := DefaultSettings()
+	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
+	s.Hints, s.HintChannels = hints, []snowflake.ID{hintChan}
+	c := discordtest.Client(&discordtest.Rest{})
+	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
+	var th discord.GuildThread
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`,
+		hintThread, discord.ChannelTypeGuildPublicThread, discordtest.GuildID, hintChan), &th); err != nil {
+		tb.Fatal(err)
+	}
+	c.Caches.AddChannel(th)
+	would := &shadowlogtest.Log{}
+	m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(tb), Caches: c.Caches},
+		nil, would, time.Now, slog.New(slog.DiscardHandler))
+	snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
+	snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")
+	m.issues.Publish(snap)
+	return m, c, would
+}
+
 // TestHintsHungDatabase: with a pool that never answers, the step's read of a thread's stored
 // limits gives up at db.HandlerTimeout, the step passes with the error and queues nothing.
 func TestHintsHungDatabase(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := DefaultSettings()
-		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
-		s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
-		c := discordtest.Client(&discordtest.Rest{})
-		c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
-		var th discord.GuildThread
-		if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`,
-			hintThread, discord.ChannelTypeGuildPublicThread, discordtest.GuildID, hintChan), &th); err != nil {
-			t.Fatal(err)
-		}
-		c.Caches.AddChannel(th)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
-			nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
+		m, c, _ := memoryModule(t, HintsOn)
 		m.stepDB = hungDB{}
-		snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
-		snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")
-		m.issues.Publish(snap)
 		msg := hintMsg(1, hintThread, member, "Example Scans is broken")
 		start := time.Now()
 		v, err := m.OnMessage(t.Context(), &core.Message{Event: discordtest.GuildMessage(c, msg)})

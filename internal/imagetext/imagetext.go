@@ -1,7 +1,8 @@
-// Package imagetext reads the text in members' images (ADR 0028 §3): it takes images from features,
-// downloads each from Discord and asks the reader, a container of its own (ocr/) on a Unix socket.
-// A shared service, registered as a module for its jobs and its health; it knows no feature, has no
-// settings, and keeps neither an image nor its text.
+// Package imagetext reads the text in members' images (ADR 0028 §3): as a step of the message chain it
+// asks the features whether they want a message's image, downloads it from Discord, asks the reader, a
+// container of its own (ocr/) on a Unix socket, and hands them the text, one after the other until one
+// answers. A shared service, registered as a module for its step, its jobs and its health; it knows no
+// feature, has no settings, and keeps neither an image nor its text.
 package imagetext
 
 import (
@@ -48,13 +49,22 @@ var (
 	ErrLate = errors.New("image too old")
 )
 
-// Image is a message's image to read (FromMessage).
-type Image struct {
-	URL    string
-	Author snowflake.ID
-	Posted time.Time
-	// Several: its message has more images that could be read; counted in the health.
-	Several bool
+// Taker may want the text in a message's image.
+type Taker interface {
+	// TakeImage returns what to call with the text, nil when msg's image isn't wanted. That reports
+	// whether it answered; then no later taker is asked. TakeImage runs in the message chain: it reads
+	// memory only. What it returns runs on the service's worker, which reads no other image meanwhile:
+	// it may read the database under db.Bound, and waits for nothing else.
+	TakeImage(msg *core.Message) func(ctx context.Context, text Text) (answered bool)
+}
+
+// image is a message's image to read (fromMessage).
+type image struct {
+	url    string
+	author snowflake.ID
+	posted time.Time
+	// several: its message has more images that could be read; counted in the health.
+	several bool
 }
 
 // Line is one line of text and how sure the reader is of it, 0 to 1.
@@ -96,6 +106,7 @@ type Service struct {
 	log    *slog.Logger
 	queue  chan job
 	turn   chan struct{} // holds one token while the reader reads
+	takers []Taker       // in the order they are asked; set before the host starts
 
 	mu      sync.Mutex
 	state   State
@@ -104,13 +115,14 @@ type Service struct {
 	stats   stats
 }
 
-// job is an image waiting and who asked for it.
+// job is an image waiting and who gets its text, in order.
 type job struct {
-	img  Image
-	done func(context.Context, Text, error)
+	img   image
+	takes []func(context.Context, Text) bool
 }
 
 var (
+	_ core.Trigger  = (*Service)(nil)
 	_ core.Worker   = (*Service)(nil)
 	_ core.Reporter = (*Service)(nil)
 )
@@ -128,6 +140,10 @@ func New(d Deps) *Service {
 	return s
 }
 
+// SetTakers sets who may want an image's text, in the order they get it: the first that answers is
+// the last asked. Called once, before the host starts the service.
+func (s *Service) SetTakers(takers ...Taker) { s.takers = takers }
+
 // Name implements core.Module.
 func (*Service) Name() string { return Name }
 
@@ -143,15 +159,36 @@ func (s *Service) Jobs() []core.Job {
 	}
 }
 
-// Submit queues img and never blocks; false when it wasn't taken: the reader isn't running, its
-// author had one taken in the last 15 s, or the queue is full. done runs on the service's worker,
-// once, with the text or the error; never after ctx's host stopped. It must not block: the next
-// image waits for it.
-func (s *Service) Submit(img Image, done func(context.Context, Text, error)) bool {
+// OnMessage implements core.Trigger: it queues the image of a message no step before answered, once
+// for all the takers that want it, and always passes. Without a running reader or an image it asks no
+// taker.
+func (s *Service) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, error) {
+	if msg.Claimed != "" || s.State() != StateRunning {
+		return core.Pass, nil
+	}
+	img, ok := fromMessage(&msg.Event.Message)
+	if !ok {
+		return core.Pass, nil
+	}
+	var takes []func(context.Context, Text) bool
+	for _, t := range s.takers {
+		if take := t.TakeImage(msg); take != nil {
+			takes = append(takes, take)
+		}
+	}
+	if len(takes) > 0 {
+		s.submit(&job{img: img, takes: takes})
+	}
+	return core.Pass, nil
+}
+
+// submit queues j and never blocks; false when it wasn't taken: the reader isn't running, its
+// author had one taken in the last 15 s, or the queue is full.
+func (s *Service) submit(j *job) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if s.state != StateRunning || now.Sub(s.authors[img.Author]) < authorEvery {
+	if s.state != StateRunning || now.Sub(s.authors[j.img.author]) < authorEvery {
 		return false
 	}
 	if !s.authorRoomLocked(now) {
@@ -159,13 +196,13 @@ func (s *Service) Submit(img Image, done func(context.Context, Text, error)) boo
 		return false
 	}
 	select {
-	case s.queue <- job{img: img, done: done}:
+	case s.queue <- *j:
 	default:
 		s.stats.full++
 		return false
 	}
-	s.authors[img.Author] = now
-	if img.Several {
+	s.authors[j.img.author] = now
+	if j.img.several {
 		s.stats.several++
 	}
 	return true
@@ -198,7 +235,8 @@ func (s *Service) work(ctx context.Context) error {
 	}
 }
 
-// handle reads one image and hands its text or error to who asked, unless ctx has ended.
+// handle reads one image and hands its text to who wanted it, in order until one answers; none when it
+// failed, which is counted and logged, or ctx has ended.
 func (s *Service) handle(ctx context.Context, j *job) {
 	text, took, err := s.process(ctx, &j.img)
 	if ctx.Err() != nil {
@@ -207,28 +245,34 @@ func (s *Service) handle(ctx context.Context, j *job) {
 	s.mu.Lock()
 	s.stats.add(took, err)
 	s.mu.Unlock()
-	user := slog.Uint64("user", uint64(j.img.Author))
+	user := slog.Uint64("user", uint64(j.img.author))
 	switch {
 	case err == nil:
 		s.log.DebugContext(ctx, "image read", user, slog.Int64("ms", took.Milliseconds()), slog.Int("lines", len(text.Lines)))
 	case errors.Is(err, ErrLate):
 		s.log.InfoContext(ctx, "image skipped, too old", user)
+		return
 	default:
 		s.log.WarnContext(ctx, "image not read", user, slog.Any("err", err))
+		return
 	}
-	j.done(ctx, text, err)
+	for _, take := range j.takes {
+		if take(ctx, text) {
+			return
+		}
+	}
 }
 
 // process downloads img and reads it, within its age limits; took is the reader's time.
-func (s *Service) process(ctx context.Context, img *Image) (text Text, took time.Duration, err error) {
-	age := max(0, s.now().Sub(img.Posted)) // Discord's clock may be ahead
+func (s *Service) process(ctx context.Context, img *image) (text Text, took time.Duration, err error) {
+	age := max(0, s.now().Sub(img.posted)) // Discord's clock may be ahead
 	if age > startWithin {
 		return Text{}, 0, ErrLate
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin-age, ErrLate)
 	defer cancel()
 	var file buffer
-	if err = s.fetch.Fetch(ctx, img.URL, MaxBytes, &file); err != nil {
+	if err = s.fetch.Fetch(ctx, img.url, MaxBytes, &file); err != nil {
 		return Text{}, 0, ended(ctx, fmt.Errorf("download image: %w", err))
 	}
 	select {

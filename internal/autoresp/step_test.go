@@ -52,6 +52,12 @@ func (e *env) step(ch snowflake.ID, content string, modify ...func(m *core.Messa
 	if err != nil {
 		e.t.Fatalf("OnMessage(%q) error %v", content, err)
 	}
+	if v == core.Claim {
+		msg.Claimed = Name
+	}
+	if len(dm.Attachments) > 0 {
+		e.images.step(e.t.Context(), e.m, msg)
+	}
 	return v
 }
 

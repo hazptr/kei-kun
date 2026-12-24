@@ -104,9 +104,6 @@ func TestCooldowns(t *testing.T) {
 	if n := c.Paused(now); n != reply.MaxPaused {
 		t.Errorf("paused %d", n)
 	}
-	if !c.Held(5000, now) || c.Held(5000, now.Add(reply.PauseFor)) || c.Held(4999, now) {
-		t.Error("Held doesn't follow the pause")
-	}
 	if n := c.Paused(now.Add(reply.PauseFor)); n != 0 {
 		t.Errorf("paused after PauseFor: %d", n)
 	}

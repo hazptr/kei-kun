@@ -282,6 +282,10 @@ func TestScreen(t *testing.T) {
 		{Pkg: "c", Names: []string{"Shared"}},
 		{Pkg: "d", Names: []string{"Shared"}},
 		{Pkg: "e", Names: []string{"Common"}},
+		{Pkg: "f", Names: []string{"LOUD TOON"}},
+		{Pkg: "g", Names: []string{"Twice"}},
+		{Pkg: "h", Names: []string{"TWICE"}},
+		{Pkg: "i", Names: []string{"例えば漫画"}},
 	}, []string{"Common"})
 	for _, tt := range []struct {
 		lines []string
@@ -297,6 +301,18 @@ func TestScreen(t *testing.T) {
 		{[]string{"Shared"}, []string{"c", "d"}},
 		{[]string{"Read at Example Scans", "Example Scans 12", "Example", "abc", "Common", "• ·", ""}, nil},
 		{[]string{"Example", "Scans"}, nil},
+		// Capitals on a line of their own are lettering, unless the name is written so.
+		{[]string{"EXAMPLE SCANS", "EXAMPLESCANS", "ÉXAMPLE SCAN", "ＥＸＡＭＰＬＥ ＳＣＡＮＳ"}, nil},
+		{[]string{"EXAMPLE SCANS (en)", "EXAMPLE SCANS v1.4.24"}, nil},
+		{[]string{"EXAMPLE SCANs"}, []string{"a"}},
+		{[]string{"ONGOING • EXAMPLE SCANS"}, []string{"a"}},
+		{[]string{"• EXAMPLE SCANS"}, []string{"a"}},
+		{[]string{"EXAMPLE SCANS", "Other Toon"}, []string{"b"}},
+		{[]string{"LOUD TOON"}, []string{"f"}},
+		{[]string{"LOUDTOONS (EN)"}, []string{"f"}},
+		{[]string{"Loud Toon"}, []string{"f"}},
+		{[]string{"TWICE"}, []string{"g", "h"}}, // shared: which one isn't guessed
+		{[]string{"例えば漫画"}, []string{"i"}},
 	} {
 		if got := m.Screen(tt.lines); !slices.Equal(got, tt.want) {
 			t.Errorf("Screen(%q) = %q, want %q", tt.lines, got, tt.want)

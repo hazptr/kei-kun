@@ -48,8 +48,8 @@ func TestEligible(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &discord.Message{Attachments: []discord.Attachment{attachment("a.png", tt.edit)}}
-			if a := Eligible(m); (a != nil) != tt.ok {
-				t.Errorf("Eligible = %v, want one: %v", a, tt.ok)
+			if img, ok := fromMessage(m); ok != tt.ok {
+				t.Errorf("fromMessage = %+v, %v; want one: %v", img, ok, tt.ok)
 			}
 		})
 	}
@@ -75,13 +75,13 @@ func TestFromMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &discord.Message{Author: discord.User{ID: 7}, CreatedAt: posted, Attachments: tt.attachments}
-			img, ok := FromMessage(m)
-			want := Image{}
+			img, ok := fromMessage(m)
+			want := image{}
 			if tt.url != "" {
-				want = Image{URL: tt.url, Author: 7, Posted: posted, Several: tt.several}
+				want = image{url: tt.url, author: 7, posted: posted, several: tt.several}
 			}
 			if ok != (tt.url != "") || img != want {
-				t.Errorf("FromMessage = %+v, %v; want %+v", img, ok, want)
+				t.Errorf("fromMessage = %+v, %v; want %+v", img, ok, want)
 			}
 		})
 	}

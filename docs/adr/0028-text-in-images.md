@@ -1,6 +1,6 @@
 # 0028. Text in images
 
-- Status: Accepted (2026-12-22; the extension line added the same day)
+- Status: Accepted (2026-12-22; the extension line added the same day; issue hints from images 2026-12-24)
 - Date: 2026-12-22
 - Deciders: the maintainer
 
@@ -85,6 +85,24 @@ same steps, whose changes moved results by one image either way.
   spelling rules of Decision 6 leave the counts above as they are.
 - No error screenshot showed the installed version; one of the 461 did.
 
+**Names in capitals** (2026-12-24, with hints from images). The counts above rest on a rule matching an
+error first; a hint needs none, so the wrong names count. `Screen` run again over the saved text of both
+sets, repeated uploads counted, without and with Decision 6's rule for capitals:
+
+| | Images | One extension named | With the rule | Wrong, before | Wrong, with it |
+|---|---|---|---|---|---|
+| Set D, with an error, no repeats | 106 | 60 | 60 | 0 | **0** |
+| Set D, all uploads | 492 | 214 | 206 | 7 | 8 |
+| Set C, all | 600 | 52 | 43 | 14 | **5** |
+
+- *Wrong* in set D is an extension other than the report's; 18 of those reports name none, and count as right. The 4 of the
+  table above were judged by eye; those images are deleted, so this compares names only.
+- Set D loses 9 right names, all lettering in a website's logo and none beside an error, and gains one wrong
+  one: a screen that named two extensions, one of them in capitals, now names the other.
+- Set C loses 9, all wrong: credits, publishers and lettering.
+- *Wrong* in set C was judged by eye when the set was first read; now only what changed was looked at again. The
+  rule was chosen on these sets, so this is no independent test.
+
 How many error screenshots a rule finds rests on the rendered images: nobody has gone through set D for
 errors that were missed. Not measured: the digit boundary and regexes of Decision 5, arm64 (it
 builds), the production CPU, real members' uploads.
@@ -127,11 +145,12 @@ near-identical names.
 | Part | What it is |
 |---|---|
 | `ocr/` | A Go module of its own (`ocr/go.mod`, tagged GoMLX releases only), so the bot's dependencies don't change: `kei-kun-ocr`, the **reader**. Built with a pinned toolchain, `GOEXPERIMENT=simd`, CGO off; image `ghcr.io/hazptr/kei-kun-ocr`, distroless static, released with the bot under the same version. The model is in the image, fetched at build by URL and SHA-256. |
-| `internal/imagetext` | The shared service, a core service as `extindex` is: takes images from features, downloads them, asks the reader. Imports no feature, has no settings. Registered as the module `imagetext` for its job and health. |
+| `internal/imagetext` | The shared service, a core service as `extindex` is: asks the features which images they want, downloads them, asks the reader. Imports no feature, has no settings. Registered as the module `imagetext` for its chain step, job and health. |
 | `internal/cdnfetch` | `modlog`'s attachment download (`attachfetch.go`: the two CDN hosts, no redirect, public addresses, size cap), moved without a change in behaviour and with its timeout and retry as options; `modlog` and `imagetext` use it. |
 | `internal/extmatch` | Its matcher gains `Screen` (Decision 6), beside `Find` for free text. `github`'s `skipText`, the text hints read, moves here. |
 | `internal/extissues` | A shared service in memory: one immutable snapshot, swapped whole, with the matcher (`hint_ignore` applied), each extension's display name, count of open issues and newest 3, and whether an issue index exists. The issue types live here. `github` publishes each build and its hints read the same snapshot; `/ext` and `autoresp` read it. Empty until the first build, and with `github` Off or without a token: then no extension line. No table, no settings. |
-| `internal/autoresp` | The first user. Another feature takes the same service and never sees `autoresp`. |
+| `internal/autoresp` | The first user, a *taker* (Decision 3). |
+| `internal/github` | The second: support hints from images ([ADR 0011](0011-github-issues-and-references.md) §9). Neither user sees the other. |
 
 On amd64 the reader **requires AVX2**. The image is amd64 only until CI runs the reader's test set on
 an arm64 runner.
@@ -161,17 +180,29 @@ file and logs no text.
 ### 3. The service
 
 ```go
-type Image struct { URL string; Author snowflake.ID; Posted time.Time }
 type Text struct { Lines []Line } // Line: Text, Confidence
-// Submit queues img and never blocks; false when it wasn't taken. done runs on the service's
-// worker, once, with the text or the error; never after ctx's host stopped.
-func (s *Service) Submit(img Image, done func(context.Context, Text, error)) bool
+// Taker may want the text in a message's image.
+type Taker interface {
+	// TakeImage returns what to call with the text, nil when msg's image isn't wanted. That reports
+	// whether it answered; then no later taker is asked.
+	TakeImage(msg *core.Message) func(ctx context.Context, text Text) (answered bool)
+}
+// SetTakers sets who may want an image's text, in the order they get it.
+func (s *Service) SetTakers(takers ...Taker)
 // Read reads img now, for a request a person waits on.
 func (s *Service) Read(ctx context.Context, img []byte) (Text, error)
-// Eligible is a message's image to read: nil for none.
-func Eligible(m *discord.Message) *discord.Attachment
 ```
 
+- **A step of the message chain**, after `github` and before `levels`, always in it, always `Pass`. With a
+  running reader, a message no step claimed and an eligible image, it asks each taker, and queues one job with
+  those that want the image. The worker hands them the text in the takers' order until one answers. After an
+  error none is called; it is counted and logged here.
+- **The takers** are one list, set in `buildHost` before the start: **auto responses, then hints**. A module
+  that isn't built isn't in it. Which step ran first or how goroutines are scheduled plays no part.
+- **Why a step and not a submit per feature**: a second submit for one message would meet its author's 15 s
+  wait. Joining them by message ID would need the text kept for one that comes late, as `github`'s step may
+  wait 2 s on the database.
+- `TakeImage` reads memory only. What it returns runs on the worker and may read the database under `db.Bound`.
 - **Eligible**: the message's **first** PNG, JPEG or WebP attachment, at most 8 MiB and 16
   megapixels and at least 200 px on its shorter side, by Discord's own fields. **Not spoilers** (the
   attachment's flag or the `SPOILER_` file name): an answer would reveal them. Not embeds, links,
@@ -203,14 +234,16 @@ where the rule answers text. A thread or forum post counts as its parent.
   ends with the line of Decision 6. It needs no image channel. A switch, not a placeholder: a response
   written around `{extension}` would read broken in the answers that have none.
 
-**The step.** Text first, as today. If no text rule matched, the author isn't exempt, the channel
-isn't paused, and an enabled rule reads images in this channel for this member, the step submits the
-eligible image and **passes**: it can't know yet whether it will answer, so later steps go on. A
-message whose text a later step answers (`#123`, a support hint) can therefore get two answers when
-its image matches too. A message with no text now gets this far; it did not before.
+**The step.** Text first, as before. A message no text rule matches passes. The module then wants its image
+(Decision 3) when the author isn't exempt and an enabled rule reads images in this
+channel for this member. A message whose text a later step answers (`#123`, a support hint) can therefore get two
+answers when its image matches too. In Shadow a message whose text matched a rule was logged, so its image isn't
+wanted.
 
 On the result, the current rules are tried in their usual order, those that read images there only.
-The first match takes its cooldown and queues its response on the module's queue.
+The first match takes its cooldown and queues its response on the module's queue. A match has **answered** the
+image, so no hint follows, also in the cooldown, in a paused channel and with nothing to send: such a message with
+typed text is claimed too. In Shadow nothing is answered, whatever matched, and a hint may follow.
 
 ### 5. Matching
 
@@ -238,7 +271,10 @@ glued to the name (`Examplescans1.4.24`).
 - **Images** (`Screen`): each read line is split at `•` and `·`. A part names an extension when the
   **whole part** is one of its names, compared as `extmatch` does (case, accents, spaces and
   punctuation aside), a bracket or a version at its end left out: `Ongoing • Example Scans (EN)`. Names under 4
-  letters or digits don't count.
+  letters or digits don't count. **A name in capitals** on a line without a separator names nothing, unless the
+  extension's own name is written in capitals (of names that differ only in case, the first): there it is lettering, a
+  logo or a credit (Measured). The bracket or version after it plays no part. A name beside a separator counts,
+  and so does one in a script without case.
 - **Typed messages** (`Find`): on the text hints read, with code, quotes, spoilers, links and mentions
   removed. When a text rule answers, the image isn't read, also not for the name. Hint limits, *Dismiss*
   and `github.hint_exempt` don't apply; the rule's cooldown does. The answered message is claimed, so it
@@ -260,6 +296,8 @@ glued to the name (`Examplescans1.4.24`).
   whole today: this line is message content, where hints and `/ext` use embeds.
 - A failed read of the index leaves the line out and is logged; the response goes out.
 
+**Hints** from images need exactly one extension too, where typed text may name two (ADR 0011 §9).
+
 ### 7. The answer
 
 The response as for text, always as a reply to the image without a ping, whatever *Send as reply*
@@ -278,8 +316,9 @@ Embeds and mentions follow ADR 0023, with captures treated as the member's text.
 
 ### 8. Stored and logged
 
-No image and no read text is stored, anywhere, or logged at any level. Logged: rule, channel, user,
-milliseconds, number of lines, the extension's package, error. In memory: the queue's URLs, one image a
+No image and no read text is stored, anywhere, or logged at any level. The shadow log keeps the message's typed text
+and that an image led to the answer. Logged: rule, channel, user,
+milliseconds, number of lines, the extension's package, error. In memory: the queue's URLs and typed texts, one image a
 read, and the counts health shows.
 
 ### 9. Off, Shadow, health
@@ -287,7 +326,7 @@ read, and the counts health shows.
 - **The reader's state is always shown**, on the Modules page (`imagetext`) and beside the field and
   the image test: `Image reader: running`, `not running` or `CPU without AVX2`. `healthz` is asked
   once a minute. In the last two states no channel can be added to the field, the test is disabled,
-  rules keep their stored channels, and nothing is submitted. Channels can still be taken out, or
+  rules keep their stored channels, and nothing is read. Channels can still be taken out, or
   `autoresp` would stay Degraded with no way to clear it.
 - **Without a running reader, `imagetext` isn't Degraded**: it is optional. `autoresp` is, with the
   same line, while an enabled rule reads images.
@@ -295,7 +334,10 @@ read, and the counts health shows.
   late*, *Failed*, *Several images* (messages with more than the one read), *Reader version*.
   Degraded `Image reader: slow` while late skips are over a tenth of the last 50. Never Down: text
   answers don't depend on it.
-- **`autoresp` Off** submits nothing. **Shadow** reads images and logs `would answer` with
+- **Hints** have no setting of their own for images: where they run they read images while the reader runs, and
+  without it nothing changes and `github` isn't Degraded. Their health has one figure, *From images*. In Shadow
+  the would-be hint is logged with `source=image`.
+- **`autoresp` Off** isn't among the takers. **Shadow** reads images and logs `would answer` with
   `source=image`, and answers nothing. The log names the extension, for typed text too.
 
 ### 10. Dashboard
@@ -357,6 +399,15 @@ read, and the counts health shows.
 - No new Discord permission, intent or capability. Rows in `architecture.md`, `configuration.md`.
 - **Existing text rules don't start reading images.** Rules for the error texts have to be written,
   or given channels, one by one.
+- **With hints on, every eligible image in their channels is read** from the start of the reader, not only where a
+  rule reads images. One worker is enough. Assumed, not measured: if 5% of 100,000 messages a day carry such an
+  image and a tenth of those come in the busiest hour, that is about 500 an hour, and a worker does about 5,000 at
+  0.7 s each, download included. A full queue is about 14 s, inside the 30 s limit.
+- A member's second image within 15 s isn't read, also when only a hint wanted the first.
+- **A wrong hint** costs more than a wrong line: it takes the member's and thread's limits. About 5 of 43 names read
+  on ordinary images are wrong (Measured). Accepted: a hint also needs an issue for that extension, and a hint
+  channel. Asking for an error text would hold image hints to more than typed ones, and taking only names beside a
+  separator would lose over half of the right ones.
 - Known gaps: other scripts than Latin aren't supported; a second image in a message isn't read; a
   meme that quotes an error's exact text is answered.
 - The extension line can still be wrong. On images: an error over a page whose own source isn't shown or

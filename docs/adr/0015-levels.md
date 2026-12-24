@@ -99,8 +99,8 @@ A2, B3, C1, D3, E2. Each section below is what code is checked against.
 ### 1. The module (`internal/levels`)
 
 One module, `levels`, with these capabilities. Its chain step is appended in `buildHost` after
-`github`'s references step, the last one there: anti-spam runs first and drops what it acts on, and
-references always passes, so levels sees every message anti-spam lets through, with or without a
+`github`'s references step and `imagetext`'s ([ADR 0028](0028-text-in-images.md) §3), the last one there:
+anti-spam runs first and drops what it acts on, and those two always pass, so levels sees every message anti-spam lets through, with or without a
 reference reply.
 
 | Capability | What |

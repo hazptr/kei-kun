@@ -1133,3 +1133,14 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
     spelling, the limit of 3 extensions and the last word's other spelling hold as before.
   - A title with a capital on every word can still name one by accident (`Where Can I Read Sample Here`). Accepted:
     leaving such titles out would lose the names in them, which are far more common.
+- 2026-12-24, `image-hints` ([ADR 0028](0028-text-in-images.md)): **a screenshot that names an extension gets the
+  hint too.** §9 step 1 reads the image of a message whose text, and post's name for a starter, names no extension,
+  while the image reader runs. A text that names some decides alone, whatever kept its hint back. A message that is
+  claimed, points at an issue or is from an exempt member has its image left alone.
+  - **Exactly one extension** (§9 step 2 allows two in text), named by a whole line or a whole part of one: other
+    screens are lists.
+  - An auto response that matches the image goes first, and then there is no hint.
+  - Settings, channel, pause, issues and limits are those of the time the image was read; nothing is taken before.
+  - The card is the same, with `From the image` in its footer. It is always a reply: when the image's message is
+    gone nothing is sent, and the limits are given back. Limits, *Dismiss*, fixed issues and what a thread waits for
+    hold as for typed hints. No new setting.

@@ -98,7 +98,7 @@ func accessReadExceptions() []string {
 		// tags-options).
 		"tags/section.go:viewerOf: RoleIDs",
 		// The roles an auto response is not for (ADR 0023): picked per rule, the same exception.
-		"autoresp/step.go:OnMessage: RoleIDs",
+		"autoresp/step.go:placeOf: RoleIDs",
 		// Log content: the roles a leaving member had and a member update's role changes.
 		"modlog/embeds.go:LeaveEmbed: RoleIDs",
 		"modlog/embeds.go:MemberUpdateEmbeds: RoleIDs",

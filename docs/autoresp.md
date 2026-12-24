@@ -60,6 +60,8 @@ A rule with channels under **Read images in** also looks for its pattern in the 
 someone picks channels. The reader is optional: without it, rules answer text as before.
 
 - Typed text is answered at once. The image is read only when no rule matches the text.
+- A rule that matches the image goes before a [support hint](github.md#from-images), also in its cooldown. In Shadow
+  it doesn't.
 - *Only in* and *Not in* are for text; only *Read images in* decides for images. A thread counts as
   its parent. *Not for roles*, the exempt scope and the cooldown apply as for text. The rules in use
   once the image has been read decide.
@@ -102,7 +104,8 @@ The names come from the [extension index](extensions.md) and its open issues fro
 
 - **Typed text** names an extension as it does for a support hint. In an **image** a whole line, or a
   whole part of one between `•` or `·`, must be the name, a bracket or a version after it aside
-  (`Ongoing • Example Scans (EN)`), with at least 4 letters or digits.
+  (`Ongoing • Example Scans (EN)`), with at least 4 letters or digits. A name in capitals alone on its line doesn't
+  count, unless the extension writes it so: it is mostly lettering or a credit.
 - Exactly one extension, or no line. None either for one the server's display filters hide or that was
   removed. The version is left out when repositories list different ones.
 - The line never says there are no issues; it then ends after the version.

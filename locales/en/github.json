@@ -252,6 +252,10 @@
       }
     }
   },
+  "from_image": "From the image",
+  "@from_image": {
+    "description": "Support hint: small line at the bottom of the card when the extension was read in the member's screenshot, not in the message."
+  },
   "dismiss": "Dismiss",
   "@dismiss": {
     "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)."
@@ -622,6 +626,10 @@
   "health.sent": "Sent",
   "@health.sent": {
     "description": "Health figure under Hints: support hints sent since the bot started."
+  },
+  "health.from_images": "From images",
+  "@health.from_images": {
+    "description": "Health figure under Hints: of the support hints sent since the bot started, those about an extension read in a member's screenshot."
   },
   "health.dismissed": "Dismissed",
   "@health.dismissed": {

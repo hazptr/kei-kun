@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Limits of the false-positive controls (ADR 0011 §8).
@@ -24,6 +25,7 @@ type Matcher struct {
 type node struct {
 	next map[string]*node
 	end  bool     // a form ends here
+	caps bool     // a name of that form is written in capitals
 	pkgs []string // the packages of that form, sorted; none for a blocker
 	size int      // letters and digits of that form
 }
@@ -49,16 +51,17 @@ type span struct {
 // spellings, except one that is another extension's own name.
 func New(exts []Extension, ignore []string) *Matcher {
 	owners, blockers := owners(exts, ignore)
+	caps := capitalForms(exts)
 	root := &node{}
 	for f, pkgs := range owners {
 		if len(pkgs) > MaxShared {
 			pkgs = nil
 		}
-		root.insert(f, pkgs)
+		root.insert(f, pkgs, caps[f])
 	}
 	for f := range blockers {
 		if owners[f] == nil {
-			root.insert(f, nil)
+			root.insert(f, nil, false)
 		}
 	}
 	return &Matcher{root: root}
@@ -114,6 +117,26 @@ func joinedNames(exts []Extension) map[string][]string {
 	return named
 }
 
+// capitalForms are the forms of exts' names written in capitals.
+func capitalForms(exts []Extension) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range exts {
+		for _, name := range e.Names {
+			if inCapitals(name) {
+				for _, f := range forms(name) {
+					out[f] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// inCapitals reports whether s has capitals and no small letter. A script without case has neither.
+func inCapitals(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsUpper) && !strings.ContainsFunc(s, unicode.IsLower)
+}
+
 func appendNew(pkgs []string, pkg string) []string {
 	if slices.Contains(pkgs, pkg) {
 		return pkgs
@@ -121,8 +144,8 @@ func appendNew(pkgs []string, pkg string) []string {
 	return append(pkgs, pkg)
 }
 
-// insert adds form f, words separated by spaces, owned by pkgs.
-func (n *node) insert(f string, pkgs []string) {
+// insert adds form f, words separated by spaces, owned by pkgs; caps: one of its names is in capitals.
+func (n *node) insert(f string, pkgs []string, caps bool) {
 	for w := range strings.SplitSeq(f, " ") {
 		if n.next == nil {
 			n.next = map[string]*node{}
@@ -132,7 +155,7 @@ func (n *node) insert(f string, pkgs []string) {
 		}
 		n = n.next[w]
 	}
-	n.end = true
+	n.end, n.caps = true, caps
 	if pkgs != nil {
 		n.pkgs = slices.Sorted(slices.Values(pkgs))
 	}
@@ -180,19 +203,24 @@ var screenTail = regexp.MustCompile(`(?:\s*(?:\([^()]*\)|\[[^\[\]]*\]|[vV]?\d+(?
 // Screen returns the packages named by lines, a screen's text as read (ADR 0028 §6), in order of
 // first appearance. A line is split at • and ·; a part names an extension when the whole part is
 // one of its names, a bracket or a version at its end aside. A name inside a longer text names
-// nothing: on a screen that is a title or a comic's lettering. A nil Matcher finds nothing.
+// nothing: on a screen that is a title or a comic's lettering. Nor does one in capitals on a line that
+// isn't split, unless the extension writes its name so: that is lettering or a credit. A nil Matcher
+// finds nothing.
 func (m *Matcher) Screen(lines []string) []string {
 	if m == nil || m.root == nil {
 		return nil
 	}
 	var out []string
 	for _, line := range lines {
-		for _, part := range strings.FieldsFunc(line, func(r rune) bool { return r == '•' || r == '·' }) {
-			f := m.whole(part)
+		split := strings.ContainsFunc(line, isSeparator)
+		for _, part := range strings.FieldsFunc(line, isSeparator) {
+			name := part
+			f := m.whole(name)
 			if f == nil {
-				f = m.whole(screenTail.ReplaceAllString(part, ""))
+				name = screenTail.ReplaceAllString(part, "")
+				f = m.whole(name)
 			}
-			if f == nil {
+			if f == nil || !split && !f.caps && inCapitals(name) {
 				continue
 			}
 			for _, p := range f.pkgs {
@@ -202,6 +230,9 @@ func (m *Matcher) Screen(lines []string) []string {
 	}
 	return out
 }
+
+// isSeparator reports what stands between the parts of a screen's line.
+func isSeparator(r rune) bool { return r == '•' || r == '·' }
 
 // whole is the form s is, however its words are split; nil for none.
 func (m *Matcher) whole(s string) *node {

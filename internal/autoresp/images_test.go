@@ -200,7 +200,7 @@ func TestImageAnswers(t *testing.T) {
 	}
 }
 
-// TestImageNotRead: nothing is handed to the reader for a message no rule could answer.
+// TestImageNotRead: the image of a message no rule could answer isn't wanted.
 func TestImageNotRead(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -218,24 +218,23 @@ func TestImageNotRead(t *testing.T) {
 	e.post(chanA, "", roles(exemptRole))
 	e.post(chanA, "", func(m *core.Message, _ *discord.Message) { m.Claimed = "tags" })
 	e.post(chanA, "", func(_ *core.Message, dm *discord.Message) { dm.Author.Bot = true })
-	e.post(chanA, "", func(_ *core.Message, dm *discord.Message) { dm.Attachments[0].Filename = "SPOILER_x.png" })
 	e.post(chanA, "hello", roles(exemptRole))
 	if v := e.step(chanA, "hello", withImage); v != core.Claim {
 		t.Errorf("typed text: verdict %v, want claim: it is answered at once", v)
 	}
 	e.settle()
-	e.m.cool.Pause(chanA, e.clk.now())
-	e.post(chanA, "")
-	e.clk.advance(time.Hour)
 	e.resave(id, in, "0s", false)
 	e.post(chanA, "")
-	if n := len(e.images.submitted); n != 0 {
-		t.Errorf("%d images handed over", n)
+	if n := e.images.taken; n != 0 {
+		t.Errorf("%d images wanted", n)
 	}
 	e.resave(id, in, "0s", true)
 	e.post(chanA, "")
-	if n := len(e.images.submitted); n != 1 {
-		t.Errorf("%d images handed over, want 1", n)
+	e.settle()
+	e.m.cool.Pause(chanA, e.clk.now())
+	e.post(chanA, "")
+	if n := e.images.taken; n != 2 {
+		t.Errorf("%d images wanted, want 2: in a paused channel too", n)
 	}
 }
 
@@ -274,6 +273,55 @@ func TestImageLateRules(t *testing.T) {
 	e.images.says()
 	e.post(chanA, "")
 	e.wantSent("an error, no text", 1)
+}
+
+// TestImageAnswered: a rule that matches has answered the image, so no hint follows: in its cooldown, in
+// a channel paused meanwhile and with nothing to send too, as with typed text. None matching, or in
+// Shadow, hasn't.
+func TestImageAnswered(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	in := image("blocked", "HTTP error 403", "x")
+	in.Cooldown = "1h"
+	e.add(in)
+	empty := image("empty", `HTTP error 40(4?)\b`, "{1}")
+	empty.MatchType = MatchRegex
+	e.add(empty)
+	e.start()
+	want := func(when string, answered bool, line string) {
+		t.Helper()
+		e.images.says(line)
+		e.images.answered = nil
+		e.post(chanA, "")
+		if got := e.images.answered; !slices.Equal(got, []bool{answered}) {
+			t.Errorf("%s: answered %v, want %v", when, got, answered)
+		}
+	}
+	want("sent", true, "HTTP error 403")
+	want("in the cooldown", true, "HTTP error 403")
+	want("nothing to send", true, "HTTP error 40")
+	want("no rule matches", false, "HTTP error 500")
+	e.wantSent("once", 1)
+	e.clk.advance(2 * time.Hour)
+	e.images.hold = true
+	e.post(chanA, "")
+	e.images.says("HTTP error 403")
+	e.m.cool.Pause(chanA, e.clk.now())
+	e.images.answered = nil
+	e.images.release()
+	if !slices.Equal(e.images.answered, []bool{true}) {
+		t.Errorf("paused meanwhile: answered %v", e.images.answered)
+	}
+	e.wantSent("paused meanwhile", 1)
+	e.images.hold = false
+	e.clk.advance(24 * time.Hour)
+	e.m.EnterShadow()
+	want("Shadow", false, "HTTP error 403")
+	e.images.taken = 0
+	e.post(chanA, "HTTP error 403")
+	if e.images.taken != 0 {
+		t.Error("Shadow wants the image of a text it logged an answer to")
+	}
 }
 
 // TestImageCaptures: an answer repeats a capture's first line, cut, and nothing in it links, pings

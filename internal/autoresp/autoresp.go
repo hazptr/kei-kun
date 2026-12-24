@@ -78,7 +78,6 @@ type peopleResolver interface {
 // imageService reads the text in images (imagetext.Service).
 type imageService interface {
 	State() imagetext.State
-	Submit(img imagetext.Image, done func(context.Context, imagetext.Text, error)) bool
 	Read(ctx context.Context, img []byte) (imagetext.Text, error)
 }
 
@@ -154,6 +153,7 @@ var (
 	_ core.Permissioned = (*Module)(nil)
 	_ core.Capable      = (*Module)(nil)
 	_ core.Scoped       = (*Module)(nil)
+	_ imagetext.Taker   = (*Module)(nil)
 )
 
 // New returns the module.

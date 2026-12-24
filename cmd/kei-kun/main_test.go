@@ -237,12 +237,35 @@ func TestBuildHost(t *testing.T) {
 	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
+	wantOrder(t, &built, []string{"antispam", "tags", "autoresp", "github", "imagetext", "levels"}, []string{"autoresp", "github"})
 	stopHost(t, h, posts)
 	if _, err := os.Stat(cfg.HealthFile); !os.IsNotExist(err) {
 		t.Errorf("health report left after shutdown (stat: %v)", err)
 	}
 	if errs := logs.errors(); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
+	}
+}
+
+// wantOrder checks the order of the chain's steps and of the modules an image's text goes to.
+func wantOrder(tb testing.TB, built *builtHost, chain, takers []string) {
+	tb.Helper()
+	name := func(v any) string {
+		m, ok := v.(core.Module)
+		if !ok {
+			tb.Fatalf("%T is no module", v)
+		}
+		return m.Name()
+	}
+	steps, gets := make([]string, len(built.chain)), make([]string, len(built.takers))
+	for i, s := range built.chain {
+		steps[i] = name(s)
+	}
+	for i, t := range built.takers {
+		gets[i] = name(t)
+	}
+	if !slices.Equal(steps, chain) || !slices.Equal(gets, takers) {
+		tb.Errorf("chain %v, takers %v; want %v, %v", steps, gets, chain, takers)
 	}
 }
 

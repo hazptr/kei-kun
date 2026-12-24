@@ -97,33 +97,42 @@ func (l *logBuf) String() string {
 	return l.b.String()
 }
 
-// fakeReader is the image reader: each image reads as lines. Submit runs done at once, or keeps it
-// for release while hold is set.
+// fakeReader is the image reader: each image reads as lines. Its step hands a wanted image's text over
+// at once, or keeps it for release while hold is set.
 type fakeReader struct {
 	state imagetext.State
 	lines []imagetext.Line
 	err   error
 	hold  bool
 
-	submitted []imagetext.Image
-	held      []func()
-	read      [][]byte
+	taken    int    // images wanted
+	answered []bool // what the takers said of each text
+	held     []func()
+	read     [][]byte
 }
 
 func (f *fakeReader) State() imagetext.State { return f.state }
 
-func (f *fakeReader) Submit(img imagetext.Image, done func(context.Context, imagetext.Text, error)) bool {
-	if f.state != imagetext.StateRunning {
-		return false
+// step is the image reader's step after t's, of a message with an image.
+func (f *fakeReader) step(ctx context.Context, t imagetext.Taker, msg *core.Message) {
+	if f.state != imagetext.StateRunning || msg.Claimed != "" {
+		return
 	}
-	f.submitted = append(f.submitted, img)
-	run := func() { done(context.Background(), imagetext.Text{Lines: f.lines}, f.err) }
+	take := t.TakeImage(msg)
+	if take == nil {
+		return
+	}
+	f.taken++
+	run := func() {
+		if f.err == nil {
+			f.answered = append(f.answered, take(ctx, imagetext.Text{Lines: f.lines}))
+		}
+	}
 	if f.hold {
 		f.held = append(f.held, run)
 	} else {
 		run()
 	}
-	return true
 }
 
 func (f *fakeReader) release() {

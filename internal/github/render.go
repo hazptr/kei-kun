@@ -94,9 +94,17 @@ type HintIssue struct {
 }
 
 // HintReply is a support hint (§9): up to 3 issues, open ones before fixed ones, as a reply to replyTo by author that
-// pings nobody, with the Dismiss button for author in thread (0 outside a thread).
-func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue) discord.MessageCreate {
-	m := reply(replyTo, []discord.Embed{newRenderer(core.Msg.English).hint(issues)})
+// pings nobody, with the Dismiss button for author in thread (0 outside a thread). With fromImage the
+// extension was read in replyTo's image: the embed's footer says so, and the hint isn't sent when
+// replyTo is gone, since nothing would show what it is about.
+func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue, fromImage bool) discord.MessageCreate {
+	r := newRenderer(core.Msg.English)
+	e := r.hint(issues)
+	if fromImage {
+		e.Footer = &discord.EmbedFooter{Text: r.text(msgFromImage())}
+	}
+	m := reply(replyTo, []discord.Embed{e})
+	m.MessageReference.FailIfNotExists = fromImage
 	m.Components = []discord.LayoutComponent{discord.NewActionRow(
 		discord.NewSecondaryButton(msgDismiss().English(), dismissID(author, thread)),
 	)}
@@ -117,7 +125,8 @@ func message(embeds ...discord.Embed) discord.MessageCreate {
 
 // reply is message as a reply to replyTo, without a ping (RepliedUser false). disgo drops
 // fail_if_not_exists when false (omitempty), so Discord's default applies: a reply to a message
-// deleted meanwhile is refused, and the sender sends it again without the reference (ADR 0011 §6).
+// deleted meanwhile is refused, and the sender sends it again without the reference (ADR 0011 §6)
+// unless FailIfNotExists is set.
 func reply(replyTo snowflake.ID, embeds []discord.Embed) discord.MessageCreate {
 	m := message(embeds...)
 	m.MessageReference = &discord.MessageReference{MessageID: &replyTo}

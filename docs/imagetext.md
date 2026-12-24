@@ -2,8 +2,12 @@
 
 The bot can read the text in members' images, so a feature can answer a screenshot as it answers a
 message ([ADR 0028](adr/0028-text-in-images.md)). A small container beside the bot, the **reader**,
-does the reading, on the host, without a cloud service. It is optional and off by default. [Auto
-responses](autoresp.md#images) use it, in the channels their rules name.
+does the reading, on the host, without a cloud service. It is optional and off by default. Two features use it:
+
+- [Auto responses](autoresp.md#images), in the channels their rules name.
+- [Support hints](github.md#from-images), in every channel under *Issue hint channels*, as soon as the reader runs.
+
+An image is read once for both. A rule that matches it goes first; then there is no hint.
 
 ## Turn it on
 
@@ -14,7 +18,9 @@ grep -c avx2 /proc/cpuinfo
 ```
 
 1. In `.env`: `COMPOSE_PROFILES=ocr`, or `tunnel,ocr` with the dashboard's tunnel.
-2. `docker compose pull && docker compose up -d` (from source: `up -d --build`).
+2. `docker compose pull && docker compose up -d` (from source: `up -d --build`). With support hints on, they
+   answer screenshots from here on; there is no switch for that alone. To watch first, set *Issue hints* to Shadow,
+   which holds back typed hints as well.
 3. The dashboard's Overview shows *Image reader* with `Reader: Running` within a minute.
 
 To turn it off, take `ocr` out of `.env` and run `docker compose rm -sf ocr`.
@@ -32,6 +38,7 @@ least 200 px on its shorter side.
 - **Latin script only.** Other scripts are missed or come out as nonsense.
 - **Not perfect**: small text, heavy compression and photos of a screen lose letters. A line much
   longer than it is high (over 33 times) is read up to there.
+- Only images a feature wants: not those of a message whose text was answered, for one.
 - One image per member in 15 seconds, and 20 waiting. An image that hasn't been started 30 seconds
   after it was posted, or isn't done after 60, is skipped.
 

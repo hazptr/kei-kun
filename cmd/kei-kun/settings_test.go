@@ -547,7 +547,7 @@ func TestQualify(t *testing.T) {
 }
 
 // TestBuildHostSharedDown runs without a database: with shared invalid, no module that uses
-// it is built (nothing touches the nil pool) and the chain is empty.
+// it is built (nothing touches the nil pool) and the chain holds the image reader's step alone.
 func TestBuildHostSharedDown(t *testing.T) {
 	t.Parallel()
 	set := defaultSettings()

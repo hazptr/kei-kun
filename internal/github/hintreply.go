@@ -16,15 +16,19 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
 // hintJob is a hint to send: the issues to show for message by author in channel (a thread
-// when thread), admitted at at; pkgs are the extensions its limits counted (hintedPkgs).
+// when thread), admitted at at; pkgs are the extensions its limits counted (hintedPkgs). image: its
+// image names the extension, not its text.
 type hintJob struct {
 	channel, message, author snowflake.ID
-	thread                   bool
+	thread, image            bool
 	issues                   []hintIssue
 	pkgs                     []hintPkg
 	at                       time.Time
@@ -55,11 +59,8 @@ func (m *Module) hintChannel(s *Settings, ch snowflake.ID) (ok, thread bool, nam
 
 // onHints is the hints' part of the chain step (§9). It never waits on Discord or GitHub (ADR
 // 0014 §1): it reads the message, the settings, the caches (a thread's parent and name, the
-// staff rule) and the published snapshot (extissues), applies the in-memory limits, and only in a thread
-// whose message they would admit reads the thread's stored limits (one statement, on ctx, which
-// OnMessage bounds with db.Bound). Admitted, it takes the limits and queues the hint on the reply
-// queue, keyed by channel; in trial and in Shadow (which read the stored limits but never write
-// them) it logs the would-be hint instead and queues nothing.
+// staff rule) and the published snapshot (extissues), and offers the hint on ctx, which OnMessage bounds
+// with db.Bound.
 func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) error {
 	open := m.issues.Current()
 	if open.Len() == 0 {
@@ -73,41 +74,123 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	if len(named) == 0 || len(named) > maxHintExtensions {
 		return nil
 	}
-	e := msg.Event
-	author := e.Message.Author.ID
-	now := m.now()
-	if m.limits.isPaused(e.ChannelID, now) {
+	_, err := m.offerHint(ctx, s, open, askedBy(&msg.Event.Message, thread), named, false)
+	return err
+}
+
+// TakeImage implements imagetext.Taker: the image of a message that may get a hint is wanted when its
+// text names no extension. A text that names some decides alone, whatever kept its hint back. No limit
+// is checked before the image is read.
+func (m *Module) TakeImage(msg *core.Message) func(context.Context, imagetext.Text) bool {
+	s := m.settings.Current()
+	open := m.issues.Current()
+	if msg.Claimed != "" || open.Len() == 0 || m.limits.isPaused(msg.Event.ChannelID, m.now()) {
 		return nil
+	}
+	text, thread, ok := m.hintable(&s, msg)
+	if !ok || len(open.Find(text)) > 0 {
+		return nil
+	}
+	a := askedBy(&msg.Event.Message, thread)
+	return func(ctx context.Context, text imagetext.Text) bool { return m.onImage(ctx, a, text.Lines) }
+}
+
+// onImage offers a hint about the one extension the lines read in a's image name; several get none, as
+// a list. The settings, the channel and the snapshot are read again: the image took a while. It reports
+// whether a hint was queued.
+func (m *Module) onImage(ctx context.Context, a hintAsk, lines []imagetext.Line) (answered bool) {
+	s := m.settings.Current()
+	if !m.hinting(&s) {
+		return false
+	}
+	listed, thread, _ := m.hintChannel(&s, a.channel)
+	if !listed {
+		return false
+	}
+	a.thread = thread
+	texts := make([]string, len(lines))
+	for i := range lines {
+		texts[i] = lines[i].Text
+	}
+	open := m.issues.Current()
+	named := open.Screen(texts)
+	if len(named) != 1 {
+		return false
+	}
+	bound, cancel := db.Bound(ctx)
+	defer cancel()
+	answered, err := m.offerHint(bound, &s, open, a, named, true)
+	if err != nil && ctx.Err() == nil { // ctx ends with the bot
+		m.log.ErrorContext(ctx, "hint from image", slog.Uint64("channel", uint64(a.channel)), slog.Any("err", err))
+	}
+	return answered
+}
+
+// hintAsk is a member's message that may get a hint.
+type hintAsk struct {
+	message, channel, author snowflake.ID
+	thread                   bool // channel is one
+	content                  string
+}
+
+func askedBy(msg *discord.Message, thread bool) hintAsk {
+	return hintAsk{message: msg.ID, channel: msg.ChannelID, author: msg.Author.ID, thread: thread, content: msg.Content}
+}
+
+// offerHint gives a a hint about the extensions named, which its image names when image, unless the
+// channel is paused or a limit holds it back: the in-memory ones, and only in a thread whose message
+// they would admit the thread's stored ones (one statement, on ctx, which the caller bounds with
+// db.Bound). Admitted, it takes the limits and queues the hint on the reply queue, keyed by channel; in
+// trial and in Shadow (which read the stored limits but never write them) it logs the would-be hint
+// instead and queues nothing. It reports whether one was queued.
+func (m *Module) offerHint(ctx context.Context, s *Settings, open *extissues.Snapshot, a hintAsk, named []string, image bool,
+) (queued bool, err error) {
+	now := m.now()
+	if m.limits.isPaused(a.channel, now) {
+		return false, nil
 	}
 	waits := m.hintWaits(s)
-	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, aboutPkgs(open, named), thread, waits, now)
+	pkgs := m.hintLimits.mayAdmit(a.channel, a.author, aboutPkgs(open, named), a.thread, waits, now)
 	if len(pkgs) == 0 {
-		return nil
+		return false, nil
 	}
-	if thread {
-		th, err := readThreadHints(ctx, m.stepDB, m.guild, e.ChannelID)
+	if a.thread {
+		th, err := readThreadHints(ctx, m.stepDB, m.guild, a.channel)
 		if err != nil {
-			return fmt.Errorf("hints: %w", err)
+			return false, fmt.Errorf("hints: %w", err)
 		}
 		pkgs = th.free(pkgs)
 	}
 	issues := pickIssues(open, pkgNames(pkgs))
 	hinted, _ := hintedPkgs(issues)
-	if len(issues) == 0 || !m.hintLimits.admit(e.ChannelID, author, hinted, thread, waits, now) {
-		return nil
+	if len(issues) == 0 || !m.hintLimits.admit(a.channel, a.author, hinted, a.thread, waits, now) {
+		return false, nil
 	}
 	j := &hintJob{
-		channel: e.ChannelID, message: e.Message.ID, author: author, thread: thread, issues: issues, pkgs: hinted, at: now,
+		channel: a.channel, message: a.message, author: a.author, thread: a.thread, image: image, issues: issues, pkgs: hinted, at: now,
 	}
 	if m.trialHints(s) {
-		m.trial.add(j)
-		m.log.InfoContext(ctx, "would hint", slog.Uint64("channel", uint64(j.channel)),
-			slog.Uint64("message", uint64(j.message)), slog.String("issues", issueNames(j.issues)))
-		m.would.Record(ctx, wouldAnswer(shadowlog.KindHint, &e.Message, hintLinks(j.issues)))
-		return nil
+		m.wouldHint(ctx, j, a.content)
+		return false, nil
 	}
 	m.queueHint(ctx, j)
-	return nil
+	return true, nil
+}
+
+// wouldHint logs and keeps j, a would-be hint to a message of content.
+func (m *Module) wouldHint(ctx context.Context, j *hintJob, content string) {
+	m.trial.add(j)
+	attrs := []slog.Attr{
+		slog.Uint64("channel", uint64(j.channel)), slog.Uint64("message", uint64(j.message)), slog.String("issues", issueNames(j.issues)),
+	}
+	if j.image {
+		attrs = append(attrs, slog.String("source", "image"))
+	}
+	m.log.LogAttrs(ctx, slog.LevelInfo, "would hint", attrs...)
+	m.would.Record(ctx, shadowlog.Entry{
+		Kind: shadowlog.KindHint, Channel: j.channel, Message: j.message, Content: content, Users: []snowflake.ID{j.author},
+		Detail: shadowlog.Detail{Links: hintLinks(j.issues), Image: j.image},
+	})
 }
 
 // hintable decides whether msg may get a hint at all, before any name is matched: hints run, a
@@ -199,7 +282,8 @@ func (m *Module) hintUnsent(j *hintJob) {
 
 // hint sends j's hint. Hints no longer on, the channel paused, or in a thread the stored limits
 // refusing it now (dismissed, at maxThreadHints, or every extension hinted meanwhile) sends
-// nothing and gives back what the limits counted; so does a send that failed. In a thread the
+// nothing and gives back what the limits counted; so does a send that failed, and one to an image whose
+// message is gone, which is no failure. In a thread the
 // hint sent is stored, one row per extension, on the queue's bookkeeping context, so a hint that
 // went out is stored though its time ran out.
 func (m *Module) hint(ctx context.Context, j *hintJob) error {
@@ -229,15 +313,22 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	for i := range issues {
 		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names, Versions: issues[i].versions}
 	}
-	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown))
+	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown, j.image))
 	if err != nil {
 		m.hintUnsent(j)
-		if errors.Is(err, errPaused) {
+		switch {
+		case errors.Is(err, errPaused):
+			return nil
+		case errors.Is(err, errGone):
+			m.log.DebugContext(ctx, "image gone before its hint", slog.Uint64("channel", uint64(j.channel)))
 			return nil
 		}
 		return err
 	}
 	m.hintsSent.Add(1)
+	if j.image {
+		m.hintsFromImages.Add(1)
+	}
 	if !j.thread {
 		return nil
 	}

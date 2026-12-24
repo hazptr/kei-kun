@@ -97,12 +97,12 @@ func (m *Module) askedBy(ch snowflake.ID, dm *discord.Message) asked {
 // OnMessage implements core.Trigger (ADR 0023): the first rule in match order that is allowed in
 // the channel, isn't kept from the member's roles and matches their message claims it and queues its response; in the rule's
 // cooldown, in a paused channel, or with nothing to send it claims and sends nothing. A member in
-// autoresp.exempt is passed. A message no rule's text matches has its image read, when a rule reads
-// images there, and passes. It reads the rules, the cooldowns and the gateway caches only: no
+// autoresp.exempt is passed, as is a message no rule's text matches: its image may be answered later
+// (TakeImage). It reads the rules, the cooldowns and the gateway caches only: no
 // database, no Discord (ADR 0014 §1). In Shadow it logs what it would answer and passes.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	dm := &msg.Event.Message
-	if msg.Claimed != "" || !reply.MemberText(dm) || dm.Content == "" && len(dm.Attachments) == 0 {
+	if msg.Claimed != "" || !reply.MemberText(dm) || dm.Content == "" {
 		return core.Pass, nil
 	}
 	set := m.rules.Load()
@@ -110,23 +110,9 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		return core.Pass, nil
 	}
 	ch := msg.Event.ChannelID
-	at := m.placeOf(ch)
-	if dm.Member != nil {
-		at.roles = dm.Member.RoleIDs
-	}
-	var (
-		r    *rule
-		text subject
-	)
-	if dm.Content != "" {
-		text = newSubject(dm.Content)
-		r = set.find(&text, at)
-	}
-	if r == nil {
-		m.readImage(set, at, dm)
-		return core.Pass, nil
-	}
-	if m.exempt(dm.Author.ID, dm.Member) {
+	text := newSubject(dm.Content)
+	r := set.find(&text, m.placeOf(ch, dm.Member))
+	if r == nil || m.exempt(dm.Author.ID, dm.Member) {
 		return core.Pass, nil
 	}
 	m.respondTo(ctx, m.askedBy(ch, dm), r, r.captures(&text), false, func(s *extissues.Snapshot) []string {
@@ -138,37 +124,46 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	return core.Claim, nil
 }
 
-// readImage hands dm's image to the reader when a rule of set reads images in at and could answer
-// there. The answer comes later (onImage), so the message passes on.
-func (m *Module) readImage(set *ruleset, at place, dm *discord.Message) {
-	if !set.readsImages(at) || m.cool.Held(at.channel, m.now()) {
-		return
+// TakeImage implements imagetext.Taker: a member's image is wanted where a rule reads images, in a
+// paused channel too (a match there still keeps a hint away), unless a rule matches the message's text,
+// which was answered then, or in Shadow logged.
+func (m *Module) TakeImage(msg *core.Message) func(context.Context, imagetext.Text) bool {
+	dm := &msg.Event.Message
+	set := m.rules.Load()
+	if msg.Claimed != "" || set == nil || !reply.MemberText(dm) {
+		return nil
 	}
-	img, ok := imagetext.FromMessage(dm)
-	if !ok || m.exempt(dm.Author.ID, dm.Member) {
-		return
+	at := m.placeOf(msg.Event.ChannelID, dm.Member)
+	if !set.readsImages(at) {
+		return nil
+	}
+	if dm.Content != "" {
+		if text := newSubject(dm.Content); set.find(&text, at) != nil {
+			return nil
+		}
+	}
+	if m.exempt(dm.Author.ID, dm.Member) {
+		return nil
 	}
 	a := m.askedBy(at.channel, dm)
-	m.images.Submit(img, func(ctx context.Context, text imagetext.Text, err error) {
-		if err == nil { // else counted and logged there
-			m.onImage(ctx, a, at, text.Lines)
-		}
-	})
+	return func(ctx context.Context, text imagetext.Text) bool { return m.onImage(ctx, a, at, text.Lines) }
 }
 
 // onImage answers a's image, of which lines were read, by the first rule in use now that reads images
-// in at and matches them.
-func (m *Module) onImage(ctx context.Context, a asked, at place, lines []imagetext.Line) {
+// in at and matches them. It reports whether one matched: in its cooldown or with nothing to send too,
+// as such a message with typed text is claimed. In Shadow nothing is answered.
+func (m *Module) onImage(ctx context.Context, a asked, at place, lines []imagetext.Line) (answered bool) {
 	set := m.rules.Load()
 	if len(lines) == 0 || !set.readsImages(at) {
-		return
+		return false
 	}
 	s := newImageSubject(lines)
 	r := set.findImage(&s, at)
 	if r == nil {
-		return
+		return false
 	}
 	m.respondTo(ctx, a, r, r.image.captures(&s), true, func(s *extissues.Snapshot) []string { return s.Screen(lineTexts(lines)) })
+	return !m.inShadow
 }
 
 // onScreen is the one extension an image's lines name, "" for none or several.
@@ -235,9 +230,13 @@ func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, im
 	})
 }
 
-// placeOf is ch as the rules' channel lists see it: a thread counts as its parent.
-func (m *Module) placeOf(ch snowflake.ID) place {
+// placeOf is ch as the rules' channel lists see it, a thread counting as its parent, for member, nil
+// for one the event doesn't carry.
+func (m *Module) placeOf(ch snowflake.ID, member *discord.Member) place {
 	p := place{channel: ch}
+	if member != nil {
+		p.roles = member.RoleIDs
+	}
 	c, ok := m.caches.Channel(ch)
 	if !ok {
 		return p

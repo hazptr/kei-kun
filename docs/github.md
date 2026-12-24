@@ -703,7 +703,7 @@ time). It never waits on Discord or GitHub ([ADR 0014](adr/0014-action-queue.md)
 **The worker** reads the settings again, reads the thread's stored limits again (two messages queued
 before the first hint went out: the second finds the first's rows), drops the issues of extensions
 hinted meanwhile, renders the hint and sends it as the references' replies are sent: without a ping,
-once more without `message_reference` when the member's message is gone, the channel paused on
+once more without `message_reference` when the member's message is gone (a hint [from an image](#from-images) isn't), the channel paused on
 `50001` or `50013` (`<#id>: missing permissions` while hints run and the channel is listed). In a
 thread it then stores one row per extension shown with the message that went out, on the queue's
 bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) and stores nothing.
@@ -716,7 +716,7 @@ no would-be hint holds back a real one), is logged at info (`would hint`, `chann
 (*Would hint*: the issues, with a link to the channel, newest first). A fixed issue reads
 `owner/name#123 (fixed: Example Scans 1.6.33)` there, in the log and in the shadow log. Nothing is queued.
 
-**Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent* and *Dismissed* (hints
+**Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent*, *From images* (those of them [from an image](#from-images)) and *Dismissed* (hints
 `Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
 Degraded while hints have nothing to match ([Index](#index)). While hints
 alone are in Shadow, the row's silent switches name it (*Issue hints: Shadow*); a module in Shadow shows the mode
@@ -750,6 +750,26 @@ deletes the hint message through the client's REST API, which needs no permissio
 message. A hint already deleted (`10008` Unknown Message: another press, or a moderator) answers
 `Done.` as an ephemeral follow-up; any other failure is the host's ephemeral error. Answers ping
 nobody. A custom ID naming another thread than the message's is an error and changes nothing.
+
+### From images
+
+With the [image reader](imagetext.md) running, a screenshot gets the same hint ([ADR 0028](adr/0028-text-in-images.md)).
+There is no setting for it: hints read images wherever they run.
+
+- **Which images**: of a message that could get a hint, but whose text (and post's name, for a starter) names no
+  extension. A text that names one, two or a list decides alone, also when a limit or a lack of issues kept its hint
+  back.
+- **Which extension**: exactly one on the whole screen, as a whole line or a whole part between `•` or `·`
+  (`Ongoing • Example Scans (EN)`). A name in capitals alone on its line doesn't count, unless the extension writes
+  it so.
+- **Auto responses first**: when a rule matches the image, in its cooldown too, there is no hint. One in Shadow
+  doesn't hold a hint back.
+- Settings, channel, issues and limits count as they are once the image was read (`onImage`); then the hint takes the
+  way of a typed one (`offerHint`).
+- The card ends in `From the image`. If the message is gone by then nothing is sent, and the limits are given back.
+- Health counts them in *From images*. Shadow logs them with `source=image`, and the shadow log marks them.
+
+To see what would be sent first, set hints to Shadow. That holds back typed hints as well.
 
 ## Fixed replies
 

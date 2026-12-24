@@ -138,7 +138,7 @@ func TestEscaping(t *testing.T) {
 	})
 	r := ItemReply(Ref{Repo: "example-org/app", Item: it}, true)
 	l := SearchReply("example-org/app", []Item{it}, 1)
-	h := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}, Extensions: []string{hostile, "x " + hostile}}})
+	h := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}, Extensions: []string{hostile, "x " + hostile}}}, true)
 	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Title, h.Embeds[0].Description} {
 		if m := mention.FindString(s); m != "" {
 			t.Errorf("%q renders the mention %q", s, m)
@@ -225,7 +225,7 @@ func TestNoPing(t *testing.T) {
 		"reference": ReferenceReply(replyTo, refs, true),
 		"item":      ItemReply(refs[0], true),
 		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
-		"hint":      HintReply(replyTo, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: "@here"}, Extensions: []string{"@here"}}}),
+		"hint":      HintReply(replyTo, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: "@here"}, Extensions: []string{"@here"}}}, true),
 	}
 	for name, m := range msgs {
 		am := m.AllowedMentions
@@ -309,7 +309,7 @@ func TestHintReply(t *testing.T) {
 		{Issue: extissues.Issue{Repo: "example-org/extensions", Number: 7, Title: "No link", URL: "http://github.com/example-org/extensions/issues/7"}, Extensions: []string{"Example Scans"}},
 		{Issue: extissues.Issue{Repo: "example-org/extensions", Number: 8, Title: "Fourth"}, Extensions: []string{"Example Scans"}},
 	}
-	m := HintReply(99, 1215000000000000001, 1215000000000000002, issues)
+	m := HintReply(99, 1215000000000000001, 1215000000000000002, issues, false)
 	if len(m.Embeds) != 1 {
 		t.Fatalf("%d embeds, want one", len(m.Embeds))
 	}
@@ -317,7 +317,7 @@ func TestHintReply(t *testing.T) {
 		b.CustomID != "/github/dismiss/1215000000000000001/1215000000000000002" {
 		t.Errorf("button %+v", b)
 	}
-	if b := hintButton(t, new(HintReply(99, 1215000000000000001, 0, issues))); b.CustomID != "/github/dismiss/1215000000000000001/0" {
+	if b := hintButton(t, new(HintReply(99, 1215000000000000001, 0, issues, false))); b.CustomID != "/github/dismiss/1215000000000000001/0" {
 		t.Errorf("outside a thread: custom ID %q", b.CustomID)
 	}
 	e := m.Embeds[0]
@@ -359,7 +359,7 @@ func TestHintNames(t *testing.T) {
 			`Open issues with # \*Star\* and ` + long[:59] + "…", `\# \*Star\*: r/r#1 T` + "\n" + long[:59] + "…: r/r#2 T",
 		},
 	} {
-		if e := HintReply(1, 2, 0, tt.issues).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
+		if e := HintReply(1, 2, 0, tt.issues, false).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
 			t.Errorf("%s: title %q, body %q; want %q, %q", tt.name, e.Title, e.Description, tt.title, tt.body)
 		}
 	}
@@ -418,7 +418,7 @@ func TestHintFixed(t *testing.T) {
 			`Recently fixed: \*Star\*`, "r/r#1 T\nMake sure you're on **\\*Star\\* 1.\\*6** or newer.",
 		},
 	} {
-		if e := HintReply(1, 2, 0, tt.issues).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
+		if e := HintReply(1, 2, 0, tt.issues, false).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
 			t.Errorf("%s: title %q, body %q; want %q, %q", tt.name, e.Title, e.Description, tt.title, tt.body)
 		}
 	}
@@ -572,11 +572,11 @@ func TestWorstCase(t *testing.T) {
 				Extensions: []string{"a" + long(maxHintName), "b" + long(maxHintName)},
 			}
 		}
-		hint := HintReply(1, maxSnowflake, maxSnowflake, issues)
+		hint := HintReply(1, maxSnowflake, maxSnowflake, issues, true)
 		for i := range issues[1:] { // one open, two fixed: the heading and a version line each besides
 			issues[1+i].Versions = []string{long(100), long(100)}
 		}
-		fixed := HintReply(1, maxSnowflake, maxSnowflake, issues)
+		fixed := HintReply(1, maxSnowflake, maxSnowflake, issues, true)
 		if n := strings.Count(fixed.Embeds[0].Description, "Make sure"); n != 2 {
 			t.Errorf("%s: %d version lines, want 2", name, n)
 		}
@@ -647,7 +647,7 @@ func TestTextRule(t *testing.T) {
 	})
 	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}, true).Embeds[0]
 	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
-	hint := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}, Extensions: []string{title, "x " + title}}}).Embeds[0]
+	hint := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}, Extensions: []string{title, "x " + title}}}, false).Embeds[0]
 	if n := strings.Count(list.Description, "\n"); n != 1 {
 		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)
 	}
@@ -710,7 +710,7 @@ func TestWire(t *testing.T) {
 			t.Errorf("%s sent: %s", key, got[key])
 		}
 	}
-	hint, err := json.Marshal(HintReply(1, 2, 0, []HintIssue{{Extensions: []string{"Example"}}}))
+	hint, err := json.Marshal(HintReply(1, 2, 0, []HintIssue{{Extensions: []string{"Example"}}}, false))
 	if err != nil {
 		t.Fatal(err)
 	}

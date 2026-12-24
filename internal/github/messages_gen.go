@@ -142,6 +142,14 @@ func msgFixedUpdate(count int) core.Msg {
 	}
 }
 
+// msgFromImage: "From the image"
+func msgFromImage() core.Msg {
+	return core.Msg{
+		ID:      "github.from_image",
+		Pattern: "From the image",
+	}
+}
+
 // msgHealthBackfill: "First read"
 func msgHealthBackfill() core.Msg {
 	return core.Msg{
@@ -251,6 +259,14 @@ func msgHealthFixesWaiting() core.Msg {
 	return core.Msg{
 		ID:      "github.health.fixes_waiting",
 		Pattern: "Fixes waiting",
+	}
+}
+
+// msgHealthFromImages: "From images"
+func msgHealthFromImages() core.Msg {
+	return core.Msg{
+		ID:      "github.health.from_images",
+		Pattern: "From images",
 	}
 }
 

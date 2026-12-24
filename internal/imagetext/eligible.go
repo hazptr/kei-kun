@@ -18,34 +18,22 @@ const (
 // spoilerPrefix starts the file name of an attachment its author hid as a spoiler.
 const spoilerPrefix = "SPOILER_"
 
-// Eligible is a message's image to read: its first PNG, JPEG or WebP attachment within the limits
-// that isn't hidden as a spoiler, since an answer would reveal it; nil for none. Embeds, links,
-// stickers and a forward's images are no attachments of the message.
-func Eligible(m *discord.Message) *discord.Attachment {
-	a, _ := eligible(m)
-	return a
-}
-
-// FromMessage is m's image (Eligible) as Submit takes it; false for none.
-func FromMessage(m *discord.Message) (Image, bool) {
-	a, n := eligible(m)
-	if a == nil {
-		return Image{}, false
-	}
-	return Image{URL: a.URL, Author: m.Author.ID, Posted: m.CreatedAt, Several: n > 1}, true
-}
-
-// eligible is m's first image to read and how many it has.
-func eligible(m *discord.Message) (first *discord.Attachment, n int) {
+// fromMessage is m's image to read: its first PNG, JPEG or WebP attachment within the limits that
+// isn't hidden as a spoiler, since an answer would reveal it; false for none. Embeds, links, stickers
+// and a forward's images are no attachments of the message.
+func fromMessage(m *discord.Message) (image, bool) {
+	var img image
+	n := 0
 	for i := range m.Attachments {
 		if a := &m.Attachments[i]; readable(a) {
-			if first == nil {
-				first = a
+			if n == 0 {
+				img = image{url: a.URL, author: m.Author.ID, posted: m.CreatedAt}
 			}
 			n++
 		}
 	}
-	return first, n
+	img.several = n > 1
+	return img, n > 0
 }
 
 func readable(a *discord.Attachment) bool {

@@ -413,13 +413,15 @@ type gatewayState interface {
 }
 
 // builtHost is what buildHost builds: the host, the poster, the shadow log and cmdsync the shutdown and
-// the start use, and started, which saves the feature modules' runs and posts the changed modes once
-// the host has started (featureBuild.afterStart).
+// the start use, the orders tests check, and started, which saves the feature modules' runs and posts the
+// changed modes once the host has started (featureBuild.afterStart).
 type builtHost struct {
 	host    *host.Host
 	posts   *logpost.Poster
 	shadow  *shadowlog.Service
 	sync    *cmdsync.Module
+	chain   []core.Trigger    // the message steps, in order
+	takers  []imagetext.Taker // who may want an image's text, in order
 	started func(ctx context.Context)
 }
 
@@ -467,7 +469,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	// The emoji module's calls and the bot profile's go through the no-retry client; tests' hosts
 	// have none and use the client's (a fake).
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
-	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
+	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: noRetry, log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), postHere: newPostHere(client, pick, log),
@@ -526,7 +528,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err := h.Chain(chain...); err != nil {
 		return builtHost{}, fmt.Errorf("chain: %w", err)
 	}
-	return builtHost{host: h, posts: posts, shadow: shadow, sync: sync, started: func(ctx context.Context) {
+	return builtHost{host: h, posts: posts, shadow: shadow, sync: sync, chain: chain, takers: takers, started: func(ctx context.Context) {
 		fb.afterStart(ctx, pool, guild, posts, pick)
 	}}, nil
 }
@@ -558,9 +560,10 @@ type featureDeps struct {
 }
 
 // featureModules builds the feature modules in their modes through fb (or their stand-ins), in
-// the order they register; chain is their message steps in chain order, pages their dashboard
-// sections in navigation order (a stand-in has neither).
-func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, pages []webapi.Provider) {
+// the order they register, and hands the image reader its takers; chain is their message steps and the
+// image reader's in chain order, takers who may want an image's text in the order they get it, pages
+// their dashboard sections in navigation order (a stand-in has none of these).
+func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, takers []imagetext.Taker, pages []webapi.Provider) {
 	// Built before modlog, which asks it who posts what is done outside the bot; registered further down.
 	modMod, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
 		mod.Section{People: d.ppl, Read: d.read}, d.global, d.log)
@@ -597,11 +600,28 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
 	repoMods, refs, ghPages := repoModules(fb, d)
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
+	// The image reader's step, after those that read a message's text (ADR 0028 §3).
+	chain = append(chain, d.images)
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.postHere, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	emMod, emPages := emojiModule(fb, d)
 	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
-	return mods, chain, pages
+	// An image's text goes to the rules, then to the hints.
+	takers = imageTakers(arStep, refs)
+	d.images.SetTakers(takers...)
+	return mods, chain, takers, pages
+}
+
+// imageTakers are those of steps, in order, that may want the text in a message's image; a module that
+// isn't built has no step.
+func imageTakers(steps ...[]core.Trigger) []imagetext.Taker {
+	var out []imagetext.Taker
+	for _, s := range slices.Concat(steps...) {
+		if t, ok := s.(imagetext.Taker); ok {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // emojiModule is the emoji module in its mode and its dashboard section, or its stand-in while

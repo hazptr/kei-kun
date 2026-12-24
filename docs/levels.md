@@ -11,7 +11,7 @@ member's XP with `/xp` or on their page.
 
 ## Earning XP
 
-The module is the message chain's last step, after anti-spam and `github`'s references: it sees
+The module is the message chain's last step, after anti-spam, `github`'s references and the image reader's: it sees
 every message anti-spam lets through. Spam anti-spam acts on is dropped before it and earns
 nothing; with anti-spam in Shadow nothing is dropped and the cooldown is the only limit. A
 message another step claimed (a tag's answer) still earns XP. The step always passes, makes no

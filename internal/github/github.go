@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -92,6 +93,8 @@ type Module struct {
 	hintLimits *hintLimits  // the hints' in-memory limits (§9)
 	trial      trialLog     // the last would-be hints in trial
 	hintsSent  atomic.Int64 // hints sent since the start
+	// hintsFromImages counts those of them about an extension an image names.
+	hintsFromImages atomic.Int64
 	// hintsDismissed counts the hints Dismiss deleted since the start.
 	hintsDismissed atomic.Int64
 	// scopeMisses counts the authors the cache couldn't resolve for a scope since the start: they
@@ -146,6 +149,7 @@ var (
 	_ core.Capable      = (*Module)(nil)
 	_ core.Scoped       = (*Module)(nil)
 	_ webapi.Provider   = (*Module)(nil)
+	_ imagetext.Taker   = (*Module)(nil)
 )
 
 // Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
@@ -329,13 +333,14 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 	return m.catalogSrc.Configured()
 }
 
-// repliesHealth adds the hints' figures (sent and dismissed since the start), what was only logged
+// repliesHealth adds the hints' figures (sent, from images and dismissed since the start), what was only logged
 // (in Shadow the reference replies, in trial or Shadow the last would-be hints), a problem per
 // paused channel picked for references, hints or fixed replies, and the reply queue.
 func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health) {
 	if s.Hints != HintsOff {
 		h.Groups = append(h.Groups, core.Group{Title: msgHealthHints(), Figures: []core.Figure{
 			{Label: msgHealthSent(), Value: core.Count(m.hintsSent.Load())},
+			{Label: msgHealthFromImages(), Value: core.Count(m.hintsFromImages.Load())},
 			{Label: msgHealthDismissed(), Value: core.Count(m.hintsDismissed.Load())},
 		}})
 	}
