@@ -884,6 +884,9 @@ the PATCH decides what each change needs itself.
 | `GET /api/access/check/{user}` | One member as Discord has them now: `person`, `owner`, `admin`, `roles`, `groups`, `fallback`, `caps` (`ok`, `missing`, and why: `owner`, `admin`, `groups`, `roles`, `everyone`, `hand`) and `scopes` (`in`). `404` for a user who isn't a member, `503` while Discord can't be asked. |
 | `GET /api/access/history` | The group's revisions newest first: `items` (`revision`, `at`, `by`, `via`, `changes`: one line per record changed), `next` and `people`; `?before=` and `?limit=`. |
 
+A custom group's row names the records that use it (`usedBy`). The built-in groups are what the defaults use, so
+theirs counts what their members have, Staff's included for Moderators: "Permissions: 39, exceptions: 7".
+
 The audit row's summary lists the changes (`access saved: revision 4: Staff: + @Mods`); a refused
 or unchanged request says so.
 

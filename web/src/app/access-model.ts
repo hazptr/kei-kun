@@ -294,6 +294,11 @@ export function newGroupId(access: Access, name: string): string {
   }
 }
 
+/** Whether the members of `group` have what `g` gives. Moderators are Staff, whose own roles don't name
+ * theirs. */
+export const inGrant = (g: Pick<Grant, "groups">, group: string): boolean =>
+  g.groups.includes(group) || (group === GroupModerators && g.groups.includes(GroupStaff));
+
 /** The roles with the permission `id` that can't open the dashboard, and the grant that lets them;
  * undefined when every one can. */
 export function withoutDashboard(
@@ -302,9 +307,6 @@ export function withoutDashboard(
 ): { readonly roles: readonly string[]; readonly grant: Grant } | undefined {
   const grantOf = (cap: string) =>
     access.declarers.flatMap((d) => d.caps).find((c) => c.id === cap)?.grant;
-  // Moderators are Staff, whose own roles don't name theirs.
-  const inGrant = (g: Grant, group: string) =>
-    g.groups.includes(group) || (group === GroupModerators && g.groups.includes(GroupStaff));
   const rolesOf = (g: Grant) => [
     ...g.roles,
     ...access.groups.filter((x) => inGrant(g, x.id)).flatMap((x) => x.roles),

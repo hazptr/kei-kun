@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Access, Grant, Patch } from "@/api/gen/accessapi";
 import { ApiError } from "@/app/api";
 import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import { realAccess } from "@/test/real";
 import { accessDoc, accessGet } from "./access-fixtures";
 
 function renderAccess(doc: Access, over: Parameters<typeof fakeApi>[0] = {}, path = "/access#mod") {
@@ -119,6 +120,14 @@ describe("access page", () => {
       expect(screen.getByText(id, { selector: "code" })).toBeDefined();
     }
     await user.click(screen.getByRole("switch", { name: "Show setting IDs" }));
+  });
+
+  it("counts what a built-in group is used for, the defaults included", async () => {
+    renderAccess(realAccess);
+    await screen.findByRole("heading", { name: "Groups" });
+    expect(row("Staff").textContent).toContain("Permissions: 32, exceptions: 7");
+    expect(row("Moderators").textContent).toContain("Permissions: 39, exceptions: 7");
+    expect(screen.queryByText("Not used")).toBeNull();
   });
 
   it("names what uses a group, and makes a new one's ID from its name", async () => {

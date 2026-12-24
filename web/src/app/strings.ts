@@ -217,6 +217,7 @@ const messages = {
   "access.group.name": "Name",
   "access.group.roles": "Roles of {group}",
   "access.group.usedBy": "Used by: {list}",
+  "access.group.uses": "Permissions: {caps}, exceptions: {scopes}",
   "access.group.unused": "Not used",
   "access.group.delete": "Delete {group}",
   "access.group.deleteUsed": "In use: remove it from permissions and exceptions first",

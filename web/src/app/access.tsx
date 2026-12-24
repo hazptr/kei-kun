@@ -26,6 +26,7 @@ import {
   fieldMessages,
   GroupModerators,
   GroupStaff,
+  inGrant,
   moderatorsEmpty,
   newGroupId,
   pickableRoles,
@@ -304,6 +305,20 @@ function labelOf(access: Access, id: string): string {
   return all.find((x) => x.id === id)?.label ?? id;
 }
 
+/** What uses a group. The records that name one (usedBy) leave out the defaults, which use the built-in
+ * groups for most permissions: of those, how many its members have. */
+function groupUse(access: Access, { id, builtin, usedBy }: Group): string {
+  if (!builtin) {
+    return usedBy.length === 0
+      ? t("access.group.unused")
+      : t("access.group.usedBy", { list: list(usedBy.map((x) => labelOf(access, x))) });
+  }
+  const all = access.declarers;
+  const caps = all.flatMap((d) => d.caps).filter((c) => inGrant(c.grant, id)).length;
+  const scopes = all.flatMap((d) => d.scopes).filter((x) => inGrant(x.members, id)).length;
+  return caps + scopes === 0 ? t("access.group.unused") : t("access.group.uses", { caps, scopes });
+}
+
 function GroupRow({
   access,
   group,
@@ -350,13 +365,7 @@ function GroupRow({
           {group.builtin && <Badge variant="secondary">{t("access.group.builtin")}</Badge>}
         </span>
         {showKeys && <code className="text-muted-foreground text-xs">{group.id}</code>}
-        <p className="text-muted-foreground text-xs">
-          {group.usedBy.length === 0
-            ? t("access.group.unused")
-            : t("access.group.usedBy", {
-                list: list(group.usedBy.map((id) => labelOf(access, id))),
-              })}
-        </p>
+        <p className="text-muted-foreground text-xs">{groupUse(access, group)}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         {access.manage && !group.builtin && (
