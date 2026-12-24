@@ -1,6 +1,7 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 import "@/app/App"; // before a section, which the app's shell finds
+import { CapMemberData } from "@/api/gen/dashboard";
 import type { Cases } from "@/api/gen/mod";
 import type { MemberEvent, Profile } from "@/api/gen/modlog";
 import { section as modSection } from "@/sections/mod/routes";
@@ -38,6 +39,19 @@ function event(over: Partial<MemberEvent>): MemberEvent {
 }
 
 describe("member page in en-XA", () => {
+  it("leaves no English in Delete data", async () => {
+    renderApp(
+      fakeApi({
+        me: () => Promise.resolve({ ...me({}), caps: ["dashboard.use", CapMemberData] }),
+        get: <T,>() => Promise.resolve({ items: [] } as T),
+      }),
+      { path: `/members/${ana}` },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: pseudo("Delete data") }));
+    await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), [ana, "Helper", "Rowan"]);
+  });
+
   it("leaves no English", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-13T18:00:00Z") });
     const profile: Profile = {

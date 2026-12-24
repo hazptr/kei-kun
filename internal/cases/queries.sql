@@ -232,3 +232,7 @@ WHERE guild_id = sqlc.arg(guild_id)
   AND created_at >= now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond'
 ORDER BY created_at, number
 LIMIT 1;
+
+-- name: DeleteMember :exec
+-- A temporary ban still in force keeps its case, which its end closes.
+DELETE FROM cases WHERE target_id = sqlc.arg(target_id) AND NOT (action = 'tempban' AND active);

@@ -426,3 +426,12 @@ SELECT * FROM mod_audit_cursors WHERE guild_id = sqlc.arg(guild_id);
 INSERT INTO mod_audit_cursors (guild_id, action_type, last_id)
 SELECT sqlc.arg(guild_id)::bigint, t, sqlc.arg(last_id)::bigint FROM unnest(sqlc.arg(action_types)::integer[]) AS t
 ON CONFLICT (guild_id, action_type) DO UPDATE SET last_id = excluded.last_id;
+
+-- name: DeleteEndedUnbans :exec
+-- A pending one stays: it lifts the ban.
+DELETE FROM scheduled_actions WHERE action = 'unban' AND target_id = sqlc.arg(target_id) AND state <> 'pending';
+
+-- name: BlankPurges :exec
+-- Takes a member, and the text looked for in their messages, out of the purges of them.
+UPDATE mod_channel_actions SET details = details #- '{purge,filters,member}' #- '{purge,filters,contains}'
+WHERE action = 'purge' AND details #>> '{purge,filters,member}' = sqlc.arg(member)::bigint::text;

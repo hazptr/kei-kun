@@ -63,3 +63,13 @@ func trimRows(ctx context.Context, q db.DBTX, guild snowflake.ID, cutoff time.Ti
 	}
 	return n, nil
 }
+
+// DeleteMember deletes the stored entries that name member. A running Service writes the waiting ones
+// first (Settle).
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteMember(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's shadow log entries: %w", err)
+	}
+	return nil
+}

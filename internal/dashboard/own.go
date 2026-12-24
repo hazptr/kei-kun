@@ -20,7 +20,7 @@ type ownRoute struct {
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3, ADR 0018 §1), each with its Cap:
 // /api/me and sign-out for any live session, /api/status, /api/audit, /api/binding,
-// /api/members (ADR 0013 §3), /api/emoji, /api/restart and, with a modules view (Deps.Modules), /api/modules
+// /api/members (ADR 0013 §3), /api/emoji, /api/restart, a member's data (Deps.MemberData) and, with a modules view (Deps.Modules), /api/modules
 // (ADR 0020 §4, §5) under their capabilities, the Access page's (Deps.AccessPage), and the public
 // routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
@@ -42,6 +42,12 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 	}
 	if d.modes != nil { // its Cap is the settings section's, declared where the bot has one
 		routes = append(routes, read(PathModules, capSettingsView, d.modules))
+	}
+	if d.data != nil {
+		routes = append(routes, ownRoute{e: webapi.Endpoint{
+			Method: http.MethodPost, Path: PathMemberData, Kind: webapi.KindChange, Cap: CapMemberData,
+			Timeout: memberDataTimeout, Serve: d.deleteMemberData,
+		}})
 	}
 	if d.page != nil {
 		for _, e := range d.page.Endpoints() {

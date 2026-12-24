@@ -341,3 +341,18 @@ func (p pgChanges) memberChanges(ctx context.Context, user snowflake.ID, n int) 
 	}
 	return out, nil
 }
+
+// Settle writes the unsaved XP, so that a member's rows can be deleted with none of theirs left to be
+// written after.
+func (m *Module) Settle(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, changeWait)
+	defer cancel()
+	if !m.acquire(ctx) {
+		return fmt.Errorf("%w: a save is running", errXPUnsaved)
+	}
+	defer m.release()
+	if err := m.flushHeld(ctx); err != nil {
+		return fmt.Errorf("%w: %w", errXPUnsaved, err)
+	}
+	return nil
+}

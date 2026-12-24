@@ -284,7 +284,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 	for _, p := range []string{
 		"/auth/login", "/auth/callback", dashboard.PathMe, dashboard.PathStatus, dashboard.PathAudit,
 		dashboard.PathBinding, dashboard.PathMembers, dashboard.PathEmoji, dashboard.PathLogout, dashboard.PathSetup, dashboard.PathBrand,
-		dashboard.PathModules, dashboard.PathRestart, accessapi.PathAccess, accessapi.PathCheck, accessapi.PathHistory,
+		dashboard.PathModules, dashboard.PathRestart, dashboard.PathMemberData, accessapi.PathAccess, accessapi.PathCheck, accessapi.PathHistory,
 	} {
 		if !paths[p] {
 			t.Errorf("own route %s not walked", p)

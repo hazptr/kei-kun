@@ -8,6 +8,24 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
+// msgAuditMemberData: "Deleted the data of {id}"
+func msgAuditMemberData(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_member_data",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Deleted the data of {id}",
+	}
+}
+
+// msgAuditMemberDataAll: "Deleted the data of {id}, moderation history too"
+func msgAuditMemberDataAll(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_member_data_all",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Deleted the data of {id}, moderation history too",
+	}
+}
+
 // msgAuditRestart: "Restart requested"
 func msgAuditRestart() core.Msg {
 	return core.Msg{
@@ -109,6 +127,22 @@ func msgCapHealthHelp() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_health_help",
 		Pattern: "See each feature's and service's health on the overview.",
+	}
+}
+
+// msgCapMemberData: "Delete member data"
+func msgCapMemberData() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_member_data",
+		Pattern: "Delete member data",
+	}
+}
+
+// msgCapMemberDataHelp: "Delete what the bot keeps about a member."
+func msgCapMemberDataHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_member_data_help",
+		Pattern: "Delete what the bot keeps about a member.",
 	}
 }
 

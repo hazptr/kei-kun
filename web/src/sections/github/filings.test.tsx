@@ -52,6 +52,24 @@ describe("the filings", () => {
     filed.getByText("Closed");
   });
 
+  it("keeps an issue without the member whose data was deleted", async () => {
+    const gone = { userId: "0", title: "" };
+    const { api } = githubApi({
+      [filingsUrl]: filings(filingRow(gone)),
+      [one]: filing({ ...gone, text: "", people: {} }),
+    });
+    const { user } = render(api);
+    const link = await screen.findByRole("link", { name: "F-1042" });
+    const row = within(link.closest("tr") as HTMLElement);
+    row.getByText("Deleted member");
+    row.getByRole("link", { name: /^example\/app#57/ });
+    await user.click(link);
+    await screen.findByRole("heading", { name: "F-1042" });
+    screen.getByText("Deleted member");
+    expect(document.querySelector('a[href="/members/0"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: "Block" })).toBeNull();
+  });
+
   it("filters by state, form and member, in the URL", async () => {
     const { api, calls } = githubApi({
       [`${filingsUrl}?state=failed`]: filings(failed),

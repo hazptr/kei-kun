@@ -306,3 +306,19 @@ type auditRow struct {
 	summary string // "" none
 	at      time.Time
 }
+
+// DeleteMember signs member out, and takes their sign-ins and their ID out of the audit trail; what
+// they did as staff and the deletions stay.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteMemberSessions(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's sessions: %w", err)
+	}
+	if err := qs.DeleteMemberSignIns(ctx, q, queries.DeleteMemberSignInsParams{UserID: id, Route: callbackRoute}); err != nil {
+		return fmt.Errorf("delete a member's sign-ins: %w", err)
+	}
+	if err := qs.BlankMemberAudit(ctx, q, queries.BlankMemberAuditParams{UserID: id, Deletion: PathMemberData}); err != nil {
+		return fmt.Errorf("take a member out of the audit trail: %w", err)
+	}
+	return nil
+}

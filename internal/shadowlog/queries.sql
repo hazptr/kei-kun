@@ -48,3 +48,7 @@ WHERE guild_id = sqlc.arg(guild_id) AND id < sqlc.arg(before)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR at < sqlc.narg(to_at)::timestamptz)
 ORDER BY id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: DeleteMember :exec
+-- The entries about a member, and those whose detail names them.
+DELETE FROM shadow_log WHERE user_ids @> ARRAY[sqlc.arg(user_id)::bigint] OR detail::text ~ ('\m' || sqlc.arg(user_id)::bigint || '\M');

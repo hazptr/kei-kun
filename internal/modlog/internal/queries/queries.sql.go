@@ -140,6 +140,58 @@ func (q *Queries) DeleteAttachmentCopies(ctx context.Context, db DBTX, ids []int
 	return err
 }
 
+const deleteMemberCached = `-- name: DeleteMemberCached :exec
+DELETE FROM message_cache WHERE author_id = $1
+`
+
+func (q *Queries) DeleteMemberCached(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberCached, userID)
+	return err
+}
+
+const deleteMemberCopies = `-- name: DeleteMemberCopies :many
+DELETE FROM attachment_copies WHERE author_id = $1 RETURNING sha256
+`
+
+// The hashes of the files stored, NULL for a copy without one.
+func (q *Queries) DeleteMemberCopies(ctx context.Context, db DBTX, userID int64) ([][]byte, error) {
+	rows, err := db.Query(ctx, deleteMemberCopies, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var sha256 []byte
+		if err := rows.Scan(&sha256); err != nil {
+			return nil, err
+		}
+		items = append(items, sha256)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteMemberEvents = `-- name: DeleteMemberEvents :exec
+DELETE FROM member_events WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberEvents(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberEvents, userID)
+	return err
+}
+
+const deleteMemberLogged = `-- name: DeleteMemberLogged :exec
+DELETE FROM message_log WHERE author_id = $1::bigint
+`
+
+func (q *Queries) DeleteMemberLogged(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberLogged, userID)
+	return err
+}
+
 const deleteMessage = `-- name: DeleteMessage :one
 WITH gone AS (
     DELETE FROM message_cache

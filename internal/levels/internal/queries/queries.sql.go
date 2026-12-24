@@ -258,6 +258,33 @@ func (q *Queries) CreateFlushRow(ctx context.Context, db DBTX, guildID int64) er
 	return err
 }
 
+const deleteMemberChanges = `-- name: DeleteMemberChanges :exec
+DELETE FROM xp_changes WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberChanges(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberChanges, userID)
+	return err
+}
+
+const deleteMemberSyncs = `-- name: DeleteMemberSyncs :exec
+DELETE FROM level_role_syncs WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberSyncs(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberSyncs, userID)
+	return err
+}
+
+const deleteMemberXP = `-- name: DeleteMemberXP :exec
+DELETE FROM xp WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberXP(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberXP, userID)
+	return err
+}
+
 const deleteReward = `-- name: DeleteReward :execrows
 DELETE FROM level_roles WHERE guild_id = $1 AND role_id = $2
 `

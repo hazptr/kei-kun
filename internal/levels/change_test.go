@@ -867,3 +867,63 @@ func TestXPRefusal(t *testing.T) {
 		}
 	}
 }
+
+// TestDeleteMember: after Settle, a member's deleted rows aren't written back, whether their unsaved XP was
+// in the buffer or in a batch kept after a failed save; another member's stay, and the next message
+// counts from nothing.
+func TestDeleteMember(t *testing.T) {
+	t.Parallel()
+	for name, fails := range map[string]bool{"buffer": false, "failed batch": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pool := testdb.Pool(t)
+			h := changeHarness(t, pool)
+			putXP(t, pool, discordtest.GuildID, member1, 100, false)
+			h.say(t, member1, chanA)
+			h.say(t, member2, chanA)
+			if fails {
+				h.m.db = &flakyFlush{flushDB: h.m.db, before: failOnce()}
+				if err := h.m.flush(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.m.Settle(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := xpOf(t, pool, member1); got != 100+award1 {
+				t.Errorf("settled at %d XP, want %d", got, 100+award1)
+			}
+			if err := DeleteMember(t.Context(), pool, member1); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.m.flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if gone, other := xpOf(t, pool, member1), xpOf(t, pool, member2); gone != 0 || other != award1 {
+				t.Errorf("after a flush %d and %d XP, want 0 and %d", gone, other, award1)
+			}
+			h.say(t, member1, chanA)
+			if err := h.m.flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := xpOf(t, pool, member1); got != award1 {
+				t.Errorf("the next message makes %d XP, want %d", got, award1)
+			}
+		})
+	}
+}
+
+// TestSettleBusy: Settle fails while a save goes on for longer than it waits.
+func TestSettleBusy(t *testing.T) {
+	t.Parallel()
+	h := changeHarness(t, testdb.Pool(t))
+	if !h.m.acquire(t.Context()) {
+		t.Fatal("not acquired")
+	}
+	defer h.m.release()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := h.m.Settle(ctx); !errors.Is(err, errXPUnsaved) {
+		t.Errorf("Settle = %v, want errXPUnsaved", err)
+	}
+}

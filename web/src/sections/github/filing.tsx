@@ -32,7 +32,7 @@ import {
   removePath,
   retryPath,
 } from "./filings-model";
-import { FilingBadges, type FilingLinkState, IssueLink } from "./issues";
+import { Filer, FilingBadges, type FilingLinkState, IssueLink, isDeleted } from "./issues";
 
 // One filing (ADR 0026 §10, §13): its text as sent, what became of it, and what staff can do.
 
@@ -96,7 +96,7 @@ function Detail({ filing: f }: { readonly filing: Filing }) {
           </h1>
           <FilingBadges filing={f} />
         </div>
-        <p className="break-words font-medium">{f.title}</p>
+        {f.title !== "" && <p className="break-words font-medium">{f.title}</p>}
         {f.problem !== "" && <p className="break-words text-sm">{f.problem}</p>}
         <Actions filing={f} />
       </div>
@@ -108,7 +108,7 @@ function Detail({ filing: f }: { readonly filing: Filing }) {
           <span className="break-words">{f.form}</span>
         </Row>
         <Row label={t("github.member")}>
-          <PersonName id={f.userId} person={f.people[f.userId]} to={memberPath(f.userId)} />
+          <Filer filing={f} member={f.people[f.userId]} />
         </Row>
         <Row label={t("github.submitted")}>
           <When at={f.submittedAt} />
@@ -148,7 +148,7 @@ function Detail({ filing: f }: { readonly filing: Filing }) {
           </pre>
         )}
       </section>
-      <BlockControl userId={f.userId} />
+      {!isDeleted(f) && <BlockControl userId={f.userId} />}
     </div>
   );
 }

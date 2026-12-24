@@ -122,6 +122,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)); `dashboard.audit`. |
 | `/api/binding` | The binding log, a list; `dashboard.setup`, the owner and Administrators by default. |
 | `/api/members` | The member search (below); `dashboard.use`. |
+| `/api/members/{user}/delete-data` | `POST`, `dashboard.member_data`: deletes what the bot keeps about a member ([below](#delete-data)). |
 | `/api/emoji` | The server's emoji the bot can use, by name, for the [text fields](#text-fields): `emoji` (each `id`, `name`, `animated`), those available and not limited to roles the bot lacks; `dashboard.use`. Listed over Discord's REST API at most once a minute for everyone together, as the bot caches no emoji ([ADR 0022](adr/0022-emoji.md)); a failure answers with the last list, or `503` `discord_unavailable` without one. Works with the Emoji module Off. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only API routes without a session (below). |
@@ -1224,6 +1225,25 @@ and form; an issue's page has its text and history with **Retry**, **Close issue
 **Fixes**, for holders of `settings.view`, lists the closed issues channels asked about and what each channel was
 told, newest closing first, filtered by state: [github.md](github.md#fixed-replies).
 
+### Delete data
+
+**Delete data** in the header, for holders of `dashboard.member_data` (Administrators by default), deletes what the bot
+keeps about the person: members, people who left, and anyone whose ID opens the page. It asks first, and can't be
+undone. **Moderation history too**, off at first, also deletes the cases, honeypot hits and filing block. It works whatever the features'
+modes, and a second time does no harm. `POST /api/members/{user}/delete-data` takes `{"moderation": false}`.
+
+| | What |
+|---|---|
+| Deleted | XP and its changes; cached, deleted and edited messages, and the copies of their files; joins, leaves, kicks, bans and names; shadow log entries that name them; ended temporary bans' schedules; their issue draft, and issues that weren't filed (one waiting is never sent); dashboard sessions and sign-ins |
+| Emptied of them | issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
+| With **Moderation history too** | cases, honeypot hits (the honeypot's ban count falls with them), filing block |
+| Stays | a temporary ban in force, with its case, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |
+| Out of reach | the bot's posts in log channels, issues on GitHub, [backups](operations.md#backups); level roles in Discord |
+
+Someone still in the server starts again from nothing with their next message. A file being copied during the deletion is
+deleted by Logging's next hourly purge. If files can't be deleted the answer is an error with everything else deleted: Logging
+tries again every hour, and while it is Off the next deletion does.
+
 ## Privacy page
 
 `GET /privacy` is the bot's privacy policy for its members ([ADR 0036](adr/0036-privacy-page.md)): a public page without JavaScript,
@@ -1244,7 +1264,7 @@ Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and
 `Raw` routes), every sign-out, sign-in and refused sign-in writes a row to `dashboard_audit`: the
 member, method, route pattern, section, the final status (refusals included, but not a `429`
 from the rate limit; `499` when the client left before an answer) and a one-line summary the section sets. A revocation found while reading
-gets a row of its own. Rows are kept. A summary is written in the server's language (`shared.locale`)
+gets a row of its own. Rows are kept, except as [Delete data](#delete-data) says. A summary is written in the server's language (`shared.locale`)
 at the time and kept as written: a later change of `shared.locale` doesn't rewrite older rows, and
 rows written before summaries were translated stay English. Group names, setting keys and
 revisions in it read the same in every language. A row that can't be written is logged at error and turns the health

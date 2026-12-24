@@ -29,3 +29,6 @@ WHERE guild_id = sqlc.arg(guild_id) AND id < sqlc.arg(before)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
 ORDER BY id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: DeleteMember :exec
+DELETE FROM honeypot_hits WHERE user_id = sqlc.arg(user_id);

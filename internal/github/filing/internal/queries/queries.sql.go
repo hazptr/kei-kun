@@ -26,6 +26,20 @@ func (q *Queries) AcceptRevocation(ctx context.Context, db DBTX, arg AcceptRevoc
 	return err
 }
 
+const blankMemberFiled = `-- name: BlankMemberFiled :exec
+UPDATE github_filings
+SET user_id = 0, title = '', body = NULL, repeat_hash = '', told = CASE told WHEN '' THEN 'failed' ELSE told END,
+    tell_at = NULL, logged = true
+WHERE user_id = $1
+`
+
+// An issue on GitHub keeps its row, by which the bot knows it as its own, without the member: nobody
+// is told of it any more.
+func (q *Queries) BlankMemberFiled(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, blankMemberFiled, userID)
+	return err
+}
+
 const blockPage = `-- name: BlockPage :many
 SELECT user_id, until, reason, blocked_by, blocked_at
 FROM github_filing_blocks
@@ -272,6 +286,33 @@ func (q *Queries) DeleteDraft(ctx context.Context, db DBTX, arg DeleteDraftParam
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteMemberBlocks = `-- name: DeleteMemberBlocks :exec
+DELETE FROM github_filing_blocks WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberBlocks(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberBlocks, userID)
+	return err
+}
+
+const deleteMemberDrafts = `-- name: DeleteMemberDrafts :exec
+DELETE FROM github_drafts WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberDrafts(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberDrafts, userID)
+	return err
+}
+
+const deleteMemberUnfiled = `-- name: DeleteMemberUnfiled :exec
+DELETE FROM github_filings WHERE user_id = $1 AND status <> 'filed'
+`
+
+func (q *Queries) DeleteMemberUnfiled(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberUnfiled, userID)
+	return err
 }
 
 const deleteOtherForms = `-- name: DeleteOtherForms :exec

@@ -282,3 +282,16 @@ func setAuditCursors(ctx context.Context, q db.DBTX, guild, last snowflake.ID, k
 	}
 	return nil
 }
+
+// DeleteMember deletes the ended temporary bans of member and takes them out of the purges of their
+// messages. A temporary ban in force keeps its end.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteEndedUnbans(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's ended bans: %w", err)
+	}
+	if err := qs.BlankPurges(ctx, q, id); err != nil {
+		return fmt.Errorf("take a member out of purges: %w", err)
+	}
+	return nil
+}

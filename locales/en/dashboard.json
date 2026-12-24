@@ -94,6 +94,32 @@
   "@cap_features_help": {
     "description": "Permission help (dashboard.features)."
   },
+  "cap_member_data": "Delete member data",
+  "@cap_member_data": {
+    "description": "Permission label (dashboard.member_data): delete what the bot keeps about a member, on their page."
+  },
+  "cap_member_data_help": "Delete what the bot keeps about a member.",
+  "@cap_member_data_help": {
+    "description": "Permission help (dashboard.member_data)."
+  },
+  "audit_member_data": "Deleted the data of {id}",
+  "@audit_member_data": {
+    "description": "Audit summary: a staff member deleted what the bot keeps about a member, by the member's ID.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_member_data_all": "Deleted the data of {id}, moderation history too",
+  "@audit_member_data_all": {
+    "description": "Audit summary: as audit_member_data, with the member's cases, honeypot hits and filing block.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "cap_setup": "View setup",
   "@cap_setup": {
     "description": "Permission label (dashboard.setup): server links and deployment details."

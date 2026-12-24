@@ -427,3 +427,16 @@ WHERE a.attachment_id = sqlc.arg(attachment_id) AND a.guild_id = sqlc.arg(guild_
       AND l.channel_id <> ALL(sqlc.arg(hidden)::bigint[]) AND coalesce(l.parent_id, l.channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
       AND (l.attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))
            OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))));
+
+-- name: DeleteMemberCached :exec
+DELETE FROM message_cache WHERE author_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberLogged :exec
+DELETE FROM message_log WHERE author_id = sqlc.arg(user_id)::bigint;
+
+-- name: DeleteMemberCopies :many
+-- The hashes of the files stored, NULL for a copy without one.
+DELETE FROM attachment_copies WHERE author_id = sqlc.arg(user_id) RETURNING sha256;
+
+-- name: DeleteMemberEvents :exec
+DELETE FROM member_events WHERE user_id = sqlc.arg(user_id);

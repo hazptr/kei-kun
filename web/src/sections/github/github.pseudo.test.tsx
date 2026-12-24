@@ -203,6 +203,7 @@ describe("GitHub issues in en-XA", () => {
     filingRow({ closed: true }),
     filingRow({ number: 1043, removed: true }),
     filingRow({ number: 1044, state: "waiting", issue: null, problem: "Not filed." }),
+    filingRow({ number: 1046, userId: "0", title: "" }),
     filingRow({ number: 1045, state: "failed", issue: null, problem: "Not filed." }),
   ];
 

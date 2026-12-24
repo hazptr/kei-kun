@@ -507,3 +507,13 @@ FROM (
 ) x
 WHERE x.n <= sqlc.arg(max_channels)::int
 ORDER BY x.id, x.n;
+
+-- name: BlankAsker :exec
+UPDATE github_asks SET asker_id = NULL WHERE asker_id = sqlc.arg(user_id)::bigint;
+
+-- name: BlankPinged :exec
+UPDATE github_mentions SET pinged_id = NULL WHERE pinged_id = sqlc.arg(user_id)::bigint;
+
+-- name: BlankDismisser :exec
+-- The row stays: it keeps the hint from coming back.
+UPDATE github_hint_dismissals SET dismissed_by = 0 WHERE dismissed_by = sqlc.arg(user_id);

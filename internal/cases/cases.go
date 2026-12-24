@@ -428,3 +428,11 @@ func optional(s string) *string {
 	}
 	return &s
 }
+
+// DeleteMember deletes the cases of member, but that of a temporary ban still in force.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	if err := queries.New().DeleteMember(ctx, q, db.ID64(member)); err != nil {
+		return fmt.Errorf("delete a member's cases: %w", err)
+	}
+	return nil
+}

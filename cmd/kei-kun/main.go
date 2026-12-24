@@ -424,7 +424,7 @@ type gatewayState interface {
 }
 
 // builtHost is what buildHost builds: the host, the poster, the shadow log and cmdsync the shutdown and
-// the start use, the orders tests check, and started, which saves the feature modules' runs and posts the
+// the start use, the orders and the deletion tests check, and started, which saves the feature modules' runs and posts the
 // changed modes once the host has started (featureBuild.afterStart).
 type builtHost struct {
 	host    *host.Host
@@ -433,6 +433,7 @@ type builtHost struct {
 	sync    *cmdsync.Module
 	chain   []core.Trigger    // the message steps, in order
 	takers  []imagetext.Taker // who may want an image's text, in order
+	data    *memberData
 	started func(ctx context.Context)
 }
 
@@ -502,7 +503,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if ops.presence == nil { // the status would be missing without a sign
 		return builtHost{}, errors.New("bot profile: no presence")
 	}
-	profile := newBotProfile(set, ops.presence, client, noRetry, log)
+	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, cfg.AttachmentDir, mods, log)
 	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
@@ -525,7 +526,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			Health: h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
-			Policy: newPrivacy(cfg, set, fb, pool),
+			Policy: newPrivacy(cfg, set, fb, pool), MemberData: data,
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
 			deps.Restart = ops.restart
@@ -542,7 +543,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err := h.Chain(chain...); err != nil {
 		return builtHost{}, fmt.Errorf("chain: %w", err)
 	}
-	return builtHost{host: h, posts: posts, shadow: shadow, sync: sync, chain: chain, takers: takers, started: func(ctx context.Context) {
+	return builtHost{host: h, posts: posts, shadow: shadow, sync: sync, chain: chain, takers: takers, data: data, started: func(ctx context.Context) {
 		fb.afterStart(ctx, pool, guild, posts, pick)
 	}}, nil
 }

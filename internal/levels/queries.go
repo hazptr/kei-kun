@@ -306,3 +306,19 @@ func (p pgRoles) outbox(ctx context.Context) (due, retrying int64, err error) {
 	}
 	return r.Due, r.Retrying, nil
 }
+
+// DeleteMember deletes what levels keeps about member (ADR 0013, amendment delete-member-data); the
+// syncs after the row, as a flush locks them. A running module writes its unsaved XP first (Settle).
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteMemberXP(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's xp: %w", err)
+	}
+	if err := qs.DeleteMemberSyncs(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's role sync: %w", err)
+	}
+	if err := qs.DeleteMemberChanges(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's xp changes: %w", err)
+	}
+	return nil
+}

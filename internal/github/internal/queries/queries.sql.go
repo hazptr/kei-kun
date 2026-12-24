@@ -210,6 +210,34 @@ func (q *Queries) AddRepos(ctx context.Context, db DBTX, arg AddReposParams) err
 	return err
 }
 
+const blankAsker = `-- name: BlankAsker :exec
+UPDATE github_asks SET asker_id = NULL WHERE asker_id = $1::bigint
+`
+
+func (q *Queries) BlankAsker(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, blankAsker, userID)
+	return err
+}
+
+const blankDismisser = `-- name: BlankDismisser :exec
+UPDATE github_hint_dismissals SET dismissed_by = 0 WHERE dismissed_by = $1
+`
+
+// The row stays: it keeps the hint from coming back.
+func (q *Queries) BlankDismisser(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, blankDismisser, userID)
+	return err
+}
+
+const blankPinged = `-- name: BlankPinged :exec
+UPDATE github_mentions SET pinged_id = NULL WHERE pinged_id = $1::bigint
+`
+
+func (q *Queries) BlankPinged(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, blankPinged, userID)
+	return err
+}
+
 const countItems = `-- name: CountItems :many
 SELECT repo, count(*) AS items
 FROM github_items

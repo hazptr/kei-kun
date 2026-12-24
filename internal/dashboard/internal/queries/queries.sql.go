@@ -50,6 +50,22 @@ func (q *Queries) AuditLastIDBefore(ctx context.Context, db DBTX, arg AuditLastI
 	return id, err
 }
 
+const blankMemberAudit = `-- name: BlankMemberAudit :exec
+UPDATE dashboard_audit SET summary = regexp_replace(summary, '\m' || $1::bigint || '\M', '—', 'g')
+WHERE summary ~ ('\m' || $1::bigint || '\M') AND route <> $2
+`
+
+type BlankMemberAuditParams struct {
+	UserID   int64
+	Deletion string
+}
+
+// Takes a member's ID out of what staff did, but not out of the deletions themselves.
+func (q *Queries) BlankMemberAudit(ctx context.Context, db DBTX, arg BlankMemberAuditParams) error {
+	_, err := db.Exec(ctx, blankMemberAudit, arg.UserID, arg.Deletion)
+	return err
+}
+
 const countSessions = `-- name: CountSessions :one
 SELECT count(*) FROM (
     SELECT 1 FROM dashboard_sessions
@@ -118,6 +134,29 @@ func (q *Queries) CreateSession(ctx context.Context, db DBTX, arg CreateSessionP
 		arg.Now,
 		arg.ExpiresAt,
 	)
+	return err
+}
+
+const deleteMemberSessions = `-- name: DeleteMemberSessions :exec
+DELETE FROM dashboard_sessions WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMemberSessions(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberSessions, userID)
+	return err
+}
+
+const deleteMemberSignIns = `-- name: DeleteMemberSignIns :exec
+DELETE FROM dashboard_audit WHERE user_id = $1 AND route = $2
+`
+
+type DeleteMemberSignInsParams struct {
+	UserID int64
+	Route  string
+}
+
+func (q *Queries) DeleteMemberSignIns(ctx context.Context, db DBTX, arg DeleteMemberSignInsParams) error {
+	_, err := db.Exec(ctx, deleteMemberSignIns, arg.UserID, arg.Route)
 	return err
 }
 

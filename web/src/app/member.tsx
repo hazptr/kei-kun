@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { CapUse } from "./access-model";
 import { modeOff } from "./features";
 import { isId } from "./list";
+import { DeleteData } from "./member-data";
 import { PersonName } from "./people";
 import {
   type MemberPanel,
@@ -100,6 +101,7 @@ export function MemberPage() {
               </Link>
             </Button>
           )}
+          <DeleteData userId={id} />
         </div>
       </div>
       <Panels columns={[panels.side, panels.main]} userId={id} hasSection={hasSection} />

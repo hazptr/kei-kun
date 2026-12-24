@@ -520,3 +520,33 @@ func TestScaleEntries(t *testing.T) {
 		}
 	}
 }
+
+// TestDeleteMember: after Settle, a deletion takes the entries that waited too, by whom they are about and
+// by an ID in the detail, and nobody else's.
+func TestDeleteMember(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	s := newService(t, pool, at(t0))
+	const gone, other = snowflake.ID(1215000000000000006), snowflake.ID(121500000000000000)
+	r := s.For("tags")
+	r.Record(t.Context(), Entry{Kind: KindTag, Users: []snowflake.ID{other, gone}})
+	r.Record(t.Context(), Entry{Kind: KindTag, Detail: Detail{Text: "hi <@1215000000000000006>"}})
+	r.Record(t.Context(), Entry{Kind: KindTag, Users: []snowflake.ID{other}, Detail: Detail{Text: "12150000000000000067"}})
+	if err := s.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteMember(t.Context(), pool, gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	var users []int64
+	if err := pool.QueryRow(t.Context(), `SELECT count(*), min(user_ids) FROM shadow_log`).Scan(&n, &users); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || len(users) != 1 || users[0] != int64(other) {
+		t.Errorf("%d entries, of %v; want the other member's", n, users)
+	}
+}

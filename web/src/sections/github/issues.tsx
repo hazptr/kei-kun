@@ -203,6 +203,30 @@ export function IssueLink({ filing: f }: { readonly filing: Entry }) {
   );
 }
 
+/** Whether the filing's member had their data deleted: the row is only the issue's by then. */
+export function isDeleted(f: Pick<Entry, "userId">): boolean {
+  return f.userId === "0";
+}
+
+/** The member who submitted a filing. */
+export function Filer({
+  filing: f,
+  member,
+  className = "",
+}: {
+  readonly filing: Pick<Entry, "userId">;
+  readonly member: Person | undefined;
+  readonly className?: string;
+}) {
+  return isDeleted(f) ? (
+    <span className="inline-flex min-h-8 items-center text-muted-foreground">
+      {t("github.deletedMember")}
+    </span>
+  ) : (
+    <PersonName id={f.userId} person={member} to={memberPath(f.userId)} className={className} />
+  );
+}
+
 interface RowsProps {
   readonly items: readonly Entry[];
   readonly people: People;
@@ -227,7 +251,9 @@ const TableRow = memo(function TableRow({ filing: f, member, search }: RowProps)
       </td>
       <td className="px-4 py-2">
         <div className="flex min-w-0 flex-col">
-          <span className="flex min-h-8 items-center break-words">{f.title}</span>
+          {f.title !== "" && (
+            <span className="flex min-h-8 items-center break-words">{f.title}</span>
+          )}
           <span className="text-muted-foreground text-xs">
             <IssueLink filing={f} />
           </span>
@@ -238,7 +264,7 @@ const TableRow = memo(function TableRow({ filing: f, member, search }: RowProps)
         <span className="break-words">{f.form}</span>
       </td>
       <td className="px-4 py-2">
-        <PersonName id={f.userId} person={member} to={memberPath(f.userId)} />
+        <Filer filing={f} member={member} />
       </td>
       <td className="px-4 py-2">
         <When at={f.submittedAt} />
@@ -291,9 +317,9 @@ const FilingCard = memo(function FilingCard({ filing: f, member, search }: RowPr
           <When at={f.submittedAt} />
         </span>
       </div>
-      <span className="break-words font-medium">{f.title}</span>
+      {f.title !== "" && <span className="break-words font-medium">{f.title}</span>}
       {f.problem !== "" && <span className="break-words text-xs">{f.problem}</span>}
-      <PersonName id={f.userId} person={member} to={memberPath(f.userId)} className="self-start" />
+      <Filer filing={f} member={member} className="self-start" />
       <span className="text-muted-foreground text-xs">
         <IssueLink filing={f} />
       </span>

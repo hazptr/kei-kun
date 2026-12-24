@@ -324,3 +324,25 @@ func toTime(t time.Time) *time.Time {
 	}
 	return &t
 }
+
+// DeleteMember deletes member's draft and what they submitted but the issues on GitHub, whose rows it
+// empties of them; blocks deletes their block too.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID, blocks bool) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteMemberDrafts(ctx, q, id); err != nil { // before the filings, as a submit locks them
+		return fmt.Errorf("delete a member's draft: %w", err)
+	}
+	if err := qs.DeleteMemberUnfiled(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's filings: %w", err)
+	}
+	if err := qs.BlankMemberFiled(ctx, q, id); err != nil {
+		return fmt.Errorf("take a member out of filed issues: %w", err)
+	}
+	if !blocks {
+		return nil
+	}
+	if err := qs.DeleteMemberBlocks(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's filing block: %w", err)
+	}
+	return nil
+}

@@ -167,6 +167,7 @@ that may change who is in it.
 | `dashboard.health` | dashboard | View health | staff | – | – |
 | `dashboard.audit` | dashboard | View dashboard audit | staff | – | – |
 | `dashboard.features` | dashboard | Turn features on or off | – | – | dangerous |
+| `dashboard.member_data` | dashboard | Delete member data | – | – | dangerous |
 | `dashboard.setup` | dashboard | View setup | – | – | – |
 | `shadowlog.view` | shadowlog | View the shadow log | staff | – | sensitive |
 | `status.view` | status | View bot status | staff | – | everyone OK |

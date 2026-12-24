@@ -87,3 +87,14 @@ SELECT id FROM dashboard_audit
 WHERE guild_id = sqlc.arg(guild_id) AND at < sqlc.arg(to_at)
 ORDER BY at DESC, id DESC
 LIMIT 1;
+
+-- name: DeleteMemberSessions :exec
+DELETE FROM dashboard_sessions WHERE user_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberSignIns :exec
+DELETE FROM dashboard_audit WHERE user_id = sqlc.arg(user_id) AND route = sqlc.arg(route);
+
+-- name: BlankMemberAudit :exec
+-- Takes a member's ID out of what staff did, but not out of the deletions themselves.
+UPDATE dashboard_audit SET summary = regexp_replace(summary, '\m' || sqlc.arg(user_id)::bigint || '\M', '—', 'g')
+WHERE summary ~ ('\m' || sqlc.arg(user_id)::bigint || '\M') AND route <> sqlc.arg(deletion);

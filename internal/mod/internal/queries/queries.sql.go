@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const blankPurges = `-- name: BlankPurges :exec
+UPDATE mod_channel_actions SET details = details #- '{purge,filters,member}' #- '{purge,filters,contains}'
+WHERE action = 'purge' AND details #>> '{purge,filters,member}' = $1::bigint::text
+`
+
+// Takes a member, and the text looked for in their messages, out of the purges of them.
+func (q *Queries) BlankPurges(ctx context.Context, db DBTX, member int64) error {
+	_, err := db.Exec(ctx, blankPurges, member)
+	return err
+}
+
 const countFailing = `-- name: CountFailing :one
 SELECT count(*) FROM mod_channel_locks WHERE lockdown_id = $1::bigint AND state = $2 AND attempts > 0
 `
@@ -163,6 +174,16 @@ func (q *Queries) DelayUnban(ctx context.Context, db DBTX, arg DelayUnbanParams)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteEndedUnbans = `-- name: DeleteEndedUnbans :exec
+DELETE FROM scheduled_actions WHERE action = 'unban' AND target_id = $1 AND state <> 'pending'
+`
+
+// A pending one stays: it lifts the ban.
+func (q *Queries) DeleteEndedUnbans(ctx context.Context, db DBTX, targetID int64) error {
+	_, err := db.Exec(ctx, deleteEndedUnbans, targetID)
+	return err
 }
 
 const doubtLocks = `-- name: DoubtLocks :execrows

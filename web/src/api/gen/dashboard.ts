@@ -38,6 +38,11 @@ export const PathBinding = "/api/binding";
  */
 export const PathMembers = "/api/members";
 /**
+ * PathMemberData is POST: delete what the bot keeps about a member (DeleteMemberData), under
+ * dashboard.member_data.
+ */
+export const PathMemberData = "/api/members/{user}/delete-data";
+/**
  * PathEmoji is the server's emoji the bot can use, for the text fields (EmojiChoices).
  */
 export const PathEmoji = "/api/emoji";
@@ -68,6 +73,10 @@ export const CapSetup = "dashboard.setup"; // the binding log, the setup section
  * CapFeatures changes a feature's mode and restarts the bot (ADR 0032 §6).
  */
 export const CapFeatures = "dashboard.features";
+/**
+ * CapMemberData deletes a member's data (PathMemberData).
+ */
+export const CapMemberData = "dashboard.member_data";
 /**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
@@ -431,6 +440,15 @@ export interface RestartState {
    * StartedAt is when the running process started: a restart is over once it changes.
    */
   startedAt: string;
+}
+/**
+ * DeleteMemberData is the body of POST /api/members/{user}/delete-data.
+ */
+export interface DeleteMemberData {
+  /**
+   * Moderation deletes their moderation history too: cases, honeypot hits, filing block.
+   */
+  moderation: boolean;
 }
 /**
  * Error codes of the dashboard's own routes, besides webapi's.

@@ -55,6 +55,16 @@ func (q *Queries) DeleteBeyond(ctx context.Context, db DBTX, arg DeleteBeyondPar
 	return result.RowsAffected(), nil
 }
 
+const deleteMember = `-- name: DeleteMember :exec
+DELETE FROM shadow_log WHERE user_ids @> ARRAY[$1::bigint] OR detail::text ~ ('\m' || $1::bigint || '\M')
+`
+
+// The entries about a member, and those whose detail names them.
+func (q *Queries) DeleteMember(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMember, userID)
+	return err
+}
+
 const deleteOlder = `-- name: DeleteOlder :execrows
 DELETE FROM shadow_log WHERE at < $1
 `

@@ -2022,3 +2022,18 @@ sections (§13) are amendments with their modules.
     has the file.
   - **Left out**: copies on the honeypot hits page (§12, ADR 0018 §8): a hit's message is deleted, so Messages shows
     its files.
+- 2026-12-24, `delete-member-data`: **Delete data** on the member page (§8), as [dashboard.md](../dashboard.md#delete-data) lists it.
+  - **One transaction** over all tables, in the request: no job, no request to keep. Each package has a
+    `DeleteMember` for its own tables, a function and not a module's method, as an Off module isn't built.
+    Rows of every server the database holds go.
+  - **Its own capability**, `dashboard.member_data`, Administrators by default: it deletes what staff work with.
+  - **Memory first**: Levels and the shadow log write what waits before the transaction, so nothing old is written after it.
+    Levels failing to refuses the deletion.
+  - **Files after**: a hash is dropped once no stored row names it, as the purge does. While Logging is Off nothing else
+    uses the directory, so it is swept.
+  - **The moderation history** is a tick, off: cases and hits are the server's record of what was done and why.
+  - **A temporary ban in force** keeps its schedule and its case even then: without the case the end would open a new one.
+  - **Filed issues** keep their row without the member: by it the bot tells its own issues, and won't file one twice.
+  - **Kicks and bans in the timeline** go without the tick: they are the member's history, and the cases say the same.
+  - **The audit trail** loses their ID from summaries and their sign-ins, no other row. The deletion's own row keeps the ID:
+    it is the record that it was done.

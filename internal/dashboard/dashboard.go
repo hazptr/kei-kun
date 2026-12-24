@@ -127,6 +127,8 @@ type Deps struct {
 	People directory
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
+	// MemberData deletes what the bot keeps about a member; nil: none, and no route for it.
+	MemberData memberData
 	// Emoji is required: lists the server's emoji for /api/emoji (the client's Rest).
 	Emoji emojiREST
 	// Locales is required: it picks the printer of each request, which renders its error
@@ -224,6 +226,7 @@ type Dashboard struct {
 	names   nameCache
 	titles  func(group string) core.Msg
 	modes   modulesView
+	data    memberData // nil: none
 	page    routeSource
 	policy  policyPage // nil: none, as on the setup variant
 	restart restarter
@@ -318,7 +321,8 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.access, d.caps, d.health, d.gateway = deps.Access, deps.Caps, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.names, d.titles = deps.Permissions, deps.Names, deps.Titles
-	d.modes, d.restart, d.silent = deps.Modules, deps.Restart, deps.Silent
+	d.modes, d.data = deps.Modules, deps.MemberData
+	d.restart, d.silent = deps.Restart, deps.Silent
 	d.page, d.policy = deps.AccessPage, deps.Policy
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed

@@ -478,3 +478,20 @@ WHERE guild_id = $1 AND (until IS NULL OR until > sqlc.arg(now)::timestamptz)
        OR (blocked_at, user_id) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_user)::bigint))
 ORDER BY blocked_at DESC, user_id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: DeleteMemberDrafts :exec
+DELETE FROM github_drafts WHERE user_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberUnfiled :exec
+DELETE FROM github_filings WHERE user_id = sqlc.arg(user_id) AND status <> 'filed';
+
+-- name: BlankMemberFiled :exec
+-- An issue on GitHub keeps its row, by which the bot knows it as its own, without the member: nobody
+-- is told of it any more.
+UPDATE github_filings
+SET user_id = 0, title = '', body = NULL, repeat_hash = '', told = CASE told WHEN '' THEN 'failed' ELSE told END,
+    tell_at = NULL, logged = true
+WHERE user_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberBlocks :exec
+DELETE FROM github_filing_blocks WHERE user_id = sqlc.arg(user_id);

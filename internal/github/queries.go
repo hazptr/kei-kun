@@ -516,3 +516,19 @@ func addDismissal(ctx context.Context, q queries.DBTX, guild, thread, user snowf
 	}
 	return nil
 }
+
+// DeleteMember takes member out of the rows about issues they asked about or were told of, and out of
+// the hints they dismissed.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.BlankAsker(ctx, q, id); err != nil {
+		return fmt.Errorf("take a member out of asks: %w", err)
+	}
+	if err := qs.BlankPinged(ctx, q, id); err != nil {
+		return fmt.Errorf("take a member out of mentions: %w", err)
+	}
+	if err := qs.BlankDismisser(ctx, q, id); err != nil {
+		return fmt.Errorf("take a member out of dismissed hints: %w", err)
+	}
+	return nil
+}

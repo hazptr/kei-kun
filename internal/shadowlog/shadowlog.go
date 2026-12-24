@@ -306,6 +306,9 @@ func (s *Service) trim(ctx context.Context) error {
 	return nil
 }
 
+// Settle writes what waits, so that a member's entries can be deleted with none left to be written after.
+func (s *Service) Settle(ctx context.Context) error { return s.write(ctx) }
+
 // Close writes what still waits, within ctx: after the host has stopped, as the modules' queues record
 // while they drain. What is left is lost, and the error says how much.
 func (s *Service) Close(ctx context.Context) error {

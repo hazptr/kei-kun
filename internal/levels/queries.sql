@@ -407,3 +407,12 @@ UPDATE level_cards
 SET image = NULL, image_rev = image_rev + 1, updated_at = now(),
     background = CASE WHEN background = 'custom' THEN sqlc.arg(builtin)::text ELSE background END
 WHERE guild_id = $1 AND image IS NOT NULL;
+
+-- name: DeleteMemberXP :exec
+DELETE FROM xp WHERE user_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberSyncs :exec
+DELETE FROM level_role_syncs WHERE user_id = sqlc.arg(user_id);
+
+-- name: DeleteMemberChanges :exec
+DELETE FROM xp_changes WHERE user_id = sqlc.arg(user_id);

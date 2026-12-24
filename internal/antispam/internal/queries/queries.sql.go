@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+const deleteMember = `-- name: DeleteMember :exec
+DELETE FROM honeypot_hits WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMember(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMember, userID)
+	return err
+}
+
 const honeypotBans = `-- name: HoneypotBans :one
 SELECT count(*) FROM honeypot_hits
 WHERE guild_id = $1 AND NOT shadow AND (error IS NULL OR case_id IS NOT NULL)

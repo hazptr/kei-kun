@@ -113,3 +113,12 @@ func (d dbNotices) bans(ctx context.Context, guildID snowflake.ID) (int64, error
 	}
 	return n, nil
 }
+
+// DeleteMember deletes member's honeypot hits.
+func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
+	qs, id := queries.New(), db.ID64(member)
+	if err := qs.DeleteMember(ctx, q, id); err != nil {
+		return fmt.Errorf("delete a member's honeypot hits: %w", err)
+	}
+	return nil
+}

@@ -143,6 +143,31 @@
           "picker": false
         },
         {
+          "id": "dashboard.member_data",
+          "label": "Delete member data",
+          "help": "Delete what the bot keeps about a member.",
+          "default": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": true,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
           "id": "dashboard.setup",
           "label": "View setup",
           "help": "See the bot's server links, listen address, web folder and listen error.",
