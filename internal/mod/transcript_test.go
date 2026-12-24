@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // sent is a command as it is sent to the host: one of the test commands, bound to its arguments.
@@ -315,6 +316,7 @@ func transcript(t *testing.T, s scenario) string {
 //nolint:tparallel // the group "run" ends when its parallel subtests have, before their output is read
 func TestCommandsGolden(t *testing.T) {
 	t.Parallel()
+	testdb.Need(t)
 	all := scenarios()
 	out := make([]string, len(all))
 	t.Run("run", func(t *testing.T) {

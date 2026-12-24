@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // The lockdown tests' own channels.
@@ -251,6 +252,7 @@ func lockdownOps() []lockOp {
 // forEachLockdownCall is forEachCall over a server of three channels.
 func forEachLockdownCall(t *testing.T, o lockOp, at func(t *testing.T, e lockEnv, do func() error) error, then func(t *testing.T, e lockEnv)) {
 	t.Helper()
+	testdb.Need(t)
 	for n := range 100 {
 		reached := false
 		t.Run(fmt.Sprintf("%s/%d", o.name, n), func(t *testing.T) {

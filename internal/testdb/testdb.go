@@ -66,6 +66,13 @@ func serverURL(tb testing.TB) string {
 	return base
 }
 
+// Need skips tb (or fails it, under KEIKUN_TEST_DB_REQUIRED) when no test database is configured: for
+// a test whose subtests open one and that checks what they did.
+func Need(tb testing.TB) {
+	tb.Helper()
+	serverURL(tb)
+}
+
 // URL returns a connection URL whose search_path is a new, empty schema that is dropped
 // when t ends. It skips t (or fails it, under KEIKUN_TEST_DB_REQUIRED) when no test database
 // is configured.

@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // lockHook stands between the locks and the fake Discord: at is asked to make each call, do.
@@ -392,6 +393,7 @@ func (o lockOp) forEachCall(t *testing.T, match func(method string) bool, name s
 	at func(t *testing.T, e lockEnv, do func() error) error, then func(t *testing.T, e lockEnv),
 ) {
 	t.Helper()
+	testdb.Need(t)
 	for n := range 100 {
 		reached := ""
 		t.Run(fmt.Sprintf("%s/%s/%d", o.name, name, n), func(t *testing.T) {
