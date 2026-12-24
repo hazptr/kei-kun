@@ -39,6 +39,7 @@ import {
   shortQuery,
   sourceLabels,
 } from "./model";
+import { ReasonText } from "./reason";
 
 // The Moderation section's case list (ADR 0013 §5, §14): search, filters in the URL, cards on
 // phones and a table from md up, Load more. Names open the member page.
@@ -415,7 +416,9 @@ function Reason({ text, className }: { readonly text: string; readonly className
   return text === "" ? (
     <span className="text-muted-foreground">{t("mod.noReason")}</span>
   ) : (
-    <span className={className}>{text}</span>
+    <span className={className}>
+      <ReasonText text={text} />
+    </span>
   );
 }
 

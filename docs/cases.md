@@ -4,7 +4,7 @@ Packages `internal/cases` (the store, the mod-log posts and the DMs to members, 
 `/case`, `/history`, `/reason`, `/note` and `/warn` commands, and the member actions `/timeout`,
 `/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban` and `/unban`). A case records one moderation action on a
 member: what was done, by whom, why, and when it ends. Anti-spam opens one for each ban, softban and
-timeout it carries out; the commands and [saved timeouts](commands.md#saved-timeouts) open theirs the same way. Every command: [commands.md](commands.md).
+timeout it carries out; the commands and [saved commands](commands.md#saved-commands) open theirs the same way. Every command: [commands.md](commands.md).
 
 ## What a case holds
 

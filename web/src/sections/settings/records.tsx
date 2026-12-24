@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import type { Field, Item } from "@/api/gen/settingsapi";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { describedBy, ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,10 @@ import {
   type CellValue,
   cellChanged,
   cellCounts,
+  channelsKey,
+  channelsPath,
   ids,
+  isItemText,
   newRow,
   type Problems,
   type RecordRow,
@@ -55,6 +59,12 @@ function column(it: Item): string {
   }
 }
 
+/** What an item's text may hold. */
+const textOffers: Offers = {
+  emoji: "standard",
+  channels: { key: channelsKey, path: channelsPath },
+};
+
 /** Row numbers before a change: `from[i]` is the item number row i+1 had, null for a new row. */
 function positions(n: number): (number | null)[] {
   return Array.from({ length: n }, (_, i) => i + 1);
@@ -64,8 +74,8 @@ function positions(n: number): (number | null)[] {
  * A records value: one row per item in order with move up, move down and remove, and Add item
  * below, up to maxItems. With room (the editor's own width, not the screen's) the rows line up under a header naming each item field
  * (with its help, "Unique" for a natural key, "Optional" and a length limit); on narrow ones each
- * row stacks its inputs under their own labels. An item field without effect (Item.when) leaves its
- * place empty, unless it holds a change or a problem. Focus stays with the moved row, goes to the next
+ * row stacks its inputs under their own labels. An item's text (isItemText) has the line below the others.
+ * An item field without effect (Item.when) leaves its place empty, unless it holds a change or a problem. Focus stays with the moved row, goes to the next
  * row (or Add item) after a removal and to a new row's first input.
  */
 export function RecordsEditor(p: RecordsEditorProps) {
@@ -146,8 +156,9 @@ export function RecordsEditor(p: RecordsEditorProps) {
     .filter(([path]) => path.startsWith(`${key}.`) && Number(path.split(".")[1]) > rows.length)
     .flatMap(([, msgs]) => msgs);
 
+  const columns = field.items.filter((it) => !isItemText(key, it));
   // The last column is the three buttons' width, so the header, which has none, lines up.
-  const cols = { "--record-cols": `1.25rem ${field.items.map(column).join(" ")} 6.25rem` };
+  const cols = { "--record-cols": `1.25rem ${columns.map(column).join(" ")} 6.25rem` };
   return (
     <fieldset
       aria-labelledby={ids.label(key)}
@@ -201,7 +212,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
                     ),
                   )}
                 </div>
-                <div className="col-start-3 row-start-1 flex gap-0.5 pt-px @[51rem]:order-last @[51rem]:col-start-auto @[51rem]:row-start-auto">
+                <div className="col-start-3 row-start-1 flex gap-0.5 pt-px @[51rem]:-col-start-2">
                   <Button
                     id={`${base}-up`}
                     type="button"
@@ -271,8 +282,11 @@ export function RecordsEditor(p: RecordsEditorProps) {
   );
 }
 
+/** The line below the item's other fields, in a wide editor. */
+const belowOthers = "@[51rem]:col-start-2 @[51rem]:-col-end-1";
+
 /** What an item field's header says besides its label: "Unique", "Optional", a length limit. */
-function itemNotes(it: Item): ReactNode[] {
+function itemNotes(key: string, it: Item): ReactNode[] {
   const notes: ReactNode[] = [];
   if (it.naturalKey) {
     notes.push(
@@ -281,7 +295,8 @@ function itemNotes(it: Item): ReactNode[] {
       </Badge>,
     );
   }
-  if (it.kind === "string" && it.optional) {
+  // Whether an item's text may be empty can depend on the item: its help says when.
+  if (it.kind === "string" && it.optional && !isItemText(key, it)) {
     notes.push(<span key="optional">{t("settings.optional")}</span>);
   }
   if (it.kind === "string" && it.maxLen > 0) {
@@ -297,9 +312,15 @@ function ItemHeader({ field }: { readonly field: Field }) {
     <div className="hidden gap-x-2 gap-y-1 border border-transparent px-2.5 text-xs @[51rem]:grid @[51rem]:grid-cols-(--record-cols)">
       <span aria-hidden />
       {field.items.map((it) => {
-        const notes = itemNotes(it);
+        const notes = itemNotes(field.key, it);
         return (
-          <div key={it.key} className="flex min-w-0 flex-col gap-0.5">
+          <div
+            key={it.key}
+            className={cn(
+              "flex min-w-0 flex-col gap-0.5",
+              isItemText(field.key, it) && belowOthers,
+            )}
+          >
             <span className="font-medium">{it.label}</span>
             {(notes.length > 0 || it.help !== "") && (
               <span
@@ -313,7 +334,6 @@ function ItemHeader({ field }: { readonly field: Field }) {
           </div>
         );
       })}
-      <span aria-hidden />
     </div>
   );
 }
@@ -350,6 +370,7 @@ function ItemInput(p: ItemInputProps) {
     hasErrors && errorId,
     p.rowInvalid && p.rowErrorId,
   );
+  const text = isItemText(p.fieldKey, item);
   const aria = { "aria-invalid": invalid || undefined, "aria-describedby": described } as const;
   const value = typeof p.value === "string" ? p.value : "";
   let input: ReactNode;
@@ -419,7 +440,19 @@ function ItemInput(p: ItemInputProps) {
       );
       break;
     default:
-      input = (
+      input = text ? (
+        <PostText
+          id={id}
+          value={value}
+          onChange={p.onChange}
+          offers={textOffers}
+          oneLine
+          className="min-h-22 md:min-h-19"
+          aria-label={name}
+          aria-invalid={invalid}
+          aria-describedby={described}
+        />
+      ) : (
         <Input
           id={id}
           aria-label={name}
@@ -430,17 +463,24 @@ function ItemInput(p: ItemInputProps) {
         />
       );
   }
-  const notes = itemNotes(item);
+  const notes = itemNotes(p.fieldKey, item);
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      {/* The label shows in a narrow editor; a wide one shows the header. */}
-      <span id={labelId} className="flex flex-wrap items-center gap-1.5 text-xs @[51rem]:sr-only">
+    <div className={cn("flex min-w-0 flex-col gap-1", text && ["sm:col-span-2", belowOthers])}>
+      {/* The label shows in a narrow editor; a wide one shows the header, and a text's label too: it
+          stands under other columns. */}
+      <span
+        id={labelId}
+        className={cn("flex flex-wrap items-center gap-1.5 text-xs", !text && "@[51rem]:sr-only")}
+      >
         <span className="sr-only">{name}</span>
         <span aria-hidden className="text-muted-foreground">
           {item.label}
         </span>
         {notes.length > 0 && (
-          <span aria-hidden className="flex items-center gap-1.5 text-muted-foreground">
+          <span
+            aria-hidden
+            className="flex items-center gap-1.5 text-muted-foreground @[51rem]:hidden"
+          >
             {notes}
           </span>
         )}

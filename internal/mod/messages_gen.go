@@ -721,11 +721,11 @@ func msgHealthPrefixUnset() core.Msg {
 	}
 }
 
-// msgHealthSaved: "Saved timeouts"
+// msgHealthSaved: "Saved commands"
 func msgHealthSaved() core.Msg {
 	return core.Msg{
 		ID:      "mod.health.saved",
-		Pattern: "Saved timeouts",
+		Pattern: "Saved commands",
 	}
 }
 
@@ -1716,6 +1716,24 @@ func msgSavedAlready(time_ string) core.Msg {
 	}
 }
 
+// msgSavedAlreadyKicked: "Already kicked {time}."
+func msgSavedAlreadyKicked(time_ string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_already_kicked",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "Already kicked {time}.",
+	}
+}
+
+// msgSavedAlreadyWarned: "Already warned {time}."
+func msgSavedAlreadyWarned(time_ string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_already_warned",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "Already warned {time}.",
+	}
+}
+
 // msgSavedDone: "{member} Timed out until {time}."
 func msgSavedDone(member, time_ string) core.Msg {
 	return core.Msg{
@@ -1725,11 +1743,28 @@ func msgSavedDone(member, time_ string) core.Msg {
 	}
 }
 
+// msgSavedKicked: "Kicked: {name}."
+func msgSavedKicked(name string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_kicked",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Kicked: {name}.",
+	}
+}
+
 // msgSavedNoCase: "Case not opened."
 func msgSavedNoCase() core.Msg {
 	return core.Msg{
 		ID:      "mod.saved_no_case",
 		Pattern: "Case not opened.",
+	}
+}
+
+// msgSavedNoDatabase: "Database unavailable. Nothing done."
+func msgSavedNoDatabase() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_no_database",
+		Pattern: "Database unavailable. Nothing done.",
 	}
 }
 
@@ -1746,6 +1781,15 @@ func msgSavedOneMember() core.Msg {
 	return core.Msg{
 		ID:      "mod.saved_one_member",
 		Pattern: "One member only.",
+	}
+}
+
+// msgSavedWarned: "{member} Warned."
+func msgSavedWarned(member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_warned",
+		Args:    []core.Arg{{Name: "member", Value: member}},
+		Pattern: "{member} Warned.",
 	}
 }
 

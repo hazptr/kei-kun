@@ -17,7 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// TestTagPrefix: the prefixes saved timeouts use, whatever else Tags' settings hold.
+// TestTagPrefix: the prefixes saved commands use, whatever else Tags' settings hold.
 func TestTagPrefix(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -49,9 +49,9 @@ func TestTagPrefix(t *testing.T) {
 	}
 }
 
-// TestSavedTimeoutNames: the names a tag leaves to saved timeouts, item by item: what is wrong with one,
+// TestSavedCommandNames: the names a tag leaves to saved commands, item by item: what is wrong with one,
 // or with another setting, frees no other. Live, with Moderation down too.
-func TestSavedTimeoutNames(t *testing.T) {
+func TestSavedCommandNames(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, mod string
@@ -59,30 +59,30 @@ func TestSavedTimeoutNames(t *testing.T) {
 	}{
 		{"nothing stored", "", nil},
 		{"never saved", `{"native_cases": false}`, nil},
-		{"valid", `{"saved_timeouts": [{"name": "calm", "duration": "1h", "reason": "", "roles": []}, {"name": "Quiet", "duration": "10m", "reason": "", "roles": []}]}`, []string{"calm", "Quiet"}},
+		{"valid", `{"saved_commands": [{"name": "calm", "command": "timeout", "duration": "1h", "reason": "", "roles": []}, {"name": "Quiet", "command": "timeout", "duration": "10m", "reason": "", "roles": []}]}`, []string{"calm", "Quiet"}},
 		{
-			"items that don't read", `{"saved_timeouts": [{"name": "calm", "duration": "long"}, {"name": 5, "duration": "1h"}, "x", {}, null, {"name": "Quiet"}]}`,
+			"items that don't read", `{"saved_commands": [{"name": "calm", "command": "timeout", "duration": "long"}, {"name": 5, "duration": "1h"}, "x", {}, null, {"name": "Quiet"}]}`,
 			[]string{"calm", "Quiet"},
 		},
-		{"another setting invalid", `{"native_cases": "maybe", "saved_timeouts": [{"name": "calm", "duration": "1h"}]}`, []string{"calm"}},
-		{"no list", `{"saved_timeouts": {"name": "calm"}}`, nil},
+		{"another setting invalid", `{"native_cases": "maybe", "saved_commands": [{"name": "calm", "command": "timeout", "duration": "1h"}]}`, []string{"calm"}},
+		{"no list", `{"saved_commands": {"name": "calm"}}`, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pool := testdb.Pool(t)
 			put(t, pool, testGuild, map[string]string{"mod": tt.mod})
 			set, _ := load(t, pool, map[string]string{})
-			if got := set.savedTimeoutNames()(); !slices.Equal(got, tt.want) {
+			if got := set.savedCommandNames()(); !slices.Equal(got, tt.want) {
 				t.Errorf("names %q, want %q", got, tt.want)
 			}
 		})
 	}
 	pool := testdb.Pool(t)
 	set, _ := load(t, pool, map[string]string{})
-	names := set.savedTimeoutNames()
+	names := set.savedCommandNames()
 	i := slices.IndexFunc(set.groups, func(g *settings.Group) bool { return g.Name() == "mod" })
 	if _, err := set.groups[i].Set(t.Context(), settings.Actor{Via: settings.ViaDashboard, UserID: 1}, settings.Patch{
-		BaseVersion: set.groups[i].Snapshot().Version, Values: map[string]json.RawMessage{"saved_timeouts": json.RawMessage(`[{"name": "calm", "duration": "1h", "reason": "", "roles": []}]`)},
+		BaseVersion: set.groups[i].Snapshot().Version, Values: map[string]json.RawMessage{"saved_commands": json.RawMessage(`[{"name": "calm", "command": "timeout", "duration": "1h", "reason": "", "roles": []}]`)},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,18 +91,18 @@ func TestSavedTimeoutNames(t *testing.T) {
 	}
 }
 
-// TestSavedTimeoutsThroughHost: on the host main builds, a tag, an alias and a two-word tag of a saved
-// timeout's name never answer a typed call, whatever Moderation's mode; with it On, who holds a
+// TestSavedCommandsThroughHost: on the host main builds, a tag, an alias and a two-word tag of a saved
+// command's name never answer a typed call, whatever Moderation's mode; with it On, who holds a
 // picked role times the member out, with Tags Off too.
-func TestSavedTimeoutsThroughHost(t *testing.T) {
+func TestSavedCommandsThroughHost(t *testing.T) {
 	t.Parallel()
 	const (
 		role   = snowflake.ID(1215000000000000071)
 		target = snowflake.ID(1215000000000000072)
-		saved  = `{"name": "calm", "duration": "1h", "reason": "", "roles": ["1215000000000000071"]}, {"name": "Chill", "duration": "1h", "reason": "", "roles": []},` +
-			` {"name": "rule-10", "duration": "1h", "reason": "", "roles": []}`
-		valid   = `{"saved_timeouts": [` + saved + `]}`
-		invalid = `{"saved_timeouts": [` + saved + `, {"name": "bad", "duration": "long"}]}`
+		saved  = `{"name": "calm", "command": "timeout", "duration": "1h", "reason": "", "roles": ["1215000000000000071"]}, {"name": "Chill", "command": "timeout", "duration": "1h", "reason": "", "roles": []},` +
+			` {"name": "rule-10", "command": "timeout", "duration": "1h", "reason": "", "roles": []}`
+		valid   = `{"saved_commands": [` + saved + `]}`
+		invalid = `{"saved_commands": [` + saved + `, {"name": "bad", "command": "timeout", "duration": "long"}]}`
 	)
 	type said struct {
 		content string
@@ -206,7 +206,7 @@ func addAlias(t *testing.T, s *shadowHost, name, alias string) {
 }
 
 // TestSettingCaps: every capability a setting takes besides its group's is one the access service
-// knows, so a refusal names it (settings.Opts.Cap).
+// knows, so a refusal names it (settings.Opts.Caps).
 func TestSettingCaps(t *testing.T) {
 	t.Parallel()
 	declared := map[core.CapID]bool{}
@@ -218,12 +218,14 @@ func TestSettingCaps(t *testing.T) {
 	taken := 0
 	for _, g := range registeredSettings(t, testdb.Pool(t), core.ModeOn).groups {
 		for _, f := range g.Fields() {
-			if f.Cap == "" {
+			if len(f.Caps) == 0 {
 				continue
 			}
 			taken++
-			if !declared[f.Cap] {
-				t.Errorf("%s.%s takes %s, which no module declares", g.Name(), f.Key, f.Cap)
+			for _, c := range f.Caps {
+				if !declared[c] {
+					t.Errorf("%s.%s takes %s, which no module declares", g.Name(), f.Key, c)
+				}
 			}
 		}
 	}

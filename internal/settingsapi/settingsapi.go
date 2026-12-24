@@ -327,14 +327,16 @@ func (a *API) checkKeyCaps(g Editor, fields []settings.FieldInfo, keys []string,
 	return nil
 }
 
-// lacks is the capability v is missing to change f, besides its group's: CapProtected for a
-// protected setting, and the setting's own (settings.Opts.Cap). "" for none.
+// lacks is the first capability v is missing to change f, besides its group's: CapProtected for a
+// protected setting, then the setting's own in order (settings.Opts.Caps). "" for none.
 func lacks(f *settings.FieldInfo, v webapi.Viewer) core.CapID {
-	switch {
-	case f.Protected && !v.Can(CapProtected):
+	if f.Protected && !v.Can(CapProtected) {
 		return CapProtected
-	case f.Cap != "" && !v.Can(f.Cap):
-		return f.Cap
+	}
+	for _, c := range f.Caps {
+		if !v.Can(c) {
+			return c
+		}
 	}
 	return ""
 }

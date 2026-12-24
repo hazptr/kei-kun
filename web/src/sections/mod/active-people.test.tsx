@@ -11,6 +11,7 @@ import {
 import type { Section } from "@/app/sections";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
 import { lockdownStatus } from "./channels-fixtures";
+import { channelsPath } from "./channels-model";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
@@ -93,6 +94,9 @@ function setup(over: Partial<State> = {}, path = "/m/mod/active") {
       if (p.startsWith("/api/members?q=")) {
         return Promise.resolve({ items: [people[ana]] } as T);
       }
+      if (p === channelsPath) {
+        return Promise.resolve({ channels: [{ id: "201", name: "rules", type: 0 }] } as T);
+      }
       return Promise.resolve({ items: [], next: "", people: {} } as T);
     },
     send: <T,>(method: string, p: string, body?: unknown) => {
@@ -140,6 +144,11 @@ describe("the Active page's people", () => {
       "anaEnding#41RowanraidUnban",
     ]);
     expect(screen.queryByRole("button", { name: "Untimeout ben" })).toBeNull();
+  });
+
+  it("names a channel in a reason", async () => {
+    setup({ timeouts: [timeout({ reason: "See <#201>" })] });
+    expect(await screen.findByText("See #rules")).toBeDefined();
   });
 
   it("says when there are none", async () => {

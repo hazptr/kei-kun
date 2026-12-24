@@ -498,9 +498,9 @@ func TestOneSwitchRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const forget = "DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66);"
+	const forget = "DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66, 67);"
 	for _, want := range []string{
-		"for m in 00066_levels_imports 00063_one_switch; do", "sed '1,/^-- +goose Down/d' \"internal/db/migrations/$m.sql\"", "echo '" + forget + "'", "psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1",
+		"for m in 00067_saved_commands 00066_levels_imports 00063_one_switch; do", "sed '1,/^-- +goose Down/d' \"internal/db/migrations/$m.sql\"", "echo '" + forget + "'", "psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1",
 		"**To a version from before [attachment copies]", "**Unsetting `MODLOG_ATTACHMENT_DIR`**",
 	} {
 		if !strings.Contains(string(doc), want) {
@@ -515,7 +515,8 @@ func TestOneSwitchRollback(t *testing.T) {
 	}
 	_, laterDown, _ := strings.Cut(string(later), "-- +goose Down\n")
 	log := slog.New(slog.DiscardHandler)
-	block := "BEGIN;" + laterDown + down + forget + "COMMIT;"
+	_, savedDown := savedCommandsMigration(t)
+	block := "BEGIN;" + savedDown + laterDown + down + forget + "COMMIT;"
 	runSQL(t, pool, block)
 	put(t, pool, testGuild, map[string]string{
 		"modules": `{"tags": "on"}`, "tags": `{"shadow": false}`, "shared": `{"log_messages": "11"}`, "modlog": `{}`,

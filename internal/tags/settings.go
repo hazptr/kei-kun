@@ -13,7 +13,7 @@ import (
 
 // Setting keys that Validate names.
 const (
-	// KeyPrefix is the prefixes' key, which main reads for the saved timeouts too.
+	// KeyPrefix is the prefixes' key, which main reads for the saved commands too.
 	KeyPrefix    = "prefix"
 	keyCooldown  = "cooldown"
 	keyReplyPing = "reply_ping"

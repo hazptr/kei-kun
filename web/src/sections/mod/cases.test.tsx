@@ -5,6 +5,7 @@ import type { Members } from "@/api/gen/dashboard";
 import type { Case, CaseRow, Cases } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { channelsPath } from "./channels-model";
 import { casesQuery, noFilters } from "./model";
 import { section } from "./routes";
 
@@ -188,6 +189,20 @@ describe("case list", () => {
       `/members/${ana}`,
     );
   });
+
+  it.each([1280, 390])(
+    "names a reason's channels at %i px: not one unseen, nor one cut",
+    async (width) => {
+      window.innerWidth = width;
+      const { api, calls } = listApi({
+        [base]: cases([row({ reason: "See <#201> and <#404>, then <#20" }), row({ number: 41 })]),
+        [channelsPath]: { channels: [{ id: "201", name: "rules", type: 0 }] },
+      });
+      render(api);
+      expect(await screen.findByText("See #rules and <#404>, then <#20")).toBeDefined();
+      expect(calls.filter((p) => p === channelsPath)).toHaveLength(1);
+    },
+  );
 
   it("opens /m/mod as the case list", async () => {
     const { api } = listApi({ [base]: cases([]) });
@@ -596,6 +611,16 @@ describe("case page", () => {
     expect(screen.getByRole("link", { name: "Rowan" }).getAttribute("href")).toBe(
       `/members/${mod}`,
     );
+  });
+
+  it("names a channel in the reason", async () => {
+    const { api } = listApi({
+      [`${base}/42`]: fullCase({ reason: "Read <#201>.\nTwice." }),
+      [channelsPath]: { channels: [{ id: "201", name: "rules", type: 0 }] },
+    });
+    render(api, "/m/mod/cases/42");
+    const reason = await screen.findByText(/^Read #rules\./);
+    expect(reason.textContent).toBe("Read #rules.\nTwice.");
   });
 
   it("shows a native case: its source, and Unknown for nobody", async () => {

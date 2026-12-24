@@ -28,6 +28,7 @@ import {
   labelOf,
   sourceLabels,
 } from "./model";
+import { ReasonText } from "./reason";
 
 // A case (ADR 0013 §5): what the mod log's post says, with its jump link, the member's other cases
 // and what the viewer may do from it (ADR 0025 §10).
@@ -147,7 +148,9 @@ function CaseDetail({ c }: { readonly c: Case }) {
           {c.reason === "" ? (
             <span className="text-muted-foreground">{t("mod.noReason")}</span>
           ) : (
-            <p className="whitespace-pre-wrap break-words">{c.reason}</p>
+            <p className="whitespace-pre-wrap break-words">
+              <ReasonText text={c.reason} />
+            </p>
           )}
         </Row>
         <Row label={t("mod.opened")}>

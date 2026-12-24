@@ -128,15 +128,23 @@ export function formValue(field: Field, value: unknown): FormValue {
   }
 }
 
+/** The records' texts Discord shows, by setting and item field: one line each, in a text area of their
+ * own below the item's other fields. */
+const itemTexts: ReadonlySet<string> = new Set(["saved_commands.reason"]);
+
+export function isItemText(key: string, it: Item): boolean {
+  return itemTexts.has(`${key}.${it.key}`);
+}
+
 const intPattern = /^[+-]?\d+$/;
 
 /** What wireValue needs of a field. */
-export type WireField = Pick<Field, "kind" | "multiline">;
+export type WireField = Pick<Field, "key" | "kind" | "multiline" | "items">;
 
 /**
  * The JSON a PATCH sends for a form value. An int that isn't a whole number in JavaScript's safe
  * range is sent as typed, so the server's problem names it; a duration and a multi-line string
- * are trimmed (a textarea's trailing newline isn't padding). The app never decides what is valid.
+ * are trimmed (a textarea's trailing newline isn't padding), and so is an item's text. The app never decides what is valid.
  */
 export function wireValue(field: WireField, v: FormValue): unknown {
   const kind = field.kind;
@@ -148,7 +156,15 @@ export function wireValue(field: WireField, v: FormValue): unknown {
   if ((kind === "duration" || (kind === "string" && field.multiline)) && typeof v === "string") {
     return v.trim();
   }
+  if (kind === "records" && Array.isArray(v)) {
+    const texts = field.items.filter((it) => isItemText(field.key, it));
+    return texts.length === 0 ? v : (v as readonly RecordRow[]).map((row) => trimmed(row, texts));
+  }
   return v;
+}
+
+function trimmed(row: RecordRow, texts: readonly Item[]): RecordRow {
+  return { ...row, ...Object.fromEntries(texts.map((it) => [it.key, str(row[it.key]).trim()])) };
 }
 
 /** Whether two form values of a field send the same JSON. */

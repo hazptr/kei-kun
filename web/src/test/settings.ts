@@ -192,8 +192,8 @@ export function recordsGroup(over: Partial<Field> = {}): Group {
   });
 }
 
-/** The mod group's saved timeouts: a records field with roles. */
-export function savedTimeoutsGroup(over: Partial<Field> = {}): Group {
+/** The mod group's saved commands: a records field with roles, a length for one command and a text. */
+export function savedCommandsGroup(over: Partial<Field> = {}): Group {
   return group({
     name: "mod",
     module: "mod",
@@ -202,23 +202,53 @@ export function savedTimeoutsGroup(over: Partial<Field> = {}): Group {
     via: "dashboard",
     sections: [
       {
-        title: "Saved timeouts",
+        title: "Saved commands",
         scopes: [],
         fields: [
           field({
-            key: "saved_timeouts",
+            key: "saved_commands",
             kind: "records",
-            label: "Saved timeouts",
-            value: [{ name: "calm", duration: "1h", reason: "See <#202>", roles: ["303", "302"] }],
+            label: "Saved commands",
+            value: [
+              {
+                name: "calm",
+                command: "timeout",
+                duration: "1h",
+                roles: ["303", "302"],
+                reason: "See <#202>",
+              },
+            ],
             default: [],
             isDefault: false,
             protected: true,
             maxItems: 25,
             items: [
               item({ key: "name", kind: "string", label: "Name", naturalKey: true, maxLen: 32 }),
-              item({ key: "duration", kind: "duration", label: "Length" }),
-              item({ key: "reason", kind: "string", label: "Reason", optional: true, maxLen: 512 }),
+              item({
+                key: "command",
+                kind: "enum",
+                label: "Command",
+                choices: [
+                  { value: "warn", label: "Warn" },
+                  { value: "timeout", label: "Timeout" },
+                  { value: "kick", label: "Kick" },
+                ],
+              }),
+              item({
+                key: "duration",
+                kind: "duration",
+                label: "Length",
+                when: { key: "command", values: ["timeout"] },
+              }),
               item({ key: "roles", kind: "roles", label: "Roles", optional: true }),
+              item({
+                key: "reason",
+                kind: "string",
+                label: "Reason",
+                help: "Required to warn.",
+                optional: true,
+                maxLen: 512,
+              }),
             ],
             ...over,
           }),

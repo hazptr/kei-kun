@@ -199,25 +199,49 @@
   },
   "saved_done": "{member} Timed out until {time}.",
   "@saved_done": {
-    "description": "Answer in the channel to a saved timeout given by name (!name @member): the member (a mention, which pings them) and when the timeout ends (Discord's date markup). The saved reason follows on the next line.",
+    "description": "Answer in the channel to a saved timeout called by name (!name @member): the member (a mention, which pings them) and when the timeout ends (Discord's date markup). The saved reason follows on the next line.",
     "placeholders": { "member": { "type": "String" }, "time": { "type": "String" } }
+  },
+  "saved_warned": "{member} Warned.",
+  "@saved_warned": {
+    "description": "Answer in the channel to a saved warning called by name (!name @member): the member (a mention, which pings them). The saved reason follows on the next line.",
+    "placeholders": { "member": { "type": "String" } }
+  },
+  "saved_kicked": "Kicked: {name}.",
+  "@saved_kicked": {
+    "description": "Answer in the channel to a saved kick called by name (!name @member): the name of the member, who is gone. The saved reason follows on the next line.",
+    "placeholders": { "name": { "type": "String" } }
   },
   "saved_no_case": "Case not opened.",
   "@saved_no_case": {
-    "description": "Under the answer to a saved timeout: the member is timed out, but the case couldn't be recorded."
+    "description": "Answer to a saved warning whose case couldn't be recorded: nothing was done. Also behind the answer to a saved timeout or kick that was carried out."
   },
   "saved_already": "Already timed out until {time}.",
   "@saved_already": {
     "description": "Answer to a saved timeout: nothing was done, since the member's timeout ends as late or later (Discord's date markup).",
     "placeholders": { "time": { "type": "String" } }
   },
+  "saved_already_warned": "Already warned {time}.",
+  "@saved_already_warned": {
+    "description": "Answer to a saved warning: nothing was done, since the member was warned less than a minute ago (Discord's date markup, shown as '20 seconds ago').",
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "saved_already_kicked": "Already kicked {time}.",
+  "@saved_already_kicked": {
+    "description": "Answer to a saved kick: nothing was done, since the member was kicked less than a minute ago (Discord's date markup, shown as '20 seconds ago').",
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "saved_no_database": "Database unavailable. Nothing done.",
+  "@saved_no_database": {
+    "description": "Answer to a saved warning or kick: the member's cases couldn't be read, so it wasn't tried."
+  },
   "saved_no_member": "No member given.",
   "@saved_no_member": {
-    "description": "Refusal of a saved timeout: the message names no member after the name and is no reply to one's message."
+    "description": "Refusal of a saved command: the message names no member after the name, and is no reply to one's message (or the command is a kick, which takes no reply)."
   },
   "saved_one_member": "One member only.",
   "@saved_one_member": {
-    "description": "Refusal of a saved timeout: the message names two members after the name."
+    "description": "Refusal of a saved command: the message names two members after the name."
   },
   "not_timed_out": "Not timed out.",
   "@not_timed_out": {
@@ -777,17 +801,17 @@
   "@health.actions": {
     "description": "Health queue: the purges, and the channels being locked or unlocked, waiting and running."
   },
-  "health.saved": "Saved timeouts",
+  "health.saved": "Saved commands",
   "@health.saved": {
-    "description": "Health queue: the timeouts given by name in a message (!name @member), waiting and running."
+    "description": "Health queue: the warnings, timeouts and kicks called by name in a message (!name @member), waiting and running."
   },
   "health.prefix_unset": "Prefixes: not set",
   "@health.prefix_unset": {
-    "description": "Health problem: there are saved timeouts, but Tags' setting Prefixes is empty, so no message calls one."
+    "description": "Health problem: there are saved commands, but Tags' setting Prefixes is empty, so no message calls one."
   },
   "health.prefix_unread": "Prefixes: not readable",
   "@health.prefix_unread": {
-    "description": "Health problem: there are saved timeouts, but the stored value of Tags' setting Prefixes can't be read, so no message calls one."
+    "description": "Health problem: there are saved commands, but the stored value of Tags' setting Prefixes can't be read, so no message calls one."
   },
   "health.locks": "Locked channels",
   "@health.locks": {
@@ -1063,48 +1087,68 @@
   "@settings.native_cases.help": {
     "description": "Settings form: help of the switch that opens a case for each ban, unban, kick and timeout done outside the bot."
   },
-  "settings.section.saved_timeouts": "Saved timeouts",
-  "@settings.section.saved_timeouts": {
-    "description": "Settings form: heading of the timeouts with a saved length and reason that a message gives by name."
+  "settings.section.saved_commands": "Saved commands",
+  "@settings.section.saved_commands": {
+    "description": "Settings form: heading of the warnings, timeouts and kicks with a saved reason that a message calls by name."
   },
-  "settings.saved_timeouts.label": "Saved timeouts",
-  "@settings.saved_timeouts.label": {
-    "description": "Settings form: label of the list of timeouts with a saved length and reason that a message gives by name."
+  "settings.saved_commands.label": "Saved commands",
+  "@settings.saved_commands.label": {
+    "description": "Settings form: label of the list of warnings, timeouts and kicks with a saved reason that a message calls by name."
   },
-  "settings.saved_timeouts.help": "Given in a message: !name @member, or !name as a reply. The prefixes are those of Tags.",
-  "@settings.saved_timeouts.help": {
-    "description": "Settings form: help of the saved timeouts: how a message gives one, and that Tags' prefixes start it."
+  "settings.saved_commands.help": "Used in a message: !name @member, or !name as a reply, but not to kick. The prefixes are those of Tags.",
+  "@settings.saved_commands.help": {
+    "description": "Settings form: help of the saved commands: how a message calls one, that a kick takes no reply, and that Tags' prefixes start it."
   },
-  "settings.saved_timeouts.name.label": "Name",
-  "@settings.saved_timeouts.name.label": {
-    "description": "Settings form: label of a saved timeout's name, typed after the prefix."
+  "settings.saved_commands.name.label": "Name",
+  "@settings.saved_commands.name.label": {
+    "description": "Settings form: label of a saved command's name, typed after the prefix."
   },
-  "settings.saved_timeouts.name.help": "One word, typed after the prefix. A tag of the same name stops answering it.",
-  "@settings.saved_timeouts.name.help": {
-    "description": "Settings form: help of a saved timeout's name."
+  "settings.saved_commands.name.help": "One word, typed after the prefix. A tag of the same name stops answering it.",
+  "@settings.saved_commands.name.help": {
+    "description": "Settings form: help of a saved command's name."
   },
-  "settings.saved_timeouts.duration.label": "Length",
-  "@settings.saved_timeouts.duration.label": {
+  "settings.saved_commands.command.label": "Command",
+  "@settings.saved_commands.command.label": {
+    "description": "Settings form: label of what a saved command does: warn, time out or kick."
+  },
+  "settings.saved_commands.command.help": "As /warn, /timeout or /kick.",
+  "@settings.saved_commands.command.help": {
+    "description": "Settings form: help of what a saved command does: the same as the slash command, whose names stay as written."
+  },
+  "settings.saved_commands.command.warn": "Warn",
+  "@settings.saved_commands.command.warn": {
+    "description": "Settings form: choice of a saved command that warns the member, as /warn."
+  },
+  "settings.saved_commands.command.timeout": "Timeout",
+  "@settings.saved_commands.command.timeout": {
+    "description": "Settings form: choice of a saved command that times the member out, as /timeout."
+  },
+  "settings.saved_commands.command.kick": "Kick",
+  "@settings.saved_commands.command.kick": {
+    "description": "Settings form: choice of a saved command that kicks the member, as /kick."
+  },
+  "settings.saved_commands.duration.label": "Length",
+  "@settings.saved_commands.duration.label": {
     "description": "Settings form: label of how long a saved timeout lasts."
   },
-  "settings.saved_timeouts.duration.help": "1m to 27d23h59m.",
-  "@settings.saved_timeouts.duration.help": {
+  "settings.saved_commands.duration.help": "1m to 27d23h59m.",
+  "@settings.saved_commands.duration.help": {
     "description": "Settings form: help of a saved timeout's length; the bounds stay as written."
   },
-  "settings.saved_timeouts.reason.label": "Reason",
-  "@settings.saved_timeouts.reason.label": {
-    "description": "Settings form: label of a saved timeout's reason."
+  "settings.saved_commands.roles.label": "Roles",
+  "@settings.saved_commands.roles.label": {
+    "description": "Settings form: label of the roles whose members may use a saved command."
   },
-  "settings.saved_timeouts.reason.help": "Shown in the answer, the DM and the case.",
-  "@settings.saved_timeouts.reason.help": {
-    "description": "Settings form: help of a saved timeout's reason."
+  "settings.saved_commands.roles.help": "Who may use it, besides who may use the slash command.",
+  "@settings.saved_commands.roles.help": {
+    "description": "Settings form: help of the roles whose members may use a saved command; the slash command is /warn, /timeout or /kick."
   },
-  "settings.saved_timeouts.roles.label": "Roles",
-  "@settings.saved_timeouts.roles.label": {
-    "description": "Settings form: label of the roles whose members may use a saved timeout."
+  "settings.saved_commands.reason.label": "Reason",
+  "@settings.saved_commands.reason.label": {
+    "description": "Settings form: label of a saved command's reason."
   },
-  "settings.saved_timeouts.roles.help": "Who may use it, besides who may use /timeout.",
-  "@settings.saved_timeouts.roles.help": {
-    "description": "Settings form: help of the roles whose members may use a saved timeout."
+  "settings.saved_commands.reason.help": "Required to warn. Shown in the answer, the DM and the case.",
+  "@settings.saved_commands.reason.help": {
+    "description": "Settings form: help of a saved command's reason, which a warning must have."
   }
 }

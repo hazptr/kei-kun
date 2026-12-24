@@ -340,7 +340,7 @@ func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgx
 		t = tags.New(tags.Deps{
 			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
 			Locales: pick, People: ppl, Global: global, PostHere: postHere, Would: shadow.For("tags"), Now: time.Now, Log: log,
-			Taken: set.savedTimeoutNames(), TakenFix: core.FixSetting("mod", mod.KeySavedTimeouts),
+			Taken: set.savedCommandNames(), TakenFix: core.FixSetting("mod", mod.KeySavedCommands),
 		})
 		return t
 	})
@@ -602,7 +602,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	if asBuilt {
 		chain = append(chain, as)
 	}
-	// Saved timeouts, before the tags, which leave their names to them (ADR 0034).
+	// Saved commands, before the tags, which leave their names to them (ADR 0034).
 	chain = append(chain, modStep...)
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
 	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.postHere, d.log)

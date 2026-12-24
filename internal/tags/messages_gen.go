@@ -252,12 +252,12 @@ func msgHealthTags() core.Msg {
 	}
 }
 
-// msgHealthTaken: "{name}: also a saved timeout"
+// msgHealthTaken: "{name}: also a saved command"
 func msgHealthTaken(name string) core.Msg {
 	return core.Msg{
 		ID:      "tags.health.taken",
 		Args:    []core.Arg{{Name: "name", Value: name}},
-		Pattern: "{name}: also a saved timeout",
+		Pattern: "{name}: also a saved command",
 	}
 }
 

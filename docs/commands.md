@@ -171,40 +171,54 @@ orders roles by position, and roles at the same position by ID, the older (lower
 without roles is below every role. A role or the bot's member missing from the cache gives the bot's
 generic error reply, and nothing is done.
 
-### Saved timeouts
+### Saved commands
 
-`!name @member` in a message times the member out for a length and reason saved under that name
-([ADR 0034](adr/0034-saved-timeouts.md)). Saved in Settings › Moderation, *Saved timeouts*
+`!name @member` in a message warns, times out or kicks the member with a reason, and a length for a timeout, saved under that
+name ([ADR 0035](adr/0035-saved-commands.md)). Saved in Moderation › *Settings*, *Saved commands*
 ([configuration.md](configuration.md#moderation)); the prefixes are those of [tags](tags.md#settings).
 
-- **Who may use one**: members with one of its roles, and whoever may use `/timeout`. For anyone else the message is an
-  ordinary one: no answer.
-- **Whom it is for**: the first word after the name, a mention or an ID. Without any text, as a reply: the author of the
-  message replied to. Mentions further on are only text; two members in a row are refused.
-- **What it does**: what `/timeout` does with that length and reason, the moderator the one who wrote the message. Anti-spam
-  comes first, and nothing further on answers the message (no tag, no auto response).
-- **Who is refused**: as [above](#refusals), but the caller's own highest role isn't compared: a role that may use one is
-  often below ordinary members' level or cosmetic roles. A member who may use the same saved timeout is refused too.
-- **Never shorter**: a member timed out until then or later (less a minute) stays as they are. So a repeat, or two staff at
-  once, make one timeout and one case.
+| Command | Who may use it | Whom it is for | The caller's highest role |
+|---|---|---|---|
+| Warn | its roles, and who may use `/warn` | a mention, an ID or the message replied to | not compared, as in `/warn` |
+| Timeout | its roles, and who may use `/timeout` | the same | not compared: a role that may use one is often below cosmetic roles |
+| Kick | its roles, and who may use `/kick` | a mention or an ID, never a reply | must be above the member's, as in `/kick` |
+
+- **Who may use one** depends on what it does: `mod.warn` doesn't open a saved kick. For anyone else the message is an ordinary
+  one: no answer.
+- **Whom it is for**: the first word after the name. Without any text, as a reply: the author of the message replied to, but not
+  to kick, which is too easily the wrong member. Mentions further on are only text; two members in a row are refused.
+- **What it does**: what the slash command does with that length and reason, the DM included, the moderator the one who wrote the
+  message. Anti-spam comes first, and nothing further on answers the message (no tag, no auto response).
+- **Who is refused**: as [above](#refusals), but for the caller's highest role. A member who may use the same saved command is
+  refused too.
+- **Not twice**: a member with a warning (a kick) opened in the last minute, by whomever and wherever, gets no other from a saved
+  command. So two staff at once make one case, also under two names. A second one that is meant is a `/warn`.
+- **Never shorter**: a member timed out until then or later (less a minute) stays as they are.
 
 The answer replies to the message, in the server's language; the message stays.
 
 | Case | Answer |
 |---|---|
-| Done | `@member Timed out until <time>.`, the reason below; pings the member, nothing in the reason pings |
-| Done, but no case | `Case not opened.` after it |
-| Timed out for as long already | `Already timed out until <time>.` |
-| No member, or text that doesn't start with one | `No member given.` |
+| Warned | `@member Warned.`, the reason below; pings the member |
+| Timed out | `@member Timed out until <time>.`, the reason below; pings the member |
+| Kicked | `Kicked: <name>.`, the reason below; pings nobody |
+| Timed out or kicked, but no case | `Case not opened.` after it |
+| Warning not recorded | `Case not opened.`: nothing was done, no DM sent |
+| Not again | `Already warned <time>.`, `Already timed out until <time>.`, `Already kicked <time>.` |
+| No member, text that doesn't start with one, or a kick as a reply | `No member given.` |
 | Two members | `One member only.` |
-| Refused or failed | as for `/timeout`: `Not a member.`, `Role not below the bot's.`, `No answer from Discord. Check before trying again.` |
+| Refused or failed | as for the slash command: `Not a member.`, `Role not below yours.`, `Role not below the bot's.`, `No answer from Discord. Check before trying again.` |
 | Discord couldn't be read | `Discord unavailable. Nothing done.` |
+| The member's cases couldn't be read | `Database unavailable. Nothing done.` |
+
+Nothing in the reason pings.
 
 - **The queue**: 2 workers, 100 calls, one member's one after the other. A call waiting over a minute is dropped, without an
-  answer; the queue *Saved timeouts* counts it in health. A timeout is never tried twice.
-- **Where the bot can't write** the timeout still happens, without an answer; the mod log has it.
+  answer; the queue *Saved commands* counts it in health. None is tried twice. After several kicks in a row without a
+  clear answer from Discord, kicks pause; warnings and timeouts of other members go on.
+- **Where the bot can't write** the command is still carried out, without an answer; the mod log has it.
 - **Moderation Off**: nothing happens, and a tag of that name [doesn't answer](tags.md#using-a-tag).
-- **Health** of Moderation is Degraded while there are saved timeouts and no prefix: `Prefixes: not set`, or `Prefixes: not
+- **Health** of Moderation is Degraded while there are saved commands and no prefix: `Prefixes: not set`, or `Prefixes: not
   readable`.
 
 ### Temporary bans

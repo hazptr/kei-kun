@@ -2561,7 +2561,7 @@
               "key": "prefix",
               "kind": "string",
               "label": "Prefixes",
-              "help": "Also for saved timeouts. Separate several with spaces: ! ?",
+              "help": "Also for saved commands. Separate several with spaces: ! ?",
               "value": "!",
               "default": "!",
               "stored": false,
@@ -2992,13 +2992,13 @@
           "scopes": []
         },
         {
-          "title": "Saved timeouts",
+          "title": "Saved commands",
           "fields": [
             {
-              "key": "saved_timeouts",
+              "key": "saved_commands",
               "kind": "records",
-              "label": "Saved timeouts",
-              "help": "Given in a message: !name @member, or !name as a reply. The prefixes are those of Tags.",
+              "label": "Saved commands",
+              "help": "Used in a message: !name @member, or !name as a reply, but not to kick. The prefixes are those of Tags.",
               "value": [],
               "default": [],
               "stored": false,
@@ -3026,6 +3026,31 @@
                   "when": null
                 },
                 {
+                  "key": "command",
+                  "kind": "enum",
+                  "label": "Command",
+                  "help": "As /warn, /timeout or /kick.",
+                  "choices": [
+                    {
+                      "value": "warn",
+                      "label": "Warn"
+                    },
+                    {
+                      "value": "timeout",
+                      "label": "Timeout"
+                    },
+                    {
+                      "value": "kick",
+                      "label": "Kick"
+                    }
+                  ],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
                   "key": "duration",
                   "kind": "duration",
                   "label": "Length",
@@ -3035,28 +3060,33 @@
                   "maxLen": 0,
                   "channelTypes": [],
                   "naturalKey": false,
+                  "when": {
+                    "key": "command",
+                    "values": [
+                      "timeout"
+                    ]
+                  }
+                },
+                {
+                  "key": "roles",
+                  "kind": "roles",
+                  "label": "Roles",
+                  "help": "Who may use it, besides who may use the slash command.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
                   "when": null
                 },
                 {
                   "key": "reason",
                   "kind": "string",
                   "label": "Reason",
-                  "help": "Shown in the answer, the DM and the case.",
+                  "help": "Required to warn. Shown in the answer, the DM and the case.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 512,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": null
-                },
-                {
-                  "key": "roles",
-                  "kind": "roles",
-                  "label": "Roles",
-                  "help": "Who may use it, besides who may use /timeout.",
-                  "choices": [],
-                  "optional": true,
-                  "maxLen": 0,
                   "channelTypes": [],
                   "naturalKey": false,
                   "when": null

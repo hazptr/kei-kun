@@ -11,6 +11,7 @@ import {
 } from "@/api/gen/mod";
 import { CodeConflict, CodeTimedOut } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { channelsPath } from "./channels-model";
 import { caseKey, casesQuery, noFilters } from "./model";
 import { section } from "./routes";
 
@@ -80,6 +81,21 @@ function setup(
       if (p.startsWith("/api/m/mod/active/")) {
         return Promise.resolve({ items: [], next: "", total: 0, people: {} } as T);
       }
+      if (p === channelsPath) {
+        return Promise.resolve({
+          channels: [
+            {
+              id: "201",
+              name: "rules",
+              type: 0,
+              parentId: null,
+              delay: 0,
+              actions: [],
+              lock: null,
+            },
+          ],
+        } as T);
+      }
       const other = others.find((o) => p === `/api/m/mod/cases/${o.number}`);
       if (other !== undefined) {
         return Promise.resolve(other as T);
@@ -121,6 +137,35 @@ describe("Actions", () => {
     expect(got).not.toContain("/api/emoji");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it.each([
+    ["Warn", "mod.warn"],
+    ["Timeout", "mod.timeout"],
+    ["Untimeout", "mod.timeout"],
+    ["Kick", "mod.kick"],
+    ["Ban", "mod.ban"],
+    ["Tempban", "mod.ban"],
+    ["Softban", "mod.ban"],
+    ["Unban", "mod.ban"],
+  ])("completes a channel in the reason of %s, from Moderation's own list", async (action, cap) => {
+    const { user, got } = setup(`/members/${ana}`, [], { caps: [cap] });
+    const dialog = await choose(user, action);
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "See #ru");
+    await user.click(await screen.findByRole("option", { name: "rules" }));
+    expect(reason).toHaveProperty("value", "See <#201>");
+    expect(got.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
+  });
+
+  it("completes a channel in Edit reason", async () => {
+    const { user } = setup(casePage);
+    await user.click(await screen.findByRole("button", { name: "Edit reason" }));
+    const reason = screen.getByRole("textbox", { name: "Reason" });
+    await user.clear(reason);
+    await user.type(reason, "#ru");
+    await user.click(await screen.findByRole("option", { name: "rules" }));
+    expect(reason).toHaveProperty("value", "<#201>");
   });
 
   it("warns from the member page: DM on, the case linked, the list loaded again", async () => {

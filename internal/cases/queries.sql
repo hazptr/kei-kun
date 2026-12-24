@@ -109,6 +109,15 @@ SELECT count(*)::bigint FROM cases
 WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND source = sqlc.arg(source)
   AND coalesce(expires_at, created_at) > now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond';
 
+-- name: LastCaseWithin :one
+-- When a member's newest case of one action was opened, within the window before now(): the
+-- database's clock, the one created_at was written with.
+SELECT created_at FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND action = sqlc.arg(action)
+  AND created_at > now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond'
+ORDER BY created_at DESC
+LIMIT 1;
+
 -- The dashboard's case search (ADR 0013 §5). Each query walks one index in number order, newest
 -- first, between the bounds (after inclusive, before exclusive), and checks the other filters on
 -- each row, the date range's times among them (the bounds only narrow the walk); Search picks the

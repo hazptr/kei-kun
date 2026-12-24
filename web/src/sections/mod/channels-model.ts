@@ -37,13 +37,19 @@ import {
 } from "@/api/gen/mod";
 import { fullTime, isId } from "@/app/list";
 import { type MessageId, t } from "@/app/strings";
-import { apiBase, labelOf } from "./model";
+import type { Offers } from "@/components/post-text/post-text";
+import { apiBase, labelOf, reasonOffers } from "./model";
 
 // The Channels page (ADR 0025 §10): its requests, the filters in its URL, the channels as a tree and
 // the words for what was done to them.
 
 export const channelsPath = `${apiBase}${PathChannels}`;
 export const channelsKey = ["mod", "channels"] as const;
+/** What a case's reason may hold: the audit log shows one of the server's emoji as its text. */
+export const caseReasonOffers: Offers = {
+  ...reasonOffers,
+  channels: { key: channelsKey, path: channelsPath },
+};
 export const activeChannelsPath = `${apiBase}${PathActiveChannels}`;
 export const activeChannelsKey = ["mod", "active", "channels"] as const;
 export const lockdownPath = `${apiBase}${PathLockdown}`;

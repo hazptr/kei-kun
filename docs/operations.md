@@ -59,6 +59,9 @@ everything but what moved or went. An unreadable
 channel value, which kept Anti-spam and Moderation down too, now stops only Logging. To go back, see
 [Rolling back](#rolling-back).
 
+**Upgrading to saved commands.** Migration `00067` turns *Saved timeouts* into *Saved commands*, each one a timeout as it was, as
+a revision of its own. Changing the list now takes the warn and kick capabilities too. To go back, see [Rolling back](#rolling-back).
+
 **Upgrading to attachment copies.** Versions before migration `00065` stored `modlog.attachment_copies` as on
 by default and copied nothing. The upgrade turns it off, as a revision of its own, so members' files are kept
 only once an administrator turns *Attachment copies* on ([what that keeps](logging.md#attachment-copies)).
@@ -223,25 +226,38 @@ restarting it. By hand: `docker compose restart kei-kun`.
 
 ### Rolling back
 
-**To a version from before one switch per feature** (migration `00063`), take it and `00066` back with the bot
-stopped. That version alone would start healthy but silent: no answers to prefix commands, no extension announcements, no
-message or member logs. In a checkout that has the migrations, with the old version as `KEIKUN_VERSION` in `.env`:
+**To a version from before a migration below**, take back what it doesn't have, with the bot stopped:
+
+- Without `00067` it has no [saved timeouts](commands.md#saved-commands): nobody is timed out by one, and a tag of the same name
+  answers again.
+- Without `00063` it would start healthy but silent: no answers to prefix commands, no extension announcements, no message or
+  member logs.
+
+In a checkout that has the migrations, with the old version as `KEIKUN_VERSION` in `.env`. This is for a version from before all
+of them; else leave the names the old version has out of the loop, and their numbers out of the list: for one that has `00066`
+that is `for m in 00067_saved_commands; do` and `IN (67)`.
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00066_levels_imports 00063_one_switch; do
+  for m in 00067_saved_commands 00066_levels_imports 00063_one_switch; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66);' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66, 67);' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
-It is one transaction, and running it twice changes nothing more. It moves the log channels back and turns the old switches on
-where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates `00063` to `00066` again.
-`00064` and `00065` stand being run twice, but `00065` turns *Attachment copies* off again: switch it back on afterwards
-if you want it. `00066` starts with no import remembered. A migration after them needs its name at the front of the loop and
-its number in the list: left out, the later upgrade fails and the bot doesn't start.
+It is one transaction, and running it twice changes nothing more. A later upgrade migrates again what was taken back.
+
+- `00067`: the saved timeouts are back; saved warnings and kicks go, and come back by restoring, after that upgrade, the revision
+  before the rollback. Not taken back, timeouts saved in the older version aren't taken over by the upgrade.
+- `00066` starts with no import remembered.
+- `00063` moves the log channels back and turns the old switches on where the mode is On; what the upgrade put in Shadow stays in
+  Shadow. `00064` and `00065` stand being run twice, but `00065` turns *Attachment copies* off again: switch it back on afterwards
+  if you want it.
+
+A migration after them needs its name at the front of the loop and its number in the list: left out, the later upgrade fails
+(`missing (out-of-order) migrations`) and the bot doesn't start.
 
 **To a version from before [attachment copies](#attachment-copies)** (migration `00064`): it doesn't delete the files, so
 they stay on the disk for good. Empty the directory first, with the bot stopped.

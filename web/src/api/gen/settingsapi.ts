@@ -210,7 +210,7 @@ export interface Field {
   protected: boolean;
   /**
    * ReadOnly: this viewer can't change it (no settings.<group>, Protected without
-   * settings.protected, or without the setting's own capability).
+   * settings.protected, or without one of the setting's own capabilities).
    */
   readOnly: boolean;
   /**

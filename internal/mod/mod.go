@@ -9,7 +9,7 @@
 // staff and give it back (locks.go, lockplan.go, lockwork.go), /lockdown does for every open channel at
 // once (lockdown.go); each but the last needs its Discord permission in that
 // channel (place.go) and leaves a row and a mod-log post (channelactions.go). A message gives a saved
-// timeout by its name (saved.go), also to members of the roles it lists. The dashboard's
+// warning, timeout or kick by its name (saved.go), also for members of the roles it lists. The dashboard's
 // Moderation section (section.go) shows the cases and takes the same actions through the same
 // cores (cores.go, acts.go).
 package mod
@@ -59,6 +59,7 @@ type caseStore interface {
 	ByID(ctx context.Context, q db.DBTX, id int64) (cases.Case, bool, error)
 	Close(ctx context.Context, q db.DBTX, caseID int64, end cases.End) (cases.Case, bool, error)
 	BanSince(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, since time.Time) (cases.Case, bool, error)
+	LastWithin(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, action string, window time.Duration) (time.Time, bool, error)
 	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
@@ -141,7 +142,7 @@ type Module struct {
 	groups postGroups   // the posts of native cases
 
 	queue *actionq.Queue // the purges and the locks' work, keyed by channel
-	// The saved timeouts (saved.go): their queue, keyed by member, and the prefixes that call one.
+	// The saved commands (saved.go): their queue, keyed by member, and the prefixes that call one.
 	savedQueue *actionq.Queue
 	savedSize  func(any) int64
 	prefix     func() (setting string, ok bool) // Deps.Prefix
@@ -188,11 +189,11 @@ type Deps struct {
 	Shared  core.Source[core.Shared] // its channel
 	// LogChannels are the channels the bot logs to as set now, which are never purged.
 	LogChannels func() []snowflake.ID
-	// Prefix is the prefixes that call a saved timeout as set now, separated by spaces, "" for none; false
+	// Prefix is the prefixes that call a saved command as set now, separated by spaces, "" for none; false
 	// while the setting can't be read. PrefixFix is where it is set.
 	Prefix    func() (setting string, ok bool)
 	PrefixFix *core.Fix
-	// Global has the end of temporary bans, the purges, the locks and the saved timeouts wait while a global rate-limit reset is
+	// Global has the end of temporary bans, the purges, the locks and the saved commands wait while a global rate-limit reset is
 	// pending (main's restlimit.Limiter); nil never waits.
 	Global  actionq.GlobalLimit
 	Section Section // the zero Section while the module isn't listed as a dashboard section
@@ -221,7 +222,7 @@ var (
 // /softban and /unban (botPermission); View Audit Log, for what is done outside the bot (native.go);
 // and purges, and slowmode in channels and in threads. Connect, which a purge or slowmode
 // in a voice or stage channel needs too, is checked there (place.needs). Sending Messages and Read
-// Message History are for the answers to saved timeouts too. A lock takes Manage Roles and
+// Message History are for the answers to saved commands too. A lock takes Manage Roles and
 // the four permissions it changes, since Discord lets a bot set only those it has.
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
 	discord.PermissionViewAuditLog | discord.PermissionViewChannel | discord.PermissionReadMessageHistory |
@@ -248,14 +249,14 @@ func (m *Module) Name() string { return "mod" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the loop that ends temporary bans, the queue's workers (actions,
-// which outlive it until Drain) and the saved timeouts', at start the end of what an earlier run left running, the feeder of
+// which outlive it until Drain) and the saved commands', at start the end of what an earlier run left running, the feeder of
 // the locks' work, the reading of the audit log and the posts of its groups.
 func (m *Module) Jobs() []core.Job {
 	tick := func() time.Duration { return nativeTick }
 	return []core.Job{
 		{Name: "unban", Run: m.unbanLoop},
 		m.queue.Job(),
-		{Name: "saved-timeouts", Run: m.savedQueue.Job().Run},
+		{Name: "saved-commands", Run: m.savedQueue.Job().Run},
 		{Name: "interrupted", Run: m.interrupt},
 		{Name: "locks", Run: m.lockLoop},
 		core.Every("native", tick, func(ctx context.Context) error { m.nativeStep(ctx); return nil }),
@@ -264,7 +265,7 @@ func (m *Module) Jobs() []core.Job {
 }
 
 // Health implements core.Reporter: the temporary bans, the locks, what keeps native cases from being
-// opened, the queue of purges and the locks' work, that of the saved timeouts, and what keeps messages
+// opened, the queue of purges and the locks' work, that of the saved commands, and what keeps messages
 // from calling one.
 func (m *Module) Health(ctx context.Context) core.Health {
 	h := m.unbanHealth(ctx)

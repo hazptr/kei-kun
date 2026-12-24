@@ -743,9 +743,9 @@ so. Feature state may be keyed by it, in the feature's tables, and is deleted wh
 leaves the list; changing the key is removing one record and adding another. No feature state is
 keyed by records without one.
 
-**A further capability.** `Opts.Cap` names one a change of the field takes besides `settings.<group>` and, where `Protected`,
-`settings.protected`: for a setting that hands out what the capability allows
-([ADR 0034](adr/0034-saved-timeouts.md) §2). The settings API checks it, the CLI doesn't.
+**Further capabilities.** `Opts.Caps` names those a change of the field takes besides `settings.<group>` and, where `Protected`,
+`settings.protected`: for a setting that hands out what the capabilities allow
+([ADR 0035](adr/0035-saved-commands.md) §2). The settings API checks it, the CLI doesn't.
 
 ```go
 settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{

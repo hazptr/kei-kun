@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Kind } from "@/api/gen/settingsapi";
 import { relativeTime } from "@/app/strings";
 import { channelGroups, filterGroups } from "@/components/picker";
-import { field, kindsGroup, recordsGroup, savedTimeoutsGroup } from "@/test/settings";
+import { field, kindsGroup, recordsGroup, savedCommandsGroup } from "@/test/settings";
 import {
   afterSave,
   cellChanged,
@@ -16,6 +16,7 @@ import {
   problemPath,
   rebase,
   remapItems,
+  sameValue,
   unsent,
   wireValue,
   withGroup,
@@ -24,7 +25,7 @@ import {
 
 /** A single-line field of kind, for wireValue. */
 function kindOnly(kind: Kind) {
-  return { kind, multiline: false };
+  return { key: "k", kind, multiline: false, items: [] };
 }
 
 describe("problemPath", () => {
@@ -84,17 +85,40 @@ describe("values", () => {
   });
 
   it("reads an item's roles as a list, and tells a changed one by its content", () => {
-    const f = savedTimeoutsGroup().sections[0]?.fields[0];
+    const f = savedCommandsGroup().sections[0]?.fields[0];
     if (f === undefined) {
       throw new Error("no field");
     }
-    expect(newRow(f.items)).toEqual({ name: "", duration: "0", reason: "", roles: [] });
-    expect(formValue(f, [{ name: "calm", duration: "1h", reason: "" }])).toEqual([
-      { name: "calm", duration: "1h", reason: "", roles: [] },
-    ]);
-    const row = { name: "calm", duration: "1h", reason: "See <#202>" };
+    expect(newRow(f.items)).toEqual({
+      name: "",
+      command: "warn",
+      duration: "0",
+      roles: [],
+      reason: "",
+    });
+    expect(
+      formValue(f, [{ name: "calm", command: "timeout", duration: "1h", reason: "" }]),
+    ).toEqual([{ name: "calm", command: "timeout", duration: "1h", roles: [], reason: "" }]);
+    const row = { name: "calm", command: "timeout", duration: "1h", reason: "See <#202>" };
     expect(cellChanged(f, [{ ...row, roles: ["303", "302"] }], 0, "roles")).toBe(false);
     expect(cellChanged(f, [{ ...row, roles: ["303"] }], 0, "roles")).toBe(true);
+  });
+
+  it("trims an item's text alone", () => {
+    const f = savedCommandsGroup().sections[0]?.fields[0];
+    if (f === undefined) {
+      throw new Error("no field");
+    }
+    const row = {
+      name: "calm ",
+      command: "warn",
+      duration: "0",
+      roles: [],
+      reason: " Slow down. ",
+    };
+    expect(wireValue(f, [row])).toEqual([{ ...row, reason: "Slow down." }]);
+    expect(sameValue(f, [row], [{ ...row, reason: "Slow down." }])).toBe(true);
+    expect(wireValue({ ...f, key: "other" }, [row])).toEqual([row]);
   });
 
   it("displays values by kind", () => {
@@ -126,7 +150,7 @@ describe("wire values", () => {
     expect(wireValue(kindOnly("int"), "9007199254740991")).toBe(9007199254740991);
     expect(wireValue(kindOnly("int"), "9007199254740992")).toBe("9007199254740992");
     expect(wireValue(kindOnly("duration"), " 1w ")).toBe("1w");
-    expect(wireValue({ kind: "string", multiline: true }, "Keep out.\n")).toBe("Keep out.");
+    expect(wireValue({ ...kindOnly("string"), multiline: true }, "Keep out.\n")).toBe("Keep out.");
     expect(wireValue(kindOnly("string"), "padded ")).toBe("padded ");
   });
 });

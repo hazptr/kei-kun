@@ -95,7 +95,7 @@ func accessReadExceptions() []string {
 		// A tag's allowed roles (ADR 0016 amendment tags-options): Discord roles picked per tag,
 		// a deliberate exception to ADR 0018 §5's groups-only scopes.
 		"tags/options.go:may: RoleIDs",
-		// Who may use a saved timeout (ADR 0034 §2): the roles picked per timeout, the same exception,
+		// Who may use a saved command (ADR 0034 §2): the roles picked per command, the same exception,
 		// kept in the setting that names them.
 		"mod/settings.go:SettingsSpec: settings.Roles",
 		"mod/saved.go:mayUse: RoleIDs",

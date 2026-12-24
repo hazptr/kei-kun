@@ -82,6 +82,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { caseReasonOffers } from "./channels-model";
 import {
   activeKey,
   capBan,
@@ -94,7 +95,6 @@ import {
   dmLabels,
   labelOf,
   memberActionPath,
-  reasonOffers,
   reasonPath,
 } from "./model";
 
@@ -692,7 +692,7 @@ function TextDialog({
           >
             <PostText
               id={id}
-              offers={reasonOffers}
+              offers={caseReasonOffers}
               ref={field}
               aria-describedby={`${id}-aside`}
               aria-invalid={count > MaxReason}

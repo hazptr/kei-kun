@@ -291,11 +291,11 @@ func (s botSettings) tagPrefix() func() (string, bool) {
 	}
 }
 
-// savedTimeoutNames gives the names of the saved timeouts, as set now, which no tag answers to
+// savedCommandNames gives the names of the saved commands, as set now, which no tag answers to
 // (ADR 0034 §6): read item by item from the stored list, whatever Moderation's mode, so an invalid item
 // or another invalid setting frees no name. None when the value is no list.
-func (s botSettings) savedTimeoutNames() func() []string {
-	stored := s.storedValue("mod", mod.KeySavedTimeouts)
+func (s botSettings) savedCommandNames() func() []string {
+	stored := s.storedValue("mod", mod.KeySavedCommands)
 	return func() []string {
 		raw, _ := stored()
 		var items []json.RawMessage

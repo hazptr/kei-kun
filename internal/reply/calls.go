@@ -11,7 +11,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// MaxName is the length in characters of a name typed after a prefix: a tag's, a saved timeout's.
+// MaxName is the length in characters of a name typed after a prefix: a tag's, a saved command's.
 const MaxName = 32
 
 // Prefixes are the prefixes of one value of the prefix setting ("! ?"), split once per value: a

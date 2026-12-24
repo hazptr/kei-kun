@@ -155,7 +155,7 @@ type Field struct {
 	// Protected: changing it needs settings.protected besides the group's capability.
 	Protected bool `json:"protected"`
 	// ReadOnly: this viewer can't change it (no settings.<group>, Protected without
-	// settings.protected, or without the setting's own capability).
+	// settings.protected, or without one of the setting's own capabilities).
 	ReadOnly bool `json:"readOnly"`
 	// Items are a records field's item fields, in order (an enum, a duration, a string or a
 	// channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.

@@ -114,7 +114,7 @@ type envOpts struct {
 	global  actionq.GlobalLimit
 	logs    func() []snowflake.ID // the channels the bot logs to; the mod log alone when nil
 	own     core.Source[Settings] // the module's own; no native cases when nil
-	// prefix is what calls a saved timeout; "!" when nil.
+	// prefix is what calls a saved command; "!" when nil.
 	prefix func() (string, bool)
 	wait   time.Duration // how long a purge or lock waits for its result, the module's own when 0
 	// lockless: the locks' work isn't done but by the test.

@@ -167,7 +167,12 @@ func (m *Module) PrepareNote(_ context.Context, a Actor, t Target, o Options) (P
 // the case with its DM pending, sends the DM (the server, the reason, the case's number) unless
 // o.NoDM, records what became of it and then posts the case, so the post shows it.
 func (m *Module) PrepareWarn(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	if r, err := m.targetRefusal(a, t, targetRules{member: true}); err != nil || refused(r) {
+	return m.prepareWarn(a, t, o, targetRules{member: true})
+}
+
+// prepareWarn is PrepareWarn under rules.
+func (m *Module) prepareWarn(a Actor, t Target, o Options, rules targetRules) (Prepared, core.Msg, error) {
+	if r, err := m.targetRefusal(a, t, rules); err != nil || refused(r) {
 		return Prepared{}, r, err
 	}
 	reason := strings.TrimSpace(o.Reason)

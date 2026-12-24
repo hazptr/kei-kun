@@ -45,7 +45,7 @@ func queueConfig(global actionq.GlobalLimit) actionq.Config {
 }
 
 // Drain implements core.Drainer: the groups of native cases still counting are posted, and the queued
-// purges, locks and saved timeouts run within ctx. A purge dropped keeps its row running, for the next start to end; a
+// purges, locks and saved commands run within ctx. A purge dropped keeps its row running, for the next start to end; a
 // lock is taken up again by it.
 func (m *Module) Drain(ctx context.Context) error {
 	m.postGroupLines(ctx, true)
@@ -56,7 +56,7 @@ func (m *Module) Drain(ctx context.Context) error {
 		err = fmt.Errorf("channel actions: %w", err)
 	}
 	if serr := <-saved; serr != nil {
-		err = errors.Join(err, fmt.Errorf("saved timeouts: %w", serr))
+		err = errors.Join(err, fmt.Errorf("saved commands: %w", serr))
 	}
 	return err
 }

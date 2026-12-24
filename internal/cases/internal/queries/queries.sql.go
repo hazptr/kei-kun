@@ -410,6 +410,35 @@ func (q *Queries) GetCaseByID(ctx context.Context, db DBTX, id int64) (Case, err
 	return i, err
 }
 
+const lastCaseWithin = `-- name: LastCaseWithin :one
+SELECT created_at FROM cases
+WHERE guild_id = $1 AND target_id = $2 AND action = $3
+  AND created_at > now() - $4::bigint * interval '1 microsecond'
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type LastCaseWithinParams struct {
+	GuildID      int64
+	TargetID     int64
+	Action       string
+	WindowMicros int64
+}
+
+// When a member's newest case of one action was opened, within the window before now(): the
+// database's clock, the one created_at was written with.
+func (q *Queries) LastCaseWithin(ctx context.Context, db DBTX, arg LastCaseWithinParams) (time.Time, error) {
+	row := db.QueryRow(ctx, lastCaseWithin,
+		arg.GuildID,
+		arg.TargetID,
+		arg.Action,
+		arg.WindowMicros,
+	)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const listCasesByID = `-- name: ListCasesByID :many
 SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases WHERE id = ANY($1::bigint[])
 `

@@ -104,10 +104,18 @@ func (m *Module) PrepareUntimeout(_ context.Context, a Actor, t Target, o Option
 
 // PrepareKick checks kicking t. Run DMs the member first.
 func (m *Module) PrepareKick(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
-	return m.prepareAct(a, t, o, cmdKick, targetRules{member: true, botRank: true, actorRank: true}, func(act *memberAct) core.Msg {
+	return m.prepareKick(a, t, o, targetRules{member: true, botRank: true, actorRank: true})
+}
+
+// prepareKick is PrepareKick under rules. In an item of the saved commands' queue the call is observed
+// under its route.
+func (m *Module) prepareKick(a Actor, t Target, o Options, rules targetRules) (Prepared, core.Msg, error) {
+	return m.prepareAct(a, t, o, cmdKick, rules, func(act *memberAct) core.Msg {
 		act.dm = dmBefore
 		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
-			if err := m.rest.RemoveMember(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
+			err := m.rest.RemoveMember(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx))
+			actionq.Observe(ctx, routeKick, err)
+			if err != nil {
 				return fmt.Errorf("kick %d: %w", t.ID, err)
 			}
 			return nil
@@ -294,7 +302,7 @@ func (a memberAct) initialDM() cases.DM {
 }
 
 // timeout sets the member's timeout to end at until, or lifts it for nil. In an item of the saved
-// timeouts' queue the call is observed under its route.
+// commands' queue the call is observed under its route.
 func (m *Module) timeout(ctx context.Context, target snowflake.ID, until *time.Time, audit string) error {
 	_, err := m.rest.UpdateMember(m.guild, target, discord.MemberUpdate{CommunicationDisabledUntil: omit.New(until)},
 		rest.WithReason(audit), rest.WithCtx(ctx))

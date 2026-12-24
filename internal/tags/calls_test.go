@@ -244,7 +244,7 @@ func TestStepTaken(t *testing.T) {
 		t.Errorf("/tag answered %q", mc.Content)
 	}
 	h := e.m.Health(t.Context())
-	if got, want := healthtest.Problems(&h), "CF: also a saved timeout; rule-10: also a saved timeout; cafe\u0301: also a saved timeout; mute: also a saved timeout"; got != want {
+	if got, want := healthtest.Problems(&h), "CF: also a saved command; rule-10: also a saved command; cafe\u0301: also a saved command; mute: also a saved command"; got != want {
 		t.Errorf("problems %q, want %q", got, want)
 	}
 	for i := range h.Problems {

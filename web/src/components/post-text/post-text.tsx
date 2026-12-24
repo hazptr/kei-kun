@@ -53,8 +53,12 @@ export interface PostTextProps {
   readonly onChange: (v: string) => void;
   readonly offers: Offers;
   readonly multiline?: boolean;
+  /** A text area for a text of one line: Enter and a pasted line break are a space. */
+  readonly oneLine?: boolean;
   readonly ref?: Ref<HTMLElement>;
   readonly className?: string;
+  /** Its name, where no label is its. */
+  readonly "aria-label"?: string;
   readonly "aria-invalid"?: boolean;
   readonly "aria-describedby"?: string | undefined;
 }
@@ -68,6 +72,7 @@ export function PostText({
   onChange,
   offers,
   multiline = true,
+  oneLine = false,
   ref,
   className,
   "aria-describedby": describedBy,
@@ -306,6 +311,9 @@ export function PostText({
       "aria-activedescendant": optionId(current),
     }),
     onChange: (e: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      if (oneLine) {
+        spaceBreaks(e.currentTarget);
+      }
       onChange(e.currentTarget.value);
       typing(e.currentTarget, (e.nativeEvent as InputEvent).inputType ?? "");
     },
@@ -407,6 +415,15 @@ export function PostText({
       ))}
     </>
   );
+}
+
+/** Makes the line breaks in `el` spaces. The caret stays where it was. */
+function spaceBreaks(el: HTMLTextAreaElement | HTMLInputElement) {
+  if (el.value.includes("\n")) {
+    const { selectionStart, selectionEnd } = el;
+    el.value = el.value.replaceAll("\n", " ");
+    el.setSelectionRange(selectionStart, selectionEnd);
+  }
 }
 
 /** What a field says of the placeholders in `text`; null where a text in braces means nothing. */

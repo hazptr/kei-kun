@@ -260,10 +260,14 @@ func (n titled) Title() core.Msg {
 // "sample.quiet" (none, default); others are undeclared.
 type scopeNames struct{}
 
-// Label is the label the section declares for c, or the module's of "sample.act".
+// Label is the label the section declares for c, or the module's of "sample.act" and
+// "sample.warn".
 func (scopeNames) Label(c core.CapID) (core.Msg, bool) {
 	if c == "sample.act" {
 		return core.Msg{ID: "sample.cap_act", Pattern: "Act on members"}, true
+	}
+	if c == "sample.warn" {
+		return core.Msg{ID: "sample.cap_warn", Pattern: "Warn members"}, true
 	}
 	caps := settingsapi.Capabilities([]titled{"sample"})
 	for i := range caps {

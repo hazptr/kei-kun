@@ -111,7 +111,8 @@ prints the member's roles, groups, every capability (`yes`, `no`, `no (missing B
 every scope (`in`, `out`) from the stored document and a Discord read of the member, and the records
 not applied. It reads `DISCORD_TOKEN` and `DATABASE_URL` and writes nothing.
 
-Neither shows who may use a [saved timeout](commands.md#saved-timeouts): that is `mod.timeout` or a role picked in the setting.
+Neither shows who may use a [saved command](commands.md#saved-commands): that is `mod.warn`, `mod.timeout` or `mod.kick`, by what
+it does, or a role picked in the setting.
 
 ## Discord's command permissions
 
@@ -134,8 +135,9 @@ it, where the module's own role list used to be: `antispam.exempt` under Anti-sp
 skip goes in a custom group assigned to the scope.
 
 Two lists of roles are kept where they are used: a tag's *Allowed roles*, and the *Roles* of a
-[saved timeout](commands.md#saved-timeouts), a second way to a timeout beside `mod.timeout`, for members without Moderate Members.
-Changing saved timeouts therefore takes `settings.mod`, `settings.protected` and `mod.timeout`.
+[saved command](commands.md#saved-commands), a second way to that one warning, timeout or kick beside `mod.warn`, `mod.timeout`
+and `mod.kick`, for members without the Discord permission. Changing saved commands therefore takes `settings.mod`,
+`settings.protected` and all three.
 
 ## Catalog
 

@@ -26,20 +26,37 @@ import (
 )
 
 const (
-	helperRole = snowflake.ID(1215000000000000040) // picked for a saved timeout, no Discord permission
+	helperRole = snowflake.ID(1215000000000000040) // picked for the saved commands, no Discord permission
 	otherRole  = snowflake.ID(1215000000000000041) // picked beside it
 	helperID   = snowflake.ID(1215000000000000060) // holds helperRole
 	helper2ID  = snowflake.ID(1215000000000000061)
+	kickRole   = snowflake.ID(1215000000000000042) // may use /kick alone
 	chatID     = snowflake.ID(1215000000000000070) // where the calls are
 	callID     = snowflake.ID(1215000000000000080) // the calls' message ID
 )
 
-// savedREST is Discord with the members' timeouts kept: what UpdateMember sets, GetMember returns.
+// savedREST is Discord with the members' timeouts and kicks kept: what UpdateMember sets, GetMember
+// returns, and whom RemoveMember kicked is gone until they are back.
 type savedREST struct {
 	discordREST
 
 	mu    sync.Mutex
 	until map[snowflake.ID]*time.Time
+	gone  map[snowflake.ID]bool
+}
+
+func (r *savedREST) RemoveMember(guild, user snowflake.ID, opts ...rest.RequestOpt) error {
+	err := r.discordREST.RemoveMember(guild, user, opts...)
+	if err == nil {
+		r.setGone(user, true)
+	}
+	return err
+}
+
+func (r *savedREST) setGone(user snowflake.ID, gone bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gone[user] = gone
 }
 
 func (r *savedREST) UpdateMember(guild, user snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error) {
@@ -55,6 +72,9 @@ func (r *savedREST) GetMember(guild, user snowflake.ID, opts ...rest.RequestOpt)
 	if err == nil {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if r.gone[user] {
+			return nil, discordtest.ErrUnknownMember
+		}
 		m.CommunicationDisabledUntil = r.until[user]
 	}
 	return m, err
@@ -71,25 +91,31 @@ type liveSettings struct{ p atomic.Pointer[Settings] }
 
 func (s *liveSettings) Current() Settings { return *s.p.Load() }
 
-// savedEnv is the module with saved timeouts "calm" (1h, for helperRole and otherRole) and "Quiet"
-// (10m, for nobody but who may use /timeout), and a helper and a plain member Discord knows.
+// savedEnv is the module with savedDefaults, and two helpers and a plain member Discord knows.
 type savedEnv struct {
 	testEnv
 	discord *savedREST
 	set     *liveSettings
 }
 
-func savedDefaults() []SavedTimeout {
-	return []SavedTimeout{
-		{Name: "calm", Duration: time.Hour, Reason: "See <#1215000000000000071>, @everyone", Roles: []snowflake.ID{helperRole, otherRole}},
-		{Name: "Quiet", Duration: 10 * time.Minute},
+// savedDefaults are timeouts "calm" (1h) and "Quiet" (10m, for nobody but who may use /timeout), warnings
+// "spam" and "noise" and kicks "bye" and "leave"; all but Quiet for helperRole and otherRole.
+func savedDefaults() []SavedCommand {
+	picked := []snowflake.ID{helperRole, otherRole}
+	return []SavedCommand{
+		{Name: "calm", Command: ActionTimeout, Duration: time.Hour, Reason: "See <#1215000000000000071>, @everyone", Roles: picked},
+		{Name: "Quiet", Command: ActionTimeout, Duration: 10 * time.Minute},
+		{Name: "spam", Command: ActionWarn, Reason: "No *spam* in <#1215000000000000071>", Roles: picked},
+		{Name: "noise", Command: ActionWarn, Duration: 5 * time.Second, Reason: "Too loud", Roles: picked},
+		{Name: "bye", Command: ActionKick, Reason: "Compromised account", Roles: picked},
+		{Name: "leave", Command: ActionKick, Roles: picked},
 	}
 }
 
 func newSavedEnv(t *testing.T, o envOpts) savedEnv {
 	t.Helper()
-	e := savedEnv{set: &liveSettings{}, discord: &savedREST{until: map[snowflake.ID]*time.Time{}}}
-	e.set.p.Store(&Settings{SavedTimeouts: savedDefaults()})
+	e := savedEnv{set: &liveSettings{}, discord: &savedREST{until: map[snowflake.ID]*time.Time{}, gone: map[snowflake.ID]bool{}}}
+	e.set.p.Store(&Settings{SavedCommands: savedDefaults()})
 	o.own = e.set
 	o.rest = func(r discordREST) discordREST {
 		e.discord.discordREST = r
@@ -99,6 +125,7 @@ func newSavedEnv(t *testing.T, o envOpts) savedEnv {
 	for id, pos := range map[snowflake.ID]int{helperRole: 2, otherRole: 1} {
 		e.client.Caches.AddRole(discord.Role{ID: id, GuildID: discordtest.GuildID, Position: pos})
 	}
+	e.client.Caches.AddRole(discord.Role{ID: kickRole, GuildID: discordtest.GuildID, Position: 3, Permissions: discord.PermissionKickMembers})
 	e.rest.SetMember(memberOf(helperID, helperRole))
 	e.rest.SetMember(memberOf(helper2ID, otherRole))
 	e.rest.SetMember(memberOf(memberID))
@@ -162,9 +189,18 @@ func (e savedEnv) answers() []discordtest.Call {
 	return slices.DeleteFunc(e.rest.Created(), func(c discordtest.Call) bool { return c.ChannelID != chatID })
 }
 
-// timeouts are the timeouts Discord was asked for.
-func (e savedEnv) timeouts() []discordtest.Call {
-	return slices.DeleteFunc(e.rest.Calls(), func(c discordtest.Call) bool { return c.Method != discordtest.MethodUpdateMember })
+// timeouts are the timeouts Discord was asked for, kicks the kicks.
+func (e savedEnv) timeouts() []discordtest.Call { return e.asked(discordtest.MethodUpdateMember) }
+func (e savedEnv) kicks() []discordtest.Call    { return e.asked(discordtest.MethodRemoveMember) }
+
+// asked are the calls of method.
+func (e savedEnv) asked(method string) []discordtest.Call {
+	return slices.DeleteFunc(e.rest.Calls(), func(c discordtest.Call) bool { return c.Method != method })
+}
+
+// dms are the direct messages sent.
+func (e savedEnv) dms() []discordtest.Call {
+	return slices.DeleteFunc(e.rest.Created(), func(c discordtest.Call) bool { return c.ChannelID == chatID || c.ChannelID == modLog })
 }
 
 func (e savedEnv) cases(t *testing.T) []cases.Case {
@@ -230,7 +266,7 @@ func TestSavedTimeout(t *testing.T) {
 	}
 }
 
-// TestSavedAccess: each of the picked roles and mod.timeout open a saved timeout; anyone else's
+// TestSavedAccess: each of the picked roles and mod.timeout open a saved command that times out; anyone else's
 // call passes without an answer, as a member whose roles aren't cached.
 func TestSavedAccess(t *testing.T) {
 	t.Parallel()
@@ -318,16 +354,24 @@ func TestSavedRefusals(t *testing.T) {
 	}
 }
 
-// TestSavedModeratorTimedOut: a member with mod.timeout is no target while timed out either, when
-// Discord takes their permissions. On the real clock, by which the cache tells who is timed out.
+// TestSavedModeratorTimedOut: a member who may use the command is no target while timed out either,
+// when Discord takes their permissions. On the real clock, by which the cache tells who is timed out.
 func TestSavedModeratorTimedOut(t *testing.T) {
 	t.Parallel()
-	e := newSavedEnv(t, envOpts{now: time.Now})
-	e.rest.SetMember(memberOf(memberID, modRole))
-	e.discord.setUntil(memberID, ptr(time.Now().Add(5*time.Minute)))
-	got := e.call(t, savedMsg(memberOf(helperID, helperRole), "!calm "+mention(memberID)))
-	if want := "No mod actions on this member."; got.Content != want || len(e.timeouts()) != 0 {
-		t.Errorf("answer %q and %d timeouts, want %q and none", got.Content, len(e.timeouts()), want)
+	for name, role := range map[string]snowflake.ID{"spam": bareMod, "calm": modRole, "bye": kickRole} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newSavedEnv(t, envOpts{now: time.Now})
+			e.rest.SetMember(memberOf(memberID, role))
+			e.discord.setUntil(memberID, ptr(time.Now().Add(5*time.Minute)))
+			got := e.call(t, savedMsg(memberOf(helperID, helperRole), "!"+name+" "+mention(memberID)))
+			if want := "No mod actions on this member."; got.Content != want {
+				t.Errorf("answer %q, want %q", got.Content, want)
+			}
+			if len(e.cases(t))+len(e.dms())+len(e.timeouts())+len(e.kicks()) != 0 {
+				t.Error("something was done")
+			}
+		})
 	}
 }
 
@@ -619,7 +663,7 @@ func TestSavedNotWritable(t *testing.T) {
 			if st := e.queue(t); st.Failed != 0 {
 				t.Errorf("%d failed: the timeouts went through", st.Failed)
 			}
-			if len(logs.levels("saved timeout not answered")) == 0 {
+			if len(logs.levels("saved command not answered")) == 0 {
 				t.Error("no line about the answers")
 			}
 		})
@@ -674,7 +718,7 @@ func TestSavedQueueBounds(t *testing.T) {
 	}
 }
 
-// TestSavedHealth: saved timeouts nothing can call are a problem, linked to the prefixes.
+// TestSavedHealth: saved commands nothing can call are a problem, linked to the prefixes.
 func TestSavedHealth(t *testing.T) {
 	t.Parallel()
 	var (
@@ -704,11 +748,13 @@ func TestSavedHealth(t *testing.T) {
 	check("")
 }
 
-// TestSavedRoutes: only the timeout's route holds a call, and a call with only an answer none.
+// TestSavedRoutes: only its own action's route holds a call; a warning has none.
 func TestSavedRoutes(t *testing.T) {
 	t.Parallel()
-	if !slices.Equal(savedRoutes, []actionq.Route{routeTimeout}) {
-		t.Errorf("routes %v", savedRoutes)
+	for command, want := range map[string][]actionq.Route{ActionTimeout: {routeTimeout}, ActionKick: {routeKick}, ActionWarn: nil} {
+		if got := savedRoutes(command); !slices.Equal(got, want) {
+			t.Errorf("%s: routes %v, want %v", command, got, want)
+		}
 	}
 	cfg := savedConfig(nil)
 	if cfg.Workers != 2 || cfg.MaxItems != 100 || cfg.Timeout != 15*time.Second || cfg.MaxAge != time.Minute {
@@ -716,38 +762,44 @@ func TestSavedRoutes(t *testing.T) {
 	}
 }
 
-func TestSettingsSavedTimeouts(t *testing.T) {
+func TestSettingsSavedCommands(t *testing.T) {
 	t.Parallel()
-	ok := SavedTimeout{Name: "calm", Duration: time.Hour}
+	ok := SavedCommand{Name: "calm", Command: ActionTimeout, Duration: time.Hour}
 	many := make([]snowflake.ID, maxSavedRoles+1)
 	for i := range many {
 		many[i] = snowflake.ID(1000 + i)
 	}
-	with := func(fn func(*SavedTimeout)) []SavedTimeout {
+	with := func(fn func(*SavedCommand)) []SavedCommand {
 		c := ok
 		fn(&c)
-		return []SavedTimeout{c}
+		return []SavedCommand{c}
 	}
 	for _, tt := range []struct {
 		name string
-		in   []SavedTimeout
+		in   []SavedCommand
 		want string
 	}{
 		{"none", nil, ""},
-		{"valid", with(func(s *SavedTimeout) { s.Reason, s.Roles = "Read the rules", []snowflake.ID{1, 2} }), ""},
-		{"bounds", append(with(func(s *SavedTimeout) { s.Duration = time.Minute }), SavedTimeout{Name: "x", Duration: 28*24*time.Hour - time.Minute}), ""},
-		{"space", with(func(s *SavedTimeout) { s.Name = "calm down" }), `saved_timeouts.1.name: must not contain " "`},
-		{"dots", with(func(s *SavedTimeout) { s.Name = ".." }), `saved_timeouts.1.name: must not contain "."`},
-		{"invisible", with(func(s *SavedTimeout) { s.Name = "ca\u200blm" }), "saved_timeouts.1.name: must not contain"},
-		{"same without case", append(with(func(*SavedTimeout) {}), SavedTimeout{Name: "CALM", Duration: time.Hour}), "saved_timeouts.2.name: is the same as in item 1"},
-		{"same composed", []SavedTimeout{{Name: "é", Duration: time.Hour}, {Name: "e\u0301", Duration: time.Hour}}, "saved_timeouts.2.name: is the same as in item 1"},
-		{"short", with(func(s *SavedTimeout) { s.Duration = 59 * time.Second }), "saved_timeouts.1.duration: must be between 1m and 27d23h59m"},
-		{"long", with(func(s *SavedTimeout) { s.Duration = 28 * 24 * time.Hour }), "saved_timeouts.1.duration: must be between 1m and 27d23h59m"},
-		{"two lines", with(func(s *SavedTimeout) { s.Reason = "a\nb" }), `saved_timeouts.1.reason: must not contain "\n"`},
-		{"a role twice", with(func(s *SavedTimeout) { s.Roles = []snowflake.ID{1, 1} }), "saved_timeouts.1.roles: lists 1 twice"},
-		{"many roles", with(func(s *SavedTimeout) { s.Roles = many }), "saved_timeouts.1.roles: must have at most 25 items"},
+		{"valid", with(func(s *SavedCommand) { s.Reason, s.Roles = "Read the rules", []snowflake.ID{1, 2} }), ""},
+		{"bounds", append(with(func(s *SavedCommand) { s.Duration = time.Minute }), SavedCommand{Name: "x", Command: ActionTimeout, Duration: 28*24*time.Hour - time.Minute}), ""},
+		{"space", with(func(s *SavedCommand) { s.Name = "calm down" }), `saved_commands.1.name: must not contain " "`},
+		{"dots", with(func(s *SavedCommand) { s.Name = ".." }), `saved_commands.1.name: must not contain "."`},
+		{"invisible", with(func(s *SavedCommand) { s.Name = "ca\u200blm" }), "saved_commands.1.name: must not contain"},
+		{"same without case", append(with(func(*SavedCommand) {}), SavedCommand{Name: "CALM", Command: ActionTimeout, Duration: time.Hour}), "saved_commands.2.name: is the same as in item 1"},
+		{"same composed", []SavedCommand{{Name: "é", Command: ActionTimeout, Duration: time.Hour}, {Name: "e\u0301", Command: ActionTimeout, Duration: time.Hour}}, "saved_commands.2.name: is the same as in item 1"},
+		{"short", with(func(s *SavedCommand) { s.Duration = 59 * time.Second }), "saved_commands.1.duration: must be between 1m and 27d23h59m"},
+		{"long", with(func(s *SavedCommand) { s.Duration = 28 * 24 * time.Hour }), "saved_commands.1.duration: must be between 1m and 27d23h59m"},
+		{"a warning", with(func(s *SavedCommand) { s.Command, s.Duration, s.Reason = ActionWarn, 0, "Read the rules" }), ""},
+		{"a warning without a reason", with(func(s *SavedCommand) { s.Command = ActionWarn }), "saved_commands.1.reason: must be set when saved_commands.1.command is warn"},
+		{"a kick without a reason", with(func(s *SavedCommand) { s.Command = ActionKick }), ""},
+		{"a length kept with a warning", with(func(s *SavedCommand) { s.Command, s.Duration, s.Reason = ActionWarn, time.Second, "x" }), ""},
+		{"a length kept with a kick", with(func(s *SavedCommand) { s.Command, s.Duration = ActionKick, 90*24*time.Hour }), ""},
+		{"same whatever the command", append(with(func(*SavedCommand) {}), SavedCommand{Name: "Calm", Command: ActionKick}), "saved_commands.2.name: is the same as in item 1"},
+		{"two lines", with(func(s *SavedCommand) { s.Reason = "a\nb" }), `saved_commands.1.reason: must not contain "\n"`},
+		{"a role twice", with(func(s *SavedCommand) { s.Roles = []snowflake.ID{1, 1} }), "saved_commands.1.roles: lists 1 twice"},
+		{"many roles", with(func(s *SavedCommand) { s.Roles = many }), "saved_commands.1.roles: must have at most 25 items"},
 	} {
-		err := Settings{SavedTimeouts: tt.in}.Validate()
+		err := Settings{SavedCommands: tt.in}.Validate()
 		if (err == nil) != (tt.want == "") || err != nil && !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v, want %q", tt.name, err, tt.want)
 		}

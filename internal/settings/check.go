@@ -320,7 +320,7 @@ func checkItem(i *FieldInfo) []error {
 		return append(errs, fmt.Errorf("kind %s: want enum, duration, string, channel, bool, roles or names", i.Kind))
 	}
 	if formOnly(i) {
-		errs = append(errs, errors.New("no Section, MaxItems, Protected, Cap, Silent, UnsetOff, Multiline, Placeholder or Words on a record field"))
+		errs = append(errs, errors.New("no Section, MaxItems, Protected, Caps, Silent, UnsetOff, Multiline, Placeholder or Words on a record field"))
 	}
 	errs = append(errs, checkKindFit(*i)...)
 	if err := checkNaturalKey(i); err != nil {
@@ -336,7 +336,7 @@ func checkItem(i *FieldInfo) []error {
 
 // formOnly reports whether i has an option only a group's own field may have.
 func formOnly(i *FieldInfo) bool {
-	return i.section != "" || i.MaxItems != 0 || i.Protected || i.Cap != "" || i.silent || i.UnsetOff || i.Multiline || i.placeholder || i.words
+	return i.section != "" || i.MaxItems != 0 || i.Protected || len(i.Caps) != 0 || i.silent || i.UnsetOff || i.Multiline || i.placeholder || i.words
 }
 
 // checkNaturalKey checks a natural key is a required enum, duration or string.

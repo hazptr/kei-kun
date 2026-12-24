@@ -551,7 +551,7 @@ default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of sev
 `channelTypes` (Discord type numbers a channel picker offers; empty any), `unsetOff`
 (unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
 `readOnly` (this viewer can't change it: no `settings.<group>`, a protected field without
-`settings.protected`, or a field that takes a further capability without that one), and for a records field `items` (each item field's
+`settings.protected`, or a field that takes further capabilities without those), and for a records field `items` (each item field's
 `key`, `kind` (`enum`, `duration`, `string`, `channel` or `roles`), `label`, `help`, `choices`,
 `optional`, `maxLen`, `channelTypes` and `naturalKey`: the field identifies its item, so no two
 items hold the same value) and `maxItems`. Titles, section titles, labels, help and choice labels are rendered in
@@ -581,8 +581,8 @@ only: values are sent, validated and written either way.
   one naming a `protected` field, set or reset, `settings.protected` too (the owner and
   Administrators by default). Protected: every `shared` field (the `log_*` channels, so logged
   message content can't be sent elsewhere or the mod log turned off; the language; the bot's profile), `modlog`'s
-  `ignored_channels`, retention and attachment copies, `extensions.repositories` and `mod.saved_timeouts`, which takes
-  `mod.timeout` as well. Without the
+  `ignored_channels`, retention and attachment copies, `extensions.repositories` and `mod.saved_commands`, which takes
+  `mod.warn`, `mod.timeout` and `mod.kick` as well. Without the
   capability the change is `403` `missing_capability` and nothing is saved. Every viewer with
   `settings.view` sees the value. Capabilities come from the session's member, rechecked with the
   access check.
@@ -785,7 +785,8 @@ descriptions: the app has no validation rules of its own.
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"
   (`naturalKey`), "Optional" and the length limit; strings take the room left. On narrow screens
-  each row stacks its inputs under their own labels. A new item starts with an enum's first
+  each row stacks its inputs under their own labels. A text Discord shows (a saved command's Reason) is a growing
+  [text field](#text-fields) below the row's others, over its whole width. A new item starts with an enum's first
   choice, a zero duration, an empty string, no channel and no roles. All buttons work from the keyboard;
   focus stays on a moved item, moves to the next item (or Add item) after a removal and to a new
   item's first input. Problems move with their items and go with a removed one. While a save is
@@ -928,7 +929,8 @@ The `mod` module's section, "Moderation", under `mod.cases.view` ([ADR 0013](adr
   honeypot opened; then Member and Moderator (each opening their [member page](#member-page); "Unknown" when the audit log names nobody), the whole Reason, Opened, Ends
   (or Expired), Ended (how a temporary ban did, with the case that ended it), Source (Command, Anti-spam, Audit log, Dashboard, Expiry), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
-  when). The back link returns to the list with the filters it was opened from. A missing case
+  when). Here, in the lists and on the member page a reason names its channels (`#rules`); one the viewer can't see stays as
+  written (`<#…>`). The back link returns to the list with the filters it was opened from. A missing case
   or a path that isn't a number says "Not found".
 - **Actions**, on a member page and a case, lists what the viewer may do about the person; it isn't
   there when there is nothing:
@@ -1082,7 +1084,8 @@ Every field whose text the bot posts is one component (`web/src/components/post-
 tags, auto responses and stickies, an embed's texts, moderation reasons, the reason and closing
 comment of GitHub filings, and the bot's status text and description. What is put in is what is stored,
 so a limit counts it whole; the limit never cuts it, the form refuses. One Ctrl+Z takes it back, and
-typing goes on behind what is back. A pasted text is never changed.
+typing goes on behind what is back. A pasted text is never changed, but for its line breaks in a saved command's Reason,
+which holds one line: they become spaces, as Enter does.
 
 - **Emoji button**: a search over what this browser used last, the server's emoji and the standard ones
   in Discord's groups; on a narrow screen and for fingers a sheet. The pick replaces the selection, and
@@ -1098,8 +1101,8 @@ typing goes on behind what is back. A pasted text is never changed.
 - **`@` and `#`** with a letter list up to ten of the server's roles and channels, without @everyone and
   the categories, and put in the mention; `#123` stays an issue. They come from the lists the pages read
   anyway: the section's own, else the settings pages' for a viewer who sees those. A role's mention never
-  pings, which the list says. Not in reasons, GitHub's texts, or an embed's author and footer, where Discord
-  shows the code; an embed's title and field names take channels only.
+  pings, which the list says. A case's reason, a saved command's included, takes channels only. Neither in the reason of a lock,
+  GitHub's texts, or an embed's author and footer, where Discord shows the code; an embed's title and field names take channels only.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists every one the field fills, each with what it
   becomes and what the preview shows for it; Enter puts it in with the part to write (`text`, `a|b|c`)
   selected. A [date](tags.md#dates)'s formats show what each gives now, and stay listed while one is typed: the names

@@ -30,6 +30,7 @@ import { Result, UnbanDialog, UntimeoutDialog } from "./actions";
 import { ActionBadge, CaseLink } from "./cases";
 import { causeText } from "./channels-model";
 import { activeKey, bansPath, timeoutsPath } from "./model";
+import { ReasonText } from "./reason";
 
 // Who is timed out and who is banned for a time (ADR 0025 §10): the Active page's lists, and the member
 // page's Active panel, one person's.
@@ -297,7 +298,11 @@ function EntryRow({
             )}
           </span>
         )}
-        {e.reason !== "" && <span className="break-words text-muted-foreground">{e.reason}</span>}
+        {e.reason !== "" && (
+          <span className="break-words text-muted-foreground">
+            <ReasonText text={e.reason} />
+          </span>
+        )}
       </div>
       {e.canEnd && (
         <Button

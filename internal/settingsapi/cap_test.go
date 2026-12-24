@@ -13,35 +13,39 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// acting is sample's group with the count behind settings.protected and the capability sample.act.
+// acting is sample's group with the count behind settings.protected and the capabilities sample.act and
+// sample.warn.
 func acting(t *testing.T) *fakeGroup {
 	t.Helper()
 	spec := sampleSpec()
 	i := slices.IndexFunc(spec.Fields, func(f settings.Field[sample]) bool { return f.Info().Key == "count" })
 	spec.Fields[i] = settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{
-		Section: "limits", Protected: true, Cap: "sample.act",
+		Section: "limits", Protected: true, Caps: []core.CapID{"sample.act", "sample.warn"},
 	})
 	g := sampleGroup(t)
 	g.Group = describe(t, spec)
 	return g
 }
 
-// TestCapSetting: a setting with a capability of its own (settings.Opts.Cap) is changed, reset and
-// restored only with it, besides the group's and settings.protected; the refusal names the one missing,
-// and the form is read-only without all three.
+// TestCapSetting: a setting with capabilities of its own (settings.Opts.Caps) is changed, reset and
+// restored only with all of them, besides the group's and settings.protected; the refusal names the
+// first one missing, and the form is read-only without all.
 func TestCapSetting(t *testing.T) {
 	t.Parallel()
-	const act = core.CapID("sample.act")
+	const act, warn = core.CapID("sample.act"), core.CapID("sample.warn")
+	group := settingsapi.CapGroup("sample")
 	for _, tt := range []struct {
 		name     string
 		caps     []core.CapID
 		missing  core.CapID // "" for none
 		sentence string
 	}{
-		{"all three", []core.CapID{settingsapi.CapGroup("sample"), settingsapi.CapProtected, act}, "", ""},
-		{"without its own", []core.CapID{settingsapi.CapGroup("sample"), settingsapi.CapProtected}, act, "Act on members"},
-		{"without settings.protected", []core.CapID{settingsapi.CapGroup("sample"), act}, settingsapi.CapProtected, "Edit protected settings"},
-		{"without the group's", []core.CapID{settingsapi.CapProtected, act}, settingsapi.CapGroup("sample"), "Sample"},
+		{"all", []core.CapID{group, settingsapi.CapProtected, act, warn}, "", ""},
+		{"without its first", []core.CapID{group, settingsapi.CapProtected, warn}, act, "Act on members"},
+		{"without its second", []core.CapID{group, settingsapi.CapProtected, act}, warn, "Warn members"},
+		{"without both", []core.CapID{group, settingsapi.CapProtected}, act, "Act on members"},
+		{"without settings.protected", []core.CapID{group, act, warn}, settingsapi.CapProtected, "Edit protected settings"},
+		{"without the group's", []core.CapID{settingsapi.CapProtected, act, warn}, group, "Sample"},
 	} {
 		v := viewer(501, nil, 0, append(tt.caps, settingsapi.CapView)...)
 		for what, body := range map[string]string{

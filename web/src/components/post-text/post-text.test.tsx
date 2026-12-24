@@ -91,6 +91,23 @@ const closed = () => expect(screen.queryByRole("listbox")).toBeNull();
 /** Lets what a closed list might still wait for come in. */
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
 
+describe("a text of one line", () => {
+  it("makes Enter and pasted line breaks spaces, the caret where it was", async () => {
+    const { user, el, state, submitted } = setup({ text: "ab", field: { oneLine: true } });
+    await user.type(el, "{Enter}", { initialSelectionStart: 1, initialSelectionEnd: 1 });
+    expect(state()).toBe("a |b");
+    await user.paste("one\ntwo\n\nthree");
+    expect(state()).toBe("a one two  three|b");
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
+  it("keeps line breaks in the others", async () => {
+    const { user, el, state } = setup();
+    await user.type(el, "a{Enter}b");
+    expect(state()).toBe("a\nb|");
+  });
+});
+
 describe("typing a colon", () => {
   it("lists at most ten, and a click puts one in at the caret", async () => {
     const { user, el, state } = setup({ text: "a b" });
