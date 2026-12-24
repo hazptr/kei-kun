@@ -61,3 +61,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0032](0032-feature-pages.md) | One page per feature | Accepted (2026-12-24) |
 | [0033](0033-post-here.md) | Post here | Accepted |
 | [0034](0034-saved-timeouts.md) | Saved timeouts | Accepted |
+| [0035](0035-saved-commands.md) | Saved commands and saved reasons | Accepted |
