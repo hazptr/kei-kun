@@ -220,23 +220,25 @@ restarting it. By hand: `docker compose restart kei-kun`.
 
 ### Rolling back
 
-**To a version from before one switch per feature** (migration `00063`), take the migration back with the bot stopped. That
-version alone would start healthy but silent: no answers to prefix commands, no extension announcements, no message or
-member logs. In a checkout that has the migration, with the old version as `KEIKUN_VERSION` in `.env`:
+**To a version from before one switch per feature** (migration `00063`), take it and `00066` back with the bot
+stopped. That version alone would start healthy but silent: no answers to prefix commands, no extension announcements, no
+message or member logs. In a checkout that has the migrations, with the old version as `KEIKUN_VERSION` in `.env`:
 
 ```sh
 docker compose stop kei-kun &&
-  sed '1,/^-- +goose Down/d' internal/db/migrations/00063_one_switch.sql > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65);' >> rollback.sql &&
+  for m in 00066_levels_imports 00063_one_switch; do
+    sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
+  done > rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66);' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction, and running it twice changes nothing more. It moves the log channels back and turns the old switches on
-where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates `00063` to `00065` again.
+where the mode is On; what the upgrade put in Shadow stays in Shadow. A later upgrade migrates `00063` to `00066` again.
 `00064` and `00065` stand being run twice, but `00065` turns *Attachment copies* off again: switch it back on afterwards
-if you want it. A migration after them needs its own Down in `rollback.sql`, before this
-one, and its number in the list: left out, the later upgrade fails and the bot doesn't start.
+if you want it. `00066` starts with no import remembered. A migration after them needs its name at the front of the loop and
+its number in the list: left out, the later upgrade fails and the bot doesn't start.
 
 **To a version from before [attachment copies](#attachment-copies)** (migration `00064`): it doesn't delete the files, so
 they stay on the disk for good. Empty the directory first, with the bot stopped.

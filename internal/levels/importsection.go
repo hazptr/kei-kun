@@ -29,13 +29,29 @@ const (
 	maxField = 16
 )
 
-// importRoutes registers the dry run and the import on r (levels.import).
+// importRoutes registers the import's state, the dry run and the import on r (levels.import).
 func (m *Module) importRoutes(r *webapi.Router) {
 	o := webapi.RawOpts{BodyLimit: MaxImportFile + formSlack, Timeout: importTimeout, Multipart: true}
 	dry := o
 	dry.Query = true
 	webapi.Raw(r, http.MethodPost, PathImportDryRun, http.HandlerFunc(m.postImportDryRun), dry)
 	webapi.Raw(r, http.MethodPost, PathImport, http.HandlerFunc(m.postImport), o)
+	webapi.Get(r, PathImport, m.getImport)
+}
+
+// getImport answers GET /import.
+func (m *Module) getImport(r *http.Request) (ImportState, error) {
+	if err := webapi.Params(r); err != nil {
+		return ImportState{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	// Read before the last import: one that ends in between shows as last, not as none.
+	running := m.importing.Load()
+	last, err := m.imports.last(r.Context())
+	if err != nil {
+		return ImportState{}, err
+	}
+	s := m.settings.Current()
+	return ImportState{Running: running, Last: last, Syncs: m.syncsState(&s)}, nil
 }
 
 // postImportDryRun answers POST /import/dry-run: the report, nothing written.
@@ -48,7 +64,9 @@ func (m *Module) postImport(w http.ResponseWriter, r *http.Request) { m.runImpor
 // roles named from the cache where it has them; a write's summary goes to the audit trail.
 // One upload is read at a time (importBusy, 409 import_running), so parallel uploads don't each
 // hold a decoded file; the advisory lock then orders it against the CLI's. A written import wakes
-// reconcile, which marks the imported members who have left.
+// reconcile, which marks the imported members who have left. Once the file is read a write no longer
+// depends on the request: closing the page doesn't stop it, and GET /import tells how it went. The
+// module's jobs ending do, so no shutdown waits for it.
 func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) {
 	if !m.importBusy.CompareAndSwap(false, true) {
 		m.writeError(w, r, &webapi.Error{Status: http.StatusConflict, Code: CodeImportRunning, Msg: msgImportRunning()})
@@ -63,6 +81,14 @@ func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) {
 	ctx := r.Context()
 	p := m.locales.ForServer()
 	o.DryRun, o.Actor, o.Reason = dry, webapi.ViewerOf(r).UserID, p.Text(msgImportReason())
+	if !dry {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), importTimeout)
+		defer cancel()
+		defer context.AfterFunc(*m.jobs.Load(), cancel)() //nolint:contextcheck // the jobs' context, on purpose
+		m.importing.Store(&ImportRun{Members: len(f.Members)})
+		defer m.importing.Store(nil)
+	}
 	rep, err := m.imports.importAmari(ctx, &f, o)
 	switch {
 	case errors.Is(err, ErrImportRunning):
@@ -181,7 +207,7 @@ func uploadError(err, bad error) error {
 }
 
 // writeError writes err's envelope for a raw route, as the dashboard does for the typed ones: a
-// *webapi.Error as it is, a query past db.ReadTimeout 422 too_broad, a timeout 503 timeout, nothing
+// *webapi.Error as it is, a query past db.ReadTimeout 422 too_broad, a timeout or a shutdown 503 timeout, nothing
 // to a client that went away, anything else logged and 500.
 func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	we, ok := errors.AsType[*webapi.Error](err)
@@ -194,7 +220,7 @@ func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, db.ErrReadTimeout):
 		m.log.InfoContext(r.Context(), "raw route too broad", attrs...)
 		we = webapi.ErrTooBroad
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled): // too slow, or the bot is stopping
 		m.log.WarnContext(r.Context(), "raw route timed out", attrs...)
 		we = &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}
 	default:

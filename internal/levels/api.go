@@ -343,8 +343,33 @@ const (
 	PathImportDryRun = "/import/dry-run"
 	// PathImport imports the file (POST; audited), unless the report has refusals, in which case
 	// it writes nothing and answers the report with Written false.
+	// GET (not audited) answers an ImportState.
 	PathImport = "/import"
 )
+
+// ImportState is GET /import: the import that runs and the last one that wrote.
+type ImportState struct {
+	// Running is the dashboard's import being written now; null: none.
+	Running *ImportRun `json:"running" tstype:"ImportRun | null,required"`
+	// Last is the last written import, the CLI's too; null: none yet.
+	Last *LastImport `json:"last" tstype:"LastImport | null,required"`
+	// Syncs is what a role sync would do now.
+	Syncs SyncsState `json:"syncs"`
+}
+
+// ImportRun is an import being written.
+type ImportRun struct {
+	Members int `json:"members"` // the file's
+}
+
+// LastImport is a written import and what followed it.
+type LastImport struct {
+	At     time.Time `json:"at"`
+	Insert int       `json:"insert"`
+	Change int       `json:"change"`
+	Marked bool      `json:"marked"` // the members who left are marked: a role sync leaves them out
+	Synced bool      `json:"synced"` // a role sync of every member was queued since
+}
 
 // The ways an import maps Amari's XP onto ours (ADR 0015 E, Q14).
 const (

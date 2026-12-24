@@ -478,7 +478,7 @@ func TestSectionCaps(t *testing.T) {
 		"GET /resync levels.rewards read", "POST /resync levels.rewards change", "GET /leaderboard dashboard.use read", "GET /members/{user} dashboard.use read", "POST /members/{user}/xp levels.xp change",
 		"GET /cards levels.cards read", "POST /cards levels.cards change", "POST /cards/image levels.cards change",
 		"DELETE /cards/image levels.cards change", "GET /cards/preview levels.cards read",
-		"POST /import/dry-run levels.import query", "POST /import levels.import change",
+		"POST /import/dry-run levels.import query", "POST /import levels.import change", "GET /import levels.import read",
 	}
 	if s.Name != "levels" || s.Cap != webapi.CapUse || s.Title.English() != "Levels" || !slices.Equal(got, want) {
 		t.Errorf("section %s %s %q, endpoints %q, want %q", s.Name, s.Cap, s.Title.English(), got, want)

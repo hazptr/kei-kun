@@ -3,6 +3,8 @@ import type {
   BoardRow,
   Cards,
   ImportReport,
+  ImportState,
+  LastImport,
   Leaderboard,
   MemberLevels,
   Reward,
@@ -208,6 +210,23 @@ export function importReport(over: Partial<ImportReport> = {}): ImportReport {
       { role: roleIds.free, name: "", color: 0, amari: 20, ours: 0 },
       { role: roleIds.high, name: "Admins", color: 0xe74c3c, amari: 0, ours: 30 },
     ],
+    ...over,
+  };
+}
+
+/** The import's state: none yet. */
+export function importState(over: Partial<ImportState> = {}): ImportState {
+  return { running: null, last: null, syncs: "on", ...over };
+}
+
+/** A written import, all done. */
+export function lastImport(over: Partial<LastImport> = {}): LastImport {
+  return {
+    at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    insert: 1100,
+    change: 140,
+    marked: true,
+    synced: true,
     ...over,
   };
 }

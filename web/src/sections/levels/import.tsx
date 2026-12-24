@@ -1,19 +1,32 @@
-import { useMutation } from "@tanstack/react-query";
-import { CircleAlert, FileUp, TriangleAlert, Upload } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CircleAlert,
+  CircleCheck,
+  FileUp,
+  LoaderCircle,
+  RefreshCw,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
 import {
   type ImportProblem,
   type ImportReport,
+  type ImportState,
   MapLevels,
   MapRaw,
   ProblemCurve,
   ProblemGuild,
   ProblemImported,
   ProblemIncomplete,
+  SyncsOff,
 } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
-import { type MessageId, t } from "@/app/strings";
+import { useNow } from "@/app/clock";
+import { pollEvery, sessionPollMs } from "@/app/query";
+import { useSession } from "@/app/session";
+import { type MessageId, relativeTime, t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -32,23 +45,29 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import {
+  capRewards,
   compareReward,
   defaultChoices,
   type ImportChoices,
   importBody,
   importDryRunPath,
+  importKey,
   importPath,
+  importPollMs,
   maxImportMiB,
   type RewardCompare,
+  rewardsDiffer,
   rewardsPage,
   roleColor,
   tooLarge,
 } from "./model";
+import { ResyncButton } from "./resync";
 
 // The Import page (ADR 0015 §12): Amari's leaderboard export uploaded to the dry run, its report,
 // then the import of the same file with the same choices, asked first. Changing the file or a
-// choice drops the report, so the import always follows a dry run of what it sends. The cutover
-// steps link the pages each needs.
+// choice drops the report, so the import always follows a dry run of what it sends. The last
+// import and what is still to do after it are the server's to say (ADR 0032 §5), so they are there
+// after leaving the page too. The cutover steps link the pages each needs.
 
 const linkClass =
   "underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground";
@@ -58,8 +77,8 @@ export function ImportPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("levels.import.title")}</h1>
-      <Cutover />
       <ImportForm />
+      <Cutover />
     </div>
   );
 }
@@ -119,6 +138,7 @@ function StepLink({ to, text }: { readonly to: string; readonly text: MessageId 
 /** The file and the choices, Dry run, then Import with its confirmation, and the report. */
 function ImportForm() {
   const api = useApi();
+  const client = useQueryClient();
   const id = useId();
   const [file, setFile] = useState<File | undefined>();
   const [choices, setChoices] = useState<ImportChoices>(defaultChoices);
@@ -130,6 +150,7 @@ function ImportForm() {
   const run = useMutation({
     mutationFn: (v: { file: File; choices: ImportChoices }) =>
       api.send<ImportReport>("POST", importPath, importBody(v.file, v.choices)),
+    onSettled: () => client.invalidateQueries({ queryKey: importKey }),
   });
   const reset = () => {
     dry.reset();
@@ -226,6 +247,7 @@ function ImportForm() {
         {dry.isError && <Problem error={dry.error} />}
         {run.isError && <Problem error={run.error} />}
       </form>
+      <ImportStatus importing={run.isPending ? dry.data?.rows : undefined} />
       {report !== undefined && <ReportView report={report} />}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         {dry.data !== undefined && (
@@ -238,6 +260,11 @@ function ImportForm() {
                 insert: dry.data.insert,
                 change: dry.data.change,
               })}
+              {rewardsDiffer(dry.data.rewards) > 0 && (
+                <span className="mt-1 block font-medium text-amber-700 dark:text-amber-400">
+                  {t("levels.import.rewardsDiffer", { count: rewardsDiffer(dry.data.rewards) })}
+                </span>
+              )}
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
@@ -272,6 +299,79 @@ function Flag({
         {t(label)}
       </label>
     </div>
+  );
+}
+
+/**
+ * The import that runs, or the last one and what is still to do after it: marking the members who
+ * left (the bot does it), then a sync of the reward roles. `importing` is this page's own, its
+ * members, before the server says so.
+ */
+function ImportStatus({ importing }: { readonly importing: number | undefined }) {
+  const api = useApi();
+  const now = useNow();
+  const canSync = useSession().me.caps.includes(capRewards);
+  const { data, isError, error } = useQuery({
+    queryKey: importKey,
+    queryFn: ({ signal }) => api.get<ImportState>(importPath, signal),
+    refetchInterval: pollEvery((s: ImportState) =>
+      s.running !== null || s.last?.marked === false ? importPollMs : sessionPollMs,
+    ),
+  });
+  const members = importing ?? data?.running?.members;
+  if (members !== undefined) {
+    return (
+      <Alert role="status" className="border-blue-500/40 bg-blue-500/10">
+        <LoaderCircle aria-hidden className="animate-spin" />
+        <AlertTitle>{t("levels.import.running")}</AlertTitle>
+        <AlertDescription>{t("levels.import.runningMembers", { count: members })}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (data === undefined) {
+    return isError ? <Problem error={error} /> : null;
+  }
+  if (data.last === null) {
+    return null;
+  }
+  const { at, insert, change, marked, synced } = data.last;
+  const off = data.syncs === SyncsOff;
+  return (
+    <Alert role="status" className="border-emerald-500/40 bg-emerald-500/10">
+      <CircleCheck aria-hidden className="text-emerald-600 dark:text-emerald-400" />
+      <AlertTitle>{t("levels.import.last", { time: relativeTime(at, now) })}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-3">
+        <span>{t("levels.import.lastCounts", { insert, change })}</span>
+        {!marked && (
+          <span className="flex items-center gap-2 font-medium text-foreground">
+            <LoaderCircle aria-hidden className="size-4 animate-spin" />
+            {t("levels.import.marking")}
+          </span>
+        )}
+        {marked && !synced && (
+          <span className="font-medium text-amber-700 dark:text-amber-400">
+            {t(off ? "levels.import.rewardsOff" : "levels.import.notSynced")}
+          </span>
+        )}
+        {marked && !synced && off ? (
+          <Button asChild size="sm" className="self-start">
+            <Link to={rewardsPage} className="no-underline!">
+              {t("levels.rewards")}
+            </Link>
+          </Button>
+        ) : (
+          canSync &&
+          (marked ? (
+            <ResyncButton label="levels.resync" />
+          ) : (
+            <Button type="button" variant="outline" size="sm" disabled className="self-start">
+              <RefreshCw aria-hidden />
+              {t("levels.resync")}
+            </Button>
+          ))
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -326,18 +426,6 @@ function ReportView({ report: r }: { readonly report: ImportReport }) {
           {t(state)}
         </Badge>
       </div>
-      {r.written && (
-        <Alert>
-          <AlertTitle role="status">
-            {t("levels.import.done", { insert: r.insert, change: r.change })}
-          </AlertTitle>
-          <AlertDescription>
-            <Link to={rewardsPage} className={linkClass}>
-              {t("levels.import.step.resync")}
-            </Link>
-          </AlertDescription>
-        </Alert>
-      )}
       {r.refusals.length > 0 && (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
@@ -376,8 +464,12 @@ function ReportView({ report: r }: { readonly report: ImportReport }) {
           })}
         </Stat>
         <Stat label="levels.import.members">{r.rows.toLocaleString()}</Stat>
-        <Stat label="levels.import.insert">{r.insert.toLocaleString()}</Stat>
-        <Stat label="levels.import.change">{r.change.toLocaleString()}</Stat>
+        <Stat label={r.written ? "levels.import.added" : "levels.import.insert"}>
+          {r.insert.toLocaleString()}
+        </Stat>
+        <Stat label={r.written ? "levels.import.changed" : "levels.import.change"}>
+          {r.change.toLocaleString()}
+        </Stat>
         <Stat label="levels.import.unchanged">{r.unchanged.toLocaleString()}</Stat>
         <Stat label="levels.import.earlier">{r.imported.toLocaleString()}</Stat>
       </dl>
@@ -407,10 +499,14 @@ function Stat({
       }
     >
       <dt className="text-muted-foreground text-xs">{t(label)}</dt>
-      <dd className="truncate font-medium tabular-nums">{children}</dd>
+      <dd className="wrap-anywhere font-medium tabular-nums">{children}</dd>
     </div>
   );
 }
+
+/** The rewards' state: under the role's name on phones, in its own column from sm. */
+const stateColumn: MessageId = "levels.import.col.state";
+const wideOnly = "max-sm:hidden";
 
 /** A table with a heading. */
 function Table({
@@ -435,7 +531,11 @@ function Table({
           <thead className="bg-muted/50 text-muted-foreground text-xs">
             <tr>
               {heads.map((h) => (
-                <th key={h} scope="col" className="px-3 py-2 text-left font-medium">
+                <th
+                  key={h}
+                  scope="col"
+                  className={cn("px-3 py-2 text-left font-medium", h === stateColumn && wideOnly)}
+                >
                   {t(h)}
                 </th>
               ))}
@@ -576,6 +676,11 @@ function RewardsTable({ report }: { readonly report: ImportReport }) {
       {report.rewards.map((r) => {
         const c = compareReward(r.amari, r.ours);
         const css = roleColor(r.color);
+        const state = (className: string) => (
+          <Badge variant={c === "match" ? "secondary" : "destructive"} className={className}>
+            {t(compareLabels[c])}
+          </Badge>
+        );
         return (
           <tr key={r.role}>
             <Cell>
@@ -588,18 +693,17 @@ function RewardsTable({ report }: { readonly report: ImportReport }) {
                   )}
                   style={css === undefined ? undefined : { backgroundColor: css }}
                 />
-                <span className="truncate">
-                  {r.name === "" ? t("levels.import.unknownRole", { id: r.role }) : r.name}
+                <span className="flex min-w-0 flex-col items-start gap-1">
+                  <span className="wrap-anywhere">
+                    {r.name === "" ? t("levels.import.unknownRole", { id: r.role }) : r.name}
+                  </span>
+                  {state("sm:hidden")}
                 </span>
               </span>
             </Cell>
             <Cell>{r.amari === 0 ? t("levels.import.none") : r.amari.toLocaleString()}</Cell>
             <Cell>{r.ours === 0 ? t("levels.import.none") : r.ours.toLocaleString()}</Cell>
-            <Cell>
-              <Badge variant={c === "match" ? "secondary" : "destructive"}>
-                {t(compareLabels[c])}
-              </Badge>
-            </Cell>
+            <Cell className={wideOnly}>{state("")}</Cell>
           </tr>
         );
       })}

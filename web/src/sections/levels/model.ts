@@ -6,6 +6,7 @@ import {
   CardPlain,
   CardRings,
   CardWaves,
+  type ImportReport,
   MapLevels,
   MaxImportFile,
   MaxRewardLevel,
@@ -138,6 +139,17 @@ export const capImport = "levels.import";
 /** POST /import/dry-run's and POST /import's paths. */
 export const importDryRunPath = `${apiBase}${PathImportDryRun}`;
 export const importPath = `${apiBase}${PathImport}`;
+
+/** The query key of the import that runs and the last one (GET /import). */
+export const importKey = ["levels", "import"] as const;
+
+/** How often the import's state is read while one runs or the members who left aren't marked yet. */
+export const importPollMs = 5_000;
+
+/** How many rewards differ between Amari and here. */
+export function rewardsDiffer(rewards: ImportReport["rewards"]): number {
+  return rewards.filter((r) => compareReward(r.amari, r.ours) !== "match").length;
+}
 
 /** The import's choices besides the file. */
 export interface ImportChoices {

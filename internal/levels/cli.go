@@ -20,7 +20,7 @@ const resyncPage = 1000
 // queued; with member set, for that member alone, whatever their XP. A sync already queued is
 // merged into. The running bot's rolesync takes them within 30 s; a member whose roles are already
 // right costs no Discord call. Each page is its own statement: an error leaves the pages before it
-// queued.
+// queued. A resync of every member is noted on the import it began after (LastImport.Synced).
 func Resync(ctx context.Context, pool *pgxpool.Pool, guild, member snowflake.ID) (int64, error) {
 	q := queries.New()
 	if member != 0 {
@@ -29,10 +29,25 @@ func Resync(ctx context.Context, pool *pgxpool.Pool, guild, member snowflake.ID)
 		}
 		return 1, nil
 	}
-	return resyncPages(ctx, pool, guild, func(ids []int64) error {
-		_, err := q.QueueFullSyncs(ctx, pool, queries.QueueFullSyncsParams{GuildID: db.ID64(guild), UserIds: ids})
-		return err //nolint:wrapcheck // resyncPages wraps it
+	// Read before the first page: an import written meanwhile isn't covered.
+	last, err := pgImport{pool: pool, guild: guild}.last(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, err := resyncPages(ctx, pool, guild, func(ids []int64) error {
+		_, qerr := q.QueueFullSyncs(ctx, pool, queries.QueueFullSyncsParams{GuildID: db.ID64(guild), UserIds: ids})
+		return qerr //nolint:wrapcheck // resyncPages wraps it
 	})
+	if err != nil {
+		return n, err
+	}
+	if last == nil {
+		return n, nil
+	}
+	if err := q.SyncedImport(ctx, pool, queries.SyncedImportParams{GuildID: db.ID64(guild), ImportedAt: last.At}); err != nil {
+		return n, fmt.Errorf("note resync on the last import: %w", err)
+	}
+	return n, nil
 }
 
 // ResyncCount is how many members Resync would queue now: for the whole server the same pages,

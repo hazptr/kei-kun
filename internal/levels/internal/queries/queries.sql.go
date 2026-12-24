@@ -470,6 +470,31 @@ func (q *Queries) InsertReward(ctx context.Context, db DBTX, arg InsertRewardPar
 	return err
 }
 
+const lastImport = `-- name: LastImport :one
+SELECT imported_at, inserted, changed, marked_at, synced_at FROM levels_imports WHERE guild_id = $1
+`
+
+type LastImportRow struct {
+	ImportedAt time.Time
+	Inserted   int32
+	Changed    int32
+	MarkedAt   *time.Time
+	SyncedAt   *time.Time
+}
+
+func (q *Queries) LastImport(ctx context.Context, db DBTX, guildID int64) (LastImportRow, error) {
+	row := db.QueryRow(ctx, lastImport, guildID)
+	var i LastImportRow
+	err := row.Scan(
+		&i.ImportedAt,
+		&i.Inserted,
+		&i.Changed,
+		&i.MarkedAt,
+		&i.SyncedAt,
+	)
+	return i, err
+}
+
 const latestChange = `-- name: LatestChange :one
 SELECT COALESCE(max(id), 0)::bigint AS id FROM xp_changes WHERE guild_id = $1 AND user_id = $2
 `
@@ -903,6 +928,21 @@ func (q *Queries) MarkBack(ctx context.Context, db DBTX, arg MarkBackParams) (Ma
 	return i, err
 }
 
+const markImport = `-- name: MarkImport :exec
+UPDATE levels_imports SET marked_at = now() WHERE guild_id = $1 AND imported_at = $2 AND marked_at IS NULL
+`
+
+type MarkImportParams struct {
+	GuildID    int64
+	ImportedAt time.Time
+}
+
+// The members who left are marked for the import of imported_at; a later one waits for its own run.
+func (q *Queries) MarkImport(ctx context.Context, db DBTX, arg MarkImportParams) error {
+	_, err := db.Exec(ctx, markImport, arg.GuildID, arg.ImportedAt)
+	return err
+}
+
 const markLeft = `-- name: MarkLeft :execrows
 UPDATE xp SET left_at = now()
 WHERE guild_id = $1 AND user_id = ANY($2::bigint[]) AND left_at IS NULL
@@ -1076,6 +1116,24 @@ func (q *Queries) QueueLevelUps(ctx context.Context, db DBTX, arg QueueLevelUpsP
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const recordImport = `-- name: RecordImport :exec
+INSERT INTO levels_imports (guild_id, inserted, changed) VALUES ($1, $2, $3)
+ON CONFLICT (guild_id) DO UPDATE
+SET imported_at = EXCLUDED.imported_at, inserted = EXCLUDED.inserted, changed = EXCLUDED.changed, marked_at = NULL, synced_at = NULL
+`
+
+type RecordImportParams struct {
+	GuildID  int64
+	Inserted int32
+	Changed  int32
+}
+
+// The guild's last import, in its transaction: nothing followed it yet.
+func (q *Queries) RecordImport(ctx context.Context, db DBTX, arg RecordImportParams) error {
+	_, err := db.Exec(ctx, recordImport, arg.GuildID, arg.Inserted, arg.Changed)
+	return err
 }
 
 const rejoin = `-- name: Rejoin :one
@@ -1403,6 +1461,21 @@ func (q *Queries) SyncState(ctx context.Context, db DBTX, arg SyncStateParams) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const syncedImport = `-- name: SyncedImport :exec
+UPDATE levels_imports SET synced_at = now() WHERE guild_id = $1 AND imported_at = $2
+`
+
+type SyncedImportParams struct {
+	GuildID    int64
+	ImportedAt time.Time
+}
+
+// Every member's roles were queued since the import of imported_at; a later one waits for its own.
+func (q *Queries) SyncedImport(ctx context.Context, db DBTX, arg SyncedImportParams) error {
+	_, err := db.Exec(ctx, syncedImport, arg.GuildID, arg.ImportedAt)
+	return err
 }
 
 const tryImportLock = `-- name: TryImportLock :one

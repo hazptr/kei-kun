@@ -462,8 +462,42 @@ export const PathImportDryRun = "/import/dry-run";
 /**
  * PathImport imports the file (POST; audited), unless the report has refusals, in which case
  * it writes nothing and answers the report with Written false.
+ * GET (not audited) answers an ImportState.
  */
 export const PathImport = "/import";
+/**
+ * ImportState is GET /import: the import that runs and the last one that wrote.
+ */
+export interface ImportState {
+  /**
+   * Running is the dashboard's import being written now; null: none.
+   */
+  running: ImportRun | null;
+  /**
+   * Last is the last written import, the CLI's too; null: none yet.
+   */
+  last: LastImport | null;
+  /**
+   * Syncs is what a role sync would do now.
+   */
+  syncs: SyncsState;
+}
+/**
+ * ImportRun is an import being written.
+ */
+export interface ImportRun {
+  members: number /* int */; // the file's
+}
+/**
+ * LastImport is a written import and what followed it.
+ */
+export interface LastImport {
+  at: string;
+  insert: number /* int */;
+  change: number /* int */;
+  marked: boolean; // the members who left are marked: a role sync leaves them out
+  synced: boolean; // a role sync of every member was queued since
+}
 /**
  * MapLevels keeps each member's Amari level and their progress through it (E2, the default).
  */

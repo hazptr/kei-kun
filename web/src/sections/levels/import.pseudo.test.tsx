@@ -2,7 +2,15 @@ import { screen, within } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pageBody, pseudo, renderedTexts } from "@/test/pseudo";
-import { importGuild, importReport, levelsSection, roleIds, settingsSection } from "./fixtures";
+import {
+  importGuild,
+  importReport,
+  importState,
+  lastImport,
+  levelsSection,
+  roleIds,
+  settingsSection,
+} from "./fixtures";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -62,6 +70,8 @@ describe("import page in en-XA", () => {
           const m = me({ sections: [levelsSection, settingsSection] });
           return Promise.resolve({ ...m, caps: [...m.caps, "levels.import", "settings.view"] });
         },
+        get: <T,>() =>
+          Promise.resolve(importState({ last: lastImport({ marked: false, synced: false }) }) as T),
         send: <T,>(_m: string, path: string) =>
           Promise.resolve((path.endsWith("dry-run") ? report : importReport()) as T),
       }),
@@ -70,7 +80,7 @@ describe("import page in en-XA", () => {
     await screen.findByRole("heading", { name: pseudo("Import from Amari"), level: 1 });
     expectNoEnglish(renderedTexts(), values);
     await user.upload(
-      screen.getByLabelText(pseudo("Export file")),
+      screen.getByLabelText(pseudo("File")),
       new File(["{}"], "a.json", { type: "application/json" }),
     );
     await user.click(screen.getByRole("button", { name: pseudo("Preview") }));

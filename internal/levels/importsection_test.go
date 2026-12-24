@@ -2,6 +2,7 @@ package levels
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -10,7 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -249,5 +252,215 @@ func TestUploadError(t *testing.T) {
 	}
 	if err := uploadError(io.ErrUnexpectedEOF, bad); !errors.Is(err, bad) {
 		t.Errorf("other: %v", err)
+	}
+}
+
+// importState is GET /import as decoded.
+func (h *harness) importState(t *testing.T) ImportState {
+	t.Helper()
+	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), ownerViewer()), http.MethodGet, "/x", nil)
+	rec := httptest.NewRecorder()
+	if err := endpoint(t, h.m, http.MethodGet, PathImport).Serve(rec, r); err != nil {
+		t.Fatal(err)
+	}
+	return decodeAs[ImportState](t, rec, http.StatusOK)
+}
+
+// TestImportState: GET /import, under levels.import, has no last import at first, then what the last
+// written one did (a dry run and a refused one change nothing); it is marked once a reconcile that
+// started after it ran through, synced once every member's roles were queued (one member's don't
+// count), and neither again after the next import.
+func TestImportState(t *testing.T) {
+	t.Parallel()
+	h := newSectionHarness(t)
+	pool, guild := testdb.Pool(t), snowflake.ID(1215000000000000015)
+	h.m.imports = pgImport{pool: pool, guild: guild}
+	if ep := endpoint(t, h.m, http.MethodGet, PathImport); ep.Cap != CapImport {
+		t.Errorf("cap %s", ep.Cap)
+	}
+	if st := h.importState(t); st.Last != nil || st.Running != nil || st.Syncs != SyncsOff {
+		t.Errorf("at first %+v", st)
+	}
+	doc := amariDoc(guild, "", amari(0, 1655), amari(1, 40))
+	importOf(t, pool, guild, doc, ImportOptions{DryRun: true})
+	if st := h.importState(t); st.Last != nil {
+		t.Errorf("after a dry run %+v", st.Last)
+	}
+	importOf(t, pool, guild, doc, ImportOptions{})
+	importOf(t, pool, guild, doc, ImportOptions{}) // refused
+	st := h.importState(t)
+	if l := st.Last; l == nil || l.Insert != 2 || l.Change != 0 || l.Marked || l.Synced || time.Since(l.At).Abs() > time.Hour {
+		t.Fatalf("after the import %+v", l)
+	}
+
+	cacheMembers(h, 1, member1)
+	h.m.reconcile(t.Context())
+	if l := h.importState(t).Last; !l.Marked || l.Synced || !l.At.Equal(st.Last.At) {
+		t.Errorf("after reconcile %+v", l)
+	}
+	for _, c := range []struct {
+		member snowflake.ID
+		synced bool
+	}{{member1, false}, {0, true}} {
+		if _, err := Resync(t.Context(), pool, guild, c.member); err != nil {
+			t.Fatal(err)
+		}
+		if l := h.importState(t).Last; l.Synced != c.synced {
+			t.Errorf("resync of %d: %+v", c.member, l)
+		}
+	}
+	importOf(t, pool, guild, amariDoc(guild, "", amari(0, 1700)), ImportOptions{Replace: true})
+	if l := h.importState(t).Last; l.Insert != 0 || l.Change != 1 || l.Marked || l.Synced {
+		t.Errorf("after the next import %+v", l)
+	}
+}
+
+// TestResyncOfItsImport: an import written while a resync goes through its pages isn't noted as synced.
+func TestResyncOfItsImport(t *testing.T) {
+	t.Parallel()
+	h := newSectionHarness(t)
+	pool, guild := testdb.Pool(t), snowflake.ID(1215000000000000017)
+	h.m.imports = pgImport{pool: pool, guild: guild}
+	addReward(t, pool, guild, snowflake.ID(1215000000000000018), 1)
+	importOf(t, pool, guild, amariDoc(guild, "", amari(0, 1655)), ImportOptions{})
+	// The other import, at the first page.
+	if _, err := pool.Exec(t.Context(), `
+		CREATE FUNCTION later_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			UPDATE levels_imports SET imported_at = imported_at + interval '1 second' WHERE guild_id = NEW.guild_id;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER later_import AFTER INSERT ON level_role_syncs FOR EACH ROW EXECUTE FUNCTION later_import()`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Resync(t.Context(), pool, guild, 0); err != nil || n != 1 {
+		t.Fatalf("resync queued %d, %v", n, err)
+	}
+	if l := h.importState(t).Last; l.Synced {
+		t.Errorf("the later import is synced: %+v", l)
+	}
+}
+
+// TestImportEndsWithJobs: an import that runs ends with the module's jobs, so a shutdown doesn't wait for it.
+func TestImportEndsWithJobs(t *testing.T) {
+	t.Parallel()
+	h := newSectionHarness(t)
+	b := &blockedImport{started: make(chan struct{}), release: make(chan struct{})}
+	h.m.imports = b
+	h.m.locales = fixedLocales(i18ntest.Catalog(t).Printer())
+	jobs, stop := context.WithCancel(t.Context())
+	flush := h.m.Jobs()[0]
+	stopped := make(chan error, 1)
+	go func() { stopped <- flush.Run(jobs) }()
+	for *h.m.jobs.Load() != jobs {
+		time.Sleep(time.Millisecond)
+	}
+	body, ct := form(t, []byte(amariDoc(discordtest.GuildID, "", amari(0, 1655))))
+	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), ownerViewer()), http.MethodPost, "/x", bytes.NewReader(body))
+	r.Header.Set("Content-Type", ct)
+	rec := httptest.NewRecorder()
+	done := make(chan error, 1)
+	ep := endpoint(t, h.m, http.MethodPost, PathImport)
+	go func() { done <- ep.Serve(rec, r) }()
+	<-b.started
+	stop()
+	select {
+	case err := <-done:
+		if err != nil || rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("served %v, status %d", err, rec.Code)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the import goes on")
+		close(b.release)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if err := <-stopped; err != nil {
+		t.Errorf("flush: %v", err)
+	}
+}
+
+// TestReconcileMarksItsImport: a reconcile that began before an import, failed or was skipped
+// doesn't mark it.
+func TestReconcileMarksItsImport(t *testing.T) {
+	t.Parallel()
+	h := newSectionHarness(t)
+	pool, guild := testdb.Pool(t), snowflake.ID(1215000000000000016)
+	h.m.imports = pgImport{pool: pool, guild: guild}
+	doc := amariDoc(guild, "", amari(0, 1655))
+	importOf(t, pool, guild, doc, ImportOptions{})
+	marked := func() bool { return h.importState(t).Last.Marked }
+
+	h.members.left[member1] = false
+	cacheMembers(h, 1, member1)
+	h.members.err = errDown
+	h.m.reconcile(t.Context())
+	if marked() {
+		t.Error("a failed run marked it")
+	}
+	h.members.err = nil
+	h.m.testBeforeWrites = func() {
+		h.m.testBeforeWrites = nil
+		importOf(t, pool, guild, doc, ImportOptions{Replace: true})
+	}
+	h.m.reconcile(t.Context())
+	if marked() {
+		t.Error("the run it came into marked it")
+	}
+	cacheMembers(h, 100, member1)
+	h.m.reconcile(t.Context())
+	if marked() {
+		t.Error("a skipped run marked it")
+	}
+	cacheMembers(h, 1, member1)
+	h.m.reconcile(t.Context())
+	if !marked() {
+		t.Error("the next run didn't mark it")
+	}
+}
+
+// blockedImport is an importDB whose import says it started and waits for release.
+type blockedImport struct {
+	noImports
+	started, release chan struct{}
+	err              error // the import's context error once released
+}
+
+func (b *blockedImport) importAmari(ctx context.Context, _ *AmariFile, _ ImportOptions) (ImportReport, error) {
+	close(b.started)
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	b.err = ctx.Err()
+	return ImportReport{Written: true}, b.err
+}
+
+// TestImportOutlivesItsRequest: GET /import shows the import that runs with its members, and the
+// import goes on when its request ends.
+func TestImportOutlivesItsRequest(t *testing.T) {
+	t.Parallel()
+	h := newSectionHarness(t)
+	b := &blockedImport{started: make(chan struct{}), release: make(chan struct{})}
+	h.m.imports = b
+	body, ct := form(t, []byte(amariDoc(discordtest.GuildID, "", amari(0, 1655), amari(1, 40))))
+	ctx, cancel := context.WithCancel(webapi.WithViewer(t.Context(), ownerViewer()))
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/x", bytes.NewReader(body))
+	r.Header.Set("Content-Type", ct)
+	h.m.locales = fixedLocales(i18ntest.Catalog(t).Printer())
+	done := make(chan error, 1)
+	ep := endpoint(t, h.m, http.MethodPost, PathImport)
+	go func() { done <- ep.Serve(httptest.NewRecorder(), r) }()
+	<-b.started
+	if run := h.importState(t).Running; run == nil || run.Members != 2 {
+		t.Errorf("running %+v", run)
+	}
+	cancel()
+	close(b.release)
+	if err := <-done; err != nil || b.err != nil {
+		t.Errorf("served %v, import %v", err, b.err)
+	}
+	if run := h.importState(t).Running; run != nil {
+		t.Errorf("still running %+v", run)
 	}
 }

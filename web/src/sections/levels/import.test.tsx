@@ -1,9 +1,17 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { type ImportReport, MaxImportFile } from "@/api/gen/levels";
+import { type ImportReport, type ImportState, MaxImportFile } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
 import { fakeApi, me, renderApp } from "@/test/app";
-import { importGuild, importReport, levelsSection, rewards, settingsSection } from "./fixtures";
+import {
+  importGuild,
+  importReport,
+  importState,
+  lastImport,
+  levelsSection,
+  rewards,
+  settingsSection,
+} from "./fixtures";
 import { importDryRunPath, importPath } from "./model";
 import { section } from "./routes";
 
@@ -17,7 +25,10 @@ interface Sent {
  * besides staff's. */
 function importApi(
   answer: (s: Sent) => unknown,
-  { caps = ["levels.import"] }: { caps?: string[] } = {},
+  {
+    caps = ["levels.import"],
+    state = () => importState(),
+  }: { caps?: string[]; state?: () => ImportState } = {},
 ) {
   const sent: Sent[] = [];
   const api = fakeApi({
@@ -25,7 +36,7 @@ function importApi(
       const m = me({ sections: [levelsSection, settingsSection] });
       return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
     },
-    get: <T,>() => Promise.resolve(rewards() as T),
+    get: <T,>(path: string) => Promise.resolve((path === importPath ? state() : rewards()) as T),
     send: <T,>(method: string, path: string, body?: unknown) => {
       const s = { method, path, body };
       sent.push(s);
@@ -112,7 +123,7 @@ describe("import page", () => {
     expect((screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    await user.upload(screen.getByLabelText("Export file"), exportFile());
+    await user.upload(screen.getByLabelText("File"), exportFile());
     await user.click(screen.getByRole("checkbox", { name: "Replace earlier import" }));
     await user.selectOptions(screen.getByLabelText("XP"), "raw");
     await user.click(screen.getByRole("button", { name: "Preview" }));
@@ -134,23 +145,24 @@ describe("import page", () => {
       "5 200 200 40",
       "12 50 50 0",
     ]);
+    // The state is under the name on phones, in its column from sm.
     expect(table("Rewards")).toEqual([
       "Role Amari Here State",
-      "Newcomer 5 5 Match",
-      "Regular 12 10 Differs",
-      "Role 1215000000000000310 20 None Missing",
-      "Admins None 30 Not at Amari",
+      "NewcomerMatch 5 5 Match",
+      "RegularDiffers 12 10 Differs",
+      "Role 1215000000000000310Missing 20 None Missing",
+      "AdminsNot at Amari None 30 Not at Amari",
     ]);
     expect(table("Top members")[1]).toBe(
       `Avery 22 ${(9349).toLocaleString()} 120 ${(32384).toLocaleString()} 22`,
     );
     await user.click(screen.getByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Rewards differ: 3")).toBeDefined();
     expect(within(dialog).getByText(`Import ${(1250).toLocaleString()} members?`)).toBeDefined();
     await user.click(within(dialog).getByRole("button", { name: "Import" }));
-    expect(
-      await screen.findByText(`Imported: ${(1100).toLocaleString()} added, 140 changed`),
-    ).toBeDefined();
+    expect(await screen.findByText("Added")).toBeDefined();
+    expect(screen.getByText("Changed")).toBeDefined();
     expect(sent[1]?.path).toBe(importPath);
     expect(sent[1]?.body instanceof FormData && sent[1].body.get("map")).toBe("raw");
     expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
@@ -176,7 +188,7 @@ describe("import page", () => {
     });
     const { api } = importApi(answers(refused));
     const { user } = render(api);
-    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.upload(await screen.findByLabelText("File"), exportFile());
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Export incomplete: no page record")).toBeDefined();
   });
@@ -203,7 +215,7 @@ describe("import page", () => {
     });
     const { api } = importApi(answers(refused));
     const { user } = render(api);
-    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.upload(await screen.findByLabelText("File"), exportFile());
     await user.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Refused");
     for (const line of [
@@ -224,7 +236,7 @@ describe("import page", () => {
   it("drops the report when a choice changes, and warns of an incomplete export allowed", async () => {
     const { api } = importApi(answers(importReport({ warnings: ["incomplete"] })));
     const { user } = render(api);
-    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.upload(await screen.findByLabelText("File"), exportFile());
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Warning")).toBeDefined();
     expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
@@ -240,7 +252,7 @@ describe("import page", () => {
   it("refuses a file over the limit before sending", async () => {
     const { api, sent } = importApi(answers());
     const { user } = render(api);
-    await user.upload(await screen.findByLabelText("Export file"), exportFile(MaxImportFile + 1));
+    await user.upload(await screen.findByLabelText("File"), exportFile(MaxImportFile + 1));
     expect(screen.getByText("File over 20 MiB")).toBeDefined();
     expect((screen.getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(
       true,
@@ -258,8 +270,80 @@ describe("import page", () => {
         }),
     );
     const { user } = render(api);
-    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.upload(await screen.findByLabelText("File"), exportFile());
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Another import is running.")).toBeDefined();
+  });
+
+  /** The page with an import's state, its texts and controls. */
+  async function shown(state: ImportState, caps = ["levels.import", "levels.rewards"]) {
+    const { api } = importApi(answers(), { state: () => state, caps });
+    render(api);
+    await screen.findByRole("heading", { name: "Amari export" });
+    await waitFor(() =>
+      expect(screen.queryAllByRole("status").some((s) => s.textContent !== "")).toBe(true),
+    );
+    const box = screen.getAllByRole("status").find((s) => s.textContent !== "") as HTMLElement;
+    return { box };
+  }
+
+  it("says that an import runs, then what the last one did and what is left to do", async () => {
+    const running = await shown(importState({ running: { members: 1250 }, last: lastImport() }));
+    expect(running.box.textContent).toBe(`Importing${(1250).toLocaleString()} members`);
+    cleanup();
+
+    const marking = await shown(
+      importState({ last: lastImport({ marked: false, synced: false }) }),
+    );
+    expect(marking.box.textContent).toBe(
+      `Imported 2 hours ago${(1100).toLocaleString()} added, 140 changedMarking members who leftSync roles`,
+    );
+    expect(
+      (within(marking.box).getByRole("button", { name: "Sync roles" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    cleanup();
+
+    const unsynced = await shown(importState({ last: lastImport({ synced: false }) }));
+    expect(within(unsynced.box).getByText("Reward roles not synced")).toBeDefined();
+    expect(
+      (within(unsynced.box).getByRole("button", { name: "Sync roles" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    cleanup();
+
+    const off = await shown(importState({ last: lastImport({ synced: false }), syncs: "off" }));
+    expect(within(off.box).getByText("Give reward roles: Off")).toBeDefined();
+    expect(within(off.box).queryByRole("button")).toBeNull();
+    expect(within(off.box).getByRole("link", { name: "Rewards" }).getAttribute("href")).toBe(
+      "/m/levels/rewards",
+    );
+    cleanup();
+
+    const mayNot = await shown(importState({ last: lastImport({ synced: false }) }), [
+      "levels.import",
+    ]);
+    expect(within(mayNot.box).getByText("Reward roles not synced")).toBeDefined();
+    expect(within(mayNot.box).queryByRole("button")).toBeNull();
+  });
+
+  it("asks for the state again after its import", async () => {
+    let state = importState();
+    const { api } = importApi(
+      (s) => {
+        if (s.path === importPath) state = importState({ last: lastImport({ synced: false }) });
+        return answers()(s);
+      },
+      { state: () => state },
+    );
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("File"), exportFile());
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByRole("heading", { name: "Report" });
+    expect(screen.queryByText("Reward roles not synced")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("Reward roles not synced")).toBeDefined();
   });
 });

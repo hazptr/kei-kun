@@ -118,6 +118,8 @@ type Module struct {
 	// while one upload is read and run.
 	imports    importDB
 	importBusy atomic.Bool
+	// importing is the import being written, for GET /import; nil: none.
+	importing atomic.Pointer[ImportRun]
 	// changes writes staff's XP changes (change.go).
 	changes   changeDB
 	roleQueue *actionq.Queue
@@ -148,6 +150,9 @@ type Module struct {
 	// base is the flush job's context without its cancellation, for the not-recorded notice
 	// posted from its period's timer; context.Background() until the job starts.
 	base atomic.Pointer[context.Context]
+	// jobs is the flush job's context: a written import ends with it (importsection.go);
+	// context.Background() until the job starts.
+	jobs atomic.Pointer[context.Context]
 
 	// sem is held by the flush job's run, an XP change (change.go) and Drain, one at a time; the flush state below is
 	// theirs.
@@ -303,6 +308,7 @@ func newModule(d deps) *Module {
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)
+	m.jobs.Store(&base)
 	m.notRecorded = dropnote.NewPeriod(dropnote.Options{Now: d.now, OnClose: m.reportNotRecorded, Log: m.log})
 	m.lost = dropnote.NewPeriod(dropnote.Options{Now: d.now, Log: m.log})
 	return m
@@ -362,6 +368,7 @@ func (m *Module) Jobs() []core.Job {
 		{Name: every.Name, Run: func(ctx context.Context) error {
 			base := context.WithoutCancel(ctx)
 			m.base.Store(&base)
+			m.jobs.Store(&ctx)
 			return every.Run(ctx)
 		}},
 		{Name: "reconcile", Run: m.reconcileJob},

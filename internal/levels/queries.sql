@@ -301,6 +301,23 @@ SELECT sqlc.arg(guild_id)::bigint, u.user_id, sqlc.narg(actor_id)::bigint, 'impo
        (sqlc.arg(old_xps)::bigint[])[u.n], (sqlc.arg(new_xps)::bigint[])[u.n], sqlc.arg(reason)::text
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n);
 
+-- name: RecordImport :exec
+-- The guild's last import, in its transaction: nothing followed it yet.
+INSERT INTO levels_imports (guild_id, inserted, changed) VALUES ($1, $2, $3)
+ON CONFLICT (guild_id) DO UPDATE
+SET imported_at = EXCLUDED.imported_at, inserted = EXCLUDED.inserted, changed = EXCLUDED.changed, marked_at = NULL, synced_at = NULL;
+
+-- name: LastImport :one
+SELECT imported_at, inserted, changed, marked_at, synced_at FROM levels_imports WHERE guild_id = $1;
+
+-- name: MarkImport :exec
+-- The members who left are marked for the import of imported_at; a later one waits for its own run.
+UPDATE levels_imports SET marked_at = now() WHERE guild_id = $1 AND imported_at = $2 AND marked_at IS NULL;
+
+-- name: SyncedImport :exec
+-- Every member's roles were queued since the import of imported_at; a later one waits for its own.
+UPDATE levels_imports SET synced_at = now() WHERE guild_id = $1 AND imported_at = $2;
+
 -- name: ChangeByRequest :one
 -- The change an actor's request already made.
 SELECT user_id, old_xp, new_xp, reason FROM xp_changes

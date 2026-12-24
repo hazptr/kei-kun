@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -49,7 +50,8 @@ func (o ImportOptions) mapMode() string {
 // export (unless AllowIncomplete), a curve mismatch, rows of an earlier import (unless Replace),
 // counted under the lock. A dry run or a refused run writes nothing and answers the report; a
 // write sets each changed member's XP, their rows locked in user order first, and records one
-// xp_changes row each. Members we hold that f lacks are left alone and no role sync is queued.
+// xp_changes row each and the import itself (LastImport). Members we hold that f lacks are left alone
+// and no role sync is queued.
 func ImportAmari(ctx context.Context, pool *pgxpool.Pool, guild snowflake.ID, f *AmariFile, o ImportOptions) (ImportReport, error) {
 	if o.Reason == "" {
 		o.Reason = msgImportReason().English()
@@ -113,8 +115,14 @@ func importTx(ctx context.Context, tx db.DBTX, guild snowflake.ID, f *AmariFile,
 	if o.DryRun || len(rep.Refusals) > 0 {
 		return rep, nil
 	}
-	if err := writeImport(ctx, tx, guild, rows, o); err != nil {
-		return ImportReport{}, err
+	if werr := writeImport(ctx, tx, guild, rows, o); werr != nil {
+		return ImportReport{}, werr
+	}
+	err = q.RecordImport(ctx, tx, queries.RecordImportParams{
+		GuildID: g, Inserted: int32(rep.Insert), Changed: int32(rep.Change), //nolint:gosec // the file bounds them
+	})
+	if err != nil {
+		return ImportReport{}, fmt.Errorf("record import: %w", err)
 	}
 	rep.Written = true
 	return rep, nil
@@ -188,9 +196,13 @@ func writeImport(ctx context.Context, tx db.DBTX, guild snowflake.ID, rows []imp
 // them in.
 func compareIDs(a, b snowflake.ID) int { return cmp.Compare(db.ID64(a), db.ID64(b)) }
 
-// importDB runs the Amari import for the module's server (ImportAmari).
+// importDB runs the Amari import for the module's server (ImportAmari) and keeps what it did.
 type importDB interface {
 	importAmari(ctx context.Context, f *AmariFile, o ImportOptions) (ImportReport, error)
+	// last is the last written import, nil for none.
+	last(ctx context.Context) (*LastImport, error)
+	// marked records that the members who left are marked since the import of at.
+	marked(ctx context.Context, at time.Time) error
 }
 
 // pgImport is importDB over the pool, for guild.
@@ -201,4 +213,25 @@ type pgImport struct {
 
 func (p pgImport) importAmari(ctx context.Context, f *AmariFile, o ImportOptions) (ImportReport, error) {
 	return ImportAmari(ctx, p.pool, p.guild, f, o)
+}
+
+func (p pgImport) last(ctx context.Context) (*LastImport, error) {
+	r, err := queries.New().LastImport(ctx, p.pool, db.ID64(p.guild))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // no import is no error
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read last import: %w", err)
+	}
+	return &LastImport{
+		At: r.ImportedAt, Insert: int(r.Inserted), Change: int(r.Changed), Marked: r.MarkedAt != nil, Synced: r.SyncedAt != nil,
+	}, nil
+}
+
+func (p pgImport) marked(ctx context.Context, at time.Time) error {
+	err := queries.New().MarkImport(ctx, p.pool, queries.MarkImportParams{GuildID: db.ID64(p.guild), ImportedAt: at})
+	if err != nil {
+		return fmt.Errorf("mark import: %w", err)
+	}
+	return nil
 }

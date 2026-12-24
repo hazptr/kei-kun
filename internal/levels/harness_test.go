@@ -800,11 +800,20 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
 		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,
-		cards: h.cards, draw: h.draw, people: h.people, http: h.cdn, version: "test",
+		cards: h.cards, draw: h.draw, imports: noImports{}, people: h.people, http: h.cdn, version: "test",
 		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
 }
+
+// noImports is an importDB nothing was imported through; an import fails.
+type noImports struct{}
+
+func (noImports) importAmari(context.Context, *AmariFile, ImportOptions) (ImportReport, error) {
+	return ImportReport{}, errDown
+}
+func (noImports) last(context.Context) (*LastImport, error) { return nil, nil } //nolint:nilnil // no import is no error
+func (noImports) marked(context.Context, time.Time) error   { return errDown }
 
 func addThread(t *testing.T, c *bot.Client, id, parent snowflake.ID) {
 	t.Helper()

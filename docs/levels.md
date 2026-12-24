@@ -354,7 +354,13 @@ locks the members' rows in user order. Every member whose XP differs from the ma
 waits for the hourly run), with one `xp_changes` row each (`via 'import'`, the actor:
 the dashboard's viewer or `--by`, reason `Amari import`). Members kept here that the file lacks are
 left alone. No role sync is queued and nothing is announced. A second run with `--replace` and the
-same file writes nothing.
+same file writes nothing. Once the file is read, a dashboard import runs on when its page is closed;
+a shutdown of the bot ends it, with nothing written.
+
+**Its state** (`GET /import`) stays on the page, also after leaving it: that an import runs, else when the
+last one was written, by either way, and what it added and changed; then, until reconcile ran through,
+*Marking members who left*; then *Sync roles*, until every member's sync was queued since, or a link to
+*Rewards* while *Give reward roles* is off.
 
 **The report** (the dry run's, and the import's): the file's server, export time and pages; the
 refusals and warnings; members to add, to change and unchanged; earlier imported changes; curve
@@ -555,11 +561,12 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
   began isn't overwritten: the page says [Changed elsewhere](dashboard.md#changed-elsewhere), and
   **Reload** takes it with the edits made here kept over it.
 
-- **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
+- **Import** (`/m/levels/import`, `levels.import`): the last import and what is left to do after it; the export
   file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
   import* and *Allow incomplete export*; **Preview**, which shows the report; **Import**, enabled
   after a dry run without refusals of the same file and choices, which asks first with the
-  counts and sends the file again. Changing the file or a choice drops the report.
+  counts, and the rewards that differ, and sends the file again. Changing the file or a choice drops
+  the report. The cutover steps follow with their links.
 - **The member page's Levels panel**: the member's level, rank (*Not ranked* for one who left or has
   no stored XP), XP, messages and progress to the next level, for every viewer. Holders of
   `levels.xp` also see the last 10 changes to their XP and **Adjust XP**: *Add*, *Remove* or *Set*,
@@ -652,6 +659,9 @@ or `import`; nothing writes `cli` yet), indexed by `(guild_id, user_id, id DESC)
 per actor (NULL for the import). Changes are kept.
 Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
 version, updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
+Migration `00066_levels_imports.sql` adds `levels_imports (guild_id, imported_at, inserted, changed, marked_at,
+synced_at)`, the last import and whether members who left were marked, and all roles synced, since (by
+a sync that began after it).
 
 ## Permissions
 

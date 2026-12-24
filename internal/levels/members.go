@@ -201,7 +201,8 @@ func (m *Module) runReconcile(ctx context.Context) time.Duration {
 // member in the server. It is skipped while the guild isn't cached, and while the cache holds
 // fewer than cachedPercent of the guild's MemberCount (logged at warn, shown in health; it
 // returns true, so the job retries sooner). A failed page ends the run, logged at warn; the next
-// run starts over. A member whose join or leave was handled since a page's cache reads is left to
+// run starts over. A run that went through marks the import it started after (LastImport.Marked). A member
+// whose join or leave was handled since a page's cache reads is left to
 // the handler.
 func (m *Module) reconcile(ctx context.Context) (skipped bool) {
 	start := m.mono()
@@ -229,6 +230,7 @@ func (m *Module) reconcile(ctx context.Context) (skipped bool) {
 	if skip.count != 0 {
 		return true
 	}
+	imported := m.unmarkedImport(ctx)
 	var rows, left, back int64
 	var after snowflake.ID
 	for {
@@ -245,7 +247,25 @@ func (m *Module) reconcile(ctx context.Context) (skipped bool) {
 	}
 	m.log.InfoContext(ctx, "reconciled", slog.Int64("rows", rows), slog.Int64("marked_left", left),
 		slog.Int64("marked_back", back))
+	if !imported.IsZero() {
+		if err := m.imports.marked(ctx, imported); err != nil {
+			m.log.WarnContext(ctx, "import not marked", slog.Any("err", err))
+		}
+	}
 	return false
+}
+
+// unmarkedImport is when the last import was written, if no reconcile ran through since; zero for none.
+func (m *Module) unmarkedImport(ctx context.Context) time.Time {
+	last, err := m.imports.last(ctx)
+	switch {
+	case err != nil:
+		m.log.WarnContext(ctx, "last import not read", slog.Any("err", err))
+		return time.Time{}
+	case last == nil || last.Marked:
+		return time.Time{}
+	}
+	return last.At
 }
 
 // reconcilePage reads the page of rows after after and corrects it, returning the rows read and
