@@ -44,10 +44,13 @@ export function historyPage(name: string): string {
   return `/audit/settings?group=${encodeURIComponent(name)}`;
 }
 
-/** The form's page with a revision to fill in (GroupPage). */
-export function restorePage(name: string, revision: number): string {
-  return `/m/settings/${name}?restore=${revision}`;
+/** A form's page with a revision to fill in (useRestore). */
+export function restorePage(page: string, revision: number): string {
+  return `${page}?restore=${revision}`;
 }
+
+/** The settings group of the features' modes (ADR 0020 §3), which no form edits. */
+export const modulesGroup = "modules";
 
 export const groupsKey = ["settings", "groups"] as const;
 export const channelsKey = ["settings", "channels"] as const;

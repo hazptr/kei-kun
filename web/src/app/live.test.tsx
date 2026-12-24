@@ -185,6 +185,7 @@ function answers(): Record<string, unknown> {
     "/api/m/github/filings/1042": github.filing(),
     "/api/m/github/blocks": github.blocks(),
     "/api/m/levels/rewards": levels.rewards({ outbox: { due: 0, retrying: 0 } }),
+    "/api/m/levels/import": levels.importState(),
     "/api/m/levels/cards": levels.cards(),
     "/api/m/levels/resync": { members: 12, syncs: "on" },
     [`/api/m/levels/members/${ana}`]: levels.memberLevels(),
@@ -196,6 +197,7 @@ const allCaps = [
   "antispam.hits",
   "autoresp.manage",
   "dashboard.audit",
+  "dashboard.features",
   "dashboard.health",
   "dashboard.setup",
   "dashboard.use",
@@ -205,6 +207,7 @@ const allCaps = [
   "levels.import",
   "levels.rewards",
   "levels.xp",
+  "settings.view",
   "sticky.manage",
 ];
 
@@ -276,19 +279,20 @@ afterEach(() => {
 // A user's reads a minute, as the server counts them.
 const readCap = Number(/userReadCap\s*=\s*(\d+)/.exec(rateLimits)?.[1]);
 
-// What every page asks besides its own: the session and the settings pages in the navigation.
-const everywhere = { "/api/me": 2, "/api/m/settings/groups": 2 };
+// What every page asks besides its own: the session, and the modes for the navigation.
+const everywhere = { "/api/me": 2, "/api/modules": 2 };
+const settings = { "/api/m/settings/groups": 2 };
 
 describe("a minute of each page", () => {
   it.each<[string, Record<string, number>]>([
-    ["/", { "/api/status": 6, "/api/access": 6 }],
+    ["/", { "/api/status": 6, "/api/access": 2 }],
     ["/access", { "/api/access": 6, "/api/access/history": 6 }],
     [
       `/access?check=${ana}`,
       { "/api/access": 6, "/api/access/history": 6, [`/api/access/check/${ana}`]: 1 },
     ],
     ["/audit", { "/api/audit": 6 }],
-    ["/audit/settings?group=antispam", { "/api/m/settings/history": 6 }],
+    ["/audit/settings?group=antispam", { ...settings, "/api/m/settings/history": 6 }],
     ["/audit/binding", { "/api/binding": 6 }],
     [
       `/members/${ana}`,
@@ -306,17 +310,17 @@ describe("a minute of each page", () => {
         [`/api/m/levels/members/${ana}`]: 6,
       },
     ],
-    ["/m/settings/modules", { "/api/modules": 6 }],
-    ["/m/settings/antispam", { "/api/modules": 6, "/api/m/antispam/notice": 6 }],
+    ["/m/antispam/settings", { ...settings, "/api/m/antispam/notice": 6 }],
     [
       "/m/settings/kinds",
       {
-        "/api/modules": 6,
+        ...settings,
         "/api/m/settings/guild/channels": 1,
         "/api/m/settings/guild/roles": 1,
       },
     ],
     ["/m/antispam/hits", { "/api/m/antispam/hits": 6 }],
+    ["/m/tags/shadowlog", { "/api/m/shadowlog/entries": 6 }],
     ["/m/shadowlog", { "/api/m/shadowlog/entries": 6 }],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
@@ -335,10 +339,11 @@ describe("a minute of each page", () => {
     ],
     ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
     ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
-    ["/m/tags", { "/api/m/tags/tags": 6 }],
+    ["/m/tags/list", { "/api/m/tags/tags": 6 }],
     ["/m/tags/5", { "/api/m/tags/tags/5": 6 }],
     ["/m/tags/new", { "/api/m/tags/roles": 1 }],
-    ["/m/autoresp", { "/api/m/autoresp/rules": 6 }],
+    ["/m/autoresp/settings", { "/api/access": 2 }],
+    ["/m/autoresp/rules", { "/api/m/autoresp/rules": 6 }],
     [
       "/m/autoresp/3",
       {
@@ -348,15 +353,16 @@ describe("a minute of each page", () => {
         "/api/m/autoresp/roles": 1,
       },
     ],
-    ["/m/sticky", { "/api/m/sticky/stickies": 6 }],
+    ["/m/sticky/list", { "/api/m/sticky/stickies": 6 }],
     [`/m/sticky/${sticky.rules}`, { [`/api/m/sticky/stickies/${sticky.rules}`]: 6 }],
     ["/m/sticky/new", { "/api/m/sticky/channels": 1 }],
-    ["/m/emoji", { "/api/m/emoji/emoji": 1 }],
+    ["/m/emoji/list", { "/api/m/emoji/emoji": 1 }],
     ["/m/github/issues", { "/api/m/github/filings": 6 }],
     ["/m/github/issues/1042", { "/api/m/github/filings/1042": 6, "/api/m/github/blocks": 2 }],
     [
-      "/m/github/setup",
+      "/m/github/filing",
       {
+        ...settings,
         "/api/m/github/account": 6,
         "/api/m/github/forms": 6,
         "/api/m/github/blocks": 6,
@@ -364,7 +370,8 @@ describe("a minute of each page", () => {
     ],
     ["/m/github/fixes", { "/api/m/github/fixes": 6 }],
     ["/m/levels/leaderboard", { "/api/m/levels/leaderboard": 6 }],
-    ["/m/levels/rewards", { "/api/m/levels/rewards": 6 }],
+    ["/m/levels/rewards", { ...settings, "/api/m/levels/rewards": 6 }],
+    ["/m/levels/import", { "/api/m/levels/import": 2 }],
     ["/m/levels/cards", { "/api/m/levels/cards": 6 }],
   ])("%s", async (path, own) => {
     const { calls } = await open(path);
@@ -377,12 +384,33 @@ describe("a minute of each page", () => {
     expect(calls.length * 5).toBeLessThan(readCap);
   });
 
+  it.each<[string, string, unknown, number]>([
+    [
+      "/m/levels/rewards",
+      "/api/m/levels/rewards",
+      levels.rewards({ outbox: { due: 4, retrying: 0 } }),
+      26,
+    ],
+    [
+      "/m/levels/import",
+      "/api/m/levels/import",
+      levels.importState({ last: levels.lastImport({ marked: false }) }),
+      16,
+    ],
+  ])("%s is still under it while something runs", async (path, api, state, most) => {
+    const { calls } = await open(path, { ...answers(), [api]: state });
+    calls.length = 0;
+    await pass(60_500);
+    expect(calls).toHaveLength(most);
+    expect(most * 5).toBeLessThan(readCap);
+  });
+
   it("reads the bot's description from Discord once", async () => {
     const { calls } = await open("/m/settings/shared");
     expect(counts(calls)["/api/m/settings/bot/description"]).toBe(1);
     calls.length = 0;
     await pass(60_500);
-    expect(counts(calls)).toEqual(everywhere);
+    expect(counts(calls)).toEqual({ ...everywhere, ...settings });
   });
 
   it("asks every 3 s while role syncs wait or a sticky is being posted", async () => {
@@ -396,7 +424,7 @@ describe("a minute of each page", () => {
     rewards.unmount();
 
     server["/api/m/sticky/stickies"] = sticky.stickies(sticky.row({}, { state: "pending" }));
-    const list = await open("/m/sticky", server);
+    const list = await open("/m/sticky/list", server);
     list.calls.length = 0;
     await pass(30_500);
     expect(counts(list.calls)["/api/m/sticky/stickies"]).toBe(10);
@@ -429,7 +457,7 @@ describe("a hidden tab", () => {
     expect(counts(calls)).toEqual({
       ...everywhere,
       "/api/me": 1,
-      "/api/m/settings/groups": 1,
+      "/api/modules": 1,
       "/api/status": 1,
       "/api/access": 1,
     });
@@ -567,7 +595,7 @@ describe("what a person is at", () => {
   });
 
   it("keeps the honeypot card's picture and an edit beside it while the bans count on", async () => {
-    const { server } = await open("/m/settings/antispam");
+    const { server } = await open("/m/antispam/settings");
     const picture = screen.getByRole("img", { name: "Honeypot" });
     const src = picture.getAttribute("src");
     server["/api/m/antispam/notice"] = { ...notice, bans: 8 };
@@ -616,7 +644,7 @@ describe("what a person is at", () => {
   });
 
   it("leaves an open menu and an open picker alone", async () => {
-    const { server, unmount } = await open("/m/emoji");
+    const { server, unmount } = await open("/m/emoji/list");
     const list = emoji.managedList();
     const trigger = screen.getByRole("button", { name: "Actions: wave" });
     trigger.focus();

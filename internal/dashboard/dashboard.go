@@ -102,7 +102,7 @@ type Deps struct {
 	// Permissions is the bot's permissions report for /api/setup (permissions.Check); nil: none,
 	// the bot counts as in the server.
 	Permissions permissionsReport
-	// Modules gives /api/modules the feature modules' modes; nil: none listed.
+	// Modules gives the feature modules and their modes; nil: none, and no /api/modules.
 	Modules modulesView
 	// AccessPage serves the Access page's routes (/api/access...), each with its Cap, mounted as
 	// own routes; nil: none.
@@ -110,8 +110,9 @@ type Deps struct {
 	// Restart restarts the process for /api/restart; nil: refused (409).
 	Restart restarter
 	// Silent names an inner switch a health row reports silent, by its setting key, as the
-	// settings name its silent state ("Issue hints: Shadow"); nil: the key itself.
-	Silent func(key string) core.Msg
+	// settings name it and its silent state ("Issue hints", "Issue hints: Shadow"); nil: the key
+	// itself.
+	Silent func(key string) (name, state core.Msg)
 	// Names and Titles are required: they name the channels, roles and members, and the settings
 	// groups, that health is about.
 	Names  nameCache
@@ -223,7 +224,7 @@ type Dashboard struct {
 	modes   modulesView
 	page    routeSource
 	restart restarter
-	silent  func(key string) core.Msg
+	silent  func(key string) (name, state core.Msg)
 	// people and departed serve the member search; unset on the setup variant.
 	people   directory
 	departed departed

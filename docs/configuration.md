@@ -210,7 +210,7 @@ which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built 
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
-| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard's Features page restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
+| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
 | `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
@@ -495,11 +495,11 @@ Who files past the limits, and who may file at all, are the scopes `github.filin
 
 The `modules` group ([ADR 0020](adr/0020-module-modes.md), [architecture.md](architecture.md#module-modes))
 holds each feature module's mode, applied at the next start. It has no seed variables: every module
-starts Off. Each key is Protected (`settings.modules` and `settings.protected`), and is set on the
-dashboard's Features page ([dashboard.md](dashboard.md#features-page)) or with the
+starts Off. A mode is set on the feature's page on the dashboard
+(`dashboard.features`, [dashboard.md](dashboard.md#modes-and-the-restart)) or with the
 [settings CLI](#settings-cli) (`kei-kun settings set modules antispam shadow`). The bot reads it key
 by key: a value that isn't one of its module's modes makes that module Off, and a key no module has
-is ignored; both are logged at start and listed on the Features page, and never stop the bot.
+is ignored; both are logged at start and listed on the Overview, and never stop the bot.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|

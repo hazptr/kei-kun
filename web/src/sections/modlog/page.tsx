@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search, XIcon } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import {
   type Channel,
   type Channels,
@@ -43,12 +43,6 @@ import {
 
 // The Messages page (ADR 0013 §6, §14): the recorded deletes and edits as a chat log, searched by
 // text and filtered by author, channel, kind and dates, every filter in the URL.
-
-/** /m/modlog: the section's one page, keeping the filters. */
-export function MessagesIndex() {
-  const { search } = useLocation();
-  return <Navigate to={{ pathname: "messages", search }} replace />;
-}
 
 /** The logged channels, for the channel filter and to name channels in the log. */
 export function useChannels() {
@@ -155,8 +149,7 @@ export function MessagesPage() {
     />
   );
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <h1 className="font-semibold text-2xl">{t("messages.title")}</h1>
+    <div className="flex flex-col gap-4">
       <FilterBar
         chips={chips.map((c) => ({ ...c, onRemove: () => apply(c.next) }))}
         onClear={() => apply(noFilters)}

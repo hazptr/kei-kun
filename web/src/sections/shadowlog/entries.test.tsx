@@ -8,7 +8,11 @@ import { section } from "./routes";
 const page = "/m/shadowlog";
 
 function render(api: ReturnType<typeof entriesApi>["api"], path = page) {
-  return renderApp(api, { path, sections: [section] });
+  const pages = ["autoresp", "levels", "tags"].map((name) => ({
+    name,
+    tabs: [{ path: "list", label: "tags.title", page: () => null } as const],
+  }));
+  return renderApp(api, { path, sections: [section, ...pages] });
 }
 
 async function rows(): Promise<HTMLElement[]> {
@@ -34,7 +38,7 @@ describe("the shadow log", () => {
     const [ups, roles, refs, timeout, auto, tag] = await rows();
     expect(ups?.textContent).toMatch(/Levels#help.*anaLevel 5.*boLevel 12.*Level-up/);
     expect(roles?.textContent).toMatch(/boLevel 10.*Role change\+ Regular− 77/);
-    expect(hrefs(roles)).toEqual(["/m/settings/levels", `/members/${bo}`]);
+    expect(hrefs(roles)).toEqual(["/m/levels", `/members/${bo}`]);
     expect(refs?.textContent).toMatch(/see #3Issue linkexample-org\/app#3/);
     expect(hrefs(refs)).toContain("https://github.com/example-org/app/issues/3");
     expect(timeout?.textContent).toMatch(/Timeout10mDelete: 3/);
@@ -42,7 +46,7 @@ describe("the shadow log", () => {
     expect(auto?.textContent).toMatch(/Auto response403 errorDelete messageImagePrivate channel/);
     expect(tag?.textContent).toMatch(/!faq pleaseTagfaqRead the pinned message\./);
     expect(hrefs(tag)).toEqual([
-      "/m/settings/tags",
+      "/m/tags",
       `https://discord.com/channels/1/${help}/8`,
       `/members/${ana}`,
     ]);
@@ -70,13 +74,13 @@ describe("the shadow log", () => {
     expect(hrefs(spam)).not.toContain("https://evil.example");
   });
 
-  it("links a feature without settings of its own to the modules, and nowhere without settings", async () => {
+  it("links each feature the viewer has a page for", async () => {
     const answer = {
       [entriesUrl]: entries([row({ module: "autoresp" }), row({ id: 0, module: "gone" })]),
     };
     const { unmount } = render(entriesApi(answer).api);
     const [auto, gone] = await rows();
-    expect(hrefs(auto)[0]).toBe("/m/settings/modules");
+    expect(hrefs(auto)[0]).toBe("/m/autoresp");
     within(gone as HTMLElement).getByText("gone");
     unmount();
     render(entriesApi(answer, false).api);

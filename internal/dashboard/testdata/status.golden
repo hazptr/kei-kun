@@ -65,6 +65,7 @@
       "silent": [
         {
           "key": "github.hints",
+          "name": "Issue hints",
           "label": "Issue hints: Shadow"
         }
       ],

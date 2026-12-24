@@ -42,12 +42,12 @@ export const PathMembers = "/api/members";
  */
 export const PathEmoji = "/api/emoji";
 /**
- * PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
- * §5), under settings.view.
+ * PathModules is GET: the feature modules' modes, what each still needs and whether a restart
+ * can be asked for (ADR 0032 §6), under settings.view.
  */
 export const PathModules = "/api/modules";
 /**
- * PathRestart is POST: restart the bot, under dashboard.setup (ADR 0020 §4): 202, then
+ * PathRestart is POST: restart the bot, under dashboard.features (ADR 0020 §4): 202, then
  * the normal shutdown and exit status 75, which the container's restart policy starts
  * again.
  */
@@ -64,6 +64,10 @@ export const CapAudit = "dashboard.audit"; // the audit page's dashboard log
  * The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
  */
 export const CapSetup = "dashboard.setup"; // the binding log, the setup sections
+/**
+ * CapFeatures changes a feature's mode and restarts the bot (ADR 0032 §6).
+ */
+export const CapFeatures = "dashboard.features";
 /**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
@@ -82,6 +86,11 @@ export interface Me {
   caps: string[];
   csrfToken: string;
   sections: Section[];
+  /**
+   * Features are the feature modules the viewer can open something of, in the modules group's
+   * order: those with a mounted section they may view, all of them with settings.view.
+   */
+  features: Feature[];
   app: string; // a hash of the built index.html; "" while none is built
 }
 /**
@@ -100,6 +109,19 @@ export interface Section {
   name: string;
   title: string;
   cap: string; // the capability that views it
+}
+/**
+ * Feature is one feature module as the navigation shows it (ADR 0032 §6).
+ */
+export interface Feature {
+  name: string;
+  title: string;
+  mode: string; // the mode it runs in: "off", "shadow" or "on"
+  group: string; // its settings group; "" none
+  /**
+   * Access: it declares a permission or an exception, so the Access page has a card for it.
+   */
+  access: boolean;
 }
 /**
  * Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and
@@ -270,6 +292,7 @@ export interface HealthQueue {
  */
 export interface SilentSwitch {
   key: string; // its setting key, "<group>.<key>" ("github.hints")
+  name: string; // the setting's label ("Issue hints")
   label: string; // its silent state as the settings name it ("Issue hints: Shadow")
 }
 /**
@@ -336,22 +359,32 @@ export interface BindingEntry {
   guildId: string;
 }
 /**
- * Modules is GET /api/modules (ADR 0020 §5): every feature module with its mode, in the order
- * the modules group lists them, the modules group's problems, the core services' health, and
- * whether a restart can be asked for.
+ * Modules is GET /api/modules (ADR 0032 §6): every feature module with its mode, in the order
+ * the modules group lists them, the modules group's version and problems, and whether a restart
+ * can be asked for.
  */
 export interface Modules {
+  /**
+   * Version is the modules group's: the base of a PATCH that changes a mode.
+   */
+  version: number /* int64 */;
   features: FeatureModule[];
   /**
    * Problems are the modules group's stored values that don't read (each such module is
-   * Off) and its keys no module has (ignored), rendered for the viewer; [] none.
+   * Off) and its keys no module has (ignored); [] none.
    */
-  problems: string[];
-  services: ServiceModule[];
+  problems: ModeProblem[];
   restart: RestartState;
 }
 /**
- * FeatureModule is one feature module on the Features page.
+ * ModeProblem is a stored value of the modules group that isn't used.
+ */
+export interface ModeProblem {
+  key: string; // the feature module a reset helps; "" for a key no module has
+  text: string;
+}
+/**
+ * FeatureModule is one feature module's modes and what it still needs.
  */
 export interface FeatureModule {
   name: string; // the module's name, its key in the modules group
@@ -367,12 +400,6 @@ export interface FeatureModule {
   running: string;
   stored: string;
   /**
-   * Since is when it started running so (this mode, built or not) across restarts; null when
-   * not recorded yet.
-   */
-  since: string | null;
-  state: string; // its health: "ok", "degraded" or "down"
-  /**
    * Problems are what is wrong; [] when OK and for an Off module.
    */
   problems: HealthProblem[];
@@ -381,33 +408,13 @@ export interface FeatureModule {
    */
   silent: SilentSwitch[];
   /**
-   * Posting are the log categories it posts to, by their settings labels (the log channels
-   * set, for modlog: "Messages"); [] none set; null for a module without log categories.
-   */
-  posting: string[] | null;
-  /**
-   * Group is its own settings group, the settings page the row links to; "" none (as for
-   * autoresp).
-   */
-  group: string;
-  /**
-   * OffNote is shown under its mode control's Off: what switching it off leaves behind; ""
-   * none.
+   * OffNote is what switching it off leaves behind; "" none.
    */
   offNote: string;
   /**
-   * OnNote is shown under its On: what the module does once it runs; "" none.
+   * OnNote is what the module does once it runs; "" none.
    */
   onNote: string;
-}
-/**
- * ServiceModule is a core service's health row: no mode controls it.
- */
-export interface ServiceModule {
-  name: string;
-  label: string; // its name for people
-  state: string;
-  problems: HealthProblem[];
 }
 /**
  * RestartState says whether the dashboard can restart the bot.

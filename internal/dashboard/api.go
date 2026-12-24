@@ -27,10 +27,10 @@ const (
 	PathMembers = "/api/members"
 	// PathEmoji is the server's emoji the bot can use, for the text fields (EmojiChoices).
 	PathEmoji = "/api/emoji"
-	// PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
-	// §5), under settings.view.
+	// PathModules is GET: the feature modules' modes, what each still needs and whether a restart
+	// can be asked for (ADR 0032 §6), under settings.view.
 	PathModules = "/api/modules"
-	// PathRestart is POST: restart the bot, under dashboard.setup (ADR 0020 §4): 202, then
+	// PathRestart is POST: restart the bot, under dashboard.features (ADR 0020 §4): 202, then
 	// the normal shutdown and exit status 75, which the container's restart policy starts
 	// again.
 	PathRestart = "/api/restart"
@@ -41,6 +41,8 @@ const (
 	CapHealth = "dashboard.health" // the Overview's status
 	CapAudit  = "dashboard.audit"  // the audit page's dashboard log
 	CapSetup  = "dashboard.setup"  // the binding log, the setup sections
+	// CapFeatures changes a feature's mode and restarts the bot (ADR 0032 §6).
+	CapFeatures = "dashboard.features"
 )
 
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
@@ -57,7 +59,10 @@ type Me struct {
 	Caps      []string  `json:"caps"`
 	CSRFToken string    `json:"csrfToken"`
 	Sections  []Section `json:"sections"`
-	App       string    `json:"app"` // a hash of the built index.html; "" while none is built
+	// Features are the feature modules the viewer can open something of, in the modules group's
+	// order: those with a mounted section they may view, all of them with settings.view.
+	Features []Feature `json:"features"`
+	App      string    `json:"app"` // a hash of the built index.html; "" while none is built
 }
 
 // MeUser is the signed-in member.
@@ -73,6 +78,16 @@ type Section struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	Cap   string `json:"cap"` // the capability that views it
+}
+
+// Feature is one feature module as the navigation shows it (ADR 0032 §6).
+type Feature struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Mode  string `json:"mode"`  // the mode it runs in: "off", "shadow" or "on"
+	Group string `json:"group"` // its settings group; "" none
+	// Access: it declares a permission or an exception, so the Access page has a card for it.
+	Access bool `json:"access"`
 }
 
 // Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and
@@ -214,6 +229,7 @@ type HealthQueue struct {
 // SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
 type SilentSwitch struct {
 	Key   string `json:"key"`   // its setting key, "<group>.<key>" ("github.hints")
+	Name  string `json:"name"`  // the setting's label ("Issue hints")
 	Label string `json:"label"` // its silent state as the settings name it ("Issue hints: Shadow")
 }
 
@@ -269,19 +285,26 @@ type BindingEntry struct {
 	GuildID snowflake.ID `json:"guildId"`
 }
 
-// Modules is GET /api/modules (ADR 0020 §5): every feature module with its mode, in the order
-// the modules group lists them, the modules group's problems, the core services' health, and
-// whether a restart can be asked for.
+// Modules is GET /api/modules (ADR 0032 §6): every feature module with its mode, in the order
+// the modules group lists them, the modules group's version and problems, and whether a restart
+// can be asked for.
 type Modules struct {
+	// Version is the modules group's: the base of a PATCH that changes a mode.
+	Version  int64           `json:"version"`
 	Features []FeatureModule `json:"features"`
 	// Problems are the modules group's stored values that don't read (each such module is
-	// Off) and its keys no module has (ignored), rendered for the viewer; [] none.
-	Problems []string        `json:"problems"`
-	Services []ServiceModule `json:"services"`
-	Restart  RestartState    `json:"restart"`
+	// Off) and its keys no module has (ignored); [] none.
+	Problems []ModeProblem `json:"problems"`
+	Restart  RestartState  `json:"restart"`
 }
 
-// FeatureModule is one feature module on the Features page.
+// ModeProblem is a stored value of the modules group that isn't used.
+type ModeProblem struct {
+	Key  string `json:"key"` // the feature module a reset helps; "" for a key no module has
+	Text string `json:"text"`
+}
+
+// FeatureModule is one feature module's modes and what it still needs.
 type FeatureModule struct {
 	Name  string `json:"name"`  // the module's name, its key in the modules group
 	Label string `json:"label"` // the modules group's label for it
@@ -291,33 +314,14 @@ type FeatureModule struct {
 	// restart applies when it differs.
 	Running string `json:"running"`
 	Stored  string `json:"stored"`
-	// Since is when it started running so (this mode, built or not) across restarts; null when
-	// not recorded yet.
-	Since *time.Time `json:"since" tstype:"string | null,required"`
-	State string     `json:"state"` // its health: "ok", "degraded" or "down"
 	// Problems are what is wrong; [] when OK and for an Off module.
 	Problems []HealthProblem `json:"problems"`
 	// Silent are its inner switches that keep a feature silent while it runs; [] none.
 	Silent []SilentSwitch `json:"silent"`
-	// Posting are the log categories it posts to, by their settings labels (the log channels
-	// set, for modlog: "Messages"); [] none set; null for a module without log categories.
-	Posting *[]string `json:"posting" tstype:"string[] | null,required"`
-	// Group is its own settings group, the settings page the row links to; "" none (as for
-	// autoresp).
-	Group string `json:"group"`
-	// OffNote is shown under its mode control's Off: what switching it off leaves behind; ""
-	// none.
+	// OffNote is what switching it off leaves behind; "" none.
 	OffNote string `json:"offNote"`
-	// OnNote is shown under its On: what the module does once it runs; "" none.
+	// OnNote is what the module does once it runs; "" none.
 	OnNote string `json:"onNote"`
-}
-
-// ServiceModule is a core service's health row: no mode controls it.
-type ServiceModule struct {
-	Name     string          `json:"name"`
-	Label    string          `json:"label"` // its name for people
-	State    string          `json:"state"`
-	Problems []HealthProblem `json:"problems"`
 }
 
 // RestartState says whether the dashboard can restart the bot.

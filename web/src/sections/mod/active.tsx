@@ -20,8 +20,7 @@ import { LockdownCard } from "./lockdown";
  * channels. */
 export function ActivePage() {
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8">
-      <h1 className="font-semibold text-2xl">{t("mod.active")}</h1>
+    <div className="flex flex-col gap-8">
       <LockdownCard />
       <Timeouts />
       <Tempbans />

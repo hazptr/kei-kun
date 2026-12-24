@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { memo, type ReactNode, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Detail, Entries, Feature, Row } from "@/api/gen/shadowlog";
+import { useFeaturePages } from "@/app/features";
 import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import { linkClass, MessageText, Tag } from "@/app/message";
@@ -15,7 +16,7 @@ import {
   useNames,
   usePagePeople,
 } from "@/app/people";
-import { groupPage, useSettings } from "@/app/problems";
+import type { FeatureTabProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -61,9 +62,31 @@ function useEntryNames(pages: readonly Entries[] | undefined, people: People): N
 
 /** /m/shadowlog. */
 export function EntriesPage() {
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+      <h1 className="font-semibold text-2xl">{t("shadowlog.title")}</h1>
+      <EntryList />
+    </div>
+  );
+}
+
+/** /m/<feature>/shadowlog: the feature's own entries. */
+export function FeatureEntries({ feature }: FeatureTabProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <EntryList of={feature.name} />
+    </div>
+  );
+}
+
+/** The entries the address asks for; `of` keeps them to one feature. */
+function EntryList({ of }: { readonly of?: string }) {
   const [params, setParams] = useSearchParams();
   const isMobile = useIsMobile();
-  const filters = useMemo(() => filtersOf(params), [params]);
+  const filters = useMemo(() => {
+    const asked = filtersOf(params);
+    return of === undefined ? asked : { ...asked, module: of };
+  }, [params, of]);
   const listed = !badRange(filters);
   const list = useList<Row, Entries>({ ...entryList(filters), enabled: listed });
   const pagePeople = usePagePeople(list.pages);
@@ -72,7 +95,9 @@ export function EntriesPage() {
   const people = useMemo<People>(() => ({ ...chipNames, ...pagePeople }), [chipNames, pagePeople]);
   const names = useEntryNames(list.pages, people);
   const apply = (next: Partial<EntryFilters>, replace = false) =>
-    setParams(filterSearch({ ...filters, ...next }), { replace });
+    setParams(filterSearch({ ...filters, ...next, ...(of !== undefined && { module: "" }) }), {
+      replace,
+    });
 
   const chips: Chip[] = [];
   const chip = (key: keyof EntryFilters, name: MessageId, value: (v: string) => string) => {
@@ -85,19 +110,20 @@ export function EntriesPage() {
       });
     }
   };
-  chip("module", "shadowlog.feature", (v) => names.features.get(v)?.label ?? v);
+  if (of === undefined) {
+    chip("module", "shadowlog.feature", (v) => names.features.get(v)?.label ?? v);
+  }
   chip("member", "shadowlog.member", (v) => nameOf(people, v));
   chip("from", "list.from", (v) => dayLabel(v));
   chip("to", "list.to", (v) => dayLabel(v));
 
   const Rows = isMobile ? EntryCards : EntryTable;
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <h1 className="font-semibold text-2xl">{t("shadowlog.title")}</h1>
+    <>
       <FilterBar
         chips={chips}
         onClear={() => apply(noFilters)}
-        form={<Filters filters={filters} names={names} onChange={apply} />}
+        form={<Filters filters={filters} names={names} one={of !== undefined} onChange={apply} />}
       />
       {listed ? (
         <ListState list={list}>{(items) => <Rows items={items} names={names} />}</ListState>
@@ -106,40 +132,44 @@ export function EntriesPage() {
           <AlertTitle>{t("list.badRange")}</AlertTitle>
         </Alert>
       )}
-    </div>
+    </>
   );
 }
 
 interface FiltersProps {
   readonly filters: EntryFilters;
   readonly names: Names;
+  /** The page is one feature's: there is none to pick. */
+  readonly one: boolean;
   /** `replace`: a date settled, replacing the history entry instead of adding one. */
   readonly onChange: (f: Partial<EntryFilters>, replace?: boolean) => void;
 }
 
-function Filters({ filters, names, onChange }: FiltersProps) {
+function Filters({ filters, names, one, onChange }: FiltersProps) {
   const id = useId();
   const { module } = filters;
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-      <Field label={t("shadowlog.feature")} htmlFor={`${id}-module`}>
-        <NativeSelect
-          id={`${id}-module`}
-          className="w-full"
-          value={module}
-          onChange={(e) => onChange({ module: e.target.value })}
-        >
-          <NativeSelectOption value="">{t("shadowlog.all")}</NativeSelectOption>
-          {module !== "" && !names.features.has(module) && (
-            <NativeSelectOption value={module}>{module}</NativeSelectOption>
-          )}
-          {[...names.features.values()].map((f) => (
-            <NativeSelectOption key={f.name} value={f.name}>
-              {f.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
+    <div className={cn("grid grid-cols-1 gap-4", one ? "md:grid-cols-3" : "md:grid-cols-4")}>
+      {!one && (
+        <Field label={t("shadowlog.feature")} htmlFor={`${id}-module`}>
+          <NativeSelect
+            id={`${id}-module`}
+            className="w-full"
+            value={module}
+            onChange={(e) => onChange({ module: e.target.value })}
+          >
+            <NativeSelectOption value="">{t("shadowlog.all")}</NativeSelectOption>
+            {module !== "" && !names.features.has(module) && (
+              <NativeSelectOption value={module}>{module}</NativeSelectOption>
+            )}
+            {[...names.features.values()].map((f) => (
+              <NativeSelectOption key={f.name} value={f.name}>
+                {f.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
       <div className="flex min-w-0 flex-col gap-1.5">
         <span id={`${id}-member-l`} className="font-medium text-sm">
           {t("shadowlog.member")}
@@ -174,16 +204,16 @@ function Filters({ filters, names, onChange }: FiltersProps) {
   );
 }
 
-/** The feature, leading to its settings for whoever has them. */
+/** The feature, leading to its page for whoever has it. */
 function FeatureName({ row, names }: RowProps) {
-  const settings = useSettings();
+  const page = useFeaturePages().some((p) => p.feature.name === row.module);
   const f = names.features.get(row.module);
   const look = "inline-flex min-h-8 items-center font-medium text-sm";
-  if (f === undefined || !settings) {
+  if (f === undefined || !page) {
     return <span className={look}>{f?.label ?? row.module}</span>;
   }
   return (
-    <Link to={groupPage(f.group === "" ? "modules" : f.group)} className={cn(look, linkClass)}>
+    <Link to={`/m/${f.name}`} className={cn(look, linkClass)}>
       {f.label}
     </Link>
   );

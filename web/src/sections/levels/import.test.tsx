@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type ImportReport, type ImportState, MaxImportFile } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
 import { fakeApi, me, renderApp } from "@/test/app";
+import { quiet } from "@/test/settings";
 import {
   importGuild,
   importReport,
@@ -36,7 +37,8 @@ function importApi(
       const m = me({ sections: [levelsSection, settingsSection] });
       return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
     },
-    get: <T,>(path: string) => Promise.resolve((path === importPath ? state() : rewards()) as T),
+    get: <T,>(path: string) =>
+      Promise.resolve((quiet[path] ?? (path === importPath ? state() : rewards())) as T),
     send: <T,>(method: string, path: string, body?: unknown) => {
       const s = { method, path, body };
       sent.push(s);
@@ -76,16 +78,14 @@ function table(name: string): string[] {
 }
 
 describe("import page", () => {
-  it("shows the cutover steps with their links, and the nav entry", async () => {
+  it("shows the cutover steps with their links, and the tab", async () => {
     const { api } = importApi(answers());
     render(api);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Import from Amari" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("heading", { level: 1, name: "Levels" })).toBeDefined();
     const steps = within(screen.getByRole("region", { name: "Steps" })).getAllByRole("listitem");
     expect(steps.map((s) => s.textContent)).toEqual([
       "Rewards set as Amari'sRewards",
-      "Levels on, Give reward roles onFeaturesSettings",
+      "Levels on, Give reward roles onRewards",
       "Amari leveling stopped",
       "Leaderboard exported, previewed, imported",
       "Left members marked (takes a few minutes)",
@@ -93,16 +93,16 @@ describe("import page", () => {
     ]);
     expect(
       within(steps[1] as HTMLElement)
-        .getByRole("link", { name: "Features" })
+        .getByRole("link", { name: "Rewards" })
         .getAttribute("href"),
-    ).toBe("/m/settings/modules");
+    ).toBe("/m/levels/rewards");
     expect(
       within(steps[5] as HTMLElement)
         .getByRole("link", { name: "Rewards" })
         .getAttribute("href"),
     ).toBe("/m/levels/rewards");
     expect(
-      within(screen.getByRole("navigation", { hidden: true }))
+      within(screen.getByRole("navigation", { name: "Levels" }))
         .getAllByRole("link", { name: "Import", hidden: true })
         .every((a) => a.getAttribute("href") === "/m/levels/import"),
     ).toBe(true);
@@ -111,7 +111,7 @@ describe("import page", () => {
   it("lists no Import without levels.import", async () => {
     const { api } = importApi(answers(), { caps: [] });
     render(api, "/m/levels/rewards");
-    await screen.findByRole("heading", { level: 1, name: "Rewards" });
+    await screen.findByText("Regular");
     expect(screen.queryByRole("link", { name: "Import", hidden: true })).toBeNull();
   });
 
@@ -286,6 +286,28 @@ describe("import page", () => {
     const box = screen.getAllByRole("status").find((s) => s.textContent !== "") as HTMLElement;
     return { box };
   }
+
+  it("has nothing left to do once the roles are synced from it", async () => {
+    let synced = false;
+    const { api } = importApi(
+      () => {
+        synced = true;
+        return { queued: 1240, outbox: { due: 1240, retrying: 0 } };
+      },
+      {
+        state: () => importState({ last: lastImport({ synced }) }),
+        caps: ["levels.import", "levels.rewards"],
+      },
+    );
+    const { user } = render(api);
+    await screen.findByText("Reward roles not synced");
+    await user.click(screen.getByRole("button", { name: "Sync roles" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const sync = within(dialog).getByRole("button", { name: "Sync" }) as HTMLButtonElement;
+    await waitFor(() => expect(sync.disabled).toBe(false));
+    await user.click(sync);
+    await waitFor(() => expect(screen.queryByText("Reward roles not synced")).toBeNull());
+  });
 
   it("says that an import runs, then what the last one did and what is left to do", async () => {
     const running = await shown(importState({ running: { members: 1250 }, last: lastImport() }));

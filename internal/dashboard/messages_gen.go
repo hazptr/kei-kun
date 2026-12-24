@@ -76,6 +76,22 @@ func msgCapAuditHelp() core.Msg {
 	}
 }
 
+// msgCapFeatures: "Turn features on or off"
+func msgCapFeatures() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_features",
+		Pattern: "Turn features on or off",
+	}
+}
+
+// msgCapFeaturesHelp: "Set features to Off, Shadow or On, and restart the bot."
+func msgCapFeaturesHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_features_help",
+		Pattern: "Set features to Off, Shadow or On, and restart the bot.",
+	}
+}
+
 // msgCapHealth: "View health"
 func msgCapHealth() core.Msg {
 	return core.Msg{
@@ -92,19 +108,19 @@ func msgCapHealthHelp() core.Msg {
 	}
 }
 
-// msgCapSetup: "Restart and view setup"
+// msgCapSetup: "View setup"
 func msgCapSetup() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_setup",
-		Pattern: "Restart and view setup",
+		Pattern: "View setup",
 	}
 }
 
-// msgCapSetupHelp: "Restart the bot; see its server links, listen address, web folder and listen error."
+// msgCapSetupHelp: "See the bot's server links, listen address, web folder and listen error."
 func msgCapSetupHelp() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.cap_setup_help",
-		Pattern: "Restart the bot; see its server links, listen address, web folder and listen error.",
+		Pattern: "See the bot's server links, listen address, web folder and listen error.",
 	}
 }
 

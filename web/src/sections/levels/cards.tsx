@@ -57,8 +57,7 @@ export function CardsPage() {
     queryFn: ({ signal }) => api.get<Cards>(cardsPath, signal),
   });
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("levels.cards.title")}</h1>
+    <div className="flex flex-col gap-6">
       {query.data !== undefined ? (
         <Editor cards={query.data} />
       ) : query.isPending ? (

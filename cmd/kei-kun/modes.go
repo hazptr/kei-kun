@@ -23,7 +23,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
-	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -84,7 +83,7 @@ type discordOut struct {
 
 // featureBuild builds the feature modules of one buildHost in their modes (ADR 0020 §1, §4) and
 // records what it built, for the host's Config.Modules, the runs saved once the host started, and
-// the Features page.
+// the dashboard's feature pages.
 type featureBuild struct {
 	ctx     context.Context //nolint:containedctx // buildHost's, for Resume, during buildHost only
 	set     botSettings
@@ -279,13 +278,18 @@ func newFieldText(catalog *i18n.Catalog, guild snowflake.ID) (fieldText, error) 
 }
 
 // silentLabel names an inner switch by its setting key ("github.hints") as its silent state reads
-// ("Issue hints: Shadow"): what core.Health.Silent's keys show as on /status, the Overview and the
-// Features page (ADR 0020 §1). A key that is no inner switch reads as itself.
+// ("Issue hints: Shadow"): what core.Health.Silent's keys show as on /status and the
+// dashboard (ADR 0020 §1). A key that is no inner switch reads as itself.
 func (t fieldText) silentLabel(key string) core.Msg {
 	if m, ok := t.silent[key]; ok {
 		return m
 	}
 	return core.Literal(key)
+}
+
+// silentSwitch names an inner switch for the dashboard: its label, and silentLabel.
+func (t fieldText) silentSwitch(key string) (name, state core.Msg) {
+	return t.label(key), t.silentLabel(key)
 }
 
 // title is the group's title.
@@ -299,72 +303,46 @@ func (t fieldText) label(key string) core.Msg {
 	return core.Literal(key)
 }
 
-// modesView gives the dashboard's Features page the feature modules: their modes offered, the mode
-// each runs in and the one stored now (the modules group, read per call), since when each runs
-// so, its settings group, the logs modlog posts (its settings and shared, read per call), and the
-// group's problems.
+// modesView gives the dashboard the feature modules: their modes offered, the mode each runs in and
+// the one stored now (the modules group, read per call), each one's settings group, and the modules
+// group's version and problems.
 type modesView struct {
 	features []settings.Feature
 	group    *settings.Group // the modules group; nil (tests): stored is running
 	running  map[string]core.Mode
-	since    map[string]time.Time
-	groups   map[string]string // a feature module's settings group, by module: the first it registered
-	shared   core.Source[core.Shared]
-	modlog   core.Source[modlog.Settings]
 	text     fieldText
 }
 
-// newModesView is the view over b's run, set's groups and shared group, with the fields' text.
+// newModesView is the view over b's run and set's modules group, with the fields' text.
 func newModesView(b *featureBuild, set botSettings, text fieldText) modesView {
-	v := modesView{
-		features: features(), group: set.modulesGroup, running: b.running,
-		since: map[string]time.Time{}, groups: map[string]string{}, shared: orEmpty(set.shared.src),
-		modlog: set.modlog.src, text: text,
-	}
-	for _, f := range v.features {
-		v.since[f.Name] = b.since(f.Name)
-	}
-	for _, g := range set.groups {
-		if _, ok := v.groups[g.Module()]; !ok && g.Name() != settings.ModulesGroup {
-			v.groups[g.Module()] = g.Name()
-		}
-	}
-	return v
+	return modesView{features: features(), group: set.modulesGroup, running: b.running, text: text}
 }
 
 // Modules implements the dashboard's modulesView.
-func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
+func (v modesView) Modules() dashboard.ModuleModes {
+	out := dashboard.ModuleModes{Features: make([]dashboard.ModuleMode, 0, len(v.features))}
 	stored := v.running
-	var problems []core.FieldError
-	labels := map[string]core.Msg{}
 	if v.group != nil {
-		fields := v.group.Fields()
-		stored, problems = settings.ModesOf(fields, v.group.Snapshot().Values)
-		for i := range fields {
-			labels[fields[i].Key] = fields[i].Label
-		}
+		doc := v.group.Snapshot()
+		out.Version = doc.Version
+		stored, out.Problems = settings.ModesOf(v.group.Fields(), doc.Values)
 	}
-	out := make([]dashboard.ModuleMode, 0, len(v.features))
+	mods := staticModules()
 	for _, f := range v.features {
-		label, ok := labels[f.Name]
-		if !ok {
-			label = core.Literal(f.Name)
-		}
 		offered := []core.Mode{core.ModeOff, core.ModeOn}
 		if f.Shadow {
 			offered = []core.Mode{core.ModeOff, core.ModeShadow, core.ModeOn}
 		}
 		m := dashboard.ModuleMode{
-			Name: f.Name, Label: label, Modes: offered, Running: v.running[f.Name], Stored: stored[f.Name],
-			Since: v.since[f.Name], Group: v.groups[f.Name],
+			Name: f.Name, Label: v.text.label(settings.ModulesGroup + "." + f.Name), Modes: offered,
+			Running: v.running[f.Name], Stored: stored[f.Name], Group: v.text.groups[f.Name],
 		}
-		m.OffNote, m.OnNote = notesOf(f.Name)
-		if f.Name == modlog.Name {
-			m.Posting = v.posting()
+		if i := slices.IndexFunc(mods, func(s staticModule) bool { return s.name == f.Name }); i >= 0 {
+			m.OffNote, m.OnNote, m.Access = mods[i].offNote, mods[i].onNote, mods[i].declares()
 		}
-		out = append(out, m)
+		out.Features = append(out.Features, m)
 	}
-	return out, problems
+	return out
 }
 
 // newShadowLog is the shadow log (ADR 0031) of guild.
@@ -387,36 +365,6 @@ func shadowFeatures(text fieldText) []shadowlog.FeatureInfo {
 			})
 		}
 	}
-	return out
-}
-
-// notesOf are the notes name's mode control shows under Off and On (staticModules); zero for none.
-func notesOf(name string) (off, on core.Msg) {
-	mods := staticModules()
-	for i := range mods {
-		if mods[i].name == name {
-			return mods[i].offNote, mods[i].onNote
-		}
-	}
-	return core.Msg{}, core.Msg{}
-}
-
-// posting are the labels of the log channels modlog posts to that are set now, its own, then the mod
-// log's; empty, not nil, when none is.
-func (v modesView) posting() []core.Msg {
-	out := []core.Msg{}
-	add := func(id snowflake.ID, key string) {
-		if id != 0 {
-			out = append(out, v.text.label(key))
-		}
-	}
-	if v.modlog != nil { // nil: its group is invalid, so it is Down
-		set := v.modlog.Current()
-		add(set.LogMessages, modlog.Name+"."+modlog.KeyLogMessages)
-		add(set.LogMembers, modlog.Name+"."+modlog.KeyLogMembers)
-		add(set.LogMemberUpdates, modlog.Name+"."+modlog.KeyLogMemberUpdates)
-	}
-	add(v.shared.Current().Logs.Mod, "shared.log_mod")
 	return out
 }
 

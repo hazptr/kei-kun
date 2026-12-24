@@ -28,7 +28,7 @@ func allFeatures() []Feature {
 
 // TestModulesSpec: the spec over every feature module passes CheckSpec (each Modules field
 // reached once, every text in the catalog); one missing a feature reports the field left
-// unreached; each field is a Protected enum, Off by default, offering shadow only where the
+// unreached; each field is an enum, Off by default, offering shadow only where the
 // feature has one.
 func TestModulesSpec(t *testing.T) {
 	t.Parallel()
@@ -50,7 +50,7 @@ func TestModulesSpec(t *testing.T) {
 		if f.Key == "antispam" {
 			want = 3
 		}
-		if f.Kind != KindEnum || !f.Protected || len(f.Choices) != want {
+		if f.Kind != KindEnum || f.Protected || len(f.Choices) != want {
 			t.Errorf("field %s: kind %s, protected %v, %d choices", f.Key, f.Kind, f.Protected, len(f.Choices))
 		}
 	}

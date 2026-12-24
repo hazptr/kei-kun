@@ -4,7 +4,7 @@ import { useApi } from "@/app/api";
 import { ErrorState } from "@/app/states";
 import { t } from "@/app/strings";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PreviewProps } from "./page";
+import type { PreviewProps } from "./form";
 
 export const descriptionPath = `/api/m/settings${PathDescription}`;
 

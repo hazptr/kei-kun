@@ -54,7 +54,10 @@ export function ScopeRow({
           <Lock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </fieldset>
         <p id={noteId} className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-          <Link to="/access" className="underline underline-offset-2 hover:text-foreground">
+          <Link
+            to={`/access#${line.scope.split(".")[0]}`}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
             {t("settings.scopeAccess")}
           </Link>
           {line.isDefault && (

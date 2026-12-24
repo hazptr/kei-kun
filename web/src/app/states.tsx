@@ -78,3 +78,12 @@ export function Screen({ children }: { readonly children: ReactNode }) {
     </main>
   );
 }
+
+/** A page this viewer can't open, or that this bot doesn't have now. */
+export function SectionUnavailable({
+  heading: Heading = "h1",
+}: {
+  readonly heading?: "h1" | "h2";
+}) {
+  return <Heading className="font-semibold text-2xl">{t("state.sectionUnavailable")}</Heading>;
+}

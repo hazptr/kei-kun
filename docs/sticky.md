@@ -36,7 +36,7 @@ At most 50 stickies per server.
 
 The Sticky messages section, under `dashboard.use`:
 
-- **Sticky messages** (`/m/sticky`): the stickies by channel position, each with its state, last post,
+- **Stickies** (`/m/sticky/list`): the stickies by channel position, each with its state, last post,
   the start of what it says and a switch.
 - **New sticky** (`/m/sticky/new`) and **a sticky** (`/m/sticky/<channel>`): every field with the
   embed's preview; for a stored one also its state, a link to the message and who made and last

@@ -99,10 +99,11 @@ export function entries(items: Row[], next = ""): Entries {
   };
 }
 
-/** A fake API: GETs answered from `gets` by path, each path recorded; the settings with `settings`. */
+/** A fake API: GETs answered from `gets` by path, each path recorded; with `linked`, a viewer of the
+ * features' pages. */
 export function entriesApi(
   gets: Record<string, unknown>,
-  settings = true,
+  linked = true,
 ): { api: Api; calls: string[] } {
   const calls: string[] = [];
   const api = fakeApi({
@@ -112,7 +113,11 @@ export function entriesApi(
           caps: ["dashboard.use", "shadowlog.view"],
           sections: [
             { name: "shadowlog", title: "Shadow log", cap: "shadowlog.view" },
-            ...(settings ? [{ name: "settings", title: "Settings", cap: "dashboard.use" }] : []),
+            ...(linked ? ["autoresp", "levels", "tags"] : []).map((name) => ({
+              name,
+              title: name,
+              cap: "dashboard.use",
+            })),
           ],
         }),
       ),

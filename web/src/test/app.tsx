@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
-import type { Brand, HealthProblem, Me, ModuleStatus, Status } from "@/api/gen/dashboard";
+import type { Brand, Feature, HealthProblem, Me, ModuleStatus, Status } from "@/api/gen/dashboard";
 import type { ErrorBody } from "@/api/gen/webapi";
 import { App } from "@/app/App";
 import { type Api, ApiError } from "@/app/api";
@@ -13,12 +13,30 @@ import type { Section } from "@/app/sections";
 /** Every staff member's capabilities; an Admin also holds dashboard.setup. */
 const staffCaps = ["dashboard.audit", "dashboard.health", "dashboard.use"];
 
+/** The features without a settings group. */
+const plain: ReadonlySet<string> = new Set(["autoresp", "sticky"]);
+/** Those without a permission or an exception. */
+const open: ReadonlySet<string> = new Set(["extannounce", "extlookup"]);
+
+/** A feature that is On, with a settings group of its name unless it has none. */
+export function feature(over: Partial<Feature> & { readonly name: string }): Feature {
+  return {
+    title: over.name,
+    mode: "on",
+    group: plain.has(over.name) ? "" : over.name,
+    access: !open.has(over.name),
+    ...over,
+  };
+}
+
+/** Who is signed in; a feature for each section given, On. */
 export function me(over: Partial<Me> = {}, user: Partial<Me["user"]> = {}): Me {
   return {
     user: { id: "100", name: "Rowan", avatar: "", admin: false, ...user },
     caps: user.admin === true ? [...staffCaps, "dashboard.setup"] : staffCaps,
     csrfToken: "tok",
     sections: [],
+    features: (over.sections ?? []).map(({ name, title }) => feature({ name, title })),
     app: "build-1",
     ...over,
   };

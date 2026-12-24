@@ -73,7 +73,7 @@ describe("the filings", () => {
   it("stay out of sight without github.filing", async () => {
     const caps = allCaps.filter((c) => c !== "github.filing");
     const { api, calls } = githubApi({ [`${base}/account`]: account() }, undefined, caps);
-    render(api, "/m/github/setup");
+    render(api, "/m/github/filing");
     await screen.findByRole("heading", { name: "Filing button" });
     expect(screen.queryByRole("link", { name: "Issues" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Blocked members" })).toBeNull();
@@ -203,12 +203,12 @@ describe("blocking", () => {
     );
   });
 
-  it("lists who is blocked on the setup page; an unblocked one goes at once", async () => {
+  it("lists who is blocked on the Filing tab; an unblocked one goes at once", async () => {
     const { api } = githubApi(
       { [`${base}/account`]: account(), [blocksUrl]: blocks(block()) },
       () => ({}),
     );
-    const { user } = render(api, "/m/github/setup");
+    const { user } = render(api, "/m/github/filing");
     await user.click(await button("Unblock ana"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Unblock ana" })).toBeNull());
   });
@@ -222,7 +222,7 @@ describe("blocking", () => {
       undefined,
       [capFiling],
     );
-    render(api, "/m/github/setup");
+    render(api, "/m/github/filing");
     await button("Unblock ana");
   });
 });
@@ -230,11 +230,12 @@ describe("blocking", () => {
 describe("the section", () => {
   it.each([
     [allCaps, "Issues"],
-    [["settings.view"], "Filing"],
+    [["settings.view"], "Settings"],
   ])("opens for %s on %s", async (caps, title) => {
     const { api } = githubApi({ [filingsUrl]: filings() }, undefined, caps);
     render(api, "/m/github");
-    await screen.findByRole("heading", { level: 1, name: title });
+    const link = await screen.findByRole("link", { name: title, current: "page" });
+    expect(link.closest("nav")?.getAttribute("aria-label")).toBe("GitHub");
   });
 });
 
@@ -266,7 +267,7 @@ describe("the filing button", () => {
     const { api, sent } = githubApi({ [`${base}/account`]: account() }, () =>
       lost ? apiError(503, "discord_unavailable") : { url: "https://discord.com/channels/1/2/3" },
     );
-    const { user } = render(api, "/m/github/setup");
+    const { user } = render(api, "/m/github/filing");
     await pick(user);
     await user.click(await button("Post button"));
     await screen.findByRole("alert");

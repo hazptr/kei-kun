@@ -220,7 +220,7 @@ command, autocomplete and modal submit, and the dashboard before each change.
 
 The Tags section, under `dashboard.use`, has three pages:
 
-- **Tags** (`/m/tags`): search names, aliases, bodies and embed texts. Each row shows the name,
+- **Tags** (`/m/tags/list`): search names, aliases, bodies and embed texts. Each row shows the name,
   its aliases, the start of the body (an embed-only tag's title and description), uses and when it
   was last changed. An imported tag still needing review shows "Needs review"; a tag with an embed
   "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes command".

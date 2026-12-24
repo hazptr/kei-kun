@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MaxRewards } from "@/api/gen/levels";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { quiet } from "@/test/settings";
 import { levelsSection, rewards, roleIds, settingsSection } from "./fixtures";
 import { section } from "./routes";
 
@@ -34,11 +35,10 @@ describe("rewards page in en-XA", () => {
           const m = me({ sections: [levelsSection, settingsSection] });
           return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "settings.view"] });
         },
-        get: <T,>() => Promise.resolve(rewards() as T),
+        get: <T,>(path: string) => Promise.resolve((quiet[path] ?? rewards()) as T),
       }),
       { path: "/m/levels/rewards", sections: [section] },
     );
-    await screen.findByRole("heading", { name: pseudo("Rewards"), level: 1 });
     await screen.findByText("Regular");
     expectNoEnglish(renderedTexts(), values);
     // The picker's options.
@@ -63,14 +63,15 @@ describe("rewards page in en-XA", () => {
         },
         get: <T,>(path: string) =>
           Promise.resolve(
-            (path.endsWith("/resync")
-              ? { members: 7, syncs: "off" }
-              : rewards({ syncs: "off" })) as T,
+            (quiet[path] ??
+              (path.endsWith("/resync")
+                ? { members: 7, syncs: "off" }
+                : rewards({ syncs: "off" }))) as T,
           ),
       }),
       { path: "/m/levels/rewards", sections: [section] },
     );
-    await screen.findByRole("link", { name: pseudo("Give reward roles: off") });
+    await screen.findByText(pseudo("Give reward roles: off"));
     await user.click(screen.getByRole("button", { name: pseudo("Sync roles") }));
     await within(await screen.findByRole("alertdialog")).findByText(
       pseudo("Give reward roles: off"),
@@ -87,9 +88,10 @@ describe("rewards page in en-XA", () => {
         },
         get: <T,>(path: string) =>
           Promise.resolve(
-            (path.endsWith("/resync")
-              ? { members: 7, syncs: "shadow" }
-              : rewards({ syncs: "shadow", outbox: { due: 0, retrying: 0 } })) as T,
+            (quiet[path] ??
+              (path.endsWith("/resync")
+                ? { members: 7, syncs: "shadow" }
+                : rewards({ syncs: "shadow", outbox: { due: 0, retrying: 0 } }))) as T,
           ),
         send: <T,>() => Promise.resolve({ queued: 7, outbox: { due: 7, retrying: 2 } } as T),
       }),

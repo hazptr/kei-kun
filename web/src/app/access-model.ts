@@ -22,7 +22,7 @@ import {
   useReread,
 } from "./form-base";
 import type { ListSource } from "./list-data";
-import { pollEvery, slowPollMs } from "./query";
+import { pollEvery, pollMs, slowPollMs } from "./query";
 
 // The Access page's data (ADR 0018 §8): GET and PATCH /api/access, the member check and the
 // access group's history. The server decides every change; this only builds the requests.
@@ -41,13 +41,20 @@ export const CapManage = "access.manage";
 export const GroupStaff = "staff";
 export const GroupModerators = "moderators";
 
+interface AccessOpts {
+  readonly enabled?: boolean;
+  /** How often to ask, for a page that only shows some of it. */
+  readonly every?: number;
+}
+
 /** GET /api/access. */
-export function useAccess(enabled = true) {
+export function useAccess({ enabled = true, every = pollMs }: AccessOpts = {}) {
   const api = useApi();
   return useQuery({
     queryKey: accessKey,
     queryFn: ({ signal }) => api.get<Access>(PathAccess, signal),
     enabled,
+    refetchInterval: pollEvery(every),
   });
 }
 

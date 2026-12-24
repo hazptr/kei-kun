@@ -21,7 +21,7 @@ import {
 } from "./fixtures";
 import { accountKey } from "./model";
 
-function render(api: ReturnType<typeof githubApi>["api"], path = "/m/github/setup") {
+function render(api: ReturnType<typeof githubApi>["api"], path = "/m/github/filing") {
   return renderApp(api, { path, sections });
 }
 
@@ -38,7 +38,7 @@ describe("connecting an account", () => {
     const { api, sent } = githubApi({}, (s) =>
       s.path === `${base}/account/check` ? checked() : account(),
     );
-    const { user, queryClient } = render(api, "/m/github/setup");
+    const { user, queryClient } = render(api, "/m/github/filing");
     await user.type(await field("Repository 1"), "https://github.com/example/app");
     // The links name the owner and the repository once they are known.
     const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
@@ -351,7 +351,7 @@ describe("forms", () => {
 describe("who may file and the limits", () => {
   const gets = { [`${base}/account`]: account(), [`${base}/forms`]: forms(form()) };
 
-  it("saves them on the setup page, without the forms' field", async () => {
+  it("saves them on the Filing tab, without the forms' field", async () => {
     const { api, sent } = githubApi(gets, () => filingGroup([], { version: 5 }));
     const { user } = render(api);
     const settings = await screen.findByRole("form", { name: "Issue filing" });
@@ -389,16 +389,5 @@ describe("who may file and the limits", () => {
     const unsearched = target({ unsearched: "not indexed" });
     render(githubApi({ ...gets, [`${base}/account`]: account({ targets: [unsearched] }) }).api);
     await screen.findByText("Duplicate search: off, not indexed");
-  });
-});
-
-describe("the filing group's settings page", () => {
-  it("is the setup page while the viewer has the section", async () => {
-    const { router } = render(githubApi().api, "/m/settings/filing#mode");
-    await screen.findByRole("heading", { name: "Filing", level: 1 });
-    expect(router.state.location.pathname).toBe("/m/github/setup");
-    const link = screen.getByRole("link", { name: "Issue filing" });
-    expect(link.getAttribute("href")).toBe("/m/github/setup");
-    expect(router.state.location.hash).toBe("#mode");
   });
 });

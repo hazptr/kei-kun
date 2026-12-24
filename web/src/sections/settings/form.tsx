@@ -1,25 +1,25 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, History } from "lucide-react";
-import { type ComponentType, Fragment, useEffect, useId, useRef, useState } from "react";
 import {
-  Navigate,
-  NavLink,
-  useBlocker,
-  useLocation,
-  useParams,
-  useSearchParams,
-} from "react-router";
-import type { FeatureModule, Modules } from "@/api/gen/dashboard";
+  type ComponentType,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { useBlocker, useLocation } from "react-router";
 import type { Field, Group, Patch, Revision } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
 import { useNow } from "@/app/clock";
+import { type Need, NeedList } from "@/app/feature-page";
 import { newer, useFormBase } from "@/app/form-base";
-import { formatStarted } from "@/app/format";
-import { modeLabel } from "@/app/health";
-import type { SectionNavProps } from "@/app/sections";
+import { modulesKey } from "@/app/modes";
+import { statusKey } from "@/app/query";
 import { useSession } from "@/app/session";
-import { ErrorState, errorText, Loading } from "@/app/states";
+import { ErrorState, errorText } from "@/app/states";
 import { useSteadyControl } from "@/app/steady";
 import { list, t } from "@/app/strings";
 import { ConflictNotice } from "@/components/form";
@@ -32,16 +32,11 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
 import { BotDescription } from "./bot-description";
 import { FieldRow } from "./fields";
-import { HistoryLink } from "./history-link";
 import { HoneypotCard } from "./honeypot-card";
 import {
   afterSave,
@@ -73,146 +68,8 @@ import {
   withoutPaths,
   writtenLine,
 } from "./model";
-import {
-  ModeControl,
-  ModeSaveBar,
-  modeField,
-  modulesGroup,
-  modulesGroupOf,
-  RestartBanner,
-  useCanRestart,
-  useModeDraft,
-  useModules,
-  Written,
-} from "./modes";
-import { ModulesPage } from "./modules-page";
-import { useGroups, useInstallGroup, usePickers, useRereadGroup, useRevision } from "./queries";
+import { useInstallGroup, usePickers, useRereadGroup } from "./queries";
 import { ScopeRow } from "./scope-row";
-
-/** The groups a section's own page edits, when the viewer has the section: its path. */
-const ownPages: Readonly<Record<string, { readonly section: string; readonly path: string }>> = {
-  filing: { section: "github", path: "/m/github/setup" },
-};
-
-/** A group's page: its section's own, else the generated form. */
-export function useGroupPath(): (name: string) => string {
-  const { me } = useSession();
-  return (name) => {
-    const own = Object.hasOwn(ownPages, name) ? ownPages[name] : undefined;
-    return own !== undefined &&
-      me.sections.some((s) => s.name === own.section && me.caps.includes(s.cap))
-      ? own.path
-      : `/m/settings/${name}`;
-  };
-}
-
-/** The section's entries in the navigation: one per group, from the API. */
-export function SettingsNav({ onNavigate }: SectionNavProps) {
-  const groups = useGroups();
-  const pathOf = useGroupPath();
-  const { pathname } = useLocation();
-  if (groups.data === undefined || groups.data.groups.length === 0) {
-    return null;
-  }
-  return (
-    <SidebarMenuSub>
-      {groups.data.groups.map((g) => {
-        const to = pathOf(g.name);
-        return (
-          <SidebarMenuSubItem key={g.name}>
-            <SidebarMenuSubButton asChild isActive={pathname === to}>
-              <NavLink to={to} onClick={onNavigate}>
-                <span>{g.title}</span>
-              </NavLink>
-            </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
-        );
-      })}
-    </SidebarMenuSub>
-  );
-}
-
-/** /m/settings: the first group. */
-export function SettingsIndex() {
-  const groups = useGroups();
-  if (groups.data !== undefined) {
-    const first = groups.data.groups[0];
-    return first === undefined ? (
-      <h1 className="font-semibold text-2xl">{t("settings.noGroups")}</h1>
-    ) : (
-      <Navigate to={first.name} replace />
-    );
-  }
-  return groups.isPending ? (
-    <Loading />
-  ) : (
-    <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
-  );
-}
-
-/** /m/settings/:group: one group's form. */
-export function GroupPage() {
-  const { group: name = "" } = useParams();
-  const groups = useGroups();
-  const { me } = useSession();
-  const path = useGroupPath()(name);
-  const { hash } = useLocation();
-  const [params, setParams] = useSearchParams();
-  const wanted = Number(params.get("restore") ?? "");
-  const revision =
-    Number.isSafeInteger(wanted) &&
-    wanted > 0 &&
-    path === `/m/settings/${name}` &&
-    name !== modulesGroup &&
-    me.caps.includes(`settings.${name}`)
-      ? wanted
-      : null;
-  const restore = useRevision(name, revision);
-  if (path !== `/m/settings/${name}`) {
-    return <Navigate to={{ pathname: path, hash }} replace />;
-  }
-  if (groups.data === undefined) {
-    return groups.isPending ? (
-      <FormSkeleton />
-    ) : (
-      <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
-    );
-  }
-  if (name === modulesGroup) {
-    return <ModulesPage />;
-  }
-  const group = groups.data.groups.find((g) => g.name === name);
-  if (group === undefined) {
-    return <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>;
-  }
-  if (revision !== null && restore.data === undefined) {
-    return restore.isPending ? (
-      <FormSkeleton />
-    ) : (
-      <ErrorState error={restore.error} onRetry={() => void restore.refetch()} />
-    );
-  }
-  return (
-    <GroupForm
-      key={group.name}
-      current={group}
-      restore={restore.data}
-      // Filled in: the address goes back to the group's, so a reload doesn't fill it in again.
-      onRestored={() => setParams({}, { replace: true })}
-    />
-  );
-}
-
-function FormSkeleton() {
-  return (
-    <div role="status" className="mx-auto flex max-w-5xl flex-col gap-6">
-      <span className="sr-only">{t("state.loading")}</span>
-      <Skeleton className="h-8 w-48" />
-      <Skeleton className="h-40 w-full" />
-      <Skeleton className="h-64 w-full" />
-    </div>
-  );
-}
 
 const showKeysStorage = "kei-kun.settings.showKeys";
 
@@ -250,6 +107,9 @@ interface Leaving {
 function useLeaveGuard(dirty: boolean): Leaving {
   const { holdSignOut } = useSession();
   const [signOut, setSignOut] = useState<(() => void) | null>(null);
+  // Where the blocker last let go: a render from before that still has it blocked, and letting go
+  // twice throws.
+  const gone = useRef<unknown>(null);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
@@ -275,7 +135,10 @@ function useLeaveGuard(dirty: boolean): Leaving {
     go: () => {
       setSignOut(null);
       signOut?.();
-      blocker.proceed?.();
+      if (blocker.state === "blocked" && gone.current !== blocker.location) {
+        gone.current = blocker.location;
+        blocker.proceed();
+      }
     },
   };
 }
@@ -329,6 +192,13 @@ const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "shared.bot_description": BotDescription,
 };
 
+/** What a card says besides its settings. */
+export interface CardAbout {
+  readonly needs: readonly Need[];
+  /** Where settings it uses are. */
+  readonly link?: ReactNode;
+}
+
 /** A save's outcome to report: a new revision, or none when nothing changed. */
 interface Saved {
   readonly version: number;
@@ -346,6 +216,12 @@ interface Restored {
 
 const none: ReadonlySet<string> = new Set();
 
+/** How often a save is sent again after settings that aren't in the form were saved meanwhile. */
+const saveTries = 3;
+
+/** Whether the draft changes or resets `key`. */
+const edits = (d: Draft, key: string) => Object.hasOwn(d.values, key) || d.reset.includes(key);
+
 const empty = (base: Group): Draft => ({ base, values: {}, reset: [], elsewhere: {} });
 
 function isCode(err: unknown, status: number, code: string): err is ApiError {
@@ -356,8 +232,8 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  * A group's form. Changes are kept against the revision they were made on (useFormBase); Save sends
  * them with that revision, and changes made while a save is in flight (taking one back included)
  * stay for the next one. A newer revision, found by a refetch or a refused save, offers Reload, which
- * moves the changes onto it and marks the keys the other writer changed too; nothing is sent again
- * on its own. Problems from a refused save show at
+ * moves the changes onto it and marks the keys the other writer changed too; a save is sent again on
+ * its own only when what the other writer changed isn't in the form. Problems from a refused save show at
  * their fields (following records items as they move), the rest in a summary, and focus moves to
  * the first.
  *
@@ -368,21 +244,27 @@ function isCode(err: unknown, status: number, code: string): err is ApiError {
  * drops it. Until a save or Discard, moving onto a newer revision adds what restoring takes since
  * (restoreOnto).
  *
- * On a section's own page `without` names the settings that page edits itself; the form is then a
- * part of it, without a heading.
+ * `only` and `without` name the settings a tab shows and those another one edits; what the form
+ * holds of the others (filled in from a revision, or refused) shows all the same, so nothing is
+ * saved unseen. `about` says what a card still needs and what it leads to.
  */
 export function GroupForm({
   current,
   restore,
   onRestored,
-  without,
+  only,
+  without = [],
+  about,
 }: {
   readonly current: Group;
   readonly restore?: Revision | undefined;
   readonly onRestored?: () => void;
+  readonly only?: readonly string[];
   readonly without?: readonly string[];
+  readonly about?: (keys: readonly string[], setting: PreviewProps["setting"]) => CardAbout;
 }) {
   const api = useApi();
+  const queryClient = useQueryClient();
   const install = useInstallGroup();
   const reread = useRereadGroup(current.name);
   const [problems, setProblems] = useState<Problems | null>(null);
@@ -403,21 +285,54 @@ export function GroupForm({
   const showKeysId = useId();
   const using = useSteadyControl(formRef);
 
+  const mine = (key: string) => (only === undefined ? !without.includes(key) : only.includes(key));
+  /** Whether `now` still holds what `d` was made on: a change of settings that aren't in the form is
+   * no conflict. */
+  const unmoved = (d: Draft, now: Group) =>
+    sameBut(
+      d.base,
+      now,
+      [...fieldsOf(now).keys()].filter((k) => !mine(k) && !edits(d, k)),
+    );
+  const send = (sent: Draft) => {
+    const byKey = fieldsOf(sent.base);
+    const values: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(sent.values)) {
+      const f = byKey.get(k);
+      if (f !== undefined) {
+        values[k] = wireValue(f, v);
+      }
+    }
+    const body: Patch = { baseVersion: sent.base.version, values, reset: [...sent.reset] };
+    return api.send<Group>("PATCH", groupPath(sent.base.name), body);
+  };
+
   const save = useMutation({
-    mutationFn: (sent: Draft) => {
-      const byKey = fieldsOf(sent.base);
-      const values: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(sent.values)) {
-        const f = byKey.get(k);
-        if (f !== undefined) {
-          values[k] = wireValue(f, v);
+    mutationFn: async (draft: Draft): Promise<{ group: Group; sent: Draft }> => {
+      for (let sent = draft, left = saveTries; ; left--) {
+        try {
+          return { group: await send(sent), sent };
+        } catch (err) {
+          const theirs = isCode(err, 409, CodeConflict) ? groupFromData(err.data) : undefined;
+          if (
+            left <= 1 ||
+            theirs === undefined ||
+            !newer(theirs.version, sent.base.version) ||
+            !unmoved(sent, theirs)
+          ) {
+            throw err;
+          }
+          sent = { ...sent, base: theirs };
         }
       }
-      const body: Patch = { baseVersion: sent.base.version, values, reset: [...sent.reset] };
-      return api.send<Group>("PATCH", groupPath(sent.base.name), body);
     },
-    onSuccess: async (g, sent) => {
+    onSuccess: async ({ group: g, sent }) => {
       await install(g);
+      // What the feature still needs may be this.
+      void queryClient.invalidateQueries({ queryKey: modulesKey });
+      void queryClient.invalidateQueries({ queryKey: statusKey });
+      // What the feature's own pages show can follow its settings; their keys start with its name.
+      void queryClient.invalidateQueries({ queryKey: [g.name] });
       // Changes made while the save was in flight move onto the saved revision.
       form.edit((d) => afterSave(d, sent, g));
       setProblems(null);
@@ -457,8 +372,7 @@ export function GroupForm({
       restored === null
         ? rebase(d, theirs, true)
         : restoreOnto(d, theirs, restored.from, restored.out),
-    // What the page changed of its own settings is no conflict.
-    ...(without !== undefined && { same: (d, now) => sameBut(d.base, now, without) }),
+    same: unmoved,
   });
   const { edits: draft, base: group, conflict } = form;
   // The draft as last rendered, for a save's answer arriving after the changes were taken back.
@@ -557,9 +471,8 @@ export function GroupForm({
 
   const inEffect = (f: Field) => counts(f, byKey, fieldValue);
   const visible = (f: Field): boolean =>
-    inEffect(f) ||
-    held.has(f.key) ||
-    (draft !== null && (Object.hasOwn(draft.values, f.key) || draft.reset.includes(f.key))) ||
+    (mine(f.key) && (inEffect(f) || held.has(f.key))) ||
+    (draft !== null && edits(draft, f.key)) ||
     [...shown.at.keys()].some((path) => settingOf(path) === f.key);
   const hold = (path: string) => setHeld((h) => (h.has(path) ? h : new Set(h).add(path)));
   /** The setting `key`, or, while that isn't shown, the choice that hides it. */
@@ -669,7 +582,7 @@ export function GroupForm({
 
   const otherError =
     save.error !== null &&
-    !isCode(save.error, 409, CodeConflict) &&
+    !(conflict !== null && isCode(save.error, 409, CodeConflict)) &&
     !isCode(save.error, 422, CodeValidation)
       ? save.error
       : null;
@@ -683,21 +596,26 @@ export function GroupForm({
         ? t("settings.conflictUnknown")
         : t("settings.conflict", { revision: conflict.theirs.version });
 
-  const embedded = without !== undefined;
   const sections = group.sections
     .map((s) => ({
       ...s,
-      fields: s.fields.filter((f) => without?.includes(f.key) !== true && visible(f)),
+      about: about?.(
+        s.fields.map((f) => f.key),
+        setting,
+      ),
+      fields: s.fields.filter(visible),
+      scopes: only === undefined ? s.scopes : [],
     }))
     .filter((s) => s.fields.length > 0 || s.scopes.length > 0);
+  // Said once, over the form.
+  const readOnly = fields.every((f) => f.readOnly);
 
   return (
     <form
       ref={formRef}
       noValidate
-      aria-label={embedded ? group.title : undefined}
-      aria-labelledby={embedded ? undefined : "settings-title"}
-      className={cn("flex flex-col gap-6", !embedded && "mx-auto max-w-5xl pb-4")}
+      aria-label={group.title}
+      className="flex flex-col gap-6"
       onClickCapture={using}
       onChangeCapture={using}
       onFocus={(e) => {
@@ -708,28 +626,6 @@ export function GroupForm({
         submit();
       }}
     >
-      {!embedded && (
-        <>
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 id="settings-title" className="font-semibold text-2xl">
-                {group.title}
-              </h1>
-              <div className="flex items-center gap-2">
-                <HistoryLink group={group} />
-                <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
-                <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
-                  {t("settings.showKeys")}
-                </label>
-              </div>
-            </div>
-            <RevisionLine group={group} showKeys={showKeys} />
-          </div>
-
-          <GroupMode group={group} />
-        </>
-      )}
-
       <ConflictNotice
         ref={conflictRef}
         conflict={conflict}
@@ -794,6 +690,7 @@ export function GroupForm({
             </CardTitle>
           </CardHeader>
           <CardContent className="gap-6">
+            <Needed needs={s.about?.needs} />
             {s.fields.map((f) => {
               const Preview = inEffect(f) ? previews[`${group.name}.${f.key}`] : undefined;
               return (
@@ -811,6 +708,7 @@ export function GroupForm({
                     problems={shown}
                     saving={save.isPending}
                     showKeys={showKeys}
+                    formReadOnly={readOnly}
                     pickers={pickers}
                     held={held}
                     onChange={(v, change) => edit(f, v, change)}
@@ -824,16 +722,20 @@ export function GroupForm({
             {s.scopes.map((l) => (
               <ScopeRow key={l.scope} line={l} showKeys={showKeys} />
             ))}
+            {s.about?.link}
           </CardContent>
         </Card>
       ))}
 
+      <div className="flex items-center justify-end gap-2">
+        <Switch id={showKeysId} checked={showKeys} onCheckedChange={setShowKeys} />
+        <label htmlFor={showKeysId} className="text-muted-foreground text-sm">
+          {t("settings.showKeys")}
+        </label>
+      </div>
+
       <p role="status" className="sr-only">
-        {saved === null
-          ? ""
-          : saved.noChange
-            ? t("settings.noChanges")
-            : t("settings.saved", { revision: saved.version })}
+        {saved === null ? "" : saved.noChange ? t("settings.noChanges") : t("settings.saved")}
       </p>
 
       {(changes > 0 || saved !== null) && (
@@ -853,7 +755,7 @@ export function GroupForm({
                 ? t("settings.unsaved", { count: changes })
                 : saved?.noChange === true
                   ? t("settings.noChanges")
-                  : t("settings.saved", { revision: saved?.version ?? group.version })}
+                  : t("settings.saved")}
             </span>
             {fromSave && shown.count > 0 && (
               <span className="text-destructive text-xs">
@@ -904,6 +806,20 @@ export function GroupForm({
         }}
       />
     </form>
+  );
+}
+
+/** Who saved a revision and when. */
+function Written({ group }: { readonly group: Group }) {
+  return <>{writtenLine(group, useNow())}</>;
+}
+
+function Needed({ needs = [] }: { readonly needs?: readonly Need[] | undefined }) {
+  return needs.length === 0 ? null : (
+    <NeedList
+      needs={needs}
+      className="-mt-1 rounded-lg bg-amber-500/10 px-3 py-2.5 max-md:has-[a]:py-0 pointer-coarse:has-[a]:py-0"
+    />
   );
 }
 
@@ -961,103 +877,5 @@ function LeaveDialog(p: LeaveDialogProps) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-/**
- * A group's mode and restart: for a feature module's own group, its mode control (read-only without
- * settings.modules and settings.protected) and what a restart changes; for any group whose saved
- * change waits for a restart, the restart banner.
- */
-function GroupMode({ group }: { readonly group: Group }) {
-  const groups = useGroups();
-  const field = modeField(modulesGroupOf(groups.data), group.module);
-  const modules = useModules(field !== undefined || group.restart);
-  const feature = modules.data?.features.find((f) => f.name === group.module);
-  if (field === undefined || feature === undefined) {
-    return group.restart ? (
-      <RestartBanner modules={modules.data} changed={changedFor(modules.data, group.module)} />
-    ) : null;
-  }
-  return <ModeCard feature={feature} readOnly={field.readOnly} modules={modules.data} />;
-}
-
-/** The label of `module` when a restart changes its mode; none otherwise. */
-function changedFor(modules: Modules | undefined, module: string): string[] {
-  const f = modules?.features.find((x) => x.name === module);
-  return f !== undefined && f.stored !== f.running ? [f.label] : [];
-}
-
-interface ModeCardProps {
-  readonly feature: FeatureModule;
-  readonly readOnly: boolean;
-  readonly modules: Modules | undefined;
-}
-
-function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
-  const draft = useModeDraft();
-  const canRestart = useCanRestart(modules);
-  const changed = feature.stored !== feature.running;
-  return (
-    <>
-      {changed && <RestartBanner modules={modules} changed={[feature.label]} />}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>{t("modes.mode")}</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <ModeControl
-              module={feature.name}
-              label={feature.label}
-              modes={feature.modes}
-              value={draft.shown(feature)}
-              readOnly={readOnly || draft.save.isPending}
-              onChange={(m) => draft.set(feature, m)}
-              offNote={feature.offNote}
-              onNote={feature.onNote}
-            />
-            {readOnly && <Badge variant="secondary">{t("modes.readOnly")}</Badge>}
-            {changed && (
-              <span className="text-amber-700 text-xs dark:text-amber-400">
-                {t("modes.atRestart", { mode: modeLabel(feature.stored) })}
-              </span>
-            )}
-          </div>
-          {!readOnly && (
-            <ModeSaveBar
-              count={draft.count}
-              saving={draft.save.isPending}
-              error={draft.error}
-              saved={draft.save.isSuccess}
-              conflict={draft.conflict}
-              restartError={draft.restart.error}
-              discardable={draft.discardable}
-              canRestart={canRestart}
-              onDiscard={draft.discard}
-              onReload={draft.reload}
-              onSave={draft.submit}
-            />
-          )}
-        </CardContent>
-      </Card>
-    </>
-  );
-}
-
-function RevisionLine({ group, showKeys }: { readonly group: Group; readonly showKeys: boolean }) {
-  const line = writtenLine(group, useNow());
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-      <Badge variant="secondary">{t("settings.revision", { revision: group.version })}</Badge>
-      {line !== "" && (
-        <span title={group.updatedAt !== null ? formatStarted(group.updatedAt) : undefined}>
-          {line}
-        </span>
-      )}
-      {showKeys && <code>{group.name}</code>}
-    </div>
   );
 }

@@ -320,7 +320,7 @@ describe("reading", () => {
 
   it("is text selected in it, not elsewhere", async () => {
     const { add } = await open("cases", 3);
-    document.getSelection()?.selectAllChildren(screen.getByRole("heading", { name: "Cases" }));
+    document.getSelection()?.selectAllChildren(screen.getByRole("heading", { level: 1 }));
     add(1);
     await poll();
     expect(shown(4)).toBe(true);
@@ -512,7 +512,7 @@ describe("a list in an order of its own", () => {
         });
       },
     });
-    renderApp(api, { path: "/m/autoresp", sections });
+    renderApp(api, { path: "/m/autoresp/rules", sections });
     await pass(100);
     for (let i = 1; i < pages; i++) {
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));

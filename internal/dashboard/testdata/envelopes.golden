@@ -9,7 +9,7 @@ lists.go badParam
 members.go members: no search
   envelope: 400 {"error":{"code":"bad_request","message":"Search required.","fields":[]}}
 mount.go endpoint: missing capability
-  envelope: 403 {"error":{"code":"missing_capability","message":"Needs Restart and view setup.","fields":[],"data":{"capability":"dashboard.setup"}}}
+  envelope: 403 {"error":{"code":"missing_capability","message":"Needs View setup.","fields":[],"data":{"capability":"dashboard.setup"}}}
 mount.go endpoint: body too large
   envelope: 413 {"error":{"code":"too_large","message":"Request body too large.","fields":[]}}
 mount.go answer: timed out

@@ -98,7 +98,7 @@ describe("sticky form", () => {
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["rules", "news"]);
     await user.click(screen.getByRole("option", { name: "news" }));
     await user.click(create);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/sticky"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/sticky/list"));
     expect(sent).toEqual([
       {
         method: "POST",
@@ -236,7 +236,7 @@ describe("sticky form", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete sticky in #rules?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/sticky"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/sticky/list"));
     expect(sent).toEqual([{ method: "DELETE", path: one, body: undefined }]);
   });
 

@@ -8,7 +8,8 @@ connects. No issue waits for staff's approval; what staff can do afterwards: [St
 
 ## Setup
 
-On the dashboard, **GitHub → Filing** (`/m/github/setup`, also reached from Settings → Issue filing).
+On the dashboard, **GitHub → Filing** (`/m/github/filing`), which is there while GitHub is Off too. Its settings
+are on the same tab; without a connected account the card *Account* comes first.
 It needs `github.connect`, which only the owner and Administrators hold until it is granted
 ([access.md](access.md#catalog)). The card *Account* lists the steps with their links:
 

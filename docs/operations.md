@@ -103,7 +103,7 @@ dashboard's overview. Members without the capability get `Not allowed.`
 ```
 Up since: 3 days ago        Discord ping: 42 ms
 
-Log posts · Degraded
+Log posts · Needs attention
 The last log post couldn't be sent
 
 Features
@@ -113,6 +113,9 @@ Mod log · Messages kept: ~12
 Services
 Access, Permissions, Slash commands
 ```
+
+A module is OK, Degraded (it works, with losses) or Down; Degraded reads *Needs attention*, here and on the
+dashboard.
 
 The gateway latency is rounded to the millisecond and shown in its two largest units, in
 milliseconds only under a second: `42 ms`, `1 s`, `1 min 5 s`. Sizes are binary: bytes under 1 KiB, then
@@ -209,8 +212,8 @@ report and the setup dashboard, and exits.
 ## Restart
 
 A feature module's mode ([architecture.md](architecture.md#module-modes)) applies at start. The
-dashboard's Features page restarts the bot for whoever holds `dashboard.setup`
-([dashboard.md](dashboard.md#features-page)): the bot shuts down as above and exits with status 75,
+dashboard restarts the bot for whoever holds `dashboard.features`
+([dashboard.md](dashboard.md#modes-and-the-restart)): the bot shuts down as above and exits with status 75,
 and Docker starts it again. That needs a restart policy that does: compose.yaml sets the container's
 `restart:` and the bot's `RESTART_POLICY` from the same `.env` value, `${RESTART_POLICY:-unless-stopped}`
 (`unless-stopped`, `always` and `on-failure` restart it; `no` hides the button, and the bot refuses a

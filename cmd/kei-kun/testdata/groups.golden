@@ -257,8 +257,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -288,8 +288,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -323,8 +323,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -358,8 +358,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -393,8 +393,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -428,8 +428,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -463,8 +463,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -498,8 +498,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -533,8 +533,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -564,8 +564,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -595,8 +595,8 @@
               ],
               "channelTypes": [],
               "unsetOff": false,
-              "protected": true,
-              "readOnly": false,
+              "protected": false,
+              "readOnly": true,
               "items": [],
               "maxItems": 0,
               "when": null
@@ -1633,306 +1633,6 @@
       "problems": [],
       "sections": [
         {
-          "title": "Repositories",
-          "fields": [
-            {
-              "key": "repositories",
-              "kind": "records",
-              "label": "Repositories",
-              "help": "The first is the default for #123 and search.",
-              "value": [],
-              "default": [],
-              "stored": false,
-              "isDefault": true,
-              "optional": true,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [
-                {
-                  "key": "repo",
-                  "kind": "string",
-                  "label": "Repository",
-                  "help": "A public GitHub repository, as owner/name in lower case.",
-                  "choices": [],
-                  "optional": false,
-                  "maxLen": 140,
-                  "channelTypes": [],
-                  "naturalKey": true,
-                  "when": null
-                },
-                {
-                  "key": "alias",
-                  "kind": "string",
-                  "label": "Alias",
-                  "help": "Short prefix for alias#123: lower-case letters, digits and hyphens.",
-                  "choices": [],
-                  "optional": true,
-                  "maxLen": 20,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": null
-                },
-                {
-                  "key": "match",
-                  "kind": "enum",
-                  "label": "Extension issues",
-                  "help": "Its issues are about extensions: used for issue hints, fix notices and /ext.",
-                  "choices": [
-                    {
-                      "value": "on",
-                      "label": "On"
-                    },
-                    {
-                      "value": "off",
-                      "label": "Off"
-                    }
-                  ],
-                  "optional": false,
-                  "maxLen": 0,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": null
-                },
-                {
-                  "key": "form_fields",
-                  "kind": "string",
-                  "label": "Extension fields",
-                  "help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
-                  "choices": [],
-                  "optional": true,
-                  "maxLen": 302,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": {
-                    "key": "match",
-                    "values": [
-                      "on"
-                    ]
-                  }
-                },
-                {
-                  "key": "skip_labels",
-                  "kind": "string",
-                  "label": "Ignored labels",
-                  "help": "Issues with one of these labels aren't used, separated by |.",
-                  "choices": [],
-                  "optional": true,
-                  "maxLen": 509,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": {
-                    "key": "match",
-                    "values": [
-                      "on"
-                    ]
-                  }
-                }
-              ],
-              "maxItems": 10,
-              "when": null
-            }
-          ],
-          "scopes": []
-        },
-        {
-          "title": "Issue links",
-          "fields": [
-            {
-              "key": "references",
-              "kind": "bool",
-              "label": "Issue links",
-              "help": "Answer #123, alias#123 and owner/name#123 with the issue.",
-              "value": false,
-              "default": false,
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": null
-            },
-            {
-              "key": "reference_scope",
-              "kind": "enum",
-              "label": "Post issue links in",
-              "help": "Threads and forum posts included.",
-              "value": "selected",
-              "default": "selected",
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [
-                {
-                  "value": "all",
-                  "label": "All channels"
-                },
-                {
-                  "value": "selected",
-                  "label": "Selected channels"
-                }
-              ],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": {
-                "key": "references",
-                "values": []
-              }
-            },
-            {
-              "key": "reference_channels",
-              "kind": "channels",
-              "label": "Issue link channels",
-              "help": "Where issue links are posted, their threads included.",
-              "value": [],
-              "default": [],
-              "stored": false,
-              "isDefault": true,
-              "optional": true,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [
-                0,
-                5,
-                15
-              ],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": {
-                "key": "reference_scope",
-                "values": [
-                  "selected"
-                ]
-              }
-            }
-          ],
-          "scopes": [
-            {
-              "scope": "github.reference_limit_exempt",
-              "label": "No issue link limit for",
-              "groups": [
-                "Staff"
-              ],
-              "isDefault": true
-            }
-          ]
-        },
-        {
-          "title": "Search",
-          "fields": [
-            {
-              "key": "search",
-              "kind": "bool",
-              "label": "Issue search",
-              "help": "The /issue search command.",
-              "value": true,
-              "default": true,
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": null
-            },
-            {
-              "key": "search_answers",
-              "kind": "enum",
-              "label": "Answers",
-              "help": "Public: posted in the channel. Private during the cooldown.",
-              "value": "private",
-              "default": "private",
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [
-                {
-                  "value": "private",
-                  "label": "Private"
-                },
-                {
-                  "value": "public",
-                  "label": "Public"
-                }
-              ],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": {
-                "key": "search",
-                "values": []
-              }
-            }
-          ],
-          "scopes": []
-        },
-        {
-          "title": "Embeds",
-          "fields": [
-            {
-              "key": "embed_image",
-              "kind": "bool",
-              "label": "Card image",
-              "help": "GitHub's preview image on issue and pull request embeds.",
-              "value": true,
-              "default": true,
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": null
-            }
-          ],
-          "scopes": []
-        },
-        {
           "title": "Issue hints",
           "fields": [
             {
@@ -2148,6 +1848,108 @@
           ]
         },
         {
+          "title": "Issue links",
+          "fields": [
+            {
+              "key": "references",
+              "kind": "bool",
+              "label": "Issue links",
+              "help": "Answer #123, alias#123 and owner/name#123 with the issue.",
+              "value": false,
+              "default": false,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "reference_scope",
+              "kind": "enum",
+              "label": "Post issue links in",
+              "help": "Threads and forum posts included.",
+              "value": "selected",
+              "default": "selected",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "all",
+                  "label": "All channels"
+                },
+                {
+                  "value": "selected",
+                  "label": "Selected channels"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "references",
+                "values": []
+              }
+            },
+            {
+              "key": "reference_channels",
+              "kind": "channels",
+              "label": "Issue link channels",
+              "help": "Where issue links are posted, their threads included.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5,
+                15
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "reference_scope",
+                "values": [
+                  "selected"
+                ]
+              }
+            }
+          ],
+          "scopes": [
+            {
+              "scope": "github.reference_limit_exempt",
+              "label": "No issue link limit for",
+              "groups": [
+                "Staff"
+              ],
+              "isDefault": true
+            }
+          ]
+        },
+        {
           "title": "Fix notices",
           "fields": [
             {
@@ -2256,6 +2058,204 @@
               "isDefault": true
             }
           ]
+        },
+        {
+          "title": "Search",
+          "fields": [
+            {
+              "key": "search",
+              "kind": "bool",
+              "label": "Issue search",
+              "help": "The /issue search command.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "search_answers",
+              "kind": "enum",
+              "label": "Answers",
+              "help": "Public: posted in the channel. Private during the cooldown.",
+              "value": "private",
+              "default": "private",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "public",
+                  "label": "Public"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "search",
+                "values": []
+              }
+            }
+          ],
+          "scopes": []
+        },
+        {
+          "title": "Repositories",
+          "fields": [
+            {
+              "key": "repositories",
+              "kind": "records",
+              "label": "Repositories",
+              "help": "The first is the default for #123 and search.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [
+                {
+                  "key": "repo",
+                  "kind": "string",
+                  "label": "Repository",
+                  "help": "A public GitHub repository, as owner/name in lower case.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 140,
+                  "channelTypes": [],
+                  "naturalKey": true,
+                  "when": null
+                },
+                {
+                  "key": "alias",
+                  "kind": "string",
+                  "label": "Alias",
+                  "help": "Short prefix for alias#123: lower-case letters, digits and hyphens.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 20,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
+                  "key": "match",
+                  "kind": "enum",
+                  "label": "Extension issues",
+                  "help": "Its issues are about extensions: used for issue hints, fix notices and /ext.",
+                  "choices": [
+                    {
+                      "value": "on",
+                      "label": "On"
+                    },
+                    {
+                      "value": "off",
+                      "label": "Off"
+                    }
+                  ],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
+                  "key": "form_fields",
+                  "kind": "string",
+                  "label": "Extension fields",
+                  "help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 302,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
+                },
+                {
+                  "key": "skip_labels",
+                  "kind": "string",
+                  "label": "Ignored labels",
+                  "help": "Issues with one of these labels aren't used, separated by |.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 509,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
+                }
+              ],
+              "maxItems": 10,
+              "when": null
+            }
+          ],
+          "scopes": []
+        },
+        {
+          "title": "Embeds",
+          "fields": [
+            {
+              "key": "embed_image",
+              "kind": "bool",
+              "label": "Card image",
+              "help": "GitHub's preview image on issue and pull request embeds.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
         }
       ]
     },
@@ -2640,6 +2640,77 @@
       "problems": [],
       "sections": [
         {
+          "title": "Announcements",
+          "fields": [
+            {
+              "key": "announce",
+              "kind": "enum",
+              "label": "Level-up announcements",
+              "help": "Where a member reaching a new level is announced.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "here",
+                  "label": "Where they chat"
+                },
+                {
+                  "value": "channel",
+                  "label": "One channel"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "announce_channel",
+              "kind": "channel",
+              "label": "Announcement channel",
+              "help": "Used when Level-up announcements is One channel.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "announce",
+                "values": [
+                  "channel"
+                ]
+              }
+            }
+          ],
+          "scopes": []
+        },
+        {
           "title": "Earning XP",
           "fields": [
             {
@@ -2771,50 +2842,15 @@
           "scopes": []
         },
         {
-          "title": "Announcements",
+          "title": "Exceptions",
           "fields": [
             {
-              "key": "announce",
-              "kind": "enum",
-              "label": "Level-up announcements",
-              "help": "Where a member reaching a new level is announced.",
-              "value": "off",
-              "default": "off",
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [
-                {
-                  "value": "off",
-                  "label": "Off"
-                },
-                {
-                  "value": "here",
-                  "label": "Where they chat"
-                },
-                {
-                  "value": "channel",
-                  "label": "One channel"
-                }
-              ],
-              "channelTypes": [],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": null
-            },
-            {
-              "key": "announce_channel",
-              "kind": "channel",
-              "label": "Announcement channel",
-              "help": "Used when Level-up announcements is One channel.",
-              "value": null,
-              "default": null,
+              "key": "exempt_channels",
+              "kind": "channels",
+              "label": "Ignored channels",
+              "help": "Messages here earn no XP, nor in their threads.",
+              "value": [],
+              "default": [],
               "stored": false,
               "isDefault": true,
               "optional": true,
@@ -2824,22 +2860,27 @@
               "choices": [],
               "channelTypes": [
                 0,
-                5
+                5,
+                15,
+                2,
+                13
               ],
               "unsetOff": false,
               "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0,
-              "when": {
-                "key": "announce",
-                "values": [
-                  "channel"
-                ]
-              }
+              "when": null
             }
           ],
-          "scopes": []
+          "scopes": [
+            {
+              "scope": "levels.no_xp",
+              "label": "No XP for",
+              "groups": [],
+              "isDefault": true
+            }
+          ]
         },
         {
           "title": "Commands",
@@ -2908,47 +2949,6 @@
             }
           ],
           "scopes": []
-        },
-        {
-          "title": "Exceptions",
-          "fields": [
-            {
-              "key": "exempt_channels",
-              "kind": "channels",
-              "label": "Ignored channels",
-              "help": "Messages here earn no XP, nor in their threads.",
-              "value": [],
-              "default": [],
-              "stored": false,
-              "isDefault": true,
-              "optional": true,
-              "maxLen": 0,
-              "multiline": false,
-              "placeholder": "",
-              "choices": [],
-              "channelTypes": [
-                0,
-                5,
-                15,
-                2,
-                13
-              ],
-              "unsetOff": false,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0,
-              "when": null
-            }
-          ],
-          "scopes": [
-            {
-              "scope": "levels.no_xp",
-              "label": "No XP for",
-              "groups": [],
-              "isDefault": true
-            }
-          ]
         }
       ]
     },

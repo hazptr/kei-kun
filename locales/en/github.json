@@ -473,7 +473,7 @@
   },
   "settings.hints.silent": "Issue hints: Shadow",
   "@settings.hints.silent": {
-    "description": "Health and the Features page: the issue hints run in Shadow while the feature is on: would-be hints are logged, none is posted."
+    "description": "Health and the feature's page: the issue hints run in Shadow while the feature is on: would-be hints are logged, none is posted."
   },
   "settings.hint_channels.label": "Issue hint channels",
   "@settings.hint_channels.label": {
@@ -545,7 +545,7 @@
   },
   "settings.fixed.silent": "Fix notices: Shadow",
   "@settings.fixed.silent": {
-    "description": "Health and the Features page: the fix notices run in Shadow while the feature is on: would-be replies are logged, none is posted."
+    "description": "Health and the feature's page: the fix notices run in Shadow while the feature is on: would-be replies are logged, none is posted."
   },
   "settings.fixed_channels.label": "Fix notice channels",
   "@settings.fixed_channels.label": {

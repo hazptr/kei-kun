@@ -88,7 +88,7 @@ A new shutdown step takes its budget from this table in an amendment to ADR 0014
 at or under 22 s. The setup host's handover and its stop use the host's 10 s. Closing the pool,
 last, has no budget: `pgxpool.Pool.Close` waits for connections still checked out, and by then
 every user of the pool has returned or been cut by its own budget. Docker kills a container it stops
-after 25 s; a restart the bot asks for itself (the Features page, `gwwatch`) has nobody to do that, so
+after 25 s; a restart the bot asks for itself (the dashboard's Restart, `gwwatch`) has nobody to do that, so
 `restarter` ends the process 30 s after it, with the same exit status.
 
 ## Packages
@@ -977,9 +977,9 @@ names each module whose mode changed, with who saved it and when (the `modules` 
 Inner switches that keep a running feature silent (`github.hints` and `github.fixed`
 at `trial`) stay their modules' own settings, live, and have no effect in Shadow. A module On reports
 each that is silent in its health row's `Silent` (setting keys); `/status`, the Overview and the
-Features page show them by the setting's silent label from the catalog (`settings.Opts.Silent`:
+feature's page show them by the setting's silent label from the catalog (`settings.Opts.Silent`:
 "Issue hints: Shadow"). A change of mode takes a restart: the
-dashboard's Features page offers one ([dashboard.md](dashboard.md#features-page),
+dashboard offers one ([dashboard.md](dashboard.md#modes-and-the-restart),
 [operations.md](operations.md#restart)). Anti-spam's behaviour: [antispam.md](antispam.md#shadow-mode).
 
 ## Memory budget

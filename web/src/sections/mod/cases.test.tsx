@@ -132,9 +132,8 @@ describe("case list", () => {
     });
     const { user } = render(api);
     await screen.findByRole("table");
-    expect(screen.getByRole("heading", { level: 1, name: "Cases" })).toBeDefined();
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(within(nav).getByRole("link", { name: "Moderation" })).toBeDefined();
+    expect(screen.getByRole("heading", { level: 1, name: "Moderation" })).toBeDefined();
+    const nav = screen.getByRole("navigation", { name: "Moderation" });
     expect(within(nav).getByRole("link", { name: "Cases" }).getAttribute("href")).toBe(
       "/m/mod/cases",
     );

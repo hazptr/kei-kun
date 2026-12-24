@@ -45,6 +45,8 @@ export interface FieldRowProps {
   /** A save is in flight: records items can't move or go. */
   readonly saving: boolean;
   readonly showKeys: boolean;
+  /** The whole form is read-only, which is said over it. */
+  readonly formReadOnly: boolean;
   readonly pickers: Pickers;
   /** The item fields (by problem path) shown though they have no effect. */
   readonly held: ReadonlySet<string>;
@@ -80,7 +82,8 @@ export function FieldRow(p: FieldRowProps) {
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <FieldLabel field={field} />
-          {field.protected && (
+          {/* Only to those it stops. */}
+          {field.protected && field.readOnly && !p.formReadOnly && (
             <Badge variant="outline">
               <Lock aria-hidden />
               {t("settings.protected")}
@@ -151,13 +154,13 @@ function Chips({
   );
 }
 
-function ReadOnlyValue({ field, value, pickers }: FieldRowProps) {
+function ReadOnlyValue({ field, value, pickers, formReadOnly }: FieldRowProps) {
   const list = Array.isArray(value) ? (value as readonly string[]) : [];
   return (
     <>
       <fieldset
         aria-labelledby={ids.label(field.key)}
-        aria-describedby={ids.readOnly(field.key)}
+        aria-describedby={formReadOnly ? undefined : ids.readOnly(field.key)}
         className="m-0 flex min-h-9 min-w-0 items-center gap-2 rounded-md border border-dashed px-2.5 py-1.5 text-sm"
       >
         <span className="min-w-0 flex-1">
@@ -171,9 +174,11 @@ function ReadOnlyValue({ field, value, pickers }: FieldRowProps) {
         </span>
         <Lock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </fieldset>
-      <p id={ids.readOnly(field.key)} className="text-muted-foreground text-xs">
-        {t("settings.readOnly")}
-      </p>
+      {!formReadOnly && (
+        <p id={ids.readOnly(field.key)} className="text-muted-foreground text-xs">
+          {t("settings.readOnly")}
+        </p>
+      )}
     </>
   );
 }

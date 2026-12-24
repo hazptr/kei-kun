@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import {
@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { resyncKey, resyncPath, rewardsKey } from "./model";
+import { importKey, resyncKey, resyncPath, rewardsKey } from "./model";
 
 // Resync (ADR 0015 §7): the Rewards page's for the whole server and the member page's for one
 // member, each asking first with the count the server gives through the resync's own code.
@@ -42,6 +42,7 @@ export function ResyncButton({
 }) {
   const api = useApi();
   const install = useInstall();
+  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const resync = useMutation({
     mutationFn: () =>
@@ -50,10 +51,13 @@ export function ResyncButton({
         resyncPath,
         (member === undefined ? {} : { member }) as ResyncRequest,
       ),
-    onSuccess: (done) =>
-      install<Rewards>(rewardsKey, (old) =>
+    onSuccess: async (done) => {
+      await install<Rewards>(rewardsKey, (old) =>
         old === undefined ? old : { ...old, outbox: done.outbox },
-      ),
+      );
+      // An import that still waited for this no longer does.
+      void queryClient.invalidateQueries({ queryKey: importKey });
+    },
   });
   return (
     <div className="flex flex-col gap-3">

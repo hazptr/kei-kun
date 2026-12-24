@@ -179,9 +179,9 @@ An image test takes a file of at most 8 MiB, 4 at a time.
 
 ## Dashboard
 
-The Auto responses section, under `dashboard.use`, has four pages:
+The Auto responses section, under `dashboard.use`:
 
-- **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
+- **Rules** (`/m/autoresp/rules`): the rules in the order they are tried, with their match type,
   pattern, the response's start or its tag (red when it can't answer), the roles they are not for, uses, a mark on those that read images
   and a switch. The search looks in
   names, patterns, responses and the tags' names.
@@ -195,6 +195,8 @@ The Auto responses section, under `dashboard.use`, has four pages:
   text only, not at channels, roles, the
   scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
   changed it.
+- **Settings** (`/m/autoresp/settings`, `settings.view`): who gets no answers (`autoresp.exempt`), with a
+  link to change it on the Access page.
 - **Import** (`/m/autoresp/import`, `autoresp.import`): a file with Carl-bot's triggers and *Replace
   differing rules*. *Preview* shows the report without writing; *Import* then runs the same file and
   choice. See [Import](#import).

@@ -28,13 +28,13 @@ import { embedOk, trimEmbed } from "@/components/embed-model";
 export const apiBase = "/api/m/tags";
 
 /** The app's path of the tag list. */
-export const listPath = "/m/tags";
+export const listPath = "/m/tags/list";
 
 /** The app's path of the new tag form. */
-export const newPath = `${listPath}/new`;
+export const newPath = `/m/tags/new`;
 
 /** The app's path of the import page. */
-export const importPage = `${listPath}/import`;
+export const importPage = `/m/tags/import`;
 
 /** The capability the import needs (ADR 0018: dangerous, Admins unless granted). */
 export const capImport = "tags.import";
@@ -100,7 +100,7 @@ export const rolesPath = `${apiBase}${PathRoles}`;
 
 /** The app's path of a tag. */
 export function tagPage(id: number): string {
-  return `${listPath}/${id}`;
+  return `/m/tags/${id}`;
 }
 
 /** A tag ID from the URL: a positive safe integer, else undefined. */

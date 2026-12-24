@@ -29,8 +29,8 @@ export const capManage = "sticky.manage";
 const apiBase = "/api/m/sticky";
 
 /** The app's paths of the list and the new sticky form. */
-export const listPath = "/m/sticky";
-export const newPath = `${listPath}/new`;
+export const listPath = "/m/sticky/list";
+export const newPath = `/m/sticky/new`;
 
 /** The query keys: the list, the channels and one channel's sticky. */
 export const listKey = ["sticky", "list"] as const;
@@ -54,7 +54,7 @@ export function enabledPath(channel: string): string {
 
 /** The app's path of a channel's sticky. */
 export function stickyPage(channel: string): string {
-  return `${listPath}/${channel}`;
+  return `/m/sticky/${channel}`;
 }
 
 /** The kinds in the form's order, the default first. */

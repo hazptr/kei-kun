@@ -32,9 +32,9 @@
   "@cap_view_help": {
     "description": "Permission help (status.view)."
   },
-  "problem_title": "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}",
+  "problem_title": "{module} · {state, select, degraded {Needs attention} down {Down} other {Unknown}}",
   "@problem_title": {
-    "description": "/status field name: a module with problems and its state. Degraded is working with losses (events dropped, a dependency slow).",
+    "description": "/status field name: a module with problems and its state. Needs attention is working with losses (events dropped, a dependency slow).",
     "placeholders": {
       "module": {
         "type": "String"

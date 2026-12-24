@@ -24,9 +24,8 @@ channel. Choose one`, while neither a channel of its own nor the mod log is set:
 
 An empty variable falls back to `LOG_CHANNEL_ID`; a category with neither is off. The variables seed
 the `modlog` group's `log_messages`, `log_members` and `log_member_updates` and the `shared` group's `log_mod`
-on the first start; after that the database holds them. On the
-settings page an unset log channel reads *Off* ("No channel: off."), and the Features page's
-`modlog` row lists the categories that post (`Posting: Messages, Mod log`, or `Posting: off`).
+on the first start; after that the database holds them. On
+Logging's Settings tab an unset log channel reads *Off*; with none set the page says `No log channel`.
 
 ## Message cache
 

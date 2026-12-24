@@ -29,12 +29,12 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 }
 
 // inModulesOrder is rows with the feature modules first, in the modules group's order, as the
-// Features page lists them; the core services follow in the report's.
+// navigation lists them; the core services follow in the report's.
 func (d *Dashboard) inModulesOrder(rows []core.ModuleHealth) []core.ModuleHealth {
 	if d.modes == nil {
 		return rows
 	}
-	mods, _ := d.modes.Modules()
+	mods := d.modes.Modules().Features
 	at := make(map[string]int, len(mods))
 	for i := range mods {
 		at[mods[i].Name] = i

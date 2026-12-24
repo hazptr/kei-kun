@@ -48,11 +48,11 @@ export const capImport = "autoresp.import";
 const apiBase = "/api/m/autoresp";
 
 /** The app's paths of the list and the new rule form. */
-export const listPath = "/m/autoresp";
-export const newPath = `${listPath}/new`;
+export const listPath = "/m/autoresp/rules";
+export const newPath = `/m/autoresp/new`;
 
 /** The app's path of the import page. */
-export const importPage = `${listPath}/import`;
+export const importPage = `/m/autoresp/import`;
 
 /** Every query of the section. */
 export const sectionKey = ["autoresp"] as const;
@@ -115,7 +115,7 @@ export function enabledPath(id: number): string {
 
 /** The app's path of a rule. */
 export function rulePage(id: number): string {
-  return `${listPath}/${id}`;
+  return `/m/autoresp/${id}`;
 }
 
 /** A rule ID from the URL: a positive safe integer, else undefined. */

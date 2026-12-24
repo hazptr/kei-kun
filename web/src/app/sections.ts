@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { type ComponentType, createContext } from "react";
 import type { RouteObject } from "react-router";
-import type { Section as DashboardSection, Me } from "@/api/gen/dashboard";
+import type { Section as DashboardSection, Feature, Me } from "@/api/gen/dashboard";
 import type { MessageId } from "./strings";
 
 /**
@@ -12,18 +12,46 @@ import type { MessageId } from "./strings";
 export interface Section {
   /** The provider's Name(): [a-z0-9-], equal to the folder name. */
   readonly name: string;
-  /** The section's pages, relative to /m/<name>/. */
+  /** The section's pages, relative to /m/<name>/; a feature's are what its tabs lead to. */
   readonly routes?: RouteObject[];
+  /** A feature module's tabs, in order (ADR 0032 §1): its page then has the header with the mode, and
+   * the Settings tab second. A feature of settings alone has none of its own. */
+  readonly tabs?: readonly FeatureTab[];
+  /** The section's own tab on every feature's page, at /m/<feature>/<name>. */
+  readonly featureTab?: ComponentType<FeatureTabProps>;
   /** The capability the pages need besides the section's own; without it the section isn't there. */
   readonly cap?: string;
   /** The navigation entry's icon. */
   readonly icon?: LucideIcon;
-  /** Entries under the section's own (its pages from the API), rendered in its menu item. */
-  readonly nav?: ComponentType<SectionNavProps>;
   /** The section's panels on the member page (/members/<id>, ADR 0013 §8). */
   readonly memberPanels?: readonly MemberPanel[];
   /** The section's tab on the audit page, at /audit/<name>. */
   readonly auditTab?: AuditTab;
+}
+
+/** A tab of a feature's page. */
+export interface FeatureTab {
+  /** Its path under /m/<feature>/. */
+  readonly path: string;
+  readonly label: MessageId;
+  /** The capability it needs besides the section's own. */
+  readonly cap?: string;
+  readonly page: ComponentType;
+  /** Settings groups besides the feature's own that are edited here. */
+  readonly groups?: readonly string[];
+  /** Settings of the feature's own group that are edited here instead of on the Settings tab, for
+   * who has this tab: without it (the feature is Off or down) they are on the Settings tab. */
+  readonly settings?: readonly string[];
+  /** It is there without the feature's section (which is Off or down) too, for who sees the
+   * settings: its page then shows those alone. */
+  readonly alone?: boolean;
+}
+
+/** What a tab on every feature's page is given. */
+export interface FeatureTabProps {
+  readonly feature: Feature;
+  /** The feature's own section. */
+  readonly section: Section;
 }
 
 /** A tab of the audit page, for the viewers of its section. */
@@ -66,12 +94,6 @@ export interface MemberPanelProps {
   readonly hasSection: (name: string) => boolean;
   /** Whether the viewer holds the capability. */
   readonly can: (cap: string) => boolean;
-}
-
-/** What the shell gives a section's nav entries. */
-export interface SectionNavProps {
-  /** Called when an entry is followed: closes the phone's navigation sheet. */
-  readonly onNavigate: () => void;
 }
 
 const pathPattern = /^\.\.\/sections\/([^/]+)\/routes\.tsx?$/;

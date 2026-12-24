@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,25 +26,27 @@ func withModes(tb testing.TB, deps *dashboard.Deps) {
 	deps.Caps = testCaps(tb, staffDoc(), accesstest.Declaring("settings", settingsapi.Capabilities([]*settings.Group(nil)), nil))
 }
 
-// fakeModes is main's modules view: antispam running in Shadow and saved On with a note under
-// Off, github On, levels Off, mod Off without a group, modlog On posting two categories, and one
+// fakeModes is main's modules view at version 7: antispam running in Shadow and saved On with a
+// note under Off, github On, levels Off with an unreadable value, mod Off without a group, and one
 // unknown key.
 type fakeModes struct{}
 
-func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
-	since := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+func (fakeModes) Modules() dashboard.ModuleModes {
 	three := []core.Mode{core.ModeOff, core.ModeShadow, core.ModeOn}
 	two := []core.Mode{core.ModeOff, core.ModeOn}
-	return []dashboard.ModuleMode{
-		{
-			Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Since: since, Group: "antispam",
-			OffNote: core.Literal("Off leaves the honeypot notice posted."),
+	return dashboard.ModuleModes{
+		Version: 7,
+		Features: []dashboard.ModuleMode{
+			{
+				Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Group: "antispam", Access: true,
+				OffNote: core.Literal("Off leaves the honeypot notice posted."),
+			},
+			{Name: "github", Label: core.Literal("GitHub"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "github", OnNote: core.Literal("Answers right away.")},
+			{Name: "levels", Label: core.Literal("Levels"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff, Group: "levels"},
+			{Name: "mod", Label: core.Literal("Moderation"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff},
 		},
-		{Name: "github", Label: core.Literal("GitHub"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "github", OnNote: core.Literal("Answers right away.")},
-		{Name: "levels", Label: core.Literal("Levels"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff, Group: "levels"},
-		{Name: "mod", Label: core.Literal("Moderation"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff},
-		{Name: "modlog", Label: core.Literal("Mod log"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Posting: []core.Msg{core.Literal("Messages"), core.Literal("Moderation")}},
-	}, []core.FieldError{core.ErrUnknownSetting("bogus")}
+		Problems: []core.FieldError{core.ErrNotString("levels"), core.ErrUnknownSetting("bogus")},
+	}
 }
 
 // fakeRestarter is main's restarter: available or not, and failing with err; it counts restarts.
@@ -60,11 +63,10 @@ func (r *fakeRestarter) Restart() error {
 	return r.err
 }
 
-// TestModulesRoute: /api/modules lists each feature module with its modes, the running and the
-// stored one, since when it runs so (null when not recorded), its health row's state, problems and
-// silent switches (a module the host has no row for is OK), its group and its Off note ("" none); the modules group's
-// problems rendered; the other rows as core services; and the restart's availability and the
-// process's start.
+// TestModulesRoute: /api/modules has the modules group's version, each feature module with its
+// modes, the running and the stored one, its health row's problems and silent switches (none for a
+// module the host has no row for) and its notes ("" none); the group's problems, each on the module a
+// reset helps ("" for an unknown key); and the restart's availability and the process's start.
 func TestModulesRoute(t *testing.T) {
 	t.Parallel()
 	restart := &fakeRestarter{available: true}
@@ -76,20 +78,16 @@ func TestModulesRoute(t *testing.T) {
 		UserID: 1, Name: "ann", Admin: true, Caps: []core.CapID{dashboard.CapSetup, dashboard.CapUse, "settings.view"}, // sorted, as sessions hold them
 	}))
 	rec := do(t, d, http.MethodGet, dashboard.PathModules, nil)
-	const want = `{"features":[` +
+	const want = `{"version":7,"features":[` +
 		`{"name":"antispam","label":"Anti-spam","modes":["off","shadow","on"],"running":"shadow","stored":"on",` +
-		`"since":"2026-12-20T10:00:00Z","state":"ok","problems":[],"silent":[],"posting":null,"group":"antispam",` +
-		`"offNote":"Off leaves the honeypot notice posted.","onNote":""},` +
-		`{"name":"github","label":"GitHub","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"problems":[],"silent":[{"key":"github.hints","label":"Issue hints: Shadow"}],"posting":null,"group":"github","offNote":"","onNote":"Answers right away."},` +
-		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":null,"group":"levels","offNote":"","onNote":""},` +
-		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":null,"group":"","offNote":"","onNote":""},` +
-		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":"","onNote":""}],` +
-		`"problems":["bogus: is not a setting"],` +
-		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null,"part":""}]}],` +
+		`"problems":[],"silent":[],"offNote":"Off leaves the honeypot notice posted.","onNote":""},` +
+		`{"name":"github","label":"GitHub","modes":["off","on"],"running":"on","stored":"on",` +
+		`"problems":[],"silent":[{"key":"github.hints","name":"Issue hints","label":"Issue hints: Shadow"}],"offNote":"","onNote":"Answers right away."},` +
+		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off",` +
+		`"problems":[],"silent":[],"offNote":"","onNote":""},` +
+		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off",` +
+		`"problems":[],"silent":[],"offNote":"","onNote":""}],` +
+		`"problems":[{"key":"levels","text":"Levels: must be a string."},{"key":"","text":"bogus: is not a setting."}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Errorf("%d %s\nwant %s", rec.Code, rec.Body, want)
@@ -121,7 +119,7 @@ func TestModulesRouteRefused(t *testing.T) {
 // TestRestartRoute: POST /api/restart answers 202 and begins the restart once the bot has run a
 // minute; it refuses with 409 restart_refused before that, without a restart policy that starts
 // the bot again (or no restarter), and once the bot is shutting down; and with 403 for a viewer
-// without dashboard.setup.
+// without dashboard.features (dashboard.setup isn't enough).
 func TestRestartRoute(t *testing.T) {
 	t.Parallel()
 	admin := webapi.Viewer{UserID: 1, Name: "ann", Admin: true}
@@ -147,9 +145,14 @@ func TestRestartRoute(t *testing.T) {
 			http.StatusInternalServerError, "internal", 1,
 		},
 		{
-			"no dashboard.setup", &fakeRestarter{available: true}, time.Hour,
-			webapi.Viewer{UserID: 2, Name: "bob", Caps: []core.CapID{dashboard.CapUse, "settings.view"}},
+			"no dashboard.features", &fakeRestarter{available: true}, time.Hour,
+			webapi.Viewer{UserID: 2, Name: "bob", Caps: []core.CapID{dashboard.CapSetup, dashboard.CapUse, "settings.view"}},
 			http.StatusForbidden, webapi.CodeMissingCapability, 0,
+		},
+		{
+			"with dashboard.features", &fakeRestarter{available: true}, time.Hour,
+			webapi.Viewer{UserID: 2, Name: "bob", Caps: []core.CapID{dashboard.CapFeatures, dashboard.CapUse}},
+			http.StatusAccepted, "", 1,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -173,6 +176,43 @@ func TestRestartRoute(t *testing.T) {
 				t.Errorf("%d restarts, want %d", tt.restart.calls.Load(), tt.wantCalls)
 			}
 		})
+	}
+}
+
+// TestMeFeatures: /api/me lists the feature modules the viewer can open something of, each with the
+// mode it runs in and its group: the ones with a section they may view, or with settings.view all of
+// them; [] without either.
+func TestMeFeatures(t *testing.T) {
+	t.Parallel()
+	const capHits = dashboard.CapAudit // stands for the section's own
+	none := func(*webapi.Router) {}
+	d, _ := newDashboard(t, options{over: func(deps *dashboard.Deps) { withModes(t, deps) }},
+		provider{name: "antispam", title: "Anti-spam", cap: capHits, api: none},
+		provider{name: "shadowlog", title: "Shadow log", cap: capHits, api: none},
+	)
+	for _, tt := range []struct {
+		name string
+		caps []core.CapID
+		want []dashboard.Feature
+	}{
+		{"nothing", []core.CapID{dashboard.CapUse}, []dashboard.Feature{}},
+		{"a section", []core.CapID{capHits, dashboard.CapUse}, []dashboard.Feature{{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam", Access: true}}},
+		{"settings.view", []core.CapID{dashboard.CapUse, "settings.view"}, []dashboard.Feature{
+			{Name: "antispam", Title: "Anti-spam", Mode: "shadow", Group: "antispam", Access: true},
+			{Name: "github", Title: "GitHub", Mode: "on", Group: "github"},
+			{Name: "levels", Title: "Levels", Mode: "off", Group: "levels"},
+			{Name: "mod", Title: "Moderation", Mode: "off"},
+		}},
+	} {
+		dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Caps: tt.caps}))
+		rec := do(t, d, http.MethodGet, dashboard.PathMe, nil)
+		var me dashboard.Me
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+			t.Fatalf("%s: %d %s", tt.name, rec.Code, rec.Body)
+		}
+		if me.Features == nil || !slices.Equal(me.Features, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, me.Features, tt.want)
+		}
 	}
 }
 

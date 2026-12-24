@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import { Link } from "react-router";
 import {
   type AddReward,
   MaxRewardLevel,
@@ -17,9 +16,9 @@ import {
 } from "@/api/gen/levels";
 import { CodeNotFound, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
+import { hasSection, settingsTab } from "@/app/features";
 import { useInstall } from "@/app/form-base";
 import { pollEvery, pollMs } from "@/app/query";
-import { visibleSections } from "@/app/sections";
 import { useSession } from "@/app/session";
 import { ErrorState, errorText, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
@@ -37,12 +36,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
+import { GroupForm } from "@/sections/settings/form";
+import { useGroups } from "@/sections/settings/queries";
 import {
   capRewards,
   draining,
   levelOf,
   outboxPollMs,
   rewardPath,
+  rewardSettings,
   rewardsKey,
   rewardsPath,
   roleColor,
@@ -57,8 +59,30 @@ import { ResyncButton } from "./resync";
 // (levels.rewards) queues one for every member, and the page reloads while syncs wait so the
 // outbox shows them draining.
 
-/** /m/levels/rewards. */
+/** /m/levels/rewards: whether roles are given and which are kept, for who sees the settings, over
+ * the rewards. */
 export function RewardsPage() {
+  const group = useGroups().data?.groups.find((g) => g.name === "levels");
+  return (
+    <div className="flex flex-col gap-6">
+      {group !== undefined && (
+        <GroupForm
+          current={group}
+          only={rewardSettings}
+          about={(_, setting) => ({
+            needs:
+              setting("reward_roles") === true
+                ? []
+                : [{ text: t("levels.rewards.off"), to: undefined }],
+          })}
+        />
+      )}
+      <RewardList />
+    </div>
+  );
+}
+
+function RewardList() {
   const api = useApi();
   const query = useQuery({
     queryKey: rewardsKey,
@@ -66,8 +90,7 @@ export function RewardsPage() {
     refetchInterval: pollEvery((r: Rewards) => (draining(r) ? outboxPollMs : pollMs)),
   });
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("levels.rewards")}</h1>
+    <>
       {query.data !== undefined ? (
         <RewardsView rewards={query.data} />
       ) : query.isPending ? (
@@ -75,7 +98,7 @@ export function RewardsPage() {
       ) : (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       )}
-    </div>
+    </>
   );
 }
 
@@ -97,7 +120,7 @@ function useRewardsChange() {
 function RewardsView({ rewards }: { readonly rewards: Rewards }) {
   const { me } = useSession();
   const canEdit = me.caps.includes(capRewards);
-  const settings = visibleSections(me).some((s) => s.name === "settings");
+  const settings = hasSection(me, settingsTab);
   const [removing, setRemoving] = useState<Reward | undefined>();
   const api = useApi();
   const { changed, refused } = useRewardsChange();
@@ -106,28 +129,21 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
     onSuccess: changed,
     onError: refused,
   });
-  const mode = rewards.mode === "replace" ? t("levels.mode.replace") : t("levels.mode.stack");
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-muted-foreground text-sm">
-        <span className="flex flex-wrap items-center gap-x-2">
-          <span>{t("levels.mode", { mode })}</span>
-          {settings && (
-            <Link
-              to="/m/settings/levels"
-              className="underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-            >
-              {t("levels.settings")}
-            </Link>
-          )}
-        </span>
-        <span className="tabular-nums">
-          {t("levels.count", { count: rewards.rewards.length, max: MaxRewards })}
-        </span>
-      </div>
-      <SyncsPanel rewards={rewards} canEdit={canEdit} settings={settings} />
+      {!settings && (
+        <p className="text-muted-foreground text-sm">
+          {t("levels.mode", {
+            mode: t(rewards.mode === "replace" ? "levels.mode.replace" : "levels.mode.stack"),
+          })}
+        </p>
+      )}
+      <SyncsPanel rewards={rewards} canEdit={canEdit} />
       {canEdit && <AddForm rewards={rewards} />}
       {remove.isError && <Problem error={remove.error} />}
+      <p className="-mb-4 self-end text-muted-foreground text-sm tabular-nums">
+        {t("levels.count", { count: rewards.rewards.length, max: MaxRewards })}
+      </p>
       {rewards.rewards.length === 0 ? (
         <p className="rounded-lg border p-6 text-center text-muted-foreground text-sm">
           {t("levels.none")}
@@ -168,16 +184,13 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
   );
 }
 
-/** The role syncs waiting, whether they run (off: with the setting, for who can open it), and for
- * levels.rewards Resync. */
+/** The role syncs waiting, whether they run, and for levels.rewards Resync. */
 function SyncsPanel({
   rewards,
   canEdit,
-  settings,
 }: {
   readonly rewards: Rewards;
   readonly canEdit: boolean;
-  readonly settings: boolean;
 }) {
   const { outbox, syncs } = rewards;
   return (
@@ -190,17 +203,7 @@ function SyncsPanel({
             : t("levels.syncs.pending", { due: outbox.due, retrying: outbox.retrying })}
         </span>
         {syncs === SyncsShadow && <Badge variant="secondary">{t("levels.syncs.shadow")}</Badge>}
-        {syncs === SyncsOff && (
-          <Badge variant="secondary" asChild={settings}>
-            {settings ? (
-              <Link to="/m/settings/levels#reward_roles" className="underline underline-offset-2">
-                {t("levels.syncs.off")}
-              </Link>
-            ) : (
-              t("levels.syncs.off")
-            )}
-          </Badge>
-        )}
+        {syncs === SyncsOff && <Badge variant="secondary">{t("levels.syncs.off")}</Badge>}
       </div>
       {canEdit && <ResyncButton label="levels.resync" />}
     </section>

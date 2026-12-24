@@ -3,7 +3,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import type { MessageEntry, Messages } from "@/api/gen/modlog";
 import { fileSize } from "@/app/message-model";
 import { fakeApi, me, renderApp } from "@/test/app";
-import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { expectNoEnglish, renderedTexts } from "@/test/pseudo";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -96,7 +96,7 @@ describe("messages page in en-XA", () => {
         me: () =>
           Promise.resolve(
             me({
-              sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }],
+              sections: [{ name: "modlog", title: "Logging", cap: "dashboard.use" }],
               caps: ["dashboard.use", "modlog.files.remove"],
             }),
           ),
@@ -113,13 +113,14 @@ describe("messages page in en-XA", () => {
       }),
       { path: "/m/modlog/messages", sections: [section] },
     );
-    await screen.findByRole("heading", { name: pseudo("Messages"), level: 1 });
+    await screen.findByRole("heading", { name: "Logging", level: 1 });
     await screen.findByText("build.log");
     const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     // Data shown as it comes: the server's section title, names, text, files, times.
     const data = [
       "Messages",
       "Rowan",
+      "Logging",
       "Helper",
       "sora",
       "#general",

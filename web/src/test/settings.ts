@@ -1,4 +1,4 @@
-import type { Modules } from "@/api/gen/dashboard";
+import { type Modules, PathModules } from "@/api/gen/dashboard";
 import type { Channel, Field, Group, Item, Role } from "@/api/gen/settingsapi";
 
 /** A field of `kind` with every member a test doesn't name at its empty value. */
@@ -380,10 +380,11 @@ export function modulesGroupFixture(readOnly = false, over: Partial<Group> = {})
   });
 }
 
-/** GET /api/modules: antispam running in Shadow and stored On, tags Off, modlog posting two
- * categories; one problem. */
+/** GET /api/modules: antispam running in Shadow and stored On, tags On and stored Off with a problem
+ * and a part in Shadow, modlog On. */
 export function modulesFixture(available = true): Modules {
   return {
+    version: 3,
     features: [
       {
         name: "antispam",
@@ -391,12 +392,8 @@ export function modulesFixture(available = true): Modules {
         modes: ["off", "shadow", "on"],
         running: "shadow",
         stored: "on",
-        since: "2026-12-18T10:00:00Z",
-        state: "ok",
         problems: [],
         silent: [],
-        posting: null,
-        group: "antispam",
         offNote: "Off leaves the honeypot notice posted.",
         onNote: "",
       },
@@ -406,8 +403,6 @@ export function modulesFixture(available = true): Modules {
         modes: ["off", "on"],
         running: "on",
         stored: "off",
-        since: null,
-        state: "degraded",
         problems: [
           {
             state: "degraded",
@@ -418,30 +413,34 @@ export function modulesFixture(available = true): Modules {
             part: "",
           },
         ],
-        silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],
-        posting: null,
-        group: "tags",
+        silent: [{ key: "github.hints", name: "Issue hints", label: "Issue hints: Shadow" }],
         offNote: "",
         onNote: "Answers prefix commands and /tag.",
       },
       {
         name: "modlog",
-        label: "Mod log",
+        label: "Logging",
         modes: ["off", "on"],
         running: "on",
         stored: "on",
-        since: null,
-        state: "ok",
         problems: [],
         silent: [],
-        posting: ["Messages", "Moderation"],
-        group: "",
         offNote: "",
         onNote: "",
       },
     ],
-    problems: ["bogus is not a setting"],
-    services: [{ name: "logpost", label: "Log posts", state: "ok", problems: [] }],
+    problems: [],
     restart: { available, startedAt: "2026-12-18T10:00:00Z" },
   };
 }
+
+/** What the frame of every page asks of the settings (the modes, the groups) when nothing waits. */
+export const quiet: Readonly<Record<string, unknown>> = {
+  [PathModules]: {
+    version: 1,
+    features: [],
+    problems: [],
+    restart: { available: true, startedAt: "2026-12-18T10:00:00Z" },
+  } satisfies Modules,
+  "/api/m/settings/groups": { groups: [] },
+};

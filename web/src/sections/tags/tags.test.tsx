@@ -430,7 +430,7 @@ describe("tag page", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Delete faq?" });
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
     expect(sent).toEqual([{ method: "DELETE", path, body: undefined }]);
     await screen.findByText("No results.");
   });

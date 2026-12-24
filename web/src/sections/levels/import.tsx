@@ -75,8 +75,7 @@ const linkClass =
 /** /m/levels/import (levels.import). */
 export function ImportPage() {
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("levels.import.title")}</h1>
+    <div className="flex flex-col gap-6">
       <ImportForm />
       <Cutover />
     </div>
@@ -93,12 +92,7 @@ function Cutover() {
     },
     {
       text: "levels.import.step.on",
-      links: (
-        <>
-          <StepLink to="/m/settings/modules" text="levels.import.modules" />
-          <StepLink to="/m/settings/levels" text="levels.settings" />
-        </>
-      ),
+      links: <StepLink to={rewardsPage} text="levels.rewards" />,
     },
     { text: "levels.import.step.stop", links: null },
     { text: "levels.import.step.import", links: null },

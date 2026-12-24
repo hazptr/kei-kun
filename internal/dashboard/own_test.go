@@ -25,12 +25,12 @@ func TestMeSections(t *testing.T) {
 		want  string
 	}{
 		{true, `{"user":{"id":"4","name":"root","avatar":"","admin":true},` +
-			`"caps":["dashboard.audit","dashboard.health","dashboard.setup","dashboard.use"],"csrfToken":"","sections":[` +
+			`"caps":["dashboard.audit","dashboard.features","dashboard.health","dashboard.setup","dashboard.use"],"csrfToken":"","sections":[` +
 			`{"name":"rules","title":"Rules","cap":"dashboard.setup"},{"name":"things","title":"Things","cap":"dashboard.use"},` +
-			`{"name":"empty","title":"Empty","cap":"dashboard.use"}],"app":"2397318d356b5996"}`},
+			`{"name":"empty","title":"Empty","cap":"dashboard.use"}],"features":[],"app":"2397318d356b5996"}`},
 		{false, `{"user":{"id":"4","name":"root","avatar":"","admin":false},` +
 			`"caps":["dashboard.audit","dashboard.health","dashboard.use"],"csrfToken":"","sections":[` +
-			`{"name":"things","title":"Things","cap":"dashboard.use"},{"name":"empty","title":"Empty","cap":"dashboard.use"}],"app":"2397318d356b5996"}`},
+			`{"name":"things","title":"Things","cap":"dashboard.use"},{"name":"empty","title":"Empty","cap":"dashboard.use"}],"features":[],"app":"2397318d356b5996"}`},
 	} {
 		dashboard.SetGate(d, allow(webapi.Viewer{UserID: 4, Name: "root", Admin: tt.admin}))
 		rec := do(t, d, "GET", dashboard.PathMe, nil)

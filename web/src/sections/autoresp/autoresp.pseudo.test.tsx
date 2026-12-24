@@ -133,7 +133,7 @@ describe("auto responses in en-XA", () => {
       path: "/m/autoresp/import",
       sections: [section],
     });
-    await screen.findByRole("heading", { name: pseudo("Import auto responses"), level: 1 });
+    await screen.findByRole("heading", { level: 1 });
     await user.upload(
       screen.getByLabelText(pseudo("File")),
       new File(["{}"], "dry.json", { type: "application/json" }),

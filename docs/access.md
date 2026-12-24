@@ -152,7 +152,8 @@ that may change its groups.
 | `dashboard.use` | dashboard | Use the dashboard | staff | – | sensitive |
 | `dashboard.health` | dashboard | View health | staff | – | – |
 | `dashboard.audit` | dashboard | View dashboard audit | staff | – | – |
-| `dashboard.setup` | dashboard | Restart and view setup | – | – | – |
+| `dashboard.features` | dashboard | Turn features on or off | – | – | dangerous |
+| `dashboard.setup` | dashboard | View setup | – | – | – |
 | `shadowlog.view` | shadowlog | View the shadow log | staff | – | sensitive |
 | `status.view` | status | View bot status | staff | – | everyone OK |
 | `mod.cases.view` | mod | View cases | staff | – | sensitive |
@@ -184,7 +185,6 @@ that may change its groups.
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |
 | `settings.view` | settings | View settings | staff | – | – |
 | `settings.shared` | settings | Edit settings: General | staff | – | – |
-| `settings.modules` | settings | Edit settings: Features | staff | – | – |
 | `settings.antispam` | settings | Edit settings: Anti-spam | staff | – | – |
 | `settings.modlog` | settings | Edit settings: Logging | staff | – | – |
 | `settings.extensions` | settings | Edit settings: Extension list | staff | – | – |

@@ -16,16 +16,13 @@ export function LeaderboardPage() {
   const list = useSortedList<BoardRow, Leaderboard>({ key: [...boardKey, path], path });
   const people = usePagePeople(list.pages);
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("levels.board")}</h1>
-      <div className="flex flex-col gap-4">
-        <SearchBox
-          label={t("levels.board.search")}
-          value={q}
-          onSearch={(next, replace) => setParams(searchParams(next), { replace })}
-        />
-        <ListState list={list}>{(items) => <BoardTable items={items} people={people} />}</ListState>
-      </div>
+    <div className="flex flex-col gap-4">
+      <SearchBox
+        label={t("levels.board.search")}
+        value={q}
+        onSearch={(next, replace) => setParams(searchParams(next), { replace })}
+      />
+      <ListState list={list}>{(items) => <BoardTable items={items} people={people} />}</ListState>
     </div>
   );
 }

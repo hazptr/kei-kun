@@ -1,33 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router";
 import type { ImportLine, ImportReport as Report } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { useSession } from "@/app/session";
 import { list, type MessageId, t } from "@/app/strings";
 import { type ImportColumn, ImportFlow, ImportReport } from "@/components/import";
 import { Badge } from "@/components/ui/badge";
-import { BackLink } from "./back";
-import { capImport, importBody, importFormats, importPath, listKey, listPath } from "./model";
+import { importBody, importFormats, importPath, listKey, listPath } from "./model";
 
 // The tags import (tags.import) on the shared import flow: Carl-bot's tags or a kei-kun export,
 // Replace differing tags, and the report's columns: the action, the tag, and what was translated
 // and why a body needs review.
 
-/** /m/tags/import; the list for a viewer without tags.import. */
+/** /m/tags/import (tags.import). */
 export function ImportPage() {
-  const canImport = useSession().me.caps.includes(capImport);
-  return canImport ? <TagsImport /> : <Navigate to={listPath} replace />;
-}
-
-function TagsImport() {
   const api = useApi();
   const queryClient = useQueryClient();
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <h1 className="font-semibold text-2xl">{t("tags.import.title")}</h1>
-      </div>
+    <div className="flex flex-col gap-6">
       <ImportFlow
         formats={importFormats.map((f) => ({ value: f, label: t(`tags.import.format.${f}`) }))}
         replaceLabel={t("tags.import.replace")}

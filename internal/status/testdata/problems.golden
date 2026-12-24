@@ -10,11 +10,11 @@ colour: 0xe74c3c
 [Mod log · Down] inline false
 Cache unreadable
 
-[Permissions · Degraded] inline false
+[Permissions · Needs attention] inline false
 Missing: Kick Members · [Grant permissions](https://discord.com/oauth2/authorize?x=1)
 Not in the server · [Add to server](https://discord.com/oauth2/authorize?x=1)
 
-[Levels · Degraded] inline false
+[Levels · Needs attention] inline false
 <#5>: Missing permissions · <t:1796130000:R>
 @​everyone <@1\> \*x\*: # a\_b - https:​//x.example
 

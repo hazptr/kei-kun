@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Group, Patch } from "@/api/gen/settingsapi";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { channels, field, group, roles, scopesGroup } from "@/test/settings";
+import { channels, field, group, quiet, roles, scopesGroup } from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
 
@@ -13,6 +13,7 @@ vi.mock("@/app/strings", async (importOriginal) =>
 
 function render(g: Group, sent: Patch[] = []) {
   const data: Record<string, unknown> = {
+    ...quiet,
     [groupsPath]: { groups: [g] },
     [channelsPath]: { channels },
     [rolesPath]: { roles },
@@ -87,7 +88,7 @@ describe("multi-line text in en-XA", () => {
   it("shows the placeholder when empty and sends the text trimmed, not refused", async () => {
     const sent: Patch[] = [];
     const { user } = render(noticeGroup(), sent);
-    await screen.findByRole("heading", { name: "Anti-spam", level: 1 });
+    await screen.findByRole("form", { name: "Anti-spam" });
     const text = screen.getByRole("textbox", { name: "Notice text" });
     expect(text.tagName).toBe("TEXTAREA");
     expect(text.getAttribute("placeholder")).toBe(placeholder);
@@ -113,7 +114,7 @@ describe("multi-line text in en-XA", () => {
 
   it("drops a trailing newline typed onto the value in use", async () => {
     const { user } = render(noticeGroup());
-    await screen.findByRole("heading", { name: "Anti-spam", level: 1 });
+    await screen.findByRole("form", { name: "Anti-spam" });
     await user.type(screen.getByRole("textbox", { name: "Notice text" }), "{Enter}");
     expect(screen.queryByRole("region", { name: pseudo("Changes") })).toBeNull();
   });
@@ -122,7 +123,7 @@ describe("multi-line text in en-XA", () => {
 describe("settings scope line in en-XA", () => {
   it("leaves no English, keys shown", async () => {
     const { user } = render(group({ ...scopesGroup(), updatedAt: null, version: 0, via: "" }));
-    await screen.findByRole("heading", { name: "Anti-spam", level: 1 });
+    await screen.findByRole("form", { name: "Anti-spam" });
     await screen.findByText(pseudo("Change in Access"));
     await user.click(screen.getByRole("switch", { name: pseudo("Show setting IDs") }));
     expectNoEnglish(renderedTexts(), values);

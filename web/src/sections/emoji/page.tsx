@@ -64,8 +64,7 @@ export function EmojiPage() {
     refetchInterval: pollEvery(slowPollMs),
   });
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <h1 className="font-semibold text-2xl">{t("emoji.title")}</h1>
+    <div className="flex flex-col gap-6">
       {query.data !== undefined ? (
         <ListView list={query.data} />
       ) : query.isPending ? (

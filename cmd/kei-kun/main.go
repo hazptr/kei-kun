@@ -518,7 +518,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			Caps:      acc,
 			SelfCache: client.Caches, SelfREST: client.Rest,
 			Health: h, Gateway: gw, Version: version, Started: started,
-			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
+			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
@@ -710,7 +710,7 @@ func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, 
 	ds := []access.Declarer{{Name: "dashboard", Caps: dashboard.Capabilities()}}
 	mods := staticModules()
 	for i := range mods {
-		if m := &mods[i]; len(m.st.Capabilities)+len(m.st.Scopes) > 0 {
+		if m := &mods[i]; m.declares() {
 			ds = append(ds, access.Declarer{Name: m.name, Caps: m.st.Capabilities, Scopes: m.st.Scopes})
 		}
 	}
@@ -737,6 +737,9 @@ type staticModule struct {
 	offNote core.Msg
 	onNote  core.Msg
 }
+
+// declares reports whether m declares a capability or a scope, so the Access page has a card for it.
+func (m *staticModule) declares() bool { return len(m.st.Capabilities)+len(m.st.Scopes) > 0 }
 
 // noNativeCases is core.NativeCases while the mod module isn't built.
 type noNativeCases struct{}

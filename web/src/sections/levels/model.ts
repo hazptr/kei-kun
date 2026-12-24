@@ -36,9 +36,6 @@ import {
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/levels";
 
-/** The app's path of the Leaderboard page. */
-export const boardPage = "/m/levels/leaderboard";
-
 /** The query key of the leaderboard. */
 export const boardKey = ["levels", "leaderboard"] as const;
 
@@ -197,9 +194,6 @@ export function compareReward(amari: number, ours: number): RewardCompare {
   return amari === ours ? "match" : "differs";
 }
 
-/** The app's path of the Level cards page. */
-export const cardsPage = "/m/levels/cards";
-
 /** The capability that changes how the cards look (levels.cards). */
 export const capCards = "levels.cards";
 
@@ -246,3 +240,6 @@ export function cardPreviewUrl(
   const q = new URLSearchParams({ card, accent, background, rev: String(rev) });
   return `${apiBase}${PathCardPreview}?${q.toString()}`;
 }
+
+/** The settings of the levels group edited on the Rewards tab. */
+export const rewardSettings: readonly string[] = ["reward_roles", "reward_mode"];

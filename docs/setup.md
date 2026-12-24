@@ -216,11 +216,11 @@ holds and why.
 ## Going live
 
 Every feature module starts **Off** on a fresh install: the bot connects, serves the dashboard and
-`/status`, and does nothing else. Turn modules on from the dashboard's **Features** page (Settings →
-Modules), one row per module with Off, On, and Shadow where the module has it
-([architecture.md](architecture.md#module-modes)). A change applies at the next start: the page's
-banner names the modules it changes and offers **Restart** (or *Save and restart*) to whoever holds
-`dashboard.setup`, when `RESTART_POLICY` lets Docker start the bot again
+`/status`, and does nothing else. Turn a feature on from its page on the dashboard, with the
+switch beside its name: Off, On, and Shadow where the module has it
+([architecture.md](architecture.md#module-modes)). A change applies at the next start: a notice
+names the changes that wait and offers **Restart** to whoever holds
+`dashboard.features`, when `RESTART_POLICY` lets Docker start the bot again
 ([operations.md](operations.md#restart)).
 
 A safe order: logging (`modlog`) and moderation (`mod`) On; anti-spam in **Shadow** first: it

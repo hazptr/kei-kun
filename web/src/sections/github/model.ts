@@ -19,7 +19,7 @@ import type { Group } from "@/api/gen/settingsapi";
 import { pollMs } from "@/app/query";
 import type { FieldErrors } from "@/components/field-errors";
 
-// The GitHub section's requests, its links to GitHub and what the setup page derives. The server
+// The GitHub section's requests, its links to GitHub and what the Filing tab derives. The server
 // is authoritative on every limit.
 
 /** The capability connecting and testing needs, and the one the forms' switches need. */
@@ -41,6 +41,9 @@ export const formsKey = ["github", "forms"] as const;
 
 /** The settings group the forms' switches are in, and its setting. */
 export const filingGroup = "filing";
+
+/** The page of the account and who may file. */
+export const filingPage = "/m/github/filing";
 export const formsField = "forms";
 
 /** Poll interval while GitHub's answer is on its way. */

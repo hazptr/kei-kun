@@ -55,7 +55,7 @@ function render() {
 describe("emoji page in en-XA", () => {
   it("leaves no English on the list, the pause and Paste's rows", async () => {
     const { user } = render();
-    await screen.findByRole("heading", { name: pseudo("Emoji"), level: 1 });
+    await screen.findByRole("heading", { name: "Emoji", level: 1 });
     await screen.findByText("wave");
     const time = new Date("2026-12-21T14:05:09Z").toLocaleTimeString(undefined, {
       hour: "2-digit",

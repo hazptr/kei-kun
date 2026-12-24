@@ -86,11 +86,19 @@
   "@cap_audit_help": {
     "description": "Capability help (dashboard.audit)."
   },
-  "cap_setup": "Restart and view setup",
+  "cap_features": "Turn features on or off",
+  "@cap_features": {
+    "description": "Permission label (dashboard.features): change a feature's mode and restart the bot."
+  },
+  "cap_features_help": "Set features to Off, Shadow or On, and restart the bot.",
+  "@cap_features_help": {
+    "description": "Permission help (dashboard.features)."
+  },
+  "cap_setup": "View setup",
   "@cap_setup": {
     "description": "Permission label (dashboard.setup): server links and deployment details."
   },
-  "cap_setup_help": "Restart the bot; see its server links, listen address, web folder and listen error.",
+  "cap_setup_help": "See the bot's server links, listen address, web folder and listen error.",
   "@cap_setup_help": {
     "description": "Permission help (dashboard.setup)."
   },

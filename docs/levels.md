@@ -530,8 +530,7 @@ per member in one message per channel, which an image each would drown out.
 
 ## Dashboard
 
-The Levels section, under `dashboard.use`, with **Leaderboard** and **Rewards** under it in the
-navigation (`/m/levels` opens the first). Listed while the module runs (not while it is down for invalid settings).
+The Levels [page](dashboard.md#feature-pages)'s tabs besides Settings, under `dashboard.use`. There while the module runs (not while it is down for invalid settings).
 
 - **Leaderboard** (`/m/levels/leaderboard`): the members `/leaderboard` lists, in its order and with
   its ranks: place, name (opening the member page), level, XP and, on a wide screen, messages (none
@@ -541,9 +540,9 @@ navigation (`/m/levels` opens the first). Listed while the module runs (not whil
 - **Rewards** (`/m/levels/rewards`): the rewards by level, each with its role (colour and name;
   "Deleted role <id>" for one gone from the server) and, when the bot can't give it, its state:
   *Above the bot*, *Managed* or *Deleted* (skipped at sync, as [Role rewards](#role-rewards) says).
-  Above them the reward mode in force (`reward_mode`, "Reward roles kept: All reached" or "Highest
-  only"; a *Settings* link opens the Levels settings for a viewer with the settings section) and
-  the count against the limit (`5 / 100`).
+  Above them the reward settings (`reward_mode` and the others about rewards), which change here and not on the
+  Settings tab; a viewer without `settings.view` reads the mode in force ("Reward roles kept: All
+  reached" or "Highest only"). The list has the count against the limit (`5 / 100`).
 - Holders of `levels.rewards` also get **Add reward** (a level and a role) and a *Remove* button
   per reward, which asks first. The role picker lists the server's roles highest first; those the
   viewer can't add are listed disabled with the reason: *managed*, *above the bot*, *above your

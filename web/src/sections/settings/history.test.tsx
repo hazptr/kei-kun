@@ -360,7 +360,7 @@ describe("restoring a revision", () => {
     refuse = false;
     await user.selectOptions(screen.getByLabelText("Mode"), "a");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findAllByText("Saved: revision 10");
+    await screen.findAllByText("Saved");
     expect(sent[1]).toEqual({ baseVersion: 9, values: { count: 7 }, reset: ["wait"] });
     expect(screen.queryByText("Revision 5: filled in, not saved")).toBeNull();
   });
@@ -471,7 +471,7 @@ describe("restoring a revision", () => {
 
   it("does nothing for a viewer who can't save the group", async () => {
     const { calls } = open("/m/settings/antispam?restore=5", { revisions }, []);
-    await screen.findByRole("heading", { level: 1, name: "Anti-spam" });
+    await screen.findByRole("form", { name: "Anti-spam" });
     expect(calls).not.toContain(revisionPath("antispam", 5));
     expect(screen.queryByText("Revision 5: filled in, not saved")).toBeNull();
   });

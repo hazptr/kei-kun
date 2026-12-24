@@ -206,21 +206,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "github",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
-				Section: repos, MaxItems: maxRepositories,
-			}),
-			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
-			settings.Enum(keyReferenceScope, func(s *Settings) *ReferenceScope { return &s.ReferenceScope }, []settings.Choice{
-				{Value: string(ReferencesAll)}, {Value: string(ReferencesSelected)},
-			}, settings.Opts{Section: refs, When: answered}),
-			settings.Channels(keyReferenceChannels, func(s *Settings) *[]snowflake.ID { return &s.ReferenceChannels }, settings.Opts{
-				Section:      refs,
-				When:         settings.When{Key: keyReferenceScope, Values: []string{string(ReferencesSelected)}},
-				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
-			}),
-			settings.Bool(keySearch, func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
-			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, When: settings.When{Key: keySearch}}),
-			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
+			// In the page's order: what staff change first.
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
 			}, settings.Opts{Section: hints, Silent: true}),
@@ -237,6 +223,15 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Duration(keyHintWaitMemberPkg, func(s *Settings) *time.Duration { return &s.HintWaitMemberPkg }, settings.Opts{Section: hints, When: hinting}),
 			settings.Duration(keyHintWaitChanPkg, func(s *Settings) *time.Duration { return &s.HintWaitChannelPkg }, settings.Opts{Section: hints, When: hinting}),
 			settings.Int(keyHintFixedDays, func(s *Settings) *int { return &s.HintFixedDays }, settings.Opts{Section: hints, When: hinting}),
+			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
+			settings.Enum(keyReferenceScope, func(s *Settings) *ReferenceScope { return &s.ReferenceScope }, []settings.Choice{
+				{Value: string(ReferencesAll)}, {Value: string(ReferencesSelected)},
+			}, settings.Opts{Section: refs, When: answered}),
+			settings.Channels(keyReferenceChannels, func(s *Settings) *[]snowflake.ID { return &s.ReferenceChannels }, settings.Opts{
+				Section:      refs,
+				When:         settings.When{Key: keyReferenceScope, Values: []string{string(ReferencesSelected)}},
+				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
+			}),
 			settings.Enum(keyFixed, func(s *Settings) *FixedMode { return &s.Fixed }, []settings.Choice{
 				{Value: string(FixedOff)}, {Value: string(FixedTrial)}, {Value: string(FixedOn)},
 			}, settings.Opts{Section: fixed, Silent: true}),
@@ -246,6 +241,12 @@ func SettingsSpec() settings.Spec[Settings] {
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
 			settings.Bool("fixed_ping", func(s *Settings) *bool { return &s.FixedPing }, settings.Opts{Section: fixed, When: fixing}),
+			settings.Bool(keySearch, func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
+			settings.Enum(keySearchAnswers, func(s *Settings) *posthere.Answers { return &s.SearchAnswers }, posthere.Choices(), settings.Opts{Section: search, When: settings.When{Key: keySearch}}),
+			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
+				Section: repos, MaxItems: maxRepositories,
+			}),
+			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
 		},
 		Scopes: []settings.ScopeRef{
 			{Scope: ScopeReferenceLimitExempt, Section: refs},

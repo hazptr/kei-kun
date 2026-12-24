@@ -1,6 +1,6 @@
 import { CircleAlert, RotateCw, Trash2, TriangleAlert, Users } from "lucide-react";
-import { useId, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useEffect, useId, useState } from "react";
+import { useLocation, useSearchParams } from "react-router";
 import type { Access, Group } from "@/api/gen/accessapi";
 import { ListPicker } from "@/components/picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -42,6 +42,14 @@ export function AccessPage() {
   const access = useAccess();
   const [params, setParams] = useSearchParams();
   const check = params.get("check") ?? "";
+  const { hash } = useLocation();
+  const loaded = access.data !== undefined;
+  // One feature's permissions, from its page.
+  useEffect(() => {
+    if (loaded && hash !== "") {
+      document.getElementById(hash.slice(1))?.scrollIntoView?.();
+    }
+  }, [loaded, hash]);
   if (access.data === undefined) {
     return (
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -69,7 +77,7 @@ export function AccessPage() {
       />
       <GroupsCard access={a} />
       {a.declarers.map((d) => (
-        <Card key={d.name}>
+        <Card key={d.name} id={d.name}>
           <CardHeader>
             <CardTitle>
               <h2>{d.title}</h2>

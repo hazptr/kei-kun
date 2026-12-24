@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pageBody, pseudo, renderedTexts } from "@/test/pseudo";
+import { quiet } from "@/test/settings";
 import {
   importGuild,
   importReport,
@@ -70,14 +71,17 @@ describe("import page in en-XA", () => {
           const m = me({ sections: [levelsSection, settingsSection] });
           return Promise.resolve({ ...m, caps: [...m.caps, "levels.import", "settings.view"] });
         },
-        get: <T,>() =>
-          Promise.resolve(importState({ last: lastImport({ marked: false, synced: false }) }) as T),
+        get: <T,>(path: string) =>
+          Promise.resolve(
+            (quiet[path] ??
+              importState({ last: lastImport({ marked: false, synced: false }) })) as T,
+          ),
         send: <T,>(_m: string, path: string) =>
           Promise.resolve((path.endsWith("dry-run") ? report : importReport()) as T),
       }),
       { path: "/m/levels/import", sections: [section] },
     );
-    await screen.findByRole("heading", { name: pseudo("Import from Amari"), level: 1 });
+    await screen.findByRole("heading", { name: pseudo("Amari export") });
     expectNoEnglish(renderedTexts(), values);
     await user.upload(
       screen.getByLabelText(pseudo("File")),

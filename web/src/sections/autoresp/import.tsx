@@ -1,5 +1,4 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router";
 import {
   ActionConflict,
   ActionSkipped,
@@ -7,32 +6,21 @@ import {
   type ImportReport as Report,
 } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
-import { useSession } from "@/app/session";
 import { list, t } from "@/app/strings";
 import { type ImportColumn, ImportFlow, ImportReport } from "@/components/import";
 import { Badge } from "@/components/ui/badge";
-import { BackLink } from "./back";
-import { capImport, importBody, importPath, listPath, sectionKey } from "./model";
+import { importBody, importPath, listPath, sectionKey } from "./model";
 
 // The auto responses import (autoresp.import) on the shared import flow: Carl-bot's triggers,
 // Replace differing rules, and the report's columns: the action, the rule, and why it was left
 // out or comes switched off, and what was translated.
 
-/** /m/autoresp/import; the list for a viewer without autoresp.import. */
+/** /m/autoresp/import (autoresp.import). */
 export function ImportPage() {
-  const canImport = useSession().me.caps.includes(capImport);
-  return canImport ? <RulesImport /> : <Navigate to={listPath} replace />;
-}
-
-function RulesImport() {
   const api = useApi();
   const queryClient = useQueryClient();
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <h1 className="font-semibold text-2xl">{t("autoresp.import.title")}</h1>
-      </div>
+    <div className="flex flex-col gap-6">
       <ImportFlow
         formats={[{ value: "carl", label: t("autoresp.import.format.carl") }]}
         replaceLabel={t("autoresp.import.replace")}

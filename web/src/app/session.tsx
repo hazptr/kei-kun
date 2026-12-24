@@ -25,6 +25,10 @@ interface Session {
   readonly signOut: () => boolean;
   /** Has `ask` called instead of signing out, with what does it; gives what takes that back. */
   readonly holdSignOut: (ask: (signOut: () => void) => void) => () => void;
+  /** Whether something does, a form with unsaved changes; calls back when that changes. No state: the
+   * page isn't rendered again for the first change in a form. */
+  readonly isHeld: () => boolean;
+  readonly onHeld: (changed: () => void) => () => void;
   readonly signingOut: boolean;
   readonly signOutError: unknown;
 }
@@ -137,11 +141,23 @@ export function AuthGate() {
   });
 
   const held = useRef<((signOut: () => void) => void) | null>(null);
-  const holdSignOut = useCallback((ask: (signOut: () => void) => void) => {
-    held.current = ask;
+  const heldChanged = useRef(new Set<() => void>());
+  const isHeld = useCallback(() => held.current !== null, []);
+  const onHeld = useCallback((changed: () => void) => {
+    heldChanged.current.add(changed);
     return () => {
-      held.current = null;
+      heldChanged.current.delete(changed);
     };
+  }, []);
+  const holdSignOut = useCallback((ask: (signOut: () => void) => void) => {
+    const hold = (next: typeof ask | null) => {
+      held.current = next;
+      for (const changed of heldChanged.current) {
+        changed();
+      }
+    };
+    hold(ask);
+    return () => hold(null);
   }, []);
 
   const data = me.data;
@@ -163,10 +179,12 @@ export function AuthGate() {
               return ask !== null;
             },
             holdSignOut,
+            isHeld,
+            onHeld,
             signingOut: logout.isPending,
             signOutError: logout.error,
           },
-    [data, outdated, holdSignOut, logout.mutate, logout.isPending, logout.error],
+    [data, outdated, holdSignOut, isHeld, onHeld, logout.mutate, logout.isPending, logout.error],
   );
 
   const next = withoutSignin(location.pathname, location.search, location.hash);

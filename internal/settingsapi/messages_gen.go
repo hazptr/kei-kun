@@ -75,11 +75,11 @@ func msgCapProtected() core.Msg {
 	}
 }
 
-// msgCapProtectedHelp: "Change protected settings: which features are on, log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories."
+// msgCapProtectedHelp: "Change protected settings: log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories."
 func msgCapProtectedHelp() core.Msg {
 	return core.Msg{
 		ID:      "settingsapi.cap_protected_help",
-		Pattern: "Change protected settings: which features are on, log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories.",
+		Pattern: "Change protected settings: log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories.",
 	}
 }
 

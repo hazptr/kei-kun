@@ -120,7 +120,7 @@ describe("tags section in en-XA", () => {
   it("leaves no English in the list", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now });
     render("/m/tags");
-    await screen.findByRole("heading", { name: pseudo("Tags"), level: 1 });
+    await screen.findByRole("heading", { name: "Tags", level: 1 });
     await screen.findByText("read the pins");
     await waitFor(() => expect(document.body.textContent).toContain("Helper"));
     expectNoEnglish(renderedTexts(), values);
@@ -202,7 +202,7 @@ describe("tags section in en-XA", () => {
       }),
       { path: "/m/tags/import", sections: [section] },
     );
-    await screen.findByRole("heading", { name: pseudo("Import tags"), level: 1 });
+    await screen.findByRole("heading", { name: "Tags", level: 1 });
     await user.upload(
       screen.getByLabelText(pseudo("File")),
       new File(["{}"], "dry.json", { type: "application/json" }),

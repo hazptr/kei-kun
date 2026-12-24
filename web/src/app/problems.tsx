@@ -5,18 +5,10 @@ import type { HealthFix, HealthProblem, HealthValue } from "@/api/gen/dashboard"
 import { CopyLinkButton } from "@/components/copy-link";
 import { Button } from "@/components/ui/button";
 import { useNow } from "./clock";
+import { hasSection, settingsTab, useSettingsPage } from "./features";
 import { formatStarted } from "./format";
-import { visibleSections } from "./sections";
 import { useSession } from "./session";
 import { relativeTime, t } from "./strings";
-
-/** A settings group's page, at `key` when one is given. */
-export function groupPage(group: string, key = ""): string {
-  if (group === "access") {
-    return "/access";
-  }
-  return `/m/settings/${group}${key === "" ? "" : `#${key}`}`;
-}
 
 /** The fixes of problems the viewer can use, each once: they often share one. */
 function fixesOf(problems: readonly HealthProblem[], settings: boolean): HealthFix[] {
@@ -33,23 +25,7 @@ function fixesOf(problems: readonly HealthProblem[], settings: boolean): HealthF
 /** Whether the viewer has the settings pages. */
 export function useSettings(): boolean {
   const { me } = useSession();
-  return visibleSections(me).some((s) => s.name === "settings");
-}
-
-interface ProblemsProps {
-  readonly problems: readonly HealthProblem[];
-  /** The element naming the module, part of the invite buttons' names. */
-  readonly titleId: string;
-}
-
-/** What is wrong with a module, a line each, then where to fix it. */
-export function Problems({ problems, titleId }: ProblemsProps) {
-  return problems.length === 0 ? null : (
-    <div className="flex min-w-0 flex-col gap-2">
-      <ProblemList problems={problems} />
-      <Fixes problems={problems} titleId={titleId} />
-    </div>
-  );
+  return hasSection(me, settingsTab);
 }
 
 /** What is wrong with a module, a line each. */
@@ -66,7 +42,10 @@ export function ProblemList({ problems }: { readonly problems: readonly HealthPr
   );
 }
 
-interface FixesProps extends ProblemsProps {
+interface FixesProps {
+  readonly problems: readonly HealthProblem[];
+  /** The element naming the module, part of the invite buttons' names. */
+  readonly titleId: string;
   /** Shown when the viewer has none of the fixes, or there is none. */
   readonly otherwise?: ReactNode;
 }
@@ -74,6 +53,7 @@ interface FixesProps extends ProblemsProps {
 /** Where the viewer fixes the problems: the invite link, the settings. */
 export function Fixes({ problems, titleId, otherwise = null }: FixesProps) {
   const fixes = fixesOf(problems, useSettings());
+  const page = useSettingsPage();
   if (fixes.length === 0) {
     return otherwise;
   }
@@ -84,7 +64,7 @@ export function Fixes({ problems, titleId, otherwise = null }: FixesProps) {
           <InviteFix key={f.invite} fix={f} titleId={titleId} />
         ) : (
           <Button key={f.group} asChild size="sm" variant="outline">
-            <Link to={groupPage(f.group, f.key)}>{t("health.settings", { title: f.title })}</Link>
+            <Link to={page(f.group, f.key)}>{t("health.settings", { title: f.title })}</Link>
           </Button>
         ),
       )}

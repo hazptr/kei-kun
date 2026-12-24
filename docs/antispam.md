@@ -91,7 +91,7 @@ the title.
 
 ### Hits on the dashboard
 
-**Anti-spam** (`/m/antispam/hits`), for holders of `antispam.hits`, lists the hits newest first in every
+**Anti-spam → Honeypot hits** (`/m/antispam/hits`), for holders of `antispam.hits`, lists the hits newest first in every
 mode, Off too: when, the member (opening their [member page](dashboard.md#member-page)), the message and
 its files, the action and the case. The action has a badge:
 
@@ -425,7 +425,7 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
 ## Shadow mode
 
 Anti-spam's shadow mode is its **module mode** Shadow ([ADR 0020](adr/0020-module-modes.md); the
-`modules` group's `antispam` key, Off by default, set on the dashboard's Features page and applied at
+`modules` group's `antispam` key, Off by default, set on its page on the dashboard and applied at
 the next start). In Shadow anti-spam takes **no action on Discord**: no ban,
 unban, timeout or delete, no case, no role ping. Everything else still happens: detection, the
 `honeypot_hits` row (with `shadow = true`), the process log line and the grey `… skipped (Shadow)` alert. Repeats

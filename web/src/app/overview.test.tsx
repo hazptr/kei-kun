@@ -4,6 +4,7 @@ import type { Me, ModuleStatus, Status } from "@/api/gen/dashboard";
 import {
   apiError,
   fakeApi,
+  feature,
   host,
   me,
   moduleRow,
@@ -56,15 +57,27 @@ const settingFix = (name: string, key: string, title: string) => ({
 const inviteFix = { invite, join: false, group: "", key: "", title: "" };
 
 const settingsSection = { name: "settings", title: "Settings", cap: "settings.view" };
+const tabbed = { tabs: [{ path: "list", label: "tags.title", page: () => <p>List</p> }] } as const;
 const sections: Section[] = [
-  { name: "settings", routes: [{ path: ":group", element: <p>Group page</p> }] },
-  { name: "tags", routes: [{ index: true, element: <p>Tags page</p> }] },
+  { name: "antispam", ...tabbed },
+  { name: "extlookup", tabs: [] },
+  { name: "levels", tabs: [] },
+  { name: "github", tabs: [] },
+  {
+    name: "settings",
+    featureTab: () => null,
+    routes: [{ path: ":group", element: <p>Group page</p> }],
+  },
+  { name: "tags", ...tabbed },
 ];
 /** A viewer with the settings and the tags pages. */
 const editor = () =>
   me({
     caps: ["dashboard.health", "dashboard.use", "settings.view"],
     sections: [settingsSection, { name: "tags", title: "Tags", cap: "dashboard.use" }],
+    features: ["tags", "antispam", "levels", "github", "extlookup"].map((name) =>
+      feature({ name }),
+    ),
   });
 
 /** The overview over `modules`, for `viewer`. */
@@ -81,7 +94,7 @@ function show(modules: ModuleStatus[], over: Partial<Status> = {}, viewer: Me = 
 const verdict = async () => (await screen.findAllByRole("heading", { level: 2 }))[0] as HTMLElement;
 const items = (name: string) =>
   [...screen.getByRole("list", { name, hidden: true }).children] as HTMLElement[];
-const problems = () => items("Problems");
+const problems = () => items("Needs attention");
 const heading = (row: HTMLElement | undefined) =>
   within(row as HTMLElement).getByRole("heading", { level: 3, hidden: true }).textContent;
 /** A feature's details button. */
@@ -158,13 +171,13 @@ describe("the verdict", () => {
       moduleRow({ module: "access" }),
     ]);
     expect((await verdict()).textContent).toBe("All OK");
-    expect(screen.queryByRole("list", { name: "Problems" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
     expect(screen.queryByText("Down")).toBeNull();
   });
 
-  it("counts problems, Down first, then invite fixes, then the report's order", async () => {
+  it("counts what needs someone, Down first, then invite fixes, then the report's order", async () => {
     show([busy, github, down, permissions]);
-    expect((await verdict()).textContent).toBe("5 problems");
+    expect((await verdict()).textContent).toBe("4 need attention");
     expect(problems().map(heading)).toEqual(["Levels", "Permissions", "Anti-spam", "GitHub"]);
     const lines = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)
@@ -180,9 +193,9 @@ describe("the verdict", () => {
     ]);
   });
 
-  it("says 1 problem for one", async () => {
+  it("says so for one", async () => {
     show([permissions]);
-    expect((await verdict()).textContent).toBe("1 problem");
+    expect((await verdict()).textContent).toBe("1 needs attention");
   });
 
   it("links each settings group once, at the setting", async () => {
@@ -190,8 +203,8 @@ describe("the verdict", () => {
     await verdict();
     const links = screen.getAllByRole("link", { name: / settings$/ });
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Levels settings", "/m/settings/levels#announce_channel"],
-      ["GitHub settings", "/m/settings/github#repositories"],
+      ["Levels settings", "/m/levels/settings#announce_channel"],
+      ["GitHub settings", "/m/github/settings#repositories"],
     ]);
   });
 
@@ -278,11 +291,11 @@ describe("the verdict", () => {
 
   it.each([
     ["Disconnected", "Disconnected", "Down"],
-    ["Resuming", "Resuming", "Degraded"],
-    ["Sleeping", "Unknown", "Degraded"],
+    ["Resuming", "Resuming", ""],
+    ["Sleeping", "Unknown", ""],
   ])("has a row for a gateway that is %s", async (state, label, badge) => {
     show([], { gateway: { state, latencyMs: 0 } });
-    expect((await verdict()).textContent).toBe("1 problem");
+    expect((await verdict()).textContent).toBe("1 needs attention");
     const [row] = problems();
     expect(heading(row)).toBe("Discord");
     expect(row?.textContent).toContain(label);
@@ -295,7 +308,7 @@ describe("the verdict", () => {
     doc.groups = doc.groups.map((g) => (g.id === "moderators" ? { ...g, roles: [] } : g));
     const get = <T,>() => Promise.resolve(doc as T);
     renderApp(fakeApi({ get }));
-    expect(await screen.findByText("1 problem")).toBeDefined();
+    expect(await screen.findByText("1 needs attention")).toBeDefined();
     expect(problems()[0]?.textContent).toContain("Moderators has no roles");
     expect(screen.getByRole("link", { name: "Open Access" }).getAttribute("href")).toBe("/access");
   });
@@ -338,7 +351,7 @@ describe("a status that stops coming", () => {
 
   it("keeps the problems it knew", async () => {
     const { queryClient, answer } = changing([permissions]);
-    await screen.findByText("1 problem");
+    await screen.findByText("1 needs attention");
     answer.now = () => Promise.reject(apiError(0, "network", ""));
     await refetched(queryClient, statusKey);
     expect((await verdict()).textContent).toBe("Server unreachable");
@@ -432,7 +445,7 @@ describe("the title line", () => {
 });
 
 describe("the features", () => {
-  it("link to the section, else the settings group, else the Features page", async () => {
+  it("link to their pages, a service to its settings", async () => {
     show(
       [
         moduleRow({ module: "tags", label: "Tags", mode: "on", group: "tags" }),
@@ -446,11 +459,7 @@ describe("the features", () => {
     );
     await verdict();
     const href = (row: HTMLElement) => row.querySelector("a")?.getAttribute("href");
-    expect(items("Features").map(href)).toEqual([
-      "/m/tags",
-      "/m/settings/antispam",
-      "/m/settings/modules",
-    ]);
+    expect(items("Features").map(href)).toEqual(["/m/tags", "/m/antispam", "/m/extlookup"]);
     expect(items("Services").map(href)).toEqual(["/m/settings/extensions", undefined]);
   });
 
@@ -469,7 +478,7 @@ describe("the features", () => {
         module: "antispam",
         label: "Anti-spam",
         mode: "shadow",
-        silent: [{ key: "antispam.x", label: "Notice: silent" }],
+        silent: [{ key: "antispam.x", name: "Notice", label: "Notice: silent" }],
         groups: [
           group(
             headline("Cases", text("4")),
@@ -482,7 +491,7 @@ describe("the features", () => {
           { ...queue, label: "Images", dropped: 4 },
         ],
       }),
-      moduleRow({ ...busy, mode: "off", silent: [{ key: "a.b", label: "X: silent" }] }),
+      moduleRow({ ...busy, mode: "off", silent: [{ key: "a.b", name: "X", label: "X: silent" }] }),
     ]);
     await verdict();
     const [spam, off] = items("Features");
@@ -573,7 +582,7 @@ describe("the details", () => {
       within(row)
         .getAllByRole("heading", { level: 4 })
         .map((h) => h.textContent),
-    ).toEqual([`example-org/app ${newTab}Degraded`, "Queues"]);
+    ).toEqual([`example-org/app ${newTab}Needs attention`, "Queues"]);
     const fold = within(row).getByText("Technical").closest("details");
     expect(fold?.open).toBe(false);
     expect([...(fold?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual([
@@ -628,7 +637,7 @@ describe("a viewer without health", () => {
     renderApp(
       fakeApi({ me: () => Promise.resolve(me({ caps: ["dashboard.use"] })), status: statusFn }),
     );
-    expect(await screen.findByText("No health access")).toBeDefined();
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeDefined();
     expect(screen.queryByText("All OK")).toBeNull();
     expect(statusFn).not.toHaveBeenCalled();
   });

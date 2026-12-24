@@ -5,7 +5,7 @@ import { useApi } from "@/app/api";
 import { ErrorState } from "@/app/states";
 import { t } from "@/app/strings";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PreviewProps } from "./page";
+import type { PreviewProps } from "./form";
 
 // The honeypot notice as Discord shows it (ADR 0021), from the form as it stands: the texts left
 // empty are the server's defaults for the action chosen, the counter the bans now plus the

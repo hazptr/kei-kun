@@ -2,6 +2,7 @@ package settingsapi
 
 import (
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -17,8 +18,17 @@ const (
 // capability can never edit grants. Its own routes on the Access page read and write it.
 const accessGroup = "access"
 
+// capFeatures edits the modules group: the dashboard's capability (dashboard.CapFeatures), which
+// this section doesn't import, so the modes and the restart are one permission (ADR 0032 §6).
+const capFeatures core.CapID = "dashboard.features"
+
 // CapGroup is the capability that edits group's unprotected keys.
-func CapGroup(group string) core.CapID { return core.CapID("settings." + group) }
+func CapGroup(group string) core.CapID {
+	if group == settings.ModulesGroup {
+		return capFeatures
+	}
+	return core.CapID("settings." + group)
+}
 
 // Titled is what Capabilities needs of a settings group.
 type Titled interface {
@@ -26,13 +36,14 @@ type Titled interface {
 	Title() core.Msg
 }
 
-// Capabilities are the section's declarations for groups, the access group left out: static,
+// Capabilities are the section's declarations for groups, the access group and the modules group
+// (the dashboard declares its capability) left out: static,
 // so main builds the catalog from the registry before the section exists.
 func Capabilities[G Titled](groups []G) []core.Capability {
 	staff := core.Grant{Groups: []core.GroupID{core.GroupStaff}}
 	out := []core.Capability{{ID: CapView, Label: msgCapView(), Help: msgCapViewHelp(), Default: staff}}
 	for _, g := range groups {
-		if g.Name() == accessGroup {
+		if g.Name() == accessGroup || g.Name() == settings.ModulesGroup {
 			continue
 		}
 		out = append(out, core.Capability{
@@ -44,17 +55,8 @@ func Capabilities[G Titled](groups []G) []core.Capability {
 	})
 }
 
-// missing is the 403 for a viewer without c, its label as the section declares it, or for a
-// setting's own capability as its module does.
+// missing is the 403 for a viewer without c.
 func (a *API) missing(c core.CapID) *webapi.Error {
-	if c == CapProtected {
-		return webapi.ErrMissingCapability(c, msgCapProtected())
-	}
-	for _, g := range a.groups {
-		if CapGroup(g.Name()) == c {
-			return webapi.ErrMissingCapability(c, msgCapGroup(g.Title()))
-		}
-	}
 	label, ok := a.scopes.Label(c)
 	if !ok { // never, for a registered module: main's tests check every setting's capability
 		label = core.Literal(string(c))

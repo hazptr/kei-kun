@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, RotateCw, TriangleAlert } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { CircleAlert, CircleCheck, Ghost, Puzzle, RotateCw, TriangleAlert } from "lucide-react";
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import { CapHealth, type ModuleStatus, type Status } from "@/api/gen/dashboard";
 import { Button } from "@/components/ui/button";
@@ -11,11 +19,13 @@ import { cn } from "@/lib/utils";
 import { CapUse, moderatorsEmpty, useAccess } from "./access-model";
 import { ApiError, CodeNetwork, useApi } from "./api";
 import { useNow } from "./clock";
+import { hasSection, modeOff, modeOn, modeShadow, shadowLogTab, useFeaturePages } from "./features";
 import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
 import { Dot, StateBadge } from "./health";
+import { ModeProblems, ModeState, RestartNotice, unreadable, useModules, waits } from "./modes";
 import { FeaturesCard, ServicesCard, toggleId } from "./overview-modules";
 import { Fixes, ProblemList } from "./problems";
-import { pollMs, statusKey } from "./query";
+import { pollMs, sessionPollMs, statusKey } from "./query";
 import { useSession } from "./session";
 import { ErrorState, errorText } from "./states";
 import { Steady } from "./steady";
@@ -29,14 +39,16 @@ export const statusTimeoutMs = 16_000;
 export function OverviewPage() {
   const { me } = useSession();
   // The access document, for the empty Moderators group; a failure shows nothing here.
-  const access = useAccess(me.caps.includes(CapUse));
+  const access = useAccess({ enabled: me.caps.includes(CapUse), every: sessionPollMs });
   const noModerators = access.data !== undefined && moderatorsEmpty(access.data);
   if (!me.caps.includes(CapHealth)) {
     return (
       <div className="mx-auto flex max-w-6xl flex-col gap-4 md:gap-6">
         <h1 className="font-semibold text-2xl">{t("overview.title")}</h1>
+        <RestartNotice />
+        <ModeProblems />
         {noModerators && <Verdict rows={[moderatorsRow()]} />}
-        <p className="text-muted-foreground text-sm">{t("overview.noHealth")}</p>
+        <ModesCard />
       </div>
     );
   }
@@ -139,6 +151,8 @@ function StatusView({ status, lost, noModerators }: StatusViewProps) {
 
   const features = status.modules.filter((m) => m.mode !== "");
   const services = status.modules.filter((m) => m.mode === "");
+  const pages = useFeaturePages();
+  const rows = verdictRows(status, noModerators, details);
   const { state, latencyMs } = status.gateway;
   const dim = lost !== undefined && "opacity-60";
   return (
@@ -171,14 +185,16 @@ function StatusView({ status, lost, noModerators }: StatusViewProps) {
           <Fact label={t("overview.version")} value={status.version} />
         </div>
       </div>
-      <Verdict rows={verdictRows(status, noModerators, details)} lost={lost} headRef={verdict} />
+      <RestartNotice />
+      <ModeProblems />
+      <Standing modules={features} rows={rows} lost={lost} headRef={verdict} />
       <div
         className={cn(
           "grid items-start gap-4 md:gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]",
           dim,
         )}
       >
-        <FeaturesCard modules={features} open={open} onToggle={toggle} />
+        <FeaturesCard modules={features} pages={pages} open={open} onToggle={toggle} />
         {services.length > 0 && (
           <ServicesCard
             modules={services}
@@ -205,7 +221,10 @@ function Fact({ label, value }: { readonly label: string; readonly value: string
 interface VerdictRow {
   readonly key: string;
   readonly label: string;
-  /** "degraded" or "down"; "" for what no health covers: no badge. */
+  /** Whether it is a feature's. */
+  readonly feature: boolean;
+  /** "degraded" or "down"; "" for what no health covers. Down has a badge: that the rest needs
+   * attention is what the list says. */
   readonly state: string;
   readonly problems: ModuleStatus["problems"];
   /** Shown where the viewer has no fix. */
@@ -220,6 +239,7 @@ const said = (state: string, text: string): ModuleStatus["problems"] => [
 const moderatorsRow = (): VerdictRow => ({
   key: " moderators",
   label: t("access.title"),
+  feature: false,
   state: "",
   problems: said("degraded", t("access.moderatorsEmpty")),
   otherwise: (
@@ -249,15 +269,17 @@ function verdictRows(
     rows.push({
       key: " gateway",
       label: t("overview.gateway"),
+      feature: false,
       state,
       problems: said(state, gatewayLabel(gateway.state)),
     });
   }
   for (const m of modules) {
-    if (m.mode !== "off" && m.state !== "ok") {
+    if (m.mode !== modeOff && m.state !== "ok") {
       rows.push({
         key: m.module,
         label: m.label,
+        feature: m.mode !== "",
         state: m.state,
         problems: m.problems,
         otherwise: (
@@ -272,6 +294,112 @@ function verdictRows(
     rows.push(moderatorsRow());
   }
   return rows.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The features' names and modes, for who may not see the health report. */
+function ModesCard() {
+  const pages = useFeaturePages();
+  const modules = useModules().data?.features;
+  return pages.length === 0 ? null : (
+    <Card className="gap-0 py-0">
+      <h2 className="border-b px-4 py-3 font-medium text-base">{t("overview.features")}</h2>
+      <ul aria-label={t("overview.features")} className="divide-y">
+        {pages.map(({ feature: f, section }) => {
+          const Icon = section.icon ?? Puzzle;
+          return (
+            <li key={f.name}>
+              <Link
+                to={`/m/${f.name}`}
+                className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 outline-none hover:bg-muted/30 hover:underline hover:underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              >
+                <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 wrap-anywhere font-medium text-sm">{f.title}</span>
+                <ModeState mode={f.mode} next={modules?.find((m) => m.name === f.name)?.stored} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+/** What is only logged: features in Shadow, and parts of those that are On. */
+function InShadow({
+  modules,
+  headRef,
+}: {
+  readonly modules: readonly ModuleStatus[];
+  readonly headRef: VerdictProps["headRef"];
+}) {
+  const { me } = useSession();
+  const linked = hasSection(me, shadowLogTab);
+  const names = modules.flatMap((m) =>
+    m.mode === modeShadow
+      ? [{ key: m.module, module: m.module, name: m.label }]
+      : m.mode === modeOn
+        ? m.silent.map((s) => ({ key: s.key, module: m.module, name: s.name }))
+        : [],
+  );
+  return (
+    <Card role="status" className="min-h-14 flex-row items-start gap-3 px-4 py-3 ring-amber-500/40">
+      <Ghost aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-400" />
+      <div className="flex min-w-0 flex-col">
+        <h2
+          ref={headRef}
+          tabIndex={-1}
+          className="wrap-anywhere font-medium text-base leading-6 outline-none"
+        >
+          {t("overview.inShadow")}{" "}
+          {names.map((x, i) => (
+            <Fragment key={x.key}>
+              {i > 0 && ", "}
+              {linked ? (
+                <Link
+                  to={`/m/${x.module}/${shadowLogTab}`}
+                  className="underline underline-offset-4 pointer-coarse:py-2.5"
+                >
+                  {x.name}
+                </Link>
+              ) : (
+                x.name
+              )}
+            </Fragment>
+          ))}
+        </h2>
+        <p className="text-muted-foreground text-sm">{t("overview.notPosted")}</p>
+      </div>
+    </Card>
+  );
+}
+
+/** The page's first answer: what needs someone, what is only logged, or All OK, which it isn't
+ * while a mode waits for a restart or doesn't read: the notice over it says so. */
+function Standing({
+  modules,
+  ...verdict
+}: VerdictProps & { readonly modules: readonly ModuleStatus[] }) {
+  const modes = useModules().data;
+  const noticed =
+    modes !== undefined && (modes.features.some(waits) || unreadable(modes).length > 0);
+  if (verdict.lost === undefined && verdict.rows.length === 0) {
+    if (modules.some((m) => m.mode === modeShadow || (m.mode === modeOn && m.silent.length > 0))) {
+      return <InShadow modules={modules} headRef={verdict.headRef} />;
+    }
+    if (noticed) {
+      return null;
+    }
+  }
+  return <Verdict {...verdict} />;
+}
+
+/** How many of the rows below need someone. */
+function headline(rows: readonly VerdictRow[]): string {
+  const count = rows.length;
+  if (rows.every((r) => r.feature)) {
+    return count === 1 ? t("overview.feature") : t("overview.featuresNeed", { count });
+  }
+  return count === 1 ? t("overview.problem") : t("overview.problems", { count });
 }
 
 interface VerdictProps {
@@ -291,20 +419,14 @@ const headTone = {
   bad: "bg-red-500/10",
 } as const;
 
-/** The page's answer, of the same height whatever it is: why the page no longer knows, All OK, or
+/** What needs someone, of the same height whatever it is: why the page no longer knows, All OK, or
  * what is wrong and where to fix it. */
 function Verdict({ rows, lost, headRef }: VerdictProps) {
   const now = useNow();
   const down = lost !== undefined || rows.some((r) => r.state === "down");
   const tone = down ? "bad" : rows.length > 0 ? "warn" : "ok";
-  const count = rows.reduce((n, r) => n + r.problems.length, 0);
-  const text =
-    lost?.text ??
-    (count === 0
-      ? t("overview.allOk")
-      : count === 1
-        ? t("overview.problem")
-        : t("overview.problems", { count }));
+  const count = rows.length;
+  const text = lost?.text ?? (count === 0 ? t("overview.allOk") : headline(rows));
   return (
     <Card className={cn("gap-0 py-0", cardTone[tone])}>
       <div
@@ -386,7 +508,7 @@ function ProblemRow({ row: r }: { readonly row: VerdictRow }) {
             <h3 id={titleId} className="font-medium text-sm">
               {r.label}
             </h3>
-            {r.state !== "" && <StateBadge state={r.state} />}
+            {down && <StateBadge state={r.state} />}
           </div>
           <ProblemList problems={r.problems} />
         </div>

@@ -26,7 +26,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
-	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -511,9 +510,9 @@ func TestRestartHangs(t *testing.T) {
 	})
 }
 
-// TestModesView: the Features page's view lists each feature module with the modes it offers,
-// the mode it runs in, the one stored now, its settings group, modlog's log categories that post,
-// and the modules group's problems.
+// TestModesView: the dashboard's view lists each feature module with the modes it offers,
+// the mode it runs in, the one stored now and its settings group, and the modules group's version
+// and problems.
 func TestModesView(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -521,11 +520,13 @@ func TestModesView(t *testing.T) {
 	setStored(t, pool, settings.ModulesGroup, `{"antispam": "shadow", "levels": "loud", "bogus": "on"}`)
 	set, _ := load(t, pool, base())
 	set.modes = allModes(core.ModeOff) // as the bot started, before the change
-	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: 2}})}
-	set.modlog = group[modlog.Settings]{src: core.Fixed(modlog.Settings{LogMessages: 1})}
 	text := testText(t)
 	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), text, slog.New(slog.DiscardHandler))
-	mods, problems := newModesView(b, set, text).Modules()
+	view := newModesView(b, set, text).Modules()
+	mods, problems := view.Features, view.Problems
+	if want := set.modulesGroup.Snapshot().Version; view.Version != want || want == 0 {
+		t.Errorf("version %d, want the group's %d", view.Version, want)
+	}
 	byName := map[string]dashboard.ModuleMode{}
 	for _, m := range mods {
 		byName[m.Name] = m
@@ -540,22 +541,10 @@ func TestModesView(t *testing.T) {
 	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "mod" {
 		t.Errorf("mod %+v", mod)
 	}
-	// modlog lists the log categories that post, by their labels; no other module has any.
-	posting := make([]string, 0, len(byName["modlog"].Posting))
-	for _, m := range byName["modlog"].Posting {
-		posting = append(posting, m.Pattern)
-	}
-	if !slices.Equal(posting, []string{"Messages", "Mod log"}) || byName["tags"].Posting != nil {
-		t.Errorf("modlog posting %q, tags %v", posting, byName["tags"].Posting)
-	}
-	// modlog On with no log channel set (ADR 0020 §7's rollout state) posts nothing: empty, not
-	// nil, so the page reads "Posting: off".
-	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{})}
-	set.modlog = group[modlog.Settings]{src: core.Fixed(modlog.Settings{})}
-	unset, _ := newModesView(b, set, text).Modules()
-	for _, m := range unset {
-		if m.Name == "modlog" && (m.Posting == nil || len(m.Posting) != 0) {
-			t.Errorf("modlog posting with no log channel %v, want []", m.Posting)
+	for name, m := range byName {
+		// Those two declare neither a capability nor a scope.
+		if want := name != "extannounce" && name != "extlookup"; m.Access != want {
+			t.Errorf("%s: access %v, want %v", name, m.Access, want)
 		}
 	}
 	msgs := make([]string, 0, len(problems))

@@ -30,7 +30,7 @@ import { PostProblem, StateBadge } from "./state";
 // The sticky list, by channel position: each with its channel, state, last post, preview and
 // switch.
 
-/** /m/sticky: New sticky and the stickies. */
+/** /m/sticky/list: New sticky and the stickies. */
 export function StickiesPage() {
   const api = useApi();
   const canManage = useSession().me.caps.includes(capManage);
@@ -41,18 +41,15 @@ export function StickiesPage() {
   });
   const toggle = useToggle();
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-2xl">{t("sticky.title")}</h1>
-        {canManage && (
-          <Button asChild size="sm">
-            <Link to={newPath}>
-              <Plus aria-hidden />
-              {t("sticky.new")}
-            </Link>
-          </Button>
-        )}
-      </div>
+    <div className="flex flex-col gap-4">
+      {canManage && (
+        <Button asChild size="sm" className="self-end">
+          <Link to={newPath}>
+            <Plus aria-hidden />
+            {t("sticky.new")}
+          </Link>
+        </Button>
+      )}
       {toggle.isError && <Problem error={toggle.error} />}
       {query.data === undefined ? (
         query.isPending ? (

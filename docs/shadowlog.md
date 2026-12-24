@@ -58,8 +58,9 @@ last entry as from an answer), in a paused channel, or with nothing to send. Wha
 **Shadow log** (`/m/shadowlog`), for holders of `shadowlog.view` (Staff by default,
 [access.md](access.md)): newest first, live, filtered by feature, member and dates. The channel's name opens
 the message in Discord, or the channel without one; a member's name their [member page](dashboard.md#member-page); the
-feature's name its settings, for viewers with `settings.view`. A feature in Shadow, or with a silent
-switch, links to its entries from the Overview and from the Features page.
+feature's name its settings, for viewers with `settings.view`. The page of a feature in Shadow, or with a
+part in Shadow, has its entries as a tab, **Shadow log** (`/m/<module>/shadowlog`), which the Overview
+links to.
 
 A viewer sees only entries of channels they can read in Discord, by the same permissions. A thread counts by its channel, a
 private thread needs Manage Threads there, and entries of a channel the bot doesn't hold (deleted, or

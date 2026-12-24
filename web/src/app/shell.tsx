@@ -1,5 +1,6 @@
 import {
   ClipboardList,
+  Ghost,
   LayoutDashboard,
   LogOut,
   Monitor,
@@ -8,10 +9,11 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { MeUser } from "@/api/gen/dashboard";
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
@@ -26,7 +28,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -37,11 +38,22 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
 import { CapUse } from "./access-model";
 import { avatarUrl } from "./avatar";
 import { BotAvatar, useBrand } from "./brand";
+import {
+  hasSection,
+  modeOff,
+  modeOn,
+  modeShadow,
+  settingsTab,
+  shadowLogTab,
+  useFeaturePages,
+} from "./features";
+import { modeLabel } from "./health";
+import { useModules, Waiting } from "./modes";
 import { MemberSearch, memberPath } from "./people";
-import { opens, SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
 import { errorText } from "./states";
 import { type MessageId, t } from "./strings";
@@ -102,7 +114,12 @@ function PageTitle() {
     title = t("access.title");
   } else {
     const name = /^\/m\/([^/]+)/.exec(pathname)?.[1];
-    title = me.sections.find((s) => s.name === name)?.title ?? "";
+    title =
+      name === settingsTab
+        ? t("shell.general")
+        : (me.features.find((f) => f.name === name)?.title ??
+          me.sections.find((s) => s.name === name)?.title ??
+          "");
   }
   return <span className="min-w-0 flex-1 truncate font-medium text-sm">{title}</span>;
 }
@@ -169,7 +186,8 @@ function HeaderSearch() {
 
 function AppSidebar() {
   const { me } = useSession();
-  const bundled = useContext(SectionsContext);
+  const pages = useFeaturePages();
+  const modules = useModules().data?.features;
   const { isMobile, setOpenMobile } = useSidebar();
   const { name } = useBrand();
   const close = () => {
@@ -193,52 +211,69 @@ function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>{t("shell.groupServer")}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <nav aria-label={t("shell.navigation")}>
-              <SidebarMenu>
-                <NavItem to="/" end label={t("shell.overview")} onNavigate={close}>
-                  <LayoutDashboard aria-hidden />
+        <nav aria-label={t("shell.navigation")}>
+          <NavGroup>
+            <NavItem to="/" end label={t("shell.overview")} onNavigate={close}>
+              <LayoutDashboard aria-hidden />
+            </NavItem>
+          </NavGroup>
+          <NavGroup>
+            {pages.map(({ feature, section }) => {
+              const Icon = section.icon ?? Puzzle;
+              return (
+                <NavItem
+                  key={feature.name}
+                  to={`/m/${feature.name}`}
+                  label={feature.title}
+                  mode={feature.mode}
+                  next={modules?.find((m) => m.name === feature.name)?.stored}
+                  onNavigate={close}
+                >
+                  <Icon aria-hidden />
                 </NavItem>
-                {visibleSections(me).flatMap((s, i) => {
-                  // A section this build has no pages for, or none for the viewer, isn't listed.
-                  const local = bundled.find((b) => b.name === s.name);
-                  if (local === undefined || !opens(me, local)) {
-                    return [];
-                  }
-                  const Icon = local.icon ?? Puzzle;
-                  const Nav = local.nav;
-                  return (
-                    <NavItem
-                      // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
-                      key={`${i}-${s.name}`}
-                      to={`/m/${s.name}`}
-                      label={s.title}
-                      onNavigate={close}
-                      sub={Nav !== undefined && <Nav onNavigate={close} />}
-                    >
-                      <Icon aria-hidden />
-                    </NavItem>
-                  );
-                })}
-                {me.caps.includes(CapUse) && (
-                  <NavItem to="/access" label={t("access.title")} onNavigate={close}>
-                    <ShieldCheck aria-hidden />
-                  </NavItem>
-                )}
-                <NavItem to="/audit" label={t("audit.title")} onNavigate={close}>
-                  <ClipboardList aria-hidden />
-                </NavItem>
-              </SidebarMenu>
-            </nav>
-          </SidebarGroupContent>
-        </SidebarGroup>
+              );
+            })}
+          </NavGroup>
+          <NavGroup>
+            {hasSection(me, settingsTab) && (
+              <NavItem to="/m/settings" label={t("shell.general")} onNavigate={close}>
+                <SlidersHorizontal aria-hidden />
+              </NavItem>
+            )}
+            {me.caps.includes(CapUse) && (
+              <NavItem to="/access" label={t("access.title")} onNavigate={close}>
+                <ShieldCheck aria-hidden />
+              </NavItem>
+            )}
+            {hasSection(me, shadowLogTab) && (
+              <NavItem to="/m/shadowlog" label={t("shadowlog.title")} onNavigate={close}>
+                <Ghost aria-hidden />
+              </NavItem>
+            )}
+            <NavItem to="/audit" label={t("audit.title")} onNavigate={close}>
+              <ClipboardList aria-hidden />
+            </NavItem>
+          </NavGroup>
+        </nav>
+        {/* On phones the whole menu scrolls: under a fixed footer the last entries were hidden. */}
+        {isMobile && <UserFooter user={me.user} onAsked={close} />}
       </SidebarContent>
-      <SidebarFooter>
-        <UserFooter user={me.user} onAsked={close} />
-      </SidebarFooter>
+      {!isMobile && (
+        <SidebarFooter>
+          <UserFooter user={me.user} onAsked={close} />
+        </SidebarFooter>
+      )}
     </Sidebar>
+  );
+}
+
+function NavGroup({ children }: { readonly children: ReactNode }) {
+  return (
+    <SidebarGroup className="border-b py-2 last:border-b-0">
+      <SidebarGroupContent>
+        <SidebarMenu className="gap-0.5">{children}</SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
   );
 }
 
@@ -247,23 +282,41 @@ interface NavItemProps {
   readonly label: string;
   readonly end?: boolean;
   readonly onNavigate: () => void;
-  /** The section's own entries, below its button. */
-  readonly sub?: ReactNode;
+  /** A feature's mode: said unless it is On. */
+  readonly mode?: string;
+  /** The mode saved for it, once known: what a restart brings. */
+  readonly next?: string | undefined;
   readonly children: ReactNode;
 }
 
-function NavItem({ to, label, end, onNavigate, sub, children }: NavItemProps) {
+function NavItem({ to, label, end, onNavigate, mode = modeOn, next, children }: NavItemProps) {
   const { pathname } = useLocation();
   const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+  const waiting = next !== undefined && next !== mode;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={active}>
         <NavLink to={to} end={end === true} onClick={onNavigate}>
           {children}
-          <span>{label}</span>
+          <span className={cn("min-w-0 truncate", mode === modeOff && "text-muted-foreground")}>
+            {label}
+          </span>
+          {(mode !== modeOn || waiting) && (
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+              <span
+                className={
+                  mode === modeShadow
+                    ? "text-amber-700 dark:text-amber-400"
+                    : "text-muted-foreground"
+                }
+              >
+                {modeLabel(mode)}
+              </span>
+              {waiting && <Waiting mode={next} />}
+            </span>
+          )}
         </NavLink>
       </SidebarMenuButton>
-      {sub}
     </SidebarMenuItem>
   );
 }

@@ -78,12 +78,13 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 	}
 }
 
-// testSilent is main's silent labels: github.hints', and the key itself for the rest.
-func testSilent(key string) core.Msg {
+// testSilent is main's names of silent switches: github.hints', and the key itself for the rest.
+func testSilent(key string) (name, state core.Msg) {
 	if key == "github.hints" {
-		return core.Msg{ID: "github.settings.hints.silent", Pattern: "Issue hints: Shadow"}
+		return core.Msg{ID: "github.settings.hints.label", Pattern: "Issue hints"},
+			core.Msg{ID: "github.settings.hints.silent", Pattern: "Issue hints: Shadow"}
 	}
-	return core.Literal(key)
+	return core.Literal(key), core.Literal(key)
 }
 
 // noBindingLog is a binding log without rows.
@@ -287,7 +288,7 @@ func allow(v webapi.Viewer) func(*http.Request, webapi.Kind) (webapi.Viewer, *we
 	if v.Caps == nil {
 		v.Caps = []core.CapID{dashboard.CapAudit, dashboard.CapHealth, dashboard.CapUse}
 		if v.Admin {
-			v.Caps = []core.CapID{dashboard.CapAudit, dashboard.CapHealth, dashboard.CapSetup, dashboard.CapUse}
+			v.Caps = []core.CapID{dashboard.CapAudit, dashboard.CapFeatures, dashboard.CapHealth, dashboard.CapSetup, dashboard.CapUse}
 		}
 	}
 	return func(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) { return v, nil }

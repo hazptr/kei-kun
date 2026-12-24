@@ -4,6 +4,7 @@ import type { Section } from "@/api/gen/dashboard";
 import type { ResyncPreview, Rewards } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
 import { fakeApi, me, refetched, renderApp } from "@/test/app";
+import { field, group, quiet } from "@/test/settings";
 import { levelsSection, reward, rewards, role, roleIds, settingsSection } from "./fixtures";
 import { outboxPollMs, resyncPath } from "./model";
 import { section } from "./routes";
@@ -42,6 +43,9 @@ function levelsApi(
       return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
     },
     get: <T,>(path: string) => {
+      if (path in quiet) {
+        return Promise.resolve(quiet[path] as T);
+      }
       calls.push(path);
       const v = gets[Math.min(calls.length - 1, gets.length - 1)];
       if (path === resyncPath) {
@@ -79,10 +83,10 @@ function refusal(status: number, code: string, message: string, field = "role"):
 }
 
 describe("rewards page", () => {
-  it("lists rewards by level with their states, the mode and the count", async () => {
+  it("lists rewards by level with their states and the count", async () => {
     const { api } = levelsApi([rewards()]);
     render(api);
-    expect(await screen.findByRole("heading", { level: 1, name: "Rewards" })).toBeDefined();
+    expect(await screen.findByRole("heading", { level: 1, name: "Levels" })).toBeDefined();
     await screen.findByText("Regular");
     expect(rows().map((r) => r.textContent?.replace(/\s+/g, " ").trim())).toEqual([
       "Level 5Newcomer",
@@ -91,24 +95,13 @@ describe("rewards page", () => {
       "Level 30AdminsAbove the bot",
       "Level 40BoosterManaged",
     ]);
-    expect(screen.getByText("Reward roles kept: All reached")).toBeDefined();
-    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
-      "/m/settings/levels",
-    );
     expect(screen.getByText("5 / 100")).toBeDefined();
-    // The sidebar's entry.
-    expect(
-      within(screen.getByRole("navigation", { hidden: true }))
-        .getAllByRole("link", { name: "Rewards", hidden: true })
-        .every((a) => a.getAttribute("href") === "/m/levels/rewards"),
-    ).toBe(true);
   });
 
-  it("shows replace mode, and no Settings link without the settings section", async () => {
+  it("says which are kept to who doesn't see the settings", async () => {
     const { api } = levelsApi([rewards({ mode: "replace" })], { sections: [levelsSection] });
     render(api);
     expect(await screen.findByText("Reward roles kept: Highest only")).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
   it("offers no form and no Remove without levels.rewards", async () => {
@@ -315,22 +308,54 @@ describe("rewards page", () => {
     ).toBeDefined();
   });
 
-  it("says when reward roles are off, and links the setting", async () => {
+  it("says when reward roles are off", async () => {
     const { api } = levelsApi([rewards({ syncs: "off" })]);
     render(api);
     await screen.findByText("Regular");
-    expect(
-      within(syncs()).getByRole("link", { name: "Give reward roles: off" }).getAttribute("href"),
-    ).toBe("/m/settings/levels#reward_roles");
+    expect(within(syncs()).getByText("Give reward roles: off")).toBeDefined();
     expect(within(syncs()).queryByText("Shadow")).toBeNull();
   });
 
-  it("says so without a link for a viewer without the settings", async () => {
-    const { api } = levelsApi([rewards({ syncs: "off" })], { sections: [levelsSection] });
-    render(api);
-    await screen.findByText("Regular");
+  it("has the settings of the rewards over them, and says when they give none", async () => {
+    const levels = group({
+      name: "levels",
+      title: "Levels",
+      sections: [
+        {
+          title: "XP",
+          scopes: [],
+          fields: [field({ key: "cooldown", kind: "int", label: "Cooldown", value: 60 })],
+        },
+        {
+          title: "Rewards",
+          scopes: [],
+          fields: [
+            field({ key: "reward_roles", kind: "bool", label: "Give reward roles", value: false }),
+          ],
+        },
+      ],
+    });
+    const { api } = levelsApi([rewards({ syncs: "off" }), rewards()], {
+      answer: () => ({ ...levels, version: levels.version + 1 }),
+      caps: ["levels.rewards", "settings.levels"],
+    });
+    const get = api.get;
+    const { user } = render({
+      ...api,
+      get: <T,>(path: string) =>
+        path === "/api/m/settings/groups"
+          ? Promise.resolve({ groups: [levels] } as T)
+          : get<T>(path),
+    });
+    const form = within(await screen.findByRole("form", { name: "Levels" }));
+    expect(form.queryByText("Cooldown")).toBeNull();
+    expect(form.getByText("No roles given")).toBeDefined();
+    await user.click(form.getByRole("switch", { name: "Give reward roles" }));
+    expect(form.queryByText("No roles given")).toBeNull();
+    // Saved, the sync's card follows at once.
     expect(within(syncs()).getByText("Give reward roles: off")).toBeDefined();
-    expect(within(syncs()).queryByRole("link")).toBeNull();
+    await user.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(syncs()).queryByText("Give reward roles: off")).toBeNull());
   });
 
   it("offers no Resync while reward roles are off", async () => {

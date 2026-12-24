@@ -11,7 +11,7 @@
   },
   "settings.antispam.label": "Anti-spam",
   "@settings.antispam.label": {
-    "description": "Settings form: label of the antispam module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the antispam module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.antispam.help": "Honeypot channel and cross-channel duplicates.",
   "@settings.antispam.help": {
@@ -31,7 +31,7 @@
   },
   "settings.modlog.label": "Logging",
   "@settings.modlog.label": {
-    "description": "Settings form: label of the modlog module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the modlog module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.modlog.help": "Message and member logs.",
   "@settings.modlog.help": {
@@ -47,7 +47,7 @@
   },
   "settings.tags.label": "Tags",
   "@settings.tags.label": {
-    "description": "Settings form: label of the tags module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the tags module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.tags.help": "Prefix commands and /tag.",
   "@settings.tags.help": {
@@ -67,7 +67,7 @@
   },
   "settings.autoresp.label": "Auto responses",
   "@settings.autoresp.label": {
-    "description": "Settings form: label of the autoresp module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the autoresp module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.autoresp.help": "Answers to messages that match a rule.",
   "@settings.autoresp.help": {
@@ -87,7 +87,7 @@
   },
   "settings.sticky.label": "Sticky messages",
   "@settings.sticky.label": {
-    "description": "Settings form: label of the sticky module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the sticky module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.sticky.help": "Messages kept at the bottom of a channel.",
   "@settings.sticky.help": {
@@ -107,7 +107,7 @@
   },
   "settings.levels.label": "Levels",
   "@settings.levels.label": {
-    "description": "Settings form: label of the levels module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the levels module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.levels.help": "XP, level roles, /rank and /leaderboard.",
   "@settings.levels.help": {
@@ -127,7 +127,7 @@
   },
   "settings.github.label": "GitHub",
   "@settings.github.label": {
-    "description": "Settings form: label of the github module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the github module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.github.help": "Issue links, issue hints, fix notices and /issue.",
   "@settings.github.help": {
@@ -147,7 +147,7 @@
   },
   "settings.extannounce.label": "Extension announcements",
   "@settings.extannounce.label": {
-    "description": "Settings form: label of the extannounce module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the extannounce module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.extannounce.help": "Posts of extension repository changes.",
   "@settings.extannounce.help": {
@@ -167,7 +167,7 @@
   },
   "settings.extlookup.label": "Extension lookup",
   "@settings.extlookup.label": {
-    "description": "Settings form: label of the extlookup module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the extlookup module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.extlookup.help": "/ext.",
   "@settings.extlookup.help": {
@@ -183,7 +183,7 @@
   },
   "settings.mod.label": "Moderation",
   "@settings.mod.label": {
-    "description": "Settings form: label of the mod module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the mod module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.mod.help": "/warn, /timeout, /ban and the other staff commands.",
   "@settings.mod.help": {
@@ -199,7 +199,7 @@
   },
   "settings.emoji.label": "Emoji",
   "@settings.emoji.label": {
-    "description": "Settings form: label of the emoji module's mode (Features page and the module's own settings page)."
+    "description": "Settings form: label of the emoji module's mode (on the feature's page, in the menu and the settings history)."
   },
   "settings.emoji.help": "/emoji, Add emoji and the Emoji page.",
   "@settings.emoji.help": {

@@ -34,7 +34,7 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 		read(PathBinding, CapSetup, d.bindingList),
 		read(PathMembers, CapUse, d.members),
 		read(PathEmoji, CapUse, d.emoji),
-		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapSetup, Serve: d.restartNow}},
+		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapFeatures, Serve: d.restartNow}},
 		{
 			e:       webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Cap: webapi.SessionOnly, Serve: d.logout},
 			signOut: true,
@@ -118,8 +118,8 @@ func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, out)
 }
 
-// me answers GET /api/me: the viewer, their capabilities, the sections they may view, and the
-// version of the app the web directory holds.
+// me answers GET /api/me: the viewer, their capabilities, the sections and features they may
+// view, and the version of the app the web directory holds.
 func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 	v := webapi.ViewerOf(r)
 	out := Me{
@@ -134,6 +134,7 @@ func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 		out.CSRFToken = csrfToken(s.token)
 	}
 	p := d.locales.ForRequest(r)
+	out.Features = d.features(p, v)
 	for _, s := range d.sections {
 		if v.Can(s.Cap) {
 			out.Sections = append(out.Sections, Section{Name: s.Name, Title: p.Text(s.Title), Cap: string(s.Cap)})

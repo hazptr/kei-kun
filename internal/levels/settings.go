@@ -107,6 +107,14 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "levels",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
+			// In the page's order: what staff change first.
+			settings.Enum(keyAnnounce, func(s *Settings) *AnnounceMode { return &s.Announce }, []settings.Choice{
+				{Value: string(AnnounceOff)}, {Value: string(AnnounceHere)}, {Value: string(AnnounceChannel)},
+			}, settings.Opts{Section: announcements}),
+			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
+				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceChannel)}},
+			}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
@@ -115,18 +123,11 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Enum(keyRewardMode, func(s *Settings) *RewardMode { return &s.RewardMode }, []settings.Choice{
 				{Value: string(RewardStack)}, {Value: string(RewardReplace)},
 			}, settings.Opts{Section: rewards}),
-			settings.Enum(keyAnnounce, func(s *Settings) *AnnounceMode { return &s.Announce }, []settings.Choice{
-				{Value: string(AnnounceOff)}, {Value: string(AnnounceHere)}, {Value: string(AnnounceChannel)},
-			}, settings.Opts{Section: announcements}),
-			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
-				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
-				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceChannel)}},
-			}),
-			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
-			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
 			settings.Channels(keyExemptChannels, func(s *Settings) *[]snowflake.ID { return &s.ExemptChannels }, settings.Opts{
 				Section: exemptions, ChannelTypes: exemptChannelTypes(),
 			}),
+			settings.Enum(keyRankAnswers, func(s *Settings) *posthere.Answers { return &s.RankAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
+			settings.Enum(keyBoardAnswers, func(s *Settings) *posthere.Answers { return &s.LeaderboardAnswers }, posthere.Choices(), settings.Opts{Section: commands}),
 		},
 		Scopes: []settings.ScopeRef{{Scope: ScopeNoXP, Section: exemptions}},
 	}

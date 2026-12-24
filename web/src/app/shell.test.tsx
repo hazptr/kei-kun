@@ -1,14 +1,21 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { apiError, fakeApi, feature, me, renderApp } from "@/test/app";
 import type { Section } from "./sections";
 
 const sectionsMe = (admin: boolean) =>
   me(
     {
+      features: [
+        feature({ name: "tags", title: "Tags" }),
+        feature({ name: "levels", title: "Levels", mode: "shadow" }),
+        feature({ name: "emoji", title: "Emoji", mode: "off" }),
+      ],
       sections: [
         { name: "settings", title: "Settings", cap: "dashboard.use" },
         { name: "tags", title: "Tags", cap: "dashboard.use" },
+        { name: "levels", title: "Levels", cap: "dashboard.use" },
+        { name: "shadowlog", title: "Shadow log", cap: "dashboard.setup" },
         { name: "audit", title: "Audit log", cap: "dashboard.setup" },
       ],
     },
@@ -28,8 +35,11 @@ const bundled: Section[] = [
     ],
   },
   { name: "tags-empty" },
+  { name: "antispam", tabs: [] },
   { name: "audit", routes: [{ index: true, element: <h1>Audit page</h1> }] },
-  { name: "levels", routes: [{ index: true, element: <h1>Levels page</h1> }] },
+  { name: "levels", tabs: [{ path: "board", label: "levels.board", page: () => <p>Board</p> }] },
+  { name: "emoji", tabs: [] },
+  { name: "shadowlog" },
 ];
 
 async function navLabels(): Promise<string[]> {
@@ -40,40 +50,55 @@ async function navLabels(): Promise<string[]> {
 }
 
 describe("shell", () => {
-  it("lists Overview, then the sections /api/me names that this build has, admin-only ones hidden, Audit last", async () => {
+  it("lists Overview, the features with a page and their modes, then General, Access and Audit", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Access", "Audit"]);
+    expect(await navLabels()).toEqual([
+      "Overview",
+      "LevelsShadow",
+      "EmojiOff",
+      "General",
+      "Access",
+      "Audit",
+    ]);
     expect(screen.queryByText("Admin")).toBeNull();
   });
 
-  it("shows admin-only sections and the Admin badge to an Admin", async () => {
+  it("adds the Shadow log for who may see it, and the Admin badge for an Admin", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(true)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit log", "Access", "Audit"]);
+    expect(await navLabels()).toEqual([
+      "Overview",
+      "LevelsShadow",
+      "EmojiOff",
+      "General",
+      "Access",
+      "Shadow log",
+      "Audit",
+    ]);
     expect(screen.getByText("Admin")).toBeDefined();
   });
 
-  it("doesn't list a section this build has no pages for", async () => {
+  it("doesn't list a feature this build has no pages for", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
     const nav = await screen.findByRole("navigation", { name: "Navigation" });
     expect(within(nav).queryByRole("link", { name: "Tags" })).toBeNull();
     expect(within(nav).queryByText("Unavailable")).toBeNull();
   });
 
-  it("opens a section's page from the navigation", async () => {
+  it("opens a page from the navigation", async () => {
     const { user } = renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), {
       sections: bundled,
     });
-    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "General" }));
     expect(await screen.findByRole("heading", { name: "Settings page" })).toBeDefined();
     // Only the current page's entry is highlighted.
-    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("data-active")).toBe("true");
+    expect(screen.getByRole("link", { name: "General" }).getAttribute("data-active")).toBe("true");
     expect(screen.getByRole("link", { name: "Overview" }).getAttribute("data-active")).toBe(
       "false",
     );
   });
 
   it.each([
-    ["absent from /api/me", "/m/levels"],
+    ["absent from /api/me", "/m/antispam"],
     ["admin-only for a non-Admin", "/m/audit"],
     ["not in this build", "/m/tags"],
   ])("shows a section %s as unavailable", async (_, path) => {
@@ -158,7 +183,7 @@ describe("shell", () => {
     expect(screen.queryByRole("navigation", { name: "Navigation" })).toBeNull();
     await user.click(trigger);
     const sheet = await screen.findByRole("dialog", { name: "Navigation" });
-    await user.click(within(sheet).getByRole("link", { name: "Settings" }));
+    await user.click(within(sheet).getByRole("link", { name: "General" }));
     expect(await screen.findByRole("heading", { name: "Settings page" })).toBeDefined();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

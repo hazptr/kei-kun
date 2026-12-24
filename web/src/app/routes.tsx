@@ -1,24 +1,27 @@
 import { CircleAlert } from "lucide-react";
-import { Component, type ReactNode } from "react";
-import { Navigate, Outlet, type RouteObject, useRouteError } from "react-router";
+import { Component, type ReactNode, useState, useSyncExternalStore } from "react";
+import { Outlet, type RouteObject, useRouteError } from "react-router";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AccessPage } from "./access";
 import { CapUse } from "./access-model";
 import { ApiError } from "./api";
 import { AuditPage, BindingAudit, DashboardAudit } from "./audit";
+import { FeatureIndex, FeaturePage } from "./feature-page";
+import { hasSection, settingsTab, useFeaturePages } from "./features";
 import { MemberPage } from "./member";
+import { Moved } from "./moved";
 import { OverviewPage } from "./overview";
-import { opens, type Section, visibleSections } from "./sections";
+import { type FeatureTab, opens, type Section } from "./sections";
 import { AuthGate, useSession } from "./session";
+import { SectionUnavailable } from "./states";
 import { t } from "./strings";
 
 /**
  * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>,
- * the Access page at /access, /modules (the Features page, in the settings section), each
- * bundled section under /m/<name>/ behind SectionGate (paths it doesn't define are Not found),
- * and an unavailable page for /m/<anything else>. AuthGate is the root, so no page renders signed
- * out.
+ * the Access page at /access, each bundled section under /m/<name>/ (paths it doesn't define are
+ * Not found), a feature's with its tabs in its page (featureRoute), and an unavailable page for
+ * /m/<anything else>. AuthGate is the root, so no page renders signed out.
  */
 export function appRoutes(sections: readonly Section[]): RouteObject[] {
   return [
@@ -53,14 +56,10 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
             },
             { path: "members/:id", element: <MemberPage /> },
             { path: "access", element: <CapGate cap={CapUse} page={<AccessPage />} /> },
-            // The Features page (ADR 0020 §5) is the settings section's page of the modules group.
-            { path: "modules", element: <Navigate to="/m/settings/modules" replace /> },
-            ...sections.map(
-              (s): RouteObject => ({
-                path: `m/${s.name}`,
-                element: <SectionGate section={s} />,
-                children: sectionChildren(s.routes ?? []),
-              }),
+            // Once the Features page: each mode is on its feature's page now.
+            { path: "modules", element: <Moved to="/" /> },
+            ...sections.map((s) =>
+              s.tabs === undefined ? sectionRoute(s) : featureRoute(s, s.tabs, sections),
             ),
             { path: "m/:name/*", element: <SectionUnavailable /> },
             { path: "*", element: <NotFound /> },
@@ -69,6 +68,102 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
       ],
     },
   ];
+}
+
+function sectionRoute(section: Section): RouteObject {
+  return {
+    path: `m/${section.name}`,
+    element: <SectionGate section={section} />,
+    children: sectionChildren(section.routes ?? []),
+  };
+}
+
+/** A feature's routes: its tabs and the other sections' for every feature in its page, and what the
+ * tabs lead to (a tag, a case) without it. */
+function featureRoute(
+  section: Section,
+  tabs: readonly FeatureTab[],
+  sections: readonly Section[],
+): RouteObject {
+  const own = tabs.map((tab) => ({
+    path: tab.path,
+    element: <TabGate key={tab.path} section={section} tab={tab} />,
+  }));
+  const shared = sections.flatMap((s) =>
+    s.featureTab === undefined || own.some((tab) => tab.path === s.name)
+      ? []
+      : [{ path: s.name, element: <SharedTab section={section} of={s} tab={s.featureTab} /> }],
+  );
+  return {
+    path: `m/${section.name}`,
+    children: [
+      {
+        element: <FeaturePage section={section} />,
+        children: [{ index: true, element: <FeatureIndex section={section} /> }, ...own, ...shared],
+      },
+      {
+        element: <SectionGate section={section} />,
+        children: [...(section.routes ?? []), { path: "*", element: <NotFound /> }],
+      },
+    ],
+  };
+}
+
+/** The feature page the viewer has for a section. */
+function usePage(section: Section) {
+  return useFeaturePages().find((p) => p.section.name === section.name);
+}
+
+const never = () => () => undefined;
+
+/** Whether a form on the page has unsaved changes; not asked while `there`. */
+function useUnsaved(there: boolean): boolean {
+  const { isHeld, onHeld } = useSession();
+  return useSyncExternalStore(there ? never : onHeld, () => !there && isHeld());
+}
+
+/** A feature's own tab, for whoever has it. One that goes while it is open (a restart turned the
+ * feature Off) stays until its unsaved changes are saved or discarded; the settings it held are then
+ * on the Settings tab, and so is its address. */
+function TabGate({ section, tab }: { readonly section: Section; readonly tab: FeatureTab }) {
+  const page = usePage(section);
+  const has = (path: string) => page?.tabs.some((x) => x.path === path) === true;
+  const there = has(tab.path);
+  const [opened, setOpened] = useState(there);
+  if (there && !opened) {
+    setOpened(true);
+  }
+  const unsaved = useUnsaved(there);
+  if (there || (opened && unsaved)) {
+    return <tab.page />;
+  }
+  return tab.settings !== undefined && has(settingsTab) ? (
+    <Moved to={`/m/${section.name}/${settingsTab}`} />
+  ) : (
+    <SectionUnavailable heading="h2" />
+  );
+}
+
+/** The tab another section gives every feature: the settings, the shadow log. */
+function SharedTab({
+  section,
+  of,
+  tab: Tab,
+}: {
+  readonly section: Section;
+  readonly of: Section;
+  readonly tab: NonNullable<Section["featureTab"]>;
+}) {
+  const { me } = useSession();
+  const page = usePage(section);
+  if (
+    page === undefined ||
+    !hasSection(me, of.name) ||
+    (of.name === settingsTab && page.feature.group === "")
+  ) {
+    return <SectionUnavailable heading="h2" />;
+  }
+  return <Tab feature={page.feature} section={section} />;
 }
 
 /** A section's routes, with Not found for its paths it doesn't define (its index included). */
@@ -89,14 +184,10 @@ function CapGate({ cap, page }: { readonly cap: string; readonly page: ReactNode
 /** A bundled section opens only when /api/me lists it for this viewer, who holds what its pages need. */
 function SectionGate({ section }: { readonly section: Section }) {
   const { me } = useSession();
-  if (!visibleSections(me).some((s) => s.name === section.name) || !opens(me, section)) {
+  if (!hasSection(me, section.name) || !opens(me, section)) {
     return <SectionUnavailable />;
   }
   return <Outlet />;
-}
-
-function SectionUnavailable() {
-  return <h1 className="font-semibold text-2xl">{t("state.sectionUnavailable")}</h1>;
 }
 
 function NotFound() {

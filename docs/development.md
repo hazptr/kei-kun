@@ -169,7 +169,7 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   `pnpm dlx shadcn@4.24.1 add <name>`, and reviewed like our code; the CLI is not a dependency; it
   writes `import { cn } from "cn"` and adds a `cn` package, so point the import back at
   `@/lib/utils` and `pnpm remove cn`), `src/sections/<name>/` one folder per section, whose
-  `routes.ts` (or `routes.tsx`) exports `section` with `name` equal to the folder, its `routes`
+  `routes.ts` (or `routes.tsx`) exports `section` with `name` equal to the folder, a feature's `tabs`, its `routes`
   (relative to `/m/<name>/`) and optionally a navigation `icon`; the shell finds them by glob, and a
   test checks that every folder yields a section.
 - **shadcn variants:** `src/index.css` carries the `@custom-variant` blocks (`data-open`,

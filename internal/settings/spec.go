@@ -166,7 +166,7 @@ type FieldInfo struct {
 	MaxLen               int
 	ChannelTypes         []discord.ChannelType
 	// Silent is the switch's state that keeps a feature of its running module silent, as Health
-	// and the Features page name it ("Issue hints: Shadow"); zero for a field that
+	// and the dashboard name it ("Issue hints: Shadow"); zero for a field that
 	// isn't an inner switch (Opts.Silent).
 	Silent    core.Msg
 	UnsetOff  bool // Opts.UnsetOff: unset is Off

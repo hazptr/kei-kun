@@ -11,8 +11,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// capSettingsView is the settings section's view capability (settingsapi.CapView), which the
-// Features page shares (ADR 0020 §5): the dashboard doesn't import the section.
+// capSettingsView is the settings section's view capability (settingsapi.CapView), which
+// /api/modules shares (ADR 0020 §5): the dashboard doesn't import the section.
 const capSettingsView core.CapID = "settings.view"
 
 // minRestartUptime is how long the bot runs before POST /api/restart is taken: a restart loop
@@ -23,30 +23,34 @@ const minRestartUptime = time.Minute
 // restart already asked for included.
 var ErrShuttingDown = errors.New("shutting down")
 
-// ModuleMode is one feature module as the Features page shows it (main's view over the modules
-// group, the running modes and the last runs).
+// ModuleModes are the feature modules' modes: what each runs in, and what the modules group
+// stores for the next start.
+type ModuleModes struct {
+	Features []ModuleMode // in the modules group's order
+	Version  int64        // the modules group's
+	// Problems are the group's stored values that don't read, each on its module's name, and its
+	// keys no module has.
+	Problems []core.FieldError
+}
+
+// ModuleMode is one feature module (main's view over the modules group and the running modes).
 type ModuleMode struct {
 	Name  string
 	Label core.Msg // the modules group's label for it
 	Modes []core.Mode
 	// Running is the mode the module was built in; Stored the modules group's value now.
 	Running, Stored core.Mode
-	Since           time.Time // since when it runs so; zero: not recorded yet
-	Group           string    // its settings group; "" none
-	// Posting are the log categories it posts to now (their settings labels); nil for a module
-	// without log categories, empty when none is set.
-	Posting []core.Msg
-	// OffNote is what its mode control shows under Off: what switching it off leaves behind;
-	// zero for none.
+	Group           string // its settings group; "" none
+	Access          bool   // it declares a capability or a scope
+	// OffNote is what switching it off leaves behind; zero for none.
 	OffNote core.Msg
-	// OnNote is what it shows under On: what the module does from the restart on; zero for none.
+	// OnNote is what the module does from the restart on; zero for none.
 	OnNote core.Msg
 }
 
-// modulesView gives the Features page the feature modules, in the modules group's order, and
-// the group's problems (main's).
+// modulesView gives the feature modules and their modes (main's).
 type modulesView interface {
-	Modules() (mods []ModuleMode, problems []core.FieldError)
+	Modules() ModuleModes
 }
 
 // restarter restarts the process (main's): Available reports whether the container's restart
@@ -57,44 +61,42 @@ type restarter interface {
 	Restart() error
 }
 
-// modules answers GET /api/modules: each feature module's modes, running and stored, since
-// when it runs so and its health row; the modules group's problems; the other health rows as
-// core services; and whether a restart can be asked for.
+// modules answers GET /api/modules: each feature module's modes, running and stored, and what its
+// health row says it needs; the modules group's version and problems; and whether a restart can
+// be asked for.
 func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 	p := d.locales.ForRequest(r)
-	out := Modules{Features: []FeatureModule{}, Problems: []string{}, Services: []ServiceModule{}}
-	var mods []ModuleMode
-	var problems []core.FieldError
-	if d.modes != nil {
-		mods, problems = d.modes.Modules()
+	mods := d.modes.Modules()
+	out := Modules{
+		Version: mods.Version, Features: make([]FeatureModule, len(mods.Features)), Problems: make([]ModeProblem, len(mods.Problems)),
+		Restart: RestartState{Available: d.restart != nil && d.restart.Available(), StartedAt: d.started},
 	}
-	for _, e := range problems {
-		out.Problems = append(out.Problems, e.Render(nil, p.Text))
+	label := func(key, value string) (core.Msg, bool) {
+		i := slices.IndexFunc(mods.Features, func(m ModuleMode) bool { return m.Name == key })
+		if i < 0 || value != "" {
+			return core.Msg{}, false
+		}
+		return mods.Features[i].Label, true
+	}
+	for i, e := range mods.Problems {
+		out.Problems[i].Text = p.Sentence(p.FieldError(e, label))
+		if _, known := label(e.Field(), ""); known {
+			out.Problems[i].Key = e.Field()
+		}
 	}
 	rows := d.health.Health(r.Context())
-	for i := range mods {
-		out.Features = append(out.Features, d.featureModule(p, &mods[i], rows))
+	for i := range mods.Features {
+		out.Features[i] = d.featureModule(p, &mods.Features[i], rows)
 	}
-	for i := range rows {
-		row := &rows[i]
-		if row.Mode != "" || slices.ContainsFunc(mods, func(m ModuleMode) bool { return m.Name == row.Module }) {
-			continue
-		}
-		out.Services = append(out.Services, ServiceModule{
-			Name: row.Module, Label: p.Text(row.Label), State: row.State.String(), Problems: d.healthProblems(p, row.Health.Problems),
-		})
-	}
-	out.Restart.Available = d.restart != nil && d.restart.Available()
-	out.Restart.StartedAt = d.started
 	return writeJSON(w, out)
 }
 
-// featureModule is m's row of GET /api/modules, its health from rows (OK when it has none).
+// featureModule is m's row of GET /api/modules, with the problems and silent switches of its
+// health row in rows (none when it has no row).
 func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.ModuleHealth) FeatureModule {
 	f := FeatureModule{
 		Name: m.Name, Label: p.Text(m.Label), Modes: make([]string, len(m.Modes)),
-		Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Problems: []HealthProblem{},
-		Silent: []SilentSwitch{}, Group: m.Group,
+		Running: string(m.Running), Stored: string(m.Stored), Problems: []HealthProblem{}, Silent: []SilentSwitch{},
 	}
 	if m.OffNote.ID != "" || m.OffNote.Pattern != "" {
 		f.OffNote = p.Text(m.OffNote)
@@ -102,25 +104,31 @@ func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.Mo
 	if m.OnNote.ID != "" || m.OnNote.Pattern != "" {
 		f.OnNote = p.Text(m.OnNote)
 	}
-	if m.Posting != nil {
-		posting := make([]string, len(m.Posting))
-		for i, c := range m.Posting {
-			posting[i] = p.Text(c)
-		}
-		f.Posting = &posting
-	}
 	for i, mode := range m.Modes {
 		f.Modes[i] = string(mode)
 	}
-	if !m.Since.IsZero() {
-		since := m.Since
-		f.Since = &since
-	}
 	if i := slices.IndexFunc(rows, func(h core.ModuleHealth) bool { return h.Module == m.Name }); i >= 0 {
-		f.State, f.Problems = rows[i].State.String(), d.healthProblems(p, rows[i].Health.Problems)
+		f.Problems = d.healthProblems(p, rows[i].Health.Problems)
 		f.Silent = d.silentSwitches(p, rows[i].Health.Silent)
 	}
 	return f
+}
+
+// features are the feature modules v can open something of (Me.Features).
+func (d *Dashboard) features(p *i18n.Printer, v webapi.Viewer) []Feature {
+	out := []Feature{}
+	if d.modes == nil {
+		return out
+	}
+	settings := v.Can(capSettingsView)
+	mods := d.modes.Modules().Features
+	for i := range mods {
+		m := &mods[i]
+		if settings || slices.ContainsFunc(d.sections, func(s *webapi.Section) bool { return s.Name == m.Name && v.Can(s.Cap) }) {
+			out = append(out, Feature{Name: m.Name, Title: p.Text(m.Label), Mode: string(m.Running), Group: m.Group, Access: m.Access})
+		}
+	}
+	return out
 }
 
 // silentSwitches are keys, a health row's Silent, with their labels rendered by p (Deps.Silent);
@@ -128,11 +136,11 @@ func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.Mo
 func (d *Dashboard) silentSwitches(p *i18n.Printer, keys []string) []SilentSwitch {
 	out := make([]SilentSwitch, len(keys))
 	for i, k := range keys {
-		label := core.Literal(k)
+		name, state := core.Literal(k), core.Literal(k)
 		if d.silent != nil {
-			label = d.silent(k)
+			name, state = d.silent(k)
 		}
-		out[i] = SilentSwitch{Key: k, Label: p.Text(label)}
+		out[i] = SilentSwitch{Key: k, Name: p.Text(name), Label: p.Text(state)}
 	}
 	return out
 }

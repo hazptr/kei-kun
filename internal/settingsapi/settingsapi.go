@@ -64,7 +64,7 @@ type Cache interface {
 }
 
 // Scopes names the groups assigned to a scope, for the scope lines, and a capability, for the
-// refusal of a setting that takes one (settings.Opts.Cap) (access.Service).
+// refusals (access.Service).
 type Scopes interface {
 	Assignment(scope core.ScopeID) (core.ScopeAssignment, bool)
 	Label(c core.CapID) (core.Msg, bool)

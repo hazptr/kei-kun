@@ -54,9 +54,9 @@ func modeFields() map[string]func(*Modules) *core.Mode {
 }
 
 // ModulesSpec is the spec of the modules group over features, in their order: one enum per
-// feature module, off and on (and shadow between them for one that offers it), default off,
-// each Protected (switching a module on is a deployment step, ADR 0020 §6). A feature Modules
-// has no field for gets none, and CheckSpec reports the field of Modules no feature reached.
+// feature module, off and on (and shadow between them for one that offers it), default off.
+// None is Protected: the group's own capability is an admin's (ADR 0032 §6). A feature Modules has
+// no field for gets none, and CheckSpec reports the field of Modules no feature reached.
 // Its text is locales/en/modules.json's.
 func ModulesSpec(features []Feature) Spec[Modules] {
 	ptrs := modeFields()
@@ -71,7 +71,7 @@ func ModulesSpec(features []Feature) Spec[Modules] {
 			choices = append(choices, Choice{Value: string(core.ModeShadow)})
 		}
 		choices = append(choices, Choice{Value: string(core.ModeOn)})
-		fields = append(fields, Enum(f.Name, ptr, choices, Opts{Section: "features", Protected: true}))
+		fields = append(fields, Enum(f.Name, ptr, choices, Opts{Section: "features"}))
 	}
 	return Spec[Modules]{
 		Name:    ModulesGroup,

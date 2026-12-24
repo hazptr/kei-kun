@@ -29,7 +29,7 @@ func TestSettingsSpec(t *testing.T) {
 	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, wantScopes) {
 		t.Errorf("scopes = %+v, want %+v", got, wantScopes)
 	}
-	info := SettingsSpec().Fields[0].Info()
+	info := fieldInfo(t, keyRepositories)
 	if info.Key != keyRepositories || info.MaxItems != maxRepositories || !info.Items[0].NaturalKey ||
 		info.Items[0].Key != fieldRepo {
 		t.Errorf("repositories = %+v", info)
@@ -55,6 +55,18 @@ func TestSettingsSpec(t *testing.T) {
 	if err != nil || back != want {
 		t.Errorf("FormatText = %q, %v; want %q", back, err, want)
 	}
+}
+
+// fieldInfo is the spec's field key.
+func fieldInfo(t *testing.T, key string) settings.FieldInfo {
+	t.Helper()
+	for _, f := range SettingsSpec().Fields {
+		if info := f.Info(); info.Key == key {
+			return info
+		}
+	}
+	t.Fatalf("no setting %s", key)
+	return settings.FieldInfo{}
 }
 
 func validSettings() Settings {

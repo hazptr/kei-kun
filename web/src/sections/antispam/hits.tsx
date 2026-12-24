@@ -59,8 +59,7 @@ export function HitsPage() {
   const linked = me.sections.some((s) => s.name === "mod" && me.caps.includes(s.cap));
   const Rows = isMobile ? HitCards : HitTable;
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <h1 className="font-semibold text-2xl">{t("antispam.memberHits")}</h1>
+    <div className="flex flex-col gap-4">
       <FilterBar
         chips={chips}
         onClear={() => apply(noFilters)}

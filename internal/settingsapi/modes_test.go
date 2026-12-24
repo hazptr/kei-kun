@@ -29,6 +29,58 @@ func onlyOn(names ...string) func(string) core.Mode {
 	}
 }
 
+// modulesGroup is the modules group over every feature module, at version 1 with tags On.
+func modulesGroup(t *testing.T) *fakeGroup {
+	t.Helper()
+	g := &fakeGroup{Group: describe(t, settings.ModulesSpec([]settings.Feature{
+		{Name: "mod"},
+		{Name: "modlog"},
+		{Name: "antispam", Shadow: true},
+		{Name: "tags"},
+		{Name: "autoresp"},
+		{Name: "sticky"},
+		{Name: "extannounce"},
+		{Name: "extlookup"},
+		{Name: "github"},
+		{Name: "levels"},
+		{Name: "emoji"},
+	}))}
+	g.snap = settings.Doc{Exists: true, Version: 1, Values: raw("tags", `"on"`)}
+	return g
+}
+
+// TestModesCapability: the modules group is changed with dashboard.features alone (ADR 0032 §6);
+// neither a stored settings.modules nor settings.protected changes a mode, and the section declares
+// no settings.modules.
+func TestModesCapability(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		caps []core.CapID
+		want int
+	}{
+		{"dashboard.features", []core.CapID{"dashboard.features", settingsapi.CapView}, http.StatusOK},
+		{"the old pair", []core.CapID{"settings.modules", settingsapi.CapProtected, settingsapi.CapView}, http.StatusForbidden},
+		{"dashboard.setup", []core.CapID{"dashboard.setup", settingsapi.CapView}, http.StatusForbidden},
+	} {
+		mods := modulesGroup(t)
+		mods.set = func(p settings.Patch) (settings.Doc, error) {
+			return settings.Doc{Exists: true, Version: 2, Values: p.Values}, nil
+		}
+		a := newAPI(t, english(t), mods)
+		rec, _ := call(t, a, viewer(504, nil, 0, tt.caps...), http.MethodPatch, settingsapi.PathGroup, settings.ModulesGroup,
+			`{"baseVersion":1,"values":{"levels":"on"}}`)
+		if rec.Code != tt.want || (len(mods.calls) == 1) != (tt.want == http.StatusOK) {
+			t.Errorf("%s: %d %s, %d saves, want %d", tt.name, rec.Code, rec.Body, len(mods.calls), tt.want)
+		}
+	}
+	for _, c := range settingsapi.Capabilities([]settingsapi.Titled{modulesGroup(t), sampleGroup(t)}) {
+		if c.ID == "settings.modules" {
+			t.Error("settings.modules is still declared")
+		}
+	}
+}
+
 // TestModeRestart: a group's restart flag is set when a restart would change a mode concerning
 // it (ADR 0020 §5): for the modules group, any feature module stored in a mode other than the one
 // it runs in; for a module's own group, that module's. A module the running bot doesn't name
@@ -53,20 +105,7 @@ func TestModeRestart(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mods := &fakeGroup{Group: describe(t, settings.ModulesSpec([]settings.Feature{
-				{Name: "mod"},
-				{Name: "modlog"},
-				{Name: "antispam", Shadow: true},
-				{Name: "tags"},
-				{Name: "autoresp"},
-				{Name: "sticky"},
-				{Name: "extannounce"},
-				{Name: "extlookup"},
-				{Name: "github"},
-				{Name: "levels"},
-				{Name: "emoji"},
-			}))}
-			mods.snap = settings.Doc{Exists: true, Version: 1, Values: raw("tags", `"on"`)}
+			mods := modulesGroup(t)
 			if tt.stored != "" {
 				mods.snap.Values["antispam"] = []byte(tt.stored)
 			}

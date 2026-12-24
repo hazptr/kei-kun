@@ -248,9 +248,31 @@ func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...set
 
 func noDescription(context.Context) (string, error) { return "", nil }
 
+// titled is a group's name and title, for the capabilities' labels.
+type titled string
+
+func (n titled) Name() string { return string(n) }
+func (n titled) Title() core.Msg {
+	return core.Msg{ID: core.MsgID(string(n) + ".settings.title"), Pattern: "Sample"}
+}
+
 // scopeNames names the scopes "sample.exempt" (Staff and a custom group, changed) and
 // "sample.quiet" (none, default); others are undeclared.
 type scopeNames struct{}
+
+// Label is the label the section declares for c, or the module's of "sample.act".
+func (scopeNames) Label(c core.CapID) (core.Msg, bool) {
+	if c == "sample.act" {
+		return core.Msg{ID: "sample.cap_act", Pattern: "Act on members"}, true
+	}
+	caps := settingsapi.Capabilities([]titled{"sample"})
+	for i := range caps {
+		if caps[i].ID == c {
+			return caps[i].Label, true
+		}
+	}
+	return core.Msg{}, false
+}
 
 func (scopeNames) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
 	switch scope {
@@ -263,11 +285,6 @@ func (scopeNames) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
 	default:
 		return core.ScopeAssignment{}, false
 	}
-}
-
-// Label names the capability "sample.act"; others are undeclared.
-func (scopeNames) Label(c core.CapID) (core.Msg, bool) {
-	return core.Msg{ID: "sample.cap_act", Pattern: "Act on members"}, c == "sample.act"
 }
 
 // localePicker is what the section uses of i18n.Locales.

@@ -1,10 +1,11 @@
 import { Link } from "react-router";
 import { cn } from "@/lib/utils";
-import { visibleSections } from "./sections";
+import { hasSection, modeOn, modeShadow, shadowLogTab } from "./features";
 import { useSession } from "./session";
 import { t } from "./strings";
 
 interface ShadowLogLinkProps {
+  /** The feature. */
   readonly module: string;
   /** The module's name. */
   readonly label: string;
@@ -19,13 +20,13 @@ interface ShadowLogLinkProps {
  * viewer without the shadow log. */
 export function ShadowLogLink({ module, label, mode, silent, className }: ShadowLogLinkProps) {
   const { me } = useSession();
-  const writes = mode === "shadow" || (mode === "on" && silent.length > 0);
-  if (!writes || !visibleSections(me).some((s) => s.name === "shadowlog")) {
+  const writes = mode === modeShadow || (mode === modeOn && silent.length > 0);
+  if (!writes || !hasSection(me, shadowLogTab)) {
     return null;
   }
   return (
     <Link
-      to={`/m/shadowlog?module=${module}`}
+      to={`/m/${module}/${shadowLogTab}`}
       aria-label={t("shadowlog.of", { module: label })}
       className={cn("text-primary text-xs underline-offset-4 hover:underline", className)}
     >

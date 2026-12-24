@@ -97,10 +97,9 @@ export function ChannelsPage() {
   const apply = (next: ChannelFilters, replace = false) =>
     setParams(channelSearch(next), { replace });
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="font-semibold text-2xl">{t("mod.channels")}</h1>
+        <div className="flex justify-end empty:hidden">
           <LockdownButton />
         </div>
         <LockdownCard />

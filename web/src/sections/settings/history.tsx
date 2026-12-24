@@ -8,6 +8,7 @@ import type {
   SettingChange,
   SettingValue,
 } from "@/api/gen/settingsapi";
+import { settingsTab, useSettingsPage } from "@/app/features";
 import { newer } from "@/app/form-base";
 import {
   type Chip,
@@ -31,7 +32,6 @@ import {
   useNames,
   usePagePeople,
 } from "@/app/people";
-import { groupPage } from "@/app/problems";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -39,9 +39,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
-import { fieldsOf, historyPath, restorePage, viaLabel } from "./model";
-import { modulesGroup } from "./modes";
-import { useGroupPath } from "./page";
+import { fieldsOf, historyPath, modulesGroup, restorePage, viaLabel } from "./model";
 import { useGroups } from "./queries";
 
 // The audit page's Settings tab (ADR 0013 §10): every group's revisions with what each changed.
@@ -260,8 +258,9 @@ interface EntryProps {
 
 /** A revision: its group, who saved it, from where and when, and what it changed. */
 function Entry({ entry: e, people, current }: EntryProps) {
+  const page = useSettingsPage();
   const restorable = useRestorable(current) && !e.unreadable;
-  // The modes' page has no place for one of them.
+  // No form has the modes.
   const linked = current?.name === modulesGroup ? undefined : current && fieldsOf(current);
   return (
     <li className="flex flex-col gap-3 p-4">
@@ -274,7 +273,7 @@ function Entry({ entry: e, people, current }: EntryProps) {
         {restorable && current !== undefined && e.revision < current.version && (
           <Button asChild variant="outline" size="sm" className="ml-auto">
             <Link
-              to={restorePage(e.group, e.revision)}
+              to={restorePage(page(e.group), e.revision)}
               aria-label={t("settings.restoreOf", { group: e.title, revision: e.revision })}
             >
               {t("settings.restore")}
@@ -293,7 +292,7 @@ function Entry({ entry: e, people, current }: EntryProps) {
               <dt className="min-w-0 break-words text-muted-foreground" title={c.key}>
                 {linked?.has(c.key) === true ? (
                   <Link
-                    to={groupPage(e.group, c.key)}
+                    to={page(e.group, c.key)}
                     className="pointer-coarse:inline-flex pointer-coarse:min-h-11 items-center underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground"
                   >
                     {c.label}
@@ -313,15 +312,15 @@ function Entry({ entry: e, people, current }: EntryProps) {
   );
 }
 
-/** Whether the viewer may restore the group: they may save it, and the generated form edits it (the
- * modules and a section's own page have others). */
+/** Whether the viewer may restore the group: they may save it, and the generated form edits all of it (the
+ * modes and a feature's own tab have others). */
 function useRestorable(group: Group | undefined): boolean {
   const { me } = useSession();
-  const pathOf = useGroupPath();
+  const page = useSettingsPage()(group?.name ?? "");
   return (
     group !== undefined &&
     group.name !== modulesGroup &&
-    pathOf(group.name) === `/m/settings/${group.name}` &&
+    (page.endsWith(`/${settingsTab}`) || page.startsWith("/m/settings/")) &&
     me.caps.includes(`settings.${group.name}`)
   );
 }

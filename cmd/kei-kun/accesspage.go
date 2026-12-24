@@ -39,7 +39,7 @@ func ownPages(guild snowflake.ID, set botSettings, pick *i18n.Locales, acc *acce
 
 // accessPage builds the dashboard's Access page API over the registered access group: the
 // member check reads the member over REST as the dashboard's access check does, declarers are
-// named by their module's label on the Features page (else their settings group's title), and
+// named by their module's label on its page (else their settings group's title), and
 // the picker note comes from the commands' registration.
 func accessPage(guild snowflake.ID, set botSettings, acc *access.Service, client *bot.Client, ppl *people.Resolver,
 	posts *logpost.Poster, pick *i18n.Locales, picker func() map[core.CapID]bool, log *slog.Logger,

@@ -152,7 +152,7 @@ describe("rule form", () => {
     await user.click(screen.getByRole("checkbox", { name: "Delete message" }));
     await user.click(screen.getByRole("checkbox", { name: "Enabled" }));
     await user.click(create);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
     expect(sent).toEqual([
       {
         method: "POST",
@@ -186,7 +186,7 @@ describe("rule form", () => {
     expect(await screen.findByRole("button", { name: "Remove support" })).toBeDefined();
     await user.type(response, "!");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
     expect(sent).toEqual([
       {
         method: "PATCH",
@@ -327,7 +327,7 @@ describe("rule form", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Delete install?" });
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
     expect(sent).toEqual([{ method: "DELETE", path: `${list}/5`, body: undefined }]);
   });
 
@@ -341,7 +341,7 @@ describe("rule form", () => {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     await router.navigate("/m/autoresp/new");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
   });
 
   it("says a rule is not found", async () => {

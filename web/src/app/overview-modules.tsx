@@ -1,5 +1,5 @@
 import { ChevronDown, Puzzle } from "lucide-react";
-import { type ReactNode, useContext, useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Link } from "react-router";
 import type {
   HealthFigure,
@@ -10,11 +10,11 @@ import type {
 } from "@/api/gen/dashboard";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { modeOff, modeOn, type useFeaturePages, useSettingsPage } from "./features";
 import { moduleStateLabel } from "./format";
-import { ModeBadge, StateBadge, silentLabels } from "./health";
-import { groupPage, ProblemList, useSettings, Value } from "./problems";
-import { SectionsContext, visibleSections } from "./sections";
-import { useSession } from "./session";
+import { ModeBadge, modeLabel, StateBadge, silentLabels } from "./health";
+import { useFeatureModule, Waiting, waits } from "./modes";
+import { ProblemList, useSettings, Value } from "./problems";
 import { ShadowLogLink } from "./shadow-log";
 import { type MessageId, t } from "./strings";
 
@@ -29,19 +29,12 @@ interface ModulesProps {
 }
 
 /** The feature modules, whatever their state, in the modules group's order. */
-export function FeaturesCard({ modules, open, onToggle }: ModulesProps) {
-  const { me } = useSession();
-  const bundled = useContext(SectionsContext);
-  const settings = useSettings();
-  const visible = visibleSections(me);
-  // A module's page: its section, else its settings group's, else the Features page.
-  const pageOf = ({ module, group }: ModuleStatus): string | undefined => {
-    const is = (s: { readonly name: string }) => s.name === module;
-    if (visible.some(is) && bundled.some(is)) {
-      return `/m/${module}`;
-    }
-    return settings ? groupPage(group === "" ? "modules" : group) : undefined;
-  };
+export function FeaturesCard({
+  modules,
+  pages,
+  open,
+  onToggle,
+}: ModulesProps & { readonly pages: ReturnType<typeof useFeaturePages> }) {
   return (
     <Card className="gap-0 py-0">
       <h2 className="border-b px-4 py-3 font-medium text-base">{t("overview.features")}</h2>
@@ -50,12 +43,13 @@ export function FeaturesCard({ modules, open, onToggle }: ModulesProps) {
       ) : (
         <ul aria-label={t("overview.features")} className="divide-y">
           {modules.map((m) => {
-            const Icon = bundled.find((s) => s.name === m.module)?.icon ?? Puzzle;
+            const page = pages.find((p) => p.feature.name === m.module);
+            const Icon = page?.section.icon ?? Puzzle;
             return (
               <Row
                 key={m.module}
                 module={m}
-                page={pageOf(m)}
+                page={page === undefined ? undefined : `/m/${m.module}`}
                 icon={<Icon aria-hidden className="size-4" />}
                 open={open.has(m.module)}
                 onToggle={() => onToggle(m.module)}
@@ -77,6 +71,7 @@ interface ServicesProps extends ModulesProps {
 export function ServicesCard({ modules, open, onToggle, shown, onShown }: ServicesProps) {
   const id = useId();
   const settings = useSettings();
+  const groupPage = useSettingsPage();
   const ok = modules.filter((m) => m.state === "ok").length;
   return (
     <Card className="gap-0 py-0">
@@ -141,7 +136,7 @@ function Row({ module: m, page, icon, open, onToggle }: RowProps) {
   const nameId = useId();
   const labelId = useId();
   const panelId = useId();
-  const off = m.mode === "off";
+  const off = m.mode === modeOff;
   const compact = icon === undefined;
   const figures = off ? [] : headlines(m);
   const details = hasDetails(m);
@@ -203,6 +198,7 @@ function Row({ module: m, page, icon, open, onToggle }: RowProps) {
                 )}
               </h3>
               <ModeBadge mode={m.mode} />
+              {!compact && <AfterRestart module={m} />}
               <ShadowLogLink
                 module={m.module}
                 label={m.label}
@@ -252,6 +248,19 @@ function Row({ module: m, page, icon, open, onToggle }: RowProps) {
         </div>
       )}
     </li>
+  );
+}
+
+/** The mode a restart brings the feature, beside the one it runs in. */
+function AfterRestart({ module: m }: { readonly module: ModuleStatus }) {
+  const saved = useFeatureModule(m.module);
+  return saved === undefined || !waits(saved) ? null : (
+    <>
+      {m.mode === modeOn && (
+        <span className="text-muted-foreground text-xs">{modeLabel(m.mode)}</span>
+      )}
+      <Waiting mode={saved.stored} />
+    </>
   );
 }
 
@@ -312,7 +321,7 @@ function technical({ groups, host }: ModuleStatus): HealthFigure[] {
 /** Whether the details say more than the row; an Off module has none. */
 function hasDetails(m: ModuleStatus): boolean {
   return (
-    m.mode !== "off" &&
+    m.mode !== modeOff &&
     (m.problems.length > 0 ||
       m.queues.length > 0 ||
       m.groups.some(shownGroup) ||
@@ -365,7 +374,7 @@ function Details({ module: m }: { readonly module: ModuleStatus }) {
       )}
       {folded.length > 0 && (
         <details>
-          <summary className="min-h-6 cursor-pointer text-muted-foreground text-xs">
+          <summary className="min-h-6 cursor-pointer pointer-coarse:py-3.5 text-muted-foreground text-xs">
             {t("overview.technical")}
           </summary>
           <div className="max-w-sm pt-1.5">

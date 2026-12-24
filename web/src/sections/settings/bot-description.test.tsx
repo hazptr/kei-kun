@@ -40,7 +40,7 @@ async function open(
     }),
     { path: "/m/settings/shared", sections: [section] },
   );
-  await screen.findByRole("heading", { level: 1, name: "General" });
+  await screen.findByRole("form", { name: "General" });
   return { ...view, asked, sent };
 }
 

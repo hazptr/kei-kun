@@ -13,6 +13,7 @@ import {
   status,
 } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { modulesFixture } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
 import { formatStarted } from "./format";
 import { statusKey } from "./query";
@@ -42,7 +43,7 @@ const modules: ModuleStatus[] = [
         part: "",
       }),
     ],
-    silent: [{ key: "github.hints", label: "Issue hints: Shadow" }],
+    silent: [{ key: "github.hints", name: "Issue hints", label: "Issue hints: Shadow" }],
     queues: [
       {
         label: "Replies",
@@ -94,6 +95,9 @@ const values = [
   "levels",
   "router",
   "v1.2.3",
+  "Anti-spam",
+  "Off leaves the honeypot notice posted.",
+  "Answers prefix commands and /tag.",
   "tags",
   "Helper",
   "Rowan",
@@ -122,9 +126,10 @@ describe("overview in en-XA", () => {
     const gateway = { state: "Resuming", latencyMs: 0 };
     const doc = accessDoc();
     doc.groups = doc.groups.map((g) => (g.id === "moderators" ? { ...g, roles: [] } : g));
-    const get = <T,>() => Promise.resolve(doc as T);
+    const get = <T,>(path: string) =>
+      Promise.resolve((path === "/api/modules" ? modulesFixture() : doc) as T);
     const { user } = app({ get, status: () => Promise.resolve(status({ modules, gateway })) });
-    await screen.findByText(pseudo("{count} problems", { count: 5 }));
+    await screen.findByText(pseudo("{count} need attention", { count: 4 }));
     for (const b of screen.getAllByRole("button", { expanded: false })) {
       await user.click(b);
     }
@@ -144,7 +149,7 @@ describe("overview in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
     unmount();
     app({ me: () => Promise.resolve(me({ caps: ["dashboard.use"] })) });
-    await screen.findByText(pseudo("No health access"));
+    await screen.findByRole("heading", { level: 1, name: pseudo("Overview") });
     expectNoEnglish(renderedTexts(), values);
   });
 });

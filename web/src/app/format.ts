@@ -86,7 +86,7 @@ const moduleLabels: Readonly<Record<string, MessageId>> = {
   down: "module.down",
 };
 
-/** A row's state label: OK, Degraded, Down, or Unknown for anything else. */
+/** A row's state label: OK, Needs attention, Down, or Unknown for anything else. */
 export function moduleStateLabel(state: string): string {
   const id = Object.hasOwn(moduleLabels, state) ? moduleLabels[state] : undefined;
   return t(id ?? "module.unknown");

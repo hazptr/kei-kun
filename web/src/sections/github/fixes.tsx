@@ -48,8 +48,7 @@ export function FixesPage() {
         ];
   const Rows = isMobile ? FixCards : FixTable;
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <h1 className="font-semibold text-2xl">{t("github.fixes")}</h1>
+    <div className="flex flex-col gap-4">
       <FilterBar
         chips={chips}
         onClear={() => filter(undefined)}

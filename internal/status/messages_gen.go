@@ -91,12 +91,12 @@ func msgPing(ping time.Duration) core.Msg {
 	}
 }
 
-// msgProblemTitle: "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}"
+// msgProblemTitle: "{module} · {state, select, degraded {Needs attention} down {Down} other {Unknown}}"
 func msgProblemTitle(module, state string) core.Msg {
 	return core.Msg{
 		ID:      "status.problem_title",
 		Args:    []core.Arg{{Name: "module", Value: module}, {Name: "state", Value: state}},
-		Pattern: "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}",
+		Pattern: "{module} · {state, select, degraded {Needs attention} down {Down} other {Unknown}}",
 	}
 }
 

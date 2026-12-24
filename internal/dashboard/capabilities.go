@@ -18,6 +18,7 @@ func Capabilities() []core.Capability {
 		{ID: CapUse, Label: msgCapUse(), Help: msgCapUseHelp(), Default: staff, Sensitive: true},
 		{ID: CapHealth, Label: msgCapHealth(), Help: msgCapHealthHelp(), Default: staff},
 		{ID: CapAudit, Label: msgCapAudit(), Help: msgCapAuditHelp(), Default: staff},
+		{ID: CapFeatures, Label: msgCapFeatures(), Help: msgCapFeaturesHelp(), Dangerous: true},
 		{ID: CapSetup, Label: msgCapSetup(), Help: msgCapSetupHelp()},
 	}
 }
