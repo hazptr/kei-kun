@@ -262,7 +262,7 @@ The token connected for issue filing ([filing.md](filing.md#token)) is in the da
 key derived from `DISCORD_TOKEN`:
 
 - **A new `DISCORD_TOKEN`** makes it unreadable: health says `Token can't be read. Connect the account again`, the mod log
-  gets a post, and an administrator connects the account again on GitHub → Setup.
+  gets a post, and an administrator connects the account again on GitHub → Filing.
 - **A dump** holds the encrypted token; reading it needs `.env` too. Keep the two apart: whoever has both
   can write issues as the account.
 - **A dump from before a Disconnect** brings the token back when it is restored. It is dead if it was

@@ -8,7 +8,7 @@ connects. No issue waits for staff's approval; what staff can do afterwards: [St
 
 ## Setup
 
-On the dashboard, **GitHub → Setup** (`/m/github/setup`, also reached from Settings → Issue filing).
+On the dashboard, **GitHub → Filing** (`/m/github/setup`, also reached from Settings → Issue filing).
 It needs `github.connect`, which only the owner and Administrators hold until it is granted
 ([access.md](access.md#catalog)). The card *Account* lists the steps with their links:
 
@@ -88,7 +88,7 @@ doesn't answer.
   post waits. An `unreadable` token is posted once too.
 
 **Health** is in the `github` row: *Filing account*, *Account token expires*, *Filing
-repositories* (available of all) and the queue *Issues*. Each problem leads to GitHub → Setup.
+repositories* (available of all) and the queue *Issues*. Each problem leads to GitHub → Filing.
 Degraded by an issue that waits for over an hour (not while the mode is Off), by issues that failed or lost a label in the last 24
 hours, by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
 unavailable repository, a form that is switched on but can't be offered, and three checks of the

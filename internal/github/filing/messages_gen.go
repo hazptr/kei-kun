@@ -1225,11 +1225,11 @@ func msgScopeTrusted() core.Msg {
 	}
 }
 
-// msgScopeTrustedHelp: "No limits per member. They are the trusted members of Who can file."
+// msgScopeTrustedHelp: "No limits per member. With Who can file on Trusted members, only they can file."
 func msgScopeTrustedHelp() core.Msg {
 	return core.Msg{
 		ID:      "filing.scope_trusted_help",
-		Pattern: "No limits per member. They are the trusted members of Who can file.",
+		Pattern: "No limits per member. With Who can file on Trusted members, only they can file.",
 	}
 }
 

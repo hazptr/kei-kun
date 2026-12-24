@@ -79,12 +79,12 @@ func TestHoneypot(t *testing.T) {
 		{
 			name: "shadow ban", shadow: true, action: ActionBan,
 			wantCalls: []string{"CreateMessage"},
-			wantTitle: "Honeypot: ban skipped (shadow mode)", wantColor: colorGrey,
+			wantTitle: "Honeypot: ban skipped (Shadow)", wantColor: colorGrey,
 		},
 		{
 			name: "shadow softban", shadow: true, action: ActionSoftban,
 			wantCalls: []string{"CreateMessage"},
-			wantTitle: "Honeypot: softban skipped (shadow mode)", wantColor: colorGrey,
+			wantTitle: "Honeypot: softban skipped (Shadow)", wantColor: colorGrey,
 		},
 		{
 			name: "no alert channel", action: ActionBan, noAlert: true,

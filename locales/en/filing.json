@@ -397,7 +397,7 @@
   "@scope_trusted": {
     "description": "Access page: exception label: members who may file issues past the limits of one member."
   },
-  "scope_trusted_help": "No limits per member. They are the trusted members of Who can file.",
+  "scope_trusted_help": "No limits per member. With Who can file on Trusted members, only they can file.",
   "@scope_trusted_help": {
     "description": "Access page: help of the exception for members who may file issues past the limits."
   },

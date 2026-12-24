@@ -178,7 +178,7 @@ const messages = {
   "access.readOnly": "Read-only: needs Manage access",
   "access.moderatorsEmpty": "Moderators has no roles",
   "access.moderatorsEmptyDetail":
-    "Only the owner, Administrators and members with the Discord permission can moderate.",
+    "Only the owner, Administrators and members with the matching Discord permission can moderate.",
   "access.openAccess": "Open Access",
   "access.groups": "Groups",
   "access.group.builtin": "Built-in",

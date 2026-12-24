@@ -140,11 +140,11 @@ func msgKindNoticePost() core.Msg {
 	}
 }
 
-// msgKindReference: "Issue links"
+// msgKindReference: "Issue link"
 func msgKindReference() core.Msg {
 	return core.Msg{
 		ID:      "shadowlog.kind.reference",
-		Pattern: "Issue links",
+		Pattern: "Issue link",
 	}
 }
 

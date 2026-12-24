@@ -73,7 +73,7 @@ honeypot, unless the thread was unarchived before the message arrived.
 | 2a | Message posted through a user-installed app: delete it (same reason), since the ban's deleted history covers only the member's own messages. | nothing |
 | 3 | If the ban succeeded: open a case (action `ban`/`softban`, source `antispam`, moderator = the bot, `extra.honeypot_message_id`). If a softban's unban failed, the member stays banned and the case says `ban`. | nothing |
 | 4 | Record the hit in `honeypot_hits` (content, attachments with name, size, type and links, action, shadow flag, error text, case ID; for an app's message the app and a failed delete, in columns of their own). The action is `ban` when a softban's unban failed, as in the case. | same, with `shadow = true` |
-| 5 | Post an alert to the mod log channel. With a case open, the alert is the case's post: one message with the case embed first ([cases.md](cases.md#mod-log-posts)). | same, titled `… skipped (shadow mode)` |
+| 5 | Post an alert to the mod log channel. With a case open, the alert is the case's post: one message with the case embed first ([cases.md](cases.md#mod-log-posts)). | same, titled `… skipped (Shadow)` |
 
 The alert shows the sender (mention, username with Markdown escaped, ID), the channel, the message text in a code block (up
 to 3500 characters, 2400 when the alert carries a case, so the message stays within Discord's 6000
@@ -84,7 +84,7 @@ characters even after a reason edit) and an *Attachments* field with each file n
 | Live, success | `Honeypot: banned` / `Honeypot: softbanned` | red |
 | Live, ban failed (nothing done) | `Honeypot: ban failed` / `Honeypot: softban failed`, with an *Error* field | red |
 | Live, softban's unban failed (member still banned) | `Honeypot: banned, unban failed`, with an *Error* field `lift ban: …` | red |
-| Shadow | `Honeypot: ban skipped (shadow mode)` / `Honeypot: softban skipped (shadow mode)` | grey |
+| Shadow | `Honeypot: ban skipped (Shadow)` / `Honeypot: softban skipped (Shadow)` | grey |
 
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
 the title.
@@ -249,14 +249,14 @@ On a trigger:
 | 1 | Time the author out for `DUPLICATE_TIMEOUT`. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
 | 2 | If the timeout succeeded: open a `timeout` case (source `antispam`, `expires_at` set). | nothing |
 | 3 | Delete every tracked copy carrying the key (including repeats in the same channel), whether or not the timeout worked. | nothing |
-| 4 | Post an alert to the mod log channel, pinging `ANTISPAM_ALERT_ROLE_ID` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (shadow mode)`, no ping |
+| 4 | Post an alert to the mod log channel, pinging `ANTISPAM_ALERT_ROLE_ID` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (Shadow)`, no ping |
 
 The alert shows the sender (name escaped), the triggering message's text (up to 3000 characters, 2400 with a case), the
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
 each failure. Live title `Duplicate spam: timed out` (orange), or `Duplicate spam: timeout failed` when the
 timeout failed, or `Duplicate spam: copies deleted (not in the server)` for an app's owner Discord says
 isn't in the server (no timeout, case or *Timeout* field; [who is checked](#who-is-checked)); shadow title
-`Duplicate spam: timeout and deletes skipped (shadow mode)` (grey).
+`Duplicate spam: timeout and deletes skipped (Shadow)` (grey).
 
 The ping only notifies if Discord lets the bot mention the role: the role must be mentionable (Server
 Settings → Roles → *Allow anyone to @mention this role*), or the bot needs Mention Everyone. Otherwise
@@ -428,7 +428,7 @@ Anti-spam's shadow mode is its **module mode** Shadow ([ADR 0020](adr/0020-modul
 `modules` group's `antispam` key, Off by default, set on the dashboard's Features page and applied at
 the next start). In Shadow anti-spam takes **no action on Discord**: no ban,
 unban, timeout or delete, no case, no role ping. Everything else still happens: detection, the
-`honeypot_hits` row (with `shadow = true`), the process log line and the grey `… skipped (shadow mode)` alert. Repeats
+`honeypot_hits` row (with `shadow = true`), the process log line and the grey `… skipped (Shadow)` alert. Repeats
 are handled as in live mode (one alert per burst, late copies only logged), so the alerts match what
 live mode would do. Its Discord REST client refuses every write but reads, and its poster passes
 only posts to the mod log, so a missed check can't act either. A mode is fixed for a run: switching

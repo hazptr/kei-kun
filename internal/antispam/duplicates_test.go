@@ -193,7 +193,7 @@ func TestDuplicates(t *testing.T) {
 			title, color := "Duplicate spam: timed out", colorOrange
 			content, mentions := fmt.Sprintf("<@&%d>", alertRole), &discord.AllowedMentions{Roles: []snowflake.ID{alertRole}}
 			if tt.shadow {
-				title, color = "Duplicate spam: timeout and deletes skipped (shadow mode)", colorGrey
+				title, color = "Duplicate spam: timeout and deletes skipped (Shadow)", colorGrey
 			}
 			if tt.timeoutFailed {
 				title = "Duplicate spam: timeout failed"

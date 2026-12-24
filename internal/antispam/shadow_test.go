@@ -10,7 +10,7 @@ import (
 
 // TestShadowNoDiscordWrite: in Shadow (ADR 0020 §1) a honeypot hit and a duplicate run make no
 // change on Discord: the only calls are reads (the honeypot action's member fetch) and the
-// "skipped (shadow mode)" alerts to the mod log; both hits are recorded as shadow, no case is
+// "skipped (Shadow)" alerts to the mod log; both hits are recorded as shadow, no case is
 // opened, and the chain step passes every message.
 func TestShadowNoDiscordWrite(t *testing.T) {
 	t.Parallel()

@@ -121,7 +121,7 @@ type Module struct {
 
 	// shadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: it detects and records, alerts the mod log "skipped
-	// (shadow mode)", and deletes, times out and bans nobody.
+	// (Shadow)", and deletes, times out and bans nobody.
 	shadow bool
 }
 
@@ -670,7 +670,7 @@ func joinErrors(texts ...string) string {
 func honeypotTitle(act Action, shadow bool, out honeypotOutcome) string {
 	switch {
 	case shadow:
-		return "Honeypot: " + string(act) + " skipped (shadow mode)"
+		return "Honeypot: " + string(act) + " skipped (Shadow)"
 	case out.banErr != nil:
 		return "Honeypot: " + string(act) + " failed"
 	case out.unbanErr != nil:
@@ -768,7 +768,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	title, color := "Duplicate spam: timed out", discordfmt.ColorOrange
 	switch {
 	case s.shadow:
-		title, color = "Duplicate spam: timeout and deletes skipped (shadow mode)", discordfmt.ColorGrey
+		title, color = "Duplicate spam: timeout and deletes skipped (Shadow)", discordfmt.ColorGrey
 	case who.Gone:
 		title = "Duplicate spam: copies deleted (not in the server)"
 	case out.timeoutErr != nil:

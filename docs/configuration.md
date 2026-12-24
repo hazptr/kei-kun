@@ -473,7 +473,7 @@ Process configuration (never a setting, never logged):
 ## Issue filing
 
 The `filing` group ([filing.md](filing.md), [ADR 0026](adr/0026-filing-issues-from-discord.md)) has no
-seed variables. Its page is GitHub → Setup on the dashboard, where the account and its repositories
+seed variables. Its page is GitHub → Filing on the dashboard, where the account and its repositories
 are connected too; those aren't settings, and no setting names another repository to file to.
 
 | Setting | Default | Valid | Description |

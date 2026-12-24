@@ -96,7 +96,7 @@ One idea has one word, in the bot and on the dashboard, in English and in a tran
 - Keys, IDs and stored values are never a label.
 - American spelling: color, canceled, organization.
 
-`TestRetiredWords` (`internal/i18n`) fails when an English text or a dashboard string uses a retired word.
+`TestRetiredWords` (`internal/i18n`) fails when an English text or a dashboard string uses a retired word; texts in code aren't checked.
 
 ## Message format
 

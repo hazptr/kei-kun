@@ -273,7 +273,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Repositories 1: Page URL: must be set when Repositories 1: Link is Page.",
 		"Default channel: must be set when Channel per repository is unset.",
 		"Answers: must be a string.",
-		"Hint channels: must be set when Issue hints is Shadow.",
+		"Issue hint channels: must be set when Issue hints is Shadow.",
 		"Forms 1: Form: must be an issue form as owner/name/file.yml.",
 		"Prefixes: must have at most 5 items.",
 		"Maximum XP: must be at least 15.",

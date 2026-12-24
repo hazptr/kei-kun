@@ -960,7 +960,7 @@ applies at start:
   request is refused with a warning) and `modes.ShadowPoster` (only posts to the current
   `shared.log_mod` pass), `EnterShadow` is called, the host registers none of its commands or
   components and forces its chain verdict to `Pass`. It does everything except the Discord write:
-  anti-spam detects, records and posts a grey `… skipped (shadow mode)` alert; tags logs prefix
+  anti-spam detects, records and posts a grey `… skipped (Shadow)` alert; tags logs prefix
   calls; auto responses log each answer; sticky messages log each due post; levels counts XP and logs role changes and announcements; GitHub syncs its index and logs
   replies and hints; extension announcements render and log each post. Each would-do is also an entry of the
   [shadow log](shadowlog.md). Modules get the bot's own

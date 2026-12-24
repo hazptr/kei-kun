@@ -111,11 +111,11 @@ func msgHealthUnsent() core.Msg {
 	}
 }
 
-// msgHealthUnusedRoutes: "Repositories not read"
+// msgHealthUnusedRoutes: "Not on the Extension list"
 func msgHealthUnusedRoutes() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.health.unused_routes",
-		Pattern: "Repositories not read",
+		Pattern: "Not on the Extension list",
 	}
 }
 

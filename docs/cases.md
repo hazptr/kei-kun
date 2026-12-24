@@ -199,7 +199,7 @@ The bot's own entries (executor: the bot) are skipped by `modlog` and by native 
 taken by a command, the dashboard or by anti-spam has one case and one mod-log post: the one its module opens. An unban the bot makes at the end of a
 temporary ban opens a case too, with the source `expiry` and the bot as its moderator.
 
-**Native cases.** A ban, unban, kick or timeout done outside the bot, by a person or another bot, opens
+**Cases from Discord.** A ban, unban, kick or timeout done outside the bot, by a person or another bot, opens
 a case by itself, with the source `audit`, the entry's ID, its reason, and its actor as the moderator
 (`Unknown` when the entry names nobody). It sends no DM and is never an anti-spam strike.
 
@@ -215,7 +215,7 @@ timeouts have entries of their own and open no case.
 - An entry has one case and one number, however often the bot sees it. Its event opens the case at once; the
   bot also reads the audit log at start, after missed events and every 15 minutes, for the entries whose
   event never came. What was done while the bot was down gets its cases at the next start, up to 7
-  days back; if it was down longer, the mod log says `Native actions before <date>: not recorded.` A bot that ran but
+  days back; if it was down longer, the mod log says `Actions in Discord before <date>: no cases.` A bot that ran but
   couldn't read the log for longer than that opens the older cases too. It
   reads at most 1,000 entries a minute, one kind after another, so those cases aren't numbered in the
   order of what happened.
@@ -239,13 +239,13 @@ what is done outside the bot ([configuration.md](configuration.md#moderation)); 
 In the mod log channel: View Channel, Send Messages and Embed Links, as for every log. Editing its own
 posts needs nothing more. A DM to a member needs no permission. The member actions need Moderate
 Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ban`, `/tempban`,
-`/softban`, `/unban`, and the end of a temporary ban), and the bot's highest role above the member's. Native cases need View Audit
+`/softban`, `/unban`, and the end of a temporary ban), and the bot's highest role above the member's. Cases from Discord need View Audit
 Log.
 
 ## Failure behaviour
 
 - A failed case insert is the opening feature's error (anti-spam logs it and carries on with its alert).
-- Without View Audit Log no native case is opened, and `/status` says `Native cases: missing View Audit Log`. When
+- Without View Audit Log no such case is opened, and `/status` says `Cases from Discord: missing View Audit Log`. When
   the audit log can't be read three times in a row, it says `Cases from Discord: audit log not read`; the bot keeps
   trying, after 1 minute, 2, 4, up to 15, at once when the permission is back, and goes on where it was.
 - A post or edit that fails is logged at error level by the log queue and counted in its `/status` row;

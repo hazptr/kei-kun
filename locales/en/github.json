@@ -471,7 +471,7 @@
   "@settings.hints.silent": {
     "description": "Health and the Features page: the issue hints run in Shadow while the feature is on: would-be hints are logged, none is posted."
   },
-  "settings.hint_channels.label": "Hint channels",
+  "settings.hint_channels.label": "Issue hint channels",
   "@settings.hint_channels.label": {
     "description": "Settings form: label of the channels where hints are given."
   },

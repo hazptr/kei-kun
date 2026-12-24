@@ -63,7 +63,7 @@ export const everything: Row[] = [
   row({
     id: 7,
     module: "github",
-    label: "Issue links",
+    label: "Issue link",
     content: "see #3",
     detail: {
       links: [{ text: "example-org/app#3", url: "https://github.com/example-org/app/issues/3" }],

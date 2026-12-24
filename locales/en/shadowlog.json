@@ -37,7 +37,7 @@
   "@kind.roles": {
     "description": "Shadow log: what a feature would have done. It would have given or taken a member's reward roles."
   },
-  "kind.reference": "Issue links",
+  "kind.reference": "Issue link",
   "@kind.reference": {
     "description": "Shadow log: what a feature would have done. It would have answered with the issues a message names."
   },

@@ -1846,7 +1846,7 @@
             {
               "key": "hint_channels",
               "kind": "channels",
-              "label": "Hint channels",
+              "label": "Issue hint channels",
               "help": "Where hints are posted, their threads included.",
               "value": [],
               "default": [],
@@ -2675,7 +2675,7 @@
             {
               "key": "exempt_channels",
               "kind": "channels",
-              "label": "No-XP channels",
+              "label": "Ignored channels",
               "help": "Messages here earn no XP, nor in their threads.",
               "value": [],
               "default": [],

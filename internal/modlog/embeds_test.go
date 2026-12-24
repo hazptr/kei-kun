@@ -89,7 +89,7 @@ func TestEditEmbed(t *testing.T) {
 		old        *CachedMessage
 		wantBefore string
 	}{
-		{"uncached", nil, "*(not cached)*"},
+		{"uncached", nil, "*(not kept)*"},
 		{"cached", &CachedMessage{Content: "before"}, "```\nbefore\n```"},
 		{"cached, was empty", &CachedMessage{}, "*(no text)*"},
 	}
@@ -123,7 +123,7 @@ func TestDeleteEmbed(t *testing.T) {
 	id := snowflake.New(sent)
 	e := DeleteEmbed(nil, 10, id, at())
 	checkTimestamp(t, "uncached", e)
-	if e.Description != "<#10> · sent <t:1700000000:R> · not cached" || len(e.Fields) != 0 {
+	if e.Description != "<#10> · sent <t:1700000000:R> · not kept" || len(e.Fields) != 0 {
 		t.Errorf("uncached: %+v", e)
 	}
 	if e.Footer == nil || e.Footer.Text != "Message "+id.String() {
@@ -162,7 +162,7 @@ func TestBulkDeleteMessage(t *testing.T) {
 	}
 	e := mc.Embeds[0]
 	checkTimestamp(t, "bulk delete", e)
-	if e.Description != "4 messages in <#100> · 3 cached" {
+	if e.Description != "4 messages in <#100> · 3 kept" {
 		t.Errorf("description = %q", e.Description)
 	}
 	if authors, _ := field(e, "Authors"); authors.Value != "<@6>: 2\n<@5>: 1\n" {
@@ -264,7 +264,7 @@ func TestBulkDeleteTranscriptCap(t *testing.T) {
 	if !strings.HasSuffix(string(b), fmt.Sprintf("[truncated: %d more messages]\n", omitted)) {
 		t.Errorf("transcript ends %q, want the truncation line", b[len(b)-60:])
 	}
-	want := fmt.Sprintf("100 messages in <#100> · 100 cached · transcript truncated: %d omitted", omitted)
+	want := fmt.Sprintf("100 messages in <#100> · 100 kept · transcript truncated: %d omitted", omitted)
 	if d := mc.Embeds[0].Description; d != want {
 		t.Errorf("description = %q, want %q", d, want)
 	}

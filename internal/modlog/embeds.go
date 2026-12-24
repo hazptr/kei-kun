@@ -47,7 +47,7 @@ func humanSize(n int) string {
 // EditEmbed logs an edited message, cur being its new state. old is nil when the message
 // wasn't cached.
 func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL string, now time.Time) discord.Embed {
-	before := "*(not cached)*"
+	before := "*(not kept)*"
 	if old != nil {
 		before = discordfmt.Quote(old.Content, maxFieldValue)
 	}
@@ -69,7 +69,7 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, now time.T
 		WithFooterText(fmt.Sprintf("Message %d", messageID)).
 		WithTimestamp(now)
 	if m == nil {
-		return e.WithDescription(fmt.Sprintf("<#%d> · sent %s · not cached", channelID, discordfmt.Relative(messageID.Time())))
+		return e.WithDescription(fmt.Sprintf("<#%d> · sent %s · not kept", channelID, discordfmt.Relative(messageID.Time())))
 	}
 	e = e.WithDescription(fmt.Sprintf("%s in <#%d>, sent %s\n%s",
 		discordfmt.UserLine(m.AuthorID, m.AuthorTag), channelID, discordfmt.Relative(m.CreatedAt), discordfmt.Quote(m.Content, maxDescription-200)))
@@ -83,7 +83,7 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, now time.T
 // maxTranscript bytes; the description says how many cached messages the cut left out.
 func BulkDeleteMessage(channelID snowflake.ID, ids []snowflake.ID, cached []CachedMessage, now time.Time) discord.MessageCreate {
 	transcript, omitted := Transcript(cached, maxTranscript)
-	desc := fmt.Sprintf("%d messages in <#%d> · %d cached", len(ids), channelID, len(cached))
+	desc := fmt.Sprintf("%d messages in <#%d> · %d kept", len(ids), channelID, len(cached))
 	if omitted > 0 {
 		desc += fmt.Sprintf(" · transcript truncated: %d omitted", omitted)
 	}

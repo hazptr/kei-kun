@@ -35,7 +35,7 @@ describe("the shadow log", () => {
     expect(ups?.textContent).toMatch(/Levels#help.*anaLevel 5.*boLevel 12.*Level-up/);
     expect(roles?.textContent).toMatch(/boLevel 10.*Role change\+ Regular− 77/);
     expect(hrefs(roles)).toEqual(["/m/settings/levels", `/members/${bo}`]);
-    expect(refs?.textContent).toMatch(/see #3Issue linksexample-org\/app#3/);
+    expect(refs?.textContent).toMatch(/see #3Issue linkexample-org\/app#3/);
     expect(hrefs(refs)).toContain("https://github.com/example-org/app/issues/3");
     expect(timeout?.textContent).toMatch(/Timeout10mDelete: 3/);
     expect(auto?.textContent).toMatch(/#404/);

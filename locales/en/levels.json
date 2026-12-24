@@ -206,7 +206,7 @@
   "@settings.leaderboard_answers.public": {
     "description": "Settings form: choice: /leaderboard answers in the channel."
   },
-  "settings.exempt_channels.label": "No-XP channels",
+  "settings.exempt_channels.label": "Ignored channels",
   "@settings.exempt_channels.label": {
     "description": "Settings form: label of the channels where messages earn no XP."
   },

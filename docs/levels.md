@@ -68,7 +68,7 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 |---|---|---|
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
-| `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
+| `exempt_channels` | empty | Ignored channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
 | `reward_roles` | `false` | *Give reward roles*: whether the bot gives and takes reward roles ([Role rewards](#role-rewards)). Announcements and XP don't depend on it. No effect in Shadow. |
 | `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |

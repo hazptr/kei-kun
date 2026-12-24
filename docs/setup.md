@@ -224,7 +224,7 @@ banner names the modules it changes and offers **Restart** (or *Save and restart
 ([operations.md](operations.md#restart)).
 
 A safe order: logging (`modlog`) and moderation (`mod`) On; anti-spam in **Shadow** first: it
-detects, records and posts alerts titled `… skipped (shadow mode)`, and takes no action on Discord
+detects, records and posts alerts titled `… skipped (Shadow)`, and takes no action on Discord
 ([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Tags, auto responses, sticky messages, levels,
 GitHub and extension announcements have a Shadow too, for running beside an older bot: they log
 what they would send and send nothing, and register no commands ([tags.md](tags.md#modes),

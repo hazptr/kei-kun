@@ -178,7 +178,7 @@ Never Down.
   *Error*, *Attempts* and *Next try*. **Degraded** for a channel that is gone, the wrong type or
   missing access or permissions, and for a post failing three attempts in a row, leading to `channel`
   or, for a repository's own channel, `routes`.
-- *Repositories not read*: those whose URL is no repository. No problem.
+- *Not on the Extension list*: those whose URL is no repository. No problem.
 - Degraded for an hour: unsent posts dropped (`2 unsent posts dropped: too old`), and change sets
   expired before they were handed off (`Some changes were too old to announce`).
 - At most 10 repositories and 10 channels are listed, then `and N more`.

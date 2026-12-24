@@ -73,7 +73,7 @@
   "@cap_protected": {
     "description": "Capability label (settings.protected): change the settings marked protected."
   },
-  "cap_protected_help": "Change protected settings: which features are on, log channels, the server language, how long messages are kept, attachment copies, extension repositories.",
+  "cap_protected_help": "Change protected settings: which features are on, log and ignored channels, how long edits, deletes and member history are kept, attachment copies, server language, bot profile, extension repositories.",
   "@cap_protected_help": {
     "description": "Permission help (settings.protected)."
   },

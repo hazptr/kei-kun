@@ -281,7 +281,7 @@ and CI run it.
   is Discord's CDN for avatars and emoji (`img-src`).
 - Components get what they need (the API client among it) from props or React context, so tests pass
   a fake (review).
-- User-facing text is explicit and direct: name the thing and its state ("Shadow mode: on", "Not
+- User-facing text is explicit and direct: name the thing and its state ("Issue hints: Shadow", "Not
   staff."); no subtext under page, section or card headers; field help is one short line (review).
 - Tests (Vitest, Testing Library on jsdom): query by role and accessible name, not by class or test
   ID; fakes passed in, no `fetch` mocks (review).
