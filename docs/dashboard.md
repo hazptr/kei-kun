@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/emoji` | The server's emoji the bot can use, by name, for the [text fields](#text-fields): `emoji` (each `id`, `name`, `animated`), those available and not limited to roles the bot lacks; `dashboard.use`. Listed over Discord's REST API at most once a minute for everyone together, as the bot caches no emoji ([ADR 0022](adr/0022-emoji.md)); a failure answers with the last list, or `503` `discord_unavailable` without one. Works with the Emoji module Off. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
-| `/api/setup`, `/api/brand` | The only routes without a session (below). |
+| `/api/setup`, `/api/brand` | The only API routes without a session (below). |
 | `/api/modules` | `GET`, `settings.view`: what the [feature pages](#feature-pages) say about modes: `version` (the `modules` group's revision, for a save), `features` (each `name`, `label`, `modes`, `running`, `stored`, `problems` as in `/api/status`, `silent` (each `key`, `name`, `label`), and `offNote` and `onNote`: what Off leaves behind and what On does, in the request's locale, `""` none), `problems` (saved modes that don't read, each `key` and `text`) and `restart` (`available`, `startedAt`). |
 | `/api/restart` | `POST`, `dashboard.features`: restarts the bot ([below](#modes-and-the-restart)). |
 | `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
@@ -132,6 +132,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
+| `/privacy` | The bot's [privacy page](#privacy-page): HTML, public. `404` without a contact. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and `modules`, each module's
@@ -207,9 +208,9 @@ application's owner or team can use it, and while Public Bot is on it isn't serv
 link adds the server ID; Discord lets only a member with *Manage Server* on that server use it.
 
 **`/api/brand`**: the bot's own Discord user, `{"known", "id", "name", "avatar",
-"discriminator"}`: `name` is the global name, else the username; `avatar` the hash, `""` without
+"discriminator", "privacy"}`: `name` is the global name, else the username; `avatar` the hash, `""` without
 one. Read from the gateway's cache on every call, so a new name or avatar shows without a
-restart; before READY from one `GET /users/@me` at start. `known` is false until either answers.
+restart; before READY from one `GET /users/@me` at start. `known` is false until either answers. `privacy` is whether there is a [privacy page](#privacy-page) to link to.
 Limited like `/api/setup`, with its own count.
 
 Every response the dashboard writes carries a Content Security Policy without inline script,
@@ -1222,6 +1223,20 @@ and form; an issue's page has its text and history with **Retry**, **Close issue
 
 **Fixes**, for holders of `settings.view`, lists the closed issues channels asked about and what each channel was
 told, newest closing first, filtered by state: [github.md](github.md#fixed-replies).
+
+## Privacy page
+
+`GET /privacy` is the bot's privacy policy for its members ([ADR 0036](adr/0036-privacy-page.md)): a public page without JavaScript,
+in the reader's language, cached for 5 minutes. It is there once General has a contact (*Privacy page*,
+[configuration.md](configuration.md#privacy-page)); until then it is `404`, as in setup mode. With it come a link on the sign-in page and under *Sign out*, and its address
+under the contact, to copy for the Developer Portal ([setup.md](setup.md#discord-application)).
+
+- **It says what is true now**: what each feature that is on reads, what is kept and why, and for how long, from the settings in force.
+  A feature that is off is listed with what it still holds, and that it is then deleted only when asked for.
+- **It doesn't say** which channels or roles are set up, how many members there are, or who the staff are.
+- **Who runs the bot** answers what comes in at the contact. There is no button to see or delete one member's data. How long
+  [backups](operations.md#backups) and the container's log are kept is theirs to decide and to say.
+- The database being slow or down is a `500`: the page never guesses.
 
 ## Audit trail
 

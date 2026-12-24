@@ -561,6 +561,14 @@ func msgPickAnimated() core.Msg {
 	}
 }
 
+// msgPrivacySeen: "What staff type into the emoji search is sent to 7TV."
+func msgPrivacySeen() core.Msg {
+	return core.Msg{
+		ID:      "emoji.privacy.seen",
+		Pattern: "What staff type into the emoji search is sent to 7TV.",
+	}
+}
+
 // msgRateLimited: "Rate limited by Discord."
 func msgRateLimited() core.Msg {
 	return core.Msg{

@@ -33,6 +33,7 @@ func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missin
 	d.gates = []RouteGate{
 		{Method: http.MethodGet, Path: loginRoute, Cap: webapi.Public},
 		{Method: http.MethodGet, Path: callbackRoute, Cap: CapUse}, // admitSignIn
+		{Method: http.MethodGet, Path: privacyRoute, Cap: webapi.Public},
 	}
 	paths := map[string]*pathRoutes{}
 	var order []string

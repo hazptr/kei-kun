@@ -1206,5 +1206,37 @@
   "settings.saved_reasons.reason.help": "Shown in the DM and the case.",
   "@settings.saved_reasons.reason.help": {
     "description": "Settings form: help of a saved reason's text: where the member and staff see it."
+  },
+  "privacy.reads": "Moderation reads messages to see whether they are one of its commands.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Moderation is the feature's name."
+  },
+  "privacy.scheduled.what": "When your temporary ban ends",
+  "@privacy.scheduled.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.scheduled.why": "To lift it on time",
+  "@privacy.scheduled.why": {
+    "description": "Public privacy page, table of what is kept, column Why: when your temporary ban ends."
+  },
+  "privacy.scheduled.until": "Until it has ended and you ask us to delete it",
+  "@privacy.scheduled.until": {
+    "description": "Public privacy page, table of what is kept, column How long: when your temporary ban ends; “it” is the ban at first, then what is kept."
+  },
+  "privacy.channels.what": "Messages staff cleared: how many, and the member or text they chose them by, never the messages",
+  "@privacy.channels.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.channels.why": "To check what was done",
+  "@privacy.channels.why": {
+    "description": "Public privacy page, table of what is kept, column Why: messages staff cleared: how many, and the member or text they chose them by, never the messages."
+  },
+  "privacy.channel_staff.what": "Channels cleared, slowed or locked: who did it, and why",
+  "@privacy.channel_staff.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.channel_staff.why": "To check what was done",
+  "@privacy.channel_staff.why": {
+    "description": "Public privacy page, table of what is kept, column Why: channels cleared, slowed or locked: who did it, and why."
   }
 }

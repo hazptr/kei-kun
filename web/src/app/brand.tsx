@@ -18,6 +18,8 @@ export interface BotBrand {
   readonly name: string;
   /** Avatar image URL at `size` px; "" while the bot isn't known. */
   readonly avatar: (size: number) => string;
+  /** The bot has a privacy page. */
+  readonly privacy: boolean;
 }
 
 function readStored(): Brand | undefined {
@@ -71,13 +73,15 @@ export function useBrand(): BotBrand {
     staleTime: brandRefetchMs,
     refetchInterval: (q) => (q.state.data?.known === true ? brandRefetchMs : brandPollMs),
   });
+  const privacy = data?.privacy === true; // absent in a copy stored before there was one
   if (data === undefined || !data.known) {
-    return { name: t("app.name"), avatar: () => "" };
+    return { name: t("app.name"), avatar: () => "", privacy };
   }
   return {
     name: data.name === "" ? t("app.name") : data.name,
     avatar: (size) =>
       data.avatar === "" ? defaultAvatarUrl(data.id, data.discriminator) : avatarUrl(data, size),
+    privacy,
   };
 }
 

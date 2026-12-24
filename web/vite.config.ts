@@ -47,6 +47,7 @@ export default defineConfig({
       "/api": { target: bot, changeOrigin: false },
       "/auth": { target: bot, changeOrigin: false },
       "/favicon.png": { target: bot, changeOrigin: false },
+      "/privacy": { target: bot, changeOrigin: false },
     },
   },
   build: {

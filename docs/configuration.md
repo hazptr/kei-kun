@@ -350,6 +350,17 @@ its name, avatar and banner are set in Discord's developer portal.
 - All four are protected on the dashboard ([access](access.md)). While the stored `shared` group is
   invalid the bot is online without a status and doesn't write the description.
 
+## Privacy page
+
+The bot's public privacy policy, a [page of the dashboard](dashboard.md#privacy-page), on the General page.
+
+| Variable | Setting | Default | Description |
+|---|---|---|---|
+| (none) | `shared` `privacy_contact` | none | Where members ask about their data: a link, an email address or a line of text (`Ask the staff on the server`), up to 200 characters. Everyone sees it. Empty: there is no privacy page. |
+| (none) | `shared` `privacy_operator` | none | Who runs the bot, a person or a team, named on the page; up to 100 characters. |
+
+Both are protected on the dashboard ([access](access.md)).
+
 ## Attachment copies
 
 Copies of the files attached to messages in logged channels, kept so a deleted or edited message's

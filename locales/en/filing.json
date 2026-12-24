@@ -1091,5 +1091,75 @@
         "type": "String"
       }
     }
+  },
+  "privacy.seen": "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.",
+  "@privacy.seen": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "privacy.draft.what": "An issue you are writing with the bot",
+  "@privacy.draft.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.draft.why": "So you can go on later",
+  "@privacy.draft.why": {
+    "description": "Public privacy page, table of what is kept, column Why: an issue you are writing with the bot."
+  },
+  "privacy.draft.until": "{time} after you last changed it",
+  "@privacy.draft.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long an unfinished issue is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.text.what": "The text of an issue you filed with the bot",
+  "@privacy.text.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.text.why": "To send it, and to follow up",
+  "@privacy.text.why": {
+    "description": "Public privacy page, table of what is kept, column Why: the text of an issue you filed with the bot."
+  },
+  "privacy.text.until": "{time} after it was sent or dropped",
+  "@privacy.text.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long the text of a filed issue is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.filed.what": "That you filed an issue: when, its title, what became of it, and which staff acted on it",
+  "@privacy.filed.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.filed.why": "To follow up, and against abuse",
+  "@privacy.filed.why": {
+    "description": "Public privacy page, table of what is kept, column Why: that you filed an issue: when, its title, what became of it, and which staff acted on it."
+  },
+  "privacy.filed_staff.what": "Issues members filed: who sent again, closed or removed one",
+  "@privacy.filed_staff.what": {
+    "description": "Public privacy page, table of what is kept about staff, column What."
+  },
+  "privacy.filed_staff.why": "To check what was done",
+  "@privacy.filed_staff.why": {
+    "description": "Public privacy page, table of what is kept about staff, column Why: issues members filed: who sent again, closed or removed one."
+  },
+  "privacy.blocked.what": "That you may not file issues: who decided it, and why",
+  "@privacy.blocked.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.blocked.why": "Against abuse",
+  "@privacy.blocked.why": {
+    "description": "Public privacy page, table of what is kept, column Why: that you may not file issues: who decided it, and why."
+  },
+  "privacy.blocked.until": "When it ends. One without an end: as long as the server needs it",
+  "@privacy.blocked.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long a member's block from filing issues is kept."
+  },
+  "privacy.account.what": "Who connected the bot's GitHub account",
+  "@privacy.account.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.account.why": "To show whose doing it was",
+  "@privacy.account.why": {
+    "description": "Public privacy page, table of what is kept, column Why: who connected the bot's GitHub account."
+  },
+  "privacy.account.until": "While it is connected",
+  "@privacy.account.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
   }
 }

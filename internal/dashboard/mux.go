@@ -34,6 +34,7 @@ func (d *Dashboard) routes(api, login, callback http.Handler) (http.Handler, err
 		register(mux, "GET "+loginRoute, named(login)),
 		register(mux, "GET "+callbackRoute, named(callback)),
 		register(mux, "GET "+faviconRoute, named(http.HandlerFunc(d.favicon))),
+		register(mux, "GET "+privacyRoute, named(http.HandlerFunc(d.privacy))),
 		register(mux, "/", named(http.HandlerFunc(d.static))),
 	)
 	if err != nil {

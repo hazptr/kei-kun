@@ -2,7 +2,11 @@
 
 package dashboard
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgAuditRestart: "Restart requested"
 func msgAuditRestart() core.Msg {
@@ -243,6 +247,47 @@ func msgPageUnknownHost() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.page_unknown_host",
 		Pattern: "Unknown host.",
+	}
+}
+
+// msgPrivacyAuditWhat: "What you did on the dashboard, and when"
+func msgPrivacyAuditWhat() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.privacy.audit.what",
+		Pattern: "What you did on the dashboard, and when",
+	}
+}
+
+// msgPrivacyAuditWhy: "To check what was done"
+func msgPrivacyAuditWhy() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.privacy.audit.why",
+		Pattern: "To check what was done",
+	}
+}
+
+// msgPrivacySessionsUntil: "{time} at most"
+func msgPrivacySessionsUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.privacy.sessions.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} at most",
+	}
+}
+
+// msgPrivacySessionsWhat: "Sign-ins to the dashboard: your name, avatar and roles"
+func msgPrivacySessionsWhat() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.privacy.sessions.what",
+		Pattern: "Sign-ins to the dashboard: your name, avatar and roles",
+	}
+}
+
+// msgPrivacySessionsWhy: "To keep you signed in"
+func msgPrivacySessionsWhy() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.privacy.sessions.why",
+		Pattern: "To keep you signed in",
 	}
 }
 

@@ -1,0 +1,85 @@
+package main
+
+import (
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/emoji"
+	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/github/filing"
+	"github.com/hazptr/kei-kun/internal/imagetext"
+	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/mod"
+	"github.com/hazptr/kei-kun/internal/modlog"
+	"github.com/hazptr/kei-kun/internal/privacy"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/sticky"
+	"github.com/hazptr/kei-kun/internal/tags"
+)
+
+// newPrivacy is the privacy page (ADR 0036) over what fb built.
+func newPrivacy(cfg Config, set botSettings, fb *featureBuild, pool *pgxpool.Pool) *privacy.Service {
+	return privacy.New(privacy.Deps{
+		Shared: orEmpty(set.shared.src), Parts: privacyParts(cfg, set, fb), DB: pool, Now: time.Now,
+	})
+}
+
+// privacyParts are the parts of the bot that hold members' data, in the page's order. A package whose
+// tables hold any is listed here, whatever its mode (TestPrivacyCoversSchema).
+func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part {
+	shadow := false
+	for name, mode := range fb.running {
+		shadow = shadow || mode == core.ModeShadow && fb.built[name]
+	}
+	part := func(running bool, declare func() core.Privacy) privacy.Part {
+		return privacy.Part{Running: running, Declare: declare}
+	}
+	// What Levels and filing show and send away they do only On.
+	onlyOn := func(name string, declare func() core.Privacy) func() core.Privacy {
+		return func() core.Privacy {
+			p := declare()
+			if fb.running[name] != core.ModeOn {
+				p.Seen = nil
+			}
+			return p
+		}
+	}
+	return []privacy.Part{
+		part(fb.built[modlog.Name], declared(set.modlog.src, modlog.DefaultSettings, func(s modlog.Settings) core.Privacy {
+			return modlog.Privacy(s, cfg.AttachmentDir != "")
+		})),
+		part(fb.built["antispam"], declared(set.antispam.src, antispam.DefaultSettings, antispam.Privacy)),
+		part(fb.built["mod"] || fb.built["antispam"], cases.Privacy), // both open cases
+		part(fb.built["mod"], mod.Privacy),
+		part(fb.built["levels"], onlyOn("levels", levels.Privacy)),
+		part(fb.built["github"], declared(set.github.src, github.DefaultSettings, func(s github.Settings) core.Privacy {
+			return github.Privacy(s, cfg.GitHubToken != "")
+		})),
+		part(fb.built["github"], onlyOn("github", declared(set.filing.src, filing.DefaultSettings, filing.Privacy))),
+		part(fb.built[autoresp.Name], autoresp.Privacy),
+		part(fb.built["tags"], tags.Privacy),
+		part(fb.built[sticky.Name], sticky.Privacy),
+		// It reads images for these two only.
+		part(cfg.OCRSocket != "" && (fb.built[autoresp.Name] || fb.built["github"]), imagetext.Privacy),
+		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),
+		part(true, func() core.Privacy { return shadowlog.Privacy(shadow) }),
+		part(true, dashboard.Privacy),
+		part(true, settings.Privacy),
+	}
+}
+
+// declared declares with src's settings in force, or the defaults while the stored group is invalid
+// (src nil) and the feature is down.
+func declared[T core.Settings](src core.Source[T], defaults func() T, declare func(T) core.Privacy) func() core.Privacy {
+	if src == nil {
+		src = core.Fixed(defaults())
+	}
+	return func() core.Privacy { return declare(src.Current()) }
+}

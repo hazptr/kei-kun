@@ -116,5 +116,33 @@
   "settings.bot_description.search": "about me, bio",
   "@settings.bot_description.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Description, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.section.privacy": "Privacy page",
+  "@settings.section.privacy": {
+    "description": "Settings form: heading of the section about the bot's public privacy page."
+  },
+  "settings.privacy_operator.label": "Run by",
+  "@settings.privacy_operator.label": {
+    "description": "Settings form: label of the setting with who runs the bot, a person or team, named on the privacy page."
+  },
+  "settings.privacy_operator.help": "Named on the page.",
+  "@settings.privacy_operator.help": {
+    "description": "Settings form: help of who runs the bot; the page is the public privacy page."
+  },
+  "settings.privacy_operator.search": "operator, owner, privacy policy",
+  "@settings.privacy_operator.search": {
+    "description": "Settings search: other words for who runs the bot, separated by commas."
+  },
+  "settings.privacy_contact.label": "Contact",
+  "@settings.privacy_contact.label": {
+    "description": "Settings form: label of the setting with where members ask about their data."
+  },
+  "settings.privacy_contact.help": "A link, an email address or a line of text, seen by everyone. Empty: no page.",
+  "@settings.privacy_contact.help": {
+    "description": "Settings form: help of the contact setting; without a contact the privacy page doesn't exist."
+  },
+  "settings.privacy_contact.search": "email, privacy policy, data",
+  "@settings.privacy_contact.search": {
+    "description": "Settings search: other words for the contact, separated by commas."
   }
 }

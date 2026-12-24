@@ -37,6 +37,7 @@ func TestSharedSpec(t *testing.T) {
 		"log_mod channel Log channels", "locale enum Language",
 		"bot_status_type enum Bot profile", "bot_status_text string Bot profile", "bot_presence enum Bot profile",
 		"bot_description string Bot profile",
+		"privacy_operator string Privacy page", "privacy_contact string Privacy page",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields = %v, want %v", got, want)

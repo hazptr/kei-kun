@@ -819,5 +819,51 @@
   "unsearched.indexing": "indexing",
   "@unsearched.indexing": {
     "description": "Dashboard, after \"Duplicate search: off,\": why likely duplicates of an issue aren't looked for: the bot is still reading the repository for the first time."
+  },
+  "privacy.reads_links": "GitHub reads messages for issue numbers and links to issues.",
+  "@privacy.reads_links": {
+    "description": "Public privacy page, under what the bot reads. GitHub is the feature's name; an issue is one on GitHub."
+  },
+  "privacy.reads_hints": "Issue hints compares questions with the open issues.",
+  "@privacy.reads_hints": {
+    "description": "Public privacy page, under what the bot reads. Issue hints is the setting's name; an issue is one on GitHub."
+  },
+  "privacy.asked.what": "Which issues you asked about, and in which message, not its text",
+  "@privacy.asked.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.asked.why": "To tell you when they are fixed",
+  "@privacy.asked.why": {
+    "description": "Public privacy page, table of what is kept, column Why: which issues you asked about, and in which message, not its text."
+  },
+  "privacy.asked.until": "{time} after you asked or were told",
+  "@privacy.asked.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long it is kept who asked about an issue, or was told it is fixed.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.dismissed.what": "Issue hints: who dismissed one",
+  "@privacy.dismissed.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.dismissed.why": "To give no more of them there",
+  "@privacy.dismissed.why": {
+    "description": "Public privacy page, table of what is kept, column Why: issue hints: who dismissed one."
+  },
+  "privacy.dismissed.until": "{time}",
+  "@privacy.dismissed.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long a dismissed hint is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.issues.what": "Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it",
+  "@privacy.issues.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.issues.why": "To link to them and to search them",
+  "@privacy.issues.why": {
+    "description": "Public privacy page, table of what is kept, column Why: public issues and pull requests on GitHub: the title, and the GitHub name of who opened it."
+  },
+  "privacy.issues.until": "While the bot watches the repository",
+  "@privacy.issues.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
   }
 }

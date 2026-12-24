@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "./api";
 import { BotAvatar, useBrand } from "./brand";
+import { PrivacyLink } from "./privacy";
 import { setupIdlePollMs, setupKey, setupPollMs } from "./query";
 import { Loading, Screen } from "./states";
 import { type SignInOutcome, signInOutcomes, t } from "./strings";
@@ -169,6 +170,7 @@ export function SignInScreen(props: SignInScreenProps) {
           {shown.detail !== undefined && <AlertDescription>{t(shown.detail)}</AlertDescription>}
         </Alert>
       )}
+      <PrivacyLink className="self-center" />
     </Screen>
   );
 }

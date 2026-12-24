@@ -57,6 +57,7 @@ export function brand(over: Partial<Brand> = {}): Brand {
     name: "Helper",
     avatar: "abc123",
     discriminator: "0",
+    privacy: false,
     ...over,
   };
 }

@@ -12,7 +12,7 @@ import { type Need, NeedList } from "@/app/feature-page";
 import { newer, useFormBase } from "@/app/form-base";
 import { useLanding } from "@/app/landing";
 import { modulesKey } from "@/app/modes";
-import { statusKey } from "@/app/query";
+import { brandKey, statusKey } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ShowKeysSwitch, useShowKeys } from "@/app/show-keys";
 import { ErrorState, errorText } from "@/app/states";
@@ -64,6 +64,7 @@ import {
   withoutPaths,
   writtenLine,
 } from "./model";
+import { PrivacyAddress } from "./privacy-address";
 import { useInstallGroup, usePickers, useRereadGroup } from "./queries";
 
 /** What was asked for while there are unsaved changes: another page, or signing out. */
@@ -125,6 +126,7 @@ export interface PreviewProps {
 const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "antispam.honeypot_notice": HoneypotCard,
   "shared.bot_description": BotDescription,
+  "shared.privacy_contact": PrivacyAddress,
 };
 
 /** What a card says besides its settings. */
@@ -268,6 +270,8 @@ export function GroupForm({
       // What the feature still needs may be this.
       void queryClient.invalidateQueries({ queryKey: modulesKey });
       void queryClient.invalidateQueries({ queryKey: statusKey });
+      // A contact gives the bot its privacy page.
+      void queryClient.invalidateQueries({ queryKey: brandKey });
       // What the feature's own pages show can follow its settings; their keys start with its name.
       void queryClient.invalidateQueries({ queryKey: [g.name] });
       // Changes made while the save was in flight move onto the saved revision.

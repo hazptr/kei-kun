@@ -4,5 +4,13 @@
   "health.not_started": "Couldn't start. The bot's log says why",
   "@health.not_started": {
     "description": "Health problem of a module."
+  },
+  "privacy.settings.what": "Settings: who changed them, and when",
+  "@privacy.settings.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.settings.why": "To check what was done",
+  "@privacy.settings.why": {
+    "description": "Public privacy page, table of what is kept, column Why: settings: who changed them, and when."
   }
 }

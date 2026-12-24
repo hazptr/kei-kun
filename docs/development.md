@@ -159,7 +159,7 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   empty directory). `docker volume rm` either to start clean. Without pnpm or Docker it fails.
 
 - **Dev loop:** `make dev-web` runs Vite on `127.0.0.1:5173` with hot reload and proxies `/api`,
-  `/auth` and `/favicon.png` to the bot on `127.0.0.1:8080`, keeping the `Host` header. Run the bot with
+  `/auth`, `/favicon.png` and `/privacy` to the bot on `127.0.0.1:8080`, keeping the `Host` header. Run the bot with
   `DASHBOARD_BASE_URL=http://localhost:5173`, so the redirect URI, cookies and host check all name the
   Vite origin, and open `http://localhost:5173`.
 - **The production path:** `make web-build`, then run the bot with `DASHBOARD_WEB_DIR=$PWD/web/dist`
@@ -582,6 +582,20 @@ earlier mount already matches, a command route that would take a module's compon
 negative limits, and repeated job names; `Chain` fails for a `Trigger` left out of it, and `Start` for
 a `Trigger` registered without a chain. A new kind of capability is a new optional interface with its
 own ADR.
+
+### The privacy page
+
+A package that reads, keeps or sends away members' data has a `privacy.go` with a function returning a
+`core.Privacy`, listed in `privacyParts` (`cmd/kei-kun/privacy.go`); the public page is written from them
+([ADR 0036](adr/0036-privacy-page.md)).
+
+- **Keeps** has a line per thing kept, with its tables. `Until` takes the constant or setting the deletion itself uses, never a
+  number of its own; none means that it goes only when a member asks (about staff: never). `ByFeature` is what only the feature's own jobs delete, `Idle` what
+  the settings in force don't store.
+- **Reads** and **Seen** follow the settings too: nothing is said about what is switched off.
+- The text is for members who aren't technical, and names no setting, channel or role.
+- `TestPrivacyCoversSchema` fails for a new table until it is declared or listed as holding nothing about people.
+  `TestPrivacyPage` pins the whole text: after a change, set `textChanged` in `internal/privacy` to the day.
 
 ### Answers a member may post
 

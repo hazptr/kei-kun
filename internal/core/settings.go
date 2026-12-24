@@ -35,6 +35,11 @@ type Shared struct {
 	Locale string
 	// Bot is the bot's own profile, seen by everyone.
 	Bot BotProfile
+	// Operator is who runs the bot, for its privacy page; "": the page names nobody.
+	Operator string
+	// Contact is where members ask about their data, a link or a line of text; "": there is no
+	// privacy page.
+	Contact string
 }
 
 // BotProfile is what Discord shows of the bot (package botprofile).

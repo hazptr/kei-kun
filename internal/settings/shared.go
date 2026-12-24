@@ -13,8 +13,14 @@ const (
 	maxBotDescription = 400
 )
 
+// The bounds of who runs the bot and the contact, a line each on the privacy page.
+const (
+	maxOperator = 100
+	maxContact  = 200
+)
+
 // SharedSpec is the spec of core.Shared, the group several modules use: the mod log's channel
-// (unset, that log is off; UnsetOff: forms show Off), the server's language and the bot's profile. locales are the
+// (unset, that log is off; UnsetOff: forms show Off), the server's language, the bot's profile and the privacy page's contact. locales are the
 // shipped locales (the catalog's manifest), the language's choices: each a tag and the
 // language's own name. Its text is locales/en/shared.json's.
 func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
@@ -53,6 +59,13 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 			}, Opts{Section: "bot_profile", Protected: true}),
 			String(core.KeyBotDescription, func(s *core.Shared) *string { return &s.Bot.Description }, Opts{
 				Section: "bot_profile", Search: true, Protected: true, Optional: true, MaxLen: maxBotDescription, Multiline: true,
+			}),
+			// Protected: they are on a public page, in the name of who runs the bot.
+			String("privacy_operator", func(s *core.Shared) *string { return &s.Operator }, Opts{
+				Section: "privacy", Search: true, Protected: true, Optional: true, MaxLen: maxOperator,
+			}),
+			String("privacy_contact", func(s *core.Shared) *string { return &s.Contact }, Opts{
+				Section: "privacy", Search: true, Protected: true, Optional: true, MaxLen: maxContact,
 			}),
 		},
 	}

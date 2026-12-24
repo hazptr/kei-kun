@@ -275,6 +275,16 @@ linters:
             - golang.org/x/text/unicode/norm
             - github.com/hazptr/kei-kun/internal/discordfmt # its rule for invisible characters
             - github.com/hazptr/kei-kun/internal/github/issueform
+        # The privacy page is a shared service (ADR 0036): main hands it what each part declares, it
+        # imports no feature. A strict list, so a new import is a decision.
+        privacy-no-features:
+          list-mode: strict
+          files: ["**/internal/privacy/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/jackc/pgx/v5
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/i18n
         # The access service is consumed through interfaces (ADR 0018): only cmd/kei-kun builds
         # it; features declare capabilities and scopes in core terms. Tests use accesstest.
         access-consumers:

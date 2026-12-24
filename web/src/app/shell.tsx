@@ -49,6 +49,7 @@ import {
   useFeaturePages,
 } from "./features";
 import { ModeMark, useModules } from "./modes";
+import { PrivacyLink } from "./privacy";
 import { SearchBox, SearchIcon, SearchProvider } from "./search-dialog";
 import { useSession } from "./session";
 import { errorText } from "./states";
@@ -321,6 +322,7 @@ function UserFooter({ user, onAsked }: UserFooterProps) {
           {t("shell.signOutFailed", { error: errorText(signOutError) })}
         </p>
       )}
+      <PrivacyLink className="self-start px-2.5" />
     </div>
   );
 }

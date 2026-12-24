@@ -79,9 +79,11 @@ func (d *Dashboard) brand(w http.ResponseWriter, r *http.Request) error {
 	}
 	u, ok := d.self()
 	if !ok {
-		return writeJSON(w, Brand{})
+		return writeJSON(w, Brand{Privacy: d.published()})
 	}
-	out := Brand{Known: true, ID: u.ID, Name: u.EffectiveName(), Discriminator: u.Discriminator}
+	out := Brand{
+		Known: true, ID: u.ID, Name: u.EffectiveName(), Discriminator: u.Discriminator, Privacy: d.published(),
+	}
 	if u.Avatar != nil {
 		out.Avatar = *u.Avatar
 	}

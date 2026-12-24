@@ -328,6 +328,24 @@ export function profileGroup(over: Readonly<Record<string, Field["value"]>> = {}
   });
 }
 
+/** The shared group with the privacy page's settings only. */
+export function privacyGroup(): Group {
+  const f = (key: string, label: string) =>
+    field({ key, label, kind: "string", default: "", value: "", optional: true, protected: true });
+  return group({
+    name: "shared",
+    module: "core",
+    title: "General",
+    sections: [
+      {
+        title: "Privacy page",
+        scopes: [],
+        fields: [f("privacy_operator", "Run by"), f("privacy_contact", "Contact")],
+      },
+    ],
+  });
+}
+
 export const channels: Channel[] = [
   { id: "100", name: "Moderation", type: 4, position: 1, parentId: null },
   { id: "201", name: "honeypot", type: 0, position: 2, parentId: "100" },

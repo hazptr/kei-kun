@@ -400,5 +400,17 @@
   "health.database": "Database error",
   "@health.database": {
     "description": "Why the honeypot notice could not be brought up to date."
+  },
+  "privacy.reads": "Anti-spam compares messages, to find the same one posted in many channels.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Anti-spam is the feature's name."
+  },
+  "privacy.hits.what": "Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done",
+  "@privacy.hits.what": {
+    "description": "Public privacy page, table of what is kept, column What; messages posted in a channel set up to catch spammers (the honeypot), described without naming it."
+  },
+  "privacy.hits.why": "To check that it was right",
+  "@privacy.hits.why": {
+    "description": "Public privacy page, table of what is kept, column Why: your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done."
   }
 }

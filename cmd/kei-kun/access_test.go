@@ -273,7 +273,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 		}
 	}
 	wantUnguarded := []string{
-		"GET /auth/login -public", "GET /api/me -session", "POST /api/logout -session",
+		"GET /auth/login -public", "GET /privacy -public", "GET /api/me -session", "POST /api/logout -session",
 		"GET /api/setup -public", "GET /api/brand -public",
 	}
 	slices.Sort(unguarded)

@@ -918,6 +918,144 @@ func msgPreviewUnsearched(url string) core.Msg {
 	}
 }
 
+// msgPrivacyAccountUntil: "While it is connected"
+func msgPrivacyAccountUntil() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.account.until",
+		Pattern: "While it is connected",
+	}
+}
+
+// msgPrivacyAccountWhat: "Who connected the bot's GitHub account"
+func msgPrivacyAccountWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.account.what",
+		Pattern: "Who connected the bot's GitHub account",
+	}
+}
+
+// msgPrivacyAccountWhy: "To show whose doing it was"
+func msgPrivacyAccountWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.account.why",
+		Pattern: "To show whose doing it was",
+	}
+}
+
+// msgPrivacyBlockedUntil: "When it ends. One without an end: as long as the server needs it"
+func msgPrivacyBlockedUntil() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.blocked.until",
+		Pattern: "When it ends. One without an end: as long as the server needs it",
+	}
+}
+
+// msgPrivacyBlockedWhat: "That you may not file issues: who decided it, and why"
+func msgPrivacyBlockedWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.blocked.what",
+		Pattern: "That you may not file issues: who decided it, and why",
+	}
+}
+
+// msgPrivacyBlockedWhy: "Against abuse"
+func msgPrivacyBlockedWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.blocked.why",
+		Pattern: "Against abuse",
+	}
+}
+
+// msgPrivacyDraftUntil: "{time} after you last changed it"
+func msgPrivacyDraftUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.draft.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} after you last changed it",
+	}
+}
+
+// msgPrivacyDraftWhat: "An issue you are writing with the bot"
+func msgPrivacyDraftWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.draft.what",
+		Pattern: "An issue you are writing with the bot",
+	}
+}
+
+// msgPrivacyDraftWhy: "So you can go on later"
+func msgPrivacyDraftWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.draft.why",
+		Pattern: "So you can go on later",
+	}
+}
+
+// msgPrivacyFiledWhat: "That you filed an issue: when, its title, what became of it, and which staff acted on it"
+func msgPrivacyFiledWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.filed.what",
+		Pattern: "That you filed an issue: when, its title, what became of it, and which staff acted on it",
+	}
+}
+
+// msgPrivacyFiledWhy: "To follow up, and against abuse"
+func msgPrivacyFiledWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.filed.why",
+		Pattern: "To follow up, and against abuse",
+	}
+}
+
+// msgPrivacyFiledStaffWhat: "Issues members filed: who sent again, closed or removed one"
+func msgPrivacyFiledStaffWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.filed_staff.what",
+		Pattern: "Issues members filed: who sent again, closed or removed one",
+	}
+}
+
+// msgPrivacyFiledStaffWhy: "To check what was done"
+func msgPrivacyFiledStaffWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.filed_staff.why",
+		Pattern: "To check what was done",
+	}
+}
+
+// msgPrivacySeen: "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it."
+func msgPrivacySeen() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.seen",
+		Pattern: "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.",
+	}
+}
+
+// msgPrivacyTextUntil: "{time} after it was sent or dropped"
+func msgPrivacyTextUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.text.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} after it was sent or dropped",
+	}
+}
+
+// msgPrivacyTextWhat: "The text of an issue you filed with the bot"
+func msgPrivacyTextWhat() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.text.what",
+		Pattern: "The text of an issue you filed with the bot",
+	}
+}
+
+// msgPrivacyTextWhy: "To send it, and to follow up"
+func msgPrivacyTextWhy() core.Msg {
+	return core.Msg{
+		ID:      "filing.privacy.text.why",
+		Pattern: "To send it, and to follow up",
+	}
+}
+
 // msgProblemArchived: "Archived. Unarchive it."
 func msgProblemArchived() core.Msg {
 	return core.Msg{

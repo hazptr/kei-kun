@@ -143,7 +143,7 @@ export interface Setup {
 }
 /**
  * Brand is GET /api/brand, public: the bot's own Discord user, which names the dashboard and
- * gives its logo.
+ * gives its logo, and whether the bot has a privacy page to link to.
  */
 export interface Brand {
   known: boolean; // false until READY or GET /users/@me answered
@@ -151,6 +151,7 @@ export interface Brand {
   name: string; // global name, else username; "" while not known
   avatar: string; // Discord avatar hash; "" none
   discriminator: string; // "0" on the new username system; picks the default avatar
+  privacy: boolean; // GET /privacy is there; whether or not the user is known
 }
 /**
  * Members is GET /api/members: at most 25 people matching q, the person a pasted ID names first,

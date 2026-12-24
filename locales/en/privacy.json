@@ -1,0 +1,107 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/privacy",
+  "title": "Privacy policy",
+  "@title": {
+    "description": "Public privacy page: its title. Every message of this file is read by members of the server, so short plain sentences."
+  },
+  "bot_unknown": "This bot",
+  "@bot_unknown": {
+    "description": "Public privacy page: stands for the bot's name while it isn't known, at the start of a sentence."
+  },
+  "intro": "{bot} is a Discord bot for one Discord server. This page says what it keeps about you, and why.",
+  "@intro": {
+    "description": "Public privacy page, first lines. bot is the bot's name.",
+    "placeholders": { "bot": { "type": "String" } }
+  },
+  "intro_operator": "{bot} is a Discord bot for one Discord server, run by {operator}. This page says what it keeps about you, and why.",
+  "@intro_operator": {
+    "description": "Public privacy page, first lines. bot is the bot's name, operator the person or team running it.",
+    "placeholders": { "bot": { "type": "String" }, "operator": { "type": "String" } }
+  },
+  "reads.title": "What it reads",
+  "@reads.title": {
+    "description": "Public privacy page: heading over what the bot reads."
+  },
+  "reads.discord": "Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.",
+  "@reads.discord": {
+    "description": "Public privacy page, under what the bot reads. The quoted words are the next heading (keeps.title)."
+  },
+  "keeps.title": "What it keeps",
+  "@keeps.title": {
+    "description": "Public privacy page: heading over the table of what is stored."
+  },
+  "keeps.what": "What",
+  "@keeps.what": {
+    "description": "Public privacy page, table of what is kept: column heading."
+  },
+  "keeps.why": "Why",
+  "@keeps.why": {
+    "description": "Public privacy page, table of what is kept: column heading."
+  },
+  "keeps.until": "How long",
+  "@keeps.until": {
+    "description": "Public privacy page, table of what is kept: column heading; the cells are durations or say when it is deleted."
+  },
+  "keeps.asked": "Until you ask us to delete it",
+  "@keeps.asked": {
+    "description": "Public privacy page, column How long: it is not deleted by itself. “us” is whoever runs the bot and the server's staff."
+  },
+  "keeps.forever": "No end",
+  "@keeps.forever": {
+    "description": "Public privacy page, column How long, of what is kept about staff: it is never deleted."
+  },
+  "keeps.off": "Until you ask us to delete it, while this feature is off",
+  "@keeps.off": {
+    "description": "Public privacy page, column How long: the feature that would delete it is switched off."
+  },
+  "keeps.nothing": "Nothing.",
+  "@keeps.nothing": {
+    "description": "Public privacy page, in place of the table when nothing is stored about members."
+  },
+  "keeps.staff": "If you are staff",
+  "@keeps.staff": {
+    "description": "Public privacy page: heading over the table of what is stored about the server's staff."
+  },
+  "keeps.copies": "Whoever runs the bot may also keep copies of its database, and a technical log that can hold your ID. They decide for how long.",
+  "@keeps.copies": {
+    "description": "Public privacy page, under the tables of what is kept."
+  },
+  "keeps.copies_link": "How the copies work",
+  "@keeps.copies_link": {
+    "description": "Public privacy page: link to the documentation of the database's copies (backups)."
+  },
+  "seen.title": "Who sees it",
+  "@seen.title": {
+    "description": "Public privacy page: heading over who sees what the bot keeps."
+  },
+  "seen.staff": "Whoever runs the bot, and the server's staff, each as far as they are allowed to.",
+  "@seen.staff": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "seen.posts": "What the bot posts on Discord, its logs too, stays there until someone deletes it.",
+  "@seen.posts": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "seen.never": "The bot doesn't sell what it keeps, show ads with it or train AI with it.",
+  "@seen.never": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "choices.title": "Your choices",
+  "@choices.title": {
+    "description": "Public privacy page: heading over what members can ask for."
+  },
+  "choices.ask": "You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact:",
+  "@choices.ask": {
+    "description": "Public privacy page: the line before the contact, which is a link, an email address or a line of text such as “ask the staff on the server”."
+  },
+  "choices.age": "The bot is for people old enough to use Discord in their country.",
+  "@choices.age": {
+    "description": "Public privacy page, its last sentence."
+  },
+  "changed": "Text last changed: {date}",
+  "@changed": {
+    "description": "Public privacy page, at the end. date is a date as 2026-12-24.",
+    "placeholders": { "date": { "type": "String" } }
+  }
+}

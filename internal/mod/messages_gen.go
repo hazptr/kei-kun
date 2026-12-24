@@ -1533,6 +1533,70 @@ func msgPrevious() core.Msg {
 	}
 }
 
+// msgPrivacyChannelStaffWhat: "Channels cleared, slowed or locked: who did it, and why"
+func msgPrivacyChannelStaffWhat() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.channel_staff.what",
+		Pattern: "Channels cleared, slowed or locked: who did it, and why",
+	}
+}
+
+// msgPrivacyChannelStaffWhy: "To check what was done"
+func msgPrivacyChannelStaffWhy() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.channel_staff.why",
+		Pattern: "To check what was done",
+	}
+}
+
+// msgPrivacyChannelsWhat: "Messages staff cleared: how many, and the member or text they chose them by, never the messages"
+func msgPrivacyChannelsWhat() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.channels.what",
+		Pattern: "Messages staff cleared: how many, and the member or text they chose them by, never the messages",
+	}
+}
+
+// msgPrivacyChannelsWhy: "To check what was done"
+func msgPrivacyChannelsWhy() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.channels.why",
+		Pattern: "To check what was done",
+	}
+}
+
+// msgPrivacyReads: "Moderation reads messages to see whether they are one of its commands."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.reads",
+		Pattern: "Moderation reads messages to see whether they are one of its commands.",
+	}
+}
+
+// msgPrivacyScheduledUntil: "Until it has ended and you ask us to delete it"
+func msgPrivacyScheduledUntil() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.scheduled.until",
+		Pattern: "Until it has ended and you ask us to delete it",
+	}
+}
+
+// msgPrivacyScheduledWhat: "When your temporary ban ends"
+func msgPrivacyScheduledWhat() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.scheduled.what",
+		Pattern: "When your temporary ban ends",
+	}
+}
+
+// msgPrivacyScheduledWhy: "To lift it on time"
+func msgPrivacyScheduledWhy() core.Msg {
+	return core.Msg{
+		ID:      "mod.privacy.scheduled.why",
+		Pattern: "To lift it on time",
+	}
+}
+
 // msgProtected: "No mod actions on this member."
 func msgProtected() core.Msg {
 	return core.Msg{

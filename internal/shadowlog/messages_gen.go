@@ -2,7 +2,11 @@
 
 package shadowlog
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgCapView: "View the shadow log"
 func msgCapView() core.Msg {
@@ -185,6 +189,31 @@ func msgKindTimeout() core.Msg {
 	return core.Msg{
 		ID:      "shadowlog.kind.timeout",
 		Pattern: "Timeout",
+	}
+}
+
+// msgPrivacyWouldUntil: "{time}"
+func msgPrivacyWouldUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "shadowlog.privacy.would.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time}",
+	}
+}
+
+// msgPrivacyWouldWhat: "What a feature being tried out would have done: the message, and who it was about"
+func msgPrivacyWouldWhat() core.Msg {
+	return core.Msg{
+		ID:      "shadowlog.privacy.would.what",
+		Pattern: "What a feature being tried out would have done: the message, and who it was about",
+	}
+}
+
+// msgPrivacyWouldWhy: "To see that the feature is right before it acts"
+func msgPrivacyWouldWhy() core.Msg {
+	return core.Msg{
+		ID:      "shadowlog.privacy.would.why",
+		Pattern: "To see that the feature is right before it acts",
 	}
 }
 

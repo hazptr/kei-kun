@@ -2,7 +2,11 @@
 
 package github
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgAuthor: "by {login}"
 func msgAuthor(login string) core.Msg {
@@ -565,6 +569,96 @@ func msgOff() core.Msg {
 	return core.Msg{
 		ID:      "github.off",
 		Pattern: "Off.",
+	}
+}
+
+// msgPrivacyAskedUntil: "{time} after you asked or were told"
+func msgPrivacyAskedUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.asked.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} after you asked or were told",
+	}
+}
+
+// msgPrivacyAskedWhat: "Which issues you asked about, and in which message, not its text"
+func msgPrivacyAskedWhat() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.asked.what",
+		Pattern: "Which issues you asked about, and in which message, not its text",
+	}
+}
+
+// msgPrivacyAskedWhy: "To tell you when they are fixed"
+func msgPrivacyAskedWhy() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.asked.why",
+		Pattern: "To tell you when they are fixed",
+	}
+}
+
+// msgPrivacyDismissedUntil: "{time}"
+func msgPrivacyDismissedUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.dismissed.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time}",
+	}
+}
+
+// msgPrivacyDismissedWhat: "Issue hints: who dismissed one"
+func msgPrivacyDismissedWhat() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.dismissed.what",
+		Pattern: "Issue hints: who dismissed one",
+	}
+}
+
+// msgPrivacyDismissedWhy: "To give no more of them there"
+func msgPrivacyDismissedWhy() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.dismissed.why",
+		Pattern: "To give no more of them there",
+	}
+}
+
+// msgPrivacyIssuesUntil: "While the bot watches the repository"
+func msgPrivacyIssuesUntil() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.issues.until",
+		Pattern: "While the bot watches the repository",
+	}
+}
+
+// msgPrivacyIssuesWhat: "Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it"
+func msgPrivacyIssuesWhat() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.issues.what",
+		Pattern: "Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it",
+	}
+}
+
+// msgPrivacyIssuesWhy: "To link to them and to search them"
+func msgPrivacyIssuesWhy() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.issues.why",
+		Pattern: "To link to them and to search them",
+	}
+}
+
+// msgPrivacyReadsHints: "Issue hints compares questions with the open issues."
+func msgPrivacyReadsHints() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.reads_hints",
+		Pattern: "Issue hints compares questions with the open issues.",
+	}
+}
+
+// msgPrivacyReadsLinks: "GitHub reads messages for issue numbers and links to issues."
+func msgPrivacyReadsLinks() core.Msg {
+	return core.Msg{
+		ID:      "github.privacy.reads_links",
+		Pattern: "GitHub reads messages for issue numbers and links to issues.",
 	}
 }
 

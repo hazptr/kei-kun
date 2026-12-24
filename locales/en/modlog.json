@@ -287,5 +287,68 @@
   "health.files_dropped": "Full: files not copied",
   "@health.files_dropped": {
     "description": "Health problem of attachment copies: more files came than the queue holds, so some weren't copied."
+  },
+  "privacy.reads": "Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Logging is the feature's name."
+  },
+  "privacy.cached.what": "Your messages: the text, links to attached files, and your name and avatar",
+  "@privacy.cached.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.cached.why": "To show what an edited or deleted message said",
+  "@privacy.cached.why": {
+    "description": "Public privacy page, table of what is kept, column Why: your messages: the text, links to attached files, and your name and avatar."
+  },
+  "privacy.cached.until": "{time} after it was sent",
+  "@privacy.cached.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long a message is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.logged.what": "Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar",
+  "@privacy.logged.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.logged.why": "To look up later what was said",
+  "@privacy.logged.why": {
+    "description": "Public privacy page, table of what is kept, column Why: your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar."
+  },
+  "privacy.logged.until": "{time} after the edit or deletion",
+  "@privacy.logged.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long an edited or deleted message is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.members.what": "When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why",
+  "@privacy.members.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.members.why": "To recognise people who come back",
+  "@privacy.members.why": {
+    "description": "Public privacy page, table of what is kept, column Why: when you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why."
+  },
+  "privacy.members.until": "{time}",
+  "@privacy.members.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long joins, leaves and names are kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.files.what": "Copies of files you attached",
+  "@privacy.files.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.files.why": "To show them when the message is edited or deleted",
+  "@privacy.files.why": {
+    "description": "Public privacy page, table of what is kept, column Why: copies of files you attached."
+  },
+  "privacy.files.until": "As long as the bot keeps the message's text, also after you delete the message",
+  "@privacy.files.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
+  },
+  "privacy.removed.what": "Which stored files staff removed, and who did",
+  "@privacy.removed.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.removed.why": "So they aren't stored again",
+  "@privacy.removed.why": {
+    "description": "Public privacy page, table of what is kept, column Why: which stored files staff removed, and who did."
   }
 }

@@ -24,6 +24,10 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 
    Presence Intent is not used.
 
+5. With the [dashboard](dashboard.md) published and a contact set (General, *Privacy page*; [configuration.md](configuration.md#privacy-page)):
+   **General Information** tab, put the address General shows, `https://<your dashboard>/privacy`, in *Privacy Policy URL*.
+   Discord asks for one of any app that uses members' data. [What it says](dashboard.md#privacy-page).
+
 ## Permissions
 
 The bot builds its own invite link from the permissions its modules declare and is added to the

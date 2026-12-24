@@ -569,6 +569,38 @@ func msgPostedPrivately(text string) core.Msg {
 	}
 }
 
+// msgPrivacyReads: "Tags reads messages to see whether they ask for a tag."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "tags.privacy.reads",
+		Pattern: "Tags reads messages to see whether they ask for a tag.",
+	}
+}
+
+// msgPrivacyTagsUntil: "Until the tag is deleted"
+func msgPrivacyTagsUntil() core.Msg {
+	return core.Msg{
+		ID:      "tags.privacy.tags.until",
+		Pattern: "Until the tag is deleted",
+	}
+}
+
+// msgPrivacyTagsWhat: "Tags: who made them"
+func msgPrivacyTagsWhat() core.Msg {
+	return core.Msg{
+		ID:      "tags.privacy.tags.what",
+		Pattern: "Tags: who made them",
+	}
+}
+
+// msgPrivacyTagsWhy: "To show whose they are"
+func msgPrivacyTagsWhy() core.Msg {
+	return core.Msg{
+		ID:      "tags.privacy.tags.why",
+		Pattern: "To show whose they are",
+	}
+}
+
 // msgRolesEveryone: "Allowed roles can't include @everyone."
 func msgRolesEveryone() core.Msg {
 	return core.Msg{

@@ -1,0 +1,167 @@
+=== Every feature On, every table with rows ===
+
+# Privacy policy
+Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
+
+## What it reads
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+
+- Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles.
+- Anti-spam compares messages, to find the same one posted in many channels.
+- Moderation reads messages to see whether they are one of its commands.
+- Levels counts your messages, but doesn't read them.
+- GitHub reads messages for issue numbers and links to issues.
+- Issue hints compares questions with the open issues.
+- Auto responses compares messages with the questions it has answers for.
+- Tags reads messages to see whether they ask for a tag.
+- Stickies counts messages in its channels, but doesn't read them.
+- The bot can also read the text in images. That happens on its own machine, and the text isn't kept.
+
+## What it keeps
+
+What | Why | How long
+
+Your messages: the text, links to attached files, and your name and avatar | To show what an edited or deleted message said | 7 days after it was sent
+Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar | To look up later what was said | 30 days after the edit or deletion
+Copies of files you attached | To show them when the message is edited or deleted | As long as the bot keeps the message's text, also after you delete the message
+When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why | To recognise people who come back | 1,095 days
+Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | Until you ask us to delete it
+Your warnings, notes, timeouts, kicks and bans: the reason, who did it and when | To keep the server safe and to decide on appeals | As long as the server needs it
+When your temporary ban ends | To lift it on time | Until it has ended and you ask us to delete it
+Messages staff cleared: how many, and the member or text they chose them by, never the messages | To check what was done | Until you ask us to delete it
+Your XP, how many messages you sent, when you last got XP, and when you left | For levels and the leaderboard, and to give your level back when you return | Until you ask us to delete it
+Changes of your XP by staff: the amount, who did it, and why | To check what was done | Until you ask us to delete it
+Which issues you asked about, and in which message, not its text | To tell you when they are fixed | 30 days after you asked or were told
+Issue hints: who dismissed one | To give no more of them there | 90 days
+Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | While the bot watches the repository
+An issue you are writing with the bot | So you can go on later | 2 days after you last changed it
+The text of an issue you filed with the bot | To send it, and to follow up | 30 days after it was sent or dropped
+That you filed an issue: when, its title, what became of it, and which staff acted on it | To follow up, and against abuse | Until you ask us to delete it
+That you may not file issues: who decided it, and why | Against abuse | When it ends. One without an end: as long as the server needs it
+What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
+
+### If you are staff
+
+What | Why | How long
+
+Which stored files staff removed, and who did | So they aren't stored again | No end
+Channels cleared, slowed or locked: who did it, and why | To check what was done | No end
+Issues members filed: who sent again, closed or removed one | To check what was done | No end
+Who connected the bot's GitHub account | To show whose doing it was | While it is connected
+Auto responses: who made them | To show whose they are | Until the auto response is deleted
+Tags: who made them | To show whose they are | Until the tag is deleted
+Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
+Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
+What you did on the dashboard, and when | To check what was done | No end
+Settings: who changed them, and when | To check what was done | No end
+
+Whoever runs the bot may also keep copies of its database, and a technical log that can hold your ID. They decide for how long. [How the copies work](https://github.com/hazptr/kei-kun/blob/main/docs/operations.md#backups)
+
+## Who sees it
+
+- Whoever runs the bot, and the server's staff, each as far as they are allowed to.
+- What the bot posts on Discord, its logs too, stays there until someone deletes it.
+- Everyone in the server can see your level, XP and place on the leaderboard.
+- An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.
+- What staff type into the emoji search is sent to 7TV.
+- The bot doesn't sell what it keeps, show ads with it or train AI with it.
+
+## Your choices
+You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact: [privacy@example.org](mailto:privacy@example.org)
+The bot is for people old enough to use Discord in their country.
+
+Text last changed: 2026-12-24
+
+=== Every feature off, every table with rows ===
+
+# Privacy policy
+Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
+
+## What it reads
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+
+## What it keeps
+
+What | Why | How long
+
+Your messages: the text, links to attached files, and your name and avatar | To show what an edited or deleted message said | Until you ask us to delete it, while this feature is off
+Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar | To look up later what was said | Until you ask us to delete it, while this feature is off
+Copies of files you attached | To show them when the message is edited or deleted | Until you ask us to delete it, while this feature is off
+When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why | To recognise people who come back | Until you ask us to delete it, while this feature is off
+Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | Until you ask us to delete it
+Your warnings, notes, timeouts, kicks and bans: the reason, who did it and when | To keep the server safe and to decide on appeals | As long as the server needs it
+When your temporary ban ends | To lift it on time | Until it has ended and you ask us to delete it
+Messages staff cleared: how many, and the member or text they chose them by, never the messages | To check what was done | Until you ask us to delete it
+Your XP, how many messages you sent, when you last got XP, and when you left | For levels and the leaderboard, and to give your level back when you return | Until you ask us to delete it
+Changes of your XP by staff: the amount, who did it, and why | To check what was done | Until you ask us to delete it
+Which issues you asked about, and in which message, not its text | To tell you when they are fixed | Until you ask us to delete it, while this feature is off
+Issue hints: who dismissed one | To give no more of them there | Until you ask us to delete it, while this feature is off
+Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | Until you ask us to delete it, while this feature is off
+An issue you are writing with the bot | So you can go on later | Until you ask us to delete it, while this feature is off
+The text of an issue you filed with the bot | To send it, and to follow up | Until you ask us to delete it, while this feature is off
+That you filed an issue: when, its title, what became of it, and which staff acted on it | To follow up, and against abuse | Until you ask us to delete it
+That you may not file issues: who decided it, and why | Against abuse | Until you ask us to delete it, while this feature is off
+What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
+
+### If you are staff
+
+What | Why | How long
+
+Which stored files staff removed, and who did | So they aren't stored again | No end
+Channels cleared, slowed or locked: who did it, and why | To check what was done | No end
+Issues members filed: who sent again, closed or removed one | To check what was done | No end
+Who connected the bot's GitHub account | To show whose doing it was | While it is connected
+Auto responses: who made them | To show whose they are | Until the auto response is deleted
+Tags: who made them | To show whose they are | Until the tag is deleted
+Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
+Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
+What you did on the dashboard, and when | To check what was done | No end
+Settings: who changed them, and when | To check what was done | No end
+
+Whoever runs the bot may also keep copies of its database, and a technical log that can hold your ID. They decide for how long. [How the copies work](https://github.com/hazptr/kei-kun/blob/main/docs/operations.md#backups)
+
+## Who sees it
+
+- Whoever runs the bot, and the server's staff, each as far as they are allowed to.
+- What the bot posts on Discord, its logs too, stays there until someone deletes it.
+- The bot doesn't sell what it keeps, show ads with it or train AI with it.
+
+## Your choices
+You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact: [privacy@example.org](mailto:privacy@example.org)
+The bot is for people old enough to use Discord in their country.
+
+Text last changed: 2026-12-24
+
+=== Every feature off, no rows ===
+
+# Privacy policy
+Example is a Discord bot for one Discord server. This page says what it keeps about you, and why.
+
+## What it reads
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+
+## What it keeps
+Nothing.
+
+### If you are staff
+
+What | Why | How long
+
+Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
+What you did on the dashboard, and when | To check what was done | No end
+Settings: who changed them, and when | To check what was done | No end
+
+Whoever runs the bot may also keep copies of its database, and a technical log that can hold your ID. They decide for how long. [How the copies work](https://github.com/hazptr/kei-kun/blob/main/docs/operations.md#backups)
+
+## Who sees it
+
+- Whoever runs the bot, and the server's staff, each as far as they are allowed to.
+- What the bot posts on Discord, its logs too, stays there until someone deletes it.
+- The bot doesn't sell what it keeps, show ads with it or train AI with it.
+
+## Your choices
+You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact:
+The bot is for people old enough to use Discord in their country.
+
+Text last changed: 2026-12-24
+

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · {{.Bot}}</title>
+<link rel="icon" href="/favicon.png">
+<style>
+:root { --bg: #fff; --fg: #171717; --muted: #666; --line: #e5e5e5; --link: #0b57d0; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #ededed; --muted: #a1a1a1; --line: #2e2e2e; --link: #8ab4f8; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 ui-sans-serif, system-ui, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { margin: 0 0 1rem; font-size: 1.75rem; line-height: 1.25; }
+h2 { margin: 2.5rem 0 .75rem; font-size: 1.25rem; line-height: 1.3; }
+h3 { margin: 2rem 0 .5rem; font-size: 1rem; }
+p, ul { margin: 0 0 .75rem; }
+ul { padding-left: 1.25rem; }
+li { margin-bottom: .375rem; }
+a { color: var(--link); }
+table { width: 100%; border-collapse: collapse; margin: 0 0 1rem; font-size: .9375rem; }
+th, td { padding: .625rem 1rem .625rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+th:nth-child(1) { width: 42%; } th:nth-child(2) { width: 34%; }
+.changed { margin-top: 2.5rem; color: var(--muted); font-size: .875rem; }
+@media (max-width: 40rem) {
+  main { padding-top: 1.5rem; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody, tr, td { display: block; }
+  tr { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  td { padding: 0; border: 0; }
+  td + td { margin-top: .25rem; }
+  td + td::before { content: attr(data-label) ": "; color: var(--muted); }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+<p>{{.Intro}}</p>
+
+<h2>{{.ReadsTitle}}</h2>
+<p>{{.ReadsDiscord}}</p>
+{{- if .Reads}}
+<ul>
+{{- range .Reads}}
+<li>{{.}}</li>
+{{- end}}
+</ul>
+{{- end}}
+
+<h2>{{.KeepsTitle}}</h2>
+{{- if .Members}}{{template "table" (.Table .Members)}}{{else}}
+<p>{{.Nothing}}</p>
+{{- end}}
+{{- if .Staff}}
+<h3>{{.StaffTitle}}</h3>
+{{- template "table" (.Table .Staff)}}
+{{- end}}
+<p>{{.Copies}} <a href="{{.CopiesURL}}">{{.CopiesLink}}</a></p>
+
+<h2>{{.SeenTitle}}</h2>
+<ul>
+<li>{{.SeenStaff}}</li>
+<li>{{.SeenPosts}}</li>
+{{- range .Seen}}
+<li>{{.}}</li>
+{{- end}}
+<li>{{.SeenNever}}</li>
+</ul>
+
+<h2>{{.ChoicesTitle}}</h2>
+<p>{{.ChoicesAsk}} {{if .ContactURL}}<a href="{{.ContactURL}}" rel="noreferrer">{{.Contact}}</a>{{else}}{{.Contact}}{{end}}</p>
+<p>{{.ChoicesAge}}</p>
+
+<p class="changed">{{.Changed}}</p>
+</main>
+</body>
+</html>
+
+{{- define "table"}}
+{{- $t := .}}
+<table>
+<thead><tr><th scope="col">{{.What}}</th><th scope="col">{{.Why}}</th><th scope="col">{{.Until}}</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><td>{{.What}}</td><td data-label="{{$t.Why}}">{{.Why}}</td><td data-label="{{$t.Until}}">{{.Until}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- end}}

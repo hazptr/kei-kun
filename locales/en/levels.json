@@ -929,5 +929,29 @@
   "health.announce_queue": "Announcements",
   "@health.announce_queue": {
     "description": "Name of a queue in the levels module's health: level-up announcements waiting to be sent."
+  },
+  "privacy.reads": "Levels counts your messages, but doesn't read them.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Levels is the feature's name."
+  },
+  "privacy.seen": "Everyone in the server can see your level, XP and place on the leaderboard.",
+  "@privacy.seen": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "privacy.xp.what": "Your XP, how many messages you sent, when you last got XP, and when you left",
+  "@privacy.xp.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.xp.why": "For levels and the leaderboard, and to give your level back when you return",
+  "@privacy.xp.why": {
+    "description": "Public privacy page, table of what is kept, column Why: your XP, how many messages you sent, when you last got XP, and when you left."
+  },
+  "privacy.changes.what": "Changes of your XP by staff: the amount, who did it, and why",
+  "@privacy.changes.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.changes.why": "To check what was done",
+  "@privacy.changes.why": {
+    "description": "Public privacy page, table of what is kept, column Why: changes of your XP by staff: the amount, who did it, and why."
   }
 }

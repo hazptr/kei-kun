@@ -129,7 +129,7 @@ func getAs(t *testing.T, d *dashboard.Dashboard, target, addr string) *httptest.
 }
 
 const (
-	brandUnknown  = `{"known":false,"id":"0","name":"","avatar":"","discriminator":""}`
+	brandUnknown  = `{"known":false,"id":"0","name":"","avatar":"","discriminator":"","privacy":false}`
 	defaultAvatar = "https://cdn.discordapp.com/embed/avatars/0.png"
 )
 
@@ -149,15 +149,15 @@ func TestBrandRoute(t *testing.T) {
 		{"nothing yet", nil, &fakeSelfREST{err: errNoDiscord}, brandUnknown, 1},
 		{
 			"before READY", nil, &fakeSelfREST{user: ptr(botUser("helper", "abc123"))},
-			`{"known":true,"id":"1215000000012582914","name":"helper","avatar":"abc123","discriminator":"0"}`, 1,
+			`{"known":true,"id":"1215000000012582914","name":"helper","avatar":"abc123","discriminator":"0","privacy":false}`, 1,
 		},
 		{
 			"after READY", &withAvatar, &fakeSelfREST{err: errNoDiscord},
-			`{"known":true,"id":"1215000000012582914","name":"Helper Bot","avatar":"abc123","discriminator":"0"}`, 0,
+			`{"known":true,"id":"1215000000012582914","name":"Helper Bot","avatar":"abc123","discriminator":"0","privacy":false}`, 0,
 		},
 		{
 			"no avatar", ptr(botUser("helper", "")), &fakeSelfREST{err: errNoDiscord},
-			`{"known":true,"id":"1215000000012582914","name":"helper","avatar":"","discriminator":"0"}`, 0,
+			`{"known":true,"id":"1215000000012582914","name":"helper","avatar":"","discriminator":"0","privacy":false}`, 0,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -11,3 +11,19 @@ func msgHealthNotStarted() core.Msg {
 		Pattern: "Couldn't start. The bot's log says why",
 	}
 }
+
+// msgPrivacySettingsWhat: "Settings: who changed them, and when"
+func msgPrivacySettingsWhat() core.Msg {
+	return core.Msg{
+		ID:      "settings.privacy.settings.what",
+		Pattern: "Settings: who changed them, and when",
+	}
+}
+
+// msgPrivacySettingsWhy: "To check what was done"
+func msgPrivacySettingsWhy() core.Msg {
+	return core.Msg{
+		ID:      "settings.privacy.settings.why",
+		Pattern: "To check what was done",
+	}
+}

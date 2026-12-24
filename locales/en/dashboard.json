@@ -169,5 +169,26 @@
         "type": "String"
       }
     }
+  },
+  "privacy.sessions.what": "Sign-ins to the dashboard: your name, avatar and roles",
+  "@privacy.sessions.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.sessions.why": "To keep you signed in",
+  "@privacy.sessions.why": {
+    "description": "Public privacy page, table of what is kept, column Why: sign-ins to the dashboard: your name and avatar."
+  },
+  "privacy.sessions.until": "{time} at most",
+  "@privacy.sessions.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long a sign-in lasts.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+  },
+  "privacy.audit.what": "What you did on the dashboard, and when",
+  "@privacy.audit.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.audit.why": "To check what was done",
+  "@privacy.audit.why": {
+    "description": "Public privacy page, table of what is kept, column Why: what you did on the dashboard, and when."
   }
 }

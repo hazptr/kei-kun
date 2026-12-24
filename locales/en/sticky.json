@@ -179,5 +179,21 @@
   "health.queue": "Posts",
   "@health.queue": {
     "description": "Name of a queue in sticky messages' health: posts waiting to be made."
+  },
+  "privacy.reads": "Stickies counts messages in its channels, but doesn't read them.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Stickies is the feature's name; a sticky is a message the bot keeps at the end of a channel."
+  },
+  "privacy.stickies.what": "Stickies: who made and last changed them",
+  "@privacy.stickies.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.stickies.why": "To show whose they are",
+  "@privacy.stickies.why": {
+    "description": "Public privacy page, table of what is kept, column Why: stickies: who made and last changed them."
+  },
+  "privacy.stickies.until": "Until the sticky is deleted",
+  "@privacy.stickies.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
   }
 }

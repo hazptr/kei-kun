@@ -2,7 +2,11 @@
 
 package modlog
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgCapMessages: "View logged messages"
 func msgCapMessages() core.Msg {
@@ -248,6 +252,129 @@ func msgPostFilesOff() core.Msg {
 	return core.Msg{
 		ID:      "modlog.post_files_off",
 		Pattern: "Files removed",
+	}
+}
+
+// msgPrivacyCachedUntil: "{time} after it was sent"
+func msgPrivacyCachedUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.cached.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} after it was sent",
+	}
+}
+
+// msgPrivacyCachedWhat: "Your messages: the text, links to attached files, and your name and avatar"
+func msgPrivacyCachedWhat() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.cached.what",
+		Pattern: "Your messages: the text, links to attached files, and your name and avatar",
+	}
+}
+
+// msgPrivacyCachedWhy: "To show what an edited or deleted message said"
+func msgPrivacyCachedWhy() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.cached.why",
+		Pattern: "To show what an edited or deleted message said",
+	}
+}
+
+// msgPrivacyFilesUntil: "As long as the bot keeps the message's text, also after you delete the message"
+func msgPrivacyFilesUntil() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.files.until",
+		Pattern: "As long as the bot keeps the message's text, also after you delete the message",
+	}
+}
+
+// msgPrivacyFilesWhat: "Copies of files you attached"
+func msgPrivacyFilesWhat() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.files.what",
+		Pattern: "Copies of files you attached",
+	}
+}
+
+// msgPrivacyFilesWhy: "To show them when the message is edited or deleted"
+func msgPrivacyFilesWhy() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.files.why",
+		Pattern: "To show them when the message is edited or deleted",
+	}
+}
+
+// msgPrivacyLoggedUntil: "{time} after the edit or deletion"
+func msgPrivacyLoggedUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.logged.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time} after the edit or deletion",
+	}
+}
+
+// msgPrivacyLoggedWhat: "Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar"
+func msgPrivacyLoggedWhat() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.logged.what",
+		Pattern: "Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar",
+	}
+}
+
+// msgPrivacyLoggedWhy: "To look up later what was said"
+func msgPrivacyLoggedWhy() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.logged.why",
+		Pattern: "To look up later what was said",
+	}
+}
+
+// msgPrivacyMembersUntil: "{time}"
+func msgPrivacyMembersUntil(time_ time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.members.until",
+		Args:    []core.Arg{{Name: "time", Value: time_}},
+		Pattern: "{time}",
+	}
+}
+
+// msgPrivacyMembersWhat: "When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why"
+func msgPrivacyMembersWhat() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.members.what",
+		Pattern: "When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why",
+	}
+}
+
+// msgPrivacyMembersWhy: "To recognise people who come back"
+func msgPrivacyMembersWhy() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.members.why",
+		Pattern: "To recognise people who come back",
+	}
+}
+
+// msgPrivacyReads: "Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.reads",
+		Pattern: "Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles.",
+	}
+}
+
+// msgPrivacyRemovedWhat: "Which stored files staff removed, and who did"
+func msgPrivacyRemovedWhat() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.removed.what",
+		Pattern: "Which stored files staff removed, and who did",
+	}
+}
+
+// msgPrivacyRemovedWhy: "So they aren't stored again"
+func msgPrivacyRemovedWhy() core.Msg {
+	return core.Msg{
+		ID:      "modlog.privacy.removed.why",
+		Pattern: "So they aren't stored again",
 	}
 }
 

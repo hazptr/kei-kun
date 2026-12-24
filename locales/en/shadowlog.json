@@ -96,5 +96,18 @@
   "health.failed": "Not stored",
   "@health.failed": {
     "description": "Health problem: the last write of the shadow log failed; it is tried again."
+  },
+  "privacy.would.what": "What a feature being tried out would have done: the message, and who it was about",
+  "@privacy.would.what": {
+    "description": "Public privacy page, table of what is kept, column What; a feature in Shadow only records what it would do."
+  },
+  "privacy.would.why": "To see that the feature is right before it acts",
+  "@privacy.would.why": {
+    "description": "Public privacy page, table of what is kept, column Why: what a feature being tried out would have done: the message, and who it was about."
+  },
+  "privacy.would.until": "{time}",
+  "@privacy.would.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long an entry is kept.",
+    "placeholders": { "time": { "type": "Duration", "format": "long" } }
   }
 }

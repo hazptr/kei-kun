@@ -429,6 +429,38 @@ func msgPatternMatchesEmpty() core.Msg {
 	}
 }
 
+// msgPrivacyReads: "Auto responses compares messages with the questions it has answers for."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.privacy.reads",
+		Pattern: "Auto responses compares messages with the questions it has answers for.",
+	}
+}
+
+// msgPrivacyRulesUntil: "Until the auto response is deleted"
+func msgPrivacyRulesUntil() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.privacy.rules.until",
+		Pattern: "Until the auto response is deleted",
+	}
+}
+
+// msgPrivacyRulesWhat: "Auto responses: who made them"
+func msgPrivacyRulesWhat() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.privacy.rules.what",
+		Pattern: "Auto responses: who made them",
+	}
+}
+
+// msgPrivacyRulesWhy: "To show whose they are"
+func msgPrivacyRulesWhy() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.privacy.rules.why",
+		Pattern: "To show whose they are",
+	}
+}
+
 // msgResponseEmpty: "Response empty."
 func msgResponseEmpty() core.Msg {
 	return core.Msg{

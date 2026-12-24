@@ -595,5 +595,9 @@
   "health.writes_paused": "Changes paused until",
   "@health.writes_paused": {
     "description": "Health figure: Discord asked the bot to wait before the next emoji change."
+  },
+  "privacy.seen": "What staff type into the emoji search is sent to 7TV.",
+  "@privacy.seen": {
+    "description": "Public privacy page, under who sees it. 7TV is a website with emoji."
   }
 }

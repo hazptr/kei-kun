@@ -91,3 +91,11 @@ func msgHealthVersion() core.Msg {
 		Pattern: "Reader version",
 	}
 }
+
+// msgPrivacyReads: "The bot can also read the text in images. That happens on its own machine, and the text isn't kept."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "imagetext.privacy.reads",
+		Pattern: "The bot can also read the text in images. That happens on its own machine, and the text isn't kept.",
+	}
+}

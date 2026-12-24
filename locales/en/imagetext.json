@@ -44,5 +44,9 @@
   "health.images": "Images",
   "@health.images": {
     "description": "Health: the queue of images waiting to be read."
+  },
+  "privacy.reads": "The bot can also read the text in images. That happens on its own machine, and the text isn't kept.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads."
   }
 }

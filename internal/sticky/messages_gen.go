@@ -191,6 +191,38 @@ func msgOffNote() core.Msg {
 	}
 }
 
+// msgPrivacyReads: "Stickies counts messages in its channels, but doesn't read them."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "sticky.privacy.reads",
+		Pattern: "Stickies counts messages in its channels, but doesn't read them.",
+	}
+}
+
+// msgPrivacyStickiesUntil: "Until the sticky is deleted"
+func msgPrivacyStickiesUntil() core.Msg {
+	return core.Msg{
+		ID:      "sticky.privacy.stickies.until",
+		Pattern: "Until the sticky is deleted",
+	}
+}
+
+// msgPrivacyStickiesWhat: "Stickies: who made and last changed them"
+func msgPrivacyStickiesWhat() core.Msg {
+	return core.Msg{
+		ID:      "sticky.privacy.stickies.what",
+		Pattern: "Stickies: who made and last changed them",
+	}
+}
+
+// msgPrivacyStickiesWhy: "To show whose they are"
+func msgPrivacyStickiesWhy() core.Msg {
+	return core.Msg{
+		ID:      "sticky.privacy.stickies.why",
+		Pattern: "To show whose they are",
+	}
+}
+
 // msgProblemDatabase: "Database error."
 func msgProblemDatabase() core.Msg {
 	return core.Msg{

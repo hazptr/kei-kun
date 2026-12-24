@@ -221,6 +221,58 @@
             }
           ],
           "scopes": []
+        },
+        {
+          "title": "Privacy page",
+          "fields": [
+            {
+              "key": "privacy_operator",
+              "kind": "string",
+              "label": "Run by",
+              "help": "Named on the page.",
+              "value": "",
+              "default": "",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 100,
+              "multiline": false,
+              "placeholder": "",
+              "search": "operator, owner, privacy policy",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "privacy_contact",
+              "kind": "string",
+              "label": "Contact",
+              "help": "A link, an email address or a line of text, seen by everyone. Empty: no page.",
+              "value": "",
+              "default": "",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 200,
+              "multiline": false,
+              "placeholder": "",
+              "search": "email, privacy policy, data",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
         }
       ]
     },

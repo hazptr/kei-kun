@@ -276,6 +276,30 @@ func msgOffNote() core.Msg {
 	}
 }
 
+// msgPrivacyHitsWhat: "Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done"
+func msgPrivacyHitsWhat() core.Msg {
+	return core.Msg{
+		ID:      "antispam.privacy.hits.what",
+		Pattern: "Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done",
+	}
+}
+
+// msgPrivacyHitsWhy: "To check that it was right"
+func msgPrivacyHitsWhy() core.Msg {
+	return core.Msg{
+		ID:      "antispam.privacy.hits.why",
+		Pattern: "To check that it was right",
+	}
+}
+
+// msgPrivacyReads: "Anti-spam compares messages, to find the same one posted in many channels."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "antispam.privacy.reads",
+		Pattern: "Anti-spam compares messages, to find the same one posted in many channels.",
+	}
+}
+
 // msgScopeExempt: "No anti-spam for"
 func msgScopeExempt() core.Msg {
 	return core.Msg{

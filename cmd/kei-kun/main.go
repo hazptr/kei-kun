@@ -525,6 +525,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			Health: h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
+			Policy: newPrivacy(cfg, set, fb, pool),
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
 			deps.Restart = ops.restart

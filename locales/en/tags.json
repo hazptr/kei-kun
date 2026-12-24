@@ -525,5 +525,21 @@
   "health.replies": "Replies",
   "@health.replies": {
     "description": "Name of a queue in the module's health: answers waiting to be sent."
+  },
+  "privacy.reads": "Tags reads messages to see whether they ask for a tag.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Tags is the feature's name; a tag is a saved answer."
+  },
+  "privacy.tags.what": "Tags: who made them",
+  "@privacy.tags.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.tags.why": "To show whose they are",
+  "@privacy.tags.why": {
+    "description": "Public privacy page, table of what is kept, column Why: tags: who made them."
+  },
+  "privacy.tags.until": "Until the tag is deleted",
+  "@privacy.tags.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
   }
 }

@@ -425,5 +425,21 @@
   "health.tags_off": "Tags off",
   "@health.tags_off": {
     "description": "Health: the named auto response answers with a tag, but the tags module is off, so the rule answers nothing."
+  },
+  "privacy.reads": "Auto responses compares messages with the questions it has answers for.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Auto responses is the feature's name."
+  },
+  "privacy.rules.what": "Auto responses: who made them",
+  "@privacy.rules.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.rules.why": "To show whose they are",
+  "@privacy.rules.why": {
+    "description": "Public privacy page, table of what is kept, column Why: auto responses: who made them."
+  },
+  "privacy.rules.until": "Until the auto response is deleted",
+  "@privacy.rules.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
   }
 }

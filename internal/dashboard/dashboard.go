@@ -107,6 +107,8 @@ type Deps struct {
 	// AccessPage serves the Access page's routes (/api/access...), each with its Cap, mounted as
 	// own routes; nil: none.
 	AccessPage routeSource
+	// Policy is the bot's privacy page for /privacy (privacy.Service); nil: none.
+	Policy policyPage
 	// Restart restarts the process for /api/restart; nil: refused (409).
 	Restart restarter
 	// Silent names an inner switch a health row reports silent, by its setting key, as the
@@ -223,6 +225,7 @@ type Dashboard struct {
 	titles  func(group string) core.Msg
 	modes   modulesView
 	page    routeSource
+	policy  policyPage // nil: none, as on the setup variant
 	restart restarter
 	silent  func(key string) (name, state core.Msg)
 	// people and departed serve the member search; unset on the setup variant.
@@ -316,7 +319,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.names, d.titles = deps.Permissions, deps.Names, deps.Titles
 	d.modes, d.restart, d.silent = deps.Modules, deps.Restart, deps.Silent
-	d.page = deps.AccessPage
+	d.page, d.policy = deps.AccessPage, deps.Policy
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.emojis = newEmojiList(deps.Emoji, deps.GuildID, d.now, deps.Log)

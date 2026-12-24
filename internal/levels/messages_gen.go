@@ -773,6 +773,54 @@ func msgOptXpMember() core.Msg {
 	}
 }
 
+// msgPrivacyChangesWhat: "Changes of your XP by staff: the amount, who did it, and why"
+func msgPrivacyChangesWhat() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.changes.what",
+		Pattern: "Changes of your XP by staff: the amount, who did it, and why",
+	}
+}
+
+// msgPrivacyChangesWhy: "To check what was done"
+func msgPrivacyChangesWhy() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.changes.why",
+		Pattern: "To check what was done",
+	}
+}
+
+// msgPrivacyReads: "Levels counts your messages, but doesn't read them."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.reads",
+		Pattern: "Levels counts your messages, but doesn't read them.",
+	}
+}
+
+// msgPrivacySeen: "Everyone in the server can see your level, XP and place on the leaderboard."
+func msgPrivacySeen() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.seen",
+		Pattern: "Everyone in the server can see your level, XP and place on the leaderboard.",
+	}
+}
+
+// msgPrivacyXpWhat: "Your XP, how many messages you sent, when you last got XP, and when you left"
+func msgPrivacyXpWhat() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.xp.what",
+		Pattern: "Your XP, how many messages you sent, when you last got XP, and when you left",
+	}
+}
+
+// msgPrivacyXpWhy: "For levels and the leaderboard, and to give your level back when you return"
+func msgPrivacyXpWhy() core.Msg {
+	return core.Msg{
+		ID:      "levels.privacy.xp.why",
+		Pattern: "For levels and the leaderboard, and to give your level back when you return",
+	}
+}
+
 // msgRankPlace: "#{rank, number}"
 func msgRankPlace(rank int) core.Msg {
 	return core.Msg{

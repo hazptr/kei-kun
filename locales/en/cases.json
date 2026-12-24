@@ -1,0 +1,16 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/cases",
+  "privacy.cases.what": "Your warnings, notes, timeouts, kicks and bans: the reason, who did it and when",
+  "@privacy.cases.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.cases.why": "To keep the server safe and to decide on appeals",
+  "@privacy.cases.why": {
+    "description": "Public privacy page, table of what is kept, column Why: your warnings, notes, timeouts, kicks and bans."
+  },
+  "privacy.cases.until": "As long as the server needs it",
+  "@privacy.cases.until": {
+    "description": "Public privacy page, table of what is kept, column How long: warnings, notes, timeouts, kicks and bans are never deleted by themselves."
+  }
+}
