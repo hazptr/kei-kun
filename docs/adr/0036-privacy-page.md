@@ -36,7 +36,7 @@ holding nothing about people, and for a listed one with a column that looks like
 - Nothing is deleted by a feature that doesn't run. What only the feature itself deletes then reads *Until you ask us to delete it,
   while this feature is off*.
 - What isn't deleted by itself reads *Until you ask us to delete it*, moderation history *As long as the server needs it*, and what is kept
-  about staff *No end*.
+  about staff *No end*. So do the public issues of GitHub while its feature is off: no request deletes them.
 - What is kept about staff is a table of its own.
 
 ### 3. The page
@@ -52,7 +52,8 @@ Copies of the database and the technical log are the operator's: the page says t
 Only with a contact (`shared.privacy_contact`: a link, an email address or a line of text): the page says that one can ask to see, correct
 or delete what is kept, so there has to be somewhere to ask. Without one, `/privacy` is a 404 and nothing links to it.
 
-The page promises no more than there is: whoever runs the bot does what is asked by hand.
+The page promises no more than there is. What a member asks to have deleted, staff delete with [Delete data](../dashboard.md#delete-data);
+whoever runs the bot shows and corrects by hand. What **Moderation history too** is for may stay, and the page says so.
 
 ## Consequences
 

@@ -25,7 +25,7 @@ Your messages: the text, links to attached files, and your name and avatar | To 
 Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar | To look up later what was said | 30 days after the edit or deletion
 Copies of files you attached | To show them when the message is edited or deleted | As long as the bot keeps the message's text, also after you delete the message
 When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why | To recognise people who come back | 1,095 days
-Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | Until you ask us to delete it
+Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | As long as the server needs it
 Your warnings, notes, timeouts, kicks and bans: the reason, who did it and when | To keep the server safe and to decide on appeals | As long as the server needs it
 When your temporary ban ends | To lift it on time | Until it has ended and you ask us to delete it
 Messages staff cleared: how many, and the member or text they chose them by, never the messages | To check what was done | Until you ask us to delete it
@@ -68,6 +68,7 @@ Whoever runs the bot may also keep copies of its database, and a technical log t
 
 ## Your choices
 You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact: [privacy@example.org](mailto:privacy@example.org)
+Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
 Text last changed: 2026-12-24
@@ -88,7 +89,7 @@ Your messages: the text, links to attached files, and your name and avatar | To 
 Your messages that were edited or deleted: the old and the new text, links to attached files, and your name and avatar | To look up later what was said | Until you ask us to delete it, while this feature is off
 Copies of files you attached | To show them when the message is edited or deleted | Until you ask us to delete it, while this feature is off
 When you joined, left, were kicked or banned, your earlier names and avatar, and for a kick or ban who did it and why | To recognise people who come back | Until you ask us to delete it, while this feature is off
-Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | Until you ask us to delete it
+Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done | To check that it was right | As long as the server needs it
 Your warnings, notes, timeouts, kicks and bans: the reason, who did it and when | To keep the server safe and to decide on appeals | As long as the server needs it
 When your temporary ban ends | To lift it on time | Until it has ended and you ask us to delete it
 Messages staff cleared: how many, and the member or text they chose them by, never the messages | To check what was done | Until you ask us to delete it
@@ -96,7 +97,7 @@ Your XP, how many messages you sent, when you last got XP, and when you left | F
 Changes of your XP by staff: the amount, who did it, and why | To check what was done | Until you ask us to delete it
 Which issues you asked about, and in which message, not its text | To tell you when they are fixed | Until you ask us to delete it, while this feature is off
 Issue hints: who dismissed one | To give no more of them there | Until you ask us to delete it, while this feature is off
-Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | Until you ask us to delete it, while this feature is off
+Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | No end
 An issue you are writing with the bot | So you can go on later | Until you ask us to delete it, while this feature is off
 The text of an issue you filed with the bot | To send it, and to follow up | Until you ask us to delete it, while this feature is off
 That you filed an issue: when, its title, what became of it, and which staff acted on it | To follow up, and against abuse | Until you ask us to delete it
@@ -128,6 +129,7 @@ Whoever runs the bot may also keep copies of its database, and a technical log t
 
 ## Your choices
 You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact: [privacy@example.org](mailto:privacy@example.org)
+Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
 Text last changed: 2026-12-24
@@ -161,6 +163,7 @@ Whoever runs the bot may also keep copies of its database, and a technical log t
 
 ## Your choices
 You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact:
+Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
 Text last changed: 2026-12-24

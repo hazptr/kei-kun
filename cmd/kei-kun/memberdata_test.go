@@ -32,18 +32,6 @@ const (
 	keptMember = snowflake.ID(1215000000000000062)
 )
 
-// noMemberData are the tables without anything of a member's. A new table goes here, or into
-// memberRows with what a deletion does to it (docs/development.md#deleting-a-members-data).
-func noMemberData() []string {
-	return []string{
-		"binding", "binding_log", "case_counters", "extannounce_cursor", "extannounce_posts", "extindex_changes",
-		"extindex_feeds", "extindex_packages", "extindex_state", "github_filing_revocation", "github_filing_targets",
-		"github_fixes", "github_forms", "github_hint_threads", "github_items", "github_repos", "goose_db_version",
-		"honeypot_notice", "level_cards", "level_roles", "levels_flush", "levels_imports", "mod_audit_cursors",
-		"mod_channel_locks", "module_runs", "tag_state",
-	}
-}
-
 // memberRow is a row of a member's in table, and the columns that still name them after a deletion.
 type memberRow struct {
 	table string
@@ -367,7 +355,7 @@ func checkBanStands(t *testing.T, pool *pgxpool.Pool) {
 	}
 }
 
-// TestMemberDataCoversSchema: every table is in memberRows or in noMemberData. A failure: a new table
+// TestMemberDataCoversSchema: every table is in memberRows or in notPersonal. A failure: a new table
 // needs a decision on what a member's deletion does to it.
 func TestMemberDataCoversSchema(t *testing.T) {
 	t.Parallel()
@@ -375,7 +363,9 @@ func TestMemberDataCoversSchema(t *testing.T) {
 	for _, r := range memberRows() {
 		known[r.table] = true
 	}
-	for _, table := range noMemberData() {
+	none := notPersonal()
+	none["github_items"] = "public issues"
+	for table := range none {
 		if known[table] {
 			t.Errorf("%s: both with and without members' data", table)
 		}
@@ -384,7 +374,7 @@ func TestMemberDataCoversSchema(t *testing.T) {
 	tables := database(t, testdb.Pool(t))
 	for table := range tables {
 		if !known[table] {
-			t.Errorf("%s: a new table: say in memberRows or noMemberData what deleting a member's data does to it", table)
+			t.Errorf("%s: a new table: say in memberRows or notPersonal what deleting a member's data does to it", table)
 		}
 	}
 	for table := range known {

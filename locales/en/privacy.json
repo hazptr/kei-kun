@@ -49,7 +49,7 @@
   },
   "keeps.forever": "No end",
   "@keeps.forever": {
-    "description": "Public privacy page, column How long, of what is kept about staff: it is never deleted."
+    "description": "Public privacy page, column How long, of what is kept about staff, and of public issues on GitHub while nothing deletes them."
   },
   "keeps.off": "Until you ask us to delete it, while this feature is off",
   "@keeps.off": {
@@ -94,6 +94,10 @@
   "choices.ask": "You can ask to see, correct or delete what the bot keeps about you, or report a problem with the bot. Contact:",
   "@choices.ask": {
     "description": "Public privacy page: the line before the contact, which is a link, an email address or a line of text such as “ask the staff on the server”."
+  },
+  "choices.kept": "Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.",
+  "@choices.kept": {
+    "description": "Public privacy page, after the contact: what isn't deleted just because a member asks."
   },
   "choices.age": "The bot is for people old enough to use Discord in their country.",
   "@choices.age": {

@@ -57,6 +57,8 @@ func TestLines(t *testing.T) {
 		{"off", false, false, core.Kept{Until: week, ByFeature: true}, ""},
 		{"off with rows its job would delete", false, true, core.Kept{Until: week, ByFeature: true}, "Until you ask us to delete it, while this feature is off"},
 		{"off with rows deleted without it", false, true, core.Kept{Until: week}, "a week"},
+		{"off with public rows its job would delete", false, true, core.Kept{Until: week, ByFeature: true, Public: true}, "No end"},
+		{"running, public, deleted by nothing", true, false, core.Kept{Public: true}, "No end"},
 		{"off, deleted when asked", false, true, core.Kept{}, "Until you ask us to delete it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

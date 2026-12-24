@@ -149,8 +149,11 @@ func (s *Service) Page(ctx context.Context, p *i18n.Printer, bot string) ([]byte
 
 // until says when k is deleted while its part runs or doesn't.
 func until(k *core.Kept, running bool) core.Msg {
+	off := k.ByFeature && !running
 	switch {
-	case k.ByFeature && !running:
+	case (off || k.Until.Pattern == "") && k.Public:
+		return msgKeepsForever()
+	case off:
 		return msgKeepsOff()
 	case k.Until.Pattern == "" && k.Staff:
 		return msgKeepsForever()
@@ -217,6 +220,7 @@ func (d pageData) SeenPosts() string    { return d.p.Text(msgSeenPosts()) }
 func (d pageData) SeenNever() string    { return d.p.Text(msgSeenNever()) }
 func (d pageData) ChoicesTitle() string { return d.p.Text(msgChoicesTitle()) }
 func (d pageData) ChoicesAsk() string   { return d.p.Text(msgChoicesAsk()) }
+func (d pageData) ChoicesKept() string  { return d.p.Text(msgChoicesKept()) }
 func (d pageData) ChoicesAge() string   { return d.p.Text(msgChoicesAge()) }
 func (d pageData) Changed() string      { return d.p.Text(msgChanged(d.ChangedOn)) }
 

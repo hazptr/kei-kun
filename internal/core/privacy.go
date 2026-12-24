@@ -15,10 +15,12 @@ type Kept struct {
 	// over the schema checks; one table may be in several.
 	Tables    []string
 	What, Why Msg
-	Until     Msg // when it is deleted; zero: when a member asks, and what is about staff never
+	Until     Msg // when it is deleted; zero: when a member asks, and Staff and Public never
 	// ByFeature is what only the running feature deletes: while it doesn't run, nothing is.
 	ByFeature bool
 	// Idle is that the settings in force store nothing new: listed only while Tables hold some.
 	Idle  bool
 	Staff bool // about the server's staff, apart from what is kept about members
+	// Public is a copy of what is public elsewhere: deleting a member's data leaves it.
+	Public bool
 }

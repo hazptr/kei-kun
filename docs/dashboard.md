@@ -1238,7 +1238,7 @@ modes, and a second time does no harm. `POST /api/members/{user}/delete-data` ta
 | Emptied of them | kicks, bans and unbans in the timeline (their names; who did it and why stays); issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
 | With **Moderation history too** | cases, the timeline's kicks, bans and unbans, honeypot hits (the honeypot's ban count falls with them), filing block |
 | Stays | a temporary ban in force, with its case and those of their other bans, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |
-| Out of reach | the bot's posts in log channels, issues on GitHub, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
+| Out of reach | the bot's posts in log channels, issues on GitHub and the bot's list of them, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
 
 Someone still in the server starts again from nothing with their next message. A file being copied during the deletion is
 deleted by Logging's next hourly purge. If some of their files can't be deleted, the dialog and the audit row say
@@ -1252,9 +1252,10 @@ in the reader's language, cached for 5 minutes. It is there once General has a c
 under the contact, to copy for the Developer Portal ([setup.md](setup.md#discord-application)).
 
 - **It says what is true now**: what each feature that is on reads, what is kept and why, and for how long, from the settings in force.
-  A feature that is off is listed with what it still holds, and that it is then deleted only when asked for.
+  A feature that is off is listed with what it still holds, and that it is then deleted only when asked for; public GitHub issues not even then.
 - **It doesn't say** which channels or roles are set up, how many members there are, or who the staff are.
-- **Who runs the bot** answers what comes in at the contact. There is no button to see or delete one member's data. How long
+- **Who runs the bot** answers what comes in at the contact. [Delete data](#delete-data) deletes one member's data;
+  there is no button to see it. How long
   [backups](operations.md#backups) and the container's log are kept is theirs to decide and to say.
 - The database being slow or down is a `500`: the page never guesses.
 

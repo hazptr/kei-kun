@@ -7,8 +7,9 @@ import "github.com/hazptr/kei-kun/internal/core"
 func Privacy(set Settings) core.Privacy {
 	return core.Privacy{
 		Reads: []core.Msg{msgPrivacyReads()},
-		Keeps: []core.Kept{
-			{Tables: []string{"honeypot_hits"}, What: msgPrivacyHitsWhat(), Why: msgPrivacyHitsWhy(), Idle: set.HoneypotChannel == 0},
-		},
+		Keeps: []core.Kept{{
+			Tables: []string{"honeypot_hits"}, What: msgPrivacyHitsWhat(), Why: msgPrivacyHitsWhy(),
+			Until: msgPrivacyHitsUntil(), Idle: set.HoneypotChannel == 0,
+		}},
 	}
 }

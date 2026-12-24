@@ -17,6 +17,7 @@ func Privacy(set Settings, token bool) core.Privacy {
 		{
 			Tables: []string{"github_items"}, What: msgPrivacyIssuesWhat(), Why: msgPrivacyIssuesWhy(),
 			Until: msgPrivacyIssuesUntil(), ByFeature: true, Idle: !token || len(set.Repositories) == 0,
+			Public: true,
 		},
 	}}
 	if !token {

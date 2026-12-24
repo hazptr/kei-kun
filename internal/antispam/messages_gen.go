@@ -276,6 +276,14 @@ func msgOffNote() core.Msg {
 	}
 }
 
+// msgPrivacyHitsUntil: "As long as the server needs it"
+func msgPrivacyHitsUntil() core.Msg {
+	return core.Msg{
+		ID:      "antispam.privacy.hits.until",
+		Pattern: "As long as the server needs it",
+	}
+}
+
 // msgPrivacyHitsWhat: "Your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done"
 func msgPrivacyHitsWhat() core.Msg {
 	return core.Msg{

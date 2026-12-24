@@ -591,7 +591,7 @@ A package that reads, keeps or sends away members' data has a `privacy.go` with 
 
 - **Keeps** has a line per thing kept, with its tables. `Until` takes the constant or setting the deletion itself uses, never a
   number of its own; none means that it goes only when a member asks (about staff: never). `ByFeature` is what only the feature's own jobs delete, `Idle` what
-  the settings in force don't store.
+  the settings in force don't store, `Public` a copy of what is public elsewhere, which no request deletes.
 - **Reads** and **Seen** follow the settings too: nothing is said about what is switched off.
 - The text is for members who aren't technical, and names no setting, channel or role.
 - `TestPrivacyCoversSchema` fails for a new table until it is declared or listed as holding nothing about people.
@@ -1054,7 +1054,7 @@ A table with anything of a member's (their ID, name or words) needs a decision o
 `DeleteMember` deletes the member's rows, or empties their columns where the row belongs to something else;
 what they did as staff stays. A module that holds such data in memory and writes it later gets a `Settle` that writes it first,
 called in `cmd/kei-kun/memberdata.go`. `cmd/kei-kun/memberdata_test.go` lists every table, and fails for a new one:
-add a row of a member's to `memberRows`, or the table to `noMemberData`. It doesn't see a new column of a table it knows:
+add a row of a member's to `memberRows`, or the table to `notPersonal`. It doesn't see a new column of a table it knows:
 one that holds something of a member's goes into `memberRows` by hand.
 
 ## Testing

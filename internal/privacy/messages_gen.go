@@ -37,6 +37,14 @@ func msgChoicesAsk() core.Msg {
 	}
 }
 
+// msgChoicesKept: "Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on."
+func msgChoicesKept() core.Msg {
+	return core.Msg{
+		ID:      "privacy.choices.kept",
+		Pattern: "Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.",
+	}
+}
+
 // msgChoicesTitle: "Your choices"
 func msgChoicesTitle() core.Msg {
 	return core.Msg{

@@ -412,5 +412,9 @@
   "privacy.hits.why": "To check that it was right",
   "@privacy.hits.why": {
     "description": "Public privacy page, table of what is kept, column Why: your messages that anti-spam acted on for where they were posted: the text, links to attached files, your name and what was done."
+  },
+  "privacy.hits.until": "As long as the server needs it",
+  "@privacy.hits.until": {
+    "description": "Public privacy page, column How long, of the messages anti-spam acted on: staff decide, as for warnings and bans."
   }
 }
