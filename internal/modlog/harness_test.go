@@ -161,7 +161,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
 	m := New(core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
-		cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+		cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{DB: pool}, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
 		rest:   r,
@@ -213,8 +213,8 @@ func (d *dispatcher) OnEvent(ev bot.Event) {
 // RunPurge runs the module's purge job (hourly) until ctx ends.
 func (d *dispatcher) RunPurge(ctx context.Context, _ time.Duration) {
 	jobs := d.m.Jobs()
-	if len(jobs) != 2 || jobs[0].Name != "purge" || jobs[1].Name != "settle" {
-		d.tb.Errorf("jobs = %+v, want purge and settle", jobs)
+	if len(jobs) != 3+copyWorkers || jobs[0].Name != "purge" || jobs[1].Name != "settle" {
+		d.tb.Errorf("jobs = %+v, want purge, settle and the copies'", jobs)
 		return
 	}
 	if err := jobs[0].Run(ctx); err != nil {

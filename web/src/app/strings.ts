@@ -350,7 +350,6 @@ const messages = {
   "member.dataFinal": "This can't be undone.",
   "member.delete": "Delete",
   "member.cancel": "Cancel",
-  "member.close": "Close",
 
   "audit.title": "Audit",
   "audit.tabs": "Audit",

@@ -52,9 +52,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		}
 	}
 	return []privacy.Part{
-		part(fb.built[modlog.Name], declared(set.modlog.src, modlog.DefaultSettings, func(s modlog.Settings) core.Privacy {
-			return modlog.Privacy(s, cfg.AttachmentDir != "")
-		})),
+		part(fb.built[modlog.Name], declared(set.modlog.src, modlog.DefaultSettings, modlog.Privacy)),
 		part(fb.built["antispam"], declared(set.antispam.src, antispam.DefaultSettings, antispam.Privacy)),
 		part(fb.built["mod"] || fb.built["antispam"], cases.Privacy), // both open cases
 		part(fb.built["mod"], mod.Privacy),

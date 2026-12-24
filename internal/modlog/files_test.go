@@ -8,8 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,8 +89,6 @@ func (h *copyHarness) listed(tb testing.TB) map[int]string {
 func TestFileShown(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.wantFile(t, "no store yet", 1, nil)
-	h.open(t)
 	body := pngBytes(1)
 	h.create(withFiles(message(1, chanA, "a"), h.file(1, body)))
 	h.create(withFiles(message(2, threadA, "b"), h.file(2, body)))
@@ -140,7 +136,6 @@ func TestFileShown(t *testing.T) {
 func TestFileOfAnotherEntry(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1))))
 	h.drain(t)
 	if _, err := h.db.Exec(t.Context(), `UPDATE message_cache SET attachments = '[]'`); err != nil {
@@ -181,7 +176,6 @@ func TestFileHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.open(t)
 			f := h.file(i+1, []byte(tt.body))
 			f.Filename = tt.name
 			h.create(withFiles(message(1, chanA, "a"), f))
@@ -218,7 +212,6 @@ func TestFileHeaders(t *testing.T) {
 func TestRemoveFile(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	bad, other := pngBytes(1), pngBytes(2)
 	h.create(withFiles(message(1, chanA, "a"), h.file(1, bad), h.file(3, other)))
 	h.create(withFiles(message(2, chanA, "b"), h.file(2, bad)))
@@ -256,74 +249,11 @@ func TestRemoveFile(t *testing.T) {
 	}
 }
 
-// TestRemoveHalfDone: a removal whose answer or whose file delete failed is finished by the next purge,
-// though the page offers no second try.
-func TestRemoveHalfDone(t *testing.T) {
-	t.Parallel()
-	for name, broken := range map[string]func(t *testing.T, h *copyHarness) (mend func()){
-		"answer lost": func(_ *testing.T, h *copyHarness) func() {
-			h.c.opened.db = &failOnce{DBTX: h.db, text: "name: RemoveAttachment ", ran: true}
-			return func() {}
-		},
-		"file stuck": func(t *testing.T, h *copyHarness) func() {
-			t.Helper()
-			if os.Getuid() == 0 {
-				t.Skip("root may write anything")
-			}
-			dir := filepath.Join(h.dir, hashOf(pngBytes(1)).finalName()[:2])
-			mode := func(m os.FileMode) {
-				if err := os.Chmod(dir, m); err != nil {
-					t.Error(err)
-				}
-			}
-			mode(0o500)
-			t.Cleanup(func() { mode(0o700) })
-			return func() { mode(0o700) }
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newCopyHarness(t)
-			h.open(t)
-			h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1))))
-			h.drain(t)
-			h.deleteMessage(chanA, 1)
-			mend := broken(t, h)
-			if _, err := h.c.opened.remove(t.Context(), hashOf(pngBytes(1)), guildID, moderatorID); err == nil {
-				t.Error("no error")
-			}
-			h.wantStates(t, "half done", map[int]string{1: "removed"})
-			mend()
-			h.purge(t)
-			h.wantStates(t, "after the purge", map[int]string{1: "removed"})
-			h.wantFiles(t, "after the purge")
-		})
-	}
-}
-
-// TestListWithoutStore: with no directory a stored copy isn't offered, and a removed file still
-// shows as removed.
-func TestListWithoutStore(t *testing.T) {
-	t.Parallel()
-	h := newCopyHarness(t)
-	h.open(t)
-	h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1)), h.file(2, pngBytes(2))))
-	h.drain(t)
-	h.deleteMessage(chanA, 1)
-	h.request(t, http.MethodPost, "/files/2/remove")
-	h.c.store = nil
-	if got, want := h.listed(t), map[int]string{1: "none", 2: "removed"}; !maps.Equal(got, want) {
-		t.Errorf("list %v, want %v", got, want)
-	}
-	h.wantFile(t, "no store", 1, nil)
-}
-
 // TestPostLinksCopies: the mod log's post of a delete, or of a file taken off, says so when a file of the
 // message is copied and an entry shows it, with a link to its page and no file of its own.
 func TestPostLinksCopies(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	h.create(withFiles(message(1, chanA, "copied"), h.file(1, pngBytes(1))))
 	h.create(withFiles(message(3, chanA, "same"), h.file(3, pngBytes(3)), h.file(4, pngBytes(4))))
 	h.create(withFiles(message(4, chanA, "uncached channel"), h.file(5, pngBytes(5)), h.file(6, pngBytes(6))))

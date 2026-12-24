@@ -2,9 +2,9 @@ package modlog
 
 import "github.com/hazptr/kei-kun/internal/core"
 
-// Privacy is what Logging does with members' data under set; copies is whether files are copied.
+// Privacy is what Logging does with members' data under set.
 // The hourly purge deletes all of it but the hashes, and runs only with the module.
-func Privacy(set Settings, copies bool) core.Privacy {
+func Privacy(set Settings) core.Privacy {
 	return core.Privacy{
 		Reads: []core.Msg{msgPrivacyReads()},
 		Keeps: []core.Kept{
@@ -17,8 +17,8 @@ func Privacy(set Settings, copies bool) core.Privacy {
 				Until: msgPrivacyLoggedUntil(set.LogTTL), ByFeature: true,
 			},
 			{
-				Tables: []string{"attachment_copies"}, What: msgPrivacyFilesWhat(), Why: msgPrivacyFilesWhy(),
-				Until: msgPrivacyFilesUntil(), ByFeature: true, Idle: !copies || !set.AttachmentCopies,
+				Tables: []string{"attachment_copies", "attachment_files"}, What: msgPrivacyFilesWhat(), Why: msgPrivacyFilesWhy(),
+				Until: msgPrivacyFilesUntil(), ByFeature: true, Idle: !set.AttachmentCopies,
 			},
 			{
 				Tables: []string{"member_events"}, What: msgPrivacyMembersWhat(), Why: msgPrivacyMembersWhy(),

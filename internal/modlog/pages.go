@@ -121,7 +121,7 @@ func (s *Module) messages(r *http.Request) (Messages, error) {
 			hints[row.authorID] = people.Person{ID: row.authorID, Name: row.authorName, Avatar: row.authorAvatar}
 		}
 	}
-	s.withCopies(page.Items, copies)
+	withCopies(page.Items, copies)
 	page.People = s.pages.People.Resolve(ctx, ids, hints)
 	page.From = *f.from
 	page.Threads = s.threadNames(rows)

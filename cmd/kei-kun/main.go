@@ -170,6 +170,9 @@ func run() error {
 		return fmt.Errorf("config: %w", err)
 	}
 	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version))
+	if os.Getenv("MODLOG_ATTACHMENT_DIR") != "" {
+		log.Warn("MODLOG_ATTACHMENT_DIR no longer used: attachment copies are in the database, the directory can be deleted")
+	}
 	// The catalogs are loaded once: the settings groups' text resolves from their English, and
 	// the dashboard renders in each request's locale.
 	catalog, err := i18n.Load(locales.FS)
@@ -503,7 +506,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if ops.presence == nil { // the status would be missing without a sign
 		return builtHost{}, errors.New("bot profile: no presence")
 	}
-	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, cfg.AttachmentDir, mods)
+	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, mods)
 	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
@@ -588,7 +591,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
 		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
 			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs, Locales: d.pick}, modlog.CopyConfig{
-				Dir: d.cfg.AttachmentDir, Dashboard: d.cfg.Dashboard.BaseURL,
+				DB: d.pool, Dashboard: d.cfg.Dashboard.BaseURL,
 				OnSince: func(ctx context.Context) (time.Time, error) {
 					return d.set.registry.Since(ctx, "modlog", modlog.KeyAttachmentCopies)
 				},

@@ -451,12 +451,6 @@ export interface DeleteMemberData {
   moderation: boolean;
 }
 /**
- * DeletedMemberData is the answer once a member's data is deleted.
- */
-export interface DeletedMemberData {
-  problem: string; // what couldn't be deleted: some files; "" nothing
-}
-/**
  * Error codes of the dashboard's own routes, besides webapi's.
  */
 /**

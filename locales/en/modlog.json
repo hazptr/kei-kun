@@ -160,7 +160,7 @@
   },
   "settings.attachment_budget.label": "Storage limit",
   "@settings.attachment_budget.label": {
-    "description": "Settings form: label of the disk space attachment copies may use, in gigabytes."
+    "description": "Settings form: label of the room attachment copies may take, in gigabytes."
   },
   "settings.attachment_budget.help": "In GB; the oldest copies go first.",
   "@settings.attachment_budget.help": {
@@ -229,7 +229,7 @@
   },
   "health.copies_used": "{used} / {budget}",
   "@health.copies_used": {
-    "description": "Health figure's value: the disk space the attachment copies use, and the most they may use.",
+    "description": "Health figure's value: the room the attachment copies take in the database, and the most they may take.",
     "placeholders": {
       "used": {
         "type": "Size"
@@ -243,46 +243,26 @@
   "@health.downloads": {
     "description": "Health: the queue of files waiting to be copied."
   },
-  "health.dir_unset": "No directory set",
-  "@health.dir_unset": {
-    "description": "Health problem of attachment copies: they are on, but the bot has no directory to keep them in (MODLOG_ATTACHMENT_DIR)."
-  },
-  "health.dir_missing": "Directory missing",
-  "@health.dir_missing": {
-    "description": "Health problem of attachment copies: their directory doesn't exist."
-  },
-  "health.dir_not_dir": "Not a directory",
-  "@health.dir_not_dir": {
-    "description": "Health problem of attachment copies: their path isn't a directory."
-  },
-  "health.dir_foreign": "Directory holds other files",
-  "@health.dir_foreign": {
-    "description": "Health problem of attachment copies: their directory has files that aren't the bot's, so it isn't used."
-  },
-  "health.dir_not_writable": "Directory not writable",
-  "@health.dir_not_writable": {
-    "description": "Health problem of attachment copies: the bot may not write to their directory."
-  },
-  "health.dir_unusable": "Directory can't be opened",
-  "@health.dir_unusable": {
-    "description": "Health problem of attachment copies: their directory can't be used, for another reason than the ones that have a message."
-  },
   "health.no_dashboard": "No dashboard to show them",
   "@health.no_dashboard": {
     "description": "Health problem of attachment copies: they are on, but the dashboard, the only place that shows them, is off, so nothing is copied."
   },
   "health.low_disk": "Paused: under {free} free",
   "@health.low_disk": {
-    "description": "Health problem of attachment copies: the disk is nearly full, so no file is copied until there is room.",
+    "description": "Health problem of attachment copies: the disk the database is on is nearly full, so no file is copied until there is room.",
     "placeholders": {
       "free": {
         "type": "Size"
       }
     }
   },
-  "health.sweep_failed": "Start check failed",
-  "@health.sweep_failed": {
-    "description": "Health problem of attachment copies: their directory couldn't be compared with the database at the start, so nothing is copied, shown or deleted until it works; the bot keeps trying."
+  "health.free_disk": "Free disk space",
+  "@health.free_disk": {
+    "description": "Health figure of attachment copies, there only when unknown: how much of the database's disk is free."
+  },
+  "health.unread": "Unknown",
+  "@health.unread": {
+    "description": "Value of the health figure 'Free disk space': the database doesn't say, so the copies don't pause when the disk is nearly full."
   },
   "health.files_dropped": "Full: files not copied",
   "@health.files_dropped": {

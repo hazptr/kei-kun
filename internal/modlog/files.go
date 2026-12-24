@@ -1,14 +1,11 @@
 package modlog
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -51,10 +48,8 @@ type printers interface {
 	ForRequest(r *http.Request) *i18n.Printer
 }
 
-// withCopies adds what became of each file's copy to items. Without a store none can be served, so
-// a stored one isn't named; a removed file stays marked.
-func (s *Module) withCopies(items []MessageEntry, copies map[snowflake.ID]copyInfo) {
-	store, _ := s.copies.state()
+// withCopies adds what became of each file's copy to items.
+func withCopies(items []MessageEntry, copies map[snowflake.ID]copyInfo) {
 	for i := range items {
 		e := &items[i]
 		files := [][]MessageFile{e.Attachments}
@@ -63,7 +58,7 @@ func (s *Module) withCopies(items []MessageEntry, copies map[snowflake.ID]copyIn
 		}
 		for _, list := range files {
 			for j := range list {
-				if c, ok := copies[list[j].ID]; ok && c.messageID == e.MessageID && (store != nil || c.state != CopyStored) {
+				if c, ok := copies[list[j].ID]; ok && c.messageID == e.MessageID {
 					list[j].Copy = fileCopy(list[j].ID, c)
 				}
 			}
@@ -99,13 +94,12 @@ func fileIDs(rows []logEntry) []snowflake.ID {
 }
 
 // shownFile reads the copy the request names, as far as the message list shows it now: 404 without
-// a store, without a copy and without an entry that lists the file.
-func (s *Module) shownFile(r *http.Request) (snowflake.ID, *AttachmentStore, shownCopy, error) {
+// a copy and without an entry that lists the file.
+func (s *Module) shownFile(r *http.Request) (snowflake.ID, shownCopy, error) {
 	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	store, _ := s.copies.state()
 	id, err := idParam(r.PathValue("attachment"), "attachment")
-	if err != nil || store == nil {
-		return 0, nil, shownCopy{}, notFound
+	if err != nil {
+		return 0, shownCopy{}, notFound
 	}
 	ctx := r.Context()
 	since := s.now().Add(-s.settings.Current().LogTTL)
@@ -116,36 +110,34 @@ func (s *Module) shownFile(r *http.Request) (snowflake.ID, *AttachmentStore, sho
 		c, ok, readErr = readShownCopy(ctx, q, id, s.pages.GuildID, since, s.hiddenChannels())
 		return readErr
 	}); err != nil {
-		return 0, nil, shownCopy{}, fmt.Errorf("attachment copy: %w", err)
+		return 0, shownCopy{}, fmt.Errorf("attachment copy: %w", err)
 	}
 	if !ok {
-		return 0, nil, shownCopy{}, notFound
+		return 0, shownCopy{}, notFound
 	}
-	return id, store, c, nil
+	return id, c, nil
 }
 
 // getFile answers GET /files/{attachment}: the copy's bytes, shown in the page only for
 // inlineKinds. The dashboard's no-store stays: a file removed or run out must not live on in a
 // browser's cache.
 func (s *Module) getFile(w http.ResponseWriter, r *http.Request) {
-	_, store, c, err := s.shownFile(r)
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	var f *os.File
-	if c.state == CopyStored {
-		f, err = store.open(c.sum)
+	_, c, err := s.shownFile(r)
+	if err == nil && c.state != CopyStored {
+		err = &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	if f == nil {
-		s.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
-		return
-	}
-	defer func() { _ = f.Close() }() // read-only
+	ctx := r.Context()
+	f := &fileReader{size: c.size, part: func(first, n int) (part []byte, err error) {
+		err = s.pages.Read(ctx, func(q db.DBTX) (err error) {
+			part, err = readPart(ctx, q, c.sum, first, n)
+			return err
+		})
+		return part, err
+	}}
 	contentType, disposition := "application/octet-stream", "attachment"
 	if kindOf(c.contentType) != FileOther {
 		contentType, disposition = c.contentType, "inline"
@@ -157,6 +149,9 @@ func (s *Module) getFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	http.ServeContent(w, r, "", time.Time{}, f)
+	if f.err != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "serve attachment copy", slog.Any("err", f.err))
+	}
 }
 
 // downloadName is a member's filename as the browser gets it: no path separators, control or
@@ -178,20 +173,20 @@ func downloadName(name string) string {
 }
 
 // removeFile answers POST /files/{attachment}/remove: every copy of the file goes, whoever posted
-// it, and its hash is refused from now on. The purge finishes a removal cut short.
+// it, and its hash is refused from now on.
 func (s *Module) removeFile(r *http.Request, _ struct{}) (FileRemoved, error) {
 	by := webapi.ViewerOf(r).UserID
 	if by == 0 {
 		return FileRemoved{}, errors.New("remove attachment copy: no viewer")
 	}
-	id, store, c, err := s.shownFile(r)
+	id, c, err := s.shownFile(r)
 	if err != nil {
 		return FileRemoved{}, err
 	}
 	if c.state != CopyStored && c.state != CopyRemoved {
 		return FileRemoved{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
-	n, err := store.remove(r.Context(), c.sum, s.pages.GuildID, by)
+	n, err := removeFile(r.Context(), s.copies.cfg.DB, c.sum, s.pages.GuildID, by)
 	if err != nil {
 		return FileRemoved{}, err
 	}
@@ -208,31 +203,4 @@ func (s *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
 	}
 	webapi.WriteError(w, s.pages.Locales.ForRequest(r), we, "")
-}
-
-// open opens sum's file for reading; nil when it isn't there (removed since the row was read).
-func (s *AttachmentStore) open(sum fileHash) (*os.File, error) {
-	f, err := s.root.Open(sum.finalName())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil //nolint:nilnil // no file is an answer here, not a failure
-	}
-	if err != nil {
-		return nil, fmt.Errorf("open attachment file: %w", err)
-	}
-	return f, nil
-}
-
-// remove refuses sum from now on, marks its stored rows removed and deletes the file, under its
-// lock. It returns the rows it changed.
-func (s *AttachmentStore) remove(ctx context.Context, sum fileHash, guildID, by snowflake.ID) (int64, error) {
-	l := s.lock(sum)
-	l.Lock()
-	defer l.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, s.lockTimeout) // from the lock, as in Commit
-	defer cancel()
-	n, err := removeAttachment(ctx, s.db, sum, guildID, by)
-	if err != nil {
-		return 0, s.mark(sum, err)
-	}
-	return n, s.mark(sum, s.unlinkPresent(sum))
 }

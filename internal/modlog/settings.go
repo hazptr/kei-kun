@@ -71,10 +71,10 @@ type Settings struct {
 	CacheTTL        time.Duration
 	LogTTL          time.Duration // how long recorded edits and deletes are kept (message_log)
 	MemberEventsTTL time.Duration // how long member_events rows are kept
-	// AttachmentCopies copies the attachments of logged messages; only with MODLOG_ATTACHMENT_DIR set.
+	// AttachmentCopies copies the attachments of logged messages.
 	AttachmentCopies  bool
 	AttachmentMaxSize int // MB: a larger file is recorded too_large without a download
-	AttachmentBudget  int // GB of disk the copies may use, counted by distinct file
+	AttachmentBudget  int // GB the copies may use, counted by distinct file
 }
 
 // AttachmentMaxBytes is AttachmentMaxSize in bytes.

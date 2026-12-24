@@ -346,11 +346,6 @@ type DeleteMemberData struct {
 	Moderation bool `json:"moderation"`
 }
 
-// DeletedMemberData is the answer once a member's data is deleted.
-type DeletedMemberData struct {
-	Problem string `json:"problem"` // what couldn't be deleted: some files; "" nothing
-}
-
 // Error codes of the dashboard's own routes, besides webapi's.
 const (
 	// CodeRestartRefused: POST /api/restart refused (409): the bot is shutting down already,

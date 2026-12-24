@@ -35,44 +35,17 @@ queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), fai
 * Attachment copies: 616 B / 20 GiB
 queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
 
+== copies: disk not readable: ok
+* Attachment copies: 616 B / 20 GiB
+Free disk space: Unknown
+queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
 == copies: no dashboard: degraded
 ! degraded Attachment copies: No dashboard to show them
   part: modlog.attachment_copies
 * Attachment copies: 616 B / 20 GiB
-
-== copies: sweep failed: degraded
-! degraded Attachment copies: Start check failed
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: attachment directory missing: degraded
-! degraded Attachment copies: Directory missing
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: attachment directory not a directory: degraded
-! degraded Attachment copies: Not a directory
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: attachment directory not empty and has no marker: degraded
-! degraded Attachment copies: Directory holds other files
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: attachment directory not writable: degraded
-! degraded Attachment copies: Directory not writable
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: input/output error: degraded
-! degraded Attachment copies: Directory can't be opened
-  part: modlog.attachment_copies
-queue File downloads: 0 of 2000, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
-
-== copies: no directory: degraded
-! degraded Attachment copies: No directory set
-  part: modlog.attachment_copies
+Free disk space: Unknown
 
 == copies: switched off: ok
+* Attachment copies: 616 B / 20 GiB
 

@@ -6,7 +6,6 @@
 package imagetext
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -271,7 +270,7 @@ func (s *Service) process(ctx context.Context, img *image) (text Text, took time
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin-age, ErrLate)
 	defer cancel()
-	var file buffer
+	var file cdnfetch.Buffer
 	if err = s.fetch.Fetch(ctx, img.url, MaxBytes, &file); err != nil {
 		return Text{}, 0, ended(ctx, fmt.Errorf("download image: %w", err))
 	}
@@ -327,13 +326,4 @@ func (s *Service) read(ctx context.Context, img []byte) (Text, error) {
 		return Text{}, fmt.Errorf("read image: %w", err)
 	}
 	return text, nil
-}
-
-// buffer is a download in memory.
-type buffer struct{ bytes.Buffer }
-
-// Reset implements cdnfetch.Sink.
-func (b *buffer) Reset() error {
-	b.Buffer.Reset()
-	return nil
 }

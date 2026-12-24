@@ -251,43 +251,65 @@ SELECT coalesce(
 DELETE FROM member_events
 WHERE id = ANY(ARRAY(SELECT e.id FROM member_events AS e WHERE e.id < sqlc.arg(below) ORDER BY e.id LIMIT sqlc.arg(lim)));
 
--- name: AttachmentRemoved :one
--- Whether someone removed the file with this hash (ADR 0013 §16): it is never stored again.
-SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = sqlc.arg(sha256));
+-- name: LockFiles :exec
+-- Held to the end of the transaction by whoever stores a file or deletes those without a row, so neither
+-- misses what the other is about to commit. A statement of its own: the next one sees what was committed before.
+SELECT pg_advisory_xact_lock(hashtextextended('attachment_files', 0));
 
--- name: InsertAttachmentCopy :execrows
--- An attachment's row; a second row for one attachment (a re-enqueued download) is a no-op.
-INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256,
-                               size, content_type)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+-- name: StoreCopy :many
+-- A copied attachment's row, before its file; removed for a file someone removed. No row: the attachment has
+-- one. Under LockFiles.
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, sha256, size, content_type, state)
+VALUES (sqlc.arg(attachment_id), sqlc.arg(guild_id), sqlc.arg(message_id), sqlc.arg(author_id), sqlc.arg(filename),
+        sqlc.arg(sha256), sqlc.arg(size), sqlc.arg(content_type),
+        CASE WHEN EXISTS (SELECT 1 FROM attachment_removed AS r WHERE r.sha256 = sqlc.arg(sha256)) THEN 'removed' ELSE 'stored' END)
+ON CONFLICT (attachment_id) DO NOTHING
+RETURNING state;
+
+-- name: StoreFile :exec
+-- A stored row's file, unless it is there already. The content is the first parameter: pgx's connection keeps
+-- the last statement's until another with as many runs on it. Under LockFiles.
+INSERT INTO attachment_files (content, sha256) VALUES ($1, $2) ON CONFLICT (sha256) DO NOTHING;
+
+-- name: InsertAttachmentCopy :exec
+-- The row of an attachment that wasn't stored; one that has a row keeps it.
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, size)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (attachment_id) DO NOTHING;
 
--- name: DeleteStoredAttachments :execrows
--- Every stored row of the file with this hash, before the file is unlinked.
-DELETE FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored';
+-- name: DeleteStoredAttachments :exec
+-- Every stored row of these files.
+DELETE FROM attachment_copies WHERE sha256 = ANY(sqlc.arg(sums)::bytea[]) AND state = 'stored';
 
 -- name: DeleteAttachmentCopies :exec
 DELETE FROM attachment_copies WHERE attachment_id = ANY(sqlc.arg(ids)::bigint[]);
 
--- name: AttachmentStored :one
--- Whether a stored row still names the file with this hash.
-SELECT EXISTS (SELECT 1 FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored');
+-- name: DeleteUnnamedFiles :execrows
+-- The files no stored row names, at most lim, without one all. Under LockFiles.
+DELETE FROM attachment_files
+WHERE sha256 = ANY(ARRAY(
+    SELECT f.sha256 FROM attachment_files AS f
+    WHERE NOT EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.sha256 = f.sha256 AND a.state = 'stored')
+    LIMIT sqlc.narg(lim)::bigint));
 
--- name: StoredHashes :many
--- The files stored rows name, with a hash from lo up to (not including) hi; without hi to the end.
-SELECT DISTINCT a.sha256::bytea AS sum FROM attachment_copies AS a
-WHERE a.state = 'stored' AND a.sha256 IS NOT NULL AND a.sha256 >= sqlc.arg(lo)::bytea
-  AND (sqlc.narg(hi)::bytea IS NULL OR a.sha256 < sqlc.narg(hi)::bytea);
+-- name: FailMissingFiles :execrows
+-- The stored rows whose file isn't there: a dump without the contents was restored, or the file was in the
+-- directory older versions kept them in.
+UPDATE attachment_copies AS a SET state = 'failed', sha256 = NULL
+WHERE a.state = 'stored' AND NOT EXISTS (SELECT 1 FROM attachment_files AS f WHERE f.sha256 = a.sha256);
 
--- name: FailMissingAttachments :exec
--- The stored rows of files that aren't on the disk any more.
-UPDATE attachment_copies SET state = 'failed', sha256 = NULL
-WHERE sha256 = ANY(sqlc.arg(sums)::bytea[]) AND state = 'stored';
+-- name: FilesSize :one
+-- The files and their bytes; octet_length reads no content.
+SELECT count(*) AS files, coalesce(sum(octet_length(content)), 0)::bigint AS bytes FROM attachment_files;
+
+-- name: FilePart :many
+-- A part of a file: only the pages it is on are read. No row: the file is gone.
+SELECT substring(content FROM sqlc.arg(start)::int FOR sqlc.arg(n)::int)::bytea AS part FROM attachment_files WHERE sha256 = sqlc.arg(sha256);
 
 -- name: CopiesPage :many
 -- The next copies by ID, each with whether it is still kept: while its message's cache row or one of
 -- its message_log rows lists the file.
-SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
+SELECT p.attachment_id,
        (EXISTS (SELECT 1 FROM message_cache AS c WHERE c.message_id = p.message_id
             AND c.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text)))
         OR EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = p.message_id
@@ -295,7 +317,7 @@ SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
                  OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))))
        )::boolean AS kept
 FROM (
-    SELECT a.attachment_id, a.message_id, a.sha256, a.state, a.size FROM attachment_copies AS a
+    SELECT a.attachment_id, a.message_id FROM attachment_copies AS a
     WHERE a.attachment_id > sqlc.arg(after) ORDER BY a.attachment_id LIMIT sqlc.arg(lim)
 ) AS p
 ORDER BY p.attachment_id;
@@ -418,7 +440,7 @@ UPDATE attachment_copies AS a SET state = 'removed' WHERE a.sha256 = sqlc.arg(sh
 -- name: ShownCopy :many
 -- The copy a viewer may open, at most one row: its message was deleted or edited, and an entry the
 -- message log shows (within the retention, in no hidden channel) lists the file.
-SELECT a.sha256, a.state, a.filename, a.content_type
+SELECT a.sha256, a.state, a.filename, a.content_type, coalesce(a.size, 0)::bigint AS size
 FROM attachment_copies AS a
 WHERE a.attachment_id = sqlc.arg(attachment_id) AND a.guild_id = sqlc.arg(guild_id)
   AND EXISTS (
@@ -434,9 +456,8 @@ DELETE FROM message_cache WHERE author_id = sqlc.arg(user_id);
 -- name: DeleteMemberLogged :exec
 DELETE FROM message_log WHERE author_id = sqlc.arg(user_id)::bigint;
 
--- name: DeleteMemberCopies :many
--- The hashes of the files stored, NULL for a copy without a file.
-DELETE FROM attachment_copies WHERE author_id = sqlc.arg(user_id) RETURNING (CASE WHEN state = 'stored' THEN sha256 END)::bytea AS sha256;
+-- name: DeleteMemberCopies :exec
+DELETE FROM attachment_copies WHERE author_id = sqlc.arg(user_id);
 
 -- name: DeleteMemberEvents :exec
 -- Without moderation the kicks, bans and unbans stay, for BlankMemberEvents.

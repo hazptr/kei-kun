@@ -21,16 +21,13 @@ COPY locales/ locales/
 ARG VERSION=dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/kei-kun ./cmd/kei-kun
-# The attachment copies' mount point (ADR 0013 §16), owned by nonroot: an empty named volume
-# mounted there takes its owner and mode.
-RUN mkdir -p -m 0700 /out/data/attachments
-# The image reader's socket (ADR 0028 §11): likewise, whichever image mounts the volume first.
+# The image reader's socket (ADR 0028 §11), owned by nonroot: an empty named volume mounted there
+# takes its owner and mode, whichever image mounts it first.
 RUN mkdir -p -m 0700 /out/run/ocr
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kei-kun /kei-kun
 COPY --from=web /out /web
-COPY --from=build --chown=65532:65532 /out/data /data
 COPY --from=build --chown=65532:65532 /out/run/ocr /run/ocr
 USER nonroot:nonroot
 ENTRYPOINT ["/kei-kun"]

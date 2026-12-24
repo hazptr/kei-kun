@@ -1,7 +1,6 @@
 package posthere
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -233,7 +232,7 @@ func (p *Poster) answer(ctx context.Context, m *discord.Message, button string, 
 	room := int64(maxFiles)
 	for i := range m.Attachments {
 		a := &m.Attachments[i]
-		var b buffer
+		var b cdnfetch.Buffer
 		if err := p.s.files.Fetch(ctx, a.URL, room, &b); err != nil {
 			return discord.MessageCreate{}, fmt.Errorf("copy file %d: %w", a.ID, err)
 		}
@@ -245,15 +244,6 @@ func (p *Poster) answer(ctx context.Context, m *discord.Message, button string, 
 		mc.Files = append(mc.Files, discord.NewFile(a.Filename, alt, &b.Buffer))
 	}
 	return mc, nil
-}
-
-// buffer is a download's sink.
-type buffer struct{ bytes.Buffer }
-
-// Reset empties the buffer for a retry.
-func (b *buffer) Reset() error {
-	b.Buffer.Reset()
-	return nil
 }
 
 // copyEmbed is e as it was sent, without what Discord adds to a shown one.

@@ -4,11 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,10 +17,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
-	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -36,7 +33,8 @@ const (
 type memberRow struct {
 	table string
 	// sql is what follows INSERT INTO table: {id}, {name} the member, {k} a digit of their own, {g} the
-	// server, {file} and {shared} the hashes of a file of theirs and of one both members sent.
+	// server, {file} and {shared} the hashes of a file of theirs and of one both members sent, {own}
+	// and {both} their contents.
 	sql string
 	// stays are the columns left without the moderation history, staysAll those left with it.
 	stays, staysAll []string
@@ -53,6 +51,7 @@ func memberRows() []memberRow {
 			VALUES ({k}, {g}, 5, {id}, '{name}', false, '{name}', 'by {name}', '[{"id": "{k}1"}, {"id": "{k}2"}]', now())`},
 		{table: "message_log", sql: `(guild_id, kind, message_id, channel_id, author_id, author_name, cached, bulk, content, attachments, sent_at)
 			VALUES ({g}, 'deleted', 1{k}, 5, {id}, '{name}', true, false, 'by {name}', '[]', now())`},
+		{table: "attachment_files", sql: `(sha256, content) VALUES ('\x{file}', '{own}'), ('\x{shared}', '{both}') ON CONFLICT DO NOTHING`},
 		{table: "attachment_copies", sql: `(attachment_id, guild_id, message_id, author_id, filename, state, sha256, size)
 			VALUES ({k}1, {g}, {k}, {id}, '{name}.png', 'stored', '\x{file}', 5), ({k}2, {g}, {k}, {id}, 'a.png', 'stored', '\x{shared}', 6),
 				({k}3, {g}, {k}, {id}, 'b.png', 'failed', NULL, NULL)`},
@@ -126,32 +125,23 @@ func hashOf(body string) string {
 
 func memberName(member snowflake.ID) string { return "marker" + member.String()[17:] }
 
-// fillMember writes memberRows for member, and their files into dir.
-func fillMember(t *testing.T, pool *pgxpool.Pool, member snowflake.ID, dir string) {
+// fillMember writes memberRows for member, together: Logging's jobs run meanwhile.
+func fillMember(t *testing.T, pool *pgxpool.Pool, member snowflake.ID) {
 	t.Helper()
 	own, shared := memberFiles(member)
 	in := strings.NewReplacer("{id}", member.String(), "{name}", memberName(member), "{k}", member.String()[18:], "{g}", discordtest.GuildID.String(),
-		"{file}", hashOf(own), "{shared}", hashOf(shared))
+		"{file}", hashOf(own), "{shared}", hashOf(shared), "{own}", own, "{both}", shared)
 	repo := memberRow{table: "github_repos", sql: `(guild_id, repo) VALUES ({k}, 'a/b')`} // the mentions' and asks'
-	for _, r := range append([]memberRow{repo}, memberRows()...) {
-		if _, err := pool.Exec(t.Context(), "INSERT INTO "+r.table+" "+in.Replace(r.sql)); err != nil {
-			t.Fatalf("%s: %v", r.table, err)
+	if err := db.InTx(t.Context(), pool, func(tx pgx.Tx) error {
+		for _, r := range append([]memberRow{repo}, memberRows()...) {
+			if _, err := tx.Exec(t.Context(), "INSERT INTO "+r.table+" "+in.Replace(r.sql)); err != nil {
+				return fmt.Errorf("%s: %w", r.table, err)
+			}
 		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for _, body := range []string{own, shared} {
-		p := attachmentPath(dir, body)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func attachmentPath(dir, body string) string {
-	sum := hashOf(body)
-	return filepath.Join(dir, sum[:2], sum)
 }
 
 // database is every row of every table, as JSON, by table.
@@ -187,11 +177,11 @@ func database(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]any {
 	return out
 }
 
-// naming are the columns of db whose value holds member's ID or name, and rows those rows as text.
-func naming(t *testing.T, db map[string][]map[string]any, member snowflake.ID) (cols, rows []string) {
+// naming are the columns of tables whose value holds member's ID or name, and rows those rows as text.
+func naming(t *testing.T, tables map[string][]map[string]any, member snowflake.ID) (cols, rows []string) {
 	t.Helper()
 	found := map[string]bool{}
-	for table, rs := range db {
+	for table, rs := range tables {
 		for _, r := range rs {
 			named := false
 			for col, v := range r {
@@ -230,17 +220,9 @@ func TestDeleteMemberData(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				dir := t.TempDir()
-				data, pool := memberDataHost(t, mode, dir)
-				store, err := modlog.OpenAttachmentStore(dir, pool) // Logging Off hasn't marked it as the copies'
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := store.Close(); err != nil {
-					t.Fatal(err)
-				}
-				fillMember(t, pool, goneMember, dir)
-				fillMember(t, pool, keptMember, dir)
+				data, pool := memberDataHost(t, mode)
+				fillMember(t, pool, goneMember)
+				fillMember(t, pool, keptMember)
 				_, kept := naming(t, database(t, pool), keptMember)
 
 				var want []string
@@ -267,7 +249,7 @@ func TestDeleteMemberData(t *testing.T) {
 						t.Errorf("the other member's rows:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(kept, "\n"))
 					}
 				}
-				checkFiles(t, dir)
+				checkFiles(t, pool)
 				checkBanStands(t, pool)
 				checkEvents(t, pool, moderation)
 			})
@@ -276,11 +258,13 @@ func TestDeleteMemberData(t *testing.T) {
 }
 
 // memberDataHost is the deletion of the host main builds with every feature in mode, started.
-func memberDataHost(t *testing.T, mode core.Mode, dir string) (*memberData, *pgxpool.Pool) {
+func memberDataHost(t *testing.T, mode core.Mode) (*memberData, *pgxpool.Pool) {
 	t.Helper()
 	cfg := dashboardConfig(t)
-	cfg.AttachmentDir = dir
 	pool := testdb.Pool(t)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO attachment_files VALUES (sha256('x'), 'x')`); err != nil {
+		t.Fatal(err)
+	}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, mode), pool, i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
@@ -290,29 +274,33 @@ func memberDataHost(t *testing.T, mode core.Mode, dir string) (*memberData, *pgx
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stopHost(t, built.host, built.posts) })
-	settle, logging := 1, false
+	settle := 1
 	if mode != core.ModeOff {
-		settle, logging = 2, true
+		settle = 2
 	}
-	if len(built.data.settle) != settle || (built.data.logging != nil) != logging {
-		t.Errorf("%s: %d modules settle, Logging %v", mode, len(built.data.settle), built.data.logging != nil)
+	if len(built.data.settle) != settle {
+		t.Errorf("%s: %d modules settle", mode, len(built.data.settle))
 	}
-	if logging { // its start's sweep would delete the files put there before their rows
-		if !waitUpTo(10*time.Second, func() bool { return built.data.logging.DropFiles(t.Context(), modlog.Files{{}}) == nil }) {
-			t.Fatal("the attachment directory isn't ready")
+	if mode != core.ModeOff { // its start's purge would take the members' rows, which are old: it takes the file above last
+		if !waitUpTo(10*time.Second, func() bool {
+			var n int
+			return pool.QueryRow(t.Context(), `SELECT count(*) FROM attachment_files`).Scan(&n) == nil && n == 0
+		}) {
+			t.Fatal("no purge at the start")
 		}
 	}
 	return built.data, pool
 }
 
 // checkFiles fails t unless the member's own file is gone, and the one both sent and the other's are there.
-func checkFiles(t *testing.T, dir string) {
+func checkFiles(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	gone, shared := memberFiles(goneMember)
 	kept, _ := memberFiles(keptMember)
 	for body, want := range map[string]bool{gone: false, shared: true, kept: true} {
-		if _, err := os.Stat(attachmentPath(dir, body)); (err == nil) != want {
-			t.Errorf("file %q: %v, want it there: %v", body, err, want)
+		var there bool
+		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM attachment_files WHERE content = $1)`, []byte(body)).Scan(&there); err != nil || there != want {
+			t.Errorf("file %q: %v, %v, want it there: %v", body, there, err, want)
 		}
 	}
 }
@@ -380,63 +368,6 @@ func TestMemberDataCoversSchema(t *testing.T) {
 	for table := range known {
 		if tables[table] == nil {
 			t.Errorf("%s: no such table", table)
-		}
-	}
-}
-
-// TestDeleteMemberDataFiles: while Logging is Off, a deletion of someone without files passes over a
-// directory that isn't there or isn't the copies', and one whose files it can't delete says that only
-// files are left, with the rows gone.
-func TestDeleteMemberDataFiles(t *testing.T) {
-	t.Parallel()
-	pool := testdb.Pool(t)
-	foreign := t.TempDir()
-	if err := os.WriteFile(filepath.Join(foreign, "x"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{"", foreign, filepath.Join(foreign, "none")} {
-		d := newMemberData(pool, dir, nil)
-		if err := d.Delete(t.Context(), goneMember, true); err != nil {
-			t.Errorf("%q without files: %v", dir, err)
-		}
-		if _, err := pool.Exec(t.Context(), `INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256)
-			VALUES (1, 1, 1, $1, 'a', 'stored', sha256('a'))`, int64(goneMember)); err != nil {
-			t.Fatal(err)
-		}
-		if err := d.Delete(t.Context(), goneMember, true); !errors.Is(err, dashboard.ErrFilesLeft) {
-			t.Errorf("%q with a file: %v, want ErrFilesLeft", dir, err)
-		}
-		if _, rows := naming(t, database(t, pool), goneMember); len(rows) != 0 {
-			t.Errorf("%q: left %v", dir, rows)
-		}
-	}
-}
-
-// TestDeleteMemberDataOthersFiles: while Logging is Off, a deletion touches no one else's copies, also
-// with the directory's volume missing: an empty directory, in which their files aren't.
-func TestDeleteMemberDataOthersFiles(t *testing.T) {
-	t.Parallel()
-	for _, own := range []bool{false, true} {
-		pool, dir := testdb.Pool(t), t.TempDir()
-		for id, member := range map[int]snowflake.ID{1: keptMember, 2: goneMember} {
-			if member == goneMember && !own {
-				continue
-			}
-			if _, err := pool.Exec(t.Context(), `INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256)
-				VALUES ($1::bigint, 1, 1, $2, 'a', 'stored', sha256($1::bigint::text::bytea))`, id, int64(member)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		d := newMemberData(pool, dir, nil)
-		if err := d.Delete(t.Context(), goneMember, true); err != nil {
-			t.Fatal(err)
-		}
-		var state string
-		if err := pool.QueryRow(t.Context(), `SELECT string_agg(state, ' ') FROM attachment_copies`).Scan(&state); err != nil {
-			t.Fatal(err)
-		}
-		if state != "stored" {
-			t.Errorf("own file %v: the other member's copy reads %q, want stored", own, state)
 		}
 	}
 }

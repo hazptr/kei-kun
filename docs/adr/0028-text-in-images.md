@@ -369,8 +369,7 @@ read, and the counts health shows.
 ```
 
 - **One switch**: `COMPOSE_PROFILES=ocr` in `.env` (`tunnel,ocr` with the tunnel). Compose always
-  sets the bot's `OCR_SOCKET=/run/ocr/ocr.sock`, as it does `MODLOG_ATTACHMENT_DIR`; unset, the
-  state is `not running`.
+  sets the bot's `OCR_SOCKET=/run/ocr/ocr.sock`; unset, the state is `not running`.
 - Off, the default: the image isn't pulled, nothing runs, the bot's image and memory are as before;
   compose makes one empty volume, a tmpfs of 1 MiB.
 - **`mem_limit`** comes from a run in the reader's tests: every shape compiled, then the most

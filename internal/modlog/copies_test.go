@@ -4,15 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,11 +18,9 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -64,6 +60,10 @@ func (f *fakeCDN) Fetch(ctx context.Context, url string, maxSize int64, dst cdnf
 	return err
 }
 
+func (f *fakeCDN) FetchOnce(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
+	return f.Fetch(ctx, url, maxSize, dst)
+}
+
 func (f *fakeCDN) requests() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -88,24 +88,19 @@ func (l *liveSettings) set(change func(*Settings)) {
 	change(&l.s)
 }
 
-// copyHarness is the module with copies on, over a database, a directory and a fake CDN.
+// copyHarness is the module with copies on, over a database and a fake CDN.
 type copyHarness struct {
 	*harness
 	m     *Module
 	c     *copier
 	cdn   *fakeCDN
 	set   *liveSettings
-	dir   string
 	clock *time.Time // the module's; moved between steps, never while one runs
 }
 
 func newCopyHarness(tb testing.TB) *copyHarness {
 	tb.Helper()
-	return copyHarnessOn(tb, tb.TempDir(), &fakeCDN{bodies: map[string][]byte{}, errs: map[string]error{}})
-}
-
-func copyHarnessOn(tb testing.TB, dir string, cdn *fakeCDN) *copyHarness {
-	tb.Helper()
+	cdn := &fakeCDN{bodies: map[string][]byte{}, errs: map[string]error{}}
 	cfg := baseConfig()
 	set := &liveSettings{s: DefaultSettings()}
 	set.s = cfg.Channels.in(set.s)
@@ -118,32 +113,27 @@ func copyHarnessOn(tb testing.TB, dir string, cdn *fakeCDN) *copyHarness {
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
 	at := clock()
-	var fetch fetcher = cdn
 	pages := Pages{GuildID: guildID, Read: readOn(pool), People: &fakeNamer{}, Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}}
 	m := New(set, cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), func() time.Time { return at },
 		pages, CopyConfig{
-			Dir: dir, Fetch: fetch, Dashboard: "https://bot.example",
+			DB: pool, Fetch: cdn, Dashboard: "https://bot.example",
 			OnSince: func(context.Context) (time.Time, error) { return time.Time{}, nil },
 		}, log)
-	m.copies.free = func() (int64, error) { return 100 << 30, nil }
+	m.copies.free = func(context.Context) (int64, error) { return 100 << 30, nil }
 	m.copies.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	m.pause = func(ctx context.Context) error { return ctx.Err() }
 	return &copyHarness{
 		harness: &harness{svc: newDispatcher(tb, cfg.GuildID, m, posts, log), rest: r, client: c, db: pool, logs: logs},
-		m:       m, c: m.copies, cdn: cdn, set: set, dir: dir, clock: &at,
+		m:       m, c: m.copies, cdn: cdn, set: set, clock: &at,
 	}
 }
 
-// open opens and sweeps the store, as the copies' first job does.
-func (h *copyHarness) open(tb testing.TB) {
+// start runs the copies' first job, as a start of the bot does.
+func (h *copyHarness) start(tb testing.TB) {
 	tb.Helper()
-	if err := h.c.open(tb.Context()); err != nil {
+	if err := h.c.start(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
-	if s, err := h.c.state(); s == nil {
-		tb.Fatalf("no store: %v", err)
-	}
-	tb.Cleanup(func() { _ = h.c.opened.Close() })
 }
 
 // drain copies every file queued now, one after the other.
@@ -152,7 +142,7 @@ func (h *copyHarness) drain(tb testing.TB) {
 	for {
 		select {
 		case j := <-h.c.jobs:
-			h.c.copy(tb.Context(), h.c.opened, j)
+			h.c.copy(tb.Context(), j)
 		default:
 			return
 		}
@@ -222,25 +212,33 @@ func (h *copyHarness) wantStates(tb testing.TB, step string, want map[int]string
 	}
 }
 
+// wantFiles checks that the stored files are bodies and nothing else.
 func (h *copyHarness) wantFiles(tb testing.TB, step string, bodies ...[]byte) {
 	tb.Helper()
-	files, temps := storedFiles(tb, h.dir)
-	if len(files) != len(bodies) || len(temps) != 0 {
-		tb.Errorf("%s: %d files, %d temp files, want %d and 0", step, len(files), len(temps), len(bodies))
+	rows, err := h.db.Query(tb.Context(), `SELECT sha256, content FROM attachment_files`)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	files := map[string][]byte{}
+	var sum, content []byte
+	if _, err := pgx.ForEachRow(rows, []any{&sum, &content}, func() error {
+		files[string(sum)] = bytes.Clone(content)
+		return nil
+	}); err != nil {
+		tb.Fatal(err)
+	}
+	if len(files) != len(bodies) {
+		tb.Errorf("%s: %d files, want %d", step, len(files), len(bodies))
 	}
 	var total int64
 	for _, b := range bodies {
 		total += int64(len(b))
-		found := slices.ContainsFunc(files, func(f string) bool {
-			got, err := os.ReadFile(filepath.Join(h.dir, f))
-			return err == nil && bytes.Equal(got, b)
-		})
-		if !found {
+		if sum := hashOf(b); !bytes.Equal(files[string(sum[:])], b) {
 			tb.Errorf("%s: a file is missing", step)
 		}
 	}
-	if n, size := h.c.opened.Totals(); n != int64(len(bodies)) || size != total {
-		tb.Errorf("%s: totals %d files, %d bytes, want %d, %d", step, n, size, len(bodies), total)
+	if n, size, err := filesSize(tb.Context(), h.db); err != nil || n != int64(len(bodies)) || size != total {
+		tb.Errorf("%s: measured %d files, %d bytes (%v), want %d, %d", step, n, size, err, len(bodies), total)
 	}
 }
 
@@ -249,7 +247,6 @@ func (h *copyHarness) wantFiles(tb testing.TB, step string, bodies ...[]byte) {
 func TestCopyLifecycle(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	gone, live := pngBytes(1), pngBytes(2)
 	h.create(withFiles(message(1, chanA, "a"), h.file(1, gone)))
 	h.create(withFiles(message(2, threadA, "b"), h.file(2, live)))
@@ -279,7 +276,6 @@ func TestCopyLifecycle(t *testing.T) {
 func TestCopyFollowsLists(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	a, b := h.file(1, pngBytes(1)), h.file(2, pngBytes(2))
 	c := h.file(3, pngBytes(3))
 	h.create(withFiles(message(1, chanA, "same"), a, b))
@@ -316,7 +312,6 @@ func TestCopyPace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.open(t)
 			h.set.set(func(s *Settings) { s.AttachmentMaxSize = maxAttachMaxSize })
 			var waited []time.Duration
 			h.c.wait = func(_ context.Context, d time.Duration) error {
@@ -349,98 +344,6 @@ func TestCopyPace(t *testing.T) {
 	}
 }
 
-// failOnce is a database whose next statement holding text fails, before or after it ran.
-type failOnce struct {
-	db.DBTX
-	text string
-	ran  bool // run it, then lose its answer
-}
-
-func (f *failOnce) hit(sql string) bool {
-	hit := f.text != "" && strings.Contains(sql, f.text)
-	if hit {
-		f.text = ""
-	}
-	return hit
-}
-
-func (f *failOnce) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if !f.hit(sql) {
-		return f.DBTX.Exec(ctx, sql, args...)
-	}
-	if f.ran {
-		if _, err := f.DBTX.Exec(ctx, sql, args...); err != nil {
-			return pgconn.CommandTag{}, err
-		}
-	}
-	return pgconn.CommandTag{}, errors.New("connection lost")
-}
-
-func (f *failOnce) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	if f.hit(sql) {
-		return nil, errors.New("connection lost")
-	}
-	return f.DBTX.Query(ctx, sql, args...)
-}
-
-func (f *failOnce) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if f.hit(sql) {
-		return boolRow{err: errors.New("connection lost")}
-	}
-	return f.DBTX.QueryRow(ctx, sql, args...)
-}
-
-// TestHalfDone: a file whose rows went without it, or that got none, is deleted by the next purge
-// and leaves the totals with it.
-func TestHalfDone(t *testing.T) {
-	t.Parallel()
-	for name, step := range map[string]struct {
-		fail failOnce
-		run  func(t *testing.T, h *copyHarness)
-	}{
-		"purge": {failOnce{text: "name: AttachmentStored "}, func(t *testing.T, h *copyHarness) {
-			t.Helper()
-			*h.clock = clock().Add(8 * 24 * time.Hour)
-			h.purge(t)
-		}},
-		"evict": {failOnce{text: "name: DeleteStoredAttachments ", ran: true}, func(t *testing.T, h *copyHarness) {
-			t.Helper()
-			if err := h.c.trimTo(t.Context(), h.c.opened, 1); err == nil {
-				t.Error("no error")
-			}
-		}},
-		"insert": {failOnce{text: "INSERT INTO attachment_copies"}, func(t *testing.T, h *copyHarness) {
-			t.Helper()
-			h.set.set(func(s *Settings) { s.CacheTTL = time.Hour })
-			h.create(withFiles(message(2, chanA, "y"), h.file(2, pngBytes(1))))
-			h.drain(t)
-			*h.clock = clock().Add(8 * 24 * time.Hour)
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newCopyHarness(t)
-			h.open(t)
-			if name != "insert" {
-				h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
-				h.drain(t)
-			}
-			step.fail.DBTX = h.db
-			h.c.opened.db = &step.fail
-			step.run(t, h)
-			if step.fail.text != "" {
-				t.Error("the statement never failed")
-			}
-			h.purge(t)
-			h.wantStates(t, "after the purge", map[int]string{})
-			h.wantFiles(t, "after the purge")
-			if n := len(h.c.opened.loose); n != 0 {
-				t.Errorf("%d files still loose", n)
-			}
-		})
-	}
-}
-
 // TestRequeueSince: a start doesn't look for files from before the copies were switched on.
 func TestRequeueSince(t *testing.T) {
 	t.Parallel()
@@ -451,114 +354,13 @@ func TestRequeueSince(t *testing.T) {
 	h.create(withFiles(message(5, chanA, "x"), h.file(5, pngBytes(5))))
 	<-h.c.jobs // lost with the restart
 	h.c.cfg.OnSince = func(context.Context) (time.Time, error) { return sentAt(3), nil }
-	h.open(t)
+	h.start(t)
 	h.drain(t)
 	h.wantStates(t, "restarted", map[int]string{5: "stored"})
 
-	h.c.ready = make(chan struct{})
 	h.c.cfg.OnSince = func(context.Context) (time.Time, error) { return time.Time{}, errors.New("no answer") }
-	h.open(t)
-	if n := len(h.c.jobs); n != 0 {
-		t.Errorf("%d files queued without knowing since when", n)
-	}
-}
-
-// TestSweepStuck: what can't be deleted at the start doesn't keep the copies from starting, and an
-// old copy still runs out.
-func TestSweepStuck(t *testing.T) {
-	t.Parallel()
-	if os.Getuid() == 0 {
-		t.Skip("root may write anything")
-	}
-	h := newCopyHarness(t)
-	h.open(t)
-	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
-	h.drain(t)
-	orphan := hashOf(pngBytes(9)).finalName()
-	dir := filepath.Join(h.dir, orphan[:2])
-	_ = os.Mkdir(dir, 0o700)
-	mustWrite(t, filepath.Join(h.dir, orphan), "left by a crash")
-	mustWrite(t, filepath.Join(dir, ".tmp-0123456789abcdef"), "half a file")
-	mode := func(m os.FileMode) {
-		if err := os.Chmod(dir, m); err != nil {
-			t.Error(err)
-		}
-	}
-	mode(0o500)
-	t.Cleanup(func() { mode(0o700) })
-	h.c.ready, h.c.store = make(chan struct{}), nil
-	h.open(t)
-	*h.clock = clock().Add(8 * 24 * time.Hour)
-	h.purge(t)
-	h.wantStates(t, "expired", map[int]string{})
-	mode(0o700)
-	h.purge(t)
-	if _, err := os.Stat(filepath.Join(h.dir, orphan)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the leftover is still there: %v", err)
-	}
-	if n, size := h.c.opened.Totals(); n != 0 || size != 0 {
-		t.Errorf("totals %d files, %d bytes", n, size)
-	}
-}
-
-// TestStuckFiles: files that can't be deleted keep neither the purge nor the budget from the others,
-// cost no other copy, and go once they can be.
-func TestStuckFiles(t *testing.T) {
-	t.Parallel()
-	if os.Getuid() == 0 {
-		t.Skip("root may write anything")
-	}
-	each := int64(len(png(1)))
-	for name, run := range map[string]struct {
-		drop func(t *testing.T, h *copyHarness)
-		left []int
-	}{
-		"purge": {func(t *testing.T, h *copyHarness) {
-			t.Helper()
-			*h.clock = clock().Add(8 * 24 * time.Hour)
-			h.purge(t)
-		}, nil},
-		// 95% of 3 files is 2, so 6 of 8 go. The second pass has nothing to make up for.
-		"budget": {func(t *testing.T, h *copyHarness) {
-			t.Helper()
-			for range 2 {
-				if err := h.c.trimTo(t.Context(), h.c.opened, 3*each); err != nil {
-					t.Error(err)
-				}
-			}
-		}, []int{7, 8}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newCopyHarness(t)
-			h.open(t)
-			for i := 1; i <= 8; i++ {
-				h.create(withFiles(message(i, chanA, "x"), h.file(i, png(i))))
-			}
-			h.drain(t)
-			mode := func(m os.FileMode) {
-				for i := 1; i <= 4; i++ {
-					if err := os.Chmod(filepath.Join(h.dir, hashOf(png(i)).finalName()[:2]), m); err != nil {
-						t.Error(err)
-					}
-				}
-			}
-			mode(0o500)
-			t.Cleanup(func() { mode(0o700) })
-			run.drop(t, h)
-			states := map[int]string{}
-			bodies := make([][]byte, 0, len(run.left))
-			for _, i := range run.left {
-				states[i] = "stored"
-				bodies = append(bodies, png(i))
-			}
-			h.wantStates(t, "four stuck", states)
-			h.wantFiles(t, "four stuck", append([][]byte{png(1), png(2), png(3), png(4)}, bodies...)...)
-			mode(0o700)
-			h.purge(t)
-			h.wantStates(t, "mended", states)
-			h.wantFiles(t, "mended", bodies...)
-		})
+	if err := h.c.start(t.Context()); err == nil || len(h.c.jobs) != 0 {
+		t.Errorf("%d files queued without knowing since when, %v", len(h.c.jobs), err)
 	}
 }
 
@@ -586,14 +388,12 @@ func TestNotCopied(t *testing.T) {
 			m.Attachments = nil
 		}},
 		{name: "switched off", ch: chanA, set: func(s *Settings) { s.AttachmentCopies = false }},
-		{name: "no directory", ch: chanA, cfg: func(c *CopyConfig) { c.Dir = "" }},
 		{name: "no dashboard", ch: chanA, cfg: func(c *CopyConfig) { c.Dashboard = "" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.open(t)
 			if tt.set != nil {
 				h.set.set(tt.set)
 			}
@@ -609,8 +409,7 @@ func TestNotCopied(t *testing.T) {
 			// Nor does the next start's second look find it.
 			*h.clock = clock().Add(-20 * time.Minute)
 			h.c.started = clock()
-			h.c.ready = make(chan struct{})
-			h.open(t)
+			h.start(t)
 			h.drain(t)
 			if n := h.cdn.requests(); n != 0 {
 				t.Errorf("%d downloads, want none", n)
@@ -630,7 +429,6 @@ func TestNotCopiedAnyMore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.open(t)
 			h.create(withFiles(message(1, threadA, "x"), h.file(1, pngBytes(1))))
 			h.set.set(change)
 			h.drain(t)
@@ -655,7 +453,7 @@ func TestOnlyDiscordFetched(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
 	h.c.cfg.Fetch = cdnfetch.New(noNetwork{t}, "test", cdnfetch.Options{Timeout: time.Minute})
-	h.open(t)
+	h.start(t)
 	want := map[int]string{}
 	for i, url := range []string{
 		"https://example.com/a.png", "http://cdn.discordapp.com/a.png", "https://cdn.discordapp.com.example.com/a.png",
@@ -671,7 +469,6 @@ func TestOnlyDiscordFetched(t *testing.T) {
 func TestCopyOutcomes(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	h.set.set(func(s *Settings) { s.AttachmentMaxSize = 1 })
 	big := h.file(1, pngBytes(1))
 	big.Size = 1<<20 + 1
@@ -714,50 +511,22 @@ func TestCopyOutcomes(t *testing.T) {
 func TestCopyStopped(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
 	ctx, cancel := context.WithCancel(t.Context())
 	h.cdn.during = func(string) { cancel() }
-	h.c.copy(ctx, h.c.opened, <-h.c.jobs)
+	h.c.copy(ctx, <-h.c.jobs)
 	h.wantStates(t, "stopped", map[int]string{})
 	h.wantFiles(t, "stopped")
 
 	h.cdn.during = nil
-	h.c.ready, h.c.started = make(chan struct{}), clock().Add(time.Minute)
-	h.open(t)
+	h.c.started = clock().Add(time.Minute)
+	h.start(t)
 	h.drain(t)
 	h.wantStates(t, "next start", map[int]string{1: "stored"})
 	// Another start finds nothing left to do.
-	h.c.ready = make(chan struct{})
-	h.open(t)
+	h.start(t)
 	if n := len(h.c.jobs); n != 0 {
 		t.Errorf("%d files queued again", n)
-	}
-}
-
-// TestCopyLowDisk: under the floor nothing downloads until there is room.
-func TestCopyLowDisk(t *testing.T) {
-	t.Parallel()
-	h := newCopyHarness(t)
-	h.open(t)
-	free := int64(diskFloor - 1)
-	h.c.free = func() (int64, error) { return free, nil }
-	waits := 0
-	h.c.wait = func(context.Context, time.Duration) error {
-		if n := h.cdn.requests(); n != 0 {
-			t.Errorf("%d downloads on a full disk", n)
-		}
-		waits++
-		if waits == 3 {
-			free = diskFloor
-		}
-		return nil
-	}
-	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
-	h.drain(t)
-	h.wantStates(t, "room again", map[int]string{1: "stored"})
-	if waits != 3 {
-		t.Errorf("%d waits, want 3", waits)
 	}
 }
 
@@ -766,7 +535,6 @@ func TestCopyLowDisk(t *testing.T) {
 func TestCopyBudget(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	each := int64(len(pngBytes(1)))
 	for i := 1; i <= 10; i++ {
 		h.create(withFiles(message(i, chanA, "x"), h.file(i, png(i))))
@@ -783,7 +551,7 @@ func TestCopyBudget(t *testing.T) {
 		{2 * each, []int{1}}, // 95% of two files is one
 		{1, nil},             // the logged one goes last
 	} {
-		if err := h.c.trimTo(t.Context(), h.c.opened, step.budget); err != nil {
+		if err := h.c.trimTo(t.Context(), step.budget); err != nil {
 			t.Fatal(err)
 		}
 		bodies := make([][]byte, 0, len(step.want))
@@ -799,7 +567,6 @@ func TestCopyBudget(t *testing.T) {
 func TestEvictionOrder(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.open(t)
 	for i := 1; i <= 4; i++ {
 		h.create(withFiles(message(i, chanA, "x"), h.file(i, png(i))))
 	}
@@ -808,77 +575,20 @@ func TestEvictionOrder(t *testing.T) {
 	h.drain(t)
 	h.deleteMessage(chanA, 1)
 	h.deleteMessage(chanA, 6)
-	files, err := evictionOrder(t.Context(), h.db, 10)
+	files, err := evictable(t.Context(), h.db, 1<<30, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []int
-	for _, f := range files {
+	for _, sum := range files {
 		for i := 1; i <= 4; i++ {
-			if f.sum == hashOf(png(i)) {
+			if fileHash(sum) == hashOf(png(i)) {
 				got = append(got, i)
 			}
 		}
 	}
 	if want := []int{4, 2, 1, 3}; !slices.Equal(got, want) {
 		t.Errorf("order %v, want %v", got, want)
-	}
-}
-
-// TestSweep: a start deletes what no row names, marks rows without a file, counts the rest and leaves
-// other people's files alone.
-func TestSweep(t *testing.T) {
-	t.Parallel()
-	h := newCopyHarness(t)
-	h.open(t)
-	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1)), h.file(2, pngBytes(2))))
-	h.create(withFiles(message(2, chanA, "x"), h.file(3, pngBytes(1))))
-	h.drain(t)
-	path := func(name string) string { return filepath.Join(h.dir, name) }
-	if err := os.Remove(path(hashOf(pngBytes(2)).finalName())); err != nil {
-		t.Fatal(err)
-	}
-	orphan := hashOf(pngBytes(9)).finalName()
-	_ = os.Mkdir(path(orphan[:2]), 0o700) // may be there already
-	_ = os.Mkdir(path("ab"), 0o700)
-	mustWrite(t, path(orphan), "left by a crash")
-	mustWrite(t, path("ab/.tmp-0123456789abcdef"), "half a file")
-	mustWrite(t, path("ab/notes.txt"), "someone's")
-	mustWrite(t, path("README"), "someone's")
-	h.c.ready = make(chan struct{})
-	h.open(t)
-	h.wantStates(t, "swept", map[int]string{1: "stored", 2: "failed", 3: "stored"})
-	if n, size := h.c.opened.Totals(); n != 1 || size != int64(len(pngBytes(1))) {
-		t.Errorf("totals %d files, %d bytes", n, size)
-	}
-	for name, want := range map[string]bool{
-		orphan: false, "ab/.tmp-0123456789abcdef": false, "ab/notes.txt": true, "README": true,
-	} {
-		if _, err := os.Stat(path(name)); (err == nil) != want {
-			t.Errorf("%s there: %v, want %v", name, err == nil, want)
-		}
-	}
-}
-
-// TestCopiesWithoutDirectory: a directory that can't be used stops the copies and the rows still go
-// with their messages.
-func TestCopiesWithoutDirectory(t *testing.T) {
-	t.Parallel()
-	h := newCopyHarness(t)
-	h.open(t)
-	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
-	h.drain(t)
-	*h.clock = clock().Add(8 * 24 * time.Hour)
-	// Not swept yet: the purge leaves the copies to the store.
-	h.c.store = nil
-	h.purge(t)
-	h.wantStates(t, "before the sweep", map[int]string{1: "stored"})
-	h.c.refused = ErrAttachDirMissing
-	h.purge(t)
-	h.wantStates(t, "refused", map[int]string{})
-	h.create(withFiles(message(2, chanA, "x"), h.file(2, pngBytes(2))))
-	if n := len(h.c.jobs); n != 0 {
-		t.Errorf("%d files queued without a directory", n)
 	}
 }
 
@@ -895,6 +605,10 @@ func (s slowCDN) Fetch(ctx context.Context, _ string, _ int64, dst cdnfetch.Sink
 	return err
 }
 
+func (s slowCDN) FetchOnce(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
+	return s.Fetch(ctx, url, maxSize, dst)
+}
+
 // TestRaid: the same file from 500 accounts in a minute, with the CDN hanging, then 1,000 more. Every
 // message is cached at once, the queue stays within its bound, and what was queued ends as one file.
 func TestRaid(t *testing.T) {
@@ -902,7 +616,7 @@ func TestRaid(t *testing.T) {
 	h := newCopyHarness(t)
 	cdn := slowCDN{release: make(chan struct{})}
 	h.c.cfg.Fetch = cdn
-	const room = 600 // a smaller queue than copyQueueMax: every stored file is synced to disk
+	const room = 600 // a smaller queue than copyQueueMax: every copy is a transaction
 	h.c.jobs = make(chan copyJob, room)
 	h.c.started = sentAt(-1) // the raid comes after the start: its re-enqueue isn't to find it
 	ctx, cancel := context.WithCancel(t.Context())
@@ -916,7 +630,6 @@ func TestRaid(t *testing.T) {
 	}
 	defer wg.Wait()
 	defer cancel()
-	<-h.c.ready
 	post := func(from, to int) {
 		for i := from; i < to; i++ {
 			m := withFiles(message(i, chanA, "raid"), discord.Attachment{ID: snowflake.ID(i + 1), URL: "x", Size: 7 << 20})
@@ -966,7 +679,7 @@ func TestCreateOneStatement(t *testing.T) {
 	set.AttachmentCopies = true
 	log := slog.New(slog.DiscardHandler)
 	m := New(core.Fixed(set), baseConfig().Channels.shared(), q, logpost.New(r, clock, log), c.Caches, c, nativeCases(false),
-		clock, Pages{}, CopyConfig{Dir: t.TempDir(), Dashboard: "https://bot.example"}, log)
+		clock, Pages{}, CopyConfig{Dashboard: "https://bot.example"}, log)
 	msg := message(1, chanA, "x")
 	for i := range 10 {
 		msg.Attachments = append(msg.Attachments, discord.Attachment{ID: snowflake.ID(i + 1), URL: "x"})
@@ -1024,7 +737,6 @@ func TestAuthorQuota(t *testing.T) {
 func copyHealth(t *testing.T) []healthtest.Case {
 	t.Helper()
 	h := newCopyHarness(t)
-	h.open(t)
 	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
 	h.drain(t)
 	var out []healthtest.Case
@@ -1038,50 +750,199 @@ func copyHealth(t *testing.T) []healthtest.Case {
 	add("queue full")
 	*h.clock = clock().Add(dropNoticeFor)
 	add("queue full a while ago")
-	h.c.free = func() (int64, error) { return 1 << 30, nil }
+	h.c.low = true
 	add("disk full")
+	h.c.low, h.c.unread = false, clock()
+	add("disk not readable")
 	h.c.cfg.Dashboard = ""
 	add("no dashboard")
-	h.c.cfg.Dashboard = "https://bot.example"
-	h.c.free = func() (int64, error) { return 100 << 30, nil }
-	h.c.ready, h.c.store = make(chan struct{}), nil
-	h.c.opened.db = &failOnce{DBTX: h.db, text: "name: StoredHashes "}
-	if err := h.c.open(t.Context()); err == nil {
-		t.Error("the sweep didn't fail")
-	}
-	add("sweep failed")
-	h.c.store = nil
-	for _, err := range []error{
-		ErrAttachDirMissing, ErrAttachDirNotDir, ErrAttachDirForeign, ErrAttachDirNotWritable, errors.New("input/output error"),
-	} {
-		h.c.refused = err
-		add(err.Error())
-	}
-	h.c.cfg.Dir = ""
-	add("no directory")
 	h.set.set(func(s *Settings) { s.AttachmentCopies = false })
 	add("switched off")
 	return out
 }
 
+// TestStartMissing: a stored copy whose file isn't there, as after a restore without the contents, reads
+// failed from the start on, and its page answers 404; the others stay.
+func TestStartMissing(t *testing.T) {
+	t.Parallel()
+	h := newCopyHarness(t)
+	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1)), h.file(2, pngBytes(2))))
+	h.drain(t)
+	h.deleteMessage(chanA, 1)
+	sum := hashOf(pngBytes(1))
+	if _, err := h.db.Exec(t.Context(), `DELETE FROM attachment_files WHERE sha256 = $1`, sum[:]); err != nil {
+		t.Fatal(err)
+	}
+	h.start(t)
+	h.wantStates(t, "started", map[int]string{1: "failed", 2: "stored"})
+	h.wantFile(t, "without its file", 1, nil)
+	h.wantFile(t, "with it", 2, pngBytes(2))
+	if n := len(h.c.jobs); n != 0 {
+		t.Errorf("%d files queued again", n)
+	}
+}
+
+// TestCopyDisk: while the database's disk is nearly full nothing downloads, also when it doesn't say how
+// full it is any more; it goes on once there is room. Copies switched off meanwhile end the wait.
+func TestCopyDisk(t *testing.T) {
+	t.Parallel()
+	for _, off := range []bool{false, true} {
+		t.Run(fmt.Sprintf("switched off: %v", off), func(t *testing.T) {
+			t.Parallel()
+			h := newCopyHarness(t)
+			free, ferr, waits := int64(diskFloor-1), error(nil), 0
+			h.c.free = func(context.Context) (int64, error) { return free, ferr }
+			h.c.wait = func(context.Context, time.Duration) error {
+				if n := h.cdn.requests(); n != 0 || !h.c.low {
+					t.Errorf("%d downloads, low %v", n, h.c.low)
+				}
+				waits++
+				switch waits {
+				case 1:
+					ferr = errors.New("connection lost")
+				case 3:
+					free, ferr = diskFloor, nil
+					h.set.set(func(s *Settings) { s.AttachmentCopies = !off })
+				}
+				return nil
+			}
+			h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
+			h.drain(t)
+			want := map[int]string{1: "stored"}
+			if off {
+				want = map[int]string{}
+			}
+			h.wantStates(t, "after", want)
+			if waits != 3 || h.c.failed != 0 {
+				t.Errorf("%d waits, %d failed, want 3 and none", waits, h.c.failed)
+			}
+		})
+	}
+}
+
+// TestDiskUnread: a database that doesn't say how much is free gets its copies, and is asked again only after
+// unreadFor.
+func TestDiskUnread(t *testing.T) {
+	t.Parallel()
+	h := newCopyHarness(t)
+	asked := 0
+	h.c.free = func(context.Context) (int64, error) {
+		asked++
+		return 0, errors.New("permission denied")
+	}
+	copyOne := func(n, want int) {
+		h.create(withFiles(message(n, chanA, "x"), h.file(n, pngBytes(byte(n)))))
+		h.drain(t)
+		if asked != want {
+			t.Errorf("file %d: asked %d times, want %d", n, asked, want)
+		}
+	}
+	copyOne(1, 1)
+	copyOne(2, 1)
+	*h.clock = h.clock.Add(unreadFor)
+	copyOne(3, 2)
+	h.wantStates(t, "all", map[int]string{1: "stored", 2: "stored", 3: "stored"})
+}
+
+// TestFreeDisk: the test server's superuser reads the free space; another role is refused.
+func TestFreeDisk(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	if n, err := freeDisk(t.Context(), pool); err != nil || n <= 0 {
+		t.Errorf("free: %d, %v", n, err)
+	}
+	conn, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(t.Context(), `SET SESSION AUTHORIZATION pg_monitor`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Conn().Close(context.WithoutCancel(t.Context())) }() // not back to the pool as another role
+	if n, err := freeDisk(t.Context(), conn); err == nil {
+		t.Errorf("free as another role: %d, want an error", n)
+	}
+}
+
+// webpBytes starts like a WebP of 640x480; n varies the content.
+func webpBytes(n byte, size int) []byte {
+	b := []byte("RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x7f\x02\x00\xdf\x01\x00")
+	b = append(b, bytes.Repeat([]byte{n}, size-len(b))...)
+	binary.LittleEndian.PutUint32(b[4:], uint32(size-8))
+	return b
+}
+
+// TestCopyWebP: a still PNG is kept as the smaller WebP the proxy makes of it, with a name to match; as it is
+// when the WebP isn't smaller, is of another size, isn't one or doesn't come, and when it isn't a still PNG.
+func TestCopyWebP(t *testing.T) {
+	t.Parallel()
+	const proxy = "https://media.discordapp.net/attachments/1/2/f?ex=1&"
+	small, original := webpBytes(1, 100), pngBytes(1)
+	for name, tt := range map[string]struct {
+		contentType string // "" for one Discord didn't send
+		change      func(*discord.Attachment)
+		answer      []byte
+		err         error
+		asked       int // requests
+		want        []byte
+	}{
+		"png":             {contentType: "image/png", answer: small, asked: 1, want: small},
+		"larger":          {contentType: "image/png", answer: webpBytes(1, 700), asked: 2, want: original},
+		"as large":        {contentType: "image/png", answer: webpBytes(1, len(original)), asked: 2, want: original},
+		"not a webp":      {contentType: "image/png", answer: []byte("\x89PNG\r\n\x1a\n"), asked: 2, want: original},
+		"proxy fails":     {contentType: "image/png", err: &cdnfetch.StatusError{Code: 503}, asked: 2, want: original},
+		"scaled down":     {contentType: "image/png", change: func(a *discord.Attachment) { *a.Width = 1280 }, answer: small, asked: 2, want: original},
+		"size not known":  {contentType: "image/png", change: func(a *discord.Attachment) { a.Height = nil }, answer: small, asked: 2, want: original},
+		"animated png":    {contentType: "image/png", change: func(a *discord.Attachment) { a.Flags = discord.AttachmentFlagIsAnimated }, answer: small, asked: 1, want: original},
+		"proxy not known": {contentType: "image/png", change: func(a *discord.Attachment) { a.ProxyURL = "" }, answer: small, asked: 1, want: original},
+		"jpeg":            {contentType: "image/jpeg", answer: small, asked: 1, want: original},
+		"gif":             {contentType: "image/gif", answer: small, asked: 1, want: original},
+		"webp":            {contentType: "image/webp", answer: small, asked: 1, want: original},
+		"video":           {contentType: "video/mp4", answer: small, asked: 1, want: original},
+		"type not known":  {answer: small, asked: 1, want: original},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newCopyHarness(t)
+			a := h.file(1, original)
+			a.Filename, a.ProxyURL, a.Width, a.Height = "holiday.photo.png", proxy, new(640), new(480)
+			if tt.contentType != "" {
+				a.ContentType = &tt.contentType
+			}
+			if tt.change != nil {
+				tt.change(&a)
+			}
+			h.cdn.bodies[proxy+"&format=webp"], h.cdn.errs[proxy+"&format=webp"] = tt.answer, tt.err
+			h.create(withFiles(message(1, chanA, "x"), a))
+			h.drain(t)
+			h.wantFiles(t, "stored", tt.want)
+			if n := h.cdn.requests(); n != tt.asked {
+				t.Errorf("%d requests, want %d", n, tt.asked)
+			}
+			h.deleteMessage(chanA, 1)
+			wantName, wantType := "holiday.photo.png", "image/png"
+			if bytes.Equal(tt.want, small) {
+				wantName, wantType = "holiday.photo.webp", "image/webp"
+			}
+			w := h.request(t, http.MethodGet, "/files/1")
+			if got := w.Header().Get("Content-Disposition"); got != "inline; filename="+wantName || w.Header().Get("Content-Type") != wantType {
+				t.Errorf("served as %s, %s", got, w.Header().Get("Content-Type"))
+			}
+			var size int
+			if err := h.db.QueryRow(t.Context(), `SELECT size FROM attachment_copies`).Scan(&size); err != nil || size != len(tt.want) {
+				t.Errorf("size %d, %v, want %d", size, err, len(tt.want))
+			}
+		})
+	}
+}
+
 func hashOf(b []byte) fileHash { return sha256.Sum256(b) }
+
+// pngBytes starts like a PNG, so it sniffs as image/png; n varies the content.
+func pngBytes(n byte) []byte {
+	return append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), bytes.Repeat([]byte{n}, 600)...)
+}
 
 // png is the test image n.
 func png(n int) []byte { return pngBytes(byte(n)) }
-
-// TestDropFilesNotReady: without a directory, or before the start's sweep is done, DropFiles fails at once
-// instead of waiting for a store that may never come; without files it has nothing to do.
-func TestDropFilesNotReady(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	for _, dir := range []string{"", t.TempDir()} {
-		h := copyHarnessOn(t, dir, &fakeCDN{})
-		if err := h.m.DropFiles(ctx, Files{{1}}); err == nil || ctx.Err() != nil {
-			t.Errorf("%q: DropFiles = %v, context %v; want an error at once", dir, err, ctx.Err())
-		}
-		if err := h.m.DropFiles(ctx, nil); err != nil {
-			t.Errorf("%q without files: %v", dir, err)
-		}
-	}
-}

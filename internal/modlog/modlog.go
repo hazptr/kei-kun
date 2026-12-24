@@ -204,6 +204,14 @@ func (s *Module) record(sc scope) record {
 	return record{on: sc.record, selfID: s.self.ID()}
 }
 
+// deref is *n, 0 for nil.
+func deref(n *int) int {
+	if n == nil {
+		return 0
+	}
+	return *n
+}
+
 func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
 	for i := range atts {
 		a := &atts[i]
@@ -211,7 +219,10 @@ func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
 		if a.ContentType != nil {
 			ct = *a.ContentType
 		}
-		out = append(out, Attachment{ID: a.ID, Filename: a.Filename, URL: a.URL, ProxyURL: a.ProxyURL, Size: a.Size, ContentType: ct})
+		out = append(out, Attachment{
+			ID: a.ID, Filename: a.Filename, URL: a.URL, ProxyURL: a.ProxyURL, Size: a.Size, ContentType: ct,
+			Animated: a.Flags&discord.AttachmentFlagIsAnimated != 0, Width: deref(a.Width), Height: deref(a.Height),
+		})
 	}
 	return out
 }

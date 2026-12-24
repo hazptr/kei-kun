@@ -26,8 +26,10 @@ import (
 
 const (
 	whoCanFileFile = "internal/db/migrations/00068_who_can_file.sql"
-	// forgetWhoCanFile takes the migration's row back, so that a later upgrade applies it again.
-	forgetWhoCanFile = "DELETE FROM goose_db_version WHERE version_id IN (68);"
+	// dropFiles takes 00069 back.
+	dropFiles = "DROP TABLE IF EXISTS attachment_files;"
+	// forgetWhoCanFile takes its row and 00069's back, so that a later upgrade applies it again.
+	forgetWhoCanFile = "DELETE FROM goose_db_version WHERE version_id IN (68, 69);"
 )
 
 // whoCanFile is the migration's Up and Down.
@@ -383,7 +385,7 @@ func TestWhoCanFileRollback(t *testing.T) {
 	t.Parallel()
 	pool, _ := migratedDB(t)
 	_, down := whoCanFile(t)
-	block := "BEGIN;" + down + forgetWhoCanFile + "COMMIT;"
+	block := "BEGIN;" + dropFiles + down + forgetWhoCanFile + "COMMIT;"
 	runSQL(t, pool, block)
 	put(t, pool, fileGuildID, map[string]string{"filing": `{"mode": "trusted"}`, "access": fileAccess(`["helpers"]`, "")})
 	for _, step := range []struct{ name, sql, mode string }{{"upgraded", "", "trusted"}, {"rolled back", block, "trusted"}, {"rolled back twice", block, "trusted"}, {"upgraded again", "", "trusted"}} {

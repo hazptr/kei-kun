@@ -34,13 +34,12 @@ func TestAuditPseudo(t *testing.T) {
 func TestAuditServerLocale(t *testing.T) {
 	t.Parallel()
 	c := i18ntest.Translated(t, "de", map[string]string{
-		"dashboard.audit_member_data":       "Daten von {id} gelöscht",
-		"dashboard.audit_member_data_all":   "Daten und Verlauf von {id} gelöscht",
-		"dashboard.audit_member_data_files": "{summary}, nicht alle Dateien",
-		"dashboard.audit_signed_in":         "Angemeldet",
-		"dashboard.audit_sign_in_refused":   "Anmeldung abgelehnt",
-		"dashboard.audit_signed_out":        "Abgemeldet",
-		"dashboard.audit_revoked":           "Zugang entzogen",
+		"dashboard.audit_member_data":     "Daten von {id} gelöscht",
+		"dashboard.audit_member_data_all": "Daten und Verlauf von {id} gelöscht",
+		"dashboard.audit_signed_in":       "Angemeldet",
+		"dashboard.audit_sign_in_refused": "Anmeldung abgelehnt",
+		"dashboard.audit_signed_out":      "Abgemeldet",
+		"dashboard.audit_revoked":         "Zugang entzogen",
 	})
 	server := i18ntest.NewSharedLocale("de")
 	h := newHarnessWith(t, "", func(d *dashboard.Deps) { d.Locales = i18n.NewLocales(c, server) }, things())
@@ -64,8 +63,6 @@ func TestAuditServerLocale(t *testing.T) {
 		"35 POST /api/members/{user}/delete-data NULL 200 Daten von 1215000000000000061 gelöscht",
 		"36 GET /auth/callback NULL 303 Angemeldet",
 		"36 POST /api/members/{user}/delete-data NULL 200 Daten und Verlauf von 1215000000000000061 gelöscht",
-		"37 GET /auth/callback NULL 303 Angemeldet",
-		"37 POST /api/members/{user}/delete-data NULL 200 Daten und Verlauf von 1215000000000000061 gelöscht, nicht alle Dateien",
 		"40 GET /auth/callback NULL 303 Signed in",
 	}
 	if got := h.audit(); strings.Join(got, "\n") != strings.Join(want, "\n") {

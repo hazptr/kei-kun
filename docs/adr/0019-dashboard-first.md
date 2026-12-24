@@ -59,7 +59,7 @@ Option 1.
   action that uses one runs from the dashboard (the Amari import, ADR 0015 L10a and L10b).
 - **Bootstrap and deployment**: the variables that have to be known before the dashboard runs
   (`DASHBOARD_BASE_URL` and the other `DASHBOARD_*` addresses, `LOG_LEVEL`, `LOG_FORMAT`,
-  `HEALTH_FILE`, `MODLOG_ATTACHMENT_DIR`).
+  `HEALTH_FILE`).
 - **Changing the bound server** (`kei-kun unbind`, ADR 0012 §7): a web route that changes the served
   server was rejected there (option H3) and stays rejected.
 - **What Discord shows natively** (ADR 0013 §1, I3): the member browser, the ban list, the audit

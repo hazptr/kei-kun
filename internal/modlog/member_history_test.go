@@ -412,7 +412,7 @@ func TestPurgeJobMemberEvents(t *testing.T) {
 	log := slog.New(logs)
 	ttl := 30 * 24 * time.Hour
 	m := New(core.Fixed(Settings{CacheTTL: time.Hour, LogTTL: 24 * time.Hour, MemberEventsTTL: ttl}), core.Fixed(core.Shared{}), pool,
-		logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+		logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{DB: pool}, log)
 	seedMemberEvents(t, pool, 4, clock().Add(-ttl-time.Hour))
 	seedMemberEvents(t, pool, 2, clock().Add(-ttl+time.Hour))
 

@@ -141,7 +141,7 @@ func TestPrivacyPage(t *testing.T) {
 	set.shared.src = core.Fixed(core.Shared{Operator: "The <Example> team", Contact: "privacy@example.org"})
 	set.modlog.src, set.antispam.src = core.Fixed(logging), core.Fixed(spam)
 	set.github.src, set.filing.src = core.Fixed(gh), core.Fixed(issues)
-	cfg := Config{AttachmentDir: "/files", OCRSocket: "/ocr.sock", GitHubToken: "x"}
+	cfg := Config{OCRSocket: "/ocr.sock", GitHubToken: "x"}
 
 	on, off := &featureBuild{built: map[string]bool{}, running: map[string]core.Mode{}}, &featureBuild{}
 	shadow := &featureBuild{built: on.built, running: map[string]core.Mode{}}

@@ -125,8 +125,8 @@ under the capability `modlog.messages` (Staff by default, sensitive; [access.md]
 
 Discord drops a message's files soon after the message is deleted, and its links to them run out within
 about a day. With *Attachment copies* on (off by default) the bot downloads each file when its message
-arrives, so the files of a deleted or edited message can still be seen. Settings and the directory:
-[configuration.md](configuration.md#attachment-copies); the disk: [operations.md](operations.md#attachment-copies).
+arrives, so the files of a deleted or edited message can still be seen. Settings:
+[configuration.md](configuration.md#attachment-copies); room and backups: [operations.md](operations.md#attachment-copies).
 
 - **What is copied**: the files a person's message is sent with, in a channel whose edits and deletes are
   logged ([the channel rule](#messages); an unknown channel is not). Not bots' or webhooks' files, not
@@ -136,25 +136,25 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
   message, `message_log_ttl` from the edit or delete for a logged one. The hourly `purge` job drops the
   copies nothing lists any more, after it has purged both. A file taken off a message is
   an edit in the log, so its copy stays as long as a deleted message's. Turning copies off stops new ones;
-  those there run out as before. A file that couldn't be deleted is tried again by every run;
-  it holds up no other file, and no other goes to make up for its size.
+  those there run out as before.
+- **PNGs are kept as WebP**: a PNG that doesn't move is downloaded from Discord's image proxy as WebP, and its
+  name ends in `.webp`. When that isn't smaller, has other dimensions or doesn't come at the first try, the file is
+  kept as it was uploaded, as is every other file, JPEGs too. Name, size and SHA-256 are those of the kept file.
 - **Who sees them**: holders of `modlog.messages`, on the Messages page and the member's page, and only the files
   of a message that was deleted or edited, in a channel that is still logged. A file of a message that is up as
   it was sent is never served, though the bot has it. Opening a file isn't audited.
 - **Remove file** (`modlog.files.remove`, Administrators by default) deletes a file's copies, whoever posted it,
-  and keeps its SHA-256 so that the same file is never copied again. It shows as *Removed*.
-- **Limits**: a file over `attachment_max_size` isn't downloaded. All downloads together stay under 200 MB
+  and keeps the SHA-256 of the kept file so that the same file isn't copied again. It shows as *Removed*. A PNG can come
+  back: its SHA-256 is that of Discord's WebP, which changes when Discord makes it differently, or when the PNG itself is kept.
+- **Limits**, counted with the size as uploaded: a file over `attachment_max_size` isn't downloaded. All downloads together stay under 200 MB
   a minute, and one author's under 50 MB an hour (a file past that isn't copied). Past
   `attachment_budget` the copies shrink to 95% of it: files of no logged message first, oldest first. Under
-  2 GB free on the disk, downloads wait.
+  2 GB free on the database's disk, downloads wait, if the database says how much is free ([operations.md](operations.md#attachment-copies)).
 - **Load**: a message's event only queues its files (2,000 at most; past that they are dropped, counted and
   the health row is Degraded for 10 minutes). Three workers download, 30 seconds a file, and try once more
-  5 seconds after a transient failure. The same file posted many times is stored once.
-- **At start** the directory is compared with the database before anything is downloaded: files no row names
-  are deleted, rows whose file is gone become `failed`; then files of the last hour's messages that weren't
-  copied are queued, but none from before the copies were switched on. A file the start can't delete is
-  logged and passed over; when the comparison itself fails, nothing is copied, the health row says so and
-  it is tried again.
+  5 seconds after a transient failure (the request for a WebP doesn't: then the upload is downloaded). No message waits for a file. The same file posted many times is stored once.
+- **At start** rows whose file isn't in the database (after a [restore](operations.md#restore)) become `failed`; then
+  files of the last hour's messages that weren't copied are queued, but none from before the copies were switched on.
 - **Only Discord's addresses** (`cdn.discordapp.com`, `media.discordapp.net`, over HTTPS) are fetched, without
   redirects ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §16).
 

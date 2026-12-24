@@ -25,37 +25,32 @@ import (
 // package deletes from its own tables, whatever its module's mode; of the running ones, those that hold
 // members' data in memory write it first.
 type memberData struct {
-	pool    *pgxpool.Pool
-	settle  []func(context.Context) error
-	logging *modlog.Module // nil while it doesn't run
-	dir     string         // the attachment directory; "" none
+	pool   *pgxpool.Pool
+	settle []func(context.Context) error
 }
 
 // newMemberData finds the modules in mods that hold members' data; a stand-in holds none.
-func newMemberData(pool *pgxpool.Pool, dir string, mods []core.Module) *memberData {
-	d := &memberData{pool: pool, dir: dir}
+func newMemberData(pool *pgxpool.Pool, mods []core.Module) *memberData {
+	d := &memberData{pool: pool}
 	for _, m := range mods {
 		switch m := m.(type) {
 		case *levels.Module:
 			d.settle = append(d.settle, m.Settle)
 		case *shadowlog.Service:
 			d.settle = append(d.settle, m.Settle)
-		case *modlog.Module:
-			d.logging = m
 		}
 	}
 	return d
 }
 
-// Delete deletes member's data in one transaction, then their files; moderation deletes their moderation
-// history too. After a failure it can be called again; dashboard.ErrFilesLeft is one of the files only.
+// Delete deletes member's data in one transaction; moderation deletes their moderation history too.
+// After a failure nothing is deleted and it can be called again.
 func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation bool) error {
 	for _, settle := range d.settle {
 		if err := settle(ctx); err != nil {
 			return err
 		}
 	}
-	var files modlog.Files
 	err := db.InTx(ctx, d.pool, func(tx pgx.Tx) error {
 		steps := []func(context.Context, db.DBTX, snowflake.ID) error{
 			levels.DeleteMember, shadowlog.DeleteMember, mod.DeleteMember, github.DeleteMember, dashboard.DeleteMember,
@@ -72,20 +67,10 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 			}
 		}
 		// Last: a delete event waits for the messages' rows from here on only.
-		var err error
-		files, err = modlog.DeleteMember(ctx, tx, member, moderation)
-		return err //nolint:wrapcheck // names the step, as those above
+		return modlog.DeleteMember(ctx, tx, member, moderation)
 	})
 	if err != nil {
 		return fmt.Errorf("delete member data: %w", err)
-	}
-	if d.logging != nil {
-		err = d.logging.DropFiles(ctx, files)
-	} else {
-		err = modlog.DropFilesIn(ctx, d.dir, d.pool, files)
-	}
-	if err != nil {
-		return fmt.Errorf("delete member data: %w: %w", dashboard.ErrFilesLeft, err)
 	}
 	return nil
 }

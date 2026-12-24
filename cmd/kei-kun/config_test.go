@@ -47,9 +47,6 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if c.Dashboard.On() {
 		t.Errorf("dashboard on without DASHBOARD_BASE_URL: %+v", c.Dashboard)
 	}
-	if c.AttachmentDir != "" {
-		t.Errorf("attachment dir %q without MODLOG_ATTACHMENT_DIR, want none", c.AttachmentDir)
-	}
 	if c.OCRSocket != "" {
 		t.Errorf("reader socket %q without OCR_SOCKET, want none", c.OCRSocket)
 	}
@@ -58,14 +55,10 @@ func TestLoadConfigDefaults(t *testing.T) {
 func TestLoadConfigPaths(t *testing.T) {
 	t.Parallel()
 	m := base()
-	m["MODLOG_ATTACHMENT_DIR"] = " /data/attachments/ "
 	m["OCR_SOCKET"] = "/run/ocr/ocr.sock"
 	c, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if c.AttachmentDir != "/data/attachments" {
-		t.Errorf("attachment dir %q, want /data/attachments", c.AttachmentDir)
 	}
 	if c.OCRSocket != "/run/ocr/ocr.sock" {
 		t.Errorf("reader socket %q, want /run/ocr/ocr.sock", c.OCRSocket)
@@ -166,7 +159,7 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	const secret = "pasted-secret-value"
 	m := base()
 	for _, k := range []string{
-		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "MODLOG_ATTACHMENT_DIR", "OCR_SOCKET", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
+		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "OCR_SOCKET", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
 		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "EXTREPOS_ALLOW_PRIVATE_ADDRESSES", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW", "GITHUB_TOKEN_FILE",
 	} {
 		m[k] = secret
@@ -395,7 +388,6 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"database URL missing", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
 		{"relative health file", map[string]string{"HEALTH_FILE": "health.json"}, "HEALTH_FILE"},
 		{"relative reader socket", map[string]string{"OCR_SOCKET": "ocr.sock"}, "OCR_SOCKET"},
-		{"relative attachment dir", map[string]string{"MODLOG_ATTACHMENT_DIR": "data/attachments"}, "MODLOG_ATTACHMENT_DIR"},
 		{"honeypot channel not a number", map[string]string{"HONEYPOT_CHANNEL_ID": "#spam"}, "HONEYPOT_CHANNEL_ID"},
 		{"alert role not a number", map[string]string{"ANTISPAM_ALERT_ROLE_ID": "mods"}, "ANTISPAM_ALERT_ROLE_ID"},
 		{"fallback log channel not a number", map[string]string{"LOG_CHANNEL_ID": "x"}, "LOG_CHANNEL_ID"},

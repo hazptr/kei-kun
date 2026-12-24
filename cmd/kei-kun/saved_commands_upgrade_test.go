@@ -166,7 +166,7 @@ func TestSavedCommandsRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"for m in 00068_who_can_file 00067_saved_commands; do", "IN (67, 68)"} {
+	for _, want := range []string{"for m in 00069_attachment_files 00068_who_can_file 00067_saved_commands; do", "IN (67, 68, 69)"} {
 		if !strings.Contains(string(doc), want) {
 			t.Errorf("operations.md lacks %s", want)
 		}
@@ -175,7 +175,7 @@ func TestSavedCommandsRollback(t *testing.T) {
 	up, down := savedCommandsMigration(t)
 	log := slog.New(slog.DiscardHandler)
 	_, filingDown := whoCanFile(t)
-	block := "BEGIN;" + filingDown + down + forgetSavedCommands + forgetWhoCanFile + "COMMIT;"
+	block := "BEGIN;" + dropFiles + filingDown + down + forgetSavedCommands + forgetWhoCanFile + "COMMIT;"
 	const old, upgraded = `{"saved_timeouts": [` + calmTimeout + `]}`, `{"saved_commands": [` + calmCommand + `]}`
 	put(t, pool, testGuild, map[string]string{"mod": old, "tags": `{"prefix": "?"}`, "modules": `{"tags": "on"}`})
 	runSQL(t, pool, up)

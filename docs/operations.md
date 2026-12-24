@@ -79,6 +79,16 @@ To go back, see [Rolling back](#rolling-back).
 by default and copied nothing. The upgrade turns it off, as a revision of its own, so members' files are kept
 only once an administrator turns *Attachment copies* on ([what that keeps](logging.md#attachment-copies)).
 
+**Upgrading to files in the database.** Migration `00069` keeps the [attachment copies](#attachment-copies) in Postgres. Those
+in the old directory aren't taken over: their rows become `failed`. To do:
+
+- Add `--exclude-table-data=attachment_files` to the [backup](#backups), or every dump holds the files.
+- Take `MODLOG_ATTACHMENT_DIR`, its mount and its volume out of your own `compose.yaml` or `.env`; while it is set, each
+  start logs that it is unused. Delete the directory, or the volume: `docker volume rm <project>_attachments`.
+- The disk of the `pgdata` volume needs the room of `attachment_budget`.
+- PNGs removed with *Remove file* before the upgrade can be copied again when someone posts them: they are now kept [as
+  WebP](logging.md#attachment-copies), which has another SHA-256.
+
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text
@@ -254,20 +264,21 @@ restarting it. By hand: `docker compose restart kei-kun`.
 
 In a checkout that has the migrations, with the old version as `KEIKUN_VERSION` in `.env`. This is for a version from before all
 of them; else leave the names the old version has out of the loop, and their numbers out of the list: for one that has `00066`
-that is `for m in 00068_who_can_file 00067_saved_commands; do` and `IN (67, 68)`.
+that is `for m in 00069_attachment_files 00068_who_can_file 00067_saved_commands; do` and `IN (67, 68, 69)`.
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00068_who_can_file 00067_saved_commands 00066_levels_imports 00063_one_switch; do
+  for m in 00069_attachment_files 00068_who_can_file 00067_saved_commands 00066_levels_imports 00063_one_switch; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66, 67, 68);' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66, 67, 68, 69);' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction, and running it twice changes nothing more. A later upgrade migrates again what was taken back.
 
+- `00069`: the attachment copies are deleted.
 - `00068`: *Selected members* becomes *Trusted members*, with the groups of *Can file* on both of the older version's lists: the same
   members file, but past the limits. The list *No filing limits for* had is in the history of Access. Filing turns Off when *Can
   file* has no group, or when the access settings or a list in them can't be read. The older version knows no role in a list of members and leaves those roles out, on every
@@ -281,9 +292,6 @@ It is one transaction, and running it twice changes nothing more. A later upgrad
 
 A migration after them needs its name at the front of the loop and its number in the list: left out, the later upgrade fails
 (`missing (out-of-order) migrations`) and the bot doesn't start.
-
-**To a version from before [attachment copies](#attachment-copies)** (migration `00064`): it doesn't delete the files, so
-they stay on the disk for good. Empty the directory first, with the bot stopped.
 
 Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
 A version from before the [shadow log](shadowlog.md) doesn't trim it either: the members' texts in it stay until a version that does
@@ -302,10 +310,11 @@ not consistent.
 
 A nightly dump kept for 14 days, as a crontab entry on the host (with a `backups/` directory next to
 `compose.yaml`). The dump is written to `keikun.tmp` first, so a failed dump never becomes a dated
-file; the next night's dump overwrites `keikun.tmp`:
+file; the next night's dump overwrites `keikun.tmp`. It leaves out the contents of the
+[attachment copies](#attachment-copies):
 
 ```sh
-0 4 * * * cd /path/to/kei-kun && docker compose exec -T postgres pg_dump -U keikun -Fc keikun > backups/keikun.tmp && mv backups/keikun.tmp backups/keikun-$(date +\%F).dump && find backups -name 'keikun-*.dump' -mtime +14 -delete
+0 4 * * * cd /path/to/kei-kun && docker compose exec -T postgres pg_dump -U keikun -Fc --exclude-table-data=attachment_files keikun > backups/keikun.tmp && mv backups/keikun.tmp backups/keikun-$(date +\%F).dump && find backups -name 'keikun-*.dump' -mtime +14 -delete
 ```
 
 Keep a copy of `backups/` off the machine.
@@ -324,35 +333,35 @@ key derived from `DISCORD_TOKEN`:
 
 ## Attachment copies
 
-With `MODLOG_ATTACHMENT_DIR` set ([configuration.md](configuration.md#attachment-copies)), copies of
-logged messages' attachments are files on disk, named by their SHA-256 (`<dir>/ab/ab12…`), one copy
-per distinct file. compose keeps them in the `attachments` volume at `/data/attachments`.
+Copies of logged messages' files ([logging.md](logging.md#attachment-copies)) are in the table `attachment_files`, each distinct
+file once. *Attachment copies* in Logging's settings is their only switch.
 
-- **Ownership**: the bot runs as the image's nonroot user, uid and gid 65532. Docker creates the
-  named volume owned by it (the image's `/data/attachments` is). A bind mount or another volume must
-  be writable by 65532: `chown 65532:65532 <dir>`, mode `0700`.
-- **Size**: up to `attachment_budget` (20 GB by default), counted by distinct file. 100,000 messages a day
-  bring about 6,000 files and 4 GB, so 20 GB hold the last five days, plus what was deleted or edited.
-  Under 2 GB free on the disk the bot stops copying until there is room.
-- **Who can read them**: anyone with access to the volume; the files are not encrypted.
-- **Deleting them all**: stop the bot, empty the directory, start it. The rows of the files become `failed`.
-  With *Attachment copies* off first, nothing new comes.
-- **Unsetting `MODLOG_ATTACHMENT_DIR`** leaves the files on the disk with nothing to delete them. Empty the directory
-  first, with the bot stopped.
+- **Size**: up to `attachment_budget` (20 GB by default), counted by distinct file. 100,000 messages a day bring about 6,000
+  files and 4 GB before PNGs are made smaller, so 20 GB hold at least the last five days, plus what was deleted or edited.
+  The table takes more than that, 30% in a test with a budget of 2 GB: the room of deleted files is used again once autovacuum
+  has been there (it must be on).
+- **Write-ahead log**: every file is written twice, first to the log. An archive of the log (`archive_mode`) or a
+  replica gets the files too.
+- **A nearly full disk**: Postgres stops when its disk is full, and then messages are lost. So under 2 GB free on the disk of the
+  data directory or of `pg_wal` the bot stops copying until there is room.
+- **Reading the free space** runs `stat` on the database server (`COPY FROM PROGRAM`). The compose user may; on another Postgres
+  a role that isn't a superuser may not. Then the bot copies all the same, up to `attachment_budget`, and doesn't pause for a full disk:
+  health says `Free disk space: Unknown`, and the budget has to fit the disk with room to spare.
+- **Who can read them**: anyone with access to the database or its volume; the files are not encrypted by the bot.
+- **Deleting them all**, which gives the room back at once: turn *Attachment copies* off, then, with the bot stopped,
+  `docker compose exec -T postgres psql -U keikun -d keikun -c 'TRUNCATE attachment_files'`. The rows become `failed` at the next start.
+- **A smaller budget** deletes files, but the table keeps its size for new ones. `VACUUM FULL attachment_files` with the bot stopped
+  shrinks it, and needs room for what is left once more.
 - **Logging Off** ([modes](architecture.md#module-modes)) stops the purge with everything else, so the copies, like the
-  stored messages, stay on disk until it runs again. To be rid of them, delete them as above.
-- **Not backed up**: the volume is outside the database and its `pg_dump`; a restored database
-  brings back the copies' rows, not their files. After a restore the next start deletes the files the restored
-  database doesn't name, all of them with an empty one.
-- **The marker**: `.kei-kun-attachments` in the directory's root says the directory is the bot's.
-  A non-empty directory without it is refused (copies off, nothing deleted). Don't add other files
-  to the directory: names that aren't the bot's are left alone, and use space the budget doesn't see.
+  stored messages, stay until it runs again. To be rid of them, delete them as above.
+- **Not backed up**: the [backup](#backups) leaves the files out and keeps their rows.
 
 ## Restore
 
 A restore replaces the whole database: `--create` with `--clean` drops `keikun` and recreates it from
 the dump (connected to the `postgres` database meanwhile), so no table the dump doesn't know
 survives. The dump includes goose's version table, so the bot migrates an older dump forward on start.
+The attachment copies aren't in it: their rows become `failed` at the next start.
 
 ```sh
 docker compose stop kei-kun

@@ -365,12 +365,8 @@ Both are protected on the dashboard ([access](access.md)).
 
 Copies of the files attached to messages in logged channels, kept so a deleted or edited message's
 files stay viewable after Discord drops them ([logging.md](logging.md#attachment-copies)). Off by default.
-They need `MODLOG_ATTACHMENT_DIR` ([operations.md](operations.md#attachment-copies)) and the dashboard,
+They live in the database ([operations.md](operations.md#attachment-copies)) and need the dashboard,
 the only place that shows them.
-
-| Variable | Default | Description |
-|---|---|---|
-| `MODLOG_ATTACHMENT_DIR` | none (compose: `/data/attachments`) | The directory the copies live in: an absolute path, anything else is an error. Unset, missing or not a directory: copies off. An empty directory (a `lost+found` aside) gets the marker file `.kei-kun-attachments` on the first start; a non-empty one without it is refused and left untouched, so a wrong mount never loses other files. The bot's user (uid 65532 in the image) must be able to write it. |
 
 The settings have no variables: they start at their defaults and are set on the dashboard or with the
 [settings CLI](#settings-cli); protected on the dashboard.
@@ -378,8 +374,8 @@ The settings have no variables: they start at their defaults and are set on the 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
 | `modlog` `attachment_copies` | `false` | `true`, `false` | Copy attachments. Applies at once; turned off, the copies there stay until they run out. |
-| `modlog` `attachment_max_size` | `8` | `1` to `25` (MB) | Larger files aren't downloaded; their row says `too_large`. |
-| `modlog` `attachment_budget` | `20` | `1` to `500` (GB) | Disk the copies may use, counted by distinct file (a file posted many times counts once). |
+| `modlog` `attachment_max_size` | `8` | `1` to `25` (MB) | Larger files aren't downloaded; their row says `too_large`. The size as uploaded counts. |
+| `modlog` `attachment_budget` | `20` | `1` to `500` (GB) | Room the copies may use, counted by distinct file (a file posted many times counts once). |
 
 ## Anti-spam: honeypot
 

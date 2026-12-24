@@ -133,8 +133,8 @@ return fmt.Errorf("failed to upsert message: %v", err)
 - Conversions happen in the wrapper: snowflakes with `db.ID64`/`db.FromDB` only, JSONB encoded and
   decoded there, `pgx.ErrNoRows` turned into `(zero, false, nil)` or a sentinel (review).
 - Hand-written SQL in non-test code only where sqlc can't run the statement: an identifier or column
-  list chosen at run time, or a statement on a connection that isn't pgx (goose's `*sql.Conn` in
-  `db`'s migration lock). It sits in the owner's `queries.go` with a comment saying why (review).
+  list chosen at run time, a statement on a connection that isn't pgx (goose's `*sql.Conn` in
+  `db`'s migration lock), or a utility statement (`COPY`). It sits in the owner's `queries.go` with a comment saying why (review).
   Optional filters (`sqlc.narg(x) IS NULL OR col = sqlc.narg(x)`) and alternative sort orders (one
   query each) are not reasons. Tests and test-only packages (depguard `test-only`) may use plain SQL
   to set up and read back rows, on tables their package owns.

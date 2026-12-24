@@ -28,15 +28,12 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     # Shutdown drains the modules for up to 10 s, then the log posts; 15 s more covers the rest.
     stop_grace_period: 25s
-    # Nothing in the image is written to but the health report, which goes to /tmp, and the
-    # attachment copies, on their own volume.
+    # Nothing in the image is written to but the health report, which goes to /tmp.
     read_only: true
     tmpfs:
       - /tmp
-    # Attachment copies (docs/operations.md#attachment-copies), not in the database backup, and the
-    # image reader's socket.
+    # The image reader's socket.
     volumes:
-      - attachments:/data/attachments
       - ocr:/run/ocr:ro
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
@@ -51,8 +48,6 @@ services:
       # The dashboard (when DASHBOARD_BASE_URL is set) listens on :8080 inside the container;
       # no port is published.
       DASHBOARD_LISTEN: ":8080"
-      # The attachments volume. Copies are off until turned on in the dashboard.
-      MODLOG_ATTACHMENT_DIR: /data/attachments
       # The image reader's socket; without the ocr profile nothing answers there.
       OCR_SOCKET: /run/ocr/ocr.sock
       GOMEMLIMIT: 1200MiB
@@ -125,8 +120,6 @@ services:
 
 volumes:
   pgdata:
-  # Owned by the image's nonroot user (uid 65532) when Docker creates it.
-  attachments:
   # The image reader's socket, in memory: the reader can't fill the disk.
   ocr:
     driver_opts:

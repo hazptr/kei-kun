@@ -12,5 +12,3 @@ memberdata.go: a member's data
   row: "35 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061"
 memberdata.go: the moderation history too
   row: "36 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061, moderation history too"
-memberdata.go: files left
-  row: "37 POST /api/members/{user}/delete-data NULL 200 Deleted the data of 1215000000000000061, moderation history too, except some files"

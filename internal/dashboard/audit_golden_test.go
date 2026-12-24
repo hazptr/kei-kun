@@ -57,7 +57,6 @@ func auditSites() []auditSite {
 		}},
 		{"memberdata.go: a member's data", deletion(false, nil)},
 		{"memberdata.go: the moderation history too", deletion(true, nil)},
-		{"memberdata.go: files left", deletion(true, dashboard.ErrFilesLeft)},
 	}
 }
 

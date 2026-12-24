@@ -970,7 +970,8 @@ Every slice that adds a list or a write is checked against these; its *Done* nam
 
 ### 16. Attachment copies
 
-As built, with what differs from this section: amendment `attachments`, 2026-12-24.
+As built, with what differs from this section: amendments `attachments` and `files-in-db`, 2026-12-24. The second replaces
+the directory (*Storage*, *The store*) with the database.
 
 Discord's attachment files go from the CDN soon after their message is deleted, and every link
 expires within about a day, so a copy has to be taken when the message arrives.
@@ -1171,8 +1172,8 @@ voided `antispam` case leaves the count, nothing else changes in the ladder.
   channel, where before it sat in a log channel only. The table grows to about 0.15 GB at 30 days
   on the stated volume; `message_cache` grows by a name, an avatar path and a parent ID per row, and loses its
   `created_at` index.
-- **Attachment copies take disk**: up to the budget (20 GB by default) on a volume outside the
-  database backup; deleted files stay viewable for the message log's retention, budget allowing.
+- **Attachment copies take disk**: up to the budget (20 GB by default) in the database, outside its
+  backup (amendment `files-in-db`); deleted files stay viewable for the message log's retention, budget allowing.
 - **A wrong strike can be voided** by an Admin, and un-voided; ADR 0008's deferred pardons are this.
 - Recording starts in phase 1, before any page reads it, so the pages have history when they land.
 - `pg_trgm` becomes a database dependency (case reasons, names); a database without it, or with a
@@ -2039,3 +2040,38 @@ sections (§13) are amendments with their modules.
   - **Filed issues** keep their row without the member: by it the bot tells its own issues, and won't file one twice.
   - **The audit trail** loses their ID from summaries and their sign-ins, no other row. The deletion's own row keeps the ID:
     it is the record that it was done.
+- 2026-12-24, `files-in-db`: the copies are in Postgres, not in a directory (§16, J2):
+  - **Why**: whoever runs the bot had a second store to mount, own, watch, keep in step and clean up. In the database a file and
+    its row go in one transaction, so the marker, the sweep, the totals in memory, the noted half-deleted files and **Delete
+    data**'s files left over are gone. The setting is the only switch; `MODLOG_ATTACHMENT_DIR` only logs at start that it is unused.
+  - **`attachment_files`** (migration 00069) holds each distinct file once, by the SHA-256 of what is stored, in one row:
+    `STORAGE EXTERNAL`, as images don't compress and a part of the value can then be read without the rest. Not large objects
+    (deleting a row leaves them behind) and not a row per part (25 MB don't need it). No foreign key:
+    the dump leaves the contents out, and its restore has rows without a file.
+    A start marks those `failed`, as it does the old directory's; nothing is taken over from there.
+  - **One advisory lock** for whoever stores a file or deletes those no stored row names, so that both see each other's
+    rows. It comes before any row of the copies: *Remove file* and **Delete data** deadlocked the other way round. Three workers download at once and store one after another, 60 to 230 ms each.
+  - **The size bound stays at 25 MB.** Measured with 1 GB for Postgres 17: storing 8 MB takes 65 ms, 25 MB
+    220 ms; three at once hold 70 and 220 MB of the bot's memory. Serving them in parts of 1 MiB takes 16 and 50 ms, the last 100 kB of either 1 ms.
+  - **The message path**: message writes share no lock with the files. With three workers storing without pause,
+    30 times the downloads' limit of 200 MB a minute, a create and a delete together took 5 ms at the median and 35 ms at p99
+    (0.5 and 0.9 ms idle), the slowest 1.1 s, within their 2 s; at the limit itself 0.8 and 15 ms. **Delete data** deletes the files
+    before the cached messages: deleting 1.6 GB took 4.8 s, and a bulk delete waiting for one of the member's messages ran out of
+    its 2 s and lost everyone's.
+  - **The free space is checked before each download**, not when a write fails: on a full disk Postgres couldn't write its log
+    any more, stopped, and in one of two tries didn't start again. Under 2 GB (twice `max_wal_size`) copies
+    pause. SQL has no function for it, so `COPY FROM PROGRAM` runs `stat` on the server, on the data directory and `pg_wal`; that needs a
+    superuser, as compose's is. Elsewhere files are copied with the budget as the only bound, and health says that the free space is
+    unknown: the right to run any program on the server is too much to ask for one number.
+  - **The budget** counts the files' bytes from the table, without reading them (6 ms for 60,000 files). Deleted files' room
+    is free again only after a vacuum, so the table is larger: with a 2 GB budget and 5 GB more in and out at 200 MB a minute it
+    stopped growing at 2.6 GB, with autovacuum on the contents at 5% dead rows instead of 20%.
+  - **Still PNGs as WebP**, from Discord's media proxy: the attachment's `proxy_url` with `format=webp`. `proxy_url`
+    is documented, only as "a proxied url", and **`format=webp` on it isn't**. So its answer, asked for once, is kept only when it is a
+    WebP, smaller than the upload and of the same width and height, else the upload is downloaded: a change on Discord's side costs
+    room, not files. Ten PNGs came to 29% of their size. Everything else stays as uploaded: an animated PNG (Discord's flag) would stand
+    still, and three JPEG photos came to 93%, one of them larger, for a second loss of quality.
+  - **Name, type, size and hash are those of what is stored**; `attachment_max_size` and the authors' quota count the upload.
+    *Remove file* therefore refuses what was stored: the same image uploaded in another file is another hash, as before. For a
+    PNG that is the WebP's hash, so a removal ends when Discord encodes differently or the upload is kept, and one from before 00069 doesn't
+    hold; hashing the upload too would download every PNG twice.

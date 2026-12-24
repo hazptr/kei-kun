@@ -32,6 +32,11 @@ type Attachment struct {
 	ContentType string       `json:"content_type,omitempty"`
 	// Forwarded is a file of the message this one forwards: it isn't copied.
 	Forwarded bool `json:"forwarded,omitempty"`
+	// Animated is an image that moves, by Discord's flag.
+	Animated bool `json:"animated,omitempty"`
+	// Width and Height are an image's or a video's; 0 when Discord sent none.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 // CachedMessage is one row of message_cache.
@@ -313,49 +318,59 @@ func purgeMemberEventsBatch(ctx context.Context, q db.DBTX, below int64, lim int
 	return n, nil
 }
 
-// copyRow is one attachment_copies row as the store writes it.
-type copyRow struct {
-	meta        CopyMeta
-	state       CopyState
-	sha256      []byte // stored and removed only
-	size        int64  // -1 for not known
-	contentType string // "" for not sniffed
+// lockFiles takes the files' lock until q's transaction ends.
+func lockFiles(ctx context.Context, q db.DBTX) error {
+	if err := queries.New().LockFiles(ctx, q); err != nil {
+		return fmt.Errorf("lock attachment files: %w", err)
+	}
+	return nil
 }
 
-// insertCopy writes r; ok is false when the attachment already has a row (nothing written).
-func insertCopy(ctx context.Context, q db.DBTX, r copyRow) (bool, error) {
-	var size *int64
-	if r.size >= 0 {
-		size = &r.size
-	}
-	n, err := queries.New().InsertAttachmentCopy(ctx, q, queries.InsertAttachmentCopyParams{
-		AttachmentID: db.ID64(r.meta.AttachmentID), GuildID: db.ID64(r.meta.GuildID),
-		MessageID: db.ID64(r.meta.MessageID), AuthorID: db.ID64(r.meta.AuthorID),
-		Filename: r.meta.cleanFilename(), State: string(r.state), Sha256: r.sha256, Size: size,
-		ContentType: optionalText(r.contentType),
+// storeFile writes the row of m's attachment and body under its hash, or only a removed row for a
+// file someone removed; nothing for an attachment that has a row. Under lockFiles.
+func storeFile(ctx context.Context, q db.DBTX, m CopyMeta, sum fileHash, contentType string, body []byte) error {
+	size := int64(len(body))
+	states, err := queries.New().StoreCopy(ctx, q, queries.StoreCopyParams{
+		AttachmentID: db.ID64(m.AttachmentID), GuildID: db.ID64(m.GuildID), MessageID: db.ID64(m.MessageID), AuthorID: db.ID64(m.AuthorID),
+		Filename: m.cleanFilename(), Sha256: sum[:], Size: &size, ContentType: &contentType,
 	})
 	if err != nil {
-		return false, fmt.Errorf("insert attachment copy %d: %w", r.meta.AttachmentID, err)
+		return fmt.Errorf("store attachment %d: %w", m.AttachmentID, err)
 	}
-	return n == 1, nil
+	if len(states) == 0 || CopyState(states[0]) != CopyStored {
+		return nil
+	}
+	if body == nil {
+		body = []byte{} // an empty file, not NULL
+	}
+	if err := queries.New().StoreFile(ctx, q, queries.StoreFileParams{Content: body, Sha256: sum[:]}); err != nil {
+		return fmt.Errorf("store the file of attachment %d: %w", m.AttachmentID, err)
+	}
+	return nil
 }
 
-// attachmentRemoved reports whether someone removed the file with hash sum.
-func attachmentRemoved(ctx context.Context, q db.DBTX, sum fileHash) (bool, error) {
-	ok, err := queries.New().AttachmentRemoved(ctx, q, sum[:])
-	if err != nil {
-		return false, fmt.Errorf("read attachment_removed: %w", err)
+// insertCopy writes the row of an attachment that wasn't stored: too_large, skipped, failed or gone,
+// with the size when known (-1 otherwise). An attachment that has a row keeps it.
+func insertCopy(ctx context.Context, q db.DBTX, m CopyMeta, state CopyState, size int64) error {
+	p := queries.InsertAttachmentCopyParams{
+		AttachmentID: db.ID64(m.AttachmentID), GuildID: db.ID64(m.GuildID), MessageID: db.ID64(m.MessageID), AuthorID: db.ID64(m.AuthorID),
+		Filename: m.cleanFilename(), State: string(state),
 	}
-	return ok, nil
+	if size >= 0 {
+		p.Size = &size
+	}
+	if err := queries.New().InsertAttachmentCopy(ctx, q, p); err != nil {
+		return fmt.Errorf("insert attachment copy %d: %w", m.AttachmentID, err)
+	}
+	return nil
 }
 
-// deleteStoredCopies deletes every stored row of the file with hash sum.
-func deleteStoredCopies(ctx context.Context, q db.DBTX, sum fileHash) (int64, error) {
-	n, err := queries.New().DeleteStoredAttachments(ctx, q, sum[:])
-	if err != nil {
-		return 0, fmt.Errorf("delete stored attachment copies: %w", err)
+// deleteStoredCopies deletes every stored row of these files.
+func deleteStoredCopies(ctx context.Context, q db.DBTX, sums [][]byte) error {
+	if err := queries.New().DeleteStoredAttachments(ctx, q, sums); err != nil {
+		return fmt.Errorf("delete stored attachment copies: %w", err)
 	}
-	return n, nil
+	return nil
 }
 
 // deleteCopies deletes the rows of these attachments, whatever their state.
@@ -366,78 +381,102 @@ func deleteCopies(ctx context.Context, q db.DBTX, ids []int64) error {
 	return nil
 }
 
-// attachmentStored reports whether a stored row names the file with hash sum.
-func attachmentStored(ctx context.Context, q db.DBTX, sum fileHash) (bool, error) {
-	ok, err := queries.New().AttachmentStored(ctx, q, sum[:])
+// deleteUnnamedFiles deletes up to lim files no stored row names, all of them for 0, and returns how
+// many went. Under lockFiles.
+func deleteUnnamedFiles(ctx context.Context, q db.DBTX, lim int64) (int64, error) {
+	var most *int64
+	if lim > 0 {
+		most = &lim
+	}
+	n, err := queries.New().DeleteUnnamedFiles(ctx, q, most)
 	if err != nil {
-		return false, fmt.Errorf("read stored attachment copies: %w", err)
+		return 0, fmt.Errorf("delete attachment files: %w", err)
 	}
-	return ok, nil
+	return n, nil
 }
 
-// storedHashes are the files stored rows name whose hash starts with first.
-func storedHashes(ctx context.Context, q db.DBTX, first byte) (map[fileHash]bool, error) {
-	p := queries.StoredHashesParams{Lo: []byte{first}}
-	if first < math.MaxUint8 {
-		p.Hi = []byte{first + 1}
-	}
-	sums, err := queries.New().StoredHashes(ctx, q, p)
+// failMissing marks the stored rows without a file failed and returns how many.
+func failMissing(ctx context.Context, q db.DBTX) (int64, error) {
+	n, err := queries.New().FailMissingFiles(ctx, q)
 	if err != nil {
-		return nil, fmt.Errorf("list stored attachment copies: %w", err)
+		return 0, fmt.Errorf("mark missing attachment files: %w", err)
 	}
-	out := make(map[fileHash]bool, len(sums))
-	for _, b := range sums {
-		out[fileHash(b)] = true
-	}
-	return out, nil
+	return n, nil
 }
 
-// failMissing marks the stored rows of files that aren't on the disk failed.
-func failMissing(ctx context.Context, q db.DBTX, sums [][]byte) error {
-	if err := queries.New().FailMissingAttachments(ctx, q, sums); err != nil {
-		return fmt.Errorf("mark missing attachment files: %w", err)
+// filesSize is how many files are stored and their bytes.
+func filesSize(ctx context.Context, q db.DBTX) (files, bytes int64, err error) {
+	r, err := queries.New().FilesSize(ctx, q)
+	if err != nil {
+		return 0, 0, fmt.Errorf("measure attachment files: %w", err)
 	}
-	return nil
+	return r.Files, r.Bytes, nil
 }
 
-// heldCopy is a copy as the purge sees it.
-type heldCopy struct {
-	id   int64
-	sum  []byte // nil unless stored or removed
-	file bool   // stored: it has a file
-	size int64  // the file's
-	kept bool   // its message's cache row or a message_log row lists it
+// readPart reads up to n bytes of the file sum from first on; none when the file is gone.
+func readPart(ctx context.Context, q db.DBTX, sum fileHash, first, n int) ([]byte, error) {
+	parts, err := queries.New().FilePart(ctx, q, queries.FilePartParams{
+		Start: int32(first) + 1, N: int32(n), Sha256: sum[:], //nolint:gosec // a file is maxAttachMaxSize at most
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read attachment file: %w", err)
+	}
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	return parts[0], nil
 }
 
-// copiesPage reads up to lim copies with an ID above after, by ID.
-func copiesPage(ctx context.Context, q db.DBTX, after int64, lim int32) ([]heldCopy, error) {
+// freeDisk is how many bytes are free where the database keeps its tables or its write-ahead log,
+// whichever has less. Postgres has no function for it, so it runs stat, which its superuser and members
+// of pg_execute_server_program may. By hand: sqlc knows neither COPY nor a table made on the way.
+func freeDisk(ctx context.Context, d filesDB) (int64, error) {
+	var free int64
+	err := pgx.BeginFunc(ctx, d, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE attachment_disk (blocks bigint, size bigint) ON COMMIT DROP`); err != nil {
+			return fmt.Errorf("temporary table: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `COPY attachment_disk FROM PROGRAM 'stat -f -c "%a %S" . pg_wal/' (DELIMITER ' ')`); err != nil {
+			return fmt.Errorf("run stat: %w", err)
+		}
+		return tx.QueryRow(ctx, `SELECT min(blocks * size) FROM attachment_disk`).Scan(&free)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("read the database's free disk space: %w", err)
+	}
+	return free, nil
+}
+
+// unkeptCopies reads up to lim copies with an ID above after, by ID: how many there are, the last
+// one's ID, and those neither the cache nor the log lists.
+func unkeptCopies(ctx context.Context, q db.DBTX, after int64, lim int32) (n int, last int64, unkept []int64, err error) {
 	rows, err := queries.New().CopiesPage(ctx, q, queries.CopiesPageParams{After: after, Lim: lim})
 	if err != nil {
-		return nil, fmt.Errorf("list attachment copies: %w", err)
+		return 0, 0, nil, fmt.Errorf("list attachment copies: %w", err)
 	}
-	out := make([]heldCopy, len(rows))
-	for i, r := range rows {
-		out[i] = heldCopy{id: r.AttachmentID, sum: r.Sha256, file: r.State == string(CopyStored), size: r.Size, kept: r.Kept}
+	for _, r := range rows {
+		last = r.AttachmentID
+		if !r.Kept {
+			unkept = append(unkept, r.AttachmentID)
+		}
 	}
-	return out, nil
+	return len(rows), last, unkept, nil
 }
 
-// evictable is a file the budget may drop.
-type evictable struct {
-	sum  fileHash
-	size int64
-}
-
-// evictionOrder is the next lim files the budget drops: those of no logged message first, then the
-// one whose newest attachment is oldest.
-func evictionOrder(ctx context.Context, q db.DBTX, lim int32) ([]evictable, error) {
+// evictable are the next files the budget drops, at most lim and no more than need bytes ask for: those
+// of no logged message first, then the one whose newest attachment is oldest.
+func evictable(ctx context.Context, q db.DBTX, need int64, lim int32) ([][]byte, error) {
 	rows, err := queries.New().EvictionOrder(ctx, q, lim)
 	if err != nil {
 		return nil, fmt.Errorf("list attachment copies to evict: %w", err)
 	}
-	out := make([]evictable, len(rows))
-	for i, r := range rows {
-		out[i] = evictable{sum: fileHash(r.Sum), size: r.Size}
+	var out [][]byte
+	for _, r := range rows {
+		if need <= 0 {
+			break
+		}
+		out = append(out, r.Sum)
+		need -= r.Size
 	}
 	return out, nil
 }
@@ -508,8 +547,9 @@ func copiesOf(ctx context.Context, q db.DBTX, ids []snowflake.ID) (map[snowflake
 type shownCopy struct {
 	sum         fileHash
 	state       CopyState
-	filename    string // Discord's
+	filename    string
 	contentType string // sniffed from the bytes
+	size        int64
 }
 
 // readShownCopy reads the copy of attachment id if an entry recorded since then, in none of hidden,
@@ -525,7 +565,7 @@ func readShownCopy(ctx context.Context, q db.DBTX, id, guildID snowflake.ID, sin
 		return shownCopy{}, false, nil
 	}
 	r := rows[0]
-	c = shownCopy{sum: fileHash(r.Sha256), state: CopyState(r.State), filename: r.Filename}
+	c = shownCopy{sum: fileHash(r.Sha256), state: CopyState(r.State), filename: r.Filename, size: r.Size}
 	if r.ContentType != nil {
 		c.contentType = *r.ContentType
 	}

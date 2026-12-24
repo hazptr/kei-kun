@@ -10,30 +10,6 @@ import (
 	"time"
 )
 
-const attachmentRemoved = `-- name: AttachmentRemoved :one
-SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = $1)
-`
-
-// Whether someone removed the file with this hash (ADR 0013 §16): it is never stored again.
-func (q *Queries) AttachmentRemoved(ctx context.Context, db DBTX, sha256 []byte) (bool, error) {
-	row := db.QueryRow(ctx, attachmentRemoved, sha256)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const attachmentStored = `-- name: AttachmentStored :one
-SELECT EXISTS (SELECT 1 FROM attachment_copies WHERE sha256 = $1 AND state = 'stored')
-`
-
-// Whether a stored row still names the file with this hash.
-func (q *Queries) AttachmentStored(ctx context.Context, db DBTX, sha256 []byte) (bool, error) {
-	row := db.QueryRow(ctx, attachmentStored, sha256)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const blankMemberEvents = `-- name: BlankMemberEvents :exec
 UPDATE member_events
 SET username = '', global_name = NULL, nick = NULL, avatar = NULL, before = NULL, names_folded = ''
@@ -88,7 +64,7 @@ func (q *Queries) CopiesOf(ctx context.Context, db DBTX, ids []int64) ([]CopiesO
 }
 
 const copiesPage = `-- name: CopiesPage :many
-SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
+SELECT p.attachment_id,
        (EXISTS (SELECT 1 FROM message_cache AS c WHERE c.message_id = p.message_id
             AND c.attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text)))
         OR EXISTS (SELECT 1 FROM message_log AS l WHERE l.message_id = p.message_id
@@ -96,7 +72,7 @@ SELECT p.attachment_id, p.sha256, p.state, coalesce(p.size, 0)::bigint AS size,
                  OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', p.attachment_id::text))))
        )::boolean AS kept
 FROM (
-    SELECT a.attachment_id, a.message_id, a.sha256, a.state, a.size FROM attachment_copies AS a
+    SELECT a.attachment_id, a.message_id FROM attachment_copies AS a
     WHERE a.attachment_id > $1 ORDER BY a.attachment_id LIMIT $2
 ) AS p
 ORDER BY p.attachment_id
@@ -109,9 +85,6 @@ type CopiesPageParams struct {
 
 type CopiesPageRow struct {
 	AttachmentID int64
-	Sha256       []byte
-	State        string
-	Size         int64
 	Kept         bool
 }
 
@@ -126,13 +99,7 @@ func (q *Queries) CopiesPage(ctx context.Context, db DBTX, arg CopiesPageParams)
 	var items []CopiesPageRow
 	for rows.Next() {
 		var i CopiesPageRow
-		if err := rows.Scan(
-			&i.AttachmentID,
-			&i.Sha256,
-			&i.State,
-			&i.Size,
-			&i.Kept,
-		); err != nil {
+		if err := rows.Scan(&i.AttachmentID, &i.Kept); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -161,29 +128,13 @@ func (q *Queries) DeleteMemberCached(ctx context.Context, db DBTX, userID int64)
 	return err
 }
 
-const deleteMemberCopies = `-- name: DeleteMemberCopies :many
-DELETE FROM attachment_copies WHERE author_id = $1 RETURNING (CASE WHEN state = 'stored' THEN sha256 END)::bytea AS sha256
+const deleteMemberCopies = `-- name: DeleteMemberCopies :exec
+DELETE FROM attachment_copies WHERE author_id = $1
 `
 
-// The hashes of the files stored, NULL for a copy without a file.
-func (q *Queries) DeleteMemberCopies(ctx context.Context, db DBTX, userID int64) ([][]byte, error) {
-	rows, err := db.Query(ctx, deleteMemberCopies, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items [][]byte
-	for rows.Next() {
-		var sha256 []byte
-		if err := rows.Scan(&sha256); err != nil {
-			return nil, err
-		}
-		items = append(items, sha256)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) DeleteMemberCopies(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, deleteMemberCopies, userID)
+	return err
 }
 
 const deleteMemberEvents = `-- name: DeleteMemberEvents :exec
@@ -401,13 +352,27 @@ func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessage
 	return items, nil
 }
 
-const deleteStoredAttachments = `-- name: DeleteStoredAttachments :execrows
-DELETE FROM attachment_copies WHERE sha256 = $1 AND state = 'stored'
+const deleteStoredAttachments = `-- name: DeleteStoredAttachments :exec
+DELETE FROM attachment_copies WHERE sha256 = ANY($1::bytea[]) AND state = 'stored'
 `
 
-// Every stored row of the file with this hash, before the file is unlinked.
-func (q *Queries) DeleteStoredAttachments(ctx context.Context, db DBTX, sha256 []byte) (int64, error) {
-	result, err := db.Exec(ctx, deleteStoredAttachments, sha256)
+// Every stored row of these files.
+func (q *Queries) DeleteStoredAttachments(ctx context.Context, db DBTX, sums [][]byte) error {
+	_, err := db.Exec(ctx, deleteStoredAttachments, sums)
+	return err
+}
+
+const deleteUnnamedFiles = `-- name: DeleteUnnamedFiles :execrows
+DELETE FROM attachment_files
+WHERE sha256 = ANY(ARRAY(
+    SELECT f.sha256 FROM attachment_files AS f
+    WHERE NOT EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.sha256 = f.sha256 AND a.state = 'stored')
+    LIMIT $1::bigint))
+`
+
+// The files no stored row names, at most lim, without one all. Under LockFiles.
+func (q *Queries) DeleteUnnamedFiles(ctx context.Context, db DBTX, lim *int64) (int64, error) {
+	result, err := db.Exec(ctx, deleteUnnamedFiles, lim)
 	if err != nil {
 		return 0, err
 	}
@@ -583,21 +548,72 @@ func (q *Queries) EvictionOrder(ctx context.Context, db DBTX, lim int32) ([]Evic
 	return items, nil
 }
 
-const failMissingAttachments = `-- name: FailMissingAttachments :exec
-UPDATE attachment_copies SET state = 'failed', sha256 = NULL
-WHERE sha256 = ANY($1::bytea[]) AND state = 'stored'
+const failMissingFiles = `-- name: FailMissingFiles :execrows
+UPDATE attachment_copies AS a SET state = 'failed', sha256 = NULL
+WHERE a.state = 'stored' AND NOT EXISTS (SELECT 1 FROM attachment_files AS f WHERE f.sha256 = a.sha256)
 `
 
-// The stored rows of files that aren't on the disk any more.
-func (q *Queries) FailMissingAttachments(ctx context.Context, db DBTX, sums [][]byte) error {
-	_, err := db.Exec(ctx, failMissingAttachments, sums)
-	return err
+// The stored rows whose file isn't there: a dump without the contents was restored, or the file was in the
+// directory older versions kept them in.
+func (q *Queries) FailMissingFiles(ctx context.Context, db DBTX) (int64, error) {
+	result, err := db.Exec(ctx, failMissingFiles)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const insertAttachmentCopy = `-- name: InsertAttachmentCopy :execrows
-INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256,
-                               size, content_type)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+const filePart = `-- name: FilePart :many
+SELECT substring(content FROM $1::int FOR $2::int)::bytea AS part FROM attachment_files WHERE sha256 = $3
+`
+
+type FilePartParams struct {
+	Start  int32
+	N      int32
+	Sha256 []byte
+}
+
+// A part of a file: only the pages it is on are read. No row: the file is gone.
+func (q *Queries) FilePart(ctx context.Context, db DBTX, arg FilePartParams) ([][]byte, error) {
+	rows, err := db.Query(ctx, filePart, arg.Start, arg.N, arg.Sha256)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var part []byte
+		if err := rows.Scan(&part); err != nil {
+			return nil, err
+		}
+		items = append(items, part)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const filesSize = `-- name: FilesSize :one
+SELECT count(*) AS files, coalesce(sum(octet_length(content)), 0)::bigint AS bytes FROM attachment_files
+`
+
+type FilesSizeRow struct {
+	Files int64
+	Bytes int64
+}
+
+// The files and their bytes; octet_length reads no content.
+func (q *Queries) FilesSize(ctx context.Context, db DBTX) (FilesSizeRow, error) {
+	row := db.QueryRow(ctx, filesSize)
+	var i FilesSizeRow
+	err := row.Scan(&i.Files, &i.Bytes)
+	return i, err
+}
+
+const insertAttachmentCopy = `-- name: InsertAttachmentCopy :exec
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, size)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (attachment_id) DO NOTHING
 `
 
@@ -608,28 +624,21 @@ type InsertAttachmentCopyParams struct {
 	AuthorID     int64
 	Filename     string
 	State        string
-	Sha256       []byte
 	Size         *int64
-	ContentType  *string
 }
 
-// An attachment's row; a second row for one attachment (a re-enqueued download) is a no-op.
-func (q *Queries) InsertAttachmentCopy(ctx context.Context, db DBTX, arg InsertAttachmentCopyParams) (int64, error) {
-	result, err := db.Exec(ctx, insertAttachmentCopy,
+// The row of an attachment that wasn't stored; one that has a row keeps it.
+func (q *Queries) InsertAttachmentCopy(ctx context.Context, db DBTX, arg InsertAttachmentCopyParams) error {
+	_, err := db.Exec(ctx, insertAttachmentCopy,
 		arg.AttachmentID,
 		arg.GuildID,
 		arg.MessageID,
 		arg.AuthorID,
 		arg.Filename,
 		arg.State,
-		arg.Sha256,
 		arg.Size,
-		arg.ContentType,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return err
 }
 
 const insertMemberEvent = `-- name: InsertMemberEvent :exec
@@ -1118,6 +1127,17 @@ func (q *Queries) ListMessageLogByMessage(ctx context.Context, db DBTX, arg List
 	return items, nil
 }
 
+const lockFiles = `-- name: LockFiles :exec
+SELECT pg_advisory_xact_lock(hashtextextended('attachment_files', 0))
+`
+
+// Held to the end of the transaction by whoever stores a file or deletes those without a row, so neither
+// misses what the other is about to commit. A statement of its own: the next one sees what was committed before.
+func (q *Queries) LockFiles(ctx context.Context, db DBTX) error {
+	_, err := db.Exec(ctx, lockFiles)
+	return err
+}
+
 const memberEventsCutoff = `-- name: MemberEventsCutoff :one
 SELECT coalesce(
     (SELECT k.id FROM member_events AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),
@@ -1405,7 +1425,7 @@ func (q *Queries) SetNamesFolded(ctx context.Context, db DBTX, rows []byte) erro
 }
 
 const shownCopy = `-- name: ShownCopy :many
-SELECT a.sha256, a.state, a.filename, a.content_type
+SELECT a.sha256, a.state, a.filename, a.content_type, coalesce(a.size, 0)::bigint AS size
 FROM attachment_copies AS a
 WHERE a.attachment_id = $1 AND a.guild_id = $2
   AND EXISTS (
@@ -1428,6 +1448,7 @@ type ShownCopyRow struct {
 	State       string
 	Filename    string
 	ContentType *string
+	Size        int64
 }
 
 // The copy a viewer may open, at most one row: its message was deleted or edited, and an entry the
@@ -1451,6 +1472,7 @@ func (q *Queries) ShownCopy(ctx context.Context, db DBTX, arg ShownCopyParams) (
 			&i.State,
 			&i.Filename,
 			&i.ContentType,
+			&i.Size,
 		); err != nil {
 			return nil, err
 		}
@@ -1462,36 +1484,71 @@ func (q *Queries) ShownCopy(ctx context.Context, db DBTX, arg ShownCopyParams) (
 	return items, nil
 }
 
-const storedHashes = `-- name: StoredHashes :many
-SELECT DISTINCT a.sha256::bytea AS sum FROM attachment_copies AS a
-WHERE a.state = 'stored' AND a.sha256 IS NOT NULL AND a.sha256 >= $1::bytea
-  AND ($2::bytea IS NULL OR a.sha256 < $2::bytea)
+const storeCopy = `-- name: StoreCopy :many
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, sha256, size, content_type, state)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8,
+        CASE WHEN EXISTS (SELECT 1 FROM attachment_removed AS r WHERE r.sha256 = $6) THEN 'removed' ELSE 'stored' END)
+ON CONFLICT (attachment_id) DO NOTHING
+RETURNING state
 `
 
-type StoredHashesParams struct {
-	Lo []byte
-	Hi []byte
+type StoreCopyParams struct {
+	AttachmentID int64
+	GuildID      int64
+	MessageID    int64
+	AuthorID     int64
+	Filename     string
+	Sha256       []byte
+	Size         *int64
+	ContentType  *string
 }
 
-// The files stored rows name, with a hash from lo up to (not including) hi; without hi to the end.
-func (q *Queries) StoredHashes(ctx context.Context, db DBTX, arg StoredHashesParams) ([][]byte, error) {
-	rows, err := db.Query(ctx, storedHashes, arg.Lo, arg.Hi)
+// A copied attachment's row, before its file; removed for a file someone removed. No row: the attachment has
+// one. Under LockFiles.
+func (q *Queries) StoreCopy(ctx context.Context, db DBTX, arg StoreCopyParams) ([]string, error) {
+	rows, err := db.Query(ctx, storeCopy,
+		arg.AttachmentID,
+		arg.GuildID,
+		arg.MessageID,
+		arg.AuthorID,
+		arg.Filename,
+		arg.Sha256,
+		arg.Size,
+		arg.ContentType,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items [][]byte
+	var items []string
 	for rows.Next() {
-		var sum []byte
-		if err := rows.Scan(&sum); err != nil {
+		var state string
+		if err := rows.Scan(&state); err != nil {
 			return nil, err
 		}
-		items = append(items, sum)
+		items = append(items, state)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+const storeFile = `-- name: StoreFile :exec
+INSERT INTO attachment_files (content, sha256) VALUES ($1, $2) ON CONFLICT (sha256) DO NOTHING
+`
+
+type StoreFileParams struct {
+	Content []byte
+	Sha256  []byte
+}
+
+// A stored row's file, unless it is there already. The content is the first parameter: pgx's connection keeps
+// the last statement's until another with as many runs on it. Under LockFiles.
+func (q *Queries) StoreFile(ctx context.Context, db DBTX, arg StoreFileParams) error {
+	_, err := db.Exec(ctx, storeFile, arg.Content, arg.Sha256)
+	return err
 }
 
 const uncopiedMessages = `-- name: UncopiedMessages :many

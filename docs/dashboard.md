@@ -1241,8 +1241,7 @@ modes, and a second time does no harm. `POST /api/members/{user}/delete-data` ta
 | Out of reach | the bot's posts in log channels, issues on GitHub and the bot's list of them, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
 
 Someone still in the server starts again from nothing with their next message. A file being copied during the deletion is
-deleted by Logging's next hourly purge. If some of their files can't be deleted, the dialog and the audit row say
-so (`problem` in the answer, `""` otherwise); the rest is deleted. Logging tries again every hour, or when it next starts.
+deleted by Logging's next hourly purge.
 
 ## Privacy page
 

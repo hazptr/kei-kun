@@ -38,9 +38,6 @@ type Config struct {
 	// ExtreposAllowPrivate lets extension repositories be fetched from private network
 	// addresses (EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
 	ExtreposAllowPrivate bool
-	// AttachmentDir is where modlog keeps attachment copies (MODLOG_ATTACHMENT_DIR); "" leaves
-	// copies off. No default: the directory must be a volume chosen for it (ADR 0013 §16).
-	AttachmentDir string
 	// OCRSocket is the image reader's Unix socket (OCR_SOCKET); "" leaves reading images off.
 	OCRSocket string
 	// GitHubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names, trimmed;
@@ -195,8 +192,7 @@ func LoadConfig(get func(string) string) (Config, error) {
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
 
-		AttachmentDir: r.absPath("MODLOG_ATTACHMENT_DIR"),
-		OCRSocket:     r.absPath("OCR_SOCKET"),
+		OCRSocket: r.absPath("OCR_SOCKET"),
 
 		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
 		RestartPolicy:        r.restartPolicy(),

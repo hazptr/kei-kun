@@ -4,6 +4,7 @@
 package cdnfetch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -107,8 +108,16 @@ type doer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// Sink receives a download: modlog's TempFile, or a buffer. Reset empties it
-// for the retry.
+// Buffer receives a download in memory.
+type Buffer struct{ bytes.Buffer }
+
+// Reset implements Sink.
+func (b *Buffer) Reset() error {
+	b.Buffer.Reset()
+	return nil
+}
+
+// Sink receives a download (Buffer). Reset empties it for the retry.
 type Sink interface {
 	io.Writer
 	Reset() error
@@ -158,6 +167,15 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxSize int64, dst S
 	}
 	if err := dst.Reset(); err != nil {
 		return fmt.Errorf("reset download: %w", err)
+	}
+	return f.attempt(ctx, u, maxSize, dst)
+}
+
+// FetchOnce is Fetch without the retry.
+func (f *Fetcher) FetchOnce(ctx context.Context, rawURL string, maxSize int64, dst Sink) error {
+	u, err := checkURL(rawURL)
+	if err != nil {
+		return err
 	}
 	return f.attempt(ctx, u, maxSize, dst)
 }
