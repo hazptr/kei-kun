@@ -3,7 +3,7 @@
 Package `internal/tags` ([ADR 0016](adr/0016-tags.md)). A tag is a stored text a member posts by
 name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter,
 [placeholders](#placeholders), an optional [embed](#embeds) and two options: the roles allowed to use it, and
-whether a prefix call is deleted. Holders of `tags.manage` change them with `/tags` or in the
+whether a prefix command is deleted. Holders of `tags.manage` change them with `/tags` or in the
 dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 
 ## Using a tag
@@ -71,7 +71,7 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
 
 ## Placeholders
 
-Filled in one pass (text a placeholder brings in is never read again), the same for a prefix call,
+Filled in one pass (text a placeholder brings in is never read again), the same for a prefix command,
 `/tag` and an [auto response](#in-auto-responses):
 
 | Placeholder | Becomes |
@@ -170,14 +170,14 @@ doesn't link: Discord shows an invite's card in either case above. A link that o
 (`https://example.org/?q={args_url}`) keeps its preview.
 
 **Nothing to send**: a tag that comes out empty (a body of `{args}` alone, called without any) isn't
-sent, counts no use and starts no cooldown. `/tag` answers `Nothing to send.` privately, a prefix call
+sent, counts no use and starts no cooldown. `/tag` answers `Nothing to send.` privately, a prefix command
 gets no answer.
 
 **Length**: a body is at most 2,000 UTF-16 units when saved. If the placeholders make the text
 longer (a long `{args}`), it is cut to 2,000 with `…`.
 
 **Cooldown**: a channel gets at most one tag per `cooldown` (5 s by default), whatever the tag or
-the member. A prefix call during the cooldown is still taken as a tag call (no auto response
+the member. A prefix command during the cooldown is still taken as a tag call (no auto response
 answers it) and gets no reply. `/tag` during the cooldown answers ephemerally.
 
 ## Managing tags
@@ -275,12 +275,12 @@ The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next star
 
 - **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered. Auto responses
   that answer with a tag send nothing.
-- **Shadow**: prefix calls On would answer (by the cooldown, and with something to send) are logged as `would answer tag`: at Info at most
+- **Shadow**: prefix commands On would answer (by the cooldown, and with something to send) are logged as `would answer tag`: at Info at most
   once a minute, with `unlogged` counting the calls since the previous Info line, and each call at Debug. They get no reply (nor a deleted
   call), and pass on (a `github` reference in the same message may still be answered). `/tag` and
   `/tags` aren't registered, so the old bot's stay the live ones. The Tags page and its edits, the
   export and the import work. Each would-be answer is in the dashboard's [shadow log](shadowlog.md).
-- **On**: `/tag`, `/tags` and prefix calls answer, from the restart on; beside an older bot with the same prefix use Shadow.
+- **On**: `/tag`, `/tags` and prefix commands answer, from the restart on; beside an older bot with the same prefix use Shadow.
 
 ## Settings
 
@@ -291,7 +291,7 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
   `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#rolling-back)
   with several needs a change first.
 - `cooldown` (`5s`): from 0 to 10 minutes.
-- `reply_ping` (on), labelled *Ping members*: a prefix call pings the members it [mentions](#using-a-tag), and one sent as a reply the author
+- `reply_ping` (on), labelled *Ping members*: a prefix command pings the members it [mentions](#using-a-tag), and one sent as a reply the author
   of the message it replies to, unless that is a bot, a webhook or the caller.
 
 ## Import
@@ -343,7 +343,7 @@ lists them in the report (`translated: …`):
 | Carl | kei-kun |
 |---|---|
 | `{delete}`, `{del}` | Delete command message on |
-| The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix call sent as a reply pings the replied member already (`reply_ping`) |
+| The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix command sent as a reply pings the replied member already (`reply_ping`) |
 | `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case, then without invisible characters); with `role_wl` or another `{require}`, only the roles in all of them (Carl checks each). None left: kept for review. |
 | Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` with a plain value | the tag's [embed](#embeds); the blocks build one when the tag has none |
 | `{args}`, `{args(1)}`, `{1}`, `{message}` | `{args}` |
@@ -392,8 +392,8 @@ within 30 s.
   Discord or the database.
 - **Index**: reloaded after every change made here, once the command has answered (a reload at
   1,000 tags takes about 0.3 s, and a modal's answer must come within 3 s), so a tag can be
-  missing from prefix calls for that long after the confirmation. A job checks the stored tag version every 30 s
-  and reloads when another process (the import) wrote. Until the first load, prefix calls pass
+  missing from prefix commands for that long after the confirmation. A job checks the stored tag version every 30 s
+  and reloads when another process (the import) wrote. Until the first load, prefix commands pass
   unanswered; health loads it if the job hasn't, and is Degraded (`Tags not loaded: none answered yet`) while it
   can't.
 - **Reply queue**: 2 workers, 100 replies, 1 MiB. A reply waiting over a minute is dropped, and a

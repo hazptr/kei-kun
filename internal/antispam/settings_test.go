@@ -101,27 +101,27 @@ func TestSettingsMessages(t *testing.T) {
 		{
 			func(s *Settings) { s.HoneypotAction, s.HoneypotDeleteSpan = ActionSoftban, 0 },
 			"honeypot_delete_messages: must be above 0 when honeypot_action is softban",
-			"Delete messages must be above 0 when Honeypot action is Softban.",
+			"Delete messages: must be above 0 when Honeypot action is Softban.",
 		},
 		{
 			func(s *Settings) { s.HoneypotDeleteSpan = 8 * duration.Day },
-			"honeypot_delete_messages: must be between 0 and 1w", "Delete messages must be between 0 and 1w.",
+			"honeypot_delete_messages: must be between 0 and 1w", "Delete messages: must be between 0 and 1w.",
 		},
 		{
 			func(s *Settings) { s.DupTimeout = 28 * duration.Day },
-			"duplicate_timeout: must be between 1s and 27d23h59m", "Timeout must be between 1s and 27d23h59m.",
+			"duplicate_timeout: must be between 1s and 27d23h59m", "Timeout: must be between 1s and 27d23h59m.",
 		},
 		{
 			func(s *Settings) { s.Dup.Channels = 1 },
-			"duplicate_channels: must be at least 2", "Channel count must be at least 2.",
+			"duplicate_channels: must be at least 2", "Channel count: must be at least 2.",
 		},
 		{
 			func(s *Settings) { s.Dup.Window = 0 },
-			"duplicate_window: must be above 0", "Time window must be above 0.",
+			"duplicate_window: must be above 0", "Time window: must be above 0.",
 		},
 		{
 			func(s *Settings) { s.DupMinTextLen = 0 },
-			"duplicate_min_text_length: must be at least 1", "Minimum text length must be at least 1.",
+			"duplicate_min_text_length: must be at least 1", "Minimum text length: must be at least 1.",
 		},
 	}
 	for _, tt := range tests {

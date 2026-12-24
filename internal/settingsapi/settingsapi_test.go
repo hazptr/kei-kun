@@ -715,8 +715,8 @@ func TestPatchInvalid(t *testing.T) {
 		want []string
 	}{
 		{"en", english(t), []string{
-			"Count must be above 0.", "Mode must be one of Alpha, Beta.", "Shadow mode must be true or false.", "broken.",
-			"Steps 2: Duration must be above 0.", `Steps 3 sets "span" twice.`,
+			"Count: must be above 0.", "Mode: must be one of Alpha, Beta.", "Shadow mode: must be true or false.", "broken.",
+			"Steps 2: Duration: must be above 0.", `Steps 3: sets "span" twice.`,
 		}},
 		{"en-XA", i18ntest.Pseudo(t), nil},
 	} {
@@ -859,9 +859,9 @@ func TestPatchNamesHidden(t *testing.T) {
 		v    webapi.Viewer
 		want []string
 	}{
-		{admin, []string{"Room lists #general twice.", "Room lists #rules twice."}},
-		{staff, []string{"Room lists #general twice.", "Room lists 11 twice."}},
-		{uncached, []string{"Room lists #general twice.", "Room lists 11 twice."}}, // @everyone's view
+		{admin, []string{"Room: lists #general twice.", "Room: lists #rules twice."}},
+		{staff, []string{"Room: lists #general twice.", "Room: lists 11 twice."}},
+		{uncached, []string{"Room: lists #general twice.", "Room: lists 11 twice."}}, // @everyone's view
 	} {
 		a := newAPI(t, english(t), g)
 		rec, _ := call(t, a, tt.v, http.MethodPatch, settingsapi.PathGroup, "sample", `{"baseVersion":4,"values":{"room":"12"}}`)
@@ -965,7 +965,7 @@ func TestPatchNames(t *testing.T) {
 	for _, f := range body.Error.Fields {
 		msgs = append(msgs, f.Message)
 	}
-	if want := []string{"Boss lists @Mods twice.", "Boss lists 404 twice."}; !slices.Equal(msgs, want) {
+	if want := []string{"Boss: lists @Mods twice.", "Boss: lists 404 twice."}; !slices.Equal(msgs, want) {
 		t.Errorf("messages %q, want %q", msgs, want)
 	}
 }

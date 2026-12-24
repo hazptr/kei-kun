@@ -743,8 +743,8 @@ settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []setti
 
 `Validate` names a problem with one item's field by `core.ItemField(key, n, field)`, `n` from 1
 (`core.ErrBetween(core.ItemField("steps", 2, "duration"), time.Second, maxTimeout)`): the CLI
-shows `steps.2.duration: must be between 1s and 27d23h59m`, the dashboard `Steps 2: Duration must
-be between 1s and 27d23h59m.` One about an item as a whole names `core.Item(key, n)`, one about
+shows `steps.2.duration: must be between 1s and 27d23h59m`, the dashboard `Steps 2: Duration:
+must be between 1s and 27d23h59m.` One about an item as a whole names `core.Item(key, n)`, one about
 the list the key; a name past the value's last item is group-level.
 
 ### Field errors
@@ -757,24 +757,24 @@ message's `{field}` placeholder is the setting itself, its subject. Both are une
 `WithField(key)` is the only way to change the key (a decoded value's, or one qualified by its
 group) and changes the subject with it. A group-level problem is `core.TextError(text)`.
 
-Each editor renders the message with the setting in the sentence: the CLI and the logs
-(`err.Error()`) in English with keys and values, `err.English()` the same without the colon (health file), the dashboard (`settings.FormMessage(p, fields,
+Each editor renders the message with the setting before a colon: the CLI and the logs
+(`err.Error()`) in English with keys and values, the dashboard (`settings.FormMessage(p, fields,
 err, names)`, `p` the request's printer) with labels, choice labels and role or channel names in
 its locale, and a printer (`(*i18n.Printer).FieldError(err, name)`) in a locale. All go through `err.Render(name, text)`: a
 `core.Namer` names a setting (`name(key, "")`) or one value of it (a choice, or a role or channel
 ID in decimal) as a `core.Msg`, more than one value joined by `core.list`, and a problem with no
-setting leaves out the subject and the space beside it. The CLI and the logs stay English. An API
+setting leaves out the subject with the colon and space beside it. The CLI and the logs stay English. An API
 returning field errors takes the renderer (`webapi.FieldErrors(err, message)`).
 
 ```go
 core.ErrAboveZeroWhen(keyDeleteMessages, keyAction, string(ActionSoftban))
-// catalog:   {field} must be above 0 when {setting} is {value}
+// catalog:   {field}: must be above 0 when {setting} is {value}
 // CLI:       honeypot_delete_messages: must be above 0 when honeypot_action is softban
-// dashboard: Delete history must be above 0 when Action is Softban.
+// dashboard: Delete messages: must be above 0 when Honeypot action is Softban.
 core.ErrBetween(keyTimeout, time.Second, maxTimeout)
 // CLI:       duplicate_timeout: must be between 1s and 27d23h59m
 core.ErrTooLong(keyReply, 2000)
-// catalog:   {field} must be at most {max, plural, one {# character} other {# characters}}
+// catalog:   {field}: must be at most {max, plural, one {# character} other {# characters}}
 // CLI:       reply: must be at most 2,000 characters
 ```
 
@@ -788,9 +788,9 @@ from outside the catalog. Reuse a message when one fits. A new one is a message 
 as the field; a bound that may be a number or a duration takes one message per type (`between`,
 `between_duration`) behind one generic constructor, their descriptions naming each other.
 `TestCatalog` checks that every message has a constructor, that each constructor's arguments are
-its pattern's placeholders, and that the pattern starts with `{field}`; `TestCatalogPseudo`
+its pattern's placeholders, and that the pattern starts with `{field}: `; `TestCatalogPseudo`
 renders each in `en-XA`. Write it lowercase, terse, without a final period or an explanation
-(`{field} must be above 0`, `{field} lists {id} twice`). Never put a key, a label or input into
+(`{field}: must be above 0`, `{field}: lists {id} twice`). Never put a key, a label or input into
 the text itself. `core.TextError(text)` (group-level) and `core.ErrText(key, text)` pass on an
 error from outside the catalog as a `String` argument, untranslated. Tests check the renderings
 (`antispam`'s `TestSettingsMessages`); golden files hold every constructor's English output:

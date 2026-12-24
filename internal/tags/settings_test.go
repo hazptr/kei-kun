@@ -92,8 +92,8 @@ func TestPrefixSaved(t *testing.T) {
 		{"other white space", "!\n?\t.", "! ? .", ""},
 		{"duplicates", "? ! ? !", "? !", ""},
 		{"duplicates over the limit", "! ? ! ? ! ?", "! ?", ""},
-		{"too many", "! ? . , ; :", "! ?", "Prefixes must have at most 5 items."},
-		{"too long", "! kei..!", "! ?", "Prefixes contains an entry over 5 characters."},
+		{"too many", "! ? . , ; :", "! ?", "Prefixes: must have at most 5 items."},
+		{"too long", "! kei..!", "! ?", "Prefixes: contains an entry over 5 characters."},
 		{"blank", "   ", "", ""},
 		{"empty", "", "", ""},
 	} {

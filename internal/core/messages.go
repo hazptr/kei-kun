@@ -63,25 +63,15 @@ func argString(m Msg, name string) string {
 	return ""
 }
 
-// Error is the English message for the CLI and the logs: the setting as "key:", other settings
-// and values as keys and values ("dup_window: must be above 0").
-func (e FieldError) Error() string {
-	subject := Literal(noSubject)
-	if e.field != "" {
-		subject = Literal(e.field + ":")
-	}
-	return e.render(subject, nil, Msg.English)
-}
-
-// English is the message in English with the setting and its values named by key and value
-// ("dup_window must be above 0"): Render(nil, Msg.English).
-func (e FieldError) English() string { return e.Render(nil, Msg.English) }
+// Error is the message in English, for the CLI and the logs, with settings and values named by
+// key and value ("dup_window: must be above 0"): Render(nil, Msg.English).
+func (e FieldError) Error() string { return e.Render(nil, Msg.English) }
 
 // Render is the message as text renders a Msg (Msg.English, or a printer's Text), with the
 // setting (its subject), every other setting and each value named by name (nil: by key and
 // value as written; values of a list joined by core.list), and a role or channel ID of the
 // setting named by name(Field, the ID in decimal) when it has a name. A subject of "" is left out
-// with the space beside it, so the text has no double space. The text is trimmed. Never fails.
+// with the colon and space beside it, so the text has no double space. The text is trimmed. Never fails.
 func (e FieldError) Render(name Namer, text func(Msg) string) string {
 	subject := Literal(noSubject)
 	if e.field != "" {

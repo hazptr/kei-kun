@@ -30,23 +30,23 @@ func TestFormMessage(t *testing.T) {
 	}{
 		{
 			"cross-field rule", core.ErrAboveZeroWhen("wait", "mode", "b"),
-			"wait: must be above 0 when mode is b", "Wait must be above 0 when Mode is B.",
+			"wait: must be above 0 when mode is b", "Wait: must be above 0 when Mode is B.",
 		},
-		{"choices", core.ErrNotChoice("mode", "a", "b"), "mode: must be one of a, b", "Mode must be one of A, B."},
-		{"quoted input", core.ErrListNotID("roles", "x"), `roles: contains "x", not an ID`, `Roles contains "x", not an ID.`},
-		{"role by name", core.ErrListedTwice("roles", 5), "roles: lists 5 twice", "Roles lists @Mods twice."},
-		{"role without a name", core.ErrListedTwice("roles", 6), "roles: lists 6 twice", "Roles lists 6 twice."},
+		{"choices", core.ErrNotChoice("mode", "a", "b"), "mode: must be one of a, b", "Mode: must be one of A, B."},
+		{"quoted input", core.ErrListNotID("roles", "x"), `roles: contains "x", not an ID`, `Roles: contains "x", not an ID.`},
+		{"role by name", core.ErrListedTwice("roles", 5), "roles: lists 5 twice", "Roles: lists @Mods twice."},
+		{"role without a name", core.ErrListedTwice("roles", 6), "roles: lists 6 twice", "Roles: lists 6 twice."},
 		{
 			"unknown keys", core.ErrAboveZeroWhen("gone", "old", "z"),
-			"gone: must be above 0 when old is z", "gone must be above 0 when old is z.",
+			"gone: must be above 0 when old is z", "gone: must be above 0 when old is z.",
 		},
 		{
 			"duration", core.ErrBetween("wait", time.Second, 28*duration.Day-time.Minute),
-			"wait: must be between 1s and 27d23h59m", "Wait must be between 1s and 27d23h59m.",
+			"wait: must be between 1s and 27d23h59m", "Wait: must be between 1s and 27d23h59m.",
 		},
 		{"group-level", core.TextError("bad"), "bad", "bad."},
 		{"no double period", core.TextError("bad."), "bad.", "bad."},
-		{"field text", core.ErrText("count", "bad"), "count: bad", "Count bad."},
+		{"field text", core.ErrText("count", "bad"), "count: bad", "Count: bad."},
 		{"empty", core.TextError(""), "", ""},
 	}
 	for _, tt := range tests {
@@ -77,7 +77,7 @@ func TestFormMessageDecode(t *testing.T) {
 	if got, want := fe.Error(), "mode: must be one of a, b"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	if got, want := FormMessage(englishPrinter(t), fields, fe, nil), "Mode must be one of A, B."; got != want {
+	if got, want := FormMessage(englishPrinter(t), fields, fe, nil), "Mode: must be one of A, B."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }

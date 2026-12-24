@@ -99,7 +99,7 @@ func TestFieldErrorNamed(t *testing.T) {
 		return core.Literal("Label " + key), value == ""
 	}
 	e := core.ErrNotInt("tags.prefix")
-	if got, want := e.Named(name).English(), "Label tags.prefix must be a whole number"; got != want {
+	if got, want := e.Named(name).English(), "Label tags.prefix: must be a whole number"; got != want {
 		t.Errorf("Named = %q, want %q", got, want)
 	}
 }

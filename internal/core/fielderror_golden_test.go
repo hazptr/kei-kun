@@ -29,8 +29,8 @@ func TestFieldErrorsGolden(t *testing.T) {
 	p := i18ntest.Catalog(t).Printer()
 	var b strings.Builder
 	for i, e := range errs {
-		fmt.Fprintf(&b, "%d %s\n  cli:     %q\n  english: %q\n  printer: %q\n",
-			i, e.Msg().ID, e.Error(), e.English(), p.FieldError(e, nil))
+		fmt.Fprintf(&b, "%d %s\n  cli:     %q\n  printer: %q\n",
+			i, e.Msg().ID, e.Error(), p.FieldError(e, nil))
 	}
 	golden(t, filepath.Join("testdata", "fielderrors.golden"), b.String())
 }

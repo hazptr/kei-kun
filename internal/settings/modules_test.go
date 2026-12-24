@@ -83,13 +83,13 @@ func TestModesOf(t *testing.T) {
 	}
 	got := make([]string, 0, len(problems))
 	for _, p := range problems {
-		got = append(got, p.Field()+": "+p.English())
+		got = append(got, p.Error())
 	}
 	wantProblems := []string{
-		"tags: tags must be one of off, on",
-		"levels: levels must be a string",
-		"alpha: alpha is not a setting",
-		"zeta: zeta is not a setting",
+		"tags: must be one of off, on",
+		"levels: must be a string",
+		"alpha: is not a setting",
+		"zeta: is not a setting",
 	}
 	if len(got) != len(wantProblems) {
 		t.Fatalf("problems = %q, want %q", got, wantProblems)

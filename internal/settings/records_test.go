@@ -409,19 +409,19 @@ func TestRecordsFormMessage(t *testing.T) {
 	}{
 		{
 			core.ErrBetween(core.ItemField("steps", 2, "span"), time.Second, 28*24*time.Hour-time.Minute),
-			"steps.2.span: must be between 1s and 27d23h59m", "Steps 2: Duration must be between 1s and 27d23h59m.",
+			"steps.2.span: must be between 1s and 27d23h59m", "Steps 2: Duration: must be between 1s and 27d23h59m.",
 		},
 		{
 			core.ErrNotChoice(core.ItemField("steps", 1, "action"), "warn", "timeout", "ban"),
-			"steps.1.action: must be one of warn, timeout, ban", "Steps 1: Action must be one of Warning, Timeout, Ban.",
+			"steps.1.action: must be one of warn, timeout, ban", "Steps 1: Action: must be one of Warning, Timeout, Ban.",
 		},
 		{
 			core.ErrAboveZeroWhen("window", core.ItemField("steps", 3, "action"), "timeout"),
-			"window: must be above 0 when steps.3.action is timeout", "Window must be above 0 when Steps 3: Action is Timeout.",
+			"window: must be above 0 when steps.3.action is timeout", "Window: must be above 0 when Steps 3: Action is Timeout.",
 		},
-		{core.ErrAtMostItems("steps", 3), "steps: must have at most 3 items", "Steps must have at most 3 items."},
-		{core.ErrSetTwice(core.Item("steps", 2), "span"), `steps.2: sets "span" twice`, `Steps 2 sets "span" twice.`},
-		{core.ErrAboveZero("steps.2.nope"), "steps.2.nope: must be above 0", "steps.2.nope must be above 0."},
+		{core.ErrAtMostItems("steps", 3), "steps: must have at most 3 items", "Steps: must have at most 3 items."},
+		{core.ErrSetTwice(core.Item("steps", 2), "span"), `steps.2: sets "span" twice`, `Steps 2: sets "span" twice.`},
+		{core.ErrAboveZero("steps.2.nope"), "steps.2.nope: must be above 0", "steps.2.nope: must be above 0."},
 	}
 	for _, tt := range tests {
 		if got := tt.err.Error(); got != tt.cli {
@@ -437,7 +437,7 @@ func TestRecordsFormMessage(t *testing.T) {
 	if !errors.As(err, &fe) {
 		t.Fatalf("ParseText = %v", err)
 	}
-	if got, want := FormMessage(p, fields, fe, nil), "Steps 2: Duration must be a duration (30s, 1h30m, 7d)."; got != want {
+	if got, want := FormMessage(p, fields, fe, nil), "Steps 2: Duration: must be a duration (30s, 1h30m, 7d)."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }

@@ -585,7 +585,7 @@ in any form the CLI takes and is stored in its shortest one.
   for an item as a whole), `code` the message's catalog ID (`core.above_zero`; `invalid_value`
   for text from outside the catalog), stable like every code so the app may branch on it,
   `message` the sentence the form shows, with settings named by label, choices by label and roles and channels by
-  name (`Delete history must be above 0 when Action is Softban.`), rendered in the locale the
+  name (`Delete messages: must be above 0 when Honeypot action is Softban.`), rendered in the locale the
   request's `Accept-Language` names (its first shipped one, else the server language, else English).
 
 **Channels the viewer can't see.** The owner and Administrators see every channel. Other viewers

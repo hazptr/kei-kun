@@ -139,12 +139,12 @@ func named(name Namer, key, value, written string) Msg {
 }
 
 // noSubject stands for the subject of a field error about no setting while it renders: it is
-// removed with a space beside it, so the text has no double space wherever a locale puts it.
+// removed with the colon or space beside it, so the text has no double space wherever a locale puts it.
 const noSubject = "﷐"
 
-// dropSubject removes noSubject and one space beside it from text.
+// dropSubject removes noSubject, the colon after it and one space beside it from text.
 func dropSubject(text string) string {
-	for _, s := range []string{" " + noSubject + " ", noSubject + " ", " " + noSubject} {
+	for _, s := range []string{noSubject + ": ", noSubject + " : ", " " + noSubject + " ", noSubject + " ", " " + noSubject} {
 		text = strings.ReplaceAll(text, s, strings.Repeat(" ", strings.Count(s, " ")-1))
 	}
 	return strings.ReplaceAll(text, noSubject, "")

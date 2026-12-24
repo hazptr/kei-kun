@@ -217,7 +217,7 @@ restarting it. By hand: `docker compose restart kei-kun`.
 ### Rolling back
 
 **To a version from before one switch per feature** (migration `00063`), take the migration back with the bot stopped. That
-version alone would start healthy but silent: no answers to prefix calls, no extension announcements, no message or
+version alone would start healthy but silent: no answers to prefix commands, no extension announcements, no message or
 member logs. In a checkout that has the migration, with the old version as `KEIKUN_VERSION` in `.env`:
 
 ```sh

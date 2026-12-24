@@ -71,8 +71,8 @@ func TestPrinterFieldError(t *testing.T) {
 		{
 			core.ErrAboveZeroWhen("delete", "action", "softban"),
 			"wenn <action> [softban] ist, muss <delete> über 0 liegen",
-			"<delete> must be above 0 when <action> is [softban]",
-			"delete must be above 0 when action is softban",
+			"<delete>: must be above 0 when <action> is [softban]",
+			"delete: must be above 0 when action is softban",
 		},
 		{
 			core.ErrAboveZeroWhen("", "action", "softban"),
@@ -82,18 +82,18 @@ func TestPrinterFieldError(t *testing.T) {
 		},
 		{
 			core.ErrBetween("wait", time.Second, 28*duration.Day-time.Minute),
-			"<wait>: 1s bis 27d23h59m", "<wait> must be between 1s and 27d23h59m", "wait must be between 1s and 27d23h59m",
+			"<wait>: 1s bis 27d23h59m", "<wait>: must be between 1s and 27d23h59m", "wait: must be between 1s and 27d23h59m",
 		},
-		{core.ErrBetween("count", 1, 2000), "<count> must be between 1 and 2,000", "<count> must be between 1 and 2,000", "count must be between 1 and 2,000"},
-		{core.ErrNotID("role", `x"y`), `<role>: „x\"y“ ist keine ID`, `<role> must be an ID, not "x\"y"`, `role must be an ID, not "x\"y"`},
-		{core.ErrNotChoice("mode", "a", "b", "c"), "<mode>: nur [a] / [b] / [c]", "<mode> must be one of [a], [b], [c]", "mode must be one of a, b, c"},
-		{core.ErrNotChoice("gone", "a", "b"), "gone: nur a / b", "gone must be one of a, b", "gone must be one of a, b"},
-		{core.ErrTooLong("note", 1), "<note> must be at most 1 character", "<note> must be at most 1 character", "note must be at most 1 character"},
-		{core.ErrListedTwice("roles", 1<<62), "<roles> lists [4611686018427387904] twice", "<roles> lists [4611686018427387904] twice", "roles lists 4611686018427387904 twice"},
-		{core.ErrText("count", "{x} it's"), "<count>: {x} it's", "<count> {x} it's", "count {x} it's"},
-		{core.TextError("group {x}"), "group {x}", "group {x}", "group {x}"},
+		{core.ErrBetween("count", 1, 2000), "<count>: must be between 1 and 2,000", "<count>: must be between 1 and 2,000", "count: must be between 1 and 2,000"},
+		{core.ErrNotID("role", `x"y`), `<role>: „x\"y“ ist keine ID`, `<role>: must be an ID, not "x\"y"`, `role: must be an ID, not "x\"y"`},
+		{core.ErrNotChoice("mode", "a", "b", "c"), "<mode>: nur [a] / [b] / [c]", "<mode>: must be one of [a], [b], [c]", "mode: must be one of a, b, c"},
+		{core.ErrNotChoice("gone", "a", "b"), "gone: nur a / b", "gone: must be one of a, b", "gone: must be one of a, b"},
+		{core.ErrTooLong("note", 1), "<note>: must be at most 1 character", "<note>: must be at most 1 character", "note: must be at most 1 character"},
+		{core.ErrListedTwice("roles", 1<<62), "<roles>: lists [4611686018427387904] twice", "<roles>: lists [4611686018427387904] twice", "roles: lists 4611686018427387904 twice"},
+		{core.ErrText("count", "{x} it's"), "<count>: {x} it's", "<count>: {x} it's", "count: {x} it's"},
+		{core.TextError("group: {x}"), "group: {x}", "group: {x}", "group: {x}"},
 		{core.ErrUnset(""), "must be set", "must be set", "must be set"},
-		{core.ErrAboveZero("count").WithField("grp.count"), "<grp.count> must be above 0", "<grp.count> must be above 0", "grp.count must be above 0"},
+		{core.ErrAboveZero("count").WithField("grp.count"), "<grp.count>: must be above 0", "<grp.count>: must be above 0", "grp.count: must be above 0"},
 	}
 	for _, tt := range tests {
 		id := tt.err.Msg().ID
@@ -130,7 +130,7 @@ func TestPrinterText(t *testing.T) {
 		// core's duration bounds are value durations: settings syntax (duration.Format) in
 		// every locale.
 		{core.MsgBetweenDuration(core.KeyRef("w"), time.Second, time.Hour), "w: 1s bis 1h"},
-		{core.MsgAboveZero(core.KeyRef("n")), "n must be above 0"},
+		{core.MsgAboveZero(core.KeyRef("n")), "n: must be above 0"},
 		{core.Msg{ID: "core.nope", Pattern: "{d} {r}", Args: []core.Arg{
 			{Name: "d", Value: 90 * time.Minute}, {Name: "r", Value: core.ValueRef("k", "a", "b")},
 		}}, "1h30m a, b"}, // English throughout: the outer message falls back to its pattern, a duration of no declared format to value
@@ -156,7 +156,7 @@ func TestPrinterEnglishFieldError(t *testing.T) {
 		core.ErrAtLeast("k", time.Second), core.ErrBetween("k", 0, 100000), core.ErrBetween("k", 0, time.Hour),
 		core.ErrAboveZeroWhen("k", "s", "v"),
 	} {
-		if got, want := en.FieldError(e, nil), e.English(); got != want {
+		if got, want := en.FieldError(e, nil), e.Error(); got != want {
 			t.Errorf("FieldError(%s) = %q, want %q", e.Msg().ID, got, want)
 		}
 	}

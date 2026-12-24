@@ -231,7 +231,7 @@ func TestSettingsSection(t *testing.T) {
 
 	// Invalid: 422 with every problem rendered; nothing written. null is no reset for an int.
 	body = patch("invalid", thingsPath, `{"baseVersion":2,"values":{"count":0}}`, 422, webapi.CodeValidation)
-	if env := decodeAs[envelope](t, body); len(env.Error.Fields) != 1 || env.Error.Fields[0].Code != "core.above_zero" || env.Error.Fields[0].Message != "Count must be above 0." {
+	if env := decodeAs[envelope](t, body); len(env.Error.Fields) != 1 || env.Error.Fields[0].Code != "core.above_zero" || env.Error.Fields[0].Message != "Count: must be above 0." {
 		t.Errorf("invalid = %s", body)
 	}
 	body = patch("null int", thingsPath, `{"baseVersion":2,"values":{"count":null}}`, 422, webapi.CodeValidation)
@@ -247,7 +247,7 @@ func TestSettingsSection(t *testing.T) {
 	body = patch("bad item", thingsPath, `{"baseVersion":2,"values":{"steps":[{"action":"warn"},{"action":"ban"}]}}`,
 		422, webapi.CodeValidation)
 	if env := decodeAs[envelope](t, body); len(env.Error.Fields) != 1 || env.Error.Fields[0].Field != "steps.2.action" ||
-		!strings.HasPrefix(env.Error.Fields[0].Message, "Steps 2: Action ") {
+		!strings.HasPrefix(env.Error.Fields[0].Message, "Steps 2: Action: ") {
 		t.Errorf("bad item = %s", body)
 	}
 	if h.live.Current().Count != 7 || len(h.history("things")) != 2 {
@@ -396,9 +396,9 @@ func TestSettingsSectionLocale(t *testing.T) {
 	h := newSettingsHarness(t, germanCatalogs(t))
 	ck := h.signIn(701, false)
 	for _, tt := range []struct{ lang, want string }{
-		{"", "Count must be above 0."},
-		{"en-GB", "Count must be above 0."},
-		{"xx-YY", "Count must be above 0."},
+		{"", "Count: must be above 0."},
+		{"en-GB", "Count: must be above 0."},
+		{"xx-YY", "Count: must be above 0."},
 		{"de-AT, en;q=0.5", "Count muss größer als 0 sein!"},
 		{"fr, de;q=0.8", "Count muss größer als 0 sein!"},
 	} {

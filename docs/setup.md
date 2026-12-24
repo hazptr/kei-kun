@@ -78,7 +78,7 @@ The required set, for reference:
 | Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` (Send Messages, Read Message History), `autoresp` (all but Attach Files), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge`; `/lock` |
 | Send Messages in Threads | `github`, `tags`, `autoresp`, `levels`, `mod` | replies to issue references, tags, auto responses and level-up announcements in threads; `/lock` |
 | Create Public Threads, Create Private Threads | `mod` | `/lock`: a bot can only change the permissions it has |
-| Manage Messages | `antispam`, `tags`, `autoresp`, `mod` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags and the matched messages of auto responses set to; `/purge` |
+| Manage Messages | `antispam`, `tags`, `autoresp`, `mod` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix commands of tags and the matched messages of auto responses set to; `/purge` |
 | Manage Channels | `mod` | `/slowmode` |
 | Manage Threads | `mod` | `/slowmode`, `/lock` and `/unlock` in a thread; purging a private thread from the dashboard |
 | Kick Members | `mod` | `/kick` |

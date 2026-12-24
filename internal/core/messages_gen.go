@@ -8,165 +8,165 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// MsgAboveZero: "{field} must be above 0"
+// MsgAboveZero: "{field}: must be above 0"
 func MsgAboveZero(field Ref) Msg {
 	return Msg{
 		ID:      "core.above_zero",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be above 0",
+		Pattern: "{field}: must be above 0",
 	}
 }
 
-// MsgAboveZeroWhen: "{field} must be above 0 when {setting} is {value}"
+// MsgAboveZeroWhen: "{field}: must be above 0 when {setting} is {value}"
 func MsgAboveZeroWhen(field, setting, value Ref) Msg {
 	return Msg{
 		ID:      "core.above_zero_when",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}, {Name: "value", Value: value}},
-		Pattern: "{field} must be above 0 when {setting} is {value}",
+		Pattern: "{field}: must be above 0 when {setting} is {value}",
 	}
 }
 
-// MsgAfterQuote: "{field} has text after a closing quote in {input}"
+// MsgAfterQuote: "{field}: has text after a closing quote in {input}"
 func MsgAfterQuote(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.after_quote",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} has text after a closing quote in {input}",
+		Pattern: "{field}: has text after a closing quote in {input}",
 	}
 }
 
-// MsgAtLeast: "{field} must be at least {min, number}"
+// MsgAtLeast: "{field}: must be at least {min, number}"
 func MsgAtLeast(field Ref, min int) Msg {
 	return Msg{
 		ID:      "core.at_least",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "min", Value: min}},
-		Pattern: "{field} must be at least {min, number}",
+		Pattern: "{field}: must be at least {min, number}",
 	}
 }
 
-// MsgAtLeastDuration: "{field} must be at least {min}"
+// MsgAtLeastDuration: "{field}: must be at least {min}"
 func MsgAtLeastDuration(field Ref, min time.Duration) Msg {
 	return Msg{
 		ID:      "core.at_least_duration",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "min", Value: min}},
-		Pattern: "{field} must be at least {min}",
+		Pattern: "{field}: must be at least {min}",
 	}
 }
 
-// MsgAtMostItems: "{field} must have at most {max, plural, one {# item} other {# items}}"
+// MsgAtMostItems: "{field}: must have at most {max, plural, one {# item} other {# items}}"
 func MsgAtMostItems(field Ref, max int) Msg {
 	return Msg{
 		ID:      "core.at_most_items",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
-		Pattern: "{field} must have at most {max, plural, one {# item} other {# items}}",
+		Pattern: "{field}: must have at most {max, plural, one {# item} other {# items}}",
 	}
 }
 
-// MsgBetween: "{field} must be between {low, number} and {high, number}"
+// MsgBetween: "{field}: must be between {low, number} and {high, number}"
 func MsgBetween(field Ref, low, high int) Msg {
 	return Msg{
 		ID:      "core.between",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "low", Value: low}, {Name: "high", Value: high}},
-		Pattern: "{field} must be between {low, number} and {high, number}",
+		Pattern: "{field}: must be between {low, number} and {high, number}",
 	}
 }
 
-// MsgBetweenDuration: "{field} must be between {low} and {high}"
+// MsgBetweenDuration: "{field}: must be between {low} and {high}"
 func MsgBetweenDuration(field Ref, low, high time.Duration) Msg {
 	return Msg{
 		ID:      "core.between_duration",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "low", Value: low}, {Name: "high", Value: high}},
-		Pattern: "{field} must be between {low} and {high}",
+		Pattern: "{field}: must be between {low} and {high}",
 	}
 }
 
-// MsgBlank: "{field} is blank"
+// MsgBlank: "{field}: is blank"
 func MsgBlank(field Ref) Msg {
 	return Msg{
 		ID:      "core.blank",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} is blank",
+		Pattern: "{field}: is blank",
 	}
 }
 
-// MsgBuiltinGroup: "{field} is {input}, a built-in group"
+// MsgBuiltinGroup: "{field}: is {input}, a built-in group"
 func MsgBuiltinGroup(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.builtin_group",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} is {input}, a built-in group",
+		Pattern: "{field}: is {input}, a built-in group",
 	}
 }
 
-// MsgContainsZero: "{field} contains 0"
+// MsgContainsZero: "{field}: contains 0"
 func MsgContainsZero(field Ref) Msg {
 	return Msg{
 		ID:      "core.contains_zero",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} contains 0",
+		Pattern: "{field}: contains 0",
 	}
 }
 
-// MsgControl: "{field} contains a control character other than newline or tab"
+// MsgControl: "{field}: contains a control character other than newline or tab"
 func MsgControl(field Ref) Msg {
 	return Msg{
 		ID:      "core.control",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} contains a control character other than newline or tab",
+		Pattern: "{field}: contains a control character other than newline or tab",
 	}
 }
 
-// MsgDoubleQuote: "{field} contains {input}, which starts with a double quote; use single quotes"
+// MsgDoubleQuote: "{field}: contains {input}, which starts with a double quote; use single quotes"
 func MsgDoubleQuote(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.double_quote",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}, which starts with a double quote; use single quotes",
+		Pattern: "{field}: contains {input}, which starts with a double quote; use single quotes",
 	}
 }
 
-// MsgEmptyEntry: "{field} contains an empty entry"
+// MsgEmptyEntry: "{field}: contains an empty entry"
 func MsgEmptyEntry(field Ref) Msg {
 	return Msg{
 		ID:      "core.empty_entry",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} contains an empty entry",
+		Pattern: "{field}: contains an empty entry",
 	}
 }
 
-// MsgEntryTooLong: "{field} contains an entry over {max, plural, one {# character} other {# characters}}"
+// MsgEntryTooLong: "{field}: contains an entry over {max, plural, one {# character} other {# characters}}"
 func MsgEntryTooLong(field Ref, max int) Msg {
 	return Msg{
 		ID:      "core.entry_too_long",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
-		Pattern: "{field} contains an entry over {max, plural, one {# character} other {# characters}}",
+		Pattern: "{field}: contains an entry over {max, plural, one {# character} other {# characters}}",
 	}
 }
 
-// MsgEntryTwice: "{field} lists {input} twice"
+// MsgEntryTwice: "{field}: lists {input} twice"
 func MsgEntryTwice(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.entry_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} lists {input} twice",
+		Pattern: "{field}: lists {input} twice",
 	}
 }
 
-// MsgFieldText: "{field} {text}"
+// MsgFieldText: "{field}: {text}"
 func MsgFieldText(field Ref, text string) Msg {
 	return Msg{
 		ID:      "core.field_text",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "text", Value: text}},
-		Pattern: "{field} {text}",
+		Pattern: "{field}: {text}",
 	}
 }
 
-// MsgForbiddenChar: "{field} must not contain {input}"
+// MsgForbiddenChar: "{field}: must not contain {input}"
 func MsgForbiddenChar(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.forbidden_char",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} must not contain {input}",
+		Pattern: "{field}: must not contain {input}",
 	}
 }
 
@@ -221,12 +221,12 @@ func MsgHealthRatio(n, of int) Msg {
 	}
 }
 
-// MsgHoldsEveryone: "{field} holds @everyone"
+// MsgHoldsEveryone: "{field}: holds @everyone"
 func MsgHoldsEveryone(field Ref) Msg {
 	return Msg{
 		ID:      "core.holds_everyone",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} holds @everyone",
+		Pattern: "{field}: holds @everyone",
 	}
 }
 
@@ -248,12 +248,12 @@ func MsgItemField(setting Msg, n int, item Msg) Msg {
 	}
 }
 
-// MsgLeadingChar: "{field} must not start with {input}"
+// MsgLeadingChar: "{field}: must not start with {input}"
 func MsgLeadingChar(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.leading_char",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} must not start with {input}",
+		Pattern: "{field}: must not start with {input}",
 	}
 }
 
@@ -266,30 +266,30 @@ func MsgList(head, tail Msg) Msg {
 	}
 }
 
-// MsgListNotID: "{field} contains {input}, not an ID"
+// MsgListNotID: "{field}: contains {input}, not an ID"
 func MsgListNotID(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.list_not_id",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}, not an ID",
+		Pattern: "{field}: contains {input}, not an ID",
 	}
 }
 
-// MsgListNotName: "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)"
+// MsgListNotName: "{field}: contains {input}, not a name (a-z, 0-9, -, _ and .)"
 func MsgListNotName(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.list_not_name",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)",
+		Pattern: "{field}: contains {input}, not a name (a-z, 0-9, -, _ and .)",
 	}
 }
 
-// MsgListedTwice: "{field} lists {id} twice"
+// MsgListedTwice: "{field}: lists {id} twice"
 func MsgListedTwice(field Ref, id snowflake.ID) Msg {
 	return Msg{
 		ID:      "core.listed_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "id", Value: id}},
-		Pattern: "{field} lists {id} twice",
+		Pattern: "{field}: lists {id} twice",
 	}
 }
 
@@ -302,39 +302,39 @@ func MsgMissingPermission(permission string) Msg {
 	}
 }
 
-// MsgNameTwice: "{field} lists {name} twice"
+// MsgNameTwice: "{field}: lists {name} twice"
 func MsgNameTwice(field Ref, name Quoted) Msg {
 	return Msg{
 		ID:      "core.name_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "name", Value: name}},
-		Pattern: "{field} lists {name} twice",
+		Pattern: "{field}: lists {name} twice",
 	}
 }
 
-// MsgNeedsQuotes: "{field} contains {input}; quote a value containing ="
+// MsgNeedsQuotes: "{field}: contains {input}; quote a value containing ="
 func MsgNeedsQuotes(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.needs_quotes",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}; quote a value containing =",
+		Pattern: "{field}: contains {input}; quote a value containing =",
 	}
 }
 
-// MsgNoSuchField: "{field} has no field {input}"
+// MsgNoSuchField: "{field}: has no field {input}"
 func MsgNoSuchField(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.no_such_field",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} has no field {input}",
+		Pattern: "{field}: has no field {input}",
 	}
 }
 
-// MsgNotAccessID: "{field} must be an ID of a-z, 0-9, _ and ., not {input}"
+// MsgNotAccessID: "{field}: must be an ID of a-z, 0-9, _ and ., not {input}"
 func MsgNotAccessID(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.not_access_id",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} must be an ID of a-z, 0-9, _ and ., not {input}",
+		Pattern: "{field}: must be an ID of a-z, 0-9, _ and ., not {input}",
 	}
 }
 
@@ -346,219 +346,219 @@ func MsgNotAllowed() Msg {
 	}
 }
 
-// MsgNotAssignment: "{field} contains {input}, not field=value"
+// MsgNotAssignment: "{field}: contains {input}, not field=value"
 func MsgNotAssignment(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.not_assignment",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}, not field=value",
+		Pattern: "{field}: contains {input}, not field=value",
 	}
 }
 
-// MsgNotBool: "{field} must be true or false"
+// MsgNotBool: "{field}: must be true or false"
 func MsgNotBool(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_bool",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be true or false",
+		Pattern: "{field}: must be true or false",
 	}
 }
 
-// MsgNotChoice: "{field} must be one of {choices}"
+// MsgNotChoice: "{field}: must be one of {choices}"
 func MsgNotChoice(field, choices Ref) Msg {
 	return Msg{
 		ID:      "core.not_choice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "choices", Value: choices}},
-		Pattern: "{field} must be one of {choices}",
+		Pattern: "{field}: must be one of {choices}",
 	}
 }
 
-// MsgNotColor: "{field} must be a color like #ffaa00"
+// MsgNotColor: "{field}: must be a color like #ffaa00"
 func MsgNotColor(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_color",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a color like #ffaa00",
+		Pattern: "{field}: must be a color like #ffaa00",
 	}
 }
 
-// MsgNotDuration: "{field} must be a duration (30s, 1h30m, 7d)"
+// MsgNotDuration: "{field}: must be a duration (30s, 1h30m, 7d)"
 func MsgNotDuration(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_duration",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a duration (30s, 1h30m, 7d)",
+		Pattern: "{field}: must be a duration (30s, 1h30m, 7d)",
 	}
 }
 
-// MsgNotGithubRepo: "{field} must be a GitHub repository as owner/name"
+// MsgNotGithubRepo: "{field}: must be a GitHub repository as owner/name"
 func MsgNotGithubRepo(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_github_repo",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a GitHub repository as owner/name",
+		Pattern: "{field}: must be a GitHub repository as owner/name",
 	}
 }
 
-// MsgNotGroupID: "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}"
+// MsgNotGroupID: "{field}: must be 1 to 32 of a-z, 0-9 and -, not {input}"
 func MsgNotGroupID(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.not_group_id",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}",
+		Pattern: "{field}: must be 1 to 32 of a-z, 0-9 and -, not {input}",
 	}
 }
 
-// MsgNotHTTPSURL: "{field} must be an https URL with a host and no user info or fragment"
+// MsgNotHTTPSURL: "{field}: must be an https URL with a host and no user info or fragment"
 func MsgNotHTTPSURL(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_https_url",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be an https URL with a host and no user info or fragment",
+		Pattern: "{field}: must be an https URL with a host and no user info or fragment",
 	}
 }
 
-// MsgNotID: "{field} must be an ID, not {input}"
+// MsgNotID: "{field}: must be an ID, not {input}"
 func MsgNotID(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.not_id",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} must be an ID, not {input}",
+		Pattern: "{field}: must be an ID, not {input}",
 	}
 }
 
-// MsgNotIDList: "{field} must be a list of IDs as decimal strings"
+// MsgNotIDList: "{field}: must be a list of IDs as decimal strings"
 func MsgNotIDList(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_id_list",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a list of IDs as decimal strings",
+		Pattern: "{field}: must be a list of IDs as decimal strings",
 	}
 }
 
-// MsgNotIDOrNull: "{field} must be an ID as a decimal string, or null"
+// MsgNotIDOrNull: "{field}: must be an ID as a decimal string, or null"
 func MsgNotIDOrNull(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_id_or_null",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be an ID as a decimal string, or null",
+		Pattern: "{field}: must be an ID as a decimal string, or null",
 	}
 }
 
-// MsgNotInt: "{field} must be a whole number"
+// MsgNotInt: "{field}: must be a whole number"
 func MsgNotInt(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_int",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a whole number",
+		Pattern: "{field}: must be a whole number",
 	}
 }
 
-// MsgNotIssueForm: "{field} must be an issue form as owner/name/file.yml"
+// MsgNotIssueForm: "{field}: must be an issue form as owner/name/file.yml"
 func MsgNotIssueForm(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_issue_form",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be an issue form as owner/name/file.yml",
+		Pattern: "{field}: must be an issue form as owner/name/file.yml",
 	}
 }
 
-// MsgNotLanguage: "{field} contains {input}, not a language code"
+// MsgNotLanguage: "{field}: contains {input}, not a language code"
 func MsgNotLanguage(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.not_language",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains {input}, not a language code",
+		Pattern: "{field}: contains {input}, not a language code",
 	}
 }
 
-// MsgNotLowercase: "{field} must be lower case"
+// MsgNotLowercase: "{field}: must be lower case"
 func MsgNotLowercase(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_lowercase",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be lower case",
+		Pattern: "{field}: must be lower case",
 	}
 }
 
-// MsgNotNameList: "{field} must be a list of names as strings"
+// MsgNotNameList: "{field}: must be a list of names as strings"
 func MsgNotNameList(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_name_list",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a list of names as strings",
+		Pattern: "{field}: must be a list of names as strings",
 	}
 }
 
-// MsgNotPageURL: "{field} must be an https URL with a host and no user info, with {placeholder} outside the host"
+// MsgNotPageURL: "{field}: must be an https URL with a host and no user info, with {placeholder} outside the host"
 func MsgNotPageURL(field Ref, placeholder Quoted) Msg {
 	return Msg{
 		ID:      "core.not_page_url",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "placeholder", Value: placeholder}},
-		Pattern: "{field} must be an https URL with a host and no user info, with {placeholder} outside the host",
+		Pattern: "{field}: must be an https URL with a host and no user info, with {placeholder} outside the host",
 	}
 }
 
-// MsgNotRecords: "{field} must be a list of items"
+// MsgNotRecords: "{field}: must be a list of items"
 func MsgNotRecords(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_records",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a list of items",
+		Pattern: "{field}: must be a list of items",
 	}
 }
 
-// MsgNotString: "{field} must be a string"
+// MsgNotString: "{field}: must be a string"
 func MsgNotString(field Ref) Msg {
 	return Msg{
 		ID:      "core.not_string",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be a string",
+		Pattern: "{field}: must be a string",
 	}
 }
 
-// MsgPadded: "{field} starts or ends with whitespace"
+// MsgPadded: "{field}: starts or ends with whitespace"
 func MsgPadded(field Ref) Msg {
 	return Msg{
 		ID:      "core.padded",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} starts or ends with whitespace",
+		Pattern: "{field}: starts or ends with whitespace",
 	}
 }
 
-// MsgRequiredWhen: "{field} must be set when {setting} is {value}"
+// MsgRequiredWhen: "{field}: must be set when {setting} is {value}"
 func MsgRequiredWhen(field, setting, value Ref) Msg {
 	return Msg{
 		ID:      "core.required_when",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}, {Name: "value", Value: value}},
-		Pattern: "{field} must be set when {setting} is {value}",
+		Pattern: "{field}: must be set when {setting} is {value}",
 	}
 }
 
-// MsgRequiredWithout: "{field} must be set when {setting} is unset"
+// MsgRequiredWithout: "{field}: must be set when {setting} is unset"
 func MsgRequiredWithout(field, setting Ref) Msg {
 	return Msg{
 		ID:      "core.required_without",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}},
-		Pattern: "{field} must be set when {setting} is unset",
+		Pattern: "{field}: must be set when {setting} is unset",
 	}
 }
 
-// MsgSameKey: "{field} is the same as in item {n}"
+// MsgSameKey: "{field}: is the same as in item {n}"
 func MsgSameKey(field Ref, n int) Msg {
 	return Msg{
 		ID:      "core.same_key",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "n", Value: n}},
-		Pattern: "{field} is the same as in item {n}",
+		Pattern: "{field}: is the same as in item {n}",
 	}
 }
 
-// MsgSetTwice: "{field} sets {input} twice"
+// MsgSetTwice: "{field}: sets {input} twice"
 func MsgSetTwice(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.set_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} sets {input} twice",
+		Pattern: "{field}: sets {input} twice",
 	}
 }
 
@@ -571,56 +571,56 @@ func MsgText(text string) Msg {
 	}
 }
 
-// MsgTooLong: "{field} must be at most {max, plural, one {# character} other {# characters}}"
+// MsgTooLong: "{field}: must be at most {max, plural, one {# character} other {# characters}}"
 func MsgTooLong(field Ref, max int) Msg {
 	return Msg{
 		ID:      "core.too_long",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
-		Pattern: "{field} must be at most {max, plural, one {# character} other {# characters}}",
+		Pattern: "{field}: must be at most {max, plural, one {# character} other {# characters}}",
 	}
 }
 
-// MsgUndefinedGroup: "{field} names {group}, no group"
+// MsgUndefinedGroup: "{field}: {group} is no group"
 func MsgUndefinedGroup(field Ref, group Quoted) Msg {
 	return Msg{
 		ID:      "core.undefined_group",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "group", Value: group}},
-		Pattern: "{field} names {group}, no group",
+		Pattern: "{field}: {group} is no group",
 	}
 }
 
-// MsgUnknownPlaceholder: "{field} contains the unknown placeholder {input}"
+// MsgUnknownPlaceholder: "{field}: contains the unknown placeholder {input}"
 func MsgUnknownPlaceholder(field Ref, input Quoted) Msg {
 	return Msg{
 		ID:      "core.unknown_placeholder",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
-		Pattern: "{field} contains the unknown placeholder {input}",
+		Pattern: "{field}: contains the unknown placeholder {input}",
 	}
 }
 
-// MsgUnknownSetting: "{field} is not a setting"
+// MsgUnknownSetting: "{field}: is not a setting"
 func MsgUnknownSetting(field Ref) Msg {
 	return Msg{
 		ID:      "core.unknown_setting",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} is not a setting",
+		Pattern: "{field}: is not a setting",
 	}
 }
 
-// MsgUnset: "{field} must be set"
+// MsgUnset: "{field}: must be set"
 func MsgUnset(field Ref) Msg {
 	return Msg{
 		ID:      "core.unset",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} must be set",
+		Pattern: "{field}: must be set",
 	}
 }
 
-// MsgUnterminatedQuote: "{field} has an unclosed quote"
+// MsgUnterminatedQuote: "{field}: has an unclosed quote"
 func MsgUnterminatedQuote(field Ref) Msg {
 	return Msg{
 		ID:      "core.unterminated_quote",
 		Args:    []Arg{{Name: "field", Value: field}},
-		Pattern: "{field} has an unclosed quote",
+		Pattern: "{field}: has an unclosed quote",
 	}
 }

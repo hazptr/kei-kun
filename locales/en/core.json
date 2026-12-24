@@ -6,82 +6,82 @@
     "description": "Field error about the settings group as a whole, from outside the catalog: an error's text as it is, passed in as an argument and never translated.",
     "placeholders": { "text": { "type": "String" } }
   },
-  "field_text": "{field} {text}",
+  "field_text": "{field}: {text}",
   "@field_text": {
     "description": "Field error about one setting, from outside the catalog: the setting, then an error's text as it is, passed in as an argument and never translated.",
     "placeholders": { "field": { "type": "Ref" }, "text": { "type": "String" } }
   },
-  "unset": "{field} must be set",
+  "unset": "{field}: must be set",
   "@unset": {
     "description": "Field error: the setting has no value and needs one.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_bool": "{field} must be true or false",
+  "not_bool": "{field}: must be true or false",
   "@not_bool": {
     "description": "Field error: a stored value isn't a boolean.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_int": "{field} must be a whole number",
+  "not_int": "{field}: must be a whole number",
   "@not_int": {
     "description": "Field error: the value isn't a whole number.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_duration": "{field} must be a duration (30s, 1h30m, 7d)",
+  "not_duration": "{field}: must be a duration (30s, 1h30m, 7d)",
   "@not_duration": {
     "description": "Field error: the value isn't a duration; the examples are value syntax and stay as written.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_string": "{field} must be a string",
+  "not_string": "{field}: must be a string",
   "@not_string": {
     "description": "Field error: a stored value isn't a string.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_id_or_null": "{field} must be an ID as a decimal string, or null",
+  "not_id_or_null": "{field}: must be an ID as a decimal string, or null",
   "@not_id_or_null": {
     "description": "Field error: a stored ID is neither a decimal string nor null.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_id_list": "{field} must be a list of IDs as decimal strings",
+  "not_id_list": "{field}: must be a list of IDs as decimal strings",
   "@not_id_list": {
     "description": "Field error: a stored list isn't a list of decimal strings.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_name_list": "{field} must be a list of names as strings",
+  "not_name_list": "{field}: must be a list of names as strings",
   "@not_name_list": {
     "description": "Field error: a stored list isn't a list of strings (names: group IDs).",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "list_not_name": "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)",
+  "list_not_name": "{field}: contains {input}, not a name (a-z, 0-9, -, _ and .)",
   "@list_not_name": {
     "description": "Field error: an entry of the list, the input, isn't a name: lower-case letters, digits, hyphens, underscores and dots, at most 64; the characters are value syntax and stay as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "undefined_group": "{field} names {group}, no group",
+  "undefined_group": "{field}: {group} is no group",
   "@undefined_group": {
     "description": "Field error (access settings): a grant or scope names a role group ID that no group has; group is the ID as written.",
     "placeholders": { "field": { "type": "Ref" }, "group": { "type": "Quoted" } }
   },
-  "holds_everyone": "{field} holds @everyone",
+  "holds_everyone": "{field}: holds @everyone",
   "@holds_everyone": {
     "description": "Field error (access settings): the Staff or Moderators roles include @everyone, the role every member has; @everyone stays as written.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_group_id": "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}",
+  "not_group_id": "{field}: must be 1 to 32 of a-z, 0-9 and -, not {input}",
   "@not_group_id": {
     "description": "Field error (access settings): a custom group's ID isn't 1 to 32 lower-case letters, digits or hyphens; the characters are value syntax and stay as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "builtin_group": "{field} is {input}, a built-in group",
+  "builtin_group": "{field}: is {input}, a built-in group",
   "@builtin_group": {
     "description": "Field error (access settings): a custom group takes the ID of a built-in group (staff, moderators).",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "not_access_id": "{field} must be an ID of a-z, 0-9, _ and ., not {input}",
+  "not_access_id": "{field}: must be an ID of a-z, 0-9, _ and ., not {input}",
   "@not_access_id": {
     "description": "Field error (access settings): a grant's capability or a scope record's scope isn't written as an ID (tags.manage); the characters are value syntax and stay as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "name_twice": "{field} lists {name} twice",
+  "name_twice": "{field}: lists {name} twice",
   "@name_twice": {
     "description": "Field error: a list of names (role group IDs) holds one twice; name is the ID as written.",
     "placeholders": { "field": { "type": "Ref" }, "name": { "type": "Quoted" } }
@@ -95,219 +95,219 @@
     "description": "Ephemeral reply when the member holds the bot's grant for an action but lacks the Discord permission it also needs (Ban Members); permission is Discord's name for it, in English.",
     "placeholders": { "permission": { "type": "String" } }
   },
-  "blank": "{field} is blank",
+  "blank": "{field}: is blank",
   "@blank": {
     "description": "Field error: the text is only white space.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "padded": "{field} starts or ends with whitespace",
+  "padded": "{field}: starts or ends with whitespace",
   "@padded": {
     "description": "Field error: the text starts or ends with white space.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "control": "{field} contains a control character other than newline or tab",
+  "control": "{field}: contains a control character other than newline or tab",
   "@control": {
     "description": "Field error: the text holds a control character other than newline or tab.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "too_long": "{field} must be at most {max, plural, one {# character} other {# characters}}",
+  "too_long": "{field}: must be at most {max, plural, one {# character} other {# characters}}",
   "@too_long": {
     "description": "Field error: the text is longer than the limit.",
     "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
   },
-  "not_choice": "{field} must be one of {choices}",
+  "not_choice": "{field}: must be one of {choices}",
   "@not_choice": {
     "description": "Field error: the value isn't one of the setting's choices, listed.",
     "placeholders": { "field": { "type": "Ref" }, "choices": { "type": "Ref" } }
   },
-  "not_id": "{field} must be an ID, not {input}",
+  "not_id": "{field}: must be an ID, not {input}",
   "@not_id": {
     "description": "Field error: the input isn't an ID.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "list_not_id": "{field} contains {input}, not an ID",
+  "list_not_id": "{field}: contains {input}, not an ID",
   "@list_not_id": {
     "description": "Field error: an entry of the list, the input, isn't an ID.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "contains_zero": "{field} contains 0",
+  "contains_zero": "{field}: contains 0",
   "@contains_zero": {
     "description": "Field error: the list holds the ID 0.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "listed_twice": "{field} lists {id} twice",
+  "listed_twice": "{field}: lists {id} twice",
   "@listed_twice": {
     "description": "Field error: the list holds one role or channel twice, by name or ID.",
     "placeholders": { "field": { "type": "Ref" }, "id": { "type": "ID" } }
   },
-  "above_zero": "{field} must be above 0",
+  "above_zero": "{field}: must be above 0",
   "@above_zero": {
     "description": "Field error: the number or duration must be above 0.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "at_least": "{field} must be at least {min, number}",
+  "at_least": "{field}: must be at least {min, number}",
   "@at_least": {
     "description": "Field error: a whole number is below its lower bound, a number. The same text as at_least_duration, whose bound is a duration.",
     "placeholders": { "field": { "type": "Ref" }, "min": { "type": "int" } }
   },
-  "at_least_duration": "{field} must be at least {min}",
+  "at_least_duration": "{field}: must be at least {min}",
   "@at_least_duration": {
     "description": "Field error: a duration is below its lower bound, a duration as written in settings (1d12h). The same text as at_least, whose bound is a number.",
     "placeholders": { "field": { "type": "Ref" }, "min": { "type": "Duration", "format": "value" } }
   },
-  "between": "{field} must be between {low, number} and {high, number}",
+  "between": "{field}: must be between {low, number} and {high, number}",
   "@between": {
     "description": "Field error: a whole number is outside its range, both bounds included, numbers. The same text as between_duration, whose bounds are durations.",
     "placeholders": { "field": { "type": "Ref" }, "low": { "type": "int" }, "high": { "type": "int" } }
   },
-  "between_duration": "{field} must be between {low} and {high}",
+  "between_duration": "{field}: must be between {low} and {high}",
   "@between_duration": {
     "description": "Field error: a duration is outside its range, both bounds included, durations as written in settings (1d12h). The same text as between, whose bounds are numbers.",
     "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
   },
-  "above_zero_when": "{field} must be above 0 when {setting} is {value}",
+  "above_zero_when": "{field}: must be above 0 when {setting} is {value}",
   "@above_zero_when": {
     "description": "Field error: the value must be above 0 while another setting has the value named.",
     "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
   },
-  "not_records": "{field} must be a list of items",
+  "not_records": "{field}: must be a list of items",
   "@not_records": {
     "description": "Field error: a records setting's value isn't a list of items (JSON objects), or is null in a change.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "at_most_items": "{field} must have at most {max, plural, one {# item} other {# items}}",
+  "at_most_items": "{field}: must have at most {max, plural, one {# item} other {# items}}",
   "@at_most_items": {
     "description": "Field error: a list setting holds more items than its limit.",
     "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
   },
-  "not_assignment": "{field} contains {input}, not field=value",
+  "not_assignment": "{field}: contains {input}, not field=value",
   "@not_assignment": {
     "description": "Field error about one item of a records setting: a word of its text is neither the first field's value nor field=value; field=value is value syntax and stays as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "no_such_field": "{field} has no field {input}",
+  "no_such_field": "{field}: has no field {input}",
   "@no_such_field": {
     "description": "Field error about one item of a records setting: its text names a field items don't have.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "set_twice": "{field} sets {input} twice",
+  "set_twice": "{field}: sets {input} twice",
   "@set_twice": {
     "description": "Field error about one item of a records setting: it gives one of its fields twice.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "unterminated_quote": "{field} has an unclosed quote",
+  "unterminated_quote": "{field}: has an unclosed quote",
   "@unterminated_quote": {
     "description": "Field error about one item of a records setting: its text opens a single quote and never closes it.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "after_quote": "{field} has text after a closing quote in {input}",
+  "after_quote": "{field}: has text after a closing quote in {input}",
   "@after_quote": {
     "description": "Field error about one item of a records setting: a word of its text goes on after its closing single quote; input is the word as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "double_quote": "{field} contains {input}, which starts with a double quote; use single quotes",
+  "double_quote": "{field}: contains {input}, which starts with a double quote; use single quotes",
   "@double_quote": {
     "description": "Field error about one item of a records setting: a word or value of its text starts with a double quote, which the text form reserves; single quotes quote a value.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "needs_quotes": "{field} contains {input}; quote a value containing =",
+  "needs_quotes": "{field}: contains {input}; quote a value containing =",
   "@needs_quotes": {
     "description": "Field error about one item of a records setting: a word holds = but what comes before it isn't a field name, so it is most likely a value (a URL) that needs single quotes.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "same_key": "{field} is the same as in item {n}",
+  "same_key": "{field}: is the same as in item {n}",
   "@same_key": {
     "description": "Field error about one field of one item of a records setting: the field identifies its item, and an earlier item, numbered n from 1, has the same value.",
     "placeholders": { "field": { "type": "Ref" }, "n": { "type": "int" } }
   },
-  "required_when": "{field} must be set when {setting} is {value}",
+  "required_when": "{field}: must be set when {setting} is {value}",
   "@required_when": {
     "description": "Field error: the setting has no value and needs one while another setting has the value named.",
     "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
   },
-  "required_without": "{field} must be set when {setting} is unset",
+  "required_without": "{field}: must be set when {setting} is unset",
   "@required_without": {
     "description": "Field error: the setting has no value, and neither has the other setting named; one of the two must be set.",
     "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" } }
   },
-  "unknown_placeholder": "{field} contains the unknown placeholder {input}",
+  "unknown_placeholder": "{field}: contains the unknown placeholder {input}",
   "@unknown_placeholder": {
     "description": "Field error: a template names a placeholder that doesn't exist; input is the placeholder as written, braces included.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "unknown_setting": "{field} is not a setting",
+  "unknown_setting": "{field}: is not a setting",
   "@unknown_setting": {
     "description": "Field error: the stored document holds a key that no setting of the group has; the key is ignored.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_https_url": "{field} must be an https URL with a host and no user info or fragment",
+  "not_https_url": "{field}: must be an https URL with a host and no user info or fragment",
   "@not_https_url": {
     "description": "Field error: the value isn't an absolute https URL with a host, or it holds user info (user:password@) or a fragment (#…); https, user info and fragment are URL terms.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_page_url": "{field} must be an https URL with a host and no user info, with {placeholder} outside the host",
+  "not_page_url": "{field}: must be an https URL with a host and no user info, with {placeholder} outside the host",
   "@not_page_url": {
     "description": "Field error: a link template isn't an absolute https URL with a host, holds user info (user:password@), lacks the placeholder named, or has it in the host; placeholder is the placeholder as written, braces included; https, user info and host are URL terms.",
     "placeholders": { "field": { "type": "Ref" }, "placeholder": { "type": "Quoted" } }
   },
-  "not_color": "{field} must be a color like #ffaa00",
+  "not_color": "{field}: must be a color like #ffaa00",
   "@not_color": {
     "description": "Field error: the text isn't a color as # and six hexadecimal digits; keep #ffaa00 as it is.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "forbidden_char": "{field} must not contain {input}",
+  "forbidden_char": "{field}: must not contain {input}",
   "@forbidden_char": {
     "description": "Field error: the text holds a character the setting refuses; input is the character as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "not_language": "{field} contains {input}, not a language code",
+  "not_language": "{field}: contains {input}, not a language code",
   "@not_language": {
     "description": "Field error: an entry of a list of language codes (letters, digits and hyphens, at most 20) isn't one; input is the entry as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "not_github_repo": "{field} must be a GitHub repository as owner/name",
+  "not_github_repo": "{field}: must be a GitHub repository as owner/name",
   "@not_github_repo": {
     "description": "Field error: the value isn't a GitHub repository written as owner/name (the owner's login, a slash, the repository's name); owner/name is value syntax and stays as written.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_issue_form": "{field} must be an issue form as owner/name/file.yml",
+  "not_issue_form": "{field}: must be an issue form as owner/name/file.yml",
   "@not_issue_form": {
     "description": "Field error: the value isn't a GitHub issue form written as the repository in lower case, a slash and the form's file name; owner/name/file.yml is value syntax and stays as written.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "not_lowercase": "{field} must be lower case",
+  "not_lowercase": "{field}: must be lower case",
   "@not_lowercase": {
     "description": "Field error: the text holds an upper-case letter; the setting is stored in lower case.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "leading_char": "{field} must not start with {input}",
+  "leading_char": "{field}: must not start with {input}",
   "@leading_char": {
     "description": "Field error: the text starts with a character the setting allows only after the first; input is the character as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
-  "empty_entry": "{field} contains an empty entry",
+  "empty_entry": "{field}: contains an empty entry",
   "@empty_entry": {
     "description": "Field error: a list written as text, its entries separated by a character, has an entry that is empty or only white space.",
     "placeholders": { "field": { "type": "Ref" } }
   },
-  "entry_too_long": "{field} contains an entry over {max, plural, one {# character} other {# characters}}",
+  "entry_too_long": "{field}: contains an entry over {max, plural, one {# character} other {# characters}}",
   "@entry_too_long": {
     "description": "Field error: an entry of a list written as text is longer than the limit for one entry.",
     "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
   },
-  "entry_twice": "{field} lists {input} twice",
+  "entry_twice": "{field}: lists {input} twice",
   "@entry_twice": {
     "description": "Field error: a list written as text holds one entry twice, compared ignoring case; input is the later entry as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
   "item": "{setting} {n}",
   "@item": {
-    "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2 sets …\"): the setting, then the item's position from 1.",
+    "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2: sets …\"): the setting, then the item's position from 1.",
     "placeholders": { "setting": { "type": "Msg" }, "n": { "type": "int" } }
   },
   "item_field": "{setting} {n}: {item}",
   "@item_field": {
-    "description": "The name of one field of one item of a records setting, used as a field error's subject (\"Steps 2: Duration must be …\"): the setting, the item's position from 1, the item's field.",
+    "description": "The name of one field of one item of a records setting, used as a field error's subject (\"Steps 2: Duration: must be …\"): the setting, the item's position from 1, the item's field.",
     "placeholders": { "setting": { "type": "Msg" }, "n": { "type": "int" }, "item": { "type": "Msg" } }
   },
   "list": "{head}, {tail}",

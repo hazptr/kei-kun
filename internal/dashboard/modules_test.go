@@ -88,7 +88,7 @@ func TestModulesRoute(t *testing.T) {
 		`"problems":[],"silent":[],"posting":null,"group":"","offNote":"","onNote":""},` +
 		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
 		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":"","onNote":""}],` +
-		`"problems":["bogus is not a setting"],` +
+		`"problems":["bogus: is not a setting"],` +
 		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null}]}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`
 	if rec.Code != http.StatusOK || rec.Body.String() != want {

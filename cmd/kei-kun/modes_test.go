@@ -112,7 +112,7 @@ func TestFeatureModes(t *testing.T) {
 		},
 		{
 			name: "on with problems", mode: core.ModeOn, kind: "plain",
-			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "down antispam.x bad",
+			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "down antispam.x: bad",
 		},
 		{name: "on", mode: core.ModeOn, kind: "plain", wantBuilt: true},
 		{name: "shadow", mode: core.ModeShadow, kind: "shadow", wantBuilt: true},

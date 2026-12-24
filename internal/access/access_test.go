@@ -316,7 +316,7 @@ func TestValidate(t *testing.T) {
 		{"built-in group ID", Settings{Groups: []Group{group("staff", "A")}}, `groups.1.id: is "staff", a built-in group`},
 		{"repeated group ID", Settings{Groups: []Group{group("a", "A"), group("a", "B")}}, "groups.2.id: is the same as in item 1"},
 		{"names unique case-insensitively", Settings{Groups: []Group{group("a", "Helpers"), group("b", "HELPERS")}}, "groups.2.name: is the same as in item 1"},
-		{"undefined group", Settings{Grants: []GrantRecord{{Capability: "mod.ban", Groups: []string{"helpers"}}}}, `grants.1.groups: names "helpers", no group`},
+		{"undefined group", Settings{Grants: []GrantRecord{{Capability: "mod.ban", Groups: []string{"helpers"}}}}, `grants.1.groups: "helpers" is no group`},
 		{"group named twice", Settings{Scopes: []ScopeRecord{{Scope: "a.b", Groups: []string{"staff", "staff"}}}}, `scopes.1.groups: lists "staff" twice`},
 		{"two grants for one capability", Settings{Grants: []GrantRecord{{Capability: "mod.ban"}, {Capability: "mod.ban"}}}, "grants.2.capability: is the same as in item 1"},
 		{"two records for one scope", Settings{Scopes: []ScopeRecord{{Scope: "a.b"}, {Scope: "a.b"}}}, "scopes.2.scope: is the same as in item 1"},

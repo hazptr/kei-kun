@@ -266,37 +266,34 @@ func TestCheckRoles(t *testing.T) {
 	}
 }
 
-// TestFieldError is both English forms: Error with "key:", English with the key in the sentence;
-// numbers in a plural or number placeholder grouped, durations in settings syntax.
+// TestFieldError: the English form, the key before a colon; numbers in a plural or number
+// placeholder grouped, durations in settings syntax.
 func TestFieldError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		err           core.FieldError
-		want, english string
+		err  core.FieldError
+		want string
 	}{
-		{core.ErrAboveZero("dup_window"), "dup_window: must be above 0", "dup_window must be above 0"},
-		{core.TextError("group-level"), "group-level", "group-level"},
-		{core.TextError("100% {as} it is"), "100% {as} it is", "100% {as} it is"},
-		{core.ErrText("count", "bad"), "count: bad", "count bad"},
+		{core.ErrAboveZero("dup_window"), "dup_window: must be above 0"},
+		{core.TextError("group-level"), "group-level"},
+		{core.TextError("100% {as} it is"), "100% {as} it is"},
+		{core.ErrText("count", "bad"), "count: bad"},
 		{
 			core.ErrAboveZeroWhen("delete", "action", "softban"),
-			"delete: must be above 0 when action is softban", "delete must be above 0 when action is softban",
+			"delete: must be above 0 when action is softban",
 		},
-		{core.ErrNotChoice("mode", "a", "b", "c"), "mode: must be one of a, b, c", "mode must be one of a, b, c"},
-		{core.ErrListNotID("ids", `x"y`), `ids: contains "x\"y", not an ID`, `ids contains "x\"y", not an ID`},
-		{core.ErrBetween("span", 0, 7*duration.Day), "span: must be between 0 and 1w", "span must be between 0 and 1w"},
-		{core.ErrBetween("n", 1, 2000), "n: must be between 1 and 2,000", "n must be between 1 and 2,000"},
-		{core.ErrAtLeast("n", 10000), "n: must be at least 10,000", "n must be at least 10,000"},
-		{core.ErrListedTwice("roles", 1<<62), "roles: lists 4611686018427387904 twice", "roles lists 4611686018427387904 twice"},
-		{core.ErrTooLong("note", 1), "note: must be at most 1 character", "note must be at most 1 character"},
-		{core.ErrTooLong("note", 2000), "note: must be at most 2,000 characters", "note must be at most 2,000 characters"},
+		{core.ErrNotChoice("mode", "a", "b", "c"), "mode: must be one of a, b, c"},
+		{core.ErrListNotID("ids", `x"y`), `ids: contains "x\"y", not an ID`},
+		{core.ErrBetween("span", 0, 7*duration.Day), "span: must be between 0 and 1w"},
+		{core.ErrBetween("n", 1, 2000), "n: must be between 1 and 2,000"},
+		{core.ErrAtLeast("n", 10000), "n: must be at least 10,000"},
+		{core.ErrListedTwice("roles", 1<<62), "roles: lists 4611686018427387904 twice"},
+		{core.ErrTooLong("note", 1), "note: must be at most 1 character"},
+		{core.ErrTooLong("note", 2000), "note: must be at most 2,000 characters"},
 	}
 	for _, tt := range tests {
 		if got := tt.err.Error(); got != tt.want {
 			t.Errorf("Error() = %q, want %q", got, tt.want)
-		}
-		if got := tt.err.English(); got != tt.english {
-			t.Errorf("English() = %q, want %q", got, tt.english)
 		}
 	}
 }
@@ -319,18 +316,15 @@ func TestFieldErrorWithField(t *testing.T) {
 	}
 	middle := core.ErrAboveZeroWhen("", "mode", "b")
 	tests := []struct {
-		err          core.FieldError
-		cli, english string
+		err core.FieldError
+		cli string
 	}{
-		{core.ErrUnset(""), "must be set", "must be set"},
-		{core.FieldError{}, "", ""},
+		{core.ErrUnset(""), "must be set"},
+		{core.FieldError{}, ""},
 	}
 	for _, tt := range tests {
 		if got := tt.err.Error(); got != tt.cli {
 			t.Errorf("Error() = %q, want %q", got, tt.cli)
-		}
-		if got := tt.err.English(); got != tt.english {
-			t.Errorf("English() = %q, want %q", got, tt.english)
 		}
 	}
 	reorder := func(m core.Msg) string {

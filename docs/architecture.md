@@ -364,7 +364,7 @@ Registered today, in this order (the order of `/status`): `logpost` (job `send`,
 `botprofile` (jobs `presence` and `description`, health), `status` (`/status`), `healthcheck` (job `report`),
 `permissions` (health), `cmdsync` (listener: `GuildJoin`, `GuildReady`, `GuildLeave`; job `sync`; health;
 limits: 4 MiB of queue) and, when
-`DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve`, `sweep` and `self`, health). The chain is `antispam`, then `tags` (prefix calls, claimed), then `autoresp` (one rule per message, claimed), then `github` (references and hints, after every step that answers messages; it skips claimed messages, but for the issues they name for fixed replies), then `levels` (last: XP for every message anti-spam lets through). `modlog` and `sticky` observe `GuildMessageCreate` beside the chain, so
+`DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve`, `sweep` and `self`, health). The chain is `antispam`, then `tags` (prefix commands, claimed), then `autoresp` (one rule per message, claimed), then `github` (references and hints, after every step that answers messages; it skips claimed messages, but for the issues they name for fixed replies), then `levels` (last: XP for every message anti-spam lets through). `modlog` and `sticky` observe `GuildMessageCreate` beside the chain, so
 they see messages anti-spam drops; anti-spam deleting a copy and `modlog` logging that delete are
 ordered only by Discord.
 
@@ -662,7 +662,7 @@ created up front:
 | `00030_extannounce.sql` | `extannounce` | `extannounce_posts`, `extannounce_cursor` | the announcement outbox (one row per handed-off change set with its `change_id`, unique per server; no foreign key to the index) and the handoff's cursor per server |
 | `00031_dashboard_session_member.sql` | `dashboard` | `dashboard_sessions` | `role_ids`, `permissions` and `owner`: the session's member as of its last access check, which each request checks capabilities on ([ADR 0018](adr/0018-access-control.md) §8) |
 | `00032_module_runs.sql` | `modes` | `module_runs` | each feature module's last run per server: its mode, whether it was built (not a stand-in) and since when it runs so ([ADR 0020](adr/0020-module-modes.md) §4) |
-| `00033_tag_options.sql` | `tags` | `tags` | `allowed_roles` (the roles whose members may use the tag; empty: everyone) and `delete_call` (a prefix call is deleted once answered) ([ADR 0016](adr/0016-tags.md), amendment `tags-options`) |
+| `00033_tag_options.sql` | `tags` | `tags` | `allowed_roles` (the roles whose members may use the tag; empty: everyone) and `delete_call` (a prefix command is deleted once answered) ([ADR 0016](adr/0016-tags.md), amendment `tags-options`) |
 | `00034_honeypot_notice.sql` | `antispam` | `honeypot_notice` | the honeypot notice's message per server: its channel and message ID ([ADR 0021](adr/0021-honeypot-notice.md)) |
 | `00035_autoresp_rules.sql` | `autoresp` | `autoresponses` | drops `response_embed`, requires `response_text`, makes 10 s the default cooldown and adds `updated_by` (who last changed the rule) ([ADR 0023](adr/0023-auto-responses.md)) |
 | `00036_tag_embed.sql` | `tags` | `tags` | `embed` must be a JSON object; adds `review_notes` (why an imported body needs review) ([ADR 0016](adr/0016-tags.md) `tags-carl`) |

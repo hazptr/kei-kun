@@ -192,30 +192,30 @@ func TestRecordsQuotedParse(t *testing.T) {
 	bad := []struct {
 		in, field, cli, form string
 	}{
-		{`'https://x/ link=apk`, "sources.1", "has an unclosed quote", "Sources 1 has an unclosed quote."},
-		{`'https://x/\' link=apk`, "sources.1", "has an unclosed quote", "Sources 1 has an unclosed quote."},
-		{`'https://x/' link=apk; 'y link=apk`, "sources.2", "has an unclosed quote", "Sources 2 has an unclosed quote."},
-		{`'https://x/' link=apk note='a`, "sources.1", "has an unclosed quote", "Sources 1 has an unclosed quote."},
+		{`'https://x/ link=apk`, "sources.1", "has an unclosed quote", "Sources 1: has an unclosed quote."},
+		{`'https://x/\' link=apk`, "sources.1", "has an unclosed quote", "Sources 1: has an unclosed quote."},
+		{`'https://x/' link=apk; 'y link=apk`, "sources.2", "has an unclosed quote", "Sources 2: has an unclosed quote."},
+		{`'https://x/' link=apk note='a`, "sources.1", "has an unclosed quote", "Sources 1: has an unclosed quote."},
 		{
 			`'https://x/'y link=apk`, "sources.1", `has text after a closing quote in "'https://x/'y"`,
-			`Sources 1 has text after a closing quote in "'https://x/'y".`,
+			`Sources 1: has text after a closing quote in "'https://x/'y".`,
 		},
 		{
 			`'https://x/' link=apk; 'z' link=apk note='a'b'`, "sources.2", `has text after a closing quote in "note='a'b'"`,
-			`Sources 2 has text after a closing quote in "note='a'b'".`,
+			`Sources 2: has text after a closing quote in "note='a'b'".`,
 		},
-		{`'' link=apk`, "sources.1.url", "must be set", "Sources 1: URL must be set."},
+		{`'' link=apk`, "sources.1.url", "must be set", "Sources 1: URL: must be set."},
 		{`'https://x/' link=apk channel=x`, "sources.1.channel", `must be an ID, not "x"`, ""},
-		{`'https://x/' link=apk 'y'`, "sources.1", `sets "url" twice`, `Sources 1 sets "url" twice.`},
+		{`'https://x/' link=apk 'y'`, "sources.1", `sets "url" twice`, `Sources 1: sets "url" twice.`},
 		{`'https://x/' link=apk ='y'`, "sources.1", `contains "='y'", not field=value`, ""},
 		{
 			`'` + strings.Repeat("x", 61) + `' link=apk`, "sources.1.url", "must be at most 60 characters",
-			"Sources 1: URL must be at most 60 characters.",
+			"Sources 1: URL: must be at most 60 characters.",
 		},
 		{`"https://x/" link=apk`, "sources.1", `contains "\"https://x/\"", which starts with a double quote; use single quotes`, ""},
 		{
 			`'https://x/' link=apk note="a b"`, "sources.1", `contains "note=\"a", which starts with a double quote; use single quotes`,
-			`Sources 1 contains "note=\"a", which starts with a double quote; use single quotes.`,
+			`Sources 1: contains "note=\"a", which starts with a double quote; use single quotes.`,
 		},
 		// A quote left open that runs into a later one is reported as left open.
 		{`'https://x/ link=apk; 'y' link=apk`, "sources.1", "has an unclosed quote", ""},
@@ -224,10 +224,10 @@ func TestRecordsQuotedParse(t *testing.T) {
 		{`'https://x/' link=apk note='a'` + strings.Repeat("b", 50), "sources.1", `has text after a closing quote in "…` + strings.Repeat("b", 39) + `"`, ""},
 		{
 			`https://x/?a=b link=apk`, "sources.1", `contains "https://x/?a=b"; quote a value containing =`,
-			`Sources 1 contains "https://x/?a=b"; quote a value containing =.`,
+			`Sources 1: contains "https://x/?a=b"; quote a value containing =.`,
 		},
 		{`'https://x/' Link=apk`, "sources.1", `contains "Link=apk"; quote a value containing =`, ""},
-		{`'https://x/' link=apk; 'https://x/' link=none`, "sources.2.url", "is the same as in item 1", "Sources 2: URL is the same as in item 1."},
+		{`'https://x/' link=apk; 'https://x/' link=none`, "sources.2.url", "is the same as in item 1", "Sources 2: URL: is the same as in item 1."},
 	}
 	fields := resolved(t, feedsSpec())[:1]
 	p := englishPrinter(t)
@@ -311,7 +311,7 @@ func TestRecordsChannelField(t *testing.T) {
 	fields := resolved(t, feedsSpec())[:1]
 	names := func(kind Kind, id snowflake.ID) (string, bool) { return "#feed", kind == KindChannel && id == 42 }
 	e := core.ErrAboveZeroWhen("channel", core.ItemField("sources", 1, "channel"), "42")
-	if got, want := FormMessage(englishPrinter(t), fields, e, names), "channel must be above 0 when Sources 1: Channel is #feed."; got != want {
+	if got, want := FormMessage(englishPrinter(t), fields, e, names), "channel: must be above 0 when Sources 1: Channel is #feed."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }

@@ -62,6 +62,42 @@ error) stays in that syntax in every language: its English description says so.
 As terse as English, in the language's own conventions for sentences and labels: replies to
 members are sentences; titles, labels and fields aren't; status lines are `Label: value`.
 
+## Words
+
+One idea has one word, in the bot and on the dashboard, in English and in a translation. A new idea gets a row here.
+
+| Word | Means | Not |
+|---|---|---|
+| Feature | what can be Off, Shadow or On | module (code, the CLI and logs keep it) |
+| Service | a part of the bot nobody switches | module |
+| Shadow | only logged, not done | trial, silent, shadow mode |
+| Permission | what a group may do in the bot; Discord's own is a *Discord permission* | capability, grant, scope |
+| Group | a set of roles | role group |
+| Exception | members a feature treats differently, labelled *No … for* | scope, exempt |
+| Ignored | channels, labels or names a feature skips; never members | left out |
+| Protected | a setting only some may change; never a member | |
+| Changed from default | a permission or exception set by hand | override |
+| Issue links | the answer to `#123` | references |
+| Issue hints | open issues pointed out under a question | support hints |
+| Fix notices | posts that a fix is out | fixed replies |
+| Extension list | the repositories extensions are read from | |
+| Prefix command | `!rules` | prefix call |
+| Text | the written part of a tag, sticky or issue | body |
+| Cooldown | time before the same thing happens again; a sticky's *Quiet time* is a silent channel | wait |
+| Member | who is or was in the server; *user* only for who may never have joined | person |
+| Mod log | the channel for mod actions; *audit log* is Discord's, *Audit* the dashboard's | mod actions |
+| Cases from Discord | cases for actions done without the bot | native cases |
+| Sync | bringing roles or issues up to date; the first time is *First read* | resync, backfill |
+| Preview | what would happen | dry run (the CLI keeps it) |
+| Post here | puts a private answer in the channel | public, show |
+
+- A label is one to three words and makes sense alone.
+- Say what happens to members, not how: *No XP for*, not *XP exempt*.
+- Keys, IDs and stored values are never a label.
+- American spelling: color, canceled, organization.
+
+`TestRetiredWords` (`internal/i18n`) fails when an English text or a dashboard string uses a retired word.
+
 ## Message format
 
 Messages are ICU MessageFormat (a subset, ADR 0007 §4).

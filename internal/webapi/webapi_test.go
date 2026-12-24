@@ -390,9 +390,9 @@ func TestFieldErrors(t *testing.T) {
 		errors.New("not a field"),
 		errors.Join(core.TextError("group"), core.ErrAboveZero("b")),
 	))
-	english := core.FieldError.English
+	english := core.FieldError.Error
 	got := fmt.Sprint(webapi.FieldErrors(err, english))
-	if want := "[{a core.field_text a bad} { core.text group} {b core.above_zero b must be above 0}]"; got != want {
+	if want := "[{a core.field_text a: bad} { core.text group} {b core.above_zero b: must be above 0}]"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 	if fe := webapi.FieldErrors(core.ErrText("x", "y"), english); len(fe) != 1 || fe[0].Field != "x" {

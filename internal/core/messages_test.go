@@ -59,8 +59,8 @@ func replies() []core.Msg {
 
 // TestCatalog: every message of core's namespace (locales/en/core.json) has a constructor, and
 // each constructor's message is the catalog's, with exactly its placeholders as arguments, the
-// setting as KeyRef(key) in {field}. Every message about a setting starts with {field} (Error's
-// "key:" form relies on it) and reads as a terse lowercase phrase.
+// setting as KeyRef(key) in {field}. Every message about a setting starts with "{field}: ", so no
+// label has to fit into a sentence, and reads as a terse lowercase phrase.
 func TestCatalog(t *testing.T) {
 	t.Parallel()
 	data, err := locales.FS.ReadFile("en/core.json")
@@ -111,8 +111,8 @@ func TestCatalog(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: arguments %v, pattern %q wants %v", m.ID, got, m.Pattern, want)
 		}
-		if m.ID != "core.text" && !strings.HasPrefix(m.Pattern, "{field} ") {
-			t.Errorf("%s: %q doesn't start with {field}", m.ID, m.Pattern)
+		if m.ID != "core.text" && !strings.HasPrefix(m.Pattern, "{field}: ") {
+			t.Errorf("%s: %q doesn't start with {field}:", m.ID, m.Pattern)
 		}
 		if strings.HasSuffix(m.Pattern, ".") || m.Pattern != strings.ToLower(m.Pattern[:1])+m.Pattern[1:] {
 			t.Errorf("%s: %q isn't a lowercase phrase without a final period", m.ID, m.Pattern)

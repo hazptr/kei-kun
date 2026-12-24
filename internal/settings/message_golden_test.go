@@ -75,8 +75,8 @@ func TestMessagesGolden(t *testing.T) {
 	}
 	var b strings.Builder
 	for i, e := range goldenErrors() {
-		fmt.Fprintf(&b, "%d field=%q\n  cli:       %q\n  english:   %q\n  form:      %q\n  form ids:  %q\n",
-			i, e.Field(), e.Error(), e.English(), FormMessage(p, fields, e, names), FormMessage(p, fields, e, nil))
+		fmt.Fprintf(&b, "%d field=%q\n  cli:       %q\n  form:      %q\n  form ids:  %q\n",
+			i, e.Field(), e.Error(), FormMessage(p, fields, e, names), FormMessage(p, fields, e, nil))
 	}
 	golden(t, filepath.Join("testdata", "messages.golden"), b.String())
 }

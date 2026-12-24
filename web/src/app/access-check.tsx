@@ -144,6 +144,7 @@ const viaLabels = {
   seed: "settings.via.seed",
   cli: "settings.via.cli",
   dashboard: "settings.via.dashboard",
+  upgrade: "settings.via.upgrade",
 } as const;
 
 /** The access group's revisions, newest first. */

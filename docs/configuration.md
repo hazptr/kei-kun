@@ -145,8 +145,8 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   listed, here or in `history`.
 - **Problems** are listed one per line by key, with other settings and their values named by key
   and value: `honeypot_delete_messages: must be above 0 when honeypot_action is softban`. The
-  dashboard shows the same message with labels: `Delete history must be above 0 when Action is
-  Softban.`
+  dashboard shows the same message with labels: `Delete messages: must be above 0 when
+  Honeypot action is Softban.`
 - **`reset`** removes keys from the group, so they take their defaults (and follow them when a later
   release changes them). It also removes a stored key no setting knows.
 - **`history`** lists the group's revisions, newest first (20 by default; `--limit` up to 1000): how
@@ -505,7 +505,7 @@ is ignored; both are logged at start and listed on the Features page, and never 
 | `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. Off, temporary bans, channel locks and lockdowns don't end; those due end at the next start with it On. |
 | `modules` `modlog` | `off` | `off`, `on` | Logging: message and member logs. |
 | `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
-| `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; On answers prefix calls and `/tag` right after the restart; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). |
+| `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; On answers prefix commands and `/tag` right after the restart; Shadow logs prefix commands without answering and registers no commands ([tags.md](tags.md#modes)). |
 | `modules` `autoresp` | `off` | `off`, `shadow`, `on` | Auto responses; Shadow logs each message a rule would answer and sends nothing ([autoresp.md](autoresp.md#modes)). The rules are made on the dashboard; the module has no other settings. |
 | `modules` `sticky` | `off` | `off`, `shadow`, `on` | Sticky messages; Shadow logs each post that is due and sends nothing; Off leaves the posted copies ([sticky.md](sticky.md#modes)). The stickies are made on the dashboard; the module has no other settings. |
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
@@ -526,7 +526,7 @@ with the [settings CLI](#settings-cli) or the dashboard.
 |---|---|---|---|
 | `tags` `prefix` | `!` | at most 5 prefixes of at most 5 characters, separated by spaces (`! ?`); empty: off | *Prefixes*. Each starts a tag call in a message (`!cf`, `?cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
-| `tags` `reply_ping` | `true` | | *Ping members*. A prefix call pings the author of the message it replies to and the first 3 members it mentions; never a bot, a webhook, a system message or the caller. Off: no ping, and no mention added. |
+| `tags` `reply_ping` | `true` | | *Ping members*. A prefix command pings the author of the message it replies to and the first 3 members it mentions; never a bot, a webhook, a system message or the caller. Off: no ping, and no mention added. |
 
 ## Moderation
 
