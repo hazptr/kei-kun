@@ -178,7 +178,7 @@
   "@settings.rank_answers.label": {
     "description": "Settings form: label of where /rank answers: only to the member who asked, or in the channel."
   },
-  "settings.rank_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "settings.rank_answers.help": "Public: posted in the channel. Private during the cooldown.",
   "@settings.rank_answers.help": {
     "description": "Settings form: help under where /rank answers. The limit is per channel and per member; past it the answer is private."
   },
@@ -194,7 +194,7 @@
   "@settings.leaderboard_answers.label": {
     "description": "Settings form: label of where /leaderboard answers: only to the member who asked, or in the channel."
   },
-  "settings.leaderboard_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "settings.leaderboard_answers.help": "Public: posted in the channel. Private during the cooldown.",
   "@settings.leaderboard_answers.help": {
     "description": "Settings form: help under where /leaderboard answers. The limit is per channel and per member; past it the answer is private."
   },

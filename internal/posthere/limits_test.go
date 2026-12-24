@@ -7,11 +7,11 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// TestLimitsBusyServer: 50,000 members asking in 400 channels for ten minutes, 250 a second: every
-// channel gets one answer per 30 s, no member two, and what is held follows the channels.
+// TestLimitsBusyServer: 50,000 members asking in 400 channels for two minutes, 250 a second: every
+// channel gets one answer per 3 s, no member two in 15 s, and what is held follows the channels.
 func TestLimitsBusyServer(t *testing.T) {
 	t.Parallel()
-	const members, channels, seconds, perSecond = 50_000, 400, 600, 250
+	const members, channels, seconds, perSecond = 50_000, 400, 120, 250
 	l := newLimits()
 	start := time.Unix(1_766_000_000, 0)
 	last, most := map[held]time.Time{}, 0
@@ -22,11 +22,13 @@ func TestLimitsBusyServer(t *testing.T) {
 		for range perSecond {
 			n++
 			ch, member := snowflake.ID(1+n*7%channels), snowflake.ID(1_000_000+n*7919%members)
-			if _, ok := l.take(ch, member, now); !ok {
+			st, _ := l.take(ch, member, now)
+			if st == nil {
 				continue
 			}
 			posts[ch]++
-			for _, k := range []held{{id: ch}, {member: true, id: member}} {
+			for i, every := range [2]time.Duration{everyChannel, everyMember} {
+				k := st.of[i]
 				if t0, ok := last[k]; ok && now.Sub(t0) < every {
 					t.Fatalf("%+v: posts %s apart", k, now.Sub(t0))
 				}
@@ -39,8 +41,8 @@ func TestLimitsBusyServer(t *testing.T) {
 		t.Errorf("%d channels got an answer, want all %d", len(posts), channels)
 	}
 	for ch, p := range posts {
-		if limit := seconds / int(every/time.Second); p > limit || p < limit/2 {
-			t.Errorf("channel %d: %d posts in ten minutes, want at most %d and not far fewer", ch, p, limit)
+		if limit := seconds / int(everyChannel/time.Second); p > limit || p < limit/2 {
+			t.Errorf("channel %d: %d posts in two minutes, want at most %d and not far fewer", ch, p, limit)
 		}
 	}
 	if most > maxHeld {
@@ -55,15 +57,15 @@ func TestLimitsFull(t *testing.T) {
 	l := newLimits()
 	now := time.Unix(1_766_000_000, 0)
 	for i := range maxHeld / 2 {
-		if _, ok := l.take(snowflake.ID(1+i), snowflake.ID(1+i), now); !ok {
+		if st, _ := l.take(snowflake.ID(1+i), snowflake.ID(1+i), now); st == nil {
 			t.Fatalf("post %d refused", i)
 		}
 	}
-	if until, ok := l.take(9999, 9999, now.Add(time.Second)); ok || !until.After(now) || len(l.until) != maxHeld {
-		t.Errorf("full: %v until %v, %d held", ok, until, len(l.until))
+	if st, until := l.take(9999, 9999, now.Add(time.Second)); st != nil || !until.After(now) || len(l.until) != maxHeld {
+		t.Errorf("full: %v until %v, %d held", st, until, len(l.until))
 	}
-	if _, ok := l.take(9999, 9999, now.Add(every)); !ok || len(l.until) != 2 {
-		t.Errorf("after they ended: %v, %d held, want the new two", ok, len(l.until))
+	if st, _ := l.take(9999, 9999, now.Add(everyMember)); st == nil || len(l.until) != 2 {
+		t.Errorf("after they ended: %v, %d held, want the new two", st, len(l.until))
 	}
 }
 
@@ -73,13 +75,13 @@ func TestLimitsRelease(t *testing.T) {
 	l := newLimits()
 	now := time.Unix(1_766_000_000, 0)
 	first, _ := l.take(1, 2, now)
-	l.release(1, 2, first)
+	l.release(first)
 	later := now.Add(time.Second)
-	if _, ok := l.take(1, 2, later); !ok {
+	if st, _ := l.take(1, 2, later); st == nil {
 		t.Fatal("refused after the release")
 	}
-	l.release(1, 2, first)
-	if _, ok := l.take(1, 3, later); ok {
+	l.release(first)
+	if st, _ := l.take(1, 3, later); st != nil {
 		t.Error("an old release freed a later cooldown")
 	}
 }

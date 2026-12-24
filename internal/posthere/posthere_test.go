@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -328,29 +329,183 @@ func TestPressRefused(t *testing.T) {
 	}
 }
 
-// TestPressCooldown: one post per 30 s in a channel, whoever presses, and one per 30 s by a member,
-// wherever; the refusal says when. A second press of the same answer is refused the same way.
+// TestPressCooldown: one post per 3 s in a channel, whoever presses, and one per 15 s by a member,
+// wherever; the refusal says when the later one ends. A second press of the same answer is refused the
+// same way, and a refused press starts neither.
 func TestPressCooldown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, posthere.Options{})
 	ok := postheretest.Click{}
 	m := e.shown()
-	theirs := e.ask(other, channel, canWrite, canWrite, "en-US")
+	mc := e.ask(other, channel, canWrite, canWrite, "en-US")
+	theirs := postheretest.Shown(&mc)
+	start := e.clk.now()
+	wait := func(d time.Duration) string { return fmt.Sprintf("Too soon. Try again <t:%d:R>.", start.Add(d).Unix()) }
 	e.press(m, ok)
-	wait := fmt.Sprintf("Too soon. Try again <t:%d:R>.", e.clk.now().Add(30*time.Second).Unix())
-	e.clk.move(10 * time.Second)
-
-	e.refused(e.press(m, ok), wait, 1) // twice
-	e.refused(e.press(postheretest.Shown(&theirs), postheretest.Click{By: other}), wait, 1)
-	e.refused(e.press(m, postheretest.Click{Channel: second}), wait, 1)
-	e.press(postheretest.Shown(&theirs), postheretest.Click{By: other, Channel: second})
+	e.clk.move(2 * time.Second)
+	e.refused(e.press(m, ok), wait(15*time.Second), 1) // twice
+	e.refused(e.press(theirs, postheretest.Click{By: other}), wait(3*time.Second), 1)
+	e.refused(e.press(m, postheretest.Click{Channel: second}), wait(15*time.Second), 1)
+	e.clk.move(time.Second)
+	e.press(theirs, postheretest.Click{By: other})
 	if n := len(e.rest.Created()); n != 2 {
-		t.Fatalf("%d posts, want another member's in another channel", n)
+		t.Fatalf("%d posts, want another member's 3 s later", n)
 	}
-	e.clk.move(20 * time.Second)
+	e.clk.move(11 * time.Second)
+	e.refused(e.press(m, postheretest.Click{Channel: second}), wait(15*time.Second), 2)
+	e.clk.move(time.Second)
 	e.press(m, ok)
 	if n := len(e.rest.Created()); n != 3 {
-		t.Errorf("%d posts, want one more after 30 s", n)
+		t.Errorf("%d posts, want one more after 15 s", n)
+	}
+}
+
+// TestPressLockedThread: in a locked thread both the member and the bot need Manage Threads; an
+// archived one opens for any message, so it takes no more than writing there.
+func TestPressLockedThread(t *testing.T) {
+	t.Parallel()
+	const manages = canWrite | discord.PermissionManageThreads
+	for _, c := range []struct {
+		name       string
+		locked     bool
+		perms, app discord.Permissions
+		posted     bool
+	}{
+		{"locked", true, canWrite, manages, false},
+		{"locked, the bot can't", true, manages, canWrite, false},
+		{"locked, both can", true, manages, manages, true},
+		{"archived", false, canWrite, canWrite, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, posthere.Options{})
+			got := e.press(e.shown(), postheretest.Click{Thread: true, Locked: c.locked, Archived: true, Perms: c.perms, App: c.app})
+			if !c.posted {
+				e.refused(got, "Can't post here.", 0)
+			} else if n := len(e.rest.Created()); n != 1 {
+				t.Errorf("%d posts, want 1", n)
+			}
+		})
+	}
+}
+
+// followUps are the private messages after the press's answer.
+func (e *env) followUps() []string {
+	e.t.Helper()
+	var out []string
+	for _, c := range e.rest.Calls() {
+		if c.Method == discordtest.MethodCreateFollowupMessage {
+			if !c.Message.Flags.Has(discord.MessageFlagEphemeral) || c.CtxDone {
+				e.t.Errorf("follow-up %+v, want it private and in time", c)
+			}
+			out = append(out, c.Message.Content)
+		}
+	}
+	return out
+}
+
+// TestPressFileExpired: a file Discord no longer gives out is said plainly, once: the button stays
+// disabled, and the cooldown is given back.
+func TestPressFileExpired(t *testing.T) {
+	t.Parallel()
+	for _, gone := range []error{cdnfetch.ErrGone, &cdnfetch.StatusError{Code: http.StatusForbidden}} {
+		e := newEnv(t, posthere.Options{})
+		e.f.mc.Files = []*discord.File{discord.NewFile("card.png", "", strings.NewReader("PNG"))}
+		m := e.shown()
+		e.files.Fail(gone)
+		e.press(m, postheretest.Click{})
+		if got := e.followUps(); !slices.Equal(got, []string{"Expired."}) {
+			t.Errorf("%v: follow-ups %q, want Expired.", gone, got)
+		}
+		edits := e.rest.Edits()
+		if len(edits) != 1 || edits[0].Components == nil {
+			t.Fatalf("%v: edits %+v, want one", gone, edits)
+		}
+		if text, off := label(*edits[0].Components, postheretest.Button(m.Components)); text != "Expired" || !off {
+			t.Errorf("%v: button %q, disabled %v, want Expired, disabled", gone, text, off)
+		}
+		e.f.mc.Files = nil
+		e.press(e.shown(), postheretest.Click{})
+		if n := len(e.rest.Created()); n != 1 {
+			t.Errorf("%v: then %d posts, want 1: the cooldown was given back", gone, n)
+		}
+	}
+}
+
+// TestPressAtShutdown: a post cut short by the bot's end still brings the button back.
+func TestPressAtShutdown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, posthere.Options{})
+	e.f.mc.Files = []*discord.File{discord.NewFile("card.png", "", strings.NewReader("PNG"))}
+	m := e.shown()
+	started := make(chan struct{})
+	e.files.Hang(started)
+	ev, _ := postheretest.Press(t, e.client, &postheretest.Click{Message: m, By: caller, Channel: channel, Perms: canWrite, App: canWrite})
+	var wg sync.WaitGroup
+	wg.Go(func() { e.host.OnEvent(ev) })
+	<-started
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	_ = e.host.Shutdown(ended) // out of time at once
+	wg.Wait()
+	i := slices.IndexFunc(e.rest.Calls(), func(c discordtest.Call) bool { return c.Method == discordtest.MethodUpdateInteractionResponse })
+	if i < 0 {
+		t.Fatal("the button never came back")
+	}
+	if c := e.rest.Calls()[i]; c.CtxDone || !c.HasDeadline {
+		t.Errorf("the restoring edit ran on a context that had ended (%v) or had no deadline (%v)", c.CtxDone, !c.HasDeadline)
+	}
+}
+
+// TestPressTwiceAfterUnknown: a second press of an answer whose post may have happened carries the
+// same enforced nonce, so Discord doesn't double it; another page of the answer has its own.
+func TestPressTwiceAfterUnknown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, posthere.Options{})
+	e.f.mc.Files = []*discord.File{discord.NewFile("card.png", "", strings.NewReader("PNG"))}
+	e.files.Set(postheretest.FileURL("card.png"), "PNG")
+	m := e.shown()
+	m.ID, m.Attachments[0].ID = 1<<64-1, 1<<64-1
+	for range 2 {
+		e.press(m, postheretest.Click{})
+		e.clk.move(time.Minute)
+	}
+	m.Attachments[0].ID = 7
+	e.press(m, postheretest.Click{})
+	posts := e.rest.Created()
+	if len(posts) != 3 {
+		t.Fatalf("%d posts, want 3", len(posts))
+	}
+	first, again, page := posts[0].Message, posts[1].Message, posts[2].Message
+	if n := first.Nonce; n == "" || len(n) > 25 || !first.EnforceNonce || again.Nonce != n || page.Nonce == n {
+		t.Errorf("nonces %q, %q, %q, want the first two the same, at most 25 long and enforced", n, again.Nonce, page.Nonce)
+	}
+}
+
+// TestPressCheck: a feature's Check decides at the press by what the answer is about.
+func TestPressCheck(t *testing.T) {
+	t.Parallel()
+	var (
+		asked  int64
+		answer error
+	)
+	e := newEnv(t, posthere.Options{Check: func(about int64) error { asked = about; return answer }})
+	e.f.p = e.f.p.About(1<<63 - 1)
+	m := e.shown()
+	if id := postheretest.Button(m.Components); id == "" || len(id) > 100 {
+		t.Fatalf("button %q", id)
+	}
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{posthere.ErrNotAllowed, "Not allowed."}, {posthere.ErrExpired, "Expired."}, {errors.New("no index"), "Error."}} {
+		answer = c.err
+		e.refused(e.press(m, postheretest.Click{}), c.want, 0)
+	}
+	answer = nil
+	e.press(m, postheretest.Click{})
+	if n := len(e.rest.Created()); n != 1 || asked != 1<<63-1 {
+		t.Errorf("%d posts about %d, want 1 with no cooldown started before", n, asked)
 	}
 }
 
@@ -386,7 +541,7 @@ func TestPressFails(t *testing.T) {
 		free bool
 	}{
 		{"refused", func(e *env) { e.rest.Fail(discordtest.MethodCreateMessage, forbidden()) }, "Can't post here.", true},
-		{"file gone", func(e *env) { e.files.Fail(errors.New("gone")) }, "Error. Logged.", true},
+		{"download failed", func(e *env) { e.files.Fail(errors.New("cut")) }, "Error. Logged.", true},
 		{"unknown outcome", func(e *env) { e.rest.Fail(discordtest.MethodCreateMessage, errors.New("cut")) }, "Error. Logged.", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -503,6 +658,24 @@ func TestLongAnswer(t *testing.T) {
 	posts := e.rest.Created()
 	if len(posts) != 1 || discordfmt.Units(posts[0].Message.Content) > 2000 || !strings.Contains(posts[0].Message.Content, "\n-# Asked by ") {
 		t.Errorf("posts %+v, want 2000 units at most with the line", posts)
+	}
+}
+
+// TestOpenCodeBlock: a code block the answer leaves open, or the cut does, is closed before the line.
+func TestOpenCodeBlock(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"```go\nx", "```\n" + strings.Repeat("a", 1992) + "```", strings.Repeat("a", 1960) + "\n```\nx"} {
+		e := newEnv(t, posthere.Options{})
+		e.f.mc = discord.MessageCreate{Content: text}
+		e.press(e.shown(), postheretest.Click{Name: "Someone"})
+		posts := e.rest.Created()
+		if len(posts) != 1 {
+			t.Fatalf("%d posts", len(posts))
+		}
+		got := posts[0].Message.Content
+		if discordfmt.Units(got) > 2000 || strings.Count(got, "```")%2 != 0 || !strings.HasSuffix(got, "\n-# Asked by Someone") {
+			t.Errorf("post %q (%d units), want the block closed above the line", got, discordfmt.Units(got))
+		}
 	}
 }
 

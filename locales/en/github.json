@@ -427,7 +427,7 @@
   "@settings.search_answers.label": {
     "description": "Settings form: label of where /issue search answers: only to the member who asked, or in the channel."
   },
-  "settings.search_answers.help": "Public: posted in the channel, at most once every 30 seconds.",
+  "settings.search_answers.help": "Public: posted in the channel. Private during the cooldown.",
   "@settings.search_answers.help": {
     "description": "Settings form: help under where /issue search answers. The limit is per channel and per member; past it the answer is private."
   },

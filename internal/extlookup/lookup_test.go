@@ -725,8 +725,8 @@ func TestExtPublic(t *testing.T) {
 	check("can write in threads alone", e.ext(extOpts{name: "night reader", perms: &inThreads}), false)
 	check("public", e.ext(extOpts{name: "night reader"}), true)
 	check("again at once", e.ext(extOpts{name: "night reader"}), false)
-	e.clk.t = e.clk.t.Add(30 * time.Second)
-	check("after 30 s, in a thread", e.ext(extOpts{name: "old example", channel: thread, perms: &inThreads}), true)
+	e.clk.t = e.clk.t.Add(15 * time.Second)
+	check("after 15 s, in a thread", e.ext(extOpts{name: "old example", channel: thread, perms: &inThreads}), true)
 }
 
 // TestExtPostHere: the button posts the extension that was shown, for the member who asked alone.

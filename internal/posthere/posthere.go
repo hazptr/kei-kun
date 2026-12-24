@@ -7,6 +7,7 @@ package posthere
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
@@ -90,14 +91,13 @@ func New(d Deps) *Service {
 	}
 }
 
-// take starts the cooldown of i's member and channel; nil and when it ends while it runs.
+// take starts the cooldown of i's member and channel; while it runs, nil and when it ends.
 func (s *Service) take(i discord.Interaction) (*Slot, time.Time) {
-	ch, member := i.Channel().ID(), i.User().ID
-	until, ok := s.limits.take(ch, member, s.now())
-	if !ok {
+	st, until := s.limits.take(i.Channel().ID(), i.User().ID, s.now())
+	if st == nil {
 		return nil, until
 	}
-	return &Slot{release: func() { s.limits.release(ch, member, until) }}, until
+	return &Slot{release: func() { s.limits.release(st) }}, time.Time{}
 }
 
 // Slot is a started cooldown.
@@ -127,7 +127,18 @@ type Options struct {
 	// Answer makes the post at the press instead of copying the shown answer, for one that shows
 	// its caller more than others may see; nil copies.
 	Answer func(ctx context.Context) (discord.MessageCreate, error)
+	// Check is asked at the press whether an answer about the thing with the ID about (Poster.About)
+	// may still be posted: nil, ErrNotAllowed, ErrExpired or a failure. nil asks nothing.
+	Check func(about int64) error
 }
+
+// What Options.Check refuses a press with.
+var (
+	// ErrNotAllowed is an answer that not everyone may see any more (`Not allowed.`).
+	ErrNotAllowed = errors.New("not for everyone")
+	// ErrExpired is an answer about something that is gone (`Expired.`).
+	ErrExpired = errors.New("gone")
+)
 
 // Cooldown is a feature's own cooldown.
 type Cooldown interface {
@@ -142,6 +153,7 @@ type Poster struct {
 	module string
 	route  string
 	o      Options
+	about  int64
 }
 
 // Poster returns the buttons of module (its Name) under route ("/post", unique within the module's
@@ -161,8 +173,21 @@ func (p *Poster) Take(i discord.Interaction, a Answers) (*Slot, bool) {
 	return slot, slot != nil
 }
 
-// pattern is the buttons' path below the module's mount: the caller and the answer's embeds.
-func (p *Poster) pattern() string { return p.route + "/{caller}/{embeds}" }
+// About is p for an answer about the thing with the ID id, which its button carries to Options.Check.
+func (p *Poster) About(id int64) *Poster {
+	out := *p
+	out.about = id
+	return &out
+}
+
+// pattern is the buttons' path below the module's mount: the caller, the answer's embeds and, with a
+// Check, what it is about.
+func (p *Poster) pattern() string {
+	if p.o.Check != nil {
+		return p.route + "/{caller}/{embeds}/{about}"
+	}
+	return p.route + "/{caller}/{embeds}"
+}
 
 // Mount registers the buttons, in the module's Components.
 func (p *Poster) Mount(r handler.Router) { r.ButtonComponent(p.pattern(), p.press) }
@@ -174,8 +199,11 @@ func (p *Poster) Caps(caps map[string]core.CapID) { caps[p.pattern()] = core.Pub
 // Button is the button for a private answer to i with embeds embeds: Discord adds those it makes
 // of the answer's links, which aren't the answer's.
 func (p *Poster) Button(i discord.Interaction, embeds int) discord.ButtonComponent {
-	return discord.NewSecondaryButton(p.s.locales.ForInteraction(i).Text(msgButton()),
-		"/"+p.module+p.route+"/"+strconv.FormatUint(uint64(i.User().ID), 36)+"/"+strconv.Itoa(embeds))
+	id := "/" + p.module + p.route + "/" + strconv.FormatUint(uint64(i.User().ID), 36) + "/" + strconv.Itoa(embeds)
+	if p.o.Check != nil {
+		id += "/" + strconv.FormatInt(p.about, 10)
+	}
+	return discord.NewSecondaryButton(p.s.locales.ForInteraction(i).Text(msgButton()), id)
 }
 
 // AddTo is rows with the button last in their last row of buttons, or in a row of its own.

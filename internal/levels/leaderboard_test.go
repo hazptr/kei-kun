@@ -475,7 +475,7 @@ func TestReadPagePlaces(t *testing.T) {
 // TestLeaderboardPublic: a public leaderboard goes in the channel in the server's locale, its
 // presses update it in the server's locale whatever the member's; an ephemeral one and its
 // presses are in the member's. The cooldown is /rank's too: a public /rank then a public
-// /leaderboard within 30 s comes ephemerally with Post here; a member who can't send gets
+// /leaderboard within 15 s comes ephemerally with Post here; a member who can't send gets
 // it so too; a public answer whose post fails gives its slot back.
 func TestLeaderboardPublic(t *testing.T) {
 	t.Parallel()
@@ -518,7 +518,7 @@ func TestLeaderboardPublic(t *testing.T) {
 	clk.add(10 * time.Second)
 	mc = e.board(boardCall{by: member1, perms: permSend, public: true})
 	if !mc.ephemeral || mc.content != "" || mc.board == nil || postheretest.Button(mc.comps) == "" {
-		t.Errorf("within 30 s of /rank: %+v, want ephemeral with the button", mc)
+		t.Errorf("within 15 s of /rank: %+v, want ephemeral with the button", mc)
 	}
 	if mc := e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}); !mc.ephemeral ||
 		mc.content != "" || mc.board == nil || postheretest.Button(mc.comps) == "" {

@@ -36,6 +36,7 @@ type Files struct {
 	mu   sync.Mutex
 	held map[string]string
 	fail error
+	wait chan<- struct{}
 }
 
 // Set puts body at url.
@@ -55,10 +56,21 @@ func (f *Files) Fail(err error) {
 	f.fail = err
 }
 
+// Hang makes the next download send on started and then wait for its context to end.
+func (f *Files) Hang(started chan<- struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wait = started
+}
+
 // Fetch writes the file at url to dst (cdnfetch.Fetcher).
 func (f *Files) Fetch(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.wait != nil {
+		f.wait <- struct{}{}
+		<-ctx.Done()
+	}
 	body, ok := f.held[url]
 	switch {
 	case ctx.Err() != nil:
@@ -118,7 +130,7 @@ func FileURL(name string) string {
 
 // buttonID is how a Post here button's custom ID begins and ends (posthere.Poster.Button), whatever
 // the language of its label.
-var buttonID = regexp.MustCompile(`^/[a-z]+/post(-[a-z]+)?/[0-9a-z]+/\d+$`)
+var buttonID = regexp.MustCompile(`^/[a-z]+/post(-[a-z]+)?/[0-9a-z]+/\d+(/\d+)?$`)
 
 // Button is the custom ID of the pressable Post here button among rows; "" without one.
 func Button(rows []discord.LayoutComponent) string {
@@ -144,6 +156,8 @@ type Click struct {
 	Name    string // the member's nickname; "" none
 	Channel snowflake.ID
 	Thread  bool
+	// Locked and Archived are the thread's state.
+	Locked, Archived bool
 	// Perms are the member's permissions in the channel, App the bot's.
 	Perms, App discord.Permissions
 	Locale     string // "" is en-US
@@ -170,10 +184,10 @@ func Press(tb testing.TB, c *bot.Client, k *Click) (*events.InteractionCreate, *
 		nick = fmt.Sprintf("%q", k.Name)
 	}
 	return discordtest.Interaction(c, fmt.Sprintf(`{"type":3,"id":"3","application_id":"%d","token":"t","guild_id":"%d","channel_id":"%d",
-		"channel":{"id":"%d","type":%d,"guild_id":"%d","name":"general"},"app_permissions":"%d",
+		"channel":{"id":"%d","type":%d,"guild_id":"%d","name":"general","thread_metadata":{"locked":%t,"archived":%t}},"app_permissions":"%d",
 		"member":{"user":{"id":"%d","username":"user%d"},"nick":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},
 		"locale":%q,"data":{"component_type":2,"custom_id":%q},"message":%s}`,
-		discordtest.SelfID, discordtest.GuildID, k.Channel, k.Channel, kind, discordtest.GuildID, k.App, k.By, k.By%1000, nick, k.Perms,
+		discordtest.SelfID, discordtest.GuildID, k.Channel, k.Channel, kind, discordtest.GuildID, k.Locked, k.Archived, k.App, k.By, k.By%1000, nick, k.Perms,
 		locale, button, messageJSON(tb, &k.Message)))
 }
 

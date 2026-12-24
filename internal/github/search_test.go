@@ -542,8 +542,8 @@ func TestSearchPublic(t *testing.T) {
 	}
 	check("a channel without references", e.search(opts{query: "crash", channel: other}), true)
 	check("again at once", e.search(opts{query: "crash", channel: other}), false)
-	e.clk.add(30 * time.Second)
-	check("after 30 s, in a thread", e.search(opts{query: "crash", channel: thread}), true)
+	e.clk.add(15 * time.Second)
+	check("after 15 s, in a thread", e.search(opts{query: "crash", channel: thread}), true)
 }
 
 // TestSearchPostHere: the button posts the list, or the item, that was shown, for the member who

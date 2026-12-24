@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 )
 
@@ -53,7 +54,7 @@ func TestTagPostHere(t *testing.T) {
 		t.Fatalf("cooling answer %+v, want it private with the button", mc)
 	}
 	until := e.clk.now().Add(time.Minute)
-	e.clk.advance(40 * time.Second) // past the shared 30 s, within the tags' minute
+	e.clk.advance(40 * time.Second) // past the shared 15 s, within the tags' minute
 	if got, want := e.press(mc, memberID, chanA), fmt.Sprintf("Too soon. Try again <t:%d:R>.", until.Unix()); got != want {
 		t.Errorf("press in the tags' cooldown %q, want %q", got, want)
 	}
@@ -89,6 +90,67 @@ func TestRestrictedTagStaysPrivate(t *testing.T) {
 	if !eph || len(mc.Embeds) != 1 || len(mc.Components) != 0 {
 		t.Errorf("/tags info %+v, want it private, without the button", mc)
 	}
+}
+
+// TestPostHereTagChanged: an answer about a tag limited to roles since, or deleted since, isn't
+// posted any more, from /tag or /tags info; nothing is counted, and opened again it is.
+func TestPostHereTagChanged(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		ask  func(e *cmdEnv) []discordtest.Response
+	}{
+		{"tag", func(e *cmdEnv) []discordtest.Response { return e.tagCmd("cf", memberID, permsNoSend, chanA) }},
+		{"info", func(e *cmdEnv) []discordtest.Response {
+			return e.sub("info", memberID, opt(optName, "cf", false))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newCmdEnv(t)
+			id := e.create("cf", "x")
+			mc, _ := message(t, only(t, c.ask(e)))
+			e.limit(id, staffRole)
+			if got := e.press(mc, memberID, chanA); got != notAllowed {
+				t.Errorf("limited to roles: %q, want %q", got, notAllowed)
+			}
+			e.limit(id)
+			if got := e.press(mc, memberID, chanA); got != "" {
+				t.Errorf("open again: %q, want it posted", got)
+			}
+			e.clk.advance(time.Minute)
+			ctx := t.Context()
+			p, refusal, err := e.m.PrepareDelete(ctx, e.actor(staffID), id)
+			if err == nil && !refused(refusal) {
+				_, refusal, err = p.Run(ctx)
+			}
+			if err != nil || refused(refusal) {
+				t.Fatalf("delete: %v, %q", err, refusal.English())
+			}
+			e.m.Reload(ctx)
+			if got := e.press(mc, memberID, chanA); got != "Expired." {
+				t.Errorf("deleted: %q, want Expired.", got)
+			}
+			if n := len(e.rest.Created()); n != 1 {
+				t.Errorf("%d posts, want the one", n)
+			}
+		})
+	}
+}
+
+// limit makes roles the tag id's allowed roles.
+func (e *cmdEnv) limit(id int64, roles ...snowflake.ID) {
+	e.t.Helper()
+	ctx := e.t.Context()
+	was, _ := e.tag(id)
+	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: was.Content}, Options{AllowedRoles: roles}, was.UpdatedAt)
+	if err == nil && !refused(refusal) {
+		_, refusal, err = p.Run(ctx)
+	}
+	if err != nil || refused(refusal) {
+		e.t.Fatalf("limit to %v: %v, %q", roles, err, refusal.English())
+	}
+	e.m.Reload(ctx)
 }
 
 // TestInfoPostHere: /tags info of an open tag posts what it showed.

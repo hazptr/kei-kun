@@ -52,7 +52,7 @@ func (n noJobs) Components(r handler.Router)          { n.m.Components(r) }
 func (n noJobs) ComponentCaps() map[string]core.CapID { return n.m.ComponentCaps() }
 
 // TestPublicAnswersBusyServer: /rank, /leaderboard, /issue search and /ext all answering in public,
-// asked by many members at once in many channels: each channel gets one post per 30 s whichever the
+// asked by many members at once in many channels: at any moment a channel gets one post whichever the
 // command, each member gets one, and everyone else their answer privately with the button.
 func TestPublicAnswersBusyServer(t *testing.T) {
 	t.Parallel()
@@ -172,7 +172,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 				t.Errorf("round %d: %d posts in channel %d, want 1", round, n, ch)
 			}
 		}
-		ns.Add(int64(30 * time.Second))
+		ns.Add(int64(15 * time.Second))
 	}
 	edits := r.Edits()
 	private := 0
@@ -200,6 +200,9 @@ func TestPostHereWired(t *testing.T) {
 	press := func(module string, by, ch snowflake.ID) *discordtest.Responses {
 		t.Helper()
 		id := fmt.Sprintf("/%s/post/%s/0", module, base36(by))
+		if module == "tags" {
+			id = "/tags/post-list/" + base36(by) + "/0" // the others are about a tag
+		}
 		ev, got := postheretest.Press(t, s.client, &postheretest.Click{
 			Message: discord.Message{ID: 9, Content: "From " + module, Components: []discord.LayoutComponent{
 				discord.NewActionRow(discord.NewSecondaryButton("Post here", id)),
@@ -235,3 +238,13 @@ func TestPostHereWired(t *testing.T) {
 
 // base36 is id as custom IDs carry it.
 func base36(id snowflake.ID) string { return strconv.FormatUint(uint64(id), 36) }
+
+// TestAnswersHelp: the four Answers settings say the same, and no number that could go stale: the
+// cooldown is one for all of them.
+func TestAnswersHelp(t *testing.T) {
+	t.Parallel()
+	const want = `"help":"Public: posted in the channel. Private during the cooldown."`
+	if n := strings.Count(string(getGroups(t, "en")), want); n != 4 {
+		t.Errorf("%d settings with %s, want 4", n, want)
+	}
+}

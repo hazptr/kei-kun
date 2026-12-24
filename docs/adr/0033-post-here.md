@@ -1,10 +1,10 @@
 # 0033. Post here
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: the maintainer
 
-The maintainer decided what members and admins see (Decision 1, 2 and the refusals of 5). How it is built is proposed here.
+The maintainer decided what members and admins see (Decision 1, 2 and the refusals of 5).
 
 ## Context
 
@@ -51,27 +51,40 @@ else can open; the bot's own message needs its permissions and stands alone.
    **The copy keeps the language it was shown in**, the caller's: translating it would mean making it anew.
    One exception: `/tags list` is made anew at the press, with only the tags everyone may use, in the server's language.
 5. **A press checks, in this order**: the caller (`Not allowed.`); that the member, by the permissions Discord sends with the
-   press, and the bot may write here, the bot also embeds and files the answer has (`Can't post here.`); the cooldown (`Too
-   soon. Try again <time>.`). A refusal is private and leaves the button usable. Then the button turns to a disabled *Posted*, which
-   is the interaction's answer, and the bot sends its message. If that fails, the button is back.
-6. **One cooldown for all posts of the shared package**: one per 30 seconds in a channel (a thread is its own) and one per
-   30 seconds by a member, Public answers and presses together. In memory, at most 2,000 entries; full, an answer stays
-   private. A post that certainly didn't happen gives its place back. 30 seconds is `levels`' limit. The answer of `/tag` is
-   under the tags' own cooldown too, so the button is no way around it. Issue references keep their own limit.
+   press, and the bot may write here, the bot also embeds and files the answer has (`Can't post here.`); that everyone may
+   still see it, for an answer about a tag; the cooldown (`Too soon. Try again <time>.`). A refusal is private and leaves the
+   button usable. Then the button turns to a disabled *Posted*, which is the interaction's answer, and the bot sends its
+   message. If that fails, the button is back.
+   - **A locked thread** takes Manage Threads from both. An archived one opens for any message, so it takes nothing more.
+   - **A tag** is looked up again: its ID is in the button of `/tag` and `/tags info`, and the tags are in memory. One with
+     allowed roles by now gets `Not allowed.`, a deleted one `Expired.`: the bot doesn't publish what it no longer shows.
+   - **An expired file**: Discord's links to an answer's files end some time after it was shown. The press then says
+     `Expired.` and the button stays disabled.
+   - **A post with an unknown outcome** may be pressed again after the cooldown. Both carry the same enforced nonce, so
+     Discord posts it once within its window of a few minutes.
+6. **One cooldown for all posts of the shared package**: one per 3 seconds in a channel (a thread is its own) and one per
+   15 seconds by a member, Public answers and presses together. Only a post starts them, a refused press starts neither. In
+   memory, at most 2,000 entries; full, an answer stays private. A post that certainly didn't happen gives its place back.
+   The answer of `/tag` is under the tags' own cooldown too, so the button is no way around it. Issue references keep
+   their own limit.
+   30 seconds for both, `levels`' old limit, was tried first: with ten asks a minute in a channel, 83 % of Public answers would
+   have come privately, against 33 % now. An admin who wants a quieter channel sets Private.
 7. **Off the event path** ([ADR 0014](0014-action-queue.md) §1): commands and presses are interactions, each on its own
    goroutine under a time limit; a post takes at most 15 seconds.
 
 ### Why this holds with all four on Public
 
-In a server of 50,000 members the bot writes at most two such posts a minute in a channel, whoever asks and whatever they
-ask. Everyone else gets their answer at once, privately. The cooldown holds an entry for each post of the last 30 seconds
-and two at most, so its size follows the channels in use, not the members.
+A member gets at most four posts a minute over all commands, a channel at most twenty, and that only while five or more
+members keep asking; neither depends on how many members the server has. Everyone else gets their answer at once, privately.
+The cooldown holds two entries a post, for 3 and 15 seconds: 2,000 are enough for some 100 posts a second in the
+whole server.
 
 ## Consequences
 
 - The options `public` and `show` are gone, and with them `levels`' and `extlookup`'s limits. `github` keeps its channel limit
   for references alone. `/issue search` may be posted in any channel the member can write in.
-- `/issue search` and `/ext` may be posted every 30 seconds in a channel instead of 10.
+- A channel gets posts more often than before (every 3 seconds instead of 30 or 10), a member's own are 15 seconds apart.
+- `/tag` doesn't post in a locked thread for a member who can't write there either: the check is shared.
 - `extlookup` and `levels` now need the permissions to post with embeds and files. The bot's set as a whole is unchanged.
 - This changes ADR 0010 and 0011 (`show`), 0015 §8 and §9 (`public`) and 0017 §2 (`extlookup` has a settings group).
 - A new command that answers a member uses the same package.

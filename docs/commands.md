@@ -70,11 +70,14 @@ leaderboard keeps its page buttons and menu.
 - **The setting**, *Answers*: `private` (default) or `public`, used from the next command on. A public answer is posted at
   once, without the button. Where that isn't possible, the answer comes privately with the button.
 - **Who and where**: only the member who asked may press, anyone else gets `Not allowed.` They and the bot must be able to
-  write in the channel at that moment, the bot with embeds and files when the answer has some; otherwise `Can't post here.`
-- **Cooldown**: one post per 30 seconds in a channel and one per 30 seconds by a member, public answers and presses of
+  write in the channel at that moment, in a locked thread too, the bot with embeds and files when the answer has some;
+  otherwise `Can't post here.`
+- **A tag** limited to roles since its answer was shown gets `Not allowed.`, a deleted one `Expired.`
+- **Cooldown**: one post per 3 seconds in a channel and one per 15 seconds by a member, public answers and presses of
   all commands together; a thread is its own channel. A press before that gets `Too soon. Try again <time>.` `/tag`'s
   button is also under the tags' own cooldown.
-- **After the press** the button reads *Posted* and is off. A refused or failed press leaves it usable.
+- **After the press** the button reads *Posted* and is off. A refused or failed press leaves it usable. Once Discord no longer
+  gives out the answer's image, a press gets `Expired.` and the button is off.
 - **Restarts and storage**: nothing of an answer is stored. Discord sends the message with the press, so the button works
   after a restart, for as long as Discord shows the message. Once the feature is off, it answers `Expired.`
 

@@ -217,6 +217,10 @@ func TestCanPostIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	thread := discord.InteractionChannel{MessageChannel: th}
+	th.ThreadMetadata.Archived = true
+	archived := discord.InteractionChannel{MessageChannel: th}
+	th.ThreadMetadata.Locked = true
+	locked := discord.InteractionChannel{MessageChannel: th}
 	tests := []struct {
 		name  string
 		ch    discord.InteractionChannel
@@ -227,6 +231,11 @@ func TestCanPostIn(t *testing.T) {
 		{"no send in a channel", text, discord.PermissionSendMessagesInThreads, false},
 		{"send in threads in a thread", thread, discord.PermissionSendMessagesInThreads, true},
 		{"only send in a thread", thread, discord.PermissionSendMessages, false},
+		{"an archived thread", archived, discord.PermissionSendMessagesInThreads, true},
+		{"a locked thread", locked, discord.PermissionSendMessagesInThreads, false},
+		{"a locked thread, managing it", locked, discord.PermissionSendMessagesInThreads | discord.PermissionManageThreads, true},
+		{"a locked thread, managing it but not writing", locked, discord.PermissionManageThreads, false},
+		{"a locked thread, administrator", locked, discord.PermissionAdministrator, true},
 		{"administrator", thread, discord.PermissionAdministrator, true},
 		{"no channel", discord.InteractionChannel{}, discord.PermissionAdministrator, false},
 	}

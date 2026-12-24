@@ -38,6 +38,22 @@ func msgDenied() core.Msg {
 	}
 }
 
+// msgExpired: "Expired."
+func msgExpired() core.Msg {
+	return core.Msg{
+		ID:      "posthere.expired",
+		Pattern: "Expired.",
+	}
+}
+
+// msgExpiredButton: "Expired"
+func msgExpiredButton() core.Msg {
+	return core.Msg{
+		ID:      "posthere.expired_button",
+		Pattern: "Expired",
+	}
+}
+
 // msgPosted: "Posted"
 func msgPosted() core.Msg {
 	return core.Msg{

@@ -328,14 +328,14 @@ func TestRankPublic(t *testing.T) {
 	denied.perms = discord.PermissionViewChannel
 	check("can't write", e.run(denied), false)
 	check("public", e.run(call), true)
-	clk.add(10 * time.Second)
+	clk.add(2 * time.Second)
 	other := call
 	other.by = member2
 	check("another member, same channel", e.run(other), false)
 	other.ch = chanB
 	check("another member and channel", e.run(other), true)
-	clk.add(20 * time.Second)
-	check("after 30 s", e.run(call), true)
+	clk.add(13 * time.Second)
+	check("after 15 s", e.run(call), true)
 }
 
 // TestRankPostHere: the button posts the card that was shown, whatever the member's XP is by now,

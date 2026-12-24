@@ -173,7 +173,7 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /extannounce/open/{post}", "component /extannounce/page/{post}/{lang}/{nav}/{page}",
 		"component /extannounce/lang/{post}",
 		"component /extlookup/post/{caller}/{embeds}", "component /github/post/{caller}/{embeds}", "component /levels/post/{caller}/{embeds}",
-		"component /tags/post/{caller}/{embeds}", "component /tags/post-tag/{caller}/{embeds}", "component /tags/post-list/{caller}/{embeds}",
+		"component /tags/post/{caller}/{embeds}/{about}", "component /tags/post-tag/{caller}/{embeds}/{about}", "component /tags/post-list/{caller}/{embeds}",
 	}
 	for _, tt := range []struct {
 		mode     core.Mode

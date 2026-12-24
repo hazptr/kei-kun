@@ -212,7 +212,7 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 		if len(t.roles) > 0 {
 			mc.Content = privately(p, r.text)
 		} else {
-			mc.Components = m.tagPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
+			mc.Components = m.tagPost.About(t.id).AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
 		}
 		mc.AllowedMentions = allowedMentions(r, who)
 	}
@@ -493,7 +493,7 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full, options)).WithEphemeral(true).
 		WithAllowedMentions(&discord.AllowedMentions{})
 	if len(full.AllowedRoles) == 0 {
-		mc.Components = m.infoPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
+		mc.Components = m.infoPost.About(t.id).AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
 	}
 	return answer(e.CreateMessage, mc, "answer /tags info")
 }
@@ -560,6 +560,22 @@ func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.Com
 		mc.Components = m.listPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
 	}
 	return answer(e.CreateMessage, mc, "answer /tags list")
+}
+
+// checkPost is posthere's Check of an answer about the tag id: posted only while the tag is there and
+// everyone may use it.
+func (m *Module) checkPost(id int64) error {
+	snap, err := m.snapshot()
+	if err != nil {
+		return err
+	}
+	switch t, ok := snap.tag(id); {
+	case !ok:
+		return posthere.ErrExpired
+	case len(t.roles) > 0:
+		return posthere.ErrNotAllowed
+	}
+	return nil
 }
 
 // openList is the list /tags list's Post here posts: the tags everyone may use as they are now,

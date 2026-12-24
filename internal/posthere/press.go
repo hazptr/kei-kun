@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -15,6 +16,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -25,6 +27,8 @@ const (
 	// postTimeout bounds one post: its files' downloads, the wait for a free copy, and the message.
 	// It leaves the rest of the interaction's time for saying that it failed.
 	postTimeout = 15 * time.Second
+	// failTimeout bounds what follows a failed post.
+	failTimeout = 5 * time.Second
 	// maxFiles is how many bytes of files one answer may have.
 	maxFiles = 4 << 20
 	// maxCopies is how many answers' files are held at once.
@@ -36,7 +40,8 @@ const (
 )
 
 // press answers a press of the button (ADR 0033 §5): only the member it was made for, while they and
-// the bot may write in the channel and the cooldowns have ended. The button is disabled first, as
+// the bot may write in the channel, the answer may still be posted (Options.Check) and the cooldowns
+// have ended. The button is disabled first, as
 // the interaction's answer, so a second press finds none; then the answer is posted. A post that
 // fails brings the button back.
 func (p *Poster) press(data discord.ButtonInteractionData, e *handler.ComponentEvent) error {
@@ -57,24 +62,49 @@ func (p *Poster) press(data discord.ButtonInteractionData, e *handler.ComponentE
 	if !mayPost(e.ComponentInteraction, need) {
 		return p.refuse(e, msgDenied())
 	}
+	if err := p.check(e.Vars["about"]); err != nil {
+		switch {
+		case errors.Is(err, ErrNotAllowed):
+			return p.refuse(e, core.MsgNotAllowed())
+		case errors.Is(err, ErrExpired):
+			return p.refuse(e, msgExpired())
+		}
+		return fmt.Errorf("post here: %w", err)
+	}
 	slot, until := p.take(e)
 	if slot == nil {
 		return p.refuse(e, msgCooldown(discordfmt.Relative(until)))
 	}
-	shown := e.Message.Components
-	done := replaceButton(shown, data.CustomID(), func(b discord.ButtonComponent) discord.ButtonComponent {
-		return b.WithLabel(p.s.locales.ForInteraction(e.ComponentInteraction).Text(msgPosted())).WithDisabled(true)
-	})
+	done := p.disabled(e, msgPosted())
 	if err := e.UpdateMessage(discord.MessageUpdate{Components: &done}); err != nil {
 		slot.Release()
 		return fmt.Errorf("post here: disable the button: %w", err)
 	}
 	if err := p.post(e, data.CustomID(), embeds); err != nil {
-		return p.failed(e, slot, shown, err)
+		return p.failed(e, slot, err)
 	}
 	p.s.log.InfoContext(e.Ctx, "private answer posted", slog.String("module", p.module),
 		slog.Uint64("channel", uint64(e.Channel().ID())), slog.Uint64("user", uint64(caller)))
 	return nil
+}
+
+// check asks the feature about the answer whose button carries about.
+func (p *Poster) check(about string) error {
+	if p.o.Check == nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(about, 10, 64)
+	if err != nil {
+		return fmt.Errorf("about %q", about)
+	}
+	return p.o.Check(id)
+}
+
+// disabled is the controls of e's message with the pressed button disabled, reading label.
+func (p *Poster) disabled(e *handler.ComponentEvent, label core.Msg) []discord.LayoutComponent {
+	return replaceButton(e.Message.Components, e.Data.CustomID(), func(b discord.ButtonComponent) discord.ButtonComponent {
+		return b.WithLabel(p.s.locales.ForInteraction(e.ComponentInteraction).Text(label)).WithDisabled(true)
+	})
 }
 
 // parse reads a button's custom ID variables.
@@ -148,18 +178,42 @@ func (p *Poster) post(e *handler.ComponentEvent, button string, embeds int) erro
 	}
 	mc.Content = under(mc.Content, p.s.locales.ForServer().Text(msgAskedBy(discordfmt.Inline(name))))
 	mc.AllowedMentions = &discord.AllowedMentions{}
+	mc.Nonce, mc.EnforceNonce = nonce(&e.Message), true
 	if _, err := p.s.rest.CreateMessage(e.Channel().ID(), mc, rest.WithCtx(ctx)); err != nil {
 		return fmt.Errorf("post the answer: %w", err)
 	}
 	return nil
 }
 
-// under is text with line below it, cut so the whole fits a message.
+// nonce names the post of the answer m shows, so that a second press after a post with an unknown
+// outcome doesn't double it. The file tells a turned page from the one before.
+func nonce(m *discord.Message) string {
+	id := m.ID
+	if len(m.Attachments) > 0 {
+		id = m.Attachments[0].ID
+	}
+	return "post-" + id.String()
+}
+
+// fence opens and closes a code block.
+const fence = "```"
+
+// under is text with line below it, cut so the whole fits a message; a code block left open, by the
+// cut or before it, is closed, so the line stays outside.
 func under(text, line string) string {
 	if text == "" {
 		return line
 	}
-	return discordfmt.Cut(text, maxContent-discordfmt.Units(line)-1, func(s string) string { return s }) + "\n" + line
+	room := maxContent - discordfmt.Units(line) - 1
+	keep := func(s string) string { return s }
+	out := discordfmt.Cut(text, room, keep)
+	if strings.Count(out, fence)%2 == 1 {
+		end := "\n" + fence
+		if out = discordfmt.Cut(text, room-len(end), keep); strings.Count(out, fence)%2 == 1 {
+			out += end
+		}
+	}
+	return out + "\n" + line
 }
 
 // answer is the message to post: the feature's own (Options.Answer), or the shown one's copy.
@@ -220,23 +274,43 @@ func copyEmbed(e *discord.Embed) discord.Embed {
 	return out
 }
 
-// failed is what a press does after its post failed: the button comes back, and the cooldown is
-// given back when nothing was posted for certain. A refusal for permissions says so; any other
-// failure is the host's to log and answer.
-func (p *Poster) failed(e *handler.ComponentEvent, slot *Slot, shown []discord.LayoutComponent, err error) error {
+// gone reports whether err is a file Discord no longer gives out: its link has expired.
+func gone(err error) bool {
+	se, ok := errors.AsType[*cdnfetch.StatusError](err)
+	return errors.Is(err, cdnfetch.ErrGone) || ok && se.Code == http.StatusForbidden
+}
+
+// failed is what a press does after its post failed: the button comes back, or stays disabled when
+// the answer's file is gone, and the cooldown is given back when nothing was posted for certain. A
+// refusal for permissions and a file that is gone say so; any other failure is the host's to log and
+// answer. It has time of its own: the interaction's may have ended, at a shutdown too.
+func (p *Poster) failed(e *handler.ComponentEvent, slot *Slot, err error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.Ctx), failTimeout)
+	defer cancel()
 	f := discorderr.Classify(err)
 	if _, unsent := errors.AsType[*notSentError](err); unsent || f.Definite() {
 		slot.Release()
 	}
-	if _, uerr := e.UpdateInteractionResponse(discord.MessageUpdate{Components: &shown}); uerr != nil {
+	rows, expired := e.Message.Components, gone(err)
+	if expired {
+		rows = p.disabled(e, msgExpiredButton())
+	}
+	if _, uerr := e.UpdateInteractionResponse(discord.MessageUpdate{Components: &rows}, rest.WithCtx(ctx)); uerr != nil {
 		err = errors.Join(err, fmt.Errorf("restore the button: %w", uerr))
 	}
-	if f.Status != http.StatusForbidden {
+	var refusal core.Msg
+	attrs := []any{slog.String("module", p.module), slog.Uint64("channel", uint64(e.Channel().ID())), slog.Any("err", err)}
+	switch {
+	case expired:
+		p.s.log.InfoContext(ctx, "post here: file expired", attrs...)
+		refusal = msgExpired()
+	case f.Status == http.StatusForbidden:
+		p.s.log.WarnContext(ctx, "post here refused", attrs...)
+		refusal = msgDenied()
+	default:
 		return fmt.Errorf("post here: %w", err)
 	}
-	p.s.log.WarnContext(e.Ctx, "post here refused", slog.String("module", p.module),
-		slog.Uint64("channel", uint64(e.Channel().ID())), slog.Any("err", err))
-	if _, err := e.CreateFollowupMessage(p.private(e, msgDenied())); err != nil {
+	if _, err := e.CreateFollowupMessage(p.private(e, refusal), rest.WithCtx(ctx)); err != nil {
 		return fmt.Errorf("refuse post here: %w", err)
 	}
 	return nil

@@ -266,7 +266,7 @@ func TestDeclarations(t *testing.T) {
 		t.Errorf("Caps %s", got)
 	}
 	if got := fmt.Sprint(e.m.ComponentCaps()); got != "map[/create:tags.manage /edit/{id}/{since}:tags.manage "+
-		"/post-list/{caller}/{embeds}:public /post-tag/{caller}/{embeds}:public /post/{caller}/{embeds}:public]" {
+		"/post-list/{caller}/{embeds}:public /post-tag/{caller}/{embeds}/{about}:public /post/{caller}/{embeds}/{about}:public]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 }

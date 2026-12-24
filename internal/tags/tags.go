@@ -151,8 +151,8 @@ func New(d Deps) *Module {
 		renderer: renderer{now: d.Now, pick: pick}, would: d.Would,
 		now: d.Now, log: log,
 	}
-	m.infoPost = d.PostHere.Poster("tags", "/post", posthere.Options{})
-	m.tagPost = d.PostHere.Poster("tags", "/post-tag", posthere.Options{Cooldown: postCooldown{m}})
+	m.infoPost = d.PostHere.Poster("tags", "/post", posthere.Options{Check: m.checkPost})
+	m.tagPost = d.PostHere.Poster("tags", "/post-tag", posthere.Options{Cooldown: postCooldown{m}, Check: m.checkPost})
 	m.listPost = d.PostHere.Poster("tags", "/post-list", posthere.Options{Answer: m.openList})
 	return m
 }

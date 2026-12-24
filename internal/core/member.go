@@ -23,8 +23,8 @@ func (m Member) OwnerOrAdmin() bool {
 }
 
 // CanPostIn reports whether a member whose permissions in ch are perms (as Discord resolved them
-// for an interaction) may post there: Send Messages, or Send Messages in Threads in a thread;
-// Administrator holds both. The check before a public answer in a member's name (ADR 0018 §2,
+// for an interaction) may post there: Send Messages, or Send Messages in Threads in a thread, and
+// Manage Threads in a locked one (an archived one opens for anyone's message); Administrator holds all. The check before a public answer in a member's name (ADR 0018 §2,
 // one of Discord's own gates); false without a channel.
 func CanPostIn(ch discord.InteractionChannel, perms discord.Permissions) bool {
 	if ch.MessageChannel == nil {
@@ -33,6 +33,9 @@ func CanPostIn(ch discord.InteractionChannel, perms discord.Permissions) bool {
 	need := discord.PermissionSendMessages
 	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && IsThread(gc.Type()) {
 		need = discord.PermissionSendMessagesInThreads
+		if th, ok := gc.(discord.GuildThread); ok && th.ThreadMetadata.Locked {
+			need |= discord.PermissionManageThreads
+		}
 	}
 	return perms.Has(need) || perms.Has(discord.PermissionAdministrator)
 }

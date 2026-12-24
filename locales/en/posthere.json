@@ -13,6 +13,14 @@
   "@denied": {
     "description": "Refusal of the Post here button: the member or the bot can't write in this channel."
   },
+  "expired": "Expired.",
+  "@expired": {
+    "description": "Refusal of the Post here button: what the answer shows, or its image, is gone."
+  },
+  "expired_button": "Expired",
+  "@expired_button": {
+    "description": "The Post here button, disabled, once the answer's image is gone."
+  },
   "cooldown": "Too soon. Try again {until}.",
   "@cooldown": {
     "description": "Refusal of the Post here button: an answer was posted a moment ago, in this channel or by this member. until is Discord's relative time ('in 20 seconds').",
