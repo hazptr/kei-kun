@@ -11,7 +11,24 @@ export interface FileInfo {
   readonly contentType: string;
   /** When its link runs out, a hint; null when not known. */
   readonly expiresAt: string | null;
+  /** The bot's own copy; absent or null without one. */
+  readonly copy?: CopyInfo | null;
 }
+
+/** What became of the bot's copy of an attachment. */
+export interface CopyInfo {
+  /** stored, too_large, removed, or another reason there is none. */
+  readonly state: string;
+  /** On this origin; "" unless stored. */
+  readonly url: string;
+  /** In bytes; -1 for not known. */
+  readonly size: number;
+  /** "image" or "video", by its bytes; anything else is only downloaded. */
+  readonly kind: string;
+}
+
+/** A copied image over this many bytes waits for a tap. */
+export const tapOver = 2_000_000;
 
 const cdnHost = "cdn.discordapp.com";
 
@@ -25,25 +42,50 @@ export function onCdn(url: string): boolean {
   }
 }
 
-/** What an attachment shows: a preview, a link, or its name and Expired. */
-export type FileView = "image" | "file" | "expired";
+/** What an attachment shows: a preview, a link, a download, or its name and why there is no more. */
+export type FileView =
+  "image" | "tap" | "video" | "file" | "download" | "expired" | "tooLarge" | "removed";
+
+/** Where `f` is read from: the bot's copy when there is one, else Discord. */
+export function fileUrl(f: FileInfo): string {
+  return f.copy?.state === "stored" ? f.copy.url : f.url;
+}
 
 /**
- * The view of `f` at `now`: expired once its link's expiry has passed or its image failed to load
- * (Discord expired or removed it early); an image on the CDN previews (the CSP's one image host);
- * anything else links.
+ * The view of `f` at `now`. The bot's copy comes first: a removed file is only named, a stored one
+ * shown as what its bytes are, or downloaded when the browser can't show it. Without one: expired once its link's expiry has passed or its image
+ * failed to load (Discord expired or removed it early), named too large if that is why there is no
+ * copy; an image on the CDN previews (the CSP's one image host outside); anything else links.
  */
 export function fileView(f: FileInfo, now: number, failed: boolean): FileView {
+  if (f.copy?.state === "removed") {
+    return "removed";
+  }
+  if (f.copy?.state === "stored") {
+    return failed ? "download" : copyView(f.copy);
+  }
+  const ended = f.copy?.state === "too_large" ? "tooLarge" : "expired";
   if (failed) {
-    return "expired";
+    return ended;
   }
   if (f.expiresAt !== null) {
     const at = Date.parse(f.expiresAt);
     if (!Number.isNaN(at) && at <= now) {
-      return "expired";
+      return ended;
     }
   }
   return f.contentType.startsWith("image/") && onCdn(f.url) ? "image" : "file";
+}
+
+function copyView(c: CopyInfo): FileView {
+  switch (c.kind) {
+    case "image":
+      return c.size > tapOver ? "tap" : "image";
+    case "video":
+      return "video";
+    default:
+      return "download";
+  }
 }
 
 const sizeUnits = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;

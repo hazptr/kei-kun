@@ -299,9 +299,9 @@ func (s *Module) unlogged(authorID snowflake.ID, bot bool) bool {
 	return bot || authorID == s.self.ID()
 }
 
-// onEdit refreshes the cache, records a change of the text or a file taken off and posts it, in that order: the statement
-// that refreshes the cache writes the record (ADR 0013 §6). If it fails, the edit is posted as an
-// uncached one; the cache and the record change together or not at all, but after a timeout either
+// onEdit refreshes the cache, records a change of the text or a file taken off and posts it, in that
+// order: the statement that refreshes the cache writes the record (ADR 0013 §6). If it fails, the edit
+// is posted as an uncached one; the cache and the record change together or not at all, but after a timeout either
 // may have happened (pgx returns at the deadline; Postgres may still finish the statement).
 func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error {
 	sc := s.scope(e.ChannelID)
@@ -320,15 +320,20 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 		return err
 	}
 	var oldPtr *CachedMessage
+	copies := ""
 	if ok {
-		if old.Content == cur.Content && len(takenOff(&old, &cur)) == 0 {
+		off := len(takenOff(&old, &cur)) > 0
+		if old.Content == cur.Content && !off {
 			return err // embed unfurl, pin, ...: nobody changed the message
 		}
 		oldPtr = &old
+		if off && old.Copied && sc.record { // else no entry shows them
+			copies = s.copies.page(e.MessageID)
+		}
 	} else if !fresh {
 		return err
 	}
-	s.post(ctx, sc.logCh, EditEmbed(oldPtr, cur, e.Message.JumpURL(), s.now()))
+	s.post(ctx, sc.logCh, EditEmbed(oldPtr, cur, e.Message.JumpURL(), copies, s.now()))
 	return err
 }
 
@@ -354,10 +359,14 @@ func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) err
 		return err
 	}
 	var mp *CachedMessage
+	copies := ""
 	if ok {
 		mp = &m
 	}
-	s.post(ctx, sc.logCh, DeleteEmbed(mp, e.ChannelID, e.MessageID, s.now()))
+	if m.Copied && sc.record { // else no entry shows them
+		copies = s.copies.page(e.MessageID)
+	}
+	s.post(ctx, sc.logCh, DeleteEmbed(mp, e.ChannelID, e.MessageID, copies, s.now()))
 	return err
 }
 

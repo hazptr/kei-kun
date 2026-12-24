@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FileInfo, fileView, onCdn } from "./message-model";
+import { type CopyInfo, type FileInfo, fileUrl, fileView, onCdn, tapOver } from "./message-model";
 
 describe("attachments", () => {
   const file = (over: Partial<FileInfo> = {}): FileInfo => ({
@@ -27,6 +27,22 @@ describe("attachments", () => {
     expect(
       fileView(file({ url: "https://media.discordapp.net/attachments/1/2/shot.png" }), now, false),
     ).toBe("file");
+  });
+
+  it("puts the bot's copy before Discord's link", () => {
+    const copy = (over: Partial<CopyInfo>) =>
+      file({ copy: { state: "stored", url: "/f/1", size: tapOver, kind: "image", ...over } });
+    expect(fileUrl(copy({}))).toBe("/f/1");
+    expect(fileUrl(copy({ state: "failed" }))).toContain("https://cdn.discordapp.com/");
+    expect(fileView(copy({}), now, false)).toBe("image");
+    expect(fileView(copy({ size: tapOver + 1 }), now, false)).toBe("tap");
+    expect(fileView(copy({ kind: "video" }), now, false)).toBe("video");
+    expect(fileView(copy({ kind: "other" }), now, false)).toBe("download"); // whatever its name says
+    expect(fileView(copy({}), now, true)).toBe("download");
+    expect(fileView(copy({ kind: "video" }), now, true)).toBe("download"); // a codec the browser lacks
+    expect(fileView(copy({ state: "removed" }), now, false)).toBe("removed");
+    expect(fileView(copy({ state: "too_large" }), now, false)).toBe("image");
+    expect(fileView(copy({ state: "too_large" }), now, true)).toBe("tooLarge");
   });
 
   it("takes only https on cdn.discordapp.com as an image host", () => {

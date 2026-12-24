@@ -7,9 +7,10 @@ import (
 
 // csp is the Content-Security-Policy of every response (ADR 0006 §11): script only from our
 // origin with no inline or evaluated code; inline style allowed so the UI libraries work as
-// shipped and index.html is never rewritten; images also from Discord's CDN (avatars, emoji).
+// shipped and index.html is never rewritten; images also from Discord's CDN (avatars, emoji);
+// video only from here (attachment copies).
 const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: https://cdn.discordapp.com; font-src 'self'; connect-src 'self'; " +
+	"img-src 'self' data: https://cdn.discordapp.com; media-src 'self'; font-src 'self'; connect-src 'self'; " +
 	"manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // permissionsPolicy denies the powerful features the dashboard never uses. Only features

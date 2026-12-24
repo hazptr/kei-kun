@@ -518,7 +518,7 @@ the audit wrapper on state-changing routes.
   loopback listener; the proxy must pass the public host through.
 - **Headers on every response:**
   - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'
-    'unsafe-inline'; img-src 'self' data: https://cdn.discordapp.com; font-src 'self'; connect-src
+    'unsafe-inline'; img-src 'self' data: https://cdn.discordapp.com; media-src 'self'; font-src 'self'; connect-src
     'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`,
     `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`,
@@ -533,7 +533,7 @@ the audit wrapper on state-changing routes.
   recorded: an injection could restyle pages or leak attribute values through CSS to
   `cdn.discordapp.com` (the only image origin besides our own), but never run code; data is reachable
   only through `/api`, and the session cookie is HttpOnly. `img-src` allows Discord's CDN for avatars
-  and emoji. The Vite dev server is never behind this CSP: Go doesn't serve its pages. Trusted Types
+  and emoji; `media-src` is our own origin, for videos the bot copied (ADR 0013 §16). The Vite dev server is never behind this CSP: Go doesn't serve its pages. Trusted Types
   are left for later.
 - **Request log**: one debug record per request (method, route pattern, status, duration, request
   ID); one info record per state-changing call, sign-in, sign-out and refusal (user ID, route,

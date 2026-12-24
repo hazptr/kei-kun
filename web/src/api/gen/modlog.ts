@@ -112,6 +112,55 @@ export interface MessageFile {
    * ExpiresAt is when the URL's signature runs out (its ex parameter), a hint; null without one.
    */
   expiresAt: string | null;
+  /**
+   * Copy is the bot's own copy of the file; null when it has none and never tried.
+   */
+  copy: FileCopy | null;
+}
+/**
+ * FileCopy is what became of the copy of a file.
+ */
+export interface FileCopy {
+  /**
+   * State is stored, too_large, skipped (over the author's quota), failed, gone (Discord had
+   * dropped it already) or removed (Remove file).
+   */
+  state: string;
+  url: string; // the copy, on this origin; "" unless stored
+  size: number /* int64 */; // in bytes; -1 for not known
+  kind: FileKind;
+}
+/**
+ * FileKind is what a page may do with a copy, by the type its bytes show, never by its name.
+ */
+export type FileKind = string;
+/**
+ * The kinds of copies: only images and videos open in the page, anything else is a download.
+ */
+export const FileImage: FileKind = "image";
+/**
+ * The kinds of copies: only images and videos open in the page, anything else is a download.
+ */
+export const FileVideo: FileKind = "video";
+/**
+ * The kinds of copies: only images and videos open in the page, anything else is a download.
+ */
+export const FileOther: FileKind = "other";
+/**
+ * PathFile is GET: the bytes of a copy, with ranges ({attachment}: the file's ID). 404 not_found
+ * unless a list would show an entry with the file now.
+ */
+export const PathFile = "/files/{attachment}";
+/**
+ * PathRemoveFile is POST: the file is deleted wherever it was posted, and never copied again; for
+ * holders of modlog.files.remove. 404 as PathFile. The answer is FileRemoved.
+ */
+export const PathRemoveFile = "/files/{attachment}/remove";
+/**
+ * FileRemoved is the answer to PathRemoveFile.
+ */
+export interface FileRemoved {
+  copies: number /* int64 */; // how many posted files shared it
 }
 /**
  * Channels is GET /api/m/modlog/channels: the server's text, announcement and forum channels

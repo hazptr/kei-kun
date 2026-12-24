@@ -150,6 +150,22 @@
   "@post_files_off": {
     "description": "Mod log: heading over the files an edit took off a message."
   },
+  "cap_remove_files": "Remove copied files",
+  "@cap_remove_files": {
+    "description": "Capability label (modlog.files.remove): delete the copy of a file for good."
+  },
+  "cap_remove_files_help": "Delete a file's copies. The same file is never copied again.",
+  "@cap_remove_files_help": {
+    "description": "Capability help (modlog.files.remove)."
+  },
+  "post_copies": "Copies",
+  "@post_copies": {
+    "description": "Mod log: heading over the link to the kept copies of a deleted or edited message's files."
+  },
+  "post_copies_open": "Open",
+  "@post_copies_open": {
+    "description": "Mod log: link to the message on the dashboard, which shows its files."
+  },
   "health.unreadable": "Kept messages can't be read",
   "@health.unreadable": {
     "description": "Health problem of message logging: edits and deletes are logged without the message's text."

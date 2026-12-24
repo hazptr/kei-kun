@@ -2005,3 +2005,20 @@ sections (§13) are amendments with their modules.
   - **`forwarded`** marks a forwarded message's files in `message_cache`, so the start's re-enqueue leaves
     them out as `onCreate` does.
   - **Logging Off** runs no purge, for copies as for the cache and the log.
+- 2026-12-24, `attachments` (slices 12b to 12d), showing them:
+  - **Served** only while the message list would show an entry that lists the file: a `message_log` row alone
+    isn't enough. So the retention and the hidden channels (§4) hold for files too, at once.
+  - **`no-store` stays**, not `max-age=86400`, and `RawOpts` gains no `CacheControl`: a file removed, or whose
+    channel was hidden, must not open from a browser's cache. Cost: the bytes again on every visit.
+  - **`copy`** is `{state, url, size, kind}`: `kind` (`image`, `video`, `other`) instead of the type, so that the
+    list of types shown in the page is the server's alone.
+  - **Remove file** is the capability `modlog.files.remove`, not `r.Admin()` ([ADR 0018](0018-access-control.md)),
+    Administrators by default. The next purge finishes one cut
+    short between the rows and the file.
+  - **The delete post** has a *Copies* link to the message's page when a copy is stored, read in the delete's own
+    statement; so has the post of an edit that took a file off. No upload again, and nothing on bulk deletes, whose post has no message to link.
+  - **A file taken off** by an edit is marked *Taken off* in the diff view, besides being struck through.
+  - **A copy the browser can't show** (a codec it lacks, a failed load) stays a download, not *Expired*: the bot
+    has the file.
+  - **Left out**: copies on the honeypot hits page (§12, ADR 0018 §8): a hit's message is deleted, so Messages shows
+    its files.

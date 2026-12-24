@@ -173,6 +173,14 @@ func (c *copier) enqueue(ctx context.Context, m *CachedMessage) {
 	}
 }
 
+// page is the dashboard's page of one message, which shows its copies; "" without a dashboard.
+func (c *copier) page(messageID snowflake.ID) string {
+	if c.cfg.Dashboard == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/m/modlog/messages?message=%d", c.cfg.Dashboard, messageID)
+}
+
 func (c *copier) offer(ctx context.Context, j copyJob) {
 	select {
 	case c.jobs <- j:

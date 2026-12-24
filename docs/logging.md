@@ -66,14 +66,16 @@ Bulk deletes follow the channel rule; their post lists every author, while their
 rule too.
 
 **Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (each a code block
-up to 1024 characters), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off. Skipped when
+up to 1024 characters), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off, with
+*Copies* as for a delete. Skipped when
 the text is the same and no file went (link previews unfurling, pins). When the message isn't cached, *Before* reads `(not kept)`, and the
 update is logged only if Discord's edit time is within a minute of the event: pins and late link
 previews resend a message with its old edit time.
 
 **Delete** (red, `Message deleted`): author, channel, when it was sent, the text (up to about 3900
 characters) and an *Attachments* field (name, link, size). If the message isn't cached: only the channel
-and the send time (from the message ID), marked `not kept`.
+and the send time (from the message ID), marked `not kept`. When the bot has a [copy](#attachment-copies) of one of its files, a
+*Copies* field links the message's page on the dashboard; the post never carries the file.
 
 **Bulk delete** (red, `Messages bulk deleted`): one post per bulk delete (Discord's purge, a ban with
 message deletion, anti-spam's batched deletes of honeypot repeats and late duplicate copies), not one
@@ -136,6 +138,11 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
   an edit in the log, so its copy stays as long as a deleted message's. Turning copies off stops new ones;
   those there run out as before. A file that couldn't be deleted is tried again by every run;
   it holds up no other file, and no other goes to make up for its size.
+- **Who sees them**: holders of `modlog.messages`, on the Messages page and the member's page, and only the files
+  of a message that was deleted or edited, in a channel that is still logged. A file of a message that is up as
+  it was sent is never served, though the bot has it. Opening a file isn't audited.
+- **Remove file** (`modlog.files.remove`, Administrators by default) deletes a file's copies, whoever posted it,
+  and keeps its SHA-256 so that the same file is never copied again. It shows as *Removed*.
 - **Limits**: a file over `attachment_max_size` isn't downloaded. All downloads together stay under 200 MB
   a minute, and one author's under 50 MB an hour (a file past that isn't copied). Past
   `attachment_budget` the copies shrink to 95% of it: files of no logged message first, oldest first. Under

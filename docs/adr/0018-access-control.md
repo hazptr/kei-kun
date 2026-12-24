@@ -705,6 +705,7 @@ permission hold it.
 | `mod.kick` | `/kick` | Moderators + hand | Kick Members, required | dangerous |
 | `mod.ban` | `/ban`, `/softban`, `/unban`; scheduled unbans | Moderators + hand | Ban Members, required | dangerous |
 | `modlog.messages` | Messages page, the member page's messages, attachment copies | Staff | | sensitive |
+| `modlog.files.remove` | Remove file on an attachment copy (ADR 0013 §16) | Admins only | | dangerous |
 | `antispam.hits` | Honeypot hits, their content and attachment copies (§8) | Staff | | sensitive |
 | `tags.manage` | create, edit, rename, delete, alias, export; commands, modals, the name autocomplete under them, dashboard | Staff + hand | Manage Messages (grants, not required) | |
 | `tags.import` | import tags (ADR 0016 `tags-io`) | Admins only | | dangerous |
@@ -1142,3 +1143,6 @@ refused when a record that passed in the base fails in the result, a stale base 
   timeout. Every other change goes by the session, at most 30 s old.
 - 2026-12-23, [ADR 0027](0027-fixed-replies.md): the scope `github.fixed_no_ping` (*No fixed reply pings*), Staff by
   default, edited with `settings.github`: members a fixed reply never pings.
+- 2026-12-24, [ADR 0013](0013-dashboard-history-and-actions.md) amendment `attachments`: the capability
+  `modlog.files.remove` (dangerous; owner and Administrators). **No honeypot route for copies** (§8), so no
+  `core.AttachmentCopies`: the message of a hit is deleted, so its files are on the Messages page.

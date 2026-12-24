@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
-import type { Channels, MessageEntry, MessageFile, Messages } from "@/api/gen/modlog";
+import type { Channels, FileCopy, MessageEntry, MessageFile, Messages } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
 import { messagesQuery, noFilters } from "./model";
@@ -66,8 +66,19 @@ function file(over: Partial<MessageFile> = {}): MessageFile {
     size: 245_000,
     contentType: "image/png",
     expiresAt: new Date(2026, 11, 14).toISOString(),
+    copy: null,
     ...over,
   };
+}
+
+/** A file with a stored copy, its Discord link run out. */
+function copied(id: string, filename: string, over: Partial<FileCopy> = {}): MessageFile {
+  return file({
+    id,
+    filename,
+    expiresAt: new Date(2026, 11, 12).toISOString(),
+    copy: { state: "stored", url: `/api/m/modlog/files/${id}`, size: 1000, kind: "image", ...over },
+  });
 }
 
 /** A fake API answering GETs from `answers` by path, recording each path asked. */
@@ -288,6 +299,44 @@ describe("messages page", () => {
     );
   });
 
+  it("marks a file an edit took off, the text the same or too long to diff", async () => {
+    const files = [copied("31", "kept.png"), copied("32", "off.png")];
+    const after = files.slice(0, 1);
+    const long = "a ".repeat(2100);
+    const { api } = listApi({
+      [list]: page([
+        entry({
+          id: 2,
+          kind: "edited",
+          after: "hello",
+          attachments: files,
+          afterAttachments: after,
+        }),
+        entry({
+          id: 1,
+          kind: "edited",
+          content: long,
+          after: long,
+          attachments: [copied("41", "kept2.png"), copied("42", "off.txt", { kind: "other" })],
+          afterAttachments: [copied("41", "kept2.png")],
+        }),
+      ]),
+    });
+    const { user } = open(api);
+    const first = (await screen.findByText("off.png")).closest("article") as HTMLElement;
+    const tagged = () =>
+      screen.getAllByText("Taken off").map((el) => el.closest("li")?.textContent ?? "");
+    expect(tagged()).toHaveLength(2);
+    expect(tagged()[0]).toContain("off.png");
+    expect(tagged()[1]).toContain("off.txt");
+    expect(within(first).getByRole("img", { name: "off.png" })).toBeDefined(); // still to be seen
+    await user.click(within(first).getByRole("radio", { name: "After" }));
+    expect(within(first).queryByText("off.png")).toBeNull();
+    await user.click(within(first).getByRole("radio", { name: "Before" }));
+    expect(within(first).getByText("off.png")).toBeDefined();
+    expect(within(first).queryByText("Taken off")).toBeNull();
+  });
+
   it("opens an edit too long to diff on After", async () => {
     const { api } = listApi({
       [list]: page([
@@ -356,6 +405,122 @@ describe("messages page", () => {
     await waitFor(() => expect(screen.queryByRole("img", { name: "screenshot.png" })).toBeNull());
     const shot = screen.getByText("screenshot.png").closest("div");
     expect(shot?.textContent).toContain("Expired");
+  });
+
+  it("shows the bot's copies: an image, a tap for a big one, a video, a download", async () => {
+    const { api } = listApi({
+      [list]: page([
+        entry({
+          attachments: [
+            copied("11", "cat.png"),
+            copied("12", "big.png", { size: 2_000_001 }),
+            copied("13", "clip.mp4", { kind: "video", size: 9_000_000 }),
+            copied("14", "page.html", { kind: "other" }),
+          ],
+        }),
+      ]),
+    });
+    const { user, container } = open(api);
+    const img = await screen.findByRole("img", { name: "cat.png" });
+    expect(img.getAttribute("src")).toBe("/api/m/modlog/files/11");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.closest("a")?.getAttribute("href")).toBe("/api/m/modlog/files/11");
+
+    expect(container.innerHTML).not.toContain("files/12"); // nothing loads before the tap
+    await user.click(screen.getByRole("button", { name: "Tap to load" }));
+    expect(screen.getByRole("img", { name: "big.png" }).getAttribute("src")).toContain("files/12");
+
+    const video = container.querySelector("video");
+    expect(video?.getAttribute("src")).toBe("/api/m/modlog/files/13");
+    expect(video?.getAttribute("preload")).toBe("none");
+    expect(video?.autoplay).toBe(false);
+
+    const download = screen.getByRole("link", { name: "page.html" });
+    expect(download.getAttribute("href")).toBe("/api/m/modlog/files/14");
+    expect(download.getAttribute("download")).toBe("page.html");
+    expect(screen.queryByText("Expired")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove file/ })).toBeNull(); // not theirs to remove
+
+    // What the browser can't show, a codec it lacks, stays a download.
+    fireEvent.error(video as HTMLVideoElement);
+    const clip = await screen.findByRole("link", { name: "clip.mp4" });
+    expect(clip.getAttribute("href")).toBe("/api/m/modlog/files/13");
+    expect(clip.getAttribute("download")).toBe("clip.mp4");
+    fireEvent.error(img);
+    expect((await screen.findByRole("link", { name: "cat.png" })).hasAttribute("download")).toBe(
+      true,
+    );
+    expect(screen.queryByText("Expired")).toBeNull();
+  });
+
+  it("names a removed file and one too large to copy", async () => {
+    const past = { expiresAt: new Date(2026, 11, 12).toISOString() };
+    const none = { url: "", size: -1, kind: "other" };
+    const { api } = listApi({
+      [list]: page([
+        entry({
+          attachments: [
+            file({ id: "21", filename: "gone.png", copy: { state: "removed", ...none } }),
+            file({ id: "22", filename: "big.png", copy: { state: "too_large", ...none } }),
+            file({ id: "23", filename: "old.png", ...past, copy: { state: "too_large", ...none } }),
+            file({ id: "24", filename: "failed.png", ...past, copy: { state: "failed", ...none } }),
+          ],
+        }),
+      ]),
+    });
+    open(api);
+    const row = async (name: string) => (await screen.findByText(name)).closest("li");
+    const removed = await row("gone.png");
+    expect(removed?.textContent).toContain("Removed");
+    expect(removed?.querySelector("a, img")).toBeNull(); // Discord may still have it
+    expect(screen.getByRole("img", { name: "big.png" })).toBeDefined(); // Discord's while it lives
+    expect((await row("old.png"))?.textContent).toContain("Too large");
+    expect((await row("failed.png"))?.textContent).toContain("Expired");
+  });
+
+  it("removes a copy after a confirmation, for who may", async () => {
+    let kept = true;
+    const sent: string[] = [];
+    let fail = true;
+    const { api } = listApi({});
+    const admin = me({
+      sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }],
+      caps: ["dashboard.use", "modlog.files.remove"],
+    });
+    const gone = { state: "removed", url: "", kind: "other" };
+    const { user } = open({
+      ...api,
+      me: () => Promise.resolve(admin),
+      get: <T,>(path: string) =>
+        Promise.resolve(
+          (path === channelsPath
+            ? channels
+            : page([entry({ attachments: [copied("11", "cat.png", kept ? {} : gone)] })])) as T,
+        ),
+      send: <T,>(method: string, path: string) => {
+        sent.push(`${method} ${path}`);
+        if (fail) {
+          return Promise.reject(apiError(500, "internal", "Something failed"));
+        }
+        kept = false;
+        return Promise.resolve({ copies: 1 } as T);
+      },
+    });
+    const button = await screen.findByRole("button", { name: "Remove file: cat.png" });
+    await user.click(button);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(sent).toEqual([]);
+
+    await user.click(button);
+    const dialog = screen.getByRole("alertdialog", { name: "Remove cat.png?" });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await within(dialog).findByText("Something failed");
+    fail = false;
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await screen.findByText("Removed");
+    expect(sent).toEqual(Array(2).fill("POST /api/m/modlog/files/11/remove"));
+    expect(screen.queryByRole("img", { name: "cat.png" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("puts filters in the URL and the request, as chips", async () => {

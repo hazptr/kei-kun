@@ -13,7 +13,7 @@ import { KindEdited, type MessageEntry } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { useNow } from "@/app/clock";
 import { dayLabel, fullTime } from "@/app/list";
-import { Files, linkClass, MessageText, Tag, tapButton } from "@/app/message";
+import { linkClass, MessageText, Tag, tapButton } from "@/app/message";
 import { longText } from "@/app/message-model";
 import { memberPath, PersonAvatar } from "@/app/people";
 import { t } from "@/app/strings";
@@ -22,6 +22,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { type DiffPart, diffWords } from "./diff";
+import { LogFiles } from "./files";
 import {
   displayText,
   filterSearch,
@@ -225,7 +226,7 @@ const EntryView = memo(function EntryView({ entry: e, names, search }: EntryProp
       ) : (
         <>
           <Text id={`${e.id}`} text={displayText(e.content, names)} q={filters.q} />
-          <Files files={e.attachments} />
+          <LogFiles files={e.attachments} />
           <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
         </>
       )}
@@ -368,13 +369,15 @@ function EditBody({
     return (
       <>
         <Text id={`${e.id}:after`} text={after} q={q} />
-        <Files files={afterFiles} />
+        <LogFiles files={afterFiles} />
         <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
       </>
     );
   }
   const kept = new Set(afterFiles.map((f) => f.id));
   const dropped = e.attachments.filter((f) => !kept.has(f.id));
+  // The view an entry opens on names the files taken off too.
+  const whole = view === "diff" || (view === "after" && parts === null);
   return (
     <>
       {view === "diff" && parts !== null && (
@@ -384,11 +387,11 @@ function EditBody({
       )}
       {view === "before" && <Text id={`${e.id}:before`} text={before} q={q} />}
       {view === "after" && <Text id={`${e.id}:after`} text={after} q={q} />}
-      {view === "diff" && (
-        <Files files={[...afterFiles, ...dropped]} removed={new Set(dropped.map((f) => f.id))} />
+      {whole && (
+        <LogFiles files={[...afterFiles, ...dropped]} removed={new Set(dropped.map((f) => f.id))} />
       )}
-      {view === "before" && <Files files={e.attachments} />}
-      {view === "after" && <Files files={afterFiles} />}
+      {view === "before" && <LogFiles files={e.attachments} />}
+      {view === "after" && !whole && <LogFiles files={afterFiles} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <ToggleGroup
           type="single"

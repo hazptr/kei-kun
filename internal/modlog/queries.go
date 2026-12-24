@@ -49,6 +49,7 @@ type CachedMessage struct {
 	Attachments  []Attachment
 	CreatedAt    time.Time
 	EditedAt     *time.Time
+	Copied       bool // a file of it has a stored copy; read by editMessage and deleteMessage
 }
 
 // record is how an edit or delete is recorded in message_log: whether it is (the recording rule,
@@ -107,7 +108,7 @@ func upsertMessage(ctx context.Context, q db.DBTX, m CachedMessage) error {
 func fromRow(r queries.DeleteMessageRow) (CachedMessage, error) {
 	m := CachedMessage{
 		MessageID: db.FromDB(r.MessageID), GuildID: db.FromDB(r.GuildID), ChannelID: db.FromDB(r.ChannelID),
-		AuthorID: db.FromDB(r.AuthorID), AuthorTag: r.AuthorTag, AuthorName: r.AuthorName, AuthorBot: r.AuthorBot,
+		AuthorID: db.FromDB(r.AuthorID), AuthorTag: r.AuthorTag, AuthorName: r.AuthorName, AuthorBot: r.AuthorBot, Copied: r.Copied,
 		Content: r.Content, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt,
 	}
 	if r.ParentID != nil {
@@ -501,6 +502,45 @@ func copiesOf(ctx context.Context, q db.DBTX, ids []snowflake.ID) (map[snowflake
 		out[db.FromDB(r.AttachmentID)] = c
 	}
 	return out, nil
+}
+
+// shownCopy is a copy the message list shows now.
+type shownCopy struct {
+	sum         fileHash
+	state       CopyState
+	filename    string // Discord's
+	contentType string // sniffed from the bytes
+}
+
+// readShownCopy reads the copy of attachment id if an entry recorded since then, in none of hidden,
+// lists the file; ok is false otherwise, and for an attachment without a file.
+func readShownCopy(ctx context.Context, q db.DBTX, id, guildID snowflake.ID, since time.Time, hidden []snowflake.ID) (c shownCopy, ok bool, err error) {
+	rows, err := queries.New().ShownCopy(ctx, q, queries.ShownCopyParams{
+		AttachmentID: db.ID64(id), GuildID: db.ID64(guildID), Since: since, Hidden: ids64(hidden),
+	})
+	if err != nil {
+		return shownCopy{}, false, fmt.Errorf("read attachment copy: %w", err)
+	}
+	if len(rows) == 0 || len(rows[0].Sha256) != len(c.sum) {
+		return shownCopy{}, false, nil
+	}
+	r := rows[0]
+	c = shownCopy{sum: fileHash(r.Sha256), state: CopyState(r.State), filename: r.Filename}
+	if r.ContentType != nil {
+		c.contentType = *r.ContentType
+	}
+	return c, true, nil
+}
+
+// removeAttachment refuses sum from now on and marks its stored rows removed, in one statement.
+func removeAttachment(ctx context.Context, q db.DBTX, sum fileHash, guildID, by snowflake.ID) (int64, error) {
+	n, err := queries.New().RemoveAttachment(ctx, q, queries.RemoveAttachmentParams{
+		Sha256: sum[:], GuildID: db.ID64(guildID), RemovedBy: db.ID64(by),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("remove attachment copies: %w", err)
+	}
+	return n, nil
 }
 
 // logFilter is a list of message_log rows (ADR 0013 §6): every set field narrows it.

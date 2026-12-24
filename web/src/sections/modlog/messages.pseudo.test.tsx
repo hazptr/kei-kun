@@ -49,6 +49,17 @@ describe("messages page in en-XA", () => {
           kind: "edited",
           content: "meet at eight",
           after: "meet at nine",
+          attachments: [
+            {
+              id: "9",
+              filename: "off.txt",
+              url: "https://cdn.discordapp.com/attachments/1/2/off.txt?ex=1&is=1&hm=a",
+              size: 18_000,
+              contentType: "text/plain",
+              expiresAt: null,
+              copy: null,
+            },
+          ],
           afterAttachments: [],
         }),
         entry({
@@ -61,7 +72,17 @@ describe("messages page in en-XA", () => {
               size: 18_000,
               contentType: "text/plain",
               expiresAt: new Date(2026, 11, 12).toISOString(),
+              copy: null,
             },
+            ...(["too_large", "removed", "stored"] as const).map((state, i) => ({
+              id: `${i + 2}`,
+              filename: `f${i}.png`,
+              url: "https://cdn.discordapp.com/attachments/1/2/f.png?ex=1&is=1&hm=a",
+              size: 18_000,
+              contentType: "image/png",
+              expiresAt: new Date(2026, 11, 12).toISOString(),
+              copy: { state, url: "/f", size: 3_000_000, kind: "image" },
+            })),
           ],
         }),
       ],
@@ -70,11 +91,14 @@ describe("messages page in en-XA", () => {
       threads: {},
       people: { [sora]: { id: sora, name: "sora", avatar: "", left: true } },
     };
-    renderApp(
+    const { user } = renderApp(
       fakeApi({
         me: () =>
           Promise.resolve(
-            me({ sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }] }),
+            me({
+              sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }],
+              caps: ["dashboard.use", "modlog.files.remove"],
+            }),
           ),
         get: <T,>(path: string) =>
           Promise.resolve(
@@ -93,7 +117,7 @@ describe("messages page in en-XA", () => {
     await screen.findByText("build.log");
     const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     // Data shown as it comes: the server's section title, names, text, files, times.
-    expectNoEnglish(renderedTexts(), [
+    const data = [
       "Messages",
       "Rowan",
       "Helper",
@@ -104,8 +128,15 @@ describe("messages page in en-XA", () => {
       "eight",
       "nine",
       "build.log",
+      "off.txt",
+      "f0.png",
+      "f1.png",
+      "f2.png",
       fileSize(18_000),
       time,
-    ]);
+    ];
+    expectNoEnglish(renderedTexts(), data);
+    await user.click(screen.getByRole("button", { name: /f2\.png/ }));
+    expectNoEnglish(renderedTexts(), data);
   });
 });

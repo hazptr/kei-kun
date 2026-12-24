@@ -91,6 +91,41 @@ type MessageFile struct {
 	ContentType string       `json:"contentType"` // "" when Discord sent none
 	// ExpiresAt is when the URL's signature runs out (its ex parameter), a hint; null without one.
 	ExpiresAt *time.Time `json:"expiresAt" tstype:"string | null,required"`
+	// Copy is the bot's own copy of the file; null when it has none and never tried.
+	Copy *FileCopy `json:"copy" tstype:"FileCopy | null,required"`
+}
+
+// FileCopy is what became of the copy of a file.
+type FileCopy struct {
+	// State is stored, too_large, skipped (over the author's quota), failed, gone (Discord had
+	// dropped it already) or removed (Remove file).
+	State string   `json:"state"`
+	URL   string   `json:"url"`  // the copy, on this origin; "" unless stored
+	Size  int64    `json:"size"` // in bytes; -1 for not known
+	Kind  FileKind `json:"kind"`
+}
+
+// FileKind is what a page may do with a copy, by the type its bytes show, never by its name.
+type FileKind string
+
+// The kinds of copies: only images and videos open in the page, anything else is a download.
+const (
+	FileImage FileKind = "image"
+	FileVideo FileKind = "video"
+	FileOther FileKind = "other"
+)
+
+// PathFile is GET: the bytes of a copy, with ranges ({attachment}: the file's ID). 404 not_found
+// unless a list would show an entry with the file now.
+const PathFile = "/files/{attachment}"
+
+// PathRemoveFile is POST: the file is deleted wherever it was posted, and never copied again; for
+// holders of modlog.files.remove. 404 as PathFile. The answer is FileRemoved.
+const PathRemoveFile = "/files/{attachment}/remove"
+
+// FileRemoved is the answer to PathRemoveFile.
+type FileRemoved struct {
+	Copies int64 `json:"copies"` // how many posted files shared it
 }
 
 // Channels is GET /api/m/modlog/channels: the server's text, announcement and forum channels

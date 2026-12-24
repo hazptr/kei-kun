@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -118,8 +119,9 @@ func copyHarnessOn(tb testing.TB, dir string, cdn *fakeCDN) *copyHarness {
 	addChannels(tb, c)
 	at := clock()
 	var fetch fetcher = cdn
+	pages := Pages{GuildID: guildID, Read: readOn(pool), People: &fakeNamer{}, Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}}
 	m := New(set, cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), func() time.Time { return at },
-		Pages{}, CopyConfig{
+		pages, CopyConfig{
 			Dir: dir, Fetch: fetch, Dashboard: "https://bot.example",
 			OnSince: func(context.Context) (time.Time, error) { return time.Time{}, nil },
 		}, log)

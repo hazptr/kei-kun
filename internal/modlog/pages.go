@@ -42,13 +42,14 @@ type namer interface {
 }
 
 // Pages is what the section reads through: the bound server, bounded reads on the pool, the
-// people resolver and the cases (for the cases behind a person's kicks and bans). Without the
-// dashboard the section isn't mounted and Read, People and Cases go unused.
+// people resolver, the cases (for the cases behind a person's kicks and bans) and the viewers'
+// languages. Without the dashboard the section isn't mounted and all but GuildID go unused.
 type Pages struct {
 	GuildID snowflake.ID
 	Read    reader
 	People  namer
 	Cases   caseFinder
+	Locales printers // the file route's refusals
 }
 
 // The date ranges of the list as durations (ADR 0013 §6).
@@ -68,12 +69,15 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider: the section is modlog.messages.
 func (*Module) Cap() core.CapID { return CapMessages }
 
-// API implements webapi.Provider: the section's routes, under modlog.messages.
+// API implements webapi.Provider: the section's routes, under modlog.messages; removing a file needs
+// modlog.files.remove too.
 func (s *Module) API(r *webapi.Router) {
 	read := r.Need(CapMessages)
 	webapi.Get(read, PathMessages, s.messages)
 	webapi.Get(read, PathChannels, s.channels)
 	webapi.Get(read, PathPerson, s.profile)
+	webapi.Raw(read, http.MethodGet, PathFile, http.HandlerFunc(s.getFile), webapi.RawOpts{Files: true, Timeout: fileTimeout})
+	webapi.Post(r.Need(CapRemoveFiles), PathRemoveFile, s.removeFile)
 }
 
 // messages answers GET /messages: a page of the recorded deletes and edits, newest first, and
@@ -87,9 +91,13 @@ func (s *Module) messages(r *http.Request) (Messages, error) {
 	f.limit++ // one more tells whether a next page exists
 	ctx := r.Context()
 	var rows []logEntry
+	var copies map[snowflake.ID]copyInfo
 	if err := s.pages.Read(ctx, func(q db.DBTX) error {
 		var readErr error
-		rows, readErr = listMessageLog(ctx, q, f)
+		if rows, readErr = listMessageLog(ctx, q, f); readErr != nil {
+			return readErr
+		}
+		copies, readErr = copiesOf(ctx, q, fileIDs(rows))
 		return readErr
 	}); err != nil {
 		return Messages{}, fmt.Errorf("messages list: %w", err)
@@ -113,6 +121,7 @@ func (s *Module) messages(r *http.Request) (Messages, error) {
 			hints[row.authorID] = people.Person{ID: row.authorID, Name: row.authorName, Avatar: row.authorAvatar}
 		}
 	}
+	s.withCopies(page.Items, copies)
 	page.People = s.pages.People.Resolve(ctx, ids, hints)
 	page.From = *f.from
 	page.Threads = s.threadNames(rows)

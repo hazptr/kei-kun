@@ -162,7 +162,8 @@ WITH gone AS (
     WHERE $3::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at,
+       EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone
 `
 
@@ -190,12 +191,14 @@ type DeleteMessageRow struct {
 	Attachments  []byte
 	CreatedAt    time.Time
 	EditedAt     *time.Time
+	Copied       bool
 }
 
 // Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
 // message by a bot, a webhook or this bot gets no row; an uncached one gets a row without text.
 // The parent is the event's when known (a thread cached after its message was), else the cache's;
-// a row cached before author_name existed is named by its username.
+// a row cached before author_name existed is named by its username. copied: a file of it has a stored
+// copy.
 func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageParams) (DeleteMessageRow, error) {
 	row := db.QueryRow(ctx, deleteMessage,
 		arg.MessageID,
@@ -221,6 +224,7 @@ func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageP
 		&i.Attachments,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -248,7 +252,7 @@ WITH gone AS (
     WHERE $3::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id
 `
@@ -277,10 +281,11 @@ type DeleteMessagesRow struct {
 	Attachments  []byte
 	CreatedAt    time.Time
 	EditedAt     *time.Time
+	Copied       bool
 }
 
 // A bulk delete as one statement: the cached messages taken, oldest first, and every message
-// recorded by the rules of DeleteMessage, marked bulk. sent holds each ID's send time, by
+// recorded by the rules of DeleteMessage, marked bulk. Its post links no copies, so copied isn't read. sent holds each ID's send time, by
 // position.
 func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessagesParams) ([]DeleteMessagesRow, error) {
 	rows, err := db.Query(ctx, deleteMessages,
@@ -313,6 +318,7 @@ func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessage
 			&i.Attachments,
 			&i.CreatedAt,
 			&i.EditedAt,
+			&i.Copied,
 		); err != nil {
 			return nil, err
 		}
@@ -376,7 +382,8 @@ WITH old AS (
     WHERE $14::boolean AND $15::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at,
+       EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old
 `
 
@@ -412,12 +419,14 @@ type EditMessageRow struct {
 	Attachments  []byte
 	CreatedAt    time.Time
 	EditedAt     *time.Time
+	Copied       bool
 }
 
 // Refreshes the cache and records the edit in one statement (ADR 0013 §6), returning the row as it
 // was before: every part of a statement sees the snapshot taken before any of its writes. A
 // cached edit is recorded when the text changed or a file was taken off (by ID: its signed URL
 // changes from event to event); an uncached one when fresh says the edit is new.
+// copied is DeleteMessage's.
 func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParams) (EditMessageRow, error) {
 	row := db.QueryRow(ctx, editMessage,
 		arg.MessageID,
@@ -451,6 +460,7 @@ func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParam
 		&i.Attachments,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -1219,6 +1229,30 @@ func (q *Queries) PurgeMessagesBatch(ctx context.Context, db DBTX, arg PurgeMess
 	return result.RowsAffected(), nil
 }
 
+const removeAttachment = `-- name: RemoveAttachment :execrows
+WITH refused AS (
+    INSERT INTO attachment_removed AS r (sha256, guild_id, removed_by)
+    VALUES ($1, $2, $3)
+    ON CONFLICT (sha256) DO NOTHING
+)
+UPDATE attachment_copies AS a SET state = 'removed' WHERE a.sha256 = $1 AND a.state = 'stored'
+`
+
+type RemoveAttachmentParams struct {
+	Sha256    []byte
+	GuildID   int64
+	RemovedBy int64
+}
+
+// Remove file: the hash refused from now on and its stored rows removed, together.
+func (q *Queries) RemoveAttachment(ctx context.Context, db DBTX, arg RemoveAttachmentParams) (int64, error) {
+	result, err := db.Exec(ctx, removeAttachment, arg.Sha256, arg.GuildID, arg.RemovedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const searchDeparted = `-- name: SearchDeparted :many
 SELECT h.user_id, n.username, n.global_name, n.nick, n.avatar
 FROM (
@@ -1297,6 +1331,64 @@ WHERE e.id = s.id AND e.names_folded IS NULL
 func (q *Queries) SetNamesFolded(ctx context.Context, db DBTX, rows []byte) error {
 	_, err := db.Exec(ctx, setNamesFolded, rows)
 	return err
+}
+
+const shownCopy = `-- name: ShownCopy :many
+SELECT a.sha256, a.state, a.filename, a.content_type
+FROM attachment_copies AS a
+WHERE a.attachment_id = $1 AND a.guild_id = $2
+  AND EXISTS (
+    SELECT 1 FROM message_log AS l
+    WHERE l.message_id = a.message_id AND l.guild_id = a.guild_id AND l.at >= $3
+      AND l.channel_id <> ALL($4::bigint[]) AND coalesce(l.parent_id, l.channel_id) <> ALL($4::bigint[])
+      AND (l.attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))
+           OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))))
+`
+
+type ShownCopyParams struct {
+	AttachmentID int64
+	GuildID      int64
+	Since        time.Time
+	Hidden       []int64
+}
+
+type ShownCopyRow struct {
+	Sha256      []byte
+	State       string
+	Filename    string
+	ContentType *string
+}
+
+// The copy a viewer may open, at most one row: its message was deleted or edited, and an entry the
+// message log shows (within the retention, in no hidden channel) lists the file.
+func (q *Queries) ShownCopy(ctx context.Context, db DBTX, arg ShownCopyParams) ([]ShownCopyRow, error) {
+	rows, err := db.Query(ctx, shownCopy,
+		arg.AttachmentID,
+		arg.GuildID,
+		arg.Since,
+		arg.Hidden,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShownCopyRow
+	for rows.Next() {
+		var i ShownCopyRow
+		if err := rows.Scan(
+			&i.Sha256,
+			&i.State,
+			&i.Filename,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const storedHashes = `-- name: StoredHashes :many

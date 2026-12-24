@@ -16,6 +16,7 @@ ON CONFLICT (message_id) DO UPDATE SET
 -- was before: every part of a statement sees the snapshot taken before any of its writes. A
 -- cached edit is recorded when the text changed or a file was taken off (by ID: its signed URL
 -- changes from event to event); an uncached one when fresh says the edit is new.
+-- copied is DeleteMessage's.
 WITH old AS (
     SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
            author_bot, content, attachments, created_at, edited_at
@@ -54,14 +55,16 @@ WITH old AS (
     WHERE sqlc.arg(record)::boolean AND sqlc.arg(fresh)::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at,
+       EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old;
 
 -- name: DeleteMessage :one
 -- Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
 -- message by a bot, a webhook or this bot gets no row; an uncached one gets a row without text.
 -- The parent is the event's when known (a thread cached after its message was), else the cache's;
--- a row cached before author_name existed is named by its username.
+-- a row cached before author_name existed is named by its username. copied: a file of it has a stored
+-- copy.
 WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = sqlc.arg(message_id)
@@ -83,12 +86,13 @@ WITH gone AS (
     WHERE sqlc.arg(record)::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at,
+       EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone;
 
 -- name: DeleteMessages :many
 -- A bulk delete as one statement: the cached messages taken, oldest first, and every message
--- recorded by the rules of DeleteMessage, marked bulk. sent holds each ID's send time, by
+-- recorded by the rules of DeleteMessage, marked bulk. Its post links no copies, so copied isn't read. sent holds each ID's send time, by
 -- position.
 WITH gone AS (
     DELETE FROM message_cache
@@ -112,7 +116,7 @@ WITH gone AS (
     WHERE sqlc.arg(record)::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at
+       author_bot, content, attachments, created_at, edited_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id;
 
@@ -401,3 +405,25 @@ WHERE message_id = sqlc.arg(message_id) AND guild_id = sqlc.arg(guild_id)
   AND (sqlc.narg(channels)::bigint[] IS NULL OR coalesce(parent_id, channel_id) = ANY(sqlc.narg(channels)::bigint[]))
 ORDER BY id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: RemoveAttachment :execrows
+-- Remove file: the hash refused from now on and its stored rows removed, together.
+WITH refused AS (
+    INSERT INTO attachment_removed AS r (sha256, guild_id, removed_by)
+    VALUES (sqlc.arg(sha256), sqlc.arg(guild_id), sqlc.arg(removed_by))
+    ON CONFLICT (sha256) DO NOTHING
+)
+UPDATE attachment_copies AS a SET state = 'removed' WHERE a.sha256 = sqlc.arg(sha256) AND a.state = 'stored';
+
+-- name: ShownCopy :many
+-- The copy a viewer may open, at most one row: its message was deleted or edited, and an entry the
+-- message log shows (within the retention, in no hidden channel) lists the file.
+SELECT a.sha256, a.state, a.filename, a.content_type
+FROM attachment_copies AS a
+WHERE a.attachment_id = sqlc.arg(attachment_id) AND a.guild_id = sqlc.arg(guild_id)
+  AND EXISTS (
+    SELECT 1 FROM message_log AS l
+    WHERE l.message_id = a.message_id AND l.guild_id = a.guild_id AND l.at >= sqlc.arg(since)
+      AND l.channel_id <> ALL(sqlc.arg(hidden)::bigint[]) AND coalesce(l.parent_id, l.channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
+      AND (l.attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))
+           OR l.after_attachments @> jsonb_build_array(jsonb_build_object('id', a.attachment_id::text))));

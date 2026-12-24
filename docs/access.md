@@ -166,6 +166,7 @@ that may change its groups.
 | `mod.channels` | mod | Manage channels | moderators, hand | Manage Channels (required) | – |
 | `mod.lockdown` | mod | Lock down the server | moderators, hand | Manage Channels (required) | dangerous |
 | `modlog.messages` | modlog | View logged messages | staff | – | sensitive |
+| `modlog.files.remove` | modlog | Remove copied files | – | – | dangerous |
 | `antispam.hits` | antispam | View honeypot hits | staff | – | sensitive |
 | `tags.manage` | tags | Manage tags | staff, hand | Manage Messages | – |
 | `tags.import` | tags | Import tags | – | – | dangerous |

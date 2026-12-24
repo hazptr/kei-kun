@@ -11,6 +11,7 @@ import {
   PathChannels,
   PathMessages,
   PathPerson,
+  PathRemoveFile,
   type Profile,
 } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
@@ -26,12 +27,17 @@ const base = "/api/m/modlog";
 export const messagesPath = `${base}${PathMessages}`;
 export const channelsPath = `${base}${PathChannels}`;
 export const channelsKey = ["modlog", "channels"] as const;
+/** Every list of logged messages, the member page's too. */
+export const messagesKey = ["modlog", "messages"] as const;
+/** Where a file's copies are removed. */
+export const removeFilePath = (id: string) =>
+  `${base}${PathRemoveFile.replace("{attachment}", id)}`;
 /** The app's path of the Messages page. */
 export const messagesRoute = "/m/modlog/messages";
 /** The messages at `path` (messagesQuery) as a list. */
 export function messageList(path: string): ListSource<MessageEntry, Messages> {
   return {
-    key: ["modlog", "messages", path],
+    key: [...messagesKey, path],
     path,
     // A default range starts later with every answer: to the hour, the same page reads the same.
     read: (m: Messages) => ({ ...m, from: m.from.replace(/:\d\d:\d\d(\.\d+)?/, ":00:00") }),

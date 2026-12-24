@@ -120,8 +120,8 @@ func listPage(tb testing.TB, m *Module, query string) Messages {
 	return page
 }
 
-// TestMessagesSection pins the section: its name, title and capability, and its reads, each
-// under modlog.messages (ADR 0018 §11; no route narrowed by channel).
+// TestMessagesSection pins the section: its name, title and capability, and its routes, each
+// under modlog.messages (ADR 0018 §11; no route narrowed by channel) but the removal of a file.
 func TestMessagesSection(t *testing.T) {
 	t.Parallel()
 	sec, err := webapi.Collect(pagesModule(t, nil, DefaultSettings(), &fakeNamer{}))
@@ -133,12 +133,13 @@ func TestMessagesSection(t *testing.T) {
 	}
 	got := make([]string, 0, len(sec.Endpoints))
 	for _, e := range sec.Endpoints {
-		if e.Cap != "modlog.messages" || e.Kind != webapi.KindRead {
-			t.Errorf("%s %s: cap %v, kind %v", e.Method, e.Path, e.Cap, e.Kind)
-		}
-		got = append(got, e.Method+" "+e.Path)
+		got = append(got, fmt.Sprintf("%s %s %s %s %t", e.Method, e.Path, e.Cap, e.Kind, e.Files))
 	}
-	if want := []string{"GET /messages", "GET /channels", "GET /people/{id}"}; !reflect.DeepEqual(got, want) {
+	if want := []string{
+		"GET /messages modlog.messages read false", "GET /channels modlog.messages read false",
+		"GET /people/{id} modlog.messages read false", "GET /files/{attachment} modlog.messages read true",
+		"POST /files/{attachment}/remove modlog.files.remove change false",
+	}; !reflect.DeepEqual(got, want) {
 		t.Errorf("endpoints %v, want %v", got, want)
 	}
 }
@@ -759,12 +760,16 @@ func TestMessagesFromAndThreads(t *testing.T) {
 	}
 }
 
-// TestDeclarations pins the module's capability: grants are stored by ID.
+// TestDeclarations pins the module's capabilities: grants are stored by ID, and only Administrators
+// remove files by default.
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
 	c := Capabilities()
-	if len(c) != 1 || c[0].ID != "modlog.messages" || fmt.Sprint(c[0].Default) != "{[staff] [] false}" || !c[0].Sensitive ||
+	if len(c) != 2 || c[0].ID != "modlog.messages" || fmt.Sprint(c[0].Default) != "{[staff] [] false}" || !c[0].Sensitive ||
 		c[0].Dangerous || c[0].Permission != 0 {
 		t.Errorf("capabilities %+v", c)
+	}
+	if c[1].ID != "modlog.files.remove" || fmt.Sprint(c[1].Default) != "{[] [] false}" || !c[1].Dangerous || c[1].Permission != 0 {
+		t.Errorf("capability %+v", c[1])
 	}
 }

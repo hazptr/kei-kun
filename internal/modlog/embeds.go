@@ -45,8 +45,8 @@ func humanSize(n int) string {
 }
 
 // EditEmbed logs an edited message, cur being its new state. old is nil when the message
-// wasn't cached.
-func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL string, now time.Time) discord.Embed {
+// wasn't cached; copies is the page that shows the copies of its files, "" for none.
+func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL, copies string, now time.Time) discord.Embed {
 	before := "*(not kept)*"
 	if old != nil {
 		before = discordfmt.Quote(old.Content, maxFieldValue)
@@ -64,11 +64,20 @@ func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL string, now time.T
 			e = e.AddField(msgPostFilesOff().English(), attachmentLines(off), false)
 		}
 	}
+	return addCopies(e, copies)
+}
+
+// addCopies links the page that shows a message's copies, "" for none.
+func addCopies(e discord.Embed, copies string) discord.Embed {
+	if copies != "" {
+		e = e.AddField(msgPostCopies().English(), fmt.Sprintf("[%s](%s)", msgPostCopiesOpen().English(), copies), false)
+	}
 	return e
 }
 
-// DeleteEmbed logs a deleted message. m is nil when it wasn't cached.
-func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, now time.Time) discord.Embed {
+// DeleteEmbed logs a deleted message. m is nil when it wasn't cached; copies is the page that shows
+// the copies of its files, "" for none.
+func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies string, now time.Time) discord.Embed {
 	e := discord.NewEmbed().
 		WithTitle("Message deleted").
 		WithColor(discordfmt.ColorRed).
@@ -82,7 +91,7 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, now time.T
 	if len(m.Attachments) > 0 {
 		e = e.AddField("Attachments", attachmentLines(m.Attachments), false)
 	}
-	return e
+	return addCopies(e, copies)
 }
 
 // BulkDeleteMessage logs a bulk delete with a transcript file of what was cached, cut to

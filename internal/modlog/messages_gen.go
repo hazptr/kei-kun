@@ -20,6 +20,22 @@ func msgCapMessagesHelp() core.Msg {
 	}
 }
 
+// msgCapRemoveFiles: "Remove copied files"
+func msgCapRemoveFiles() core.Msg {
+	return core.Msg{
+		ID:      "modlog.cap_remove_files",
+		Pattern: "Remove copied files",
+	}
+}
+
+// msgCapRemoveFilesHelp: "Delete a file's copies. The same file is never copied again."
+func msgCapRemoveFilesHelp() core.Msg {
+	return core.Msg{
+		ID:      "modlog.cap_remove_files_help",
+		Pattern: "Delete a file's copies. The same file is never copied again.",
+	}
+}
+
 // msgHealthCached: "Messages kept"
 func msgHealthCached() core.Msg {
 	return core.Msg{
@@ -200,6 +216,22 @@ func msgMissedTitleShutdown() core.Msg {
 	return core.Msg{
 		ID:      "modlog.missed_title_shutdown",
 		Pattern: "Events missed at shutdown",
+	}
+}
+
+// msgPostCopies: "Copies"
+func msgPostCopies() core.Msg {
+	return core.Msg{
+		ID:      "modlog.post_copies",
+		Pattern: "Copies",
+	}
+}
+
+// msgPostCopiesOpen: "Open"
+func msgPostCopiesOpen() core.Msg {
+	return core.Msg{
+		ID:      "modlog.post_copies_open",
+		Pattern: "Open",
 	}
 }
 

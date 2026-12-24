@@ -6,11 +6,16 @@ import "github.com/hazptr/kei-kun/internal/core"
 // attachment copies (ADR 0018 §11).
 const CapMessages core.CapID = "modlog.messages"
 
+// CapRemoveFiles deletes a file's copies for good (Remove file). Administrators only by default.
+const CapRemoveFiles core.CapID = "modlog.files.remove"
+
 // Capabilities are the module's capabilities.
 func Capabilities() []core.Capability {
 	return []core.Capability{{
 		ID: CapMessages, Label: msgCapMessages(), Help: msgCapMessagesHelp(),
 		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, Sensitive: true,
+	}, {
+		ID: CapRemoveFiles, Label: msgCapRemoveFiles(), Help: msgCapRemoveFilesHelp(), Dangerous: true,
 	}}
 }
 

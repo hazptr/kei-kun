@@ -67,7 +67,7 @@ func things() provider {
 func TestHeaders(t *testing.T) {
 	t.Parallel()
 	const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-		"img-src 'self' data: https://cdn.discordapp.com; font-src 'self'; connect-src 'self'; " +
+		"img-src 'self' data: https://cdn.discordapp.com; media-src 'self'; font-src 'self'; connect-src 'self'; " +
 		"manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 	for _, base := range []string{"http://" + testHost, "https://" + testHost} {
 		d, _ := newDashboard(t, options{baseURL: base}, things())

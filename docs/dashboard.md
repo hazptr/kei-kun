@@ -1198,19 +1198,30 @@ channel; un-ignoring it shows them again until `message_log_ttl` purges them.
 |---|---|
 | `GET /api/m/modlog/messages` | `{"items": [entry…], "next", "people": {id: person}, "from", "threads": {id: name}}`, newest first, keyset on the row's `id`. |
 | `GET /api/m/modlog/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels that hold messages (text, announcement, forum, media, and voice and stage channels for their text chat) from the bot's cache, minus the log channels and the ignored ones, by position. |
+| `GET /api/m/modlog/files/{attachment}` | The bytes of the bot's copy of a file, with ranges ([attachment copies](logging.md#attachment-copies)). `404` unless the list above would show an entry with the file now: not for a message that is still up and unedited, a hidden channel's, or one past the retention. Counts in the file limit; `no-store`. |
+| `POST /api/m/modlog/files/{attachment}/remove` | Needs `modlog.files.remove` too (Administrators by default). `{}` in; `{"copies"}`: the file's copies are deleted, whoever posted it, and its content is never copied again. `404` as above. Audited as `file <id>: removed (<n> copies)`. |
 
 An entry is `id`, `kind` (`deleted`, `edited`), `messageId`, `channelId` (the thread for a message
 in one), `parentId` (the thread's channel, else `null`), `authorId` (`null` for a delete of a
 message that wasn't cached), `cached`, `bulk`, `content` (the deleted text, or an edit's before),
 `after` (an edit's text after, else `null`), `attachments` and `afterAttachments` (`null` for a
-delete), each `{"id", "filename", "url", "size", "contentType", "expiresAt"}` with `expiresAt`
+delete), each `{"id", "filename", "url", "size", "contentType", "expiresAt", "copy"}` with `expiresAt`
 read from the CDN link's `ex` (`null` without one, or past a year ahead: a hint, Discord may
-remove a file sooner),
-`sentAt`, `at` (when it was recorded) and `jump` (the message for an edit, the channel for a
+remove a file sooner)
+and `copy` as below, `sentAt`, `at` (when it was recorded) and `jump` (the message for an edit, the channel for a
 delete). `people` names every author on the page, the newest row's name and avatar as the hint;
 `from` is where the list's range starts (`from` as given, else the default before `to` or now,
 never before the retention); `threads` names the page's threads and forum posts the bot's cache
 holds.
+
+`copy` is `{"state", "url", "size", "kind"}`, or `null` for a file the bot never tried to copy. `state` is `stored`,
+`too_large`, `skipped` (over its author's hourly limit), `failed`, `gone` (Discord had dropped it) or `removed`;
+`url` is the route above, `""` unless stored. `kind` comes from the bytes, never from the name or Discord's type:
+`image` (PNG, JPEG, GIF, WebP) and `video` (MP4, WebM) open in the page; everything else, HTML, SVG and PDF
+included, is `other` and only ever a download. The answers carry `nosniff`, a sandboxing CSP and
+`Cross-Origin-Resource-Policy: same-origin`. The page loads an image over 2 MB, and any video, only on a tap; what the browser can't show
+it offers as a download. In an edit's diff, and in its text after when that is too long to diff, a file taken off is
+struck through and marked *Taken off*.
 
 Filters: `author` and `channel` (IDs, repeatable, at most 25 each, 100 values with repeats; a
 channel or forum includes its threads and posts, and a thread's own ID matches nothing; a hidden
