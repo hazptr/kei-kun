@@ -979,7 +979,7 @@ func (h *fixHarness) owned(id, parent, owner snowflake.ID, metadata string, r *d
 }
 
 // TestHintMentions: a hint in a thread makes it wait, pinging nobody; one outside a thread doesn't;
-// Dismiss takes back that hint's alone, not what someone named.
+// a hint staff deleted is no one asking, but what someone named there is still told.
 func TestHintMentions(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
@@ -993,11 +993,19 @@ func TestHintMentions(t *testing.T) {
 	if got := h.hints(hintThread); len(got) != 1 || len(got[0]) != 3 {
 		t.Fatalf("hints = %q", got)
 	}
-	hint, button := h.sentHint(hintThread)
+	hint := h.sentHint(hintThread)
 	h.wantMentions("in a thread", fixRow(hintThread, 1, hint, 0, "-"), fixRow(hintThread, 2, hint, 0, "-"), fixRow(hintThread, 5, hint, 0, "-"))
 	m := h.say(hintThread, fixB, "is it #2?")
-	h.press(fixA, nil, hintThread, true, hint, button)
-	h.wantMentions("dismissed", fixRow(hintThread, 2, m, fixB, "-"))
+	h.remove(hintThread, hint)
+	before := len(h.told())
+	h.closeIssue(2, "completed", "pr")
+	h.fixed()
+	h.fixes(0)
+	h.want("after the publish", before+1)
+	if got := h.told()[before]; !strings.HasPrefix(got, fmt.Sprintf("%d>%d: ", hintThread, m)) || strings.Contains(got, "[#1]") || !strings.Contains(got, "[#2]") {
+		t.Errorf("told %q, want #2 alone, to message %d", got, m)
+	}
+	h.wantMentions("hint deleted", fixRow(hintThread, 1, 0, 0, "gone"), fixRow(hintThread, 2, m, fixB, "sent"), fixRow(hintThread, 5, hint, 0, "-"))
 }
 
 // TestMentionAfterPublish: naming an issue whose answer is out announces nothing, but naming it again

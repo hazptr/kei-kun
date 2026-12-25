@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -90,8 +91,6 @@ type Module struct {
 	hintsSent  atomic.Int64 // hints sent since the start
 	// hintsFromImages counts those of them about an extension an image names.
 	hintsFromImages atomic.Int64
-	// hintsDismissed counts the hints Dismiss deleted since the start.
-	hintsDismissed atomic.Int64
 	// wouldHints counts the hints trial or Shadow only logged since the start.
 	wouldHints atomic.Int64
 	// scopeMisses counts the authors the cache couldn't resolve for a scope since the start: they
@@ -104,7 +103,7 @@ type Module struct {
 	queue    *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
 	size     func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
 	// stepDB is what the chain step reads from (the repositories in use, a thread's stored
-	// hints) and Dismiss writes to (a thread's dismissal): the pool; tests hang it.
+	// hints): the pool; tests hang it.
 	stepDB queries.DBTX
 	// resolve is a reply's lookup of one reference: Lookup; tests stub it.
 	resolve func(ctx context.Context, repo string, number int) (Ref, bool, error)
@@ -210,9 +209,27 @@ func (m *Module) API(r *webapi.Router) {
 	}
 }
 
+// Components implements core.Interactive: Post here (ADR 0033) and filing's components.
+func (m *Module) Components(r handler.Router) {
+	m.postHere.Mount(r)
+	if m.filing != nil {
+		m.filing.Components(r)
+	}
+}
+
+// ComponentCaps implements core.Interactive.
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	caps := map[string]core.CapID{}
+	m.postHere.Caps(caps)
+	if m.filing != nil {
+		maps.Copy(caps, m.filing.ComponentCaps())
+	}
+	return caps
+}
+
 // EnterShadow implements core.Shadowable: from here references and hints are logged as would-be
-// replies and none is sent (the host registers neither /issue nor the Dismiss button). Called
-// once, before the host starts it.
+// replies and none is sent (the host registers no /issue). Called once,
+// before the host starts it.
 func (m *Module) EnterShadow() {
 	m.inShadow = true
 	if m.filing != nil {
@@ -347,7 +364,7 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 	return m.catalogSrc.Configured()
 }
 
-// repliesHealth adds the hints' figures (sent, from images and dismissed since the start), what was only logged
+// repliesHealth adds the hints' figures (sent and from images since the start), what was only logged
 // (in Shadow the reference replies, in trial or Shadow the hints), a problem per
 // paused channel picked for references, hints or fixed replies, and the reply queue.
 func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health) {
@@ -355,7 +372,6 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 		h.Groups = append(h.Groups, core.Group{Title: msgHealthHints(), Figures: []core.Figure{
 			{Label: msgHealthSent(), Value: core.Count(m.hintsSent.Load())},
 			{Label: msgHealthFromImages(), Value: core.Count(m.hintsFromImages.Load())},
-			{Label: msgHealthDismissed(), Value: core.Count(m.hintsDismissed.Load())},
 		}})
 	}
 	shadow := core.Group{Title: msgHealthShadow()}

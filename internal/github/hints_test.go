@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -200,6 +201,28 @@ func (h *hintsHarness) hints(ch snowflake.ID) [][]string {
 		}
 	}
 	return out
+}
+
+// sentHint is the message of the first hint sent in ch.
+func (h *hintsHarness) sentHint(ch snowflake.ID) snowflake.ID {
+	h.t.Helper()
+	n := 0
+	for _, c := range h.rest.Created() {
+		if c.Method == discordtest.MethodCreateMessage {
+			n++
+		}
+		if c.ChannelID == ch && hintLines(c.Message) != nil {
+			return snowflake.ID(n)
+		}
+	}
+	h.t.Fatalf("no hint in %d", ch)
+	return 0
+}
+
+// healthFigure is the value of m's health figure labelled label, "" without one.
+func healthFigure(m *Module, label string) string {
+	h := m.Health(context.Background())
+	return healthtest.Figure(&h, label)
 }
 
 // hintLines are a hint's issues as "owner/name#n", or nil for a message that isn't a hint.
@@ -882,7 +905,7 @@ func TestHintsTrialThenOn(t *testing.T) {
 }
 
 // TestHintsThreadLimits: in a thread, each extension once and at most 3 hints, stored, so they
-// hold across restarts; a dismissed thread gets none. Several members, so the member limits
+// hold across restarts, also once staff deleted the hints. Several members, so the member limits
 // don't apply.
 func TestHintsThreadLimits(t *testing.T) {
 	t.Parallel()
@@ -893,9 +916,13 @@ func TestHintsThreadLimits(t *testing.T) {
 	if got := h.hints(hintThread); len(got) != 2 || !slices.Equal(got[1], lines("example-org/app#3")) {
 		t.Fatalf("hints = %v", got)
 	}
+	if err := h.rest.DeleteMessage(hintThread, h.sentHint(hintThread)); err != nil {
+		t.Fatal(err)
+	}
 	h.restart()
-	h.post(hintMsg(4, hintThread, 1215000000000000604, "Other Reader is broken")) // stored: not again
-	h.post(hintMsg(5, hintThread, 1215000000000000605, "Third Source is broken")) // the third
+	h.post(hintMsg(10, hintThread, 1215000000000000610, "Example Scans is broken")) // deleted, but given
+	h.post(hintMsg(4, hintThread, 1215000000000000604, "Other Reader is broken"))   // stored: not again
+	h.post(hintMsg(5, hintThread, 1215000000000000605, "Third Source is broken"))   // the third
 	h.restart()
 	h.post(hintMsg(6, hintThread, 1215000000000000606, "Fourth Source is broken")) // the thread has 3
 	got := h.hints(hintThread)
@@ -905,17 +932,67 @@ func TestHintsThreadLimits(t *testing.T) {
 	if rows := h.threadRows(hintThread); len(rows) != 3 {
 		t.Errorf("rows = %v", rows)
 	}
-	// Another thread isn't affected; a dismissed one gets nothing.
+	// Another thread isn't affected.
 	h.post(hintMsg(7, hintThread+100, 1215000000000000607, "Fourth Source is broken")) // uncached: unlisted
 	h.addThread(9041, hintChan, discord.ChannelTypeGuildPublicThread, "t")
-	h.addThread(9042, hintChan, discord.ChannelTypeGuildPublicThread, "t")
-	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_hint_dismissals VALUES ($1, 9042, now(), 1)`, testGuild); err != nil {
+	h.post(hintMsg(8, 9041, 1215000000000000608, "Fourth Source is broken"))
+	if len(h.hints(9041)) != 1 {
+		t.Errorf("other thread %v", h.hints(9041))
+	}
+}
+
+// componentsOnly is the module's components alone, so the host runs them without its jobs.
+type componentsOnly struct{ m *Module }
+
+func (componentsOnly) Name() string                           { return "github" }
+func (c componentsOnly) Components(r handler.Router)          { c.m.Components(r) }
+func (c componentsOnly) ComponentCaps() map[string]core.CapID { return c.m.ComponentCaps() }
+
+// TestOldHintButton: the Dismiss button of a hint an older version sent answers Expired., to the presser
+// alone, and does nothing.
+func TestOldHintButton(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	c := discordtest.Client(r)
+	m := New(Deps{
+		Settings: core.Fixed(DefaultSettings()), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+		Discord: Discord{Access: testAccess(t), REST: r, Caches: c.Caches}, Would: &shadowlogtest.Log{}, Now: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
+	hst := host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
+		Access: hostAccess(t), Members: c.Caches,
+	}, slog.New(slog.DiscardHandler))
+	if err := hst.Register(componentsOnly{m}); err != nil {
 		t.Fatal(err)
 	}
-	h.post(hintMsg(8, 9041, 1215000000000000608, "Fourth Source is broken"))
-	h.post(hintMsg(9, 9042, 1215000000000000609, "Fourth Source is broken"))
-	if len(h.hints(9041)) != 1 || len(h.hints(9042)) != 0 {
-		t.Errorf("other thread %v, dismissed thread %v", h.hints(9041), h.hints(9042))
+	if err := hst.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := hst.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	id := fmt.Sprintf("/github/dismiss/%d/%d", member, hintThread)
+	ev, got := discordtest.Interaction(c, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
+		"guild_id":"%[1]d","channel_id":"%[2]d","channel":%[3]s,
+		"member":{"user":{"id":"%[4]d","username":"someone"},"roles":[],"permissions":"0"},
+		"message":{"id":"5","channel_id":"%[2]d","type":19,"content":"","timestamp":"2026-12-12T00:00:00Z",
+			"author":{"id":"1","username":"kei-kun","bot":true},
+			"components":[{"type":1,"components":[{"type":2,"style":2,"label":"Dismiss","custom_id":%[5]q}]}]},
+		"data":{"component_type":2,"custom_id":%[5]q}}`,
+		discordtest.GuildID, hintThread, channelJSON(hintThread, discord.ChannelTypeGuildPublicThread, hintChan), member, id))
+	hst.OnEvent(ev)
+	all := got.All()
+	if len(all) != 1 || all[0].Type != discord.InteractionResponseTypeCreateMessage {
+		t.Fatalf("responses = %+v, want one message", all)
+	}
+	if mc, ok := all[0].Data.(discord.MessageCreate); !ok || mc.Content != "Expired." || !ephemeral(mc) {
+		t.Errorf("answer %+v", all[0].Data)
+	}
+	if calls := r.Calls(); len(calls) != 0 {
+		t.Errorf("REST calls = %+v", calls)
 	}
 }
 

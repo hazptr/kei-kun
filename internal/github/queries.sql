@@ -116,9 +116,6 @@ DELETE FROM github_hint_threads WHERE guild_id = $1 AND repo = $2;
 -- name: PurgeHintThreads :execrows
 DELETE FROM github_hint_threads WHERE guild_id = $1 AND hinted_at < sqlc.arg(cutoff)::timestamptz;
 
--- name: PurgeHintDismissals :execrows
-DELETE FROM github_hint_dismissals WHERE guild_id = $1 AND dismissed_at < sqlc.arg(cutoff)::timestamptz;
-
 -- name: CountItems :many
 SELECT repo, count(*) AS items
 FROM github_items
@@ -193,10 +190,9 @@ ORDER BY closed_at DESC, number DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: HintThread :one
--- What a thread's stored hint limits decide on (ADR 0011 §9): whether it was dismissed, the
--- extensions hinted in it, and how many hints it got; of both, those with an open issue.
-SELECT EXISTS (SELECT 1 FROM github_hint_dismissals d WHERE d.guild_id = $1 AND d.thread_id = $2) AS dismissed,
-       coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
+-- What a thread's stored hint limits decide on (ADR 0011 §9): the extensions hinted in it, and
+-- how many hints it got; of both, those with an open issue.
+SELECT coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2), '{}')::text[] AS pkgs,
        coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2 AND t.open), '{}')::text[] AS open_pkgs,
@@ -214,13 +210,6 @@ FROM unnest(sqlc.arg(pkgs)::text[]) WITH ORDINALITY AS p (pkg, n)
 JOIN unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
 JOIN unnest(sqlc.arg(opens)::boolean[]) WITH ORDINALITY AS o (open, n) ON o.n = p.n
 JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
-ON CONFLICT DO NOTHING;
-
--- name: AddHintDismissal :exec
--- A thread where a hint was dismissed (ADR 0011 §9): no more hints there. The first dismissal
--- stays.
-INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
-VALUES ($1, $2, sqlc.arg(dismissed_at)::timestamptz, sqlc.arg(dismissed_by)::bigint)
 ON CONFLICT DO NOTHING;
 
 -- name: SimilarItems :many
@@ -314,19 +303,6 @@ WITH mention AS (
 INSERT INTO github_asks (guild_id, repo, number, channel_id, message_id, hint, asked_at)
 SELECT n.guild_id, n.repo, n.number, n.channel_id, sqlc.arg(hint_id)::bigint, true, sqlc.arg(at)::timestamptz
 FROM mention n;
-
--- name: DeleteHintMentions :exec
--- What a hint made its thread wait for, but where someone named the issue too.
-WITH hints AS (
-    DELETE FROM github_asks a WHERE a.guild_id = $1 AND a.message_id = sqlc.arg(hint_id)::bigint AND a.hint
-    RETURNING a.guild_id, a.repo, a.number, a.channel_id
-)
-DELETE FROM github_mentions m USING hints h
-WHERE m.guild_id = h.guild_id AND m.repo = h.repo AND m.number = h.number AND m.channel_id = h.channel_id
-  AND NOT EXISTS (
-    SELECT 1 FROM github_asks a
-    WHERE a.guild_id = m.guild_id AND a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id
-      AND a.message_id <> sqlc.arg(hint_id)::bigint);
 
 -- name: DropStaleFixes :execrows
 -- Rows whose issue is open, gone, closed at another time or closed for another reason than the row
@@ -512,7 +488,3 @@ UPDATE github_asks SET asker_id = NULL WHERE asker_id = sqlc.arg(user_id)::bigin
 
 -- name: BlankPinged :exec
 UPDATE github_mentions SET pinged_id = NULL WHERE pinged_id = sqlc.arg(user_id)::bigint;
-
--- name: BlankDismisser :exec
--- The row stays: it keeps the hint from coming back.
-UPDATE github_hint_dismissals SET dismissed_by = 0 WHERE dismissed_by = sqlc.arg(user_id);

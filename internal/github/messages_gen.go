@@ -17,22 +17,6 @@ func msgAuthor(login string) core.Msg {
 	}
 }
 
-// msgCapDismiss: "Dismiss issue hints"
-func msgCapDismiss() core.Msg {
-	return core.Msg{
-		ID:      "github.cap_dismiss",
-		Pattern: "Dismiss issue hints",
-	}
-}
-
-// msgCapDismissHelp: "Dismiss an issue hint someone else got; its author always may."
-func msgCapDismissHelp() core.Msg {
-	return core.Msg{
-		ID:      "github.cap_dismiss_help",
-		Pattern: "Dismiss an issue hint someone else got; its author always may.",
-	}
-}
-
 // msgChoice: "{number} · {state} · {title}"
 func msgChoice(number, state, title string) core.Msg {
 	return core.Msg{
@@ -48,22 +32,6 @@ func msgComments(count int) core.Msg {
 		ID:      "github.comments",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "{count, plural, one {# comment} other {# comments}}",
-	}
-}
-
-// msgDismiss: "Dismiss"
-func msgDismiss() core.Msg {
-	return core.Msg{
-		ID:      "github.dismiss",
-		Pattern: "Dismiss",
-	}
-}
-
-// msgDone: "Done."
-func msgDone() core.Msg {
-	return core.Msg{
-		ID:      "github.done",
-		Pattern: "Done.",
 	}
 }
 
@@ -183,14 +151,6 @@ func msgHealthCatalogCut() core.Msg {
 	return core.Msg{
 		ID:      "github.health.catalog_cut",
 		Pattern: "Extensions used",
-	}
-}
-
-// msgHealthDismissed: "Dismissed"
-func msgHealthDismissed() core.Msg {
-	return core.Msg{
-		ID:      "github.health.dismissed",
-		Pattern: "Dismissed",
 	}
 }
 
@@ -539,14 +499,6 @@ func msgMatches(count int) core.Msg {
 	}
 }
 
-// msgNotAllowed: "Not allowed."
-func msgNotAllowed() core.Msg {
-	return core.Msg{
-		ID:      "github.not_allowed",
-		Pattern: "Not allowed.",
-	}
-}
-
 // msgNumber: "#{number}"
 func msgNumber(number int) core.Msg {
 	return core.Msg{
@@ -586,31 +538,6 @@ func msgPrivacyAskedWhy() core.Msg {
 	return core.Msg{
 		ID:      "github.privacy.asked.why",
 		Pattern: "To tell you when they are fixed",
-	}
-}
-
-// msgPrivacyDismissedUntil: "{time}"
-func msgPrivacyDismissedUntil(time_ time.Duration) core.Msg {
-	return core.Msg{
-		ID:      "github.privacy.dismissed.until",
-		Args:    []core.Arg{{Name: "time", Value: time_}},
-		Pattern: "{time}",
-	}
-}
-
-// msgPrivacyDismissedWhat: "Issue hints: who dismissed one"
-func msgPrivacyDismissedWhat() core.Msg {
-	return core.Msg{
-		ID:      "github.privacy.dismissed.what",
-		Pattern: "Issue hints: who dismissed one",
-	}
-}
-
-// msgPrivacyDismissedWhy: "To give no more of them there"
-func msgPrivacyDismissedWhy() core.Msg {
-	return core.Msg{
-		ID:      "github.privacy.dismissed.why",
-		Pattern: "To give no more of them there",
 	}
 }
 

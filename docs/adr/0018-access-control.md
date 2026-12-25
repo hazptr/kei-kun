@@ -52,8 +52,8 @@ grants stay valid and editable.
   patterns with different capabilities, as the gate would depend on match order.
 - A section's own capability is required on each of its routes too. The two markers of `webapi` are for the dashboard's own
   routes, never a section's.
-- **A module calls the service itself** only where the answer depends on data. For example, the author of the question may
-  dismiss a hint, anyone else needs `github.dismiss`.
+- **A module calls the service itself** only where the answer depends on data. For example, a tag kept to some roles is
+  for them and for holders of `tags.manage`.
 - An ID starts with its declarer's name and is stored, so renaming one orphans its grants. At most 128 capabilities, 64
   groups and 64 scopes: the widths of the snapshot's bitsets (§9). More fails at start.
 

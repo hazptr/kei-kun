@@ -704,7 +704,7 @@ func after(now time.Time, d time.Duration) *time.Time {
 	return &t
 }
 
-// purge deletes hint and dismissal rows older than 90 days, once a day.
+// purge deletes hint rows older than 90 days, once a day.
 func (m *Module) purge(ctx context.Context) error {
 	now := m.now()
 	if now.Sub(m.purged) < purgeEvery {

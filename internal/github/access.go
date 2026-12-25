@@ -5,10 +5,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/github/filing"
 )
 
-// The module's capability and scopes (ADR 0018 §11).
+// The module's scopes (ADR 0018 §11).
 const (
-	// CapDismiss dismisses a hint someone else got; its author always may.
-	CapDismiss core.CapID = "github.dismiss"
 	// ScopeHintExempt never triggers support hints.
 	ScopeHintExempt core.ScopeID = "github.hint_exempt"
 	// ScopeReferenceLimitExempt isn't counted against the per-member reference limit.
@@ -19,17 +17,11 @@ const (
 
 // accessChecker is what the module asks the access service (access.Service).
 type accessChecker interface {
-	Can(m core.Member, c core.CapID) bool
 	In(m core.Member, s core.ScopeID) bool
 }
 
-// Capabilities are the module's capabilities, filing's last.
-func Capabilities() []core.Capability {
-	return append([]core.Capability{{
-		ID: CapDismiss, Label: msgCapDismiss(), Help: msgCapDismissHelp(),
-		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, EveryoneOK: true,
-	}}, filing.Capabilities()...)
-}
+// Capabilities are the module's capabilities, all of them filing's.
+func Capabilities() []core.Capability { return filing.Capabilities() }
 
 // Scopes are the module's scopes, Staff by default, edited by settings.github, then filing's.
 func Scopes() []core.Scope {

@@ -186,14 +186,13 @@ In `hint_channels` and their threads, a member's message gets a reply with up to
 A claimed message gets none, nor does a member of the scope `github.hint_exempt`: staff who name a known issue needn't hear
 of it. The hint never says that it is the same problem.
 
-- **Limits per thread** are stored: an extension once, 3 hints in all, none after *Dismiss*.
+- **Limits per thread** are stored: an extension once, 3 hints in all.
 - **The other limits are waits**, set by the server and kept in memory: a member's next hint (10 s), a member's next about
   the same extension (6 h), a channel's next about the same extension (2 min, not in threads). One count for a whole channel
   would let a hint about one extension hold back the next member's question about another. An extension held back drops out
   alone. A full map drops its oldest tenth: an early repeat is better than a hint refused.
 - **Hints take at most half of the reply queue**, so they can't crowd out references.
-- ***Dismiss*** is for the member the hint answers and holders of `github.dismiss`. It deletes the hint and, in a thread,
-  ends hints there for every extension: "not this" is about the bot in that thread.
+- **Nobody can dismiss a hint.** Staff delete one like any other message, and it still counts for the thread's limits.
 - **Recently fixed issues**: members keep asking about what was fixed, because their app has the old version.
   Issues closed as completed in the last `hint_fixed_days` show with the version to be on, which is the one listed, as that
   is what people can install.
@@ -214,7 +213,7 @@ would. Without a map, or for a package past its bounds, the field is left out: n
 ### 11. Storage, permissions, health
 
 - **The index holds** titles, states, labels, logins, dates and one form answer. Removing a repository from the settings
-  deletes its rows and hints. Hint and dismissal rows go after 90 days.
+  deletes its rows and hints. Hint rows go after 90 days.
 - **Permissions**, whatever the settings: those of posted answers (ADR 0033) and Read Message History, to reply to a message.
 - **Never Down.** Degraded with repositories and no token, with a rejected token, for a repository in any state but `ok` or
   one that keeps failing, for hints with no extension or no repository to match, and for a paused channel that was picked.

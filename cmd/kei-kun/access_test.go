@@ -170,7 +170,7 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /github/filing/card/{draft}", "component /github/filing/this/{draft}/{number}",
 		"component /github/filing/next/{draft}", "component /github/filing/pass/{draft}",
 		"component /github/filing/drop/{draft}", "component /github/filing/send/{draft}/{hash}",
-		"component /github/dismiss/{author}/{thread}", "command /rank", "command /leaderboard",
+		"command /rank", "command /leaderboard",
 		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}", "component /levels/lb-member",
 		"component /levels/week/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",
 		"component /levels/this-week/{invoker}", "component /levels/all-time/{invoker}",
@@ -414,7 +414,7 @@ func ids(caps []core.Capability) []core.CapID {
 	return out
 }
 
-// TestEveryoneOnRealCatalog: on the real catalog only status.view and github.dismiss may reach
+// TestEveryoneOnRealCatalog: on the real catalog only status.view may reach
 // @everyone (ADR 0018 §4); a grant of status.view to it holds for a member with no roles,
 // and dashboard.use (sensitive), levels.xp and mod.warn granted to it, directly or through a
 // custom group, are ignored and reported.
@@ -434,7 +434,7 @@ func TestEveryoneOnRealCatalog(t *testing.T) {
 			t.Errorf("dashboard.use: sensitive %v, everyone OK %v", c.Sensitive, c.EveryoneOK)
 		}
 	}
-	if want := []core.CapID{"status.view", "github.dismiss"}; !slices.Equal(everyoneOK, want) {
+	if want := []core.CapID{"status.view"}; !slices.Equal(everyoneOK, want) {
 		t.Errorf("everyone OK = %v, want %v", everyoneOK, want)
 	}
 	doc := access.SettingsSpec(guild).Default()

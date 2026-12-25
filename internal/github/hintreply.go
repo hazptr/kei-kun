@@ -257,7 +257,7 @@ func (m *Module) hintUnsent(j *hintJob) {
 }
 
 // hint sends j's hint. Hints no longer on, the channel paused, or in a thread the stored limits
-// refusing it now (dismissed, at maxThreadHints, or every extension hinted meanwhile) sends
+// refusing it now (at maxThreadHints, or every extension hinted meanwhile) sends
 // nothing and gives back what the limits counted; so does a send that failed, and one to an image whose
 // message is gone, which is no failure. In a thread the
 // hint sent is stored, one row per extension, on the queue's bookkeeping context, so a hint that
@@ -289,7 +289,7 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	for i := range issues {
 		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names, Versions: issues[i].versions}
 	}
-	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown, j.image))
+	sent, err := m.send(ctx, j.channel, HintReply(j.message, shown, j.image))
 	if err != nil {
 		m.hintUnsent(j)
 		switch {
@@ -315,12 +315,4 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 		addThreadHints(bctx, m.pool, m.guild, j.channel, sent.ID, j.at, pkgs, repos),
 		m.hintedMentions(bctx, &s, j, sent.ID, issues),
 	)
-}
-
-// threadOf is j's thread for the Dismiss button: its channel in a thread, 0 outside one.
-func threadOf(j *hintJob) snowflake.ID {
-	if j.thread {
-		return j.channel
-	}
-	return 0
 }

@@ -95,6 +95,16 @@ func TestMigrateModlogNames(t *testing.T) {
 		})
 }
 
+// TestMigrateHintDismissals (00084): the table goes with its rows; taken back, it is there again.
+func TestMigrateHintDismissals(t *testing.T) {
+	t.Parallel()
+	testDataMigration(t, 84, `INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by) VALUES (1, 5, now(), 9)`,
+		func(t *testing.T, pool *pgxpool.Pool) {
+			t.Helper()
+			wantText(t, pool, `SELECT coalesce(to_regclass('github_hint_dismissals')::text, 'none')`, "none")
+		})
+}
+
 // TestMigrateRetiredSettings (00079): a group loses its retired keys in one revision by upgrade; a key of the
 // same name in another group stays, and a group without a retired key gets no revision.
 func TestMigrateRetiredSettings(t *testing.T) {

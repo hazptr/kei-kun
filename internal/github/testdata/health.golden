@@ -7,7 +7,6 @@
 [Issue hints] ok
   Sent: 0
   From images: 0
-  Dismissed: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == token rejected, a channel paused: degraded
@@ -21,7 +20,6 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 [Issue hints] ok
   Sent: 0
   From images: 0
-  Dismissed: 0
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == hints on trial: degraded
@@ -35,7 +33,6 @@ silent github.hints
 [Issue hints] ok
   Sent: 0
   From images: 0
-  Dismissed: 0
 [Shadow] ok
   Would hint: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
@@ -100,7 +97,6 @@ silent github.hints
 [Issue hints] ok
   Sent: 0
   From images: 0
-  Dismissed: 0
 [Shadow] ok
   Would hint: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0

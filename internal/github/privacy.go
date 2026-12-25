@@ -11,10 +11,6 @@ func Privacy(set Settings, token bool) core.Privacy {
 			Until: msgPrivacyAskedUntil(fixKeep), ByFeature: true, Idle: !token || set.Fixed == FixedOff,
 		},
 		{
-			Tables: []string{"github_hint_dismissals"}, What: msgPrivacyDismissedWhat(), Why: msgPrivacyDismissedWhy(),
-			Until: msgPrivacyDismissedUntil(hintTTL), ByFeature: true, Idle: !token || set.Hints == HintsOff,
-		},
-		{
 			Tables: []string{"github_items"}, What: msgPrivacyIssuesWhat(), Why: msgPrivacyIssuesWhy(),
 			Until: msgPrivacyIssuesUntil(), ByFeature: true, Idle: !token || len(set.Repositories) == 0,
 			Public: true,

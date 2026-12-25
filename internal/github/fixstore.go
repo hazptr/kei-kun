@@ -166,14 +166,6 @@ func storeHintMentions(ctx context.Context, q queries.DBTX, guild, thread, hint 
 	return nil
 }
 
-// deleteHintMentions deletes the mentions hint made, but where someone named the issue too.
-func deleteHintMentions(ctx context.Context, q queries.DBTX, guild, hint snowflake.ID) error {
-	if err := queries.New().DeleteHintMentions(ctx, q, queries.DeleteHintMentionsParams{GuildID: db.ID64(guild), HintID: db.ID64(hint)}); err != nil {
-		return fmt.Errorf("delete hint mentions: %w", err)
-	}
-	return nil
-}
-
 // dropFixes deletes every mention and fix, of repo alone when it is set.
 func dropFixes(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string) (int64, error) {
 	var only *string

@@ -256,18 +256,6 @@
   "@from_image": {
     "description": "Support hint: small line at the bottom of the card when the extension was read in the member's screenshot, not in the message."
   },
-  "dismiss": "Dismiss",
-  "@dismiss": {
-    "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)."
-  },
-  "not_allowed": "Not allowed.",
-  "@not_allowed": {
-    "description": "Support hint: the answer to a Dismiss press by someone other than the member the hint answered, without the Dismiss hints capability."
-  },
-  "done": "Done.",
-  "@done": {
-    "description": "Support hint: the answer to a Dismiss press when the hint was already deleted."
-  },
   "off": "Off.",
   "@off": {
     "description": "Issue search: the answer while search is off or no GitHub token is configured."
@@ -591,14 +579,6 @@
   "@settings.fixed_ping.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Ping the asker, separated by commas. Write the words of your language, not a translation of these."
   },
-  "cap_dismiss": "Dismiss issue hints",
-  "@cap_dismiss": {
-    "description": "Permission label (github.dismiss): delete an issue hint another member got."
-  },
-  "cap_dismiss_help": "Dismiss an issue hint someone else got; its author always may.",
-  "@cap_dismiss_help": {
-    "description": "Permission help (github.dismiss)."
-  },
   "scope_hint_exempt": "No issue hints for",
   "@scope_hint_exempt": {
     "description": "Exception label (github.hint_exempt): members whose messages never get an issue hint."
@@ -670,10 +650,6 @@
   "health.from_images": "From images",
   "@health.from_images": {
     "description": "Health figure under Hints: of the support hints sent since the bot started, those about an extension read in a member's screenshot."
-  },
-  "health.dismissed": "Dismissed",
-  "@health.dismissed": {
-    "description": "Health figure under Hints: support hints members removed since the bot started."
   },
   "health.shadow": "Shadow",
   "@health.shadow": {
@@ -835,19 +811,6 @@
   "privacy.asked.until": "{time} after you asked or were told",
   "@privacy.asked.until": {
     "description": "Public privacy page, table of what is kept, column How long: how long it is kept who asked about an issue, or was told it is fixed.",
-    "placeholders": { "time": { "type": "Duration", "format": "long" } }
-  },
-  "privacy.dismissed.what": "Issue hints: who dismissed one",
-  "@privacy.dismissed.what": {
-    "description": "Public privacy page, table of what is kept, column What."
-  },
-  "privacy.dismissed.why": "To give no more of them there",
-  "@privacy.dismissed.why": {
-    "description": "Public privacy page, table of what is kept, column Why: issue hints: who dismissed one."
-  },
-  "privacy.dismissed.until": "{time}",
-  "@privacy.dismissed.until": {
-    "description": "Public privacy page, table of what is kept, column How long: how long a dismissed hint is kept.",
     "placeholders": { "time": { "type": "Duration", "format": "long" } }
   },
   "privacy.issues.what": "Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it",

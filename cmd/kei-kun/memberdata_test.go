@@ -73,7 +73,6 @@ func memberRows() []memberRow {
 		{table: "github_filing_blocks", sql: `(guild_id, user_id, reason, blocked_by, blocked_at) VALUES ({g}, {id}, '{name}', 7, now())`, stays: []string{"user_id", "reason"}},
 		{table: "github_mentions", sql: `(guild_id, repo, number, channel_id, created_at, mentioned_at, pinged_id) VALUES ({k}, 'a/b', {k}, 5, now(), now(), {id})`},
 		{table: "github_asks", sql: `(guild_id, repo, number, channel_id, message_id, hint, asker_id, asked_at) VALUES ({k}, 'a/b', {k}, 5, {k}, false, {id}, now())`},
-		{table: "github_hint_dismissals", sql: `(guild_id, thread_id, dismissed_at, dismissed_by) VALUES ({g}, {k}, now(), {id})`},
 		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, content, attachments, action, shadow)
 			VALUES ({g}, {id}, '{name}', 'by {name}', '[]', 'ban', false)`, stays: []string{"user_id", "user_tag", "content"}},
 		// The temporary ban in force keeps its case and its end, whatever is ticked.

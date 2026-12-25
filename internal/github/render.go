@@ -91,11 +91,10 @@ type HintIssue struct {
 	Versions   []string
 }
 
-// HintReply is a support hint (§9): up to 3 issues, open ones before fixed ones, as a reply to replyTo by author that
-// pings nobody, with the Dismiss button for author in thread (0 outside a thread). With fromImage the
-// extension was read in replyTo's image: the embed's footer says so, and the hint isn't sent when
-// replyTo is gone, since nothing would show what it is about.
-func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue, fromImage bool) discord.MessageCreate {
+// HintReply is a support hint (§9): up to 3 issues, open ones before fixed ones, as a reply to replyTo that
+// pings nobody. With fromImage the extension was read in replyTo's image: the embed's footer says so, and
+// the hint isn't sent when replyTo is gone, since nothing would show what it is about.
+func HintReply(replyTo snowflake.ID, issues []HintIssue, fromImage bool) discord.MessageCreate {
 	r := newRenderer(core.Msg.English)
 	e := r.hint(issues)
 	if fromImage {
@@ -103,16 +102,7 @@ func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue, fromIma
 	}
 	m := reply(replyTo, []discord.Embed{e})
 	m.MessageReference.FailIfNotExists = fromImage
-	m.Components = []discord.LayoutComponent{discord.NewActionRow(
-		discord.NewSecondaryButton(msgDismiss().English(), dismissID(author, thread)),
-	)}
 	return m
-}
-
-// dismissID is the Dismiss button's custom ID, `/github/dismiss/<author>/<thread>` (thread 0
-// outside a thread): at most 55 characters, within Discord's 100.
-func dismissID(author, thread snowflake.ID) string {
-	return "/github/dismiss/" + author.String() + "/" + thread.String()
 }
 
 // message is a message of embeds that pings nobody: no allowed mention, and every title,

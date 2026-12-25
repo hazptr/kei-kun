@@ -1201,35 +1201,6 @@
       "title": "GitHub",
       "caps": [
         {
-          "id": "github.dismiss",
-          "label": "Dismiss issue hints",
-          "help": "Dismiss an issue hint someone else got; its author always may.",
-          "default": {
-            "groups": [
-              "staff"
-            ],
-            "roles": [],
-            "hand": false
-          },
-          "grant": {
-            "groups": [
-              "staff"
-            ],
-            "roles": [],
-            "hand": false
-          },
-          "changed": false,
-          "stored": null,
-          "ignored": "",
-          "permission": "",
-          "required": false,
-          "dangerous": false,
-          "locked": false,
-          "sensitive": false,
-          "everyoneOk": true,
-          "picker": false
-        },
-        {
           "id": "github.connect",
           "label": "Connect GitHub account",
           "help": "Connect the account issues are filed as and choose its repositories.",

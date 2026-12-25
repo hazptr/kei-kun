@@ -151,9 +151,6 @@ func TestImageHint(t *testing.T) {
 	if r := mc.MessageReference; r == nil || *r.MessageID != 77 || !r.FailIfNotExists || mc.AllowedMentions.RepliedUser {
 		t.Errorf("reference %+v, mentions %+v", r, mc.AllowedMentions)
 	}
-	if b := hintButton(t, mc); !strings.HasPrefix(b.CustomID, "/github/dismiss/"+member.String()) {
-		t.Errorf("button %+v", b)
-	}
 
 	h.post(hintMsg(5, hintChan2, otherMember, "Example Scans"))
 	c := h.rest.Created()
@@ -180,11 +177,6 @@ func TestImageHintLate(t *testing.T) {
 			h.cat.set(ext(readerPkg, "Other Reader"))
 			h.catalog(catalogEvery)
 		},
-		"thread dismissed": func(h *hintsHarness) {
-			if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_hint_dismissals VALUES ($1, $2, now(), 1)`, testGuild, int64(hintThread)); err != nil {
-				h.t.Fatal(err)
-			}
-		},
 		"typed hint in the thread": func(h *hintsHarness) { h.post(hintMsg(5, hintThread, otherMember, "Example Scans")) },
 		"typed hint to the member": func(h *hintsHarness) { h.post(hintMsg(5, hintChan, member, "Other Reader")) },
 	} {
@@ -208,15 +200,15 @@ func TestImageHintLate(t *testing.T) {
 	}
 }
 
-// TestImageHintDismissedQueued: a thread dismissed between the read and the send gets no hint, and the
-// limits are given back.
-func TestImageHintDismissedQueued(t *testing.T) {
+// TestImageHintLimitQueued: a thread that got a hint about the extension between the read and the send gets
+// no other, and the limits are given back.
+func TestImageHintLimitQueued(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	if !h.screen(77, hintThread, member, "")("Example Scans") {
 		t.Fatal("not answered")
 	}
-	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_hint_dismissals VALUES ($1, $2, now(), 1)`, testGuild, int64(hintThread)); err != nil {
+	if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, 1, h.clk.now(), openPkgs(scansPkg), []string{appRepo}); err != nil {
 		t.Fatal(err)
 	}
 	h.flush()

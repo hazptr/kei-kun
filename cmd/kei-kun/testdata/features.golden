@@ -35,7 +35,7 @@ levels on, invalid: stand-in
 github off: stand-in
 github off, invalid: stand-in
 github shadow: module; step; section; jobs filing sync actions catalog fixes
-github on: module; step; section; jobs filing filing-send sync actions catalog fixes; gates command /issue/search, command /issue/new, command /issue/mine, component /github/dismiss/{author}/{thread}, component /github/post/{caller}/{embeds}, component /github/filing/start, component /github/filing/open/{draft}/{page}, component /github/filing/card/{draft}, component /github/filing/this/{draft}/{number}, component /github/filing/next/{draft}, component /github/filing/pass/{draft}, component /github/filing/drop/{draft}, component /github/filing/send/{draft}/{hash}, component /github/filing/pick/{n}, component /github/filing/page/{draft}/{ref}/{page}
+github on: module; step; section; jobs filing filing-send sync actions catalog fixes; gates command /issue/search, command /issue/new, command /issue/mine, component /github/post/{caller}/{embeds}, component /github/filing/start, component /github/filing/open/{draft}/{page}, component /github/filing/card/{draft}, component /github/filing/this/{draft}/{number}, component /github/filing/next/{draft}, component /github/filing/pass/{draft}, component /github/filing/drop/{draft}, component /github/filing/send/{draft}/{hash}, component /github/filing/pick/{n}, component /github/filing/page/{draft}/{ref}/{page}
 github on, invalid: stand-in
 extannounce off: stand-in
 extannounce off, invalid: stand-in

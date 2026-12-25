@@ -686,17 +686,10 @@ func TestSyncHintPurge(t *testing.T) {
 			VALUES ($1, $2, 'p', $3, 1, $4)`, testGuild, i+1, now.Add(-d), appRepo); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.m.pool.Exec(h.ctx, `INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
-			VALUES ($1, $2, $3, 1)`, testGuild, i+1, now.Add(-d)); err != nil {
-			t.Fatal(err)
-		}
 	}
 	h.run(purgeEvery)
 	if n := h.count(`SELECT count(*) FROM github_hint_threads`); n != 1 {
 		t.Errorf("%d hint rows, want the recent one", n)
-	}
-	if n := h.count(`SELECT count(*) FROM github_hint_dismissals`); n != 1 {
-		t.Errorf("%d dismissals, want the recent one", n)
 	}
 }
 

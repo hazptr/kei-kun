@@ -331,7 +331,7 @@ const fixedHintText = "Recently fixed: Other Reader\n[example-org/app#3](https:/
 	"Make sure you're on **Other Reader 1.6.9** or newer."
 
 // TestFixedHint: a fixed issue is hinted under the limits of the others: the waits, a thread's once per
-// extension and its dismissal; an exempt member and a message with an issue get none.
+// extension; an exempt member and a message with an issue get none.
 func TestFixedHint(t *testing.T) {
 	t.Parallel()
 	h := fixedHint(t)
@@ -346,7 +346,7 @@ func TestFixedHint(t *testing.T) {
 		t.Errorf("hints = %q, want %q", got, fixedHintText)
 	}
 
-	const user, user2, user3 snowflake.ID = 1215000000000000601, 1215000000000000602, 1215000000000000603
+	const user, user2 snowflake.ID = 1215000000000000601, 1215000000000000602
 	h.post(hintMsg(5, hintThread, user, "Other Reader times out"))
 	h.post(hintMsg(6, hintThread, user2, "Other Reader times out"))
 	if got := h.texts(hintThread); !slices.Equal(got, []string{fixedHintText}) {
@@ -354,14 +354,6 @@ func TestFixedHint(t *testing.T) {
 	}
 	if got := h.threadRows(hintThread); len(got) != 1 || !strings.HasPrefix(got[0], readerPkg+"@") {
 		t.Errorf("thread rows = %v", got)
-	}
-
-	id := h.rest.Created()[len(h.rest.Created())-1]
-	h.press(user, nil, hintThread, true, snowflake.ID(len(h.rest.Created())), hintButton(t, id.Message).CustomID)
-	h.restart() // the waits forgotten: only what is stored holds
-	h.post(hintMsg(7, hintThread, user3, "Example Scans is broken"))
-	if got := h.texts(hintThread); len(got) != 1 {
-		t.Errorf("hints after the dismissal = %q", got[1:])
 	}
 }
 
@@ -459,7 +451,6 @@ func TestThreadHintsFree(t *testing.T) {
 		{"hinted open", threadHints{pkgs: []string{"p"}, openPkgs: []string{"p"}, hints: 1, openHints: 1}, nil},
 		{"3 hints, 2 open", threadHints{hints: 3, openHints: 2}, []hintPkg{open}},
 		{"3 open", threadHints{hints: 3, openHints: 3}, nil},
-		{"dismissed", threadHints{dismissed: true}, nil},
 	} {
 		if got := tt.th.free([]hintPkg{open, fixed}); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: free = %v, want %v", tt.name, got, tt.want)
@@ -533,8 +524,7 @@ func TestFixedHintNoMention(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0], "app#3") {
 		t.Fatalf("hints = %q", got)
 	}
-	hint, _ := h.sentHint(hintThread)
-	h.wantMentions("open one alone", fixRow(hintThread, 4, hint, 0, "-"))
+	h.wantMentions("open one alone", fixRow(hintThread, 4, h.sentHint(hintThread), 0, "-"))
 }
 
 // TestFixedHintOnlyNoMention: after a hint with fixed issues alone nothing waits.

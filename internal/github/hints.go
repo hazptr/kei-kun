@@ -13,7 +13,7 @@ import (
 )
 
 // The support hints' limits (ADR 0011 §9; docs/github.md#support-hints). The per-thread ones
-// are stored (github_hint_threads, github_hint_dismissals); the rest are settings (hintWaits), kept
+// are stored (github_hint_threads); the rest are settings (hintWaits), kept
 // in memory, so a restart forgets them.
 const (
 	// maxHintExtensions is how many extensions a message may name and get a hint: three or more

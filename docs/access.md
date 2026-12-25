@@ -33,7 +33,7 @@ holding `@everyone` (every member is); a role-only group doesn't take them in. A
 custom groups and 25 roles per group. `@everyone` (the role whose ID is the server's) may not be
 in `staff_roles` or `moderator_roles`. A custom group may hold it, and then every member is in
 the group; but no grant or scope reaches it, directly or through a group, except a grant of a
-capability marked **everyone OK** (`status.view`, `github.dismiss`), where it means every member.
+capability marked **everyone OK** (`status.view`), where it means every member.
 Discord leaves `@everyone` out of a member's roles; the access service counts it as held by
 everyone.
 
@@ -192,7 +192,6 @@ that may change who is in it.
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `levels.cards` | levels | Edit level cards | staff | – | – |
 | `levels.import` | levels | Import from Amari | – | – | dangerous |
-| `github.dismiss` | github | Dismiss issue hints | staff | – | everyone OK |
 | `github.connect` | github | Connect GitHub account | – | – | dangerous |
 | `github.filing` | github | Manage filed issues | staff | – | sensitive |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |

@@ -46,7 +46,7 @@ sliding, and admins end up in a shell for daily work.
 - **Changing the bound server** ([ADR 0012](0012-server-binding.md) §7): no web route changes it.
 - **What Discord shows itself** (ADR 0013 §1): the member browser, the ban list, the audit log.
 - **Lookups for members** (`/ext`, `/issue search`, `/tag`, `/rank`): commands, not admin tasks.
-- **Left out until someone asks**: hint dismissals, the extension outbox, polling again now, the history of a tag's text.
+- **Left out until someone asks**: the extension outbox, polling again now, the history of a tag's text.
 
 ## Consequences
 

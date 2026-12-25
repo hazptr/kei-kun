@@ -33,7 +33,6 @@ Messages staff cleared: how many, and the member or text they chose them by, nev
 Your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card | For levels and the leaderboard, and to give your level and card back when you return | Until you ask us to delete it
 Changes of your XP by staff: the amount, who did it, and why | To check what was done | Until you ask us to delete it
 Which issues you asked about, and in which message, not its text | To tell you when they are fixed | 30 days after you asked or were told
-Issue hints: who dismissed one | To give no more of them there | 90 days
 Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | While the bot watches the repository
 An issue you are writing with the bot | So you can go on later | 2 days after you last changed it
 The text of an issue you filed with the bot | To send it, and to follow up | 30 days after it was sent or dropped
@@ -99,7 +98,6 @@ Messages staff cleared: how many, and the member or text they chose them by, nev
 Your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card | For levels and the leaderboard, and to give your level and card back when you return | Until you ask us to delete it
 Changes of your XP by staff: the amount, who did it, and why | To check what was done | Until you ask us to delete it
 Which issues you asked about, and in which message, not its text | To tell you when they are fixed | Until you ask us to delete it, while this feature is off
-Issue hints: who dismissed one | To give no more of them there | Until you ask us to delete it, while this feature is off
 Public issues and pull requests on GitHub: the title, and the GitHub name of who opened it | To link to them and to search them | No end
 An issue you are writing with the bot | So you can go on later | Until you ask us to delete it, while this feature is off
 The text of an issue you filed with the bot | To send it, and to follow up | Until you ask us to delete it, while this feature is off

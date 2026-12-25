@@ -41,31 +41,6 @@ func (q *Queries) AddFix(ctx context.Context, db DBTX, arg AddFixParams) error {
 	return err
 }
 
-const addHintDismissal = `-- name: AddHintDismissal :exec
-INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
-VALUES ($1, $2, $3::timestamptz, $4::bigint)
-ON CONFLICT DO NOTHING
-`
-
-type AddHintDismissalParams struct {
-	GuildID     int64
-	ThreadID    int64
-	DismissedAt time.Time
-	DismissedBy int64
-}
-
-// A thread where a hint was dismissed (ADR 0011 §9): no more hints there. The first dismissal
-// stays.
-func (q *Queries) AddHintDismissal(ctx context.Context, db DBTX, arg AddHintDismissalParams) error {
-	_, err := db.Exec(ctx, addHintDismissal,
-		arg.GuildID,
-		arg.ThreadID,
-		arg.DismissedAt,
-		arg.DismissedBy,
-	)
-	return err
-}
-
 const addHintMentions = `-- name: AddHintMentions :exec
 WITH mention AS (
     INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
@@ -216,16 +191,6 @@ UPDATE github_asks SET asker_id = NULL WHERE asker_id = $1::bigint
 
 func (q *Queries) BlankAsker(ctx context.Context, db DBTX, userID int64) error {
 	_, err := db.Exec(ctx, blankAsker, userID)
-	return err
-}
-
-const blankDismisser = `-- name: BlankDismisser :exec
-UPDATE github_hint_dismissals SET dismissed_by = 0 WHERE dismissed_by = $1
-`
-
-// The row stays: it keeps the hint from coming back.
-func (q *Queries) BlankDismisser(ctx context.Context, db DBTX, userID int64) error {
-	_, err := db.Exec(ctx, blankDismisser, userID)
 	return err
 }
 
@@ -396,30 +361,6 @@ func (q *Queries) DeleteFixes(ctx context.Context, db DBTX, arg DeleteFixesParam
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteHintMentions = `-- name: DeleteHintMentions :exec
-WITH hints AS (
-    DELETE FROM github_asks a WHERE a.guild_id = $1 AND a.message_id = $2::bigint AND a.hint
-    RETURNING a.guild_id, a.repo, a.number, a.channel_id
-)
-DELETE FROM github_mentions m USING hints h
-WHERE m.guild_id = h.guild_id AND m.repo = h.repo AND m.number = h.number AND m.channel_id = h.channel_id
-  AND NOT EXISTS (
-    SELECT 1 FROM github_asks a
-    WHERE a.guild_id = m.guild_id AND a.repo = m.repo AND a.number = m.number AND a.channel_id = m.channel_id
-      AND a.message_id <> $2::bigint)
-`
-
-type DeleteHintMentionsParams struct {
-	GuildID int64
-	HintID  int64
-}
-
-// What a hint made its thread wait for, but where someone named the issue too.
-func (q *Queries) DeleteHintMentions(ctx context.Context, db DBTX, arg DeleteHintMentionsParams) error {
-	_, err := db.Exec(ctx, deleteHintMentions, arg.GuildID, arg.HintID)
-	return err
 }
 
 const deleteItem = `-- name: DeleteItem :exec
@@ -912,8 +853,7 @@ func (q *Queries) GiveUpFixes(ctx context.Context, db DBTX, arg GiveUpFixesParam
 }
 
 const hintThread = `-- name: HintThread :one
-SELECT EXISTS (SELECT 1 FROM github_hint_dismissals d WHERE d.guild_id = $1 AND d.thread_id = $2) AS dismissed,
-       coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
+SELECT coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2), '{}')::text[] AS pkgs,
        coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2 AND t.open), '{}')::text[] AS open_pkgs,
@@ -929,20 +869,18 @@ type HintThreadParams struct {
 }
 
 type HintThreadRow struct {
-	Dismissed bool
 	Pkgs      []string
 	OpenPkgs  []string
 	Hints     int32
 	OpenHints int32
 }
 
-// What a thread's stored hint limits decide on (ADR 0011 §9): whether it was dismissed, the
-// extensions hinted in it, and how many hints it got; of both, those with an open issue.
+// What a thread's stored hint limits decide on (ADR 0011 §9): the extensions hinted in it, and
+// how many hints it got; of both, those with an open issue.
 func (q *Queries) HintThread(ctx context.Context, db DBTX, arg HintThreadParams) (HintThreadRow, error) {
 	row := db.QueryRow(ctx, hintThread, arg.GuildID, arg.ThreadID)
 	var i HintThreadRow
 	err := row.Scan(
-		&i.Dismissed,
 		&i.Pkgs,
 		&i.OpenPkgs,
 		&i.Hints,
@@ -1366,23 +1304,6 @@ type PurgeFixesParams struct {
 
 func (q *Queries) PurgeFixes(ctx context.Context, db DBTX, arg PurgeFixesParams) (int64, error) {
 	result, err := db.Exec(ctx, purgeFixes, arg.GuildID, arg.Cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const purgeHintDismissals = `-- name: PurgeHintDismissals :execrows
-DELETE FROM github_hint_dismissals WHERE guild_id = $1 AND dismissed_at < $2::timestamptz
-`
-
-type PurgeHintDismissalsParams struct {
-	GuildID int64
-	Cutoff  time.Time
-}
-
-func (q *Queries) PurgeHintDismissals(ctx context.Context, db DBTX, arg PurgeHintDismissalsParams) (int64, error) {
-	result, err := db.Exec(ctx, purgeHintDismissals, arg.GuildID, arg.Cutoff)
 	if err != nil {
 		return 0, err
 	}

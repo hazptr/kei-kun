@@ -7,8 +7,7 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
-`hintreply.go`) with their `Dismiss` button (`dismiss.go`), and [fixed replies](#fixed-replies) (`mentions.go`,
-`fixes.go`, `fixmatch.go`, `fixreply.go`) are here; `/ext`'s open
+`hintreply.go`), and [fixed replies](#fixed-replies) (`mentions.go`, `fixes.go`, `fixmatch.go`, `fixreply.go`) are here; `/ext`'s open
 issues field reads what it publishes ([extensions.md](extensions.md#ext)). Filing issues from Discord is the package's other half,
 with its own token: [filing.md](filing.md).
 
@@ -21,9 +20,8 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 - **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), `filing` runs as in On, `filing-send` not at all, and
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
-  counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as in their own Shadow. `/issue` and the
-  *Dismiss* button aren't registered (an old *Dismiss* gets `Expired.`). Each would-be
-  reply, also of hints and fixed replies in their own Shadow, is in the dashboard's [shadow log](shadowlog.md).
+  counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as in their own Shadow. `/issue`
+  isn't registered. Each would-be reply, also of hints and fixed replies in their own Shadow, is in the dashboard's [shadow log](shadowlog.md).
 - **On**: everything runs; hints and fixed replies follow `hints` and `fixed`, whose own Shadow (stored as `trial`) stays silent.
 
 ## Settings and token
@@ -35,8 +33,8 @@ logged.
 - **Repositories**: the first one is the default for a bare `#123` and for search. `repo` and `alias` are lower case; GitHub's own
   spelling is what members see.
 - **Channel lists** are required while their feature is on, a trial included.
-- **Access** ([access.md](access.md#catalog)): the capability `github.dismiss`, and the scopes `github.hint_exempt`,
-  `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default. The scopes are lists on the settings page.
+- **Access** ([access.md](access.md#catalog)): the scopes `github.hint_exempt`, `github.reference_limit_exempt` and
+  `github.fixed_no_ping`, all Staff by default. The scopes are lists on the settings page.
   `/issue search` is public.
 
 **Health**: *Repositories* is `None` without any. With repositories and no token it is Degraded (`No GitHub token. Set
@@ -250,7 +248,7 @@ budget running out, GitHub's rate limit or a reserve (the client holds every req
 a request that timed out waiting behind a live lookup (`ErrQueued`), and a `401` (the token state,
 below).
 
-**Purge**: hint and dismissal rows older than 90 days are deleted once a day.
+**Purge**: hint rows older than 90 days are deleted once a day.
 
 **Health**, with repositories and a token: *Issues and PRs* of all repositories, the oldest *Last sync* (in
 memory) and *Calls left* with *Limit resets* once a response reported it; under *Technical*, *Lookups without
@@ -488,9 +486,7 @@ Scans and Other Reader`) and each line starts with the name of its own, or both:
 none of the issues is about isn't named. [Fixed issues](#fixed-issues) follow the open ones, in the same 3 lines, under
 `**Recently fixed**`; after them `Make sure you're on **Example Scans 1.6.33** or newer.`, once per extension. The title
 names only the extensions with open issues; without any it is `Recently fixed: Example Scans`. The hint never says that
-it is the same problem. Then one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
-member the hint answers; the thread's ID, `0` outside a thread): at most 55 characters, 16 for the
-prefix and two snowflakes of at most 19 digits ([Dismiss](#dismiss)).
+it is the same problem.
 
 **Links** are made only to `https://github.com/` URLs of at most 200 bytes of letters, digits and `-._/`
 (GitHub's `html_url` always is one), so a link can't break out of its markdown or point elsewhere; any
@@ -662,7 +658,6 @@ a channel that is in both lists a message with a reference gets the reference re
 |---|---|---|
 | per thread and extension | once | stored (`github_hint_threads`), across restarts |
 | per thread | 3 hints in total | stored |
-| a dismissed thread | none | stored (`github_hint_dismissals`, written by [Dismiss](#dismiss)) |
 | per member, across channels | one per `hint_wait_member` (10 s) | in memory |
 | per member and extension | one per `hint_wait_member_extension` (6 h) | in memory |
 | per channel and extension, outside threads, whoever asks | one per `hint_wait_channel_extension` (2 min) | in memory |
@@ -708,42 +703,16 @@ no would-be hint holds back a real one), is logged at info (`would hint`, `chann
 (*Would hint*). A fixed issue reads `owner/name#123 (fixed: Example Scans 1.6.33)` in the log and in the
 shadow log. Nothing is queued.
 
-**Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent*, *From images* (those of them [from an image](#from-images)) and *Dismissed* (hints
-`Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
+**Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent* and *From images* (those of them [from an image](#from-images)),
+since the start; in Shadow *Would hint*; the queue *Replies*;
 Degraded while hints have nothing to match: no repository with *Extension issues*, or no extension
 ([Index](#index)). While hints
 alone are in Shadow, the row's silent switches name it (*Issue hints: Shadow*); a module in Shadow shows the mode
 instead.
 
-### Dismiss
-
-The hint's `Dismiss` button (`dismiss.go`, the module's `core.Interactive`, routed at
-`/github/dismiss/{author}/{thread}`; `core.Public` at the gate, the handler checks the presser):
-
-| Pressed by | Answer |
-|---|---|
-| the member named in the custom ID | the hint deleted; in a thread, the thread stored as dismissed |
-| a holder of `github.dismiss` (from the caches) | the same; the row names them |
-| anyone else | `Not allowed.`, ephemeral, nothing changed |
-
-**In a thread** the press stores the thread in `github_hint_dismissals` (`dismissed_by` the presser; a
-second press keeps the first row): no more hints there, for any extension, since "not this" from the
-member or a holder of `github.dismiss` is about the bot in that thread. The step and the worker read the row with the
-thread's other stored limits. **Outside a thread** the press only deletes the hint; the channel's
-limits go on as before. A thread listed in `hint_channels` itself counts as a channel, not a thread
-under one: its hints carry thread ID `0` and a press stores no row.
-
-**Order**: a custom ID the pressed message doesn't carry as a button is an error that changes nothing
-(Discord sends only a message's own); then the presser is checked from the interaction and the caches (a member the cache can't
-resolve, a guild or role the cache lacks, is an error the host answers, never let through);
-in a thread the row is written, and everywhere what the hint made its thread [wait
-for](#fixed-replies) is deleted (under one `db.Bound`), before anything is answered, so a
-failed write leaves the hint and answers the host's ephemeral error. Then the press defers
-(`DeferUpdateMessage`: the delete is a Discord call, [ADR 0003](adr/0003-module-architecture.md)) and
-deletes the hint message through the client's REST API, which needs no permission for the bot's own
-message. A hint already deleted (`10008` Unknown Message: another press, or a moderator) answers
-`Done.` as an ephemeral follow-up; any other failure is the host's ephemeral error. Answers ping
-nobody. A custom ID naming another thread than the message's is an error and changes nothing.
+**Deleting one**: nobody can dismiss a hint, and it has no button. Staff delete it like any other message. It still counts
+for the thread's limits, so it isn't given again, and a [fixed reply](#fixed-replies) no longer counts it as asking. The
+*Dismiss* button of a hint sent by an older version gets `Expired.`
 
 ### From images
 
@@ -773,8 +742,8 @@ under them.
 
 **Who waits** (`mentions.go`): a member's message naming an issue, by reference or by a link to an issue of a
 configured repository outside code, quotes and spoilers, whether or not another step answered the message.
-At most 3 a message and 10 a member in 10 minutes. The open issues of a hint posted in a thread count as well and ping nobody;
-*Dismiss* takes that back. The chain step only queues the mention on the reply queue. The queue drops what
+At most 3 a message and 10 a member in 10 minutes. The open issues of a hint posted in a thread count as well and ping nobody.
+The chain step only queues the mention on the reply queue. The queue drops what
 waits over a minute, so a long global rate limit loses mentions. The channel is stored in `github_mentions` and
 the messages with whom they ask for in `github_asks`, never the text, for 30 days after the last mention or as long as the issue's row; at most
 10,000 rows. The 3 newest messages with an asker and the 3 newest without are kept, so when one is deleted the

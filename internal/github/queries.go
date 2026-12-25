@@ -349,13 +349,10 @@ func dropRows(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo stri
 	return n, nil
 }
 
-// purgeHints deletes hint and dismissal rows from before cutoff.
+// purgeHints deletes hint rows from before cutoff.
 func purgeHints(ctx context.Context, q queries.DBTX, guild snowflake.ID, cutoff time.Time) error {
 	if _, err := queries.New().PurgeHintThreads(ctx, q, queries.PurgeHintThreadsParams{GuildID: db.ID64(guild), Cutoff: cutoff}); err != nil {
 		return fmt.Errorf("purge hints: %w", err)
-	}
-	if _, err := queries.New().PurgeHintDismissals(ctx, q, queries.PurgeHintDismissalsParams{GuildID: db.ID64(guild), Cutoff: cutoff}); err != nil {
-		return fmt.Errorf("purge dismissals: %w", err)
 	}
 	return nil
 }
@@ -413,31 +410,30 @@ func clamp32(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }
 
 // threadHints is what a thread's stored hint limits decide on (ADR 0011 §9).
 type threadHints struct {
-	dismissed        bool
 	pkgs, openPkgs   []string // the extensions hinted in it, and those with an open issue, sorted
 	hints, openHints int      // the hints it got, and those with an open issue
 }
 
-// free are those of pkgs the thread may still get a hint about: none once dismissed, each once, and
-// maxThreadHints hints in all. A hint with only fixed issues counts only against its like.
+// free are those of pkgs the thread may still get a hint about: each once, and maxThreadHints
+// hints in all. A hint with only fixed issues counts only against its like.
 func (t *threadHints) free(pkgs []hintPkg) []hintPkg {
 	return slices.DeleteFunc(slices.Clone(pkgs), func(p hintPkg) bool {
 		had, n := t.pkgs, t.hints
 		if p.open {
 			had, n = t.openPkgs, t.openHints
 		}
-		return t.dismissed || n >= maxThreadHints || slices.Contains(had, p.pkg)
+		return n >= maxThreadHints || slices.Contains(had, p.pkg)
 	})
 }
 
-// readThreadHints reads thread's stored hints and dismissal.
+// readThreadHints reads thread's stored hints.
 func readThreadHints(ctx context.Context, q queries.DBTX, guild, thread snowflake.ID) (threadHints, error) {
 	r, err := queries.New().HintThread(ctx, q, queries.HintThreadParams{GuildID: db.ID64(guild), ThreadID: db.ID64(thread)})
 	if err != nil {
 		return threadHints{}, fmt.Errorf("read hints of thread %d: %w", thread, err)
 	}
 	return threadHints{
-		dismissed: r.Dismissed, pkgs: r.Pkgs, openPkgs: r.OpenPkgs, hints: int(r.Hints), openHints: int(r.OpenHints),
+		pkgs: r.Pkgs, openPkgs: r.OpenPkgs, hints: int(r.Hints), openHints: int(r.OpenHints),
 	}, nil
 }
 
@@ -460,20 +456,7 @@ func addThreadHints(ctx context.Context, q queries.DBTX, guild, thread, message 
 	return nil
 }
 
-// addDismissal stores thread as dismissed by user at at; a thread dismissed already keeps its
-// first dismissal.
-func addDismissal(ctx context.Context, q queries.DBTX, guild, thread, user snowflake.ID, at time.Time) error {
-	err := queries.New().AddHintDismissal(ctx, q, queries.AddHintDismissalParams{
-		GuildID: db.ID64(guild), ThreadID: db.ID64(thread), DismissedAt: at, DismissedBy: db.ID64(user),
-	})
-	if err != nil {
-		return fmt.Errorf("store dismissal of thread %d: %w", thread, err)
-	}
-	return nil
-}
-
-// DeleteMember takes member out of the rows about issues they asked about or were told of, and out of
-// the hints they dismissed.
+// DeleteMember takes member out of the rows about issues they asked about or were told of.
 func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
 	qs, id := queries.New(), db.ID64(member)
 	if err := qs.BlankAsker(ctx, q, id); err != nil {
@@ -481,9 +464,6 @@ func DeleteMember(ctx context.Context, q db.DBTX, member snowflake.ID) error {
 	}
 	if err := qs.BlankPinged(ctx, q, id); err != nil {
 		return fmt.Errorf("take a member out of mentions: %w", err)
-	}
-	if err := qs.BlankDismisser(ctx, q, id); err != nil {
-		return fmt.Errorf("take a member out of dismissed hints: %w", err)
 	}
 	return nil
 }

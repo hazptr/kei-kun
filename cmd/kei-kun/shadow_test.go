@@ -594,8 +594,8 @@ func TestAntispamNoticeShadowThroughHost(t *testing.T) {
 
 // TestRepoModulesShadowThroughHost: github and extannounce on the host main builds. Their
 // passive paths need GitHub or a fetched index (module tests: github's TestShadowNoDiscordWrite,
-// extannounce's TestShadowWouldAnnounce); here Shadow registers neither /issue nor the Dismiss
-// button, On does, neither reports a silent switch in Shadow, and nothing writes.
+// extannounce's TestShadowWouldAnnounce); here Shadow registers no /issue, On does,
+// neither reports a silent switch in Shadow, and nothing writes.
 func TestRepoModulesShadowThroughHost(t *testing.T) {
 	t.Parallel()
 	for _, module := range []string{"github", extannounce.Name} {
