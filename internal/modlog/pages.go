@@ -186,11 +186,12 @@ func messageFiles(atts []Attachment, now time.Time) []MessageFile {
 }
 
 // channels answers GET /channels: the logged channels that hold messages (text, announcement,
-// forum, media, and voice and stage channels for their text chat), by position.
+// forum, media, and voice and stage channels for their text chat) and the categories they are in,
+// by position.
 func (s *Module) channels(*http.Request) (pickers.Channels, error) {
 	set := s.settings.Current()
 	logs := s.logChannels(&set)
-	return pickers.ChannelList(s.caches.ChannelsForGuild(s.pages.GuildID), func(c discord.GuildChannel) bool {
+	logged := func(c discord.GuildChannel) bool {
 		switch c.Type() {
 		case discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum,
 			discord.ChannelTypeGuildMedia, discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice:
@@ -198,6 +199,15 @@ func (s *Module) channels(*http.Request) (pickers.Channels, error) {
 		default: // categories, directories and threads (found under their channel)
 			return false
 		}
+	}
+	categories := map[snowflake.ID]bool{}
+	for c := range s.caches.ChannelsForGuild(s.pages.GuildID) {
+		if parent := c.ParentID(); parent != nil && logged(c) {
+			categories[*parent] = true
+		}
+	}
+	return pickers.ChannelList(s.caches.ChannelsForGuild(s.pages.GuildID), func(c discord.GuildChannel) bool {
+		return logged(c) || categories[c.ID()]
 	}), nil
 }
 

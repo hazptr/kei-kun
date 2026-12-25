@@ -12,8 +12,8 @@ export type { Channel, Channels } from "./pickers";
 export const PathMessages = "/messages";
 /**
  * PathChannels is GET: the server's text, announcement and forum channels from the bot's cache
- * whose messages are logged (log channels and ignored channels left out), for the channel filter
- * (pickers.Channels). Every staff member sees every logged channel (ADR 0013 §4).
+ * whose messages are logged (log channels and ignored channels left out) and their categories, for
+ * the channel filter (pickers.Channels). Every staff member sees every logged channel (ADR 0013 §4).
  */
 export const PathChannels = "/channels";
 /**

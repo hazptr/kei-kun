@@ -607,6 +607,7 @@ func TestChannels(t *testing.T) {
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"forum","position":1}`, 1215000000000000082, discord.ChannelTypeGuildForum, guildID),
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"voice","position":0}`, 1215000000000000083, discord.ChannelTypeGuildVoice, guildID),
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"cat","position":0}`, category, discord.ChannelTypeGuildCategory, guildID),
+		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"nothing logged","position":1}`, 1215000000000000086, discord.ChannelTypeGuildCategory, guildID),
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"stage","position":5}`, 1215000000000000084, discord.ChannelTypeGuildStageVoice, guildID),
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"media","position":4}`, 1215000000000000085, discord.ChannelTypeGuildMedia, guildID),
 		fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`, threadA, discord.ChannelTypeGuildPublicThread, guildID, chanA),
@@ -628,6 +629,7 @@ func TestChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := pickers.Channels{Channels: []pickers.Channel{
+		{ID: category, Name: "cat", Type: int(discord.ChannelTypeGuildCategory), Position: 0},
 		{ID: 1215000000000000083, Name: "voice", Type: int(discord.ChannelTypeGuildVoice), Position: 0},
 		{ID: 1215000000000000081, Name: "news", Type: int(discord.ChannelTypeGuildNews), Position: 1},
 		{ID: 1215000000000000082, Name: "forum", Type: int(discord.ChannelTypeGuildForum), Position: 1},
