@@ -100,7 +100,7 @@ its files, the action and the case. The action has a badge:
 |---|---|
 | Ban, Softban | done; a softban whose ban couldn't be lifted reads Ban, with the error |
 | Shadow | a trial: nothing was done |
-| Failed | the ban was refused or got no answer, or a softban's user was banned already, with the error |
+| Failed | the ban was refused or not confirmed, or a softban's user was banned already, with the error |
 
 - The message is a stranger's: shown as plain text, links not clickable, a long one behind **More**.
 - **Via app: …** names the user-installed app that posted the message for the member; a failed delete of
@@ -378,7 +378,7 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   counts under one of four **routes**: `ban` (bans, and lifting a softban's ban), `timeout`,
   `messages` (single and bulk deletes) and `member` (fetching an app's owner). A 5xx, a failed
   connection or a timed-out call is a failure; any answer (a success, a 4xx, a 429 after disgo's
-  retries) resets the count. **5 failures in a row** on a route, each within a minute of the one
+  retries) resets the count, except to reading a ban, which says nothing about whether bans go through. **5 failures in a row** on a route, each within a minute of the one
   before, **pause** it: a queued action that depends on the route (a honeypot action on `ban`, a
   duplicate run on `timeout`, a delete batch on `messages`, and each of them on `member` when its
   app owner is to be fetched) is **held**: it keeps its place in the member's order, its burst
@@ -476,7 +476,9 @@ role is at or above the bot's.
 
 - Messages are checked per author in arrival order, one at a time; their actions run on the
   [action queue](#action-queue), per member in order, with a one-minute budget for each action's
-  Discord calls (from when a worker picks it up) and 5 s more for its hit row, case and alert.
+  Discord calls (from when a worker picks it up) and 5 s more for a softban's unban, and for its hit row, case and alert.
+- A ban, softban's unban or timeout **without a clear answer** (a timeout, a lost connection, a server error) is
+  read back once, 2 seconds later: found done, it counts as answered, with its case. Otherwise it failed.
 - A failed ban is recorded in the hit (`error`), logged at error level and shown in the alert; no case is
   opened. A softban whose unban fails leaves the member banned: the case records a ban, the hit and the
   alert say the unban failed, and it is logged at error level. The ban has to be lifted by hand; nothing

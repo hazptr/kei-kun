@@ -706,6 +706,8 @@ func TestMemberActionAnswerLost(t *testing.T) {
 		{"another's ban", "ban", discordtest.MethodAddBan, func(r *discordtest.Rest) { r.SetBan(memberID, "by hand") }, unknown + " DM already sent.", true},
 		{"kick", "kick", discordtest.MethodRemoveMember, func(*discordtest.Rest) {}, "Case 1: kick, DM sent.", false},
 		{"timeout", "timeout", discordtest.MethodUpdateMember, timedOut(testNow().Add(time.Hour)), "Case 1: timeout, DM sent.", false},
+		{"unban", "unban", discordtest.MethodDeleteBan, func(r *discordtest.Rest) { r.Unban(memberID) }, "Case 1: unban.", false},
+		{"softban's lift", "softban", discordtest.MethodDeleteBan, func(r *discordtest.Rest) { r.Unban(memberID) }, "Case 1: softban, DM sent.", false},
 		{"another timeout", "timeout", discordtest.MethodUpdateMember, timedOut(testNow().Add(2 * time.Hour)), unknown, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -715,11 +717,14 @@ func TestMemberActionAnswerLost(t *testing.T) {
 				tt.made(r)
 				r.Fail(tt.method, lost)
 			}
-			if tt.method == discordtest.MethodAddBan { // the ban is read before it
+			if tt.method == discordtest.MethodAddBan || tt.method == discordtest.MethodDeleteBan { // the ban is read before it
 				e = newEnvWith(t, envOpts{rest: onCall(tt.method, before, land)})
 			} else {
 				e = newEnv(t)
 				land(e.rest)
+			}
+			if tt.cmd == "unban" {
+				e.rest.SetBanned(memberID)
 			}
 			a := validArgs(tt.cmd)
 			ev, got := actionCmd(e.client, a, staffID, staffRole)

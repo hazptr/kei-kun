@@ -184,6 +184,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
 	m := New(guildID, live, core.Fixed(shared), noLogs, i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
 		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, banlock.New(), posts, would, nil, tc.now, log)
+	m.readWait = 0
 	if cfg.Shadow {
 		m.EnterShadow()
 	}
@@ -454,7 +455,7 @@ func (g *gatedRest) count(route actionq.Route) {
 	g.calls[route]++
 }
 
-// checkObserved is the seam test of ADR 0014 G3c: every REST call the module made is observed
+// checkObserved is the seam test of ADR 0014 G3c: every REST call the module made, an answered GetBan aside, is observed
 // under its route, inside the action that made it. The chain step makes none
 // (TestChainStepNeverCallsDiscord), so every call counted is an action's, and the queue's
 // observations per route, whatever their outcome, equal the calls.
@@ -542,11 +543,15 @@ func (g *gatedRest) UpdateMember(guildID, userID snowflake.ID, mu discord.Member
 }
 
 func (g *gatedRest) GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error) {
-	g.count(routeBan)
-	if err := g.wait(discordtest.MethodGetBan, opts); err != nil {
-		return nil, err
+	err := g.wait(discordtest.MethodGetBan, opts)
+	var b *discord.Ban
+	if err == nil {
+		b, err = g.Rest.GetBan(guildID, userID, opts...)
 	}
-	return g.Rest.GetBan(guildID, userID, opts...)
+	if err != nil && !errors.Is(err, discordtest.ErrUnknownBan) {
+		g.count(routeBan) // an answered read isn't observed: it says nothing about bans
+	}
+	return b, err
 }
 
 func (g *gatedRest) DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {

@@ -2,6 +2,7 @@ package antispam
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,18 +67,18 @@ func TestHoneypot(t *testing.T) {
 		},
 		{
 			name: "ban fails", action: ActionBan, fail: map[string]error{"AddBan": errBan},
-			wantCalls: []string{"AddBan", "CreateMessage"},
+			wantCalls: []string{"AddBan", "GetBan", "CreateMessage"},
 			wantTitle: "Honeypot: ban failed", wantColor: colorRed, wantError: errBan.Error(), wantErrs: 1,
 		},
 		{
 			name: "softban: ban fails, no unban", action: ActionSoftban, fail: map[string]error{"AddBan": errBan},
-			wantCalls: []string{"GetBan", "AddBan", "CreateMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "GetBan", "CreateMessage"},
 			wantTitle: "Honeypot: softban failed", wantColor: colorRed, wantError: errBan.Error(), wantErrs: 1,
 		},
 		{
 			// The member stays banned: the case records the ban, and the alert says the unban failed.
 			name: "softban: unban fails", action: ActionSoftban, fail: map[string]error{"DeleteBan": errBan},
-			wantCalls: []string{"GetBan", "AddBan", "DeleteBan", "CreateMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "DeleteBan", "GetBan", "CreateMessage"},
 			wantTitle: "Honeypot: banned, unban failed", wantColor: colorRed, wantError: "lift ban: " + errBan.Error(),
 			wantCase: true, wantCaseAction: ActionBan, wantErrs: 1,
 		},
@@ -90,7 +91,7 @@ func TestHoneypot(t *testing.T) {
 		{
 			name: "softban: ban not read", action: ActionSoftban, fail: map[string]error{"GetBan": errBan},
 			wantCalls: []string{"GetBan", "CreateMessage"},
-			wantTitle: "Honeypot: softban failed", wantColor: colorRed, wantError: "read ban of 1215000000000000020: " + errBan.Error(), wantErrs: 1,
+			wantTitle: "Honeypot: softban failed", wantColor: colorRed, wantError: "read ban: " + errBan.Error(), wantErrs: 1,
 		},
 		{
 			name: "shadow ban", shadow: true, action: ActionBan,
@@ -208,6 +209,163 @@ func TestHoneypot(t *testing.T) {
 			}
 			checkAlert(t, h, want, caseTitle, "", &discord.AllowedMentions{})
 		})
+	}
+}
+
+// lostREST carries out the calls of the method lost, but loses their answers.
+type lostREST struct {
+	discordREST
+	fake *discordtest.Rest // gets the timeouts
+	lost string
+	slow bool // the lost answer takes the action's time
+}
+
+func (r lostREST) answer(method string, err error, opts []rest.RequestOpt) error {
+	if err == nil && r.lost == method {
+		if r.slow {
+			ctx := discordtest.RequestContext(opts)
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return restErr(http.StatusBadGateway)
+	}
+	return err
+}
+
+func (r lostREST) AddBan(guild, user snowflake.ID, span time.Duration, opts ...rest.RequestOpt) error {
+	return r.answer(discordtest.MethodAddBan, r.discordREST.AddBan(guild, user, span, opts...), opts)
+}
+
+func (r lostREST) DeleteBan(guild, user snowflake.ID, opts ...rest.RequestOpt) error {
+	if err := discordtest.RequestContext(opts).Err(); err != nil {
+		return err // never sent
+	}
+	return r.answer(discordtest.MethodDeleteBan, r.discordREST.DeleteBan(guild, user, opts...), opts)
+}
+
+func (r lostREST) UpdateMember(guild, user snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error) {
+	mem, err := r.discordREST.UpdateMember(guild, user, mu, opts...)
+	if err == nil {
+		mem.CommunicationDisabledUntil = mu.CommunicationDisabledUntil.Value
+		r.fake.SetMember(*mem)
+	}
+	return mem, r.answer(discordtest.MethodUpdateMember, err, opts)
+}
+
+// TestAnswerLost: a ban, softban or timeout Discord carried out without an answer gets its case and alert like
+// any other, a softban its lift too. Someone else's ban isn't taken for it.
+func TestAnswerLost(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		action Action // ActionTimeout: a duplicate run
+		lost   string
+		slow   bool
+		banned string // the ban's reason after
+	}{
+		{"ban", ActionBan, discordtest.MethodAddBan, false, honeypotReason},
+		{"softban", ActionSoftban, discordtest.MethodAddBan, false, ""},
+		{"softban, out of time", ActionSoftban, discordtest.MethodAddBan, true, ""},
+		{"softban's lift", ActionSoftban, discordtest.MethodDeleteBan, false, ""},
+		{"timeout", ActionTimeout, discordtest.MethodUpdateMember, false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := baseConfig()
+			if tt.action != ActionTimeout {
+				cfg.HoneypotAction = tt.action
+			}
+			h := newHarness(t, cfg, func(m *Module) {
+				if tt.slow {
+					withActionTimeout(m, 50*time.Millisecond)
+				}
+			})
+			h.svc.m.rest = lostREST{discordREST: h.gates, fake: h.rest, lost: tt.lost, slow: tt.slow}
+			if tt.action == ActionTimeout {
+				for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
+					h.send(message(i+1, ch, dupText))
+				}
+			} else {
+				h.send(message(1, honeypotCh, spamText))
+			}
+			if cs := h.cases(t); len(cs) != 1 || cs[0].Action != string(tt.action) || cs[0].LogMessage == nil {
+				t.Errorf("cases = %+v, want a posted %s", cs, tt.action)
+			}
+			if reason, _ := h.rest.Banned(userID); reason != tt.banned {
+				t.Errorf("banned for %q, want %q", reason, tt.banned)
+			}
+			if n := h.logs.errors(); n != 0 {
+				t.Errorf("%d errors logged", n)
+			}
+			if tt.action != ActionTimeout {
+				if hits := h.hits(t); len(hits) != 1 || hits[0].Error != nil || hits[0].CaseID == nil {
+					t.Errorf("hits = %+v, want one with its case", hits)
+				}
+			}
+		})
+	}
+
+	t.Run("another's ban", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, baseConfig())
+		h.rest.SetBan(userID, "by a moderator")
+		h.rest.Fail(discordtest.MethodAddBan, restErr(http.StatusBadGateway))
+		h.send(message(1, honeypotCh, spamText))
+		if cs := h.cases(t); len(cs) != 0 {
+			t.Errorf("cases = %+v, want none", cs)
+		}
+	})
+}
+
+// liftREST cuts an unban unsent that has less time left than need, like a wait for the rate limit.
+type liftREST struct {
+	discordREST
+
+	need time.Duration
+}
+
+func (r liftREST) DeleteBan(guild, user snowflake.ID, opts ...rest.RequestOpt) error {
+	if end, ok := discordtest.RequestContext(opts).Deadline(); ok && time.Until(end) < r.need {
+		return context.DeadlineExceeded
+	}
+	return r.discordREST.DeleteBan(guild, user, opts...)
+}
+
+// TestSoftbanLiftOwnTime: a softban whose ban left the action a moment still lifts it.
+func TestSoftbanLiftOwnTime(t *testing.T) {
+	t.Parallel()
+	const left = time.Second
+	cfg := baseConfig()
+	cfg.HoneypotAction = ActionSoftban
+	h := newHarness(t, cfg, func(m *Module) { withActionTimeout(m, left) })
+	h.svc.m.rest = liftREST{discordREST: h.gates, need: 2 * left}
+	h.send(message(1, honeypotCh, spamText))
+	if reason, banned := h.rest.Banned(userID); banned {
+		t.Errorf("still banned for %q", reason)
+	}
+	if cs := h.cases(t); len(cs) != 1 || cs[0].Action != string(ActionSoftban) {
+		t.Errorf("cases = %+v, want a softban", cs)
+	}
+}
+
+// TestSoftbanFailingPauses: bans that fail five times in a row pause their route with softban too, though the
+// reads before and after each are answered.
+func TestSoftbanFailingPauses(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig()
+	cfg.HoneypotAction = ActionSoftban
+	h := newHarness(t, cfg)
+	h.rest.Fail(discordtest.MethodAddBan, restErr(http.StatusBadGateway))
+	for i := range 5 {
+		if got := stateOf(h.svc.m.queue, routeBan); got != "closed" {
+			t.Fatalf("ban route %s after %d failures", got, i)
+		}
+		m := message(i+1, honeypotCh, spamText)
+		m.Author.ID += snowflake.ID(i)
+		h.send(m)
+	}
+	if got := stateOf(h.svc.m.queue, routeBan); got != "open" {
+		t.Errorf("ban route %s after 5 failures, want open", got)
 	}
 }
 

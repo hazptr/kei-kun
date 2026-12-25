@@ -43,8 +43,8 @@ fit together is in [architecture.md](../architecture.md).
 - **Nothing is done before the answer is deferred.** If the final answer can't be delivered, the case or the channel's record
   says what was done.
 - **"Refused" and "no answer" are different.** A refusal did nothing. Anything else may have taken effect and is never
-  reported as nothing done. The bot reads back once whether a ban, softban, kick or timeout took effect; found done, it goes on
-  as if answered.
+  reported as nothing done. A little later the bot reads back once whether a ban, a kick, a timeout or their end took effect,
+  anti-spam's too; found done, it goes on as if answered.
 - **Every change of a stored state names the state it leaves.** If that matches no row, someone else was first.
 - **The ban lock**: one per user, held over the calls to Discord and the records of whatever bans or unbans them, anti-spam's
   honeypot included. Its softban leaves a ban that is there already, which its unban would lift.

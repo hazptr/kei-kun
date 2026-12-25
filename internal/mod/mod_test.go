@@ -73,6 +73,7 @@ type testEnv struct {
 // and commands are called directly: the host keeps the first.
 func (e testEnv) restarted() testEnv {
 	e.mod = New(e.deps)
+	e.mod.readWait = 0
 	return e
 }
 
@@ -207,6 +208,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		Posts: posts, Shared: shared, LogChannels: o.logs, Global: o.global, BanLocks: banlock.New(), Section: sec, Now: o.now, Log: modLogger,
 	}
 	m := New(deps)
+	m.readWait = 0
 	if o.wait != 0 {
 		m.purgeWait = o.wait
 	}

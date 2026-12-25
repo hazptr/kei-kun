@@ -38,6 +38,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/readback"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -154,6 +155,7 @@ type Module struct {
 	lockdowns  previewStore[lockdownAsk]
 	started    time.Time     // rows begun before it are an earlier run's
 	purgeWait  time.Duration // how long a purge's or lock's answer waits for its result when set, by tests
+	readWait   time.Duration // readback.Wait, but for tests
 }
 
 // How long a purge's answer waits for its result: the dashboard's requests end after 15 s, a command's
@@ -241,7 +243,7 @@ func New(d Deps) *Module {
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
 		savedQueue: actionq.New(savedConfig(d.Global), d.Now, log), savedSize: memsize.New().Of, prefix: d.Prefix, prefixFix: d.PrefixFix,
-		locking: newLockDesk(),
+		locking: newLockDesk(), readWait: readback.Wait,
 	}
 }
 

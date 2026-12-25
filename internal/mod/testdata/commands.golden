@@ -629,6 +629,7 @@ answer {"content":"Unban failed: unknown user.","allowed_mentions":{"parse":null
 response 5 {"flags":64}
 GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check before trying again.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban no case
@@ -742,6 +743,7 @@ CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 answer {"content":"Case 1: ban, unban not confirmed, DM sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}

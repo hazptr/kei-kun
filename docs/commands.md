@@ -284,14 +284,14 @@ reason.
   Logged at warn. A kick's, ban's or softban's DM was already sent then, and the answer adds `DM
   already sent.`
 - **Discord gives no clear answer** (a timeout, a lost connection, a server error): the action may have
-  happened. For a ban, softban, kick or timeout the bot reads the member or their ban once: is the action there
-  (the ban with the bot's reason, the timeout with its end, the member gone), it goes on as if answered, with case,
-  post and a softban's lift. Else, or when that isn't answered either (logged at error), no case, no post; the answer is `No answer from Discord. Check before trying again.`, with
+  happened. The bot waits 2 seconds, then reads the member or their ban once: is the action there (the ban with
+  the bot's reason or its end, the timeout with its end or without one, the member gone), it goes on as if answered,
+  with case, post and a softban's lift. A member who left, or a timeout or ban that ended, in that moment counts too. Else, or when that isn't answered either (logged at error), no case, no post; the answer is `No answer from Discord. Check before trying again.`, with
   `DM already sent.` if it was. A `/softban` whose ban got none may leave the member banned, as nothing
   is lifted: `No answer from Discord. Check for a ban before trying again.` Logged at warn.
 - **The softban's lift fails**: the member stays banned; the case is a `ban`, the lift's failure is
-  logged at error. A lift without a clear answer may have worked: the case is a `ban` too, and the
-  answer says `unban not confirmed`.
+  logged at error. A lift without a clear answer is read back the same way; if it isn't found done, the case is a
+  `ban` too, and the answer says `unban not confirmed`.
 - **The case can't be opened** after the action: the action stands, nothing is posted, a timeout's DM
   (which needs the case number) isn't sent; the answer is `Case not opened: kick done.`, and an error
   is logged.

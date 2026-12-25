@@ -197,7 +197,8 @@ Without them a Discord outage burns the backlog: every queued ban fails within s
     most, so that a raid resumes soon after Discord does, at the price of about one item a minute for the tries.
   - Draining drops the items of a paused route.
 - **G3c, anti-spam's routes** are bans, timeouts, message deletes, member fetches and the honeypot notice. A secondary call,
-  such as deleting an app's message after the ban, is observed but not listed: failing deletes must not hold bans.
+  such as deleting an app's message after the ban, is observed but not listed: failing deletes must not hold bans. Reading a
+  ban counts only when it fails: an answer there doesn't say that bans go through, and must not end a row of failed ones.
 
 One pause for the whole queue was rejected: working bans between stuck fetches would keep resetting it, or the fetches would
 stop the bans. So was a pause in `restlimit`, which can't see network failures and would hold interactions.

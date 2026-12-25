@@ -105,7 +105,7 @@ func TestDuplicates(t *testing.T) {
 			// The copies are still deleted; the title says the timeout failed.
 			name:       "timeout fails",
 			fail:       func(r *discordtest.Rest) { r.Fail(discordtest.MethodUpdateMember, errRest) },
-			wantCalls:  []string{"UpdateMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
+			wantCalls:  []string{"UpdateMember", "GetMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
 			wantErrors: "timeout: " + errRest.Error(), timeoutFailed: true, wantErrs: 1,
 		},
 		{
@@ -123,7 +123,7 @@ func TestDuplicates(t *testing.T) {
 				r.Fail(discordtest.MethodUpdateMember, errRest)
 				r.Fail(discordtest.MethodDeleteMessage, errRest)
 			},
-			wantCalls: []string{"UpdateMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
+			wantCalls: []string{"UpdateMember", "GetMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
 			wantErrors: fmt.Sprintf("timeout: %v\ndelete %d: %v\ndelete %d: %v\ndelete %d: %v",
 				errRest, ids[0], errRest, ids[1], errRest, ids[2], errRest),
 			timeoutFailed: true, wantErrs: 1,

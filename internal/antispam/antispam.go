@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/readback"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
@@ -126,6 +127,8 @@ type Module struct {
 
 	notice *noticeState // the honeypot notice (ADR 0021)
 
+	readWait time.Duration // readback.Wait, but for tests
+
 	// shadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: it detects and records, alerts the mod log "skipped
 	// (Shadow)", and deletes, times out and bans nobody.
@@ -167,7 +170,7 @@ func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Sourc
 		guildID: guildID, settings: settings, shared: shared, logs: logs, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
 		cases: cs, rest: r, caches: caches, self: self, bans: bans, posts: posts, would: would,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
-		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(),
+		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(), readWait: readback.Wait,
 	}
 	s.queue = newActionQueue(now, actionQueueBytes, global, s.reportDropped, log)
 	return s
@@ -727,9 +730,10 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	}
 	defer unlock()
 	if act == ActionSoftban {
-		if out.already, err = s.banned(ctx, guildID, userID); err != nil {
+		_, err = s.readBan(ctx, guildID, userID)
+		if out.already, err = readback.Banned(err); err != nil {
 			out.banErr = err
-			return out, fmt.Errorf("honeypot softban: %w", err)
+			return out, fmt.Errorf("honeypot softban of %d: %w", userID, err)
 		}
 		if out.already {
 			return out, nil
@@ -737,6 +741,10 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	}
 	err = s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeBan, err)
+	err = s.confirm(ctx, string(act), userID, err, func(ctx context.Context) (bool, error) {
+		b, readErr := s.readBan(ctx, guildID, userID)
+		return readback.Ban(b, readErr, reason)
+	})
 	if err != nil {
 		out.banErr = err
 		return out, fmt.Errorf("honeypot %s of %d: ban: %w", act, userID, err)
@@ -744,9 +752,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	var errs []error
 	caseAction := act
 	if act == ActionSoftban {
-		unbanErr := s.rest.DeleteBan(guildID, userID, rest.WithReason("Honeypot: softban, ban lifted"), rest.WithCtx(ctx))
-		actionq.Observe(ctx, routeBan, unbanErr)
-		if unbanErr != nil {
+		if unbanErr := s.liftSoftban(ctx, guildID, userID); unbanErr != nil {
 			out.unbanErr, caseAction = unbanErr, ActionBan
 			errs = append(errs, fmt.Errorf("honeypot softban of %d: lift ban: %w", userID, unbanErr))
 		}
@@ -764,17 +770,47 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	return out, errors.Join(errs...)
 }
 
-// banned reports whether the user is banned now.
-func (s *Module) banned(ctx context.Context, guildID, userID snowflake.ID) (bool, error) {
-	_, err := s.rest.GetBan(guildID, userID, rest.WithCtx(ctx))
+// liftSoftban lifts the ban of a softban, with time of its own: the ban stands, and may have spent ctx.
+func (s *Module) liftSoftban(ctx context.Context, guildID, userID snowflake.ID) error {
+	ctx, cancel := s.queue.Bookkeeping(ctx)
+	defer cancel()
+	err := s.rest.DeleteBan(guildID, userID, rest.WithReason("Honeypot: softban, ban lifted"), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeBan, err)
-	switch {
-	case err == nil:
-		return true, nil
-	case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownBan:
-		return false, nil
+	return s.confirm(ctx, "unban", userID, err, func(ctx context.Context) (bool, error) {
+		_, readErr := s.readBan(ctx, guildID, userID)
+		return readback.Unbanned(readErr)
+	})
+}
+
+// readBan reads the user's ban. Only a failed read is observed: an answer says nothing about whether bans go
+// through, so it doesn't end a row of failed ones.
+func (s *Module) readBan(ctx context.Context, guildID, userID snowflake.ID) (*discord.Ban, error) {
+	b, err := s.rest.GetBan(guildID, userID, rest.WithCtx(ctx))
+	if err != nil && discorderr.Classify(err).Code != rest.JSONErrorCodeUnknownBan {
+		actionq.Observe(ctx, routeBan, err)
 	}
-	return false, fmt.Errorf("read ban of %d: %w", userID, err)
+	return b, err //nolint:wrapcheck // readback wraps it
+}
+
+// confirm is err, Discord's answer to action on the user, or nil when that wasn't clear and landed, which reads
+// back what action changes, finds it done: it then gets its case like any other. It is read once, on a
+// deadline of its own, as action may have spent ctx.
+func (s *Module) confirm(ctx context.Context, action string, userID snowflake.ID, err error,
+	landed func(ctx context.Context) (bool, error),
+) error {
+	ctx, cancel := s.queue.Bookkeeping(ctx)
+	defer cancel()
+	done, readErr := readback.Landed(ctx, s.readWait, err, landed)
+	if readErr != nil { // the caller logs err
+		s.log.WarnContext(ctx, "action not confirmed", slog.String("action", action), slog.Uint64("user", uint64(userID)),
+			slog.Any("read_err", readErr))
+	}
+	if !done {
+		return err
+	}
+	s.log.WarnContext(ctx, "action done, its answer lost", slog.String("action", action), slog.Uint64("user", uint64(userID)),
+		slog.Any("err", err))
+	return nil
 }
 
 // honeypotReason is the audit-log and case reason of a honeypot action.
@@ -912,6 +948,14 @@ func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID snowflake
 		CommunicationDisabledUntil: omit.New(&until),
 	}, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeTimeout, err)
+	err = s.confirm(ctx, string(ActionTimeout), userID, err, func(ctx context.Context) (bool, error) {
+		mem, readErr := s.rest.GetMember(guildID, userID, rest.WithCtx(ctx))
+		actionq.Observe(ctx, routeMember, readErr)
+		if readErr != nil {
+			return false, fmt.Errorf("member %d: %w", userID, readErr)
+		}
+		return readback.Timeout(mem, until), nil
+	})
 	if err != nil {
 		out.timeoutErr = err
 		out.errTexts = append(out.errTexts, "timeout: "+err.Error())
