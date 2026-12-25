@@ -16,7 +16,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 )
 
-// The honeypot notice's card (ADR 0021, amended 2026-12-22), pure: Discord's component layout
+// The honeypot notice's card (ADR 0021 §2), pure: Discord's component layout
 // with the heading and text beside the picture, and the ban counter as a button that can't be
 // pressed.
 

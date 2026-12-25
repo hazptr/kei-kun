@@ -8,7 +8,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/people"
 )
 
-// The Anti-spam section's API (ADR 0021, amended 2026-12-22; ADR 0013 §12): paths and wire types. tygo turns this
+// The Anti-spam section's API (ADR 0021 §8, ADR 0013 §12): paths and wire types. tygo turns this
 // file into web/src/api/gen/antispam.ts (tygo.yaml); it holds only types and constants that go on
 // the wire.
 

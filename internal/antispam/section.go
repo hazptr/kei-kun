@@ -16,7 +16,7 @@ import (
 )
 
 // Page is anti-spam's dashboard section: the honeypot's hits (ADR 0013 §12, hits.go) and what the
-// settings page's preview of the honeypot notice needs (ADR 0021, amended 2026-12-22). It reads the
+// settings page's preview of the honeypot notice needs (ADR 0021 §8). It reads the
 // database and the catalog only, so it is there in every mode of the module, Off included: a notice is
 // set up before anti-spam is switched on, and the hits stay after it is switched off.
 type Page struct{ d PageDeps }

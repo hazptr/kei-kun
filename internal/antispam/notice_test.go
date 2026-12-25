@@ -505,7 +505,7 @@ func rowOf(channelID, id snowflake.ID) *noticeRow {
 	return &noticeRow{ChannelID: channelID, MessageID: id}
 }
 
-// noticeSteps are ADR 0021 §3's steps. The fake gives a post ID 1.
+// noticeSteps are the steps of a notice item (ADR 0021 §3). The fake gives a post ID 1.
 func noticeSteps(t *testing.T) []noticeStep {
 	t.Helper()
 	posted := rowOf(honeypotCh, 1)
