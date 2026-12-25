@@ -3,6 +3,7 @@ package filing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -10,11 +11,13 @@ import (
 
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/github/filing/internal/queries"
 	"github.com/hazptr/kei-kun/internal/secrets"
 )
 
@@ -129,8 +132,11 @@ func (s *Service) expireStep(ctx context.Context, st *sender) error {
 
 // due is when the next filing in st is; zero without one.
 func (s *Service) due(ctx context.Context, st status) (time.Time, error) {
-	at, _, err := nextDue(ctx, s.Pool, s.GuildID, st)
-	return at, err
+	at, err := queries.New().NextDue(ctx, s.Pool, queries.NextDueParams{GuildID: db.ID64(s.GuildID), Status: string(st)})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, fmt.Errorf("read when the next filing is due: %w", err)
+	}
+	return at, nil
 }
 
 // lookStep looks for the issue of one unclear filing.
@@ -315,7 +321,7 @@ func (s *Service) waits(ctx context.Context, q db.DBTX, repo int64) (reason, err
 	if held, ok := errors.AsType[*heldError](err); ok {
 		return held.why, nil
 	}
-	if f, silent := s.silence(repo); err == nil && silent && s.Now().Before(f.again) {
+	if f, silent := s.silent.last(repo); err == nil && silent && s.Now().Before(f.at.Add(retryEvery)) {
 		return reasonGitHub, nil
 	}
 	return "", err
@@ -354,13 +360,13 @@ func (s *Service) file(ctx context.Context, st *sender, f *queued) error {
 	got, err := s.inspectOne(ctx, tok, wanted{name: t.name, id: t.id})
 	if isRepository(err) {
 		s.Log.WarnContext(ctx, "github isn't answering for a repository, its issues wait", slog.String("repository", t.name), slog.Any("err", err))
-		s.noteTarget(t.id, err)
+		s.silent.note(t.id, err, s.Now())
 		return s.holdRepository(ctx, t.id, reasonGitHub)
 	}
 	if err != nil {
 		return s.heldBy(ctx, &a, err)
 	}
-	s.noteTarget(t.id, nil)
+	s.silent.note(t.id, nil, s.Now())
 	if cerr := checkedTarget(ctx, s.Pool, s.GuildID, t.id, got.role, got.problem); cerr != nil {
 		return cerr
 	}

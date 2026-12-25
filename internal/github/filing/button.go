@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -39,7 +37,7 @@ func (s *Service) startMessage() discord.MessageCreate {
 // postButton posts it in a channel the viewer sees.
 func (s *Service) postButton(r *http.Request, in NewButton) (Button, error) {
 	if in.Once == "" || len(in.Once) > maxOnce {
-		return Button{}, badRequest(core.Msg{})
+		return Button{}, webapi.BadRequest()
 	}
 	if s.inShadow {
 		return Button{}, refusedAction(msgShadow())
@@ -64,5 +62,5 @@ func (s *Service) postButton(r *http.Request, in NewButton) (Button, error) {
 		return Button{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 	}
 	s.audit(r, msgAuditButton("#"+ch.Name()))
-	return Button{URL: fmt.Sprintf("https://discord.com/channels/%d/%d/%d", s.GuildID, ch.ID(), m.ID)}, nil
+	return Button{URL: discord.MessageURL(s.GuildID, ch.ID(), m.ID)}, nil
 }

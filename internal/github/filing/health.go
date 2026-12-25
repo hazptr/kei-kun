@@ -66,7 +66,7 @@ func (s *Service) report(ctx context.Context, h *core.Health) error {
 		if f, ok := s.readFailed(&ts[i]); ok && f.times >= failingAfter {
 			bad = append(bad, pageProblem(core.Literal(ts[i].name), msgHealthForms(readMsg(f.err))))
 		}
-		if f, ok := s.silence(ts[i].id); ok && f.times >= failingAfter {
+		if f, ok := s.silent.last(ts[i].id); ok && f.times >= failingAfter {
 			bad = append(bad, pageProblem(core.Literal(ts[i].name), readMsg(f.err)))
 		}
 	}

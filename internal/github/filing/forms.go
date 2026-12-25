@@ -9,10 +9,12 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
 	"github.com/hazptr/kei-kun/internal/secrets"
 )
@@ -58,7 +60,7 @@ func (s *Service) syncForms(ctx context.Context, a *account) error {
 		}
 		err := s.syncTarget(ctx, tok, &ts[i])
 		if err == nil || isGitHub(err) {
-			s.noteRead(ts[i].id, err)
+			s.reads.note(ts[i].id, err, s.Now())
 		}
 		_, limited := errors.AsType[*limitError](err)
 		switch {
@@ -75,50 +77,51 @@ func (s *Service) syncForms(ctx context.Context, a *account) error {
 	return errors.Join(first, s.parseForms(ctx))
 }
 
-// noteRead keeps how the last read of target id's forms went.
-func (s *Service) noteRead(id int64, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// failures are the repositories a request failed for the last time, by ID. The zero value is ready.
+type failures struct {
+	mu sync.Mutex
+	of map[int64]failure
+}
+
+// failure is why requests about a repository failed, times in a row, the last at at.
+type failure struct {
+	err   error
+	times int
+	at    time.Time
+}
+
+// note keeps how a request about repository id went at now.
+func (f *failures) note(id int64, err error, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err == nil {
-		delete(s.reads, id)
+		delete(f.of, id)
 		return
 	}
-	s.reads[id] = readFailure{err: err, times: s.reads[id].times + 1}
-}
-
-// forgetReads drops every failed read: another connection may do better.
-func (s *Service) forgetReads() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	clear(s.reads)
-	clear(s.silent)
-}
-
-// noteTarget keeps whether GitHub answered for target id; nil: it did.
-func (s *Service) noteTarget(id int64, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.silent, id)
-		return
+	if f.of == nil {
+		f.of = map[int64]failure{}
 	}
-	s.silent[id] = readFailure{err: err, times: s.silent[id].times + 1, again: s.Now().Add(retryEvery)}
+	f.of[id] = failure{err: err, times: f.of[id].times + 1, at: now}
 }
 
-// silence is why GitHub didn't answer for target id last time; false when it did.
-func (s *Service) silence(id int64) (readFailure, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, ok := s.silent[id]
-	return f, ok
+// last is why the last request about repository id failed; false when it didn't.
+func (f *failures) last(id int64) (failure, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	got, ok := f.of[id]
+	return got, ok
+}
+
+func (f *failures) clear() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.of)
 }
 
 // readFailed is why t's forms couldn't be read last time; false when they were, or while t's own
 // problem says why they aren't.
-func (s *Service) readFailed(t *target) (readFailure, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, ok := s.reads[t.id]
+func (s *Service) readFailed(t *target) (failure, bool) {
+	f, ok := s.reads.last(t.id)
 	return f, ok && t.problem == ""
 }
 
@@ -328,7 +331,7 @@ func formURL(t *target, name string) string {
 		owner, _, _ := strings.Cut(t.name, "/")
 		repo = owner + "/" + ownerRepo
 	}
-	return "https://github.com/" + repo + "/blob/HEAD/.github/ISSUE_TEMPLATE/" + url.PathEscape(name)
+	return ghhttp.RepoURL(repo) + "/blob/HEAD/.github/ISSUE_TEMPLATE/" + url.PathEscape(name)
 }
 
 // formMsg says why a form can't be offered.

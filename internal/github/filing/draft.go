@@ -28,15 +28,14 @@ const (
 
 // draft is the issue a member is writing.
 type draft struct {
-	id      string
-	repo    int64
-	file    string
-	title   string
-	kept    map[string]issueform.Kept
-	number  int64 // 0 before the first preview
-	mark    issueform.Mark
-	passed  *string // the title whose duplicates the member went past
-	updated time.Time
+	id     string
+	repo   int64
+	file   string
+	title  string
+	kept   map[string]issueform.Kept
+	number int64 // 0 before the first preview
+	mark   issueform.Mark
+	passed *string // the title whose duplicates the member went past
 }
 
 func newDraft(o *offer) *draft {
@@ -71,7 +70,7 @@ func (d *draft) repeat() [32]byte {
 }
 
 func draftRow(r *queries.DraftOfRow) (*draft, error) {
-	d := &draft{id: r.ID, repo: r.RepoID, file: r.File, title: r.Title, passed: r.Passed, updated: r.UpdatedAt}
+	d := &draft{id: r.ID, repo: r.RepoID, file: r.File, title: r.Title, passed: r.Passed}
 	if err := json.Unmarshal(r.Answers, &d.kept); err != nil {
 		return nil, fmt.Errorf("read draft's answers: %w", err)
 	}
@@ -125,10 +124,9 @@ func (s *Service) putDraft(ctx context.Context, q db.DBTX, user snowflake.ID, d 
 	if err != nil {
 		return false, fmt.Errorf("encode draft: %w", err)
 	}
-	d.updated = s.stamp()
 	err = queries.New().PutDraft(ctx, q, queries.PutDraftParams{
 		GuildID: db.ID64(s.GuildID), UserID: db.ID64(user), ID: d.id, RepoID: d.repo, File: d.file, Title: d.title, Answers: answers,
-		Passed: d.passed, UpdatedAt: d.updated,
+		Passed: d.passed, UpdatedAt: s.stamp(),
 	})
 	if err != nil {
 		return false, fmt.Errorf("store draft: %w", err)

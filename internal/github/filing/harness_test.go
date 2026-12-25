@@ -697,6 +697,12 @@ func (e *env) owner() snowflake.ID {
 // serve answers "METHOD /path" as the dashboard does past its gate.
 func (e *env) serve(route string, body any) (*httptest.ResponseRecorder, string) {
 	e.t.Helper()
+	return e.serveIn(e.t.Context(), route, body)
+}
+
+// serveIn is serve for a page that is closed when parent ends.
+func (e *env) serveIn(parent context.Context, route string, body any) (*httptest.ResponseRecorder, string) {
+	e.t.Helper()
 	sec, err := webapi.Collect(provider{e.s})
 	if err != nil {
 		e.t.Fatal(err)
@@ -711,14 +717,15 @@ func (e *env) serve(route string, body any) (*httptest.ResponseRecorder, string)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(e.t.Context(), method, target, bytes.NewReader(b))
+	r := httptest.NewRequestWithContext(parent, method, target, bytes.NewReader(b))
 	mux.ServeHTTP(httptest.NewRecorder(), r) // which sets the path's values
 	if ep < 0 {
 		e.t.Fatalf("no route %s", path)
 	}
 	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: adminID, Name: "admin", Member: core.Member{UserID: adminID, GuildOwnerID: e.owner()}}))
 	rec := httptest.NewRecorder()
-	if err := sec.Endpoints[ep].Serve(rec, r.WithContext(ctx)); err != nil {
+	err = sec.Endpoints[ep].Serve(rec, r.WithContext(ctx)) //nolint:contextcheck // parent, with the viewer
+	if err != nil && parent.Err() == nil {
 		we, ok := errors.AsType[*webapi.Error](err)
 		if !ok {
 			e.t.Fatalf("%s: %v", route, err)

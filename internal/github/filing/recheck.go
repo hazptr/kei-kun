@@ -92,7 +92,7 @@ func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, erro
 	}
 	a.login, a.expires, a.state, a.checkedAt = c.user.Login, c.user.Expires, StateOK, s.stamp()
 	for i := range ts {
-		s.noteTarget(ts[i].id, c.targets[i].silent)
+		s.silent.note(ts[i].id, c.targets[i].silent, s.Now())
 		if e := c.targets[i].silent; e != nil {
 			s.Log.WarnContext(ctx, "check repository", slog.String("repository", ts[i].name), slog.Any("err", e))
 		} else if f := &c.targets[i]; f.problem == "" && ts[i].problem == problemRefused && f.opens != OpensYes {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -92,15 +91,9 @@ func refusedAction(msg core.Msg) error {
 	return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msg}
 }
 
-func notFound() error { return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound} }
-
-// numberParam is the filing the path names.
-func numberParam(r *http.Request) (int64, error) {
-	n, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
-	if err != nil || n <= 0 {
-		return 0, notFound()
-	}
-	return n, nil
+// tooLong refuses a comment over MaxComment.
+func tooLong() error {
+	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadText(MaxComment)}
 }
 
 // ownIssue is a filing's issue, just read and found to be the one the bot opened.
@@ -129,7 +122,7 @@ func (s *Service) onIssue(ctx context.Context, number int64, act func(ctx contex
 	case err != nil:
 		return err
 	case !ok:
-		return notFound()
+		return webapi.NotFound()
 	case f.status != statusFiled:
 		return refusedAction(msgNoIssue())
 	case f.removed != nil:
@@ -196,7 +189,7 @@ func (s *Service) actionError(ctx context.Context, a *account, err error) error 
 func (s *Service) closeIssue(ctx context.Context, by snowflake.ID, number int64, comment string) error {
 	body, err := issueform.Comment(number, comment)
 	if err != nil {
-		return badRequest(webapi.MsgBadText(MaxComment))
+		return tooLong()
 	}
 	return s.onIssue(ctx, number, func(ctx context.Context, i *ownIssue) error {
 		if i.closed != nil {
@@ -302,7 +295,7 @@ func (s *Service) retries(ctx context.Context, q db.DBTX, number int64) (account
 	case err != nil:
 		return account{}, err
 	case !ok:
-		return account{}, notFound()
+		return account{}, webapi.NotFound()
 	case f.status != statusFailed:
 		return account{}, refusedAction(msgNotFailed())
 	case !f.kept:
@@ -332,9 +325,9 @@ func (s *Service) retries(ctx context.Context, q db.DBTX, number int64) (account
 }
 
 func (s *Service) postRetry(r *http.Request, _ struct{}) (Filing, error) {
-	n, err := numberParam(r)
+	n, err := webapi.PathNumber(r, "number")
 	if err != nil {
-		return Filing{}, err
+		return Filing{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	if err := s.retry(r.Context(), webapi.ViewerOf(r).UserID, n); err != nil {
 		return Filing{}, s.viewerError(r, err)
@@ -343,46 +336,31 @@ func (s *Service) postRetry(r *http.Request, _ struct{}) (Filing, error) {
 	return s.wireFiling(r, n)
 }
 
-func (s *Service) postClose(w http.ResponseWriter, r *http.Request) {
-	var in CloseFiling
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
+func (s *Service) postClose(r *http.Request, in CloseFiling) (Filing, error) {
 	if utf8.RuneCountInString(in.Comment) > MaxComment {
-		s.writeError(w, r, badRequest(webapi.MsgBadText(MaxComment)))
-		return
+		return Filing{}, tooLong()
 	}
-	s.act(w, r, msgAuditClose, func(ctx context.Context, by snowflake.ID, n int64) error { return s.closeIssue(ctx, by, n, in.Comment) })
+	return s.act(r, msgAuditClose, func(ctx context.Context, by snowflake.ID, n int64) error { return s.closeIssue(ctx, by, n, in.Comment) })
 }
 
-func (s *Service) postRemove(w http.ResponseWriter, r *http.Request) {
-	var in struct{}
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	s.act(w, r, msgAuditRemove, s.removeText)
+func (s *Service) postRemove(r *http.Request, _ struct{}) (Filing, error) {
+	return s.act(r, msgAuditRemove, s.removeText)
 }
 
-// act answers an action on the filing the path names. A page closed halfway doesn't cut it short: what
+// act runs an action on the filing the path names. A page closed halfway doesn't cut it short: what
 // GitHub did has to be stored.
-func (s *Service) act(w http.ResponseWriter, r *http.Request, summary func(filing string) core.Msg,
+func (s *Service) act(r *http.Request, summary func(filing string) core.Msg,
 	do func(ctx context.Context, by snowflake.ID, number int64) error,
-) {
-	n, err := numberParam(r)
-	if err == nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), askTimeout)
-		defer cancel()
-		err = do(ctx, webapi.ViewerOf(r).UserID, n)
+) (Filing, error) {
+	n, err := webapi.PathNumber(r, "number")
+	if err != nil {
+		return Filing{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if err == nil {
-		s.audit(r, summary(filingName(n)))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), askTimeout)
+	defer cancel()
+	if err := do(ctx, webapi.ViewerOf(r).UserID, n); err != nil {
+		return Filing{}, s.viewerError(r, err)
 	}
-	s.answer(w, r, func() (any, error) {
-		if err != nil {
-			return nil, err
-		}
-		return s.wireFiling(r, n)
-	})
+	s.audit(r, summary(filingName(n)))
+	return s.wireFiling(r, n)
 }

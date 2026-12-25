@@ -11,7 +11,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/github/filing/internal/queries"
@@ -70,7 +69,7 @@ func (s *Service) postBlock(r *http.Request, in NewBlock) (Block, error) {
 	reason := strings.TrimSpace(in.Reason)
 	if in.UserID == 0 || in.UserID >= 1<<63 || !slices.Contains(blockDays(), in.Days) || utf8.RuneCountInString(reason) > MaxBlockReason ||
 		strings.ContainsRune(reason, 0) {
-		return Block{}, badRequest(core.Msg{})
+		return Block{}, webapi.BadRequest()
 	}
 	b := Block{UserID: in.UserID, Reason: reason, By: webapi.ViewerOf(r).UserID, At: s.stamp()}
 	summary := msgAuditBlock(in.UserID.String())
@@ -88,9 +87,9 @@ func (s *Service) postBlock(r *http.Request, in NewBlock) (Block, error) {
 
 // deleteBlock ends {user}'s block; one that is over already is none.
 func (s *Service) deleteBlock(r *http.Request) (struct{}, error) {
-	user, err := idParam(r.PathValue("user"), "user")
+	user, err := webapi.PathID(r, "user")
 	if err != nil {
-		return struct{}{}, err
+		return struct{}{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	n, err := queries.New().DeleteBlock(r.Context(), s.Pool, queries.DeleteBlockParams{GuildID: db.ID64(s.GuildID), UserID: db.ID64(user)})
 	if err != nil {
@@ -155,28 +154,11 @@ func (s *Service) getBlocks(r *http.Request) (Blocks, error) {
 	return out, nil
 }
 
-func badRequest(msg core.Msg) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msg}
-}
-
-// idParam reads the ID v of parameter name.
-func idParam(v, name string) (snowflake.ID, error) {
-	id, err := snowflake.Parse(v)
-	if err != nil || id == 0 || id > 1<<63-1 {
-		return 0, badRequest(webapi.MsgBadParam(name))
-	}
-	return id, nil
-}
-
 // idFilter is the query's ID name as stored; nil without one.
 func idFilter(r *http.Request, name string) (*int64, error) {
-	v, ok, err := filter(r, name)
-	if err != nil || !ok {
-		return nil, err
-	}
-	id, err := idParam(v, name)
-	if err != nil {
-		return nil, err
+	id, err := webapi.ID(r, name)
+	if err != nil || id == 0 {
+		return nil, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	stored := db.ID64(id)
 	return &stored, nil
@@ -186,7 +168,7 @@ func idFilter(r *http.Request, name string) (*int64, error) {
 func filter(r *http.Request, name string) (string, bool, error) {
 	vals, ok := r.URL.Query()[name]
 	if ok && (len(vals) != 1 || utf8.RuneCountInString(vals[0]) > maxFilter || strings.ContainsRune(vals[0], 0)) {
-		return "", false, badRequest(webapi.MsgBadParam(name))
+		return "", false, webapi.BadParam(name)
 	}
 	if !ok {
 		return "", false, nil

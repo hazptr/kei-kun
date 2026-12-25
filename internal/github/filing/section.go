@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -27,121 +27,96 @@ const (
 
 // API registers the setup's routes on the github section's router.
 func (s *Service) API(r *webapi.Router) {
-	webapi.Get(r.Need(capView), PathAccount, s.getAccount)
-	webapi.Get(r.Need(capView), PathForms, s.getForms)
-	connect := r.Need(CapConnect)
-	ask := webapi.RawOpts{Timeout: askTimeout}
-	webapi.Raw(connect, http.MethodPost, PathCheck, plain(s.postCheck), webapi.RawOpts{Timeout: askTimeout, Query: true})
-	webapi.Raw(connect, http.MethodPost, PathAccount, plain(s.postConnect), ask)
-	webapi.Raw(connect, http.MethodPost, PathTargets, plain(s.postTargets), ask)
-	webapi.Raw(connect, http.MethodPost, PathTest, plain(s.postTest), ask)
-	webapi.Raw(connect, http.MethodPost, PathDisconnect, plain(s.postDisconnect), webapi.RawOpts{})
-	webapi.Raw(connect, http.MethodPost, PathDismiss, plain(s.postDismiss), webapi.RawOpts{})
-	webapi.Raw(r.Need(capForms), http.MethodPost, PathRefresh, plain(s.postRefresh), ask)
-	webapi.Post(r.Need(capForms), PathButton, s.postButton)
-	staff := r.Need(CapFiling)
+	view, connect, forms, staff := r.Need(capView), r.Need(CapConnect), r.Need(capForms), r.Need(CapFiling)
+	webapi.Get(view, PathAccount, s.getAccount)
+	webapi.Get(view, PathForms, s.getForms)
+	webapi.Query(connect.Within(askTimeout), PathCheck, s.postCheck)
+	webapi.Post(connect.Within(askTimeout), PathAccount, s.postConnect)
+	webapi.Post(connect.Within(askTimeout), PathTargets, s.postTargets)
+	webapi.Post(connect.Within(askTimeout), PathTest, s.postTest)
+	webapi.Post(connect, PathDisconnect, s.postDisconnect)
+	webapi.Post(connect, PathDismiss, s.postDismiss)
+	webapi.Post(forms.Within(askTimeout), PathRefresh, s.postRefresh)
+	webapi.Post(forms, PathButton, s.postButton)
 	webapi.Get(staff, PathFilings, s.getFilings)
 	webapi.Get(staff, PathFiling, s.getFiling)
 	webapi.Post(staff, PathRetry, s.postRetry)
-	webapi.Raw(staff, http.MethodPost, PathClose, plain(s.postClose), ask)
-	webapi.Raw(staff, http.MethodPost, PathRemove, plain(s.postRemove), ask)
+	webapi.Post(staff.Within(askTimeout), PathClose, s.postClose)
+	webapi.Post(staff.Within(askTimeout), PathRemove, s.postRemove)
 	webapi.Get(staff, PathBlocks, s.getBlocks)
 	webapi.Post(staff, PathBlocks, s.postBlock)
 	webapi.Delete(staff, PathBlock, s.deleteBlock)
-}
-
-// plain is a Raw handler that writes its errors itself (writeError).
-func plain(h http.HandlerFunc) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		h(w, r)
-		return nil
-	}
 }
 
 func (s *Service) getAccount(r *http.Request) (Account, error) { return s.account(r) }
 
 func (s *Service) getForms(r *http.Request) (Forms, error) { return s.formList(r) }
 
-func (s *Service) postCheck(w http.ResponseWriter, r *http.Request) {
-	var in Check
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
+func (s *Service) postCheck(r *http.Request, in Check) (Checked, error) {
 	c, err := s.check(r.Context(), in.Token, in.Targets)
-	s.answer(w, r, func() (any, error) { return s.wireChecked(r, &c), err })
+	if err != nil {
+		return Checked{}, s.viewerError(r, err)
+	}
+	return s.wireChecked(r, &c), nil
 }
 
-func (s *Service) postConnect(w http.ResponseWriter, r *http.Request) {
-	var in Connect
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
+func (s *Service) postConnect(r *http.Request, in Connect) (Account, error) {
 	c, err := s.connect(r.Context(), webapi.ViewerOf(r).UserID, &in.Token, in.Targets, in.AccountID)
-	if err == nil {
-		s.audit(r, msgAuditConnect(c.user.Login, names(c.targets)))
+	if err != nil {
+		return Account{}, s.viewerError(r, err)
 	}
-	s.answerAccount(w, r, err)
+	s.audit(r, msgAuditConnect(c.user.Login, names(c.targets)))
+	return s.account(r)
 }
 
-func (s *Service) postTargets(w http.ResponseWriter, r *http.Request) {
-	var in SetTargets
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
+func (s *Service) postTargets(r *http.Request, in SetTargets) (Account, error) {
 	c, err := s.connect(r.Context(), webapi.ViewerOf(r).UserID, nil, in.Targets, in.AccountID)
-	if err == nil {
-		s.audit(r, msgAuditTargets(c.user.Login, names(c.targets)))
+	if err != nil {
+		return Account{}, s.viewerError(r, err)
 	}
-	s.answerAccount(w, r, err)
+	s.audit(r, msgAuditTargets(c.user.Login, names(c.targets)))
+	return s.account(r)
 }
 
-func (s *Service) postTest(w http.ResponseWriter, r *http.Request) {
+func (s *Service) postTest(r *http.Request, _ struct{}) (Checked, error) {
 	c, err := s.test(r.Context())
-	if err == nil {
-		s.audit(r, msgAuditTest(c.user.Login))
+	if err != nil {
+		return Checked{}, s.viewerError(r, err)
 	}
-	s.answer(w, r, func() (any, error) { return s.wireChecked(r, &c), err })
+	s.audit(r, msgAuditTest(c.user.Login))
+	return s.wireChecked(r, &c), nil
 }
 
-func (s *Service) postDisconnect(w http.ResponseWriter, r *http.Request) {
-	var in Disconnect
-	if err := webapi.Decode(r.Body, &in); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
+func (s *Service) postDisconnect(r *http.Request, in Disconnect) (Account, error) {
 	login, err := s.disconnect(r.Context(), webapi.ViewerOf(r).UserID, in.Revoke)
-	switch {
-	case err != nil:
-	case in.Revoke:
+	if err != nil {
+		return Account{}, s.viewerError(r, err)
+	}
+	if in.Revoke {
 		s.audit(r, msgAuditDisconnectRevoke(login))
-	default:
+	} else {
 		s.audit(r, msgAuditDisconnect(login))
 	}
-	s.answerAccount(w, r, err)
+	return s.account(r)
 }
 
-func (s *Service) postDismiss(w http.ResponseWriter, r *http.Request) {
+func (s *Service) postDismiss(r *http.Request, _ struct{}) (Account, error) {
 	login, err := s.dismiss(r.Context())
-	if err == nil && login != "" {
+	if err != nil {
+		return Account{}, s.viewerError(r, err)
+	}
+	if login != "" {
 		s.audit(r, msgAuditDismiss(login))
 	}
-	s.answerAccount(w, r, err)
+	return s.account(r)
 }
 
-func (s *Service) postRefresh(w http.ResponseWriter, r *http.Request) {
-	err := s.refresh(r.Context())
-	if err == nil {
-		s.audit(r, msgAuditRefresh())
+func (s *Service) postRefresh(r *http.Request, _ struct{}) (Forms, error) {
+	if err := s.refresh(r.Context()); err != nil {
+		return Forms{}, s.viewerError(r, err)
 	}
-	s.answer(w, r, func() (any, error) {
-		if err != nil {
-			return nil, err
-		}
-		return s.formList(r)
-	})
+	s.audit(r, msgAuditRefresh())
+	return s.formList(r)
 }
 
 // test runs the check on the stored connection and reads the forms again.
@@ -192,53 +167,11 @@ func (s *Service) audit(r *http.Request, msg core.Msg) {
 	webapi.SetAuditSummary(r, s.Locales.ForServer().Text(msg))
 }
 
-// answerAccount answers a change with the connection as it is now, or with err.
-func (s *Service) answerAccount(w http.ResponseWriter, r *http.Request, err error) {
-	s.answer(w, r, func() (any, error) {
-		if err != nil {
-			return nil, err
-		}
-		return s.account(r)
-	})
-}
-
-func (s *Service) answer(w http.ResponseWriter, r *http.Request, get func() (any, error)) {
-	v, err := get()
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	if err := webapi.WriteJSON(w, http.StatusOK, v); err != nil {
-		s.Log.DebugContext(r.Context(), "write filing answer", slog.Any("err", err))
-	}
-}
-
-// writeError writes err's envelope in the viewer's language.
-func (s *Service) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	we := s.apiError(r, err)
-	if we.Code == webapi.CodeInternal {
-		s.Log.ErrorContext(r.Context(), "filing route", slog.String("path", r.URL.Path), slog.Any("err", err))
-	}
-	webapi.WriteError(w, s.Locales.ForRequest(r), we, "")
-}
-
-// viewerError is err as the viewer gets it; one of the bot's own, or of a request that has ended,
+// viewerError is err as the viewer gets it. One of the bot's own, or of a request that has ended,
 // stays an error for the dashboard to answer and log.
 func (s *Service) viewerError(r *http.Request, err error) error {
-	switch we := s.apiError(r, err); {
-	case we == nil || we.Code == webapi.CodeInternal:
+	if _, ok := errors.AsType[*webapi.Error](err); ok {
 		return err
-	case we.Code == webapi.CodeTimeout:
-		return fmt.Errorf("%w: %w", r.Context().Err(), err)
-	default:
-		return we
-	}
-}
-
-// apiError is err as the dashboard shows it.
-func (s *Service) apiError(r *http.Request, err error) *webapi.Error {
-	if we, ok := errors.AsType[*webapi.Error](err); ok {
-		return we
 	}
 	if held, ok := errors.AsType[*heldError](err); ok && held.why == reasonAccount {
 		err = errNotConnected
@@ -263,7 +196,7 @@ func (s *Service) apiError(r *http.Request, err error) *webapi.Error {
 	}
 	switch {
 	case r.Context().Err() != nil:
-		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}
+		return fmt.Errorf("%w: %w", r.Context().Err(), err)
 	case errors.Is(err, errNotConnected):
 		return &webapi.Error{Status: http.StatusConflict, Code: CodeNotConnected, Msg: msgNotConnected()}
 	case isUnreadable(err):
@@ -273,7 +206,7 @@ func (s *Service) apiError(r *http.Request, err error) *webapi.Error {
 	case isGitHub(err):
 		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeGitHubUnavailable, Msg: msgGithubUnavailable()}
 	}
-	return &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
+	return err
 }
 
 // account is the connection for the viewer of r.
@@ -296,7 +229,7 @@ func (s *Service) account(r *http.Request) (Account, error) {
 		return Account{}, err
 	}
 	out.State, out.Identity = a.state, identity(a.id, a.login, a.avatar)
-	out.ExpiresAt, out.ConnectedAt, out.CheckedAt, out.ConnectedBy = toTime(a.expires), &a.connectedAt, &a.checkedAt, &a.connectedBy
+	out.ExpiresAt, out.ConnectedAt, out.CheckedAt, out.ConnectedBy = db.NullTime(a.expires), &a.connectedAt, &a.checkedAt, &a.connectedBy
 	pr := s.Locales.ForRequest(r)
 	for i := range ts {
 		t := wireTarget(pr, ts[i].id, ts[i].name, ts[i].role, ts[i].problem)
@@ -328,14 +261,7 @@ func identity(id int64, login, avatar string) *Identity {
 }
 
 func wireTarget(pr webapi.Printer, id int64, name string, role Role, p problem) Target {
-	t := Target{ID: id, Name: name, Role: role}
-	switch role {
-	case RoleAdmin, RoleMaintain, RoleWrite:
-		t.Writes, t.Labels = true, true
-	case RoleTriage:
-		t.Labels = true
-	case RoleRead, RoleNone:
-	}
+	t := Target{ID: id, Name: name, Role: role, Writes: setsLabels(role) && role != RoleTriage, Labels: setsLabels(role)}
 	if p != "" {
 		t.Problem = pr.Text(p.msg())
 	}
@@ -345,7 +271,7 @@ func wireTarget(pr webapi.Printer, id int64, name string, role Role, p problem) 
 func (s *Service) wireChecked(r *http.Request, c *checked) Checked {
 	pr := s.Locales.ForRequest(r)
 	out := Checked{
-		Identity: *identity(c.user.ID, c.user.Login, c.avatar), ExpiresAt: toTime(c.user.Expires), OK: true,
+		Identity: *identity(c.user.ID, c.user.Login, c.avatar), ExpiresAt: db.NullTime(c.user.Expires), OK: true,
 		Targets: make([]CheckedTarget, len(c.targets)),
 	}
 	if c.previous != nil {
@@ -370,7 +296,7 @@ func (s *Service) formList(r *http.Request) (Forms, error) {
 	}
 	pr := s.Locales.ForRequest(r)
 	forms := s.parsedForms()
-	out := Forms{Items: []Form{}, ReadAt: toTime(oldestRead(ts)), Failed: []FormsFailure{}}
+	out := Forms{Items: []Form{}, ReadAt: db.NullTime(oldestRead(ts)), Failed: []FormsFailure{}}
 	for i := range ts {
 		if f, ok := s.readFailed(&ts[i]); ok {
 			out.Failed = append(out.Failed, FormsFailure{Target: ts[i].name, Problem: pr.Text(readMsg(f.err))})

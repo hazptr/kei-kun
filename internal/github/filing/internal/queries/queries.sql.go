@@ -194,22 +194,21 @@ func (q *Queries) CountDrafts(ctx context.Context, db DBTX, guildID int64) (int6
 }
 
 const countOpen = `-- name: CountOpen :one
-SELECT count(*), coalesce(min(coalesce(retried_at, submitted_at)), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
+SELECT count(*), coalesce(min(coalesce(retried_at, submitted_at)), 'epoch')::timestamptz AS oldest
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NULL
 `
 
 type CountOpenRow struct {
-	Count   int64
-	Oldest  time.Time
-	Unclear int64
+	Count  int64
+	Oldest time.Time
 }
 
 // What waits: how many, and since when the first of them.
 func (q *Queries) CountOpen(ctx context.Context, db DBTX, guildID int64) (CountOpenRow, error) {
 	row := db.QueryRow(ctx, countOpen, guildID)
 	var i CountOpenRow
-	err := row.Scan(&i.Count, &i.Oldest, &i.Unclear)
+	err := row.Scan(&i.Count, &i.Oldest)
 	return i, err
 }
 
@@ -241,18 +240,15 @@ func (q *Queries) CountOutcomes(ctx context.Context, db DBTX, arg CountOutcomesP
 	return i, err
 }
 
-const deleteAccount = `-- name: DeleteAccount :execrows
+const deleteAccount = `-- name: DeleteAccount :exec
 DELETE FROM github_filing_account
 WHERE guild_id = $1
 `
 
 // Its targets and their forms go with it.
-func (q *Queries) DeleteAccount(ctx context.Context, db DBTX, guildID int64) (int64, error) {
-	result, err := db.Exec(ctx, deleteAccount, guildID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteAccount(ctx context.Context, db DBTX, guildID int64) error {
+	_, err := db.Exec(ctx, deleteAccount, guildID)
+	return err
 }
 
 const deleteBlock = `-- name: DeleteBlock :execrows
@@ -365,7 +361,7 @@ func (q *Queries) DeleteRevocation(ctx context.Context, db DBTX, guildID int64) 
 }
 
 const draftOf = `-- name: DraftOf :one
-SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+SELECT id, repo_id, file, title, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND updated_at > $3
 `
@@ -377,15 +373,14 @@ type DraftOfParams struct {
 }
 
 type DraftOfRow struct {
-	ID        string
-	RepoID    int64
-	File      string
-	Title     string
-	Answers   []byte
-	Number    *int64
-	Mark      []byte
-	Passed    *string
-	UpdatedAt time.Time
+	ID      string
+	RepoID  int64
+	File    string
+	Title   string
+	Answers []byte
+	Number  *int64
+	Mark    []byte
+	Passed  *string
 }
 
 func (q *Queries) DraftOf(ctx context.Context, db DBTX, arg DraftOfParams) (DraftOfRow, error) {
@@ -400,7 +395,6 @@ func (q *Queries) DraftOf(ctx context.Context, db DBTX, arg DraftOfParams) (Draf
 		&i.Number,
 		&i.Mark,
 		&i.Passed,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -1128,7 +1122,7 @@ func (q *Queries) ListTargets(ctx context.Context, db DBTX, guildID int64) ([]Li
 }
 
 const lockDraft = `-- name: LockDraft :one
-SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+SELECT id, repo_id, file, title, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > $4
 FOR UPDATE
@@ -1142,15 +1136,14 @@ type LockDraftParams struct {
 }
 
 type LockDraftRow struct {
-	ID        string
-	RepoID    int64
-	File      string
-	Title     string
-	Answers   []byte
-	Number    *int64
-	Mark      []byte
-	Passed    *string
-	UpdatedAt time.Time
+	ID      string
+	RepoID  int64
+	File    string
+	Title   string
+	Answers []byte
+	Number  *int64
+	Mark    []byte
+	Passed  *string
 }
 
 // The member's own draft of that ID, held until the transaction ends.
@@ -1171,7 +1164,6 @@ func (q *Queries) LockDraft(ctx context.Context, db DBTX, arg LockDraftParams) (
 		&i.Number,
 		&i.Mark,
 		&i.Passed,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -1365,8 +1357,7 @@ func (q *Queries) NextDue(ctx context.Context, db DBTX, arg NextDueParams) (time
 }
 
 const nextQueued = `-- name: NextQueued :one
-SELECT number, user_id, repo_id, repo, file, account_id, title, body::text AS body, labels, assignees, issue_type, mark, attempts,
-       resent
+SELECT number, user_id, repo_id, file, account_id, title, body::text AS body, labels, assignees, issue_type, attempts
 FROM github_filings
 WHERE guild_id = $1 AND status = 'queued' AND next_at <= $2
 ORDER BY number
@@ -1382,7 +1373,6 @@ type NextQueuedRow struct {
 	Number    int64
 	UserID    int64
 	RepoID    int64
-	Repo      string
 	File      string
 	AccountID int64
 	Title     string
@@ -1390,9 +1380,7 @@ type NextQueuedRow struct {
 	Labels    []string
 	Assignees []string
 	IssueType string
-	Mark      []byte
 	Attempts  int32
-	Resent    bool
 }
 
 // The filing to send now. body is only NULL on one that ended.
@@ -1403,7 +1391,6 @@ func (q *Queries) NextQueued(ctx context.Context, db DBTX, arg NextQueuedParams)
 		&i.Number,
 		&i.UserID,
 		&i.RepoID,
-		&i.Repo,
 		&i.File,
 		&i.AccountID,
 		&i.Title,
@@ -1411,9 +1398,7 @@ func (q *Queries) NextQueued(ctx context.Context, db DBTX, arg NextQueuedParams)
 		&i.Labels,
 		&i.Assignees,
 		&i.IssueType,
-		&i.Mark,
 		&i.Attempts,
-		&i.Resent,
 	)
 	return i, err
 }
@@ -1433,8 +1418,7 @@ func (q *Queries) NextTell(ctx context.Context, db DBTX, guildID int64) (time.Ti
 }
 
 const nextUnclear = `-- name: NextUnclear :one
-SELECT number, user_id, repo_id, repo, file, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at,
-       search_from::timestamptz AS search_from, looks
+SELECT number, repo_id, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at, search_from::timestamptz AS search_from, looks
 FROM github_filings
 WHERE guild_id = $1 AND status = 'unclear' AND next_at <= $2
 ORDER BY next_at, number
@@ -1448,10 +1432,7 @@ type NextUnclearParams struct {
 
 type NextUnclearRow struct {
 	Number     int64
-	UserID     int64
 	RepoID     int64
-	Repo       string
-	File       string
 	AccountID  int64
 	Labels     []string
 	Mark       []byte
@@ -1468,10 +1449,7 @@ func (q *Queries) NextUnclear(ctx context.Context, db DBTX, arg NextUnclearParam
 	var i NextUnclearRow
 	err := row.Scan(
 		&i.Number,
-		&i.UserID,
 		&i.RepoID,
-		&i.Repo,
-		&i.File,
 		&i.AccountID,
 		&i.Labels,
 		&i.Mark,

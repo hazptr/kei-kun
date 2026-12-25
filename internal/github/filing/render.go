@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
 )
 
@@ -192,7 +193,7 @@ const maxLink = 512
 func searchURL(repo, title string) string {
 	words := strings.Fields(title)
 	for {
-		u := "https://github.com/" + repo + "/issues?q=" + url.QueryEscape(strings.TrimSpace("is:issue "+strings.Join(words, " ")))
+		u := ghhttp.RepoURL(repo) + "/issues?q=" + url.QueryEscape(strings.TrimSpace("is:issue "+strings.Join(words, " ")))
 		if len(u) <= maxLink || len(words) == 0 {
 			return u
 		}

@@ -110,14 +110,11 @@ type attempt struct {
 // queued is a filing to send.
 type queued struct {
 	attempt
-	user      snowflake.ID
-	repoID    int64
-	repo      string
-	file      string
-	account   int64
-	issue     newIssue
-	mark      issueform.Mark
-	wasResent bool
+	user    snowflake.ID
+	repoID  int64
+	file    string
+	account int64
+	issue   newIssue
 }
 
 // unclear is a filing to look for.
@@ -235,11 +232,10 @@ func knownIssues(ctx context.Context, q db.DBTX, guild, user snowflake.ID, repo 
 	return out, nil
 }
 
-// open is what waits: how many filings, since when the first, how many of them unclear.
+// open is what waits: how many filings, and since when the first.
 type open struct {
-	count   int
-	oldest  time.Time
-	unclear int
+	count  int
+	oldest time.Time
 }
 
 func countOpen(ctx context.Context, q db.DBTX, guild snowflake.ID) (open, error) {
@@ -247,7 +243,7 @@ func countOpen(ctx context.Context, q db.DBTX, guild snowflake.ID) (open, error)
 	if err != nil {
 		return open{}, fmt.Errorf("count waiting filings: %w", err)
 	}
-	return open{count: int(r.Count), oldest: r.Oldest, unclear: int(r.Unclear)}, nil
+	return open{count: int(r.Count), oldest: r.Oldest}, nil
 }
 
 // countOutcomes counts the filings since then that failed, and those without a label of their form in a
@@ -280,11 +276,9 @@ func nextQueued(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Tim
 		return queued{}, false, fmt.Errorf("read next filing: %w", err)
 	}
 	return queued{
-		attempt: attempt{r.Number, statusQueued, r.Attempts}, user: db.FromDB(r.UserID), repoID: r.RepoID, repo: r.Repo, file: r.File,
-		account:   r.AccountID,
-		issue:     newIssue{Title: r.Title, Body: r.Body, Labels: r.Labels, Assignees: r.Assignees, Type: r.IssueType},
-		mark:      issueform.Mark(r.Mark),
-		wasResent: r.Resent,
+		attempt: attempt{r.Number, statusQueued, r.Attempts}, user: db.FromDB(r.UserID), repoID: r.RepoID, file: r.File,
+		account: r.AccountID,
+		issue:   newIssue{Title: r.Title, Body: r.Body, Labels: r.Labels, Assignees: r.Assignees, Type: r.IssueType},
 	}, true, nil
 }
 
@@ -300,18 +294,6 @@ func nextUnclear(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Ti
 		attempt: attempt{r.Number, statusUnclear, r.Attempts}, repoID: r.RepoID, account: r.AccountID, labels: r.Labels,
 		mark: issueform.Mark(r.Mark), wasResent: r.Resent, at: r.AttemptAt, from: r.SearchFrom, looks: int(r.Looks),
 	}, true, nil
-}
-
-// nextDue is when the next filing in st is due; false without one.
-func nextDue(ctx context.Context, q db.DBTX, guild snowflake.ID, st status) (time.Time, bool, error) {
-	at, err := queries.New().NextDue(ctx, q, queries.NextDueParams{GuildID: db.ID64(guild), Status: string(st)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, false, nil
-	}
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read when the next filing is due: %w", err)
-	}
-	return at, true, nil
 }
 
 // changed turns a conditional write's count into whether the row was still in that state.

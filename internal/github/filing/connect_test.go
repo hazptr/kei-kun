@@ -137,9 +137,11 @@ func TestOtherAccount(t *testing.T) {
 	if c.Previous == nil || c.Previous.ID != botAccount || c.Identity.Login != "someone-else" {
 		t.Errorf("check %+v", c)
 	}
-	status, code, texts := e.refused("POST "+PathAccount, tokenBody(tokenC, botAccount, "example/app"))
-	if status != http.StatusConflict || code != CodeAccountChanged || texts[""] != "The token belongs to @someone-else. Check it again." {
-		t.Errorf("%d %s %q", status, code, texts)
+	for _, confirmed := range []int64{botAccount, 0} {
+		status, code, texts := e.refused("POST "+PathAccount, tokenBody(tokenC, confirmed, "example/app"))
+		if status != http.StatusConflict || code != CodeAccountChanged || texts[""] != "The token belongs to @someone-else. Check it again." {
+			t.Errorf("confirmed %d: %d %s %q", confirmed, status, code, texts)
+		}
 	}
 	if e.stored(secretToken) != tokenA || e.stored(secretOld) != "" {
 		t.Error("the stored token changed")
@@ -398,7 +400,8 @@ func TestRevokeKeepsTrying(t *testing.T) {
 				e.step()
 				e.clk.add(retryEvery)
 			}
-			e.due, e.s.reads = schedule{}, map[int64]readFailure{} // as after a restart
+			e.due = schedule{} // as after a restart
+			e.s.reads.clear()
 			a, _ := call[Account](e, "GET "+PathAccount, nil)
 			if e.stored(secretOld) != tokenA || a.Revocation == nil || a.Revocation.State != RevocationStateLate {
 				t.Fatalf("25 minutes on: %+v, stored %q", a.Revocation, e.stored(secretOld))

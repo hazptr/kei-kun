@@ -178,6 +178,102 @@ func TestCloseLost(t *testing.T) {
 	}
 }
 
+// TestPageClosed: a page closed while GitHub works doesn't cut Close or Remove short: all of it is done
+// once, and stored.
+func TestPageClosed(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		action string
+		body   any
+		stored string
+		writes int
+	}{
+		{PathClose, CloseFiling{Comment: "No."}, `closed_at IS NOT NULL AND closed_by = 7 AND comment = 'sent'`, 2},
+		{PathRemove, map[string]any{}, `removed_at IS NOT NULL AND removed_by = 7 AND body IS NULL`, 1},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.ready()
+			n := e.filed("Broken")
+			e.gh.requests()
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			e.gh.edit(func() {
+				e.gh.hold = func(r *http.Request) {
+					if r.Method == http.MethodPatch {
+						leave()
+					}
+				}
+			})
+			_, summary := e.serveIn(ctx, "POST "+at(tt.action, n), tt.body)
+			if summary == "" {
+				t.Error("no audit summary")
+			}
+			if w := e.writes(); len(w) != tt.writes || e.gh.made[0].closed != issueNotPlanned {
+				t.Errorf("sent %q", w)
+			}
+			var ok bool
+			if err := e.pool.QueryRow(t.Context(), `SELECT `+tt.stored+` FROM github_filings WHERE number = $1`, n).Scan(&ok); err != nil || !ok {
+				t.Errorf("not stored: %v", err)
+			}
+			if status, _, _ := e.refused("POST "+at(tt.action, n), tt.body); status != http.StatusConflict || len(e.writes()) != 0 {
+				t.Errorf("done again: %d", status)
+			}
+		})
+	}
+}
+
+// TestRouteRequests: what each route asks of GitHub.
+func TestRouteRequests(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const (
+		who       = "GET /user"
+		forms     = "/contents/.github/ISSUE_TEMPLATE"
+		ownerRead = "GET /repos/example/.github" + forms
+	)
+	app := []string{"GET /repos/example/app", "POST /repos/Example/App/issues"}
+	docs := []string{"GET /repos/example/docs", "POST /repos/example/docs/issues"}
+	appForms, docsForms := "GET /repositories/11"+forms, "GET /repositories/12"+forms
+	want := func(what string, reqs ...string) {
+		t.Helper()
+		got := e.gh.requests()
+		for i := range got {
+			got[i] = got[i][:strings.LastIndexByte(got[i], ' ')]
+		}
+		if !slices.Equal(got, reqs) {
+			t.Errorf("%s: %q, want %q", what, got, reqs)
+		}
+	}
+	e.serve("POST "+PathCheck, tokenBody(tokenA, 0, "example/app", "example/docs"))
+	want("check", slices.Concat([]string{who}, app, docs)...)
+	e.connect(tokenA, "example/app")
+	want("connect", slices.Concat([]string{who}, app)...)
+	e.refused("POST "+PathAccount, tokenBody(tokenC, botAccount, "example/app"))
+	want("another account's token", who)
+	e.serve("POST "+PathTargets, map[string]any{"targets": []string{"example/docs", "example/app"}, "accountId": botAccount})
+	want("targets", slices.Concat([]string{who}, docs, app)...)
+	e.serve("POST "+PathTest, map[string]any{})
+	want("test", slices.Concat([]string{who}, docs, []string{"GET /repos/Example/App", app[1]},
+		[]string{docsForms, ownerRead, appForms, "GET /repositories/11/git/blobs/" + sha(simpleForm)})...)
+	e.serve("POST "+PathRefresh, map[string]any{})
+	want("refresh", docsForms, ownerRead, appForms)
+	e.serve("GET "+PathAccount, nil)
+	e.serve("GET "+PathForms, nil)
+	want("reading")
+	e.serve("POST "+PathDisconnect, Disconnect{})
+	want("disconnect")
+	e.ready()
+	n := e.filed("Broken")
+	e.gh.requests()
+	const issue = "/repos/Example/App/issues/100"
+	e.serve("POST "+at(PathClose, n), CloseFiling{Comment: "No."})
+	want("close", "GET /repos/Example/App", "GET "+issue, "PATCH "+issue, "POST "+issue+"/comments")
+	e.serve("POST "+at(PathRemove, n), map[string]any{})
+	want("remove", "GET /repos/Example/App", "GET "+issue, "PATCH "+issue)
+}
+
 func TestRemove(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -307,7 +403,7 @@ func TestViewerErrorDeadline(t *testing.T) {
 	if err := e.s.viewerError(r, cause); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, cause) {
 		t.Errorf("past the deadline: %v", err)
 	}
-	if we, ok := errors.AsType[*webapi.Error](e.s.viewerError(r, notFound())); !ok || we.Code != webapi.CodeNotFound {
+	if we, ok := errors.AsType[*webapi.Error](e.s.viewerError(r, webapi.NotFound())); !ok || we.Code != webapi.CodeNotFound {
 		t.Errorf("a refusal: %v", we)
 	}
 }

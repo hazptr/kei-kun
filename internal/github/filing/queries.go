@@ -53,14 +53,14 @@ func readAccount(ctx context.Context, q db.DBTX, guild snowflake.ID) (account, b
 		return account{}, false, fmt.Errorf("read filing account: %w", err)
 	}
 	return account{
-		id: r.AccountID, login: r.Login, avatar: r.Avatar, expires: fromTime(r.ExpiresAt), state: State(r.State),
+		id: r.AccountID, login: r.Login, avatar: r.Avatar, expires: db.OrZero(r.ExpiresAt), state: State(r.State),
 		connectedBy: db.FromDB(r.ConnectedBy), connectedAt: r.ConnectedAt, checkedAt: r.CheckedAt, notice: int(r.ExpiryNotice),
 	}, true, nil
 }
 
 func putAccount(ctx context.Context, q db.DBTX, guild snowflake.ID, a *account) error {
 	err := queries.New().PutAccount(ctx, q, queries.PutAccountParams{
-		GuildID: db.ID64(guild), AccountID: a.id, Login: a.login, Avatar: a.avatar, ExpiresAt: toTime(a.expires),
+		GuildID: db.ID64(guild), AccountID: a.id, Login: a.login, Avatar: a.avatar, ExpiresAt: db.NullTime(a.expires),
 		ConnectedBy: db.ID64(a.connectedBy), Now: a.connectedAt,
 	})
 	if err != nil {
@@ -69,19 +69,18 @@ func putAccount(ctx context.Context, q db.DBTX, guild snowflake.ID, a *account) 
 	return nil
 }
 
-// deleteAccount deletes the account, its targets and their forms; false without one.
-func deleteAccount(ctx context.Context, q db.DBTX, guild snowflake.ID) (bool, error) {
-	n, err := queries.New().DeleteAccount(ctx, q, db.ID64(guild))
-	if err != nil {
-		return false, fmt.Errorf("delete filing account: %w", err)
+// deleteAccount deletes the account, its targets and their forms.
+func deleteAccount(ctx context.Context, q db.DBTX, guild snowflake.ID) error {
+	if err := queries.New().DeleteAccount(ctx, q, db.ID64(guild)); err != nil {
+		return fmt.Errorf("delete filing account: %w", err)
 	}
-	return n > 0, nil
+	return nil
 }
 
 // checkedAccount stores what a check read of the account of a.connectedAt.
 func checkedAccount(ctx context.Context, q db.DBTX, guild snowflake.ID, a *account) error {
 	err := queries.New().CheckedAccount(ctx, q, queries.CheckedAccountParams{
-		GuildID: db.ID64(guild), ConnectedAt: a.connectedAt, Login: a.login, ExpiresAt: toTime(a.expires), CheckedAt: a.checkedAt,
+		GuildID: db.ID64(guild), ConnectedAt: a.connectedAt, Login: a.login, ExpiresAt: db.NullTime(a.expires), CheckedAt: a.checkedAt,
 	})
 	if err != nil {
 		return fmt.Errorf("update filing account: %w", err)
@@ -122,7 +121,7 @@ func listTargets(ctx context.Context, q db.DBTX, guild snowflake.ID) ([]target, 
 		r := &rows[i]
 		out[i] = target{
 			id: r.RepoID, name: r.Name, role: Role(r.Role), formsSource: r.FormsSource, formsTag: r.FormsEtag,
-			formsRead: fromTime(r.FormsReadAt),
+			formsRead: db.OrZero(r.FormsReadAt),
 		}
 		if r.State != stateOK {
 			out[i].problem = problem(r.State)
@@ -263,15 +262,15 @@ func readRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) (revocat
 		return revocation{}, false, fmt.Errorf("read revocation: %w", err)
 	}
 	return revocation{
-		login: r.Login, state: RevocationState(r.State), started: r.StartedAt, accepted: fromTime(r.AcceptedAt),
-		finished: fromTime(r.FinishedAt),
+		login: r.Login, state: RevocationState(r.State), started: r.StartedAt, accepted: db.OrZero(r.AcceptedAt),
+		finished: db.OrZero(r.FinishedAt),
 	}, true, nil
 }
 
 // putRevocation makes r, just started or over at once, the last revocation.
 func putRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, r *revocation) error {
 	err := queries.New().PutRevocation(ctx, q, queries.PutRevocationParams{
-		GuildID: db.ID64(guild), Login: r.login, State: string(r.state), StartedAt: r.started, FinishedAt: toTime(r.finished),
+		GuildID: db.ID64(guild), Login: r.login, State: string(r.state), StartedAt: r.started, FinishedAt: db.NullTime(r.finished),
 	})
 	if err != nil {
 		return fmt.Errorf("put revocation: %w", err)
@@ -307,22 +306,6 @@ func deleteRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) (login
 		return "", false, fmt.Errorf("delete revocation: %w", err)
 	}
 	return login, true, nil
-}
-
-// fromTime is t, zero for NULL.
-func fromTime(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return *t
-}
-
-// toTime is t as stored, NULL for zero.
-func toTime(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
 }
 
 // DeleteMember deletes member's draft and what they submitted but the issues on GitHub, whose rows it

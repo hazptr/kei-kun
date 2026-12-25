@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
@@ -162,7 +163,7 @@ type Deps struct {
 	Shared   core.Source[core.Shared]
 	Secrets  *secrets.Store
 	Client   *Client
-	Avatars  httpDoer // NewAvatarClient's
+	Avatars  ghhttp.Doer // NewAvatarClient's
 	// IndexToken is GITHUB_TOKEN, refused as the account's token; "" none.
 	IndexToken string
 	Posts      poster
@@ -199,9 +200,9 @@ type Service struct {
 	failing  error
 	failures int
 	// reads are the targets whose forms couldn't be read last time, by repository ID.
-	reads map[int64]readFailure
+	reads failures
 	// silent are the targets GitHub doesn't answer for, by repository ID, while it answers otherwise.
-	silent map[int64]readFailure
+	silent failures
 	// held is what kept the whole queue waiting last, until then.
 	held heldError
 	// cards are the messages that show what becomes of a filing, by its number.
@@ -212,18 +213,11 @@ type Service struct {
 	inShadow bool
 }
 
-// readFailure is why a target's forms couldn't be read, times in a row.
-type readFailure struct {
-	err   error
-	times int
-	again time.Time // when the target is read again; a silent one's only
-}
-
 // New returns the service.
 func New(d Deps) *Service {
 	s := &Service{
 		Deps: d, bound: db.Bound, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: core.NewWake(),
-		submitted: core.NewWake(), reads: map[int64]readFailure{}, silent: map[int64]readFailure{}, cards: map[int64]*card{},
+		submitted: core.NewWake(), cards: map[int64]*card{},
 	}
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s

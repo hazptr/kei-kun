@@ -177,8 +177,3 @@ func (c *Client) comment(ctx context.Context, token secrets.Value, name string, 
 	}, nil)
 	return err
 }
-
-// issueURL is an issue's page.
-func issueURL(repo string, number int) string {
-	return "https://github.com/" + repo + "/issues/" + strconv.Itoa(number)
-}

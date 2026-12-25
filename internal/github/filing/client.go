@@ -27,10 +27,6 @@ const (
 	requestTimeout = 20 * time.Second
 	// maxBody caps a decompressed response.
 	maxBody = 4 << 20
-	// maxETag drops longer validators: they are stored and sent back.
-	maxETag = 1 << 10
-	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
-	drainBody = 4 << 10
 	// limitWait is the wait after a rate limit that names none; each next one in a row is twice as
 	// long, up to maxLimitWait.
 	limitWait    = time.Minute
@@ -69,16 +65,11 @@ func isStatus(err error, codes ...int) bool {
 	return slices.Contains(codes, se.code)
 }
 
-// httpDoer is the HTTP client requests go through: ghhttp.NewClient's in production.
-type httpDoer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 // Client is GitHub's REST API with the connected account's token (ADR 0026 §1): its own transport,
 // one request at a time, its own limits, nothing shared with GITHUB_TOKEN's client. It keeps no
 // credential: each call is given the one it sends, and nothing else reads its text.
 type Client struct {
-	http  httpDoer
+	http  ghhttp.Doer
 	base  *url.URL
 	agent string
 	now   func() time.Time
@@ -96,7 +87,7 @@ func NewClient(version string, now func() time.Time) *Client {
 }
 
 // newClient is NewClient with its transport and base URL: tests pass a fake server's.
-func newClient(h httpDoer, base *url.URL, version string, now func() time.Time) *Client {
+func newClient(h ghhttp.Doer, base *url.URL, version string, now func() time.Time) *Client {
 	return &Client{http: h, base: base, agent: "kei-kun/" + version, now: now, turn: make(chan struct{}, 1)}
 }
 
@@ -186,8 +177,8 @@ func (c *Client) send(ctx context.Context, req request, out any) (response, erro
 		return response{}, errConnect // the cause may quote what was sent
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, drainBody)) // best effort: only for reuse
-		_ = resp.Body.Close()                                            // read-only
+		ghhttp.Drain(resp.Body)
+		_ = resp.Body.Close() // read-only
 	}()
 	return c.read(resp, req, out)
 }
@@ -416,11 +407,7 @@ func (c *Client) templates(ctx context.Context, token secrets.Value, root, etag 
 		}
 		return nil, etag, false, nil
 	}
-	newTag = res.header.Get("ETag")
-	if len(newTag) > maxETag || strings.ContainsFunc(newTag, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
-		newTag = ""
-	}
-	return files, newTag, true, nil
+	return files, ghhttp.ETag(res.header), true, nil
 }
 
 // blob requests a file's content by its hash.

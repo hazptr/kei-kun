@@ -13,7 +13,7 @@ SET account_id = EXCLUDED.account_id, login = EXCLUDED.login, avatar = EXCLUDED.
     expiry_notice = CASE WHEN github_filing_account.expires_at IS NOT DISTINCT FROM EXCLUDED.expires_at
                          THEN github_filing_account.expiry_notice ELSE 0 END;
 
--- name: DeleteAccount :execrows
+-- name: DeleteAccount :exec
 -- Its targets and their forms go with it.
 DELETE FROM github_filing_account
 WHERE guild_id = $1;
@@ -124,13 +124,13 @@ RETURNING login;
 SELECT pg_advisory_xact_lock(hashtextextended('github_filings', sqlc.arg(guild_id)::bigint));
 
 -- name: DraftOf :one
-SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+SELECT id, repo_id, file, title, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND updated_at > sqlc.arg(since);
 
 -- name: LockDraft :one
 -- The member's own draft of that ID, held until the transaction ends.
-SELECT id, repo_id, file, title, answers, number, mark, passed, updated_at
+SELECT id, repo_id, file, title, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > sqlc.arg(since)
 FOR UPDATE;
@@ -224,7 +224,7 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: CountOpen :one
 -- What waits: how many, and since when the first of them.
-SELECT count(*), coalesce(min(coalesce(retried_at, submitted_at)), 'epoch')::timestamptz AS oldest, count(*) FILTER (WHERE status = 'unclear') AS unclear
+SELECT count(*), coalesce(min(coalesce(retried_at, submitted_at)), 'epoch')::timestamptz AS oldest
 FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NULL;
 
@@ -253,8 +253,7 @@ WHERE guild_id = $1 AND status = 'sending';
 
 -- name: NextQueued :one
 -- The filing to send now. body is only NULL on one that ended.
-SELECT number, user_id, repo_id, repo, file, account_id, title, body::text AS body, labels, assignees, issue_type, mark, attempts,
-       resent
+SELECT number, user_id, repo_id, file, account_id, title, body::text AS body, labels, assignees, issue_type, attempts
 FROM github_filings
 WHERE guild_id = $1 AND status = 'queued' AND next_at <= sqlc.arg(now)
 ORDER BY number
@@ -262,8 +261,7 @@ LIMIT 1;
 
 -- name: NextUnclear :one
 -- The filing to look for now.
-SELECT number, user_id, repo_id, repo, file, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at,
-       search_from::timestamptz AS search_from, looks
+SELECT number, repo_id, account_id, labels, mark, attempts, resent, attempt_at::timestamptz AS attempt_at, search_from::timestamptz AS search_from, looks
 FROM github_filings
 WHERE guild_id = $1 AND status = 'unclear' AND next_at <= sqlc.arg(now)
 ORDER BY next_at, number

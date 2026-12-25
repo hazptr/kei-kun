@@ -8,6 +8,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/github/filing/internal/queries"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -34,7 +35,7 @@ func wireRow(pr *i18n.Printer, f *filing, form string, closed, removed bool) Ent
 	}
 	switch {
 	case f.status == statusFiled:
-		out.State, out.Issue, out.URL = StageFiled, &f.issue, issueURL(f.repo, f.issue)
+		out.State, out.Issue, out.URL = StageFiled, &f.issue, ghhttp.IssueURL(f.repo, f.issue)
 		return out
 	case f.status == statusRejected:
 		out.State, out.Problem = StageFailed, pr.Text(msgResultFailed(f.reason.msg())) // the member reads another reason
@@ -56,7 +57,7 @@ func filingFilter(r *http.Request, ask *queries.FilingPageParams) error {
 	}
 	if ok {
 		if ask.Statuses = statusesOf(Stage(st)); ask.Statuses == nil {
-			return badRequest(webapi.MsgBadParam("state"))
+			return webapi.BadParam("state")
 		}
 	}
 	if ask.UserID, err = idFilter(r, "member"); err != nil {
@@ -125,9 +126,9 @@ func (s *Service) getFilings(r *http.Request) (Filings, error) {
 }
 
 func (s *Service) getFiling(r *http.Request) (Filing, error) {
-	n, err := numberParam(r)
+	n, err := webapi.PathNumber(r, "number")
 	if err != nil {
-		return Filing{}, err
+		return Filing{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	return s.wireFiling(r, n)
 }
@@ -139,7 +140,7 @@ func (s *Service) wireFiling(r *http.Request, number int64) (Filing, error) {
 		return Filing{}, err
 	}
 	if !ok {
-		return Filing{}, notFound()
+		return Filing{}, webapi.NotFound()
 	}
 	out := Filing{
 		Entry: wireRow(s.Locales.ForRequest(r), &f.filing, f.form, f.closed != nil, f.removed != nil),

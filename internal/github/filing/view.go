@@ -10,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
 	"github.com/hazptr/kei-kun/internal/i18n"
 )
@@ -101,7 +102,7 @@ func buttonRows(buttons ...discord.ActionRowSubComponent) []discord.LayoutCompon
 }
 
 func issueLink(repo string, number int) string {
-	return "[" + discordfmt.Escape(repo) + "#" + strconv.Itoa(number) + "](" + issueURL(repo, number) + ")"
+	return "[" + discordfmt.Escape(repo) + "#" + strconv.Itoa(number) + "](" + ghhttp.IssueURL(repo, number) + ")"
 }
 
 // filingName is how the issue's text names the filing.

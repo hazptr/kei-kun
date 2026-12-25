@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
@@ -29,7 +30,7 @@ func NewAvatarClient() *http.Client {
 
 // fetchAvatar returns the picture at rawURL as a data: URL, so the dashboard shows it without
 // loading anything from GitHub; "" when it can't: a missing picture stops nothing.
-func fetchAvatar(ctx context.Context, client httpDoer, rawURL, agent string) string {
+func fetchAvatar(ctx context.Context, client ghhttp.Doer, rawURL, agent string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host != avatarHost {
 		return ""

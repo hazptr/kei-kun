@@ -65,35 +65,48 @@ type checked struct {
 
 // check answers what GitHub says of pasted (nil: the stored token) and names, and stores nothing.
 func (s *Service) check(ctx context.Context, pasted *secrets.Value, names []string) (checked, error) {
-	want, err := targetNames(names)
+	c, a, err := s.ask(ctx, pasted, names, nil)
 	if err != nil {
 		return checked{}, err
+	}
+	if a.id == c.user.ID {
+		c.avatar = a.avatar
+		return c, nil
+	}
+	c.avatar = fetchAvatar(ctx, s.Avatars, c.user.Avatar, s.Client.agent)
+	if a.id != 0 {
+		c.previous = &a
+	}
+	return c, nil
+}
+
+// ask is what GitHub says of pasted (nil: the stored token) and names, and the account connected now,
+// zero without one. confirmed is the account the token has to belong to; nil: any.
+func (s *Service) ask(ctx context.Context, pasted *secrets.Value, names []string, confirmed *int64) (checked, account, error) {
+	want, err := targetNames(names)
+	if err != nil {
+		return checked{}, account{}, err
 	}
 	a, connected, err := readAccount(ctx, s.Pool, s.GuildID)
 	if err != nil {
-		return checked{}, err
+		return checked{}, account{}, err
 	}
 	tok, err := s.given(ctx, pasted, &a, connected)
 	if err != nil {
-		return checked{}, err
+		return checked{}, account{}, err
 	}
 	u, err := s.who(ctx, tok)
 	if err != nil {
-		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
+		return checked{}, account{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
-	c := checked{user: u}
-	if c.targets, err = s.inspectEntered(ctx, tok, want); err != nil {
-		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
+	if confirmed != nil && u.ID != *confirmed {
+		return checked{}, account{}, &changedError{login: u.Login}
 	}
-	if connected && a.id == u.ID {
-		c.avatar = a.avatar
-	} else {
-		c.avatar = fetchAvatar(ctx, s.Avatars, u.Avatar, s.Client.agent)
-		if connected {
-			c.previous = &a
-		}
+	ts, err := s.inspectEntered(ctx, tok, want)
+	if err != nil {
+		return checked{}, account{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
-	return c, nil
+	return checked{user: u, targets: ts}, a, nil
 }
 
 // given is the token a request is about: the pasted one, its shape checked, or the stored one.
@@ -134,51 +147,33 @@ func (s *Service) reject(ctx context.Context, a *account) error {
 // connect checks again and stores the account and its targets. pasted nil keeps the stored token
 // and changes only the targets. accountID is the account the viewer confirmed.
 func (s *Service) connect(ctx context.Context, by snowflake.ID, pasted *secrets.Value, names []string, accountID int64) (checked, error) {
-	want, err := targetNames(names)
-	if err != nil {
-		return checked{}, err
-	}
 	release, err := hold(ctx, s.changing)
 	if err != nil {
 		return checked{}, err
 	}
 	defer release()
-	a, connected, err := readAccount(ctx, s.Pool, s.GuildID)
+	c, a, err := s.ask(ctx, pasted, names, &accountID)
 	if err != nil {
 		return checked{}, err
-	}
-	tok, err := s.given(ctx, pasted, &a, connected)
-	if err != nil {
-		return checked{}, err
-	}
-	u, err := s.who(ctx, tok)
-	if err != nil {
-		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
-	}
-	if u.ID != accountID {
-		return checked{}, &changedError{login: u.Login}
-	}
-	c := checked{user: u}
-	if c.targets, err = s.inspectEntered(ctx, tok, want); err != nil {
-		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
 	if err := failed(c.targets); err != nil {
 		return checked{}, err
 	}
-	next := account{id: u.ID, login: u.Login, avatar: a.avatar, expires: u.Expires, state: StateOK, checkedAt: s.stamp()}
+	next := account{id: c.user.ID, login: c.user.Login, avatar: a.avatar, expires: c.user.Expires, state: StateOK, checkedAt: s.stamp()}
 	if pasted == nil {
 		next.connectedAt, next.connectedBy = a.connectedAt, a.connectedBy
 	} else {
 		next.connectedAt, next.connectedBy = next.checkedAt, by
 	}
-	if !connected || a.id != u.ID || a.avatar == "" {
-		next.avatar = fetchAvatar(ctx, s.Avatars, u.Avatar, s.Client.agent)
+	if a.id != next.id || a.avatar == "" {
+		next.avatar = fetchAvatar(ctx, s.Avatars, c.user.Avatar, s.Client.agent)
 	}
 	if err := s.store(ctx, by, pasted, &next, a.login, c.targets); err != nil {
 		return checked{}, err
 	}
-	s.note(nil) // what failed before says nothing of this connection
-	s.forgetReads()
+	s.note(nil)     // what failed before says nothing of this connection
+	s.reads.clear() // another connection may do better
+	s.silent.clear()
 	s.readForms.Store(true)
 	s.kick()
 	return c, nil
@@ -284,8 +279,7 @@ func (s *Service) remove(ctx context.Context, q db.DBTX, by snowflake.ID, login 
 	if err := s.Secrets.Delete(ctx, q, secretToken); err != nil {
 		return err
 	}
-	_, err := deleteAccount(ctx, q, s.GuildID)
-	return err
+	return deleteAccount(ctx, q, s.GuildID)
 }
 
 // dismiss forgets how the last token's revocation ended and returns the token's login, "" when
