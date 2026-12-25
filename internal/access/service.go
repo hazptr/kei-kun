@@ -55,7 +55,7 @@ var (
 
 // New returns the service over the catalog and the access group's live value; src nil (the
 // stored document is invalid, problems saying why) leaves the owner and Administrators only
-// until a restart with a valid one (ADR 0004 decision 2). It logs each declarer's capabilities
+// until a restart with a valid one (ADR 0018 §7). It logs each declarer's capabilities
 // and scopes.
 func New(cat *Catalog, src core.Source[Settings], problems []core.FieldError, log *slog.Logger) *Service {
 	s := &Service{cat: cat, src: src, log: log.With(slog.String("module", Name))}
