@@ -288,34 +288,65 @@ file once. *Attachment copies* in Logging's settings is their only switch.
 
 ## Restore
 
-A restore replaces the whole database: `--create` with `--clean` drops `keikun` and recreates it from
-the dump (connected to the `postgres` database meanwhile), so no table the dump doesn't know
-survives. The dump includes goose's version table, so the bot migrates an older dump forward on start.
-The attachment copies aren't in it: their rows become `failed` at the next start.
+The dump goes into a new, empty database; the old one is kept beside it until the new one is right. The dump includes goose's
+version table, so the bot migrates an older dump forward on start. The attachment copies aren't in it: their rows become `failed`
+at the next start.
 
-The binding is in the dump, so a restore needs no [`kei-kun bind`](#running): that is for when there is no backup, never before a
-restore, which replaces it. If the restore fails, don't start the bot: without a binding it leaves its server.
+Stop at any error, and never start the bot on an empty or half-filled database: without its [binding](configuration.md#server) it
+runs in setup mode and leaves its server. Set `GUILD_ID` in `.env` before a restore: with it set and no server bound, the bot
+refuses to start. The binding is in the dump, so a restore needs no [`kei-kun bind`](#running): that is only for when there is no
+backup, never before a restore.
+
+**1. Stop the bot, and put the broken database aside** (on a new machine there is none to rename, but the compose stack makes an
+empty one: rename that):
 
 ```sh
 docker compose stop kei-kun
-docker compose exec -T postgres pg_restore -U keikun -d postgres --clean --if-exists --create --exit-on-error < backups/keikun-YYYY-MM-DD.dump
+docker compose up -d postgres
+docker compose exec -T postgres psql -U keikun -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE keikun RENAME TO keikun_old' -c 'CREATE DATABASE keikun'
 ```
 
-Only when that succeeded:
+A database encrypted by an extension needs that extension in the new one before the restore (`CREATE EXTENSION …`), set as the default
+way tables are stored. The next command leaves out how the dump's tables were stored, so a dump of such a database also restores into a plain
+Postgres.
+
+**2. Restore and look at it:**
 
 ```sh
-docker compose start kei-kun
+docker compose exec -T postgres pg_restore -U keikun -d keikun --no-owner --no-table-access-method --exit-on-error < backups/keikun-YYYY-MM-DD.dump
+docker compose exec -T postgres psql -U keikun -d keikun -c 'SELECT guild_id FROM binding' -c 'SELECT count(*) FROM cases' -c 'SELECT max(version_id) FROM goose_db_version'
 ```
 
-Restoring into the existing database with `--clean` alone doesn't work: tables newer than the dump
-are in its way. The restore fails on them, or (without `--single-transaction`) leaves them behind
-with goose's version table set back to the dump's, and the next start fails re-creating them.
+The binding must be your server. Failed? `DROP DATABASE keikun`, create it anew and restore again.
+
+**3. Skip the case numbers given out since the dump**, or two cases in the log channel share one:
+
+```sh
+docker compose exec -T postgres psql -U keikun -d keikun -v ON_ERROR_STOP=1 -c 'UPDATE case_counters SET last_number = last_number + 1000'
+```
+
+**4. Start the bot**, and check its health and its case list:
+
+```sh
+docker compose up -d kei-kun
+```
+
+**5. By hand, for the hours between the dump and the failure**, which the bot knows nothing of:
+
+- **Temporary bans** have no end any more: in *Server Settings → Bans*, those whose reason starts with `Tempban`. Lift them, or ban
+  again with an end.
+- **Locked channels** stay locked: unlock them in Discord.
+- **The bot's own bans, kicks and timeouts** have no case: they are in the server's audit log, filtered by the bot.
+- **Members' data deleted on request** is back: delete it again.
+- Settings, tags and auto responses changed since then are as they were.
+
+When all is well, drop the old database: `docker compose exec -T postgres dropdb -U keikun keikun_old`.
 
 To test a dump, restore it into a scratch database next to the live one:
 
 ```sh
 docker compose exec -T postgres createdb -U keikun restore_check
-docker compose exec -T postgres pg_restore -U keikun -d restore_check --exit-on-error < backups/keikun-YYYY-MM-DD.dump
+docker compose exec -T postgres pg_restore -U keikun -d restore_check --no-owner --no-table-access-method --exit-on-error < backups/keikun-YYYY-MM-DD.dump
 docker compose exec -T postgres psql -U keikun -d restore_check -c 'SELECT count(*) FROM cases'
 docker compose exec -T postgres dropdb -U keikun restore_check
 ```
