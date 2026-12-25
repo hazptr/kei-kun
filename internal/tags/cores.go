@@ -271,14 +271,14 @@ func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) {
 	return out, core.Msg{}, nil
 }
 
-// Reload reloads the index after a change Run made, on its own bounded context from ctx, so
-// prefix calls and autocomplete see it. A failure is logged: the index job catches up within
-// 30 s. Nothing while the feature is Off.
+// Reload reloads the index after a change that was stored, so prefix calls and autocomplete see it.
+// It is bounded by itself and doesn't end with ctx: a closed page mustn't leave the old text in use.
+// A failure is logged: the index job catches up within 30 s. Nothing while the feature is Off.
 func (m *Module) Reload(ctx context.Context) {
 	if m.off {
 		return
 	}
-	ctx, cancel := db.Bound(ctx)
+	ctx, cancel := db.Bound(context.WithoutCancel(ctx))
 	defer cancel()
 	if err := m.index.load(ctx); err != nil {
 		m.log.WarnContext(ctx, "reload tags after a change", slog.Any("err", err))

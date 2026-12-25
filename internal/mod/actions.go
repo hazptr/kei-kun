@@ -13,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
@@ -197,13 +198,16 @@ func commandOptions(data discord.SlashCommandInteractionData) Options {
 	}
 }
 
-// answerNow answers a command whose Run is a write or two in the database, so it doesn't defer;
-// msg is its refusal, the zero Msg for none.
+// answerNow answers a command whose Run is a write or two in the database, so it doesn't defer: the
+// write is bounded, and what follows it waits for the answer. msg is its refusal, the zero Msg for none.
 func (m *Module) answerNow(e *handler.CommandEvent, cmd string, prep Prepared, msg core.Msg, err error) error {
 	if err == nil && !refused(msg) {
+		ctx, cancel := db.Bound(e.Ctx)
+		defer cancel()
 		var out Outcome
-		if out, msg, err = prep.Run(e.Ctx); err == nil && !refused(msg) {
+		if out, msg, err = prep.run(ctx); err == nil && !refused(msg) {
 			msg = out.Answer()
+			defer prep.follow(e.Ctx)
 		}
 	}
 	if err != nil {

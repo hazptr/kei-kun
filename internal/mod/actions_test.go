@@ -581,6 +581,140 @@ func (h hookStore) SetDM(ctx context.Context, q db.DBTX, caseID int64, dm cases.
 	return h.caseStore.SetDM(ctx, q, caseID, dm)
 }
 
+// deadlineStore notes how long the statements of the commands that answer without deferring may take.
+type deadlineStore struct {
+	caseStore
+	left *[]time.Duration // 0 without a deadline
+}
+
+func (d deadlineStore) note(ctx context.Context) {
+	left := time.Duration(0)
+	if dl, ok := ctx.Deadline(); ok {
+		left = time.Until(dl)
+	}
+	*d.left = append(*d.left, left)
+}
+
+func (d deadlineStore) Get(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int) (cases.Case, bool, error) {
+	d.note(ctx)
+	return d.caseStore.Get(ctx, q, guildID, number)
+}
+
+func (d deadlineStore) History(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, page, size int) (cases.Page, error) {
+	d.note(ctx)
+	return d.caseStore.History(ctx, q, guildID, targetID, page, size)
+}
+
+func (d deadlineStore) Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error) {
+	d.note(ctx)
+	return d.caseStore.Create(ctx, q, c)
+}
+
+func (d deadlineStore) UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, r cases.ReasonEdit) (cases.Case, bool, error) {
+	d.note(ctx)
+	return d.caseStore.UpdateReason(ctx, q, guildID, number, r)
+}
+
+// TestUndeferredBounded: the commands that answer without deferring, and /history's page button, give
+// the database db.HandlerTimeout, so the answer comes within Discord's 3 s.
+func TestUndeferredBounded(t *testing.T) {
+	t.Parallel()
+	var left []time.Duration
+	e := newEnvWith(t, envOpts{wrap: func(s caseStore) caseStore { return deadlineStore{caseStore: s, left: &left} }})
+	e.openCases(t, 1)
+	for _, u := range []struct {
+		name string
+		send func() (*events.InteractionCreate, *discordtest.Responses)
+	}{
+		{"/case", func() (*events.InteractionCreate, *discordtest.Responses) {
+			return caseCmd(e.client, 1, staffID, staffRole)
+		}},
+		{"/history", func() (*events.InteractionCreate, *discordtest.Responses) {
+			return historyCmd(e.client, memberID, staffID, staffRole)
+		}},
+		{"page button", func() (*events.InteractionCreate, *discordtest.Responses) {
+			return pageButton(e.client, fmt.Sprintf("/mod/history/%d/1", memberID), staffID, staffRole)
+		}},
+		{"/note", func() (*events.InteractionCreate, *discordtest.Responses) {
+			return noteCmd(e.client, memberID, "x", staffID, staffRole)
+		}},
+		{"/reason", func() (*events.InteractionCreate, *discordtest.Responses) {
+			return reasonCmd(e.client, 1, "y", staffID, staffRole)
+		}},
+	} {
+		left = nil
+		ev, got := u.send()
+		e.host.OnEvent(ev)
+		one(t, got)
+		if len(left) != 1 || left[0] <= 0 || left[0] > db.HandlerTimeout {
+			t.Errorf("%s: statements with %v left, want one within %v", u.name, left, db.HandlerTimeout)
+		}
+	}
+}
+
+// TestNoteSlowDatabase: a /note the database holds up is answered with the host's error, and no note is
+// saved once the database goes on: a second try makes the only one.
+func TestNoteSlowDatabase(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	tx, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err = tx.Exec(t.Context(), "LOCK TABLE cases IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	ev, got := noteCmd(e.client, memberID, "x", staffID, staffRole)
+	e.host.OnEvent(ev)
+	if msg := content(t, got); msg != "Error. Logged." {
+		t.Errorf("answer = %q, want the host's error", msg)
+	}
+	// Well over the bound, so a busy machine doesn't fail the test, and under the host's 30 s.
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("answered after %v, want about %v", took, db.HandlerTimeout)
+	}
+	if err = tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ev, got = noteCmd(e.client, memberID, "x", staffID, staffRole)
+	e.host.OnEvent(ev)
+	if msg := content(t, got); msg != "Case 1: note." {
+		t.Errorf("second answer = %q", msg)
+	}
+	var n int
+	if err = e.pool.QueryRow(t.Context(), "SELECT count(*) FROM cases").Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d cases, %v, want one", n, err)
+	}
+}
+
+// TestNoteAnsweredBeforePost: /note's answer doesn't wait for its post in the mod log, which reads the
+// database again on time of its own.
+func TestNoteAnsweredBeforePost(t *testing.T) {
+	t.Parallel()
+	var got *discordtest.Responses
+	posted := 0
+	e := newEnvWith(t, envOpts{wrap: func(s caseStore) caseStore {
+		return hookStore{caseStore: s, post: func(ctx context.Context, id int64, with logpost.Post) {
+			posted++
+			if n := len(got.All()); n != 1 {
+				t.Errorf("%d answers before the post, want one", n)
+			}
+			s.Post(ctx, id, with)
+		}}
+	}})
+	var ev *events.InteractionCreate
+	ev, got = noteCmd(e.client, memberID, "x", staffID, staffRole)
+	e.host.OnEvent(ev)
+	if msg := content(t, got); msg != "Case 1: note." || posted != 1 {
+		t.Errorf("answer = %q, %d posts", msg, posted)
+	}
+	if posts := e.modLogPosts(t); len(posts) != 1 {
+		t.Errorf("mod log = %+v, want the note", posts)
+	}
+}
+
 // logRecorder is a slog.Handler keeping every record.
 type logRecorder struct {
 	mu   *sync.Mutex

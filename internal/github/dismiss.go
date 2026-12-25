@@ -1,7 +1,6 @@
 package github
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -43,10 +42,10 @@ func (m *Module) ComponentCaps() map[string]core.CapID {
 // doesn't carry is an error (Discord shouldn't send one). The author named in the custom ID or
 // a holder of github.dismiss (from the caches; a member the cache can't resolve is an error the
 // host answers, never let through) may press it; anyone else gets Not allowed.
-// ephemerally. In a thread the press first stores the thread as dismissed (one bounded write,
-// before any answer), so no more hints come there for any extension; outside a thread it only
-// deletes the hint. Then it defers (the delete is a Discord call, ADR 0003) and deletes the
-// hint message; one already deleted answers Done. ephemerally.
+// ephemerally. In a thread the press first stores the thread as dismissed, so no more hints come
+// there for any extension; everywhere it deletes what the hint made its thread wait for (ADR 0027
+// §2). Both are under one bound, before any answer. Then it defers (the delete is a Discord call,
+// ADR 0003) and deletes the hint message; one already deleted answers Done. ephemerally.
 func (m *Module) dismiss(data discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	author, thread, err := parseDismiss(e.Vars["author"], e.Vars["thread"])
 	if err != nil {
@@ -63,31 +62,23 @@ func (m *Module) dismiss(data discord.ButtonInteractionData, e *handler.Componen
 	case !ok:
 		return answerComponent(e, ephemeralText(msgNotAllowed()), "refuse dismiss")
 	}
+	ctx, cancel := db.Bound(e.Ctx) // for both statements: the answer comes after them
+	defer cancel()
 	if thread != 0 {
 		if thread != msg.ChannelID {
 			return fmt.Errorf("dismiss: custom ID thread %d, message in %d", thread, msg.ChannelID)
 		}
-		ctx, cancel := db.Bound(e.Ctx)
-		err = addDismissal(ctx, m.stepDB, m.guild, thread, e.User().ID, m.now())
-		cancel()
-		if err != nil {
+		if err = addDismissal(ctx, m.stepDB, m.guild, thread, e.User().ID, m.now()); err != nil {
 			return fmt.Errorf("dismiss: %w", err)
 		}
 	}
-	if err = m.forgetHint(e.Ctx, msg.ID); err != nil {
+	if err = deleteHintMentions(ctx, m.stepDB, m.guild, msg.ID); err != nil { // ADR 0027 §2
 		return fmt.Errorf("dismiss: %w", err)
 	}
 	if err = e.DeferUpdateMessage(); err != nil {
 		return fmt.Errorf("defer dismiss: %w", err)
 	}
 	return m.deleteHint(e, &msg)
-}
-
-// forgetHint deletes what hint made its thread wait for (ADR 0027 §2).
-func (m *Module) forgetHint(ctx context.Context, hint snowflake.ID) error {
-	ctx, cancel := db.Bound(ctx)
-	defer cancel()
-	return deleteHintMentions(ctx, m.stepDB, m.guild, hint)
 }
 
 // hasButton reports whether msg holds a button with customID: the press is of a button the

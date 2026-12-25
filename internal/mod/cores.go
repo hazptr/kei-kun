@@ -61,6 +61,8 @@ func (o Options) trimmed() Options {
 // Prepared is an action whose checks passed; Run carries it out.
 type Prepared struct {
 	run func(ctx context.Context) (Outcome, core.Msg, error)
+	// after is what follows a run that did the action and that an answer needn't wait for; nil for nothing.
+	after func(ctx context.Context)
 }
 
 // Outcome is what Run did.
@@ -111,7 +113,20 @@ var errDiscordUnavailable = errors.New("discord unavailable")
 // (errDiscordUnavailable: Discord couldn't tell what Run had to know first). An action
 // Discord didn't carry out is no error but an Outcome not Done. Once an action happened, its
 // bookkeeping no longer depends on ctx.
-func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) { return p.run(ctx) }
+func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) {
+	out, refusal, err := p.run(ctx)
+	if err == nil && !refused(refusal) {
+		p.follow(ctx)
+	}
+	return out, refusal, err
+}
+
+// follow does what follows a run that did the action.
+func (p Prepared) follow(ctx context.Context) {
+	if p.after != nil {
+		p.after(ctx)
+	}
+}
 
 // prepareFunc is every Prepare about a person: PrepareNote, PrepareWarn and the member actions'.
 // The checks read the interaction or Discord's answer and the caches, so a command can still
@@ -152,14 +167,16 @@ func (m *Module) PrepareNote(_ context.Context, a Actor, t Target, o Options) (P
 	if r := textRefusal(text, msgNoteEmpty(), msgNoteLong(cases.MaxReason)); refused(r) {
 		return Prepared{}, r, nil
 	}
-	return Prepared{run: func(ctx context.Context) (Outcome, core.Msg, error) {
-		c, err := m.open(ctx, a, t, cases.New{Action: ActionNote, Reason: text})
-		if err != nil {
-			return Outcome{}, core.Msg{}, err
-		}
-		m.cases.Post(ctx, c.ID, logpost.Post{})
-		return Outcome{Asked: ActionNote, Action: ActionNote, Case: c.Number, Done: true}, core.Msg{}, nil
-	}}, core.Msg{}, nil
+	var c cases.Case
+	return Prepared{
+		run: func(ctx context.Context) (_ Outcome, _ core.Msg, err error) {
+			if c, err = m.open(ctx, a, t, cases.New{Action: ActionNote, Reason: text}); err != nil {
+				return Outcome{}, core.Msg{}, err
+			}
+			return Outcome{Asked: ActionNote, Action: ActionNote, Case: c.Number, Done: true}, core.Msg{}, nil
+		},
+		after: func(ctx context.Context) { m.post(ctx, c) },
+	}, core.Msg{}, nil
 }
 
 // PrepareWarn checks a warning of t, a member: not the moderator, a bot, the owner or in

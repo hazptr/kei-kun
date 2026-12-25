@@ -447,7 +447,7 @@ func (m *Module) finish(ctx context.Context, send func(discord.MessageCreate, ..
 		return answer(send, ephemeral(p.Text(refusal)), what)
 	}
 	err = answer(send, ephemeral(p.Text(done(out))), what)
-	m.Reload(context.WithoutCancel(ctx))
+	m.Reload(ctx)
 	return err
 }
 

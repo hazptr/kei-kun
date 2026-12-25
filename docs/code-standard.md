@@ -195,7 +195,9 @@ Checked in review, except where noted:
   outbound HTTP request, sleep, wait on a channel, semaphore or lock held across I/O, or wait for
   queued work to finish. Side effects that need any of those go on an `actionq` queue, `logpost` for
   log posts, or a durable outbox read by a job. Interactions are outside the rule (each runs on its
-  own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. There
+  own goroutine under its command's timeout and defers first; one that answers without deferring runs
+  all its statements before the answer on one `db.Bound(ctx)`, and work after a write that the answer
+  needn't wait for comes after it); jobs are where slow I/O belongs. There
   is no exception (since ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
   module's seam test checks it ([development.md](development.md#testing)), and so does
   `cmd/handlercheck` statically: no Discord REST method (or consumer-side interface over one),

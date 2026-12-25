@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -396,31 +397,53 @@ func TestDismissWriteFails(t *testing.T) {
 	}
 }
 
-// TestDismissWriteHangs: in a thread, with a pool that never answers, the write gives up at
-// db.HandlerTimeout and the press is answered then, once, by the host's ephemeral error, before
-// any deferral; the hint isn't deleted.
-func TestDismissWriteHangs(t *testing.T) {
+// TestDismissSlowDatabase: a press's statements share one db.HandlerTimeout. With a pool that never
+// answers, or two statements that together take longer, the press is answered then, once, by the host's
+// ephemeral error, before any deferral; the hint isn't deleted.
+func TestDismissSlowDatabase(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		s := DefaultSettings()
-		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
-		s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
-		r := &discordtest.Rest{}
-		c := discordtest.Client(r)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
-			nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
-		m.stepDB = hungDB{}
-		id := dismissID(member, hintThread)
-		start := time.Now()
-		got := pressButton(t, m, c, pressing{user: member, ch: hintThread, thread: true, message: 5, customID: id, button: id})
-		if waited := time.Since(start); waited != db.HandlerTimeout {
-			t.Errorf("answered after %v, want %v", waited, db.HandlerTimeout)
-		}
-		hostError(t, got)
-		if calls := r.Calls(); len(calls) != 0 {
-			t.Errorf("REST calls = %+v", calls)
-		}
-	})
+	for name, pool := range map[string]queries.DBTX{
+		"never answers": hungDB{}, "slow statements": slowDB{each: db.HandlerTimeout * 3 / 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := DefaultSettings()
+				s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
+				s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
+				r := &discordtest.Rest{}
+				c := discordtest.Client(r)
+				m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
+					nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
+				m.stepDB = pool
+				id := dismissID(member, hintThread)
+				start := time.Now()
+				got := pressButton(t, m, c, pressing{user: member, ch: hintThread, thread: true, message: 5, customID: id, button: id})
+				if waited := time.Since(start); waited != db.HandlerTimeout {
+					t.Errorf("answered after %v, want %v", waited, db.HandlerTimeout)
+				}
+				hostError(t, got)
+				if calls := r.Calls(); len(calls) != 0 {
+					t.Errorf("REST calls = %+v", calls)
+				}
+			})
+		})
+	}
+}
+
+// slowDB is a pool whose every write takes each.
+type slowDB struct {
+	hungDB
+	each time.Duration
+}
+
+func (d slowDB) Exec(ctx context.Context, _ string, _ ...any) (pgconn.CommandTag, error) {
+	select {
+	case <-time.After(d.each):
+		return pgconn.NewCommandTag("INSERT 0 1"), nil
+	case <-ctx.Done():
+		return pgconn.CommandTag{}, ctx.Err()
+	}
 }
 
 // failDB is a pool that refuses every statement.

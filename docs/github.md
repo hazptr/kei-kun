@@ -744,7 +744,8 @@ under one: its hints carry thread ID `0` and a press stores no row.
 **Order**: a custom ID the pressed message doesn't carry as a button is an error that changes nothing
 (Discord sends only a message's own); then the presser is checked from the interaction and the caches (a member the cache can't
 resolve, a guild or role the cache lacks, is an error the host answers, never let through);
-in a thread the row is written (one statement under `db.Bound`) before anything is answered, so a
+in a thread the row is written, and everywhere what the hint made its thread [wait
+for](#fixed-replies) is deleted (under one `db.Bound`), before anything is answered, so a
 failed write leaves the hint and answers the host's ephemeral error. Then the press defers
 (`DeferUpdateMessage`: the delete is a Discord call, [ADR 0003](adr/0003-module-architecture.md)) and
 deletes the hint message through the client's REST API, which needs no permission for the bot's own

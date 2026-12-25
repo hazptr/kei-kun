@@ -2,9 +2,11 @@ package tags
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -326,5 +328,43 @@ func TestSectionOff(t *testing.T) {
 	e.load() // as the next run's job does
 	if hit, ok := e.m.index.get().lookup("cloudflare"); !ok || hit.id != made.ID {
 		t.Error("the next run doesn't know the tag")
+	}
+}
+
+// onLog calls fn at the first record with message msg.
+type onLog struct {
+	slog.Handler
+	msg string
+	fn  func()
+}
+
+func (onLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h onLog) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == h.msg {
+		h.fn()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// TestSectionPageClosed: a page closed once its change is stored doesn't keep the change from the
+// commands: !tag answers the new text at once, not after the job's next look.
+func TestSectionPageClosed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("rules", "Old.")
+	before, _ := e.tag(id)
+	ctx, closePage := context.WithCancel(t.Context())
+	defer closePage()
+	e.m.log = slog.New(onLog{Handler: slog.DiscardHandler, msg: "tag changed", fn: closePage})
+	r := httptest.NewRequestWithContext(webapi.WithViewer(ctx, e.viewer(staffID)), http.MethodPatch, "/x", nil)
+	r.SetPathValue("id", fmt.Sprint(id))
+	// The answer is lost with the page.
+	_, _ = e.m.editTag(r, EditTag{Content: "New.", BaseUpdatedAt: before.UpdatedAt})
+	if ctx.Err() == nil {
+		t.Fatal("the change was never stored")
+	}
+	if got, ok := e.m.index.get().lookup("rules"); !ok || got.content != "New." {
+		t.Errorf("the commands have %+v, want the new text", got)
 	}
 }

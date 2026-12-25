@@ -310,7 +310,9 @@ func (*Module) ComponentCaps() map[string]core.CapID {
 // database read comes before the answer, so it doesn't defer.
 func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	number := data.Int(optNumber)
-	c, found, err := m.cases.Get(e.Ctx, m.db, m.guild, number)
+	ctx, cancel := db.Bound(e.Ctx)
+	defer cancel()
+	c, found, err := m.cases.Get(ctx, m.db, m.guild, number)
 	if err != nil {
 		return fmt.Errorf("/case %d: %w", number, err)
 	}
@@ -353,9 +355,11 @@ func (m *Module) historyPage(_ discord.ButtonInteractionData, e *handler.Compone
 	return nil
 }
 
-// history reads page (from 1) of the member's cases and builds its message; a page past the
-// last shows the last.
+// history reads page (from 1) of the member's cases, in a bounded read, since neither caller defers,
+// and builds its message; a page past the last shows the last.
 func (m *Module) history(ctx context.Context, p *i18n.Printer, target snowflake.ID, page int) (HistoryView, error) {
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
 	found, err := m.cases.History(ctx, m.db, m.guild, target, page, pageSize)
 	if err != nil {
 		return HistoryView{}, fmt.Errorf("/history of %d: %w", target, err)
