@@ -14,7 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// The rendition choice and the sniff (ADR 0022 §4, §3 step 5), pure: which URLs an add
+// The rendition choice and the sniff (ADR 0022 §3, §4), pure: which URLs an add
 // downloads, largest first, and what the bytes it got are. No image is decoded: the sniff reads
 // headers only.
 
@@ -228,7 +228,7 @@ func sevenTVFileURL(raw, id string, file *regexp.Regexp) (*url.URL, bool) {
 }
 
 // fitting are rs's renditions listed at most 256 KiB, in order: the ones an add downloads,
-// at most maxRenditions (§3 step 5; one over the cap anyway is skipped for the next).
+// at most maxRenditions (§3; one over the cap anyway is skipped for the next).
 func fitting(rs []emoteFile) []string {
 	var out []string
 	for _, r := range rs {

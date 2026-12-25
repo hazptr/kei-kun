@@ -19,7 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/restlimit"
 )
 
-// The manage core (ADR 0022, managing the server's emoji): one core for /emoji-manage and the
+// The manage core (ADR 0022 §12, managing the server's emoji): one core for /emoji-manage and the
 // dashboard. A management operation holds the module's one manage slot (BeginManage) from
 // before its first Prepare to the end of its last Run, a batch's included; each change is one
 // PrepareManage, with no lock, and one Run, which takes the add's lock for the list, the one

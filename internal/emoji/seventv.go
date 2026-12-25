@@ -303,7 +303,7 @@ func (s *sevenTV) searchPaused() bool {
 	return s.pausedUntil.After(s.now())
 }
 
-// emote reads one emote by ID (§3 step 3): errNotAvailable for one deleted, private, NSFW or
+// emote reads one emote by ID (§3): errNotAvailable for one deleted, private, NSFW or
 // unknown, errSourceDown while the backoff runs. Not held by a search pause.
 func (s *sevenTV) emote(ctx context.Context, id string) (gqlEmote, error) {
 	if s.down() {

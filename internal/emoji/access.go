@@ -9,7 +9,7 @@ import (
 // CapAdd is adding emoji (ADR 0022 §9): every add command, component and route of the module.
 const CapAdd core.CapID = "emoji.add"
 
-// CapManage is renaming and deleting emoji and restricting them to roles (ADR 0022, managing
+// CapManage is renaming and deleting emoji and restricting them to roles (ADR 0022 §12, managing
 // the server's emoji): every manage command, component and route.
 const CapManage core.CapID = "emoji.manage"
 

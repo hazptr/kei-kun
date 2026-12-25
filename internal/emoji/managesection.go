@@ -13,7 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The Emoji section's management routes (ADR 0022, managing the server's emoji), under
+// The Emoji section's management routes (ADR 0022 §12, managing the server's emoji), under
 // emoji.manage: PATCH /emoji/{id} (a rename or a roles change), POST /emoji/delete (up to 25,
 // one after another) and GET /emoji/roles, each change through the manage core with the viewer
 // as the actor (Via dashboard).

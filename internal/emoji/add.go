@@ -41,9 +41,9 @@ const (
 	addWorst      = prepareBudget + lockWait + listTimeout + createTimeout + relistTimeout
 	// admissions is how many adds run at once, each holding its downloaded image (§3).
 	admissions = 3
-	// slotsFresh is how old the slot cache may be for Prepare's pre-check (§3 step 4).
+	// slotsFresh is how old the slot cache may be for Prepare's pre-check (§3).
 	slotsFresh = time.Minute
-	// The adds' backoff after a 429 (§3 step 7's table).
+	// The adds' backoff after a 429 (§3).
 	minBackoff     = 5 * time.Second
 	maxBackoff     = time.Hour
 	limiterBackoff = 30 * time.Second
@@ -135,8 +135,8 @@ type Prepared struct {
 	sniff Sniffed
 }
 
-// Prepare checks an add and downloads its image, with no Discord write and no lock (§3 steps
-// 1–5). name is the name given ("" for the default). A refusal leaves nothing held.
+// Prepare checks an add and downloads its image, with no Discord write and no lock (§3).
+// name is the name given ("" for the default). A refusal leaves nothing held.
 func (m *Module) Prepare(ctx context.Context, a Actor, in Input, name string) (*Prepared, Refusal, error) {
 	if !m.admit.TryAcquire(1) {
 		return nil, Refusal{Kind: Busy, Msg: msgBusy()}, nil
@@ -184,7 +184,7 @@ func (m *Module) prepare(ctx context.Context, a Actor, in Input, name string) (*
 	return &Prepared{m: m, actor: a, in: in, name: name, image: img, sniff: s}, Refusal{}, nil
 }
 
-// prepare7TV reads a 7TV add's emote (§3 step 3): the read replaces whatever the client sent
+// prepare7TV reads a 7TV add's emote (§3): the read replaces whatever the client sent
 // (the ID, the kind, the default name), the name defaults to the emote's, and the files to
 // download are those listed at most 256 KiB.
 func (m *Module) prepare7TV(ctx context.Context, in *Input, name string) (string, []string, Refusal) {
@@ -206,7 +206,7 @@ func (m *Module) prepare7TV(ctx context.Context, in *Input, name string) (string
 	return name, urls, Refusal{}
 }
 
-// sevenTVEmote reads a 7TV emote for an add (§3 step 3): refused Not available. when 7TV
+// sevenTVEmote reads a 7TV emote for an add (§3): refused Not available. when 7TV
 // doesn't serve it (deleted, private, NSFW, unknown), 7TV unavailable. while the backoff runs or
 // the read fails.
 func (m *Module) sevenTVEmote(ctx context.Context, id string) (gqlEmote, Refusal) {
@@ -225,7 +225,7 @@ func (m *Module) sevenTVEmote(ctx context.Context, id string) (gqlEmote, Refusal
 }
 
 // preCheck refuses, from a slot cache under a minute old, a name in use or no free slot of the
-// kind the input says (§3 step 4; Run decides).
+// kind the input says (§3; Run decides).
 func (m *Module) preCheck(in Input, name string) Refusal {
 	list, at, ok := m.cachedList()
 	if !ok || m.now().Sub(at) >= slotsFresh {
@@ -310,7 +310,7 @@ func (m *Module) downloaded(ctx context.Context, k Kind, b []byte, err error, un
 }
 
 // Run adds the prepared emoji: the lock, the list, the create, and on an ambiguous create the
-// detached re-list (§3 steps 6–8). It releases the admission slot.
+// detached re-list (§3). It releases the admission slot.
 func (p *Prepared) Run(ctx context.Context) (Result, Refusal, error) {
 	m := p.m
 	defer m.admit.Release(1)
@@ -371,7 +371,7 @@ func (m *Module) list(ctx context.Context) ([]discord.Emoji, Refusal) {
 }
 
 // create sends the emoji through the no-retry client with its own createTimeout, the reason
-// naming the actor (§3 step 7's table).
+// naming the actor (§3).
 func (p *Prepared) create(ctx context.Context, before []discord.Emoji) (discord.Emoji, Refusal) {
 	m := p.m
 	cctx, cancel := context.WithTimeout(ctx, createTimeout)
@@ -440,7 +440,7 @@ func (p *Prepared) relist(ctx context.Context, before []discord.Emoji) (discord.
 }
 
 // added records an emoji the bot created: the slot cache, the log line, the mod-log post
-// (§3 step 8).
+// (§3).
 func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 	m.mu.Lock()
 	if !slices.ContainsFunc(m.slots.list, func(x discord.Emoji) bool { return x.ID == e.ID }) {

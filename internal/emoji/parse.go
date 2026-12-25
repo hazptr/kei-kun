@@ -48,7 +48,7 @@ type Candidate struct {
 	// Ref is a 7TV or BTTV emote's ID (sevenTVID, bttvID).
 	Ref string
 	// Animated is the input's say (the a prefix, a .gif link, ?animated=true): it chooses which
-	// renditions are tried, never the slot, which the bytes decide (§3 step 5). A 7TV emote's
+	// renditions are tried, never the slot, which the bytes decide (§3). A 7TV emote's
 	// comes from its emote(id) read.
 	Animated bool
 	// Name is the default name: the emoji's own, or the one a link carries (?name=); else "" (a 7TV
@@ -290,7 +290,7 @@ func notNameChar(r rune) bool {
 	return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_'
 }
 
-// CleanName is a default name with every character outside [A-Za-z0-9_] dropped (§3 step 1).
+// CleanName is a default name with every character outside [A-Za-z0-9_] dropped (§3).
 func CleanName(s string) string {
 	return strings.Map(func(r rune) rune {
 		if notNameChar(r) {

@@ -47,7 +47,7 @@ var (
 	ErrEncoding = errors.New("bad content encoding")
 )
 
-// Options choose a client's rules (ADR 0022 §8's table).
+// Options choose a client's rules (ADR 0022 §8).
 type Options struct {
 	// Hosts are the hosts a request may name, checked on every request, redirects included;
 	// nil allows any host.

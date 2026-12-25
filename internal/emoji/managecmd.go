@@ -20,7 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
-// /emoji-manage (ADR 0022, managing the server's emoji): rename and delete, under emoji.manage.
+// /emoji-manage (ADR 0022 §12, managing the server's emoji): rename and delete, under emoji.manage.
 // A root of its own, so that cmdsync can hide it behind Manage Expressions without hiding
 // /emoji's adds.
 

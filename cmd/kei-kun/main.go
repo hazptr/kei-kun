@@ -701,7 +701,7 @@ func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.Me
 	return s.c.Gateway.Send(ctx, op, d) //nolint:wrapcheck // the gateway's own error, which the service reads
 }
 
-// noRetryREST is the REST client the emoji module (ADR 0022 §3 step 7) and the bot profile call
+// noRetryREST is the REST client the emoji module (ADR 0022 §3) and the bot profile call
 // Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
