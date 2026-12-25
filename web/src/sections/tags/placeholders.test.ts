@@ -45,6 +45,24 @@ describe("the preview's placeholders", () => {
     expect(fillEmbed(embed, then, false)).toEqual(embed);
   });
 
+  it("shows a name as it is only where no Markdown shows", () => {
+    const embed = {
+      title: "{user}",
+      description: "{user}",
+      fields: [{ name: "{user}", value: "{user}" }],
+      author: { name: "{user}" },
+      footer: { text: "{user}" },
+    };
+    const escaped = "a\\_b\\*";
+    expect(fillEmbed(embed, { ...who, name: "a_b*" }, false)).toEqual({
+      title: escaped,
+      description: escaped,
+      fields: [{ name: escaped, value: escaped }],
+      author: { name: "a_b*" },
+      footer: { text: "a_b*" },
+    });
+  });
+
   it("fills only the first ones for a tag that needs review", () => {
     expect(fillPlaceholders("{user} {date} {args:x} {random:a|b}", who, false)).toBe(
       "\\*Ann\\* {date} {args:x} {random:a|b}",

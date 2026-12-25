@@ -49,6 +49,7 @@ const user: FillIn = {
   insert: "{user}",
   about: () => t("fill.user"),
   value: (_, who) => escapeMarkdown(who.name),
+  plain: { about: () => t("fill.user"), value: (_, who) => who.name },
 };
 const mention: FillIn = {
   insert: "{mention}",

@@ -111,7 +111,7 @@ func (f *filler) plainText(s string) string {
 func (f *filler) value(token, before string) string {
 	switch token {
 	case phUser:
-		return discordfmt.Escape(f.who.Name)
+		return f.user()
 	case phMention:
 		return f.who.Mention
 	case phChannel:
@@ -149,6 +149,14 @@ func (f *filler) value(token, before string) string {
 		return token
 	}
 	return strings.TrimSpace(choices[f.pick(len(choices))])
+}
+
+// user is the caller's name, escaped where the text shows Markdown.
+func (f *filler) user() string {
+	if f.plain {
+		return f.who.Name
+	}
+	return discordfmt.Escape(f.who.Name)
 }
 
 // date is what {date} or a {date:format} becomes; token itself without a format there is.

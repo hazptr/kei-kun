@@ -79,7 +79,7 @@ Filled in one pass (text a placeholder brings in is never read again), the same 
 
 | Placeholder | Becomes |
 |---|---|
-| `{user}` | The caller's shown name (nickname, global name, username), Markdown escaped |
+| `{user}` | The caller's shown name (nickname, global name, username), Markdown escaped; as it is in an embed's author and footer, which show no Markdown |
 | `{mention}` | A mention of the caller, which pings them |
 | `{channel}` | A mention of the channel |
 | `{args}` | The text after the name, as typed (empty for `/tag` and in an auto response) |

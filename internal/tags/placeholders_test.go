@@ -300,6 +300,30 @@ func TestPlaceholdersInAnEmbed(t *testing.T) {
 	}
 }
 
+// TestUserInAnEmbed: the caller's name is escaped where Discord shows Markdown, and as it is in the
+// author and the footer.
+func TestUserInAnEmbed(t *testing.T) {
+	t.Parallel()
+	const name, escaped = "a_b*", `a\_b\*`
+	r := renderBody(Body{Content: "{user}", Embed: &Embed{
+		Title: "{user}", Description: "{user}", Fields: []reply.EmbedField{{Name: "{user}", Value: "{user}"}},
+		Author: &reply.EmbedAuthor{Name: "{user}"}, Footer: &reply.EmbedFooter{Text: "{user}"},
+	}}, caller{name: name})
+	e := r.embed
+	for part, got := range map[string]string{
+		"text": r.text, "title": e.Title, "description": e.Description, "field name": e.Fields[0].Name, "field value": e.Fields[0].Value,
+	} {
+		if got != escaped {
+			t.Errorf("%s = %q, want %q", part, got, escaped)
+		}
+	}
+	for part, got := range map[string]string{"author": e.Author.Name, "footer": e.Footer.Text} {
+		if got != name {
+			t.Errorf("%s = %q, want %q", part, got, name)
+		}
+	}
+}
+
 // TestReviewKeepsText: a tag flagged for review sends the later placeholders as written.
 func TestReviewKeepsText(t *testing.T) {
 	t.Parallel()
