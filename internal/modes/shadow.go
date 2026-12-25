@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -44,6 +45,7 @@ func (c shadowClient) Do(endpoint *rest.CompiledEndpoint, rqBody, rsBody any, op
 type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 	EnqueueEdit(ctx context.Context, channelID snowflake.ID, e logpost.Edit)
+	EditNow(ctx context.Context, channelID, messageID snowflake.ID, mu discord.MessageUpdate) error
 }
 
 // ShadowPoster is a Shadow module's log poster over the bot's: it passes posts and edits to
@@ -74,6 +76,14 @@ func (p *ShadowPoster) EnqueueEdit(ctx context.Context, channelID snowflake.ID, 
 	if p.modLog(ctx, channelID, "edit") {
 		p.inner.EnqueueEdit(ctx, channelID, e)
 	}
+}
+
+// EditNow passes the edit on when channelID is the mod log, and refuses it with ErrShadow otherwise.
+func (p *ShadowPoster) EditNow(ctx context.Context, channelID, messageID snowflake.ID, mu discord.MessageUpdate) error {
+	if !p.modLog(ctx, channelID, "edit") {
+		return fmt.Errorf("edit log post %d: %w", messageID, ErrShadow)
+	}
+	return p.inner.EditNow(ctx, channelID, messageID, mu) //nolint:wrapcheck // the poster's own error
 }
 
 func (p *ShadowPoster) modLog(ctx context.Context, channelID snowflake.ID, what string) bool {

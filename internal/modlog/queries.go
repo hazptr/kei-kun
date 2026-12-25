@@ -34,6 +34,10 @@ type Attachment struct {
 	Forwarded bool `json:"forwarded,omitempty"`
 	// Animated is an image that moves, by Discord's flag.
 	Animated bool `json:"animated,omitempty"`
+	// Spoiler is a file blurred until clicked, by Discord's flag; its name needn't say so.
+	Spoiler bool `json:"spoiler,omitempty"`
+	// Uploaded is a file whose copy the log post itself carries.
+	Uploaded bool `json:"-"`
 	// Width and Height are an image's or a video's; 0 when Discord sent none.
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
@@ -512,12 +516,14 @@ func uncopiedFiles(ctx context.Context, q db.DBTX, from, before time.Time, selfI
 	return slices.DeleteFunc(jobs, func(j copyJob) bool { _, ok := have[j.meta.AttachmentID]; return ok }), nil
 }
 
-// copyInfo is what a message list shows of a copy.
+// copyInfo is what the message lists and the log posts show of a copy.
 type copyInfo struct {
 	messageID   snowflake.ID
 	state       CopyState
 	size        int64 // -1 for not known
 	contentType string
+	filename    string
+	sum         fileHash // zero without a file
 }
 
 // copiesOf reads the rows of these attachments, by attachment.
@@ -531,7 +537,8 @@ func copiesOf(ctx context.Context, q db.DBTX, ids []snowflake.ID) (map[snowflake
 	}
 	out := make(map[snowflake.ID]copyInfo, len(rows))
 	for _, r := range rows {
-		c := copyInfo{messageID: db.FromDB(r.MessageID), state: CopyState(r.State), size: -1}
+		c := copyInfo{messageID: db.FromDB(r.MessageID), state: CopyState(r.State), size: -1, filename: r.Filename}
+		copy(c.sum[:], r.Sha256)
 		if r.Size != nil {
 			c.size = *r.Size
 		}

@@ -86,7 +86,7 @@ type Call struct {
 	HasDeadline bool
 	// CtxDone reports whether the call's context (rest.WithCtx) had already ended.
 	CtxDone bool
-	// Message is set for CreateMessage and CreateFollowupMessage; its files are read into Files.
+	// Message is set for CreateMessage and CreateFollowupMessage; its files, and UpdateMessage's, are read into Files.
 	Message *discord.MessageCreate
 	Files   []File
 	// Member is set for UpdateMember.
@@ -388,12 +388,10 @@ func (r *Rest) SetNextMessageID(id snowflake.ID) {
 	r.nextID = id - 1
 }
 
-// CreateMessage records the message and returns it with a new ID; a second one with the same
-// enforced nonce is answered with the first one's message, as Discord does.
-func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt,
-) (*discord.Message, error) {
-	c := Call{Method: MethodCreateMessage, ChannelID: channelID, Message: &mc}
-	for _, f := range mc.Files {
+// readFiles reads an upload's files, as sending them does.
+func readFiles(files []*discord.File) ([]File, error) {
+	var out []File
+	for _, f := range files {
 		var b []byte
 		if f.Reader != nil {
 			var err error
@@ -401,7 +399,19 @@ func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, o
 				return nil, err //nolint:wrapcheck // a fake passing on what the reader said
 			}
 		}
-		c.Files = append(c.Files, File{Name: f.Name, Content: string(b)})
+		out = append(out, File{Name: f.Name, Content: string(b)})
+	}
+	return out, nil
+}
+
+// CreateMessage records the message and returns it with a new ID; a second one with the same
+// enforced nonce is answered with the first one's message, as Discord does.
+func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt,
+) (*discord.Message, error) {
+	c := Call{Method: MethodCreateMessage, ChannelID: channelID, Message: &mc}
+	var err error
+	if c.Files, err = readFiles(mc.Files); err != nil {
+		return nil, err
 	}
 	if err := r.record(c, opts); err != nil {
 		return nil, err
@@ -449,6 +459,10 @@ var ErrInvalidForm = &rest.Error{
 func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
 	c := Call{Method: MethodUpdateMessage, ChannelID: channelID, MessageID: messageID}
+	var err error
+	if c.Files, err = readFiles(mu.Files); err != nil {
+		return nil, err
+	}
 	if err := r.record(c, opts); err != nil {
 		return nil, err
 	}

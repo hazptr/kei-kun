@@ -67,7 +67,7 @@ rule too.
 
 **Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (each a code block
 up to 1024 characters), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off, with
-*Copies* as for a delete. Skipped when
+*Copies* and the files themselves as for a delete. Skipped when
 the text is the same and no file went (link previews unfurling, pins). When the message isn't cached, *Before* reads `(not kept)`, and the
 update is logged only if Discord's edit time is within a minute of the event: pins and late link
 previews resend a message with its old edit time.
@@ -75,7 +75,7 @@ previews resend a message with its old edit time.
 **Delete** (red, `Message deleted`): author, channel, when it was sent, the text (up to about 3900
 characters) and an *Attachments* field (name, link, size). If the message isn't cached: only the channel
 and the send time (from the message ID), marked `not kept`. When the bot has a [copy](#attachment-copies) of one of its files, a
-*Copies* field links the message's page on the dashboard; the post never carries the file.
+*Copies* field links the message's page on the dashboard, and the post gets [the files themselves](#files-in-the-log-channel).
 
 **Bulk delete** (red, `Messages bulk deleted`): one post per bulk delete (Discord's purge, a ban with
 message deletion, anti-spam's batched deletes of honeypot repeats and late duplicate copies), not one
@@ -140,7 +140,7 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
 - **PNGs are kept as WebP**: a PNG that doesn't move is downloaded from Discord's image proxy as WebP, and its
   name ends in `.webp`. When that isn't smaller, has other dimensions or doesn't come at the first try, the file is
   kept as it was uploaded, as is every other file, JPEGs too. Name, size and SHA-256 are those of the kept file.
-- **Who sees them**: holders of `modlog.messages`, on the Messages page and the member's page, and only the files
+- **Who sees them**: readers of the log channel, [in its posts](#files-in-the-log-channel), and holders of `modlog.messages`, on the Messages page and the member's page, but only the files
   of a message that was deleted or edited, in a channel that is still logged. A file of a message that is up as
   it was sent is never served, though the bot has it. Opening a file isn't audited.
 - **Remove file** (`modlog.files.remove`, Administrators by default) deletes a file's copies, whoever posted it,
@@ -157,6 +157,25 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
   files of the last hour's messages that weren't copied are queued, but none from before the copies were switched on.
 - **Only Discord's addresses** (`cdn.discordapp.com`, `media.discordapp.net`, over HTTPS) are fetched, without
   redirects ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §16).
+
+### Files in the log channel
+
+With *Attachment copies* on, the post of a deleted message, or of an edit that took files off, shows the bot's copies as
+uploaded files. The post goes out at once, listing the files with Discord's links; an edit then adds the copies and
+takes their lines out; the *Files removed* of an edit's post keeps them, without the link. So no post waits for its own files, and
+one whose upload fails stays as it was, with a line in the process log.
+
+- **Which files**: up to 10 a post and 20 MiB together, in the message's order; one that doesn't fit is passed over for the
+  next. A spoiler stays one. The others stay listed: too large, not copied, removed by staff, or of a forwarded message. Bulk deletes keep their transcript only.
+- **Deleted right after it was sent**: the upload waits until every file is copied or has failed, at most until a minute
+  after the message was sent.
+- **Many posts at once**: with more than 10 waiting in the channel, posts share messages, and one that does gets no files; nor do posts past 500 whose files wait.
+  The copies are on the dashboard all the same. One post's files are uploaded at a time, 20 seconds at most. What waits at a shutdown isn't uploaded.
+- **One channel for messages and the mod log**: Discord limits edits by channel, so a case post's edit there waits for the upload under
+  way, and the posts queued behind that edit wait with it, up to 20 seconds. None is lost.
+- **Who sees them**: whoever can read the log channel. An uploaded file stays there until someone deletes the post: *Remove file*,
+  **Delete data** and the retention don't reach it. A file removed before its upload isn't uploaded.
+- **Shadow** uploads only to the posts it makes, those in the mod log.
 
 ## Members
 
@@ -314,6 +333,8 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   text per message (Discord's limits). Under load several log entries therefore share one message. A
   post with content, a file or a ping, and one with more than 10 embeds, goes out on its own (split
   into messages of 10 embeds).
+- A feature may give up its post's own message when more than 10 posts wait in the channel (`MayShare`), and may edit a
+  message past the queue, when the edit takes long (`EditNow`): Logging does both for [files](#files-in-the-log-channel).
 - Each message has 30 seconds, including any wait for Discord's rate limit; a global wait longer
   than that fails the message unsent ([operations.md](operations.md#discord-rate-limits)).
 - At shutdown the bot first lets the modules finish (up to 10 s), then sends what is still queued (up
@@ -341,7 +362,7 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
 | Needed | For |
 |---|---|
 | View Channel in watched channels | receiving messages for the cache |
-| View Channel, Send Messages, Embed Links, Attach Files in log channels | posts and bulk-delete transcripts |
+| View Channel, Send Messages, Embed Links, Attach Files in log channels | posts, bulk-delete transcripts and deleted messages' files |
 | View Audit Log | mod action entries |
 | Message Content intent (privileged) | message text in the cache |
 | Server Members intent (privileged) | joins, leaves, member updates, and the member cache they diff against |

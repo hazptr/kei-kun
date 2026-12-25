@@ -35,6 +35,7 @@ const freshEdit = time.Minute
 // poster posts to log channels (logpost.Poster).
 type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
+	EditNow(ctx context.Context, channelID, messageID snowflake.ID, mu discord.MessageUpdate) error
 }
 
 // caches reads the client's caches: members for names, channels for a thread's parent and the
@@ -221,7 +222,8 @@ func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
 		}
 		out = append(out, Attachment{
 			ID: a.ID, Filename: a.Filename, URL: a.URL, ProxyURL: a.ProxyURL, Size: a.Size, ContentType: ct,
-			Animated: a.Flags&discord.AttachmentFlagIsAnimated != 0, Width: deref(a.Width), Height: deref(a.Height),
+			Animated: a.Flags.Has(discord.AttachmentFlagIsAnimated), Spoiler: a.Flags.Has(discord.AttachmentFlagIsSpoiler),
+			Width: deref(a.Width), Height: deref(a.Height),
 		})
 	}
 	return out
@@ -336,20 +338,29 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 		return err
 	}
 	var oldPtr *CachedMessage
+	var off []Attachment
 	copies := ""
 	if ok {
-		off := len(takenOff(&old, &cur)) > 0
-		if old.Content == cur.Content && !off {
+		off = takenOff(&old, &cur)
+		if old.Content == cur.Content && len(off) == 0 {
 			return err // embed unfurl, pin, ...: nobody changed the message
 		}
 		oldPtr = &old
-		if off && old.Copied && sc.record { // else no entry shows them
+		if len(off) > 0 && old.Copied && sc.record { // else no entry shows them
 			copies = s.copies.page(e.MessageID)
 		}
 	} else if !fresh {
 		return err
 	}
-	s.post(ctx, sc.logCh, EditEmbed(oldPtr, cur, e.Message.JumpURL(), copies, s.now()))
+	now := s.now()
+	s.postFiles(ctx, sc, e.MessageID, off, copies, func(files []Attachment, copies string) discord.Embed {
+		if oldPtr == nil {
+			return EditEmbed(nil, cur, e.Message.JumpURL(), copies, now)
+		}
+		o := *oldPtr
+		o.Attachments = files
+		return EditEmbed(&o, cur, e.Message.JumpURL(), copies, now)
+	})
 	return err
 }
 
@@ -374,15 +385,19 @@ func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) err
 	if !sc.logged || (ok && s.unlogged(m.AuthorID, m.AuthorBot)) {
 		return err
 	}
-	var mp *CachedMessage
 	copies := ""
-	if ok {
-		mp = &m
-	}
 	if m.Copied && sc.record { // else no entry shows them
 		copies = s.copies.page(e.MessageID)
 	}
-	s.post(ctx, sc.logCh, DeleteEmbed(mp, e.ChannelID, e.MessageID, copies, s.now()))
+	now := s.now()
+	s.postFiles(ctx, sc, e.MessageID, m.Attachments, copies, func(files []Attachment, copies string) discord.Embed {
+		if !ok {
+			return DeleteEmbed(nil, e.ChannelID, e.MessageID, copies, now)
+		}
+		d := m
+		d.Attachments = files
+		return DeleteEmbed(&d, e.ChannelID, e.MessageID, copies, now)
+	})
 	return err
 }
 

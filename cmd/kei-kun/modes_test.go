@@ -84,6 +84,13 @@ func (p *postLog) EnqueueEdit(context.Context, snowflake.ID, logpost.Edit) {
 	p.edits++
 }
 
+func (p *postLog) EditNow(context.Context, snowflake.ID, snowflake.ID, discord.MessageUpdate) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.edits++
+	return nil
+}
+
 // TestFeatureModes: featureBuild.feature builds a feature module as its mode says (ADR 0020 §1,
 // §4): Off, or with settings problems, its stand-in without calling build; On on the bot's
 // Discord access; Shadow on the write-refusing one, with EnterShadow, and a stand-in Down for a

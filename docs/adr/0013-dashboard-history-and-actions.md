@@ -970,7 +970,7 @@ Every slice that adds a list or a write is checked against these; its *Done* nam
 
 ### 16. Attachment copies
 
-As built, with what differs from this section: amendments `attachments` and `files-in-db`, 2026-12-24. The second replaces
+As built, with what differs from this section: amendments `attachments`, `files-in-db` and `log-files`, 2026-12-24. The second replaces
 the directory (*Storage*, *The store*) with the database.
 
 Discord's attachment files go from the CDN soon after their message is deleted, and every link
@@ -2075,3 +2075,19 @@ sections (§13) are amendments with their modules.
     *Remove file* therefore refuses what was stored: the same image uploaded in another file is another hash, as before. For a
     PNG that is the WebP's hash, so a removal ends when Discord encodes differently or the upload is kept, and one from before 00069 doesn't
     hold; hashing the upload too would download every PNG twice.
+- 2026-12-24, `log-files`: the post of a deleted message, or of files taken off one, shows the copies as uploaded files (§16;
+  replaces "No upload again" of `attachments`):
+  - **An edit adds them** to the post, which goes out first as before. Sent with the post, a slow or refused upload would hold up the
+    channel's queue, and after a timeout nobody knows whether a second try posts it twice. The edit is Logging's own job's, not
+    in the queue. Edits have a rate limit of their own at Discord, by channel: where messages and the mod log share one, a case post's edit
+    waits for an upload, and the posts behind it too, 20 seconds at most.
+  - **Every file has its entry in `attachments`**: Discord's Edit Message page says files are appended anyway, its reference only those
+    listed. The entry also carries the spoiler flag, which the name needn't show.
+  - **A message deleted before its files are stored** needs nothing special then: the edit waits until each file has a row, at most until a minute
+    after the message was sent.
+  - **Limits**: 10 files and 20 MiB together. Discord takes 20 MiB a file in any server and 25 MiB a request, so
+    one bound keeps to both, whatever the server's boost level: the larger files a boosted one takes stay a line.
+  - **A post with files needs a message of its own**, ten times the messages of posts that share one. So with more than 10 waiting they
+    share all the same, those that do without files: a burst of deletes loses no post for them.
+  - **Bulk deletes** keep the transcript only: a raid's files would flood the channel.
+  - **No setting**: *Attachment copies* covers it. Whoever reads the log channel sees the files, without `modlog.messages`, as they do the text.

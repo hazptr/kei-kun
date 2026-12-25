@@ -145,6 +145,66 @@ func TestOnPosted(t *testing.T) {
 	}
 }
 
+// TestMayShare: a post that may share a message gets its own, and its ID, unless more than ten posts wait:
+// then none waits longer for it.
+func TestMayShare(t *testing.T) {
+	t.Parallel()
+	for posts, want := range map[int][2]int{10: {10, 10}, 11: {2, 1}, 25: {7, 5}} { // messages, IDs
+		r := &discordtest.Rest{}
+		ids := 0
+		p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+		for range posts {
+			p.Enqueue(t.Context(), 5, logpost.Post{
+				Embeds: embeds(1), MayShare: true, OnPosted: func(context.Context, snowflake.ID) { ids++ },
+			})
+		}
+		p.Flush(t.Context())
+		if got := [2]int{len(r.Created()), ids}; got != want {
+			t.Errorf("%d posts: %v messages and IDs, want %v", posts, got, want)
+		}
+	}
+}
+
+// TestMayShareAlone: a post whose neighbour doesn't fit its message goes out alone, and gets the ID however many wait.
+func TestMayShareAlone(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	ids := 0
+	p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+	for range 12 {
+		p.Enqueue(t.Context(), 5, logpost.Post{
+			Embeds: []discord.Embed{embedOf(strings.Repeat("x", 4000))}, MayShare: true,
+			OnPosted: func(context.Context, snowflake.ID) { ids++ },
+		})
+	}
+	p.Flush(t.Context())
+	if n := len(r.Created()); n != 12 || ids != 12 {
+		t.Errorf("%d messages, %d IDs, want 12 of each", n, ids)
+	}
+}
+
+// TestEditNow: the edit is sent at once, pings nobody, and a failure is the caller's, not a failed post.
+func TestEditNow(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+	if err := p.EditNow(t.Context(), 5, 77, discord.MessageUpdate{Embeds: &[]discord.Embed{embedOf("a")}}); err != nil {
+		t.Fatal(err)
+	}
+	up := r.Updated()
+	if len(up) != 1 || up[0].ChannelID != 5 || up[0].MessageID != 77 ||
+		!reflect.DeepEqual(up[0].Update.AllowedMentions, &discord.AllowedMentions{}) {
+		t.Errorf("sent %+v", up)
+	}
+	r.Fail(discordtest.MethodUpdateMessage, errors.New("boom"))
+	if err := p.EditNow(t.Context(), 5, 77, discord.MessageUpdate{}); err == nil {
+		t.Error("a refused edit returned no error")
+	}
+	if h := p.Health(t.Context()); len(h.Problems) != 0 || h.Queues[0].Failed != 0 {
+		t.Errorf("health %+v", h)
+	}
+}
+
 func embedOf(desc string) discord.Embed { return discord.Embed{Description: desc} }
 
 // counted is an embed of 3100 characters, each part needed to pass 3000: two don't fit one

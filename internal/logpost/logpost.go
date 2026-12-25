@@ -50,6 +50,9 @@ const (
 	// maxFirst is how many First posts wait per channel, past maxQueue and maxQueueBytes; more
 	// are dropped ("first lane full").
 	maxFirst = 4
+	// maxAlone is how many posts may wait in a channel while one that MayShare still gets a message
+	// of its own.
+	maxAlone = 10
 	// maxFirstBytes is the most a First post may hold by its approximate size (Post.size), so
 	// the lane past the bounds holds at most maxFirst × maxFirstBytes per channel: room for one
 	// message of embeds at Discord's 6000 characters, at up to 4 bytes each.
@@ -81,6 +84,9 @@ type Post struct {
 	AllowedMentions *discord.AllowedMentions
 	// OnPosted, if set, gets the ID of the first message sent for this post.
 	OnPosted func(ctx context.Context, messageID snowflake.ID)
+	// MayShare lets a post with OnPosted share a message like one without it while more than
+	// maxAlone posts wait in the channel, so that it holds up no other; if it does share one, OnPosted isn't called.
+	MayShare bool
 	// First queues the post ahead of the channel's waiting posts (behind the message being sent
 	// and earlier First posts), never coalesced, past the queue's count and byte bounds, up to 4
 	// waiting per channel; a fifth is dropped ("first lane full"), as is one with files ("first
@@ -112,9 +118,10 @@ func (p *Post) empty() bool {
 }
 
 // coalescable reports whether p may share a message with its neighbours: embeds only, no more
-// than fit in one message, and nothing that needs its own message.
-func (p *Post) coalescable() bool {
-	return p.edit == nil && !p.First && p.Content == "" && len(p.Files) == 0 && p.AllowedMentions == nil && p.OnPosted == nil &&
+// than fit in one message, and nothing that needs its own message. busy: more than maxAlone wait.
+func (p *Post) coalescable(busy bool) bool {
+	return p.edit == nil && !p.First && p.Content == "" && len(p.Files) == 0 && p.AllowedMentions == nil &&
+		(p.OnPosted == nil || busy && p.MayShare) &&
 		len(p.Embeds) > 0 && len(p.Embeds) <= maxEmbeds
 }
 
@@ -443,8 +450,8 @@ func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 // coalesce returns the next post to send from the front of the queue and how many queued posts
 // it stands for: consecutive coalescable posts merged while they fit in one message.
 func coalesce(posts []queued) (Post, int) {
-	first := posts[0].post
-	if !first.coalescable() {
+	first, busy := posts[0].post, len(posts) > maxAlone
+	if !first.coalescable(busy) {
 		return first, 1
 	}
 	merged := Post{Embeds: slices.Clone(first.Embeds)}
@@ -453,11 +460,14 @@ func coalesce(posts []queued) (Post, int) {
 	for ; n < len(posts); n++ {
 		next := &posts[n].post
 		c := embedChars(next.Embeds)
-		if !next.coalescable() || len(merged.Embeds)+len(next.Embeds) > maxEmbeds || chars+c > maxEmbedChars {
+		if !next.coalescable(busy) || len(merged.Embeds)+len(next.Embeds) > maxEmbeds || chars+c > maxEmbedChars {
 			break
 		}
 		merged.Embeds = append(merged.Embeds, next.Embeds...)
 		chars += c
+	}
+	if n == 1 {
+		return first, 1 // with its OnPosted
 	}
 	return merged, n
 }
@@ -578,6 +588,19 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 	}
 	p.record(true)
 	return true
+}
+
+// EditNow changes a message sent earlier at once, on the caller's goroutine: for an edit that takes long,
+// such as one that uploads files, which would hold up the channel's posts in their queue. The message
+// stays as it is when it fails, so that is the caller's to log and counts as no failed post.
+func (p *Poster) EditNow(ctx context.Context, channelID, messageID snowflake.ID, mu discord.MessageUpdate) error {
+	if mu.AllowedMentions == nil {
+		mu.AllowedMentions = &discord.AllowedMentions{}
+	}
+	if _, err := p.rest.UpdateMessage(channelID, messageID, mu, rest.WithCtx(ctx)); err != nil {
+		return fmt.Errorf("edit log post %d: %w", messageID, err)
+	}
+	return nil
 }
 
 // record counts a message, sent or failed.

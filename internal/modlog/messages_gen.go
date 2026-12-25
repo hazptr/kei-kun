@@ -32,11 +32,11 @@ func msgCapRemoveFiles() core.Msg {
 	}
 }
 
-// msgCapRemoveFilesHelp: "Delete a file's copies. The same file is never copied again."
+// msgCapRemoveFilesHelp: "Delete the bot's copies of a file. The same file is never copied again."
 func msgCapRemoveFilesHelp() core.Msg {
 	return core.Msg{
 		ID:      "modlog.cap_remove_files_help",
-		Pattern: "Delete a file's copies. The same file is never copied again.",
+		Pattern: "Delete the bot's copies of a file. The same file is never copied again.",
 	}
 }
 

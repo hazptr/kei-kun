@@ -670,7 +670,7 @@
         {
           "id": "modlog.files.remove",
           "label": "Remove copied files",
-          "help": "Delete a file's copies. The same file is never copied again.",
+          "help": "Delete the bot's copies of a file. The same file is never copied again.",
           "default": {
             "groups": [],
             "roles": [],

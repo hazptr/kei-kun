@@ -72,6 +72,7 @@ func features() []settings.Feature {
 type writer interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 	EnqueueEdit(ctx context.Context, channelID snowflake.ID, e logpost.Edit)
+	EditNow(ctx context.Context, channelID, messageID snowflake.ID, mu discord.MessageUpdate) error
 }
 
 // discordOut is what a feature module changes Discord through: the client's REST and the bot's

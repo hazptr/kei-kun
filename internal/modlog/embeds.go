@@ -26,9 +26,14 @@ const maxTranscript = 1 << 20
 // NewAccountAge flags joins from accounts younger than this.
 const NewAccountAge = 7 * 24 * time.Hour
 
+// attachmentLines lists files by name, link and size, those uploaded with the post without the link.
 func attachmentLines(atts []Attachment) string {
 	var b strings.Builder
 	for _, a := range atts {
+		if a.Uploaded {
+			fmt.Fprintf(&b, "%s (%s)\n", discordfmt.Escape(a.Filename), humanSize(a.Size))
+			continue
+		}
 		fmt.Fprintf(&b, "[%s](%s) (%s)\n", discordfmt.Escape(a.Filename), a.URL, humanSize(a.Size))
 	}
 	return discordfmt.Truncate(b.String(), maxFieldValue)
@@ -75,7 +80,7 @@ func addCopies(e discord.Embed, copies string) discord.Embed {
 	return e
 }
 
-// DeleteEmbed logs a deleted message. m is nil when it wasn't cached; copies is the page that shows
+// DeleteEmbed logs a deleted message, listing the files its post doesn't carry. m is nil when it wasn't cached; copies is the page that shows
 // the copies of its files, "" for none.
 func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies string, now time.Time) discord.Embed {
 	e := discord.NewEmbed().
@@ -88,8 +93,8 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies str
 	}
 	e = e.WithDescription(fmt.Sprintf("%s in <#%d>, sent %s\n%s",
 		discordfmt.UserLine(m.AuthorID, m.AuthorTag), channelID, discordfmt.Relative(m.CreatedAt), discordfmt.Quote(m.Content, maxDescription-200)))
-	if len(m.Attachments) > 0 {
-		e = e.AddField("Attachments", attachmentLines(m.Attachments), false)
+	if left := slices.DeleteFunc(slices.Clone(m.Attachments), func(a Attachment) bool { return a.Uploaded }); len(left) > 0 {
+		e = e.AddField("Attachments", attachmentLines(left), false)
 	}
 	return addCopies(e, copies)
 }

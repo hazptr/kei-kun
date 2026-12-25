@@ -165,6 +165,11 @@ func (p *posts) EnqueueEdit(_ context.Context, ch snowflake.ID, _ logpost.Edit) 
 	p.edits = append(p.edits, ch)
 }
 
+func (p *posts) EditNow(ctx context.Context, ch, _ snowflake.ID, _ discord.MessageUpdate) error {
+	p.EnqueueEdit(ctx, ch, logpost.Edit{})
+	return nil
+}
+
 // sharedSource is a shared settings source whose mod log can change.
 type sharedSource struct {
 	mu  sync.Mutex
@@ -195,13 +200,19 @@ func TestShadowPoster(t *testing.T) {
 	p.Enqueue(ctx, 9, logpost.Post{}) // the message log
 	p.EnqueueEdit(ctx, 5, logpost.Edit{})
 	p.EnqueueEdit(ctx, 6, logpost.Edit{})
+	if err := p.EditNow(ctx, 5, 1, discord.MessageUpdate{}); err != nil {
+		t.Error(err)
+	}
+	if err := p.EditNow(ctx, 9, 1, discord.MessageUpdate{}); !errors.Is(err, modes.ErrShadow) {
+		t.Errorf("edit outside the mod log: %v, want ErrShadow", err)
+	}
 	src.set(6)
 	p.Enqueue(ctx, 5, logpost.Post{})
 	p.Enqueue(ctx, 6, logpost.Post{})
 	src.set(0)
 	p.Enqueue(ctx, 0, logpost.Post{})
 	p.Enqueue(ctx, 6, logpost.Post{})
-	if !slices.Equal(inner.posts, []snowflake.ID{5, 6}) || !slices.Equal(inner.edits, []snowflake.ID{5}) {
+	if !slices.Equal(inner.posts, []snowflake.ID{5, 6}) || !slices.Equal(inner.edits, []snowflake.ID{5, 5}) {
 		t.Errorf("passed posts %v, edits %v", inner.posts, inner.edits)
 	}
 }

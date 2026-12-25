@@ -119,12 +119,14 @@ type copier struct {
 	started  time.Time
 	log      *slog.Logger
 	batch    int32
+	posts    poster
 
-	jobs  chan copyJob
-	rate  byteRate
-	quota *authorQuota
-	free  func(ctx context.Context) (int64, error)         // bytes free on the database's disk
-	wait  func(ctx context.Context, d time.Duration) error // tests replace it so they don't wait
+	jobs    chan copyJob
+	uploads chan upload // uploads.go
+	rate    byteRate
+	quota   *authorQuota
+	free    func(ctx context.Context) (int64, error)         // bytes free on the database's disk
+	wait    func(ctx context.Context, d time.Duration) error // tests replace it so they don't wait
 
 	evicting sync.Mutex // held by the one eviction pass running
 
@@ -139,9 +141,9 @@ type copier struct {
 
 func newCopier(s *Module, cfg CopyConfig) *copier {
 	return &copier{
-		cfg: cfg, settings: s.settings, db: s.db, self: s.self, now: s.now, started: s.now(), log: s.log, batch: purgeBatch,
+		cfg: cfg, settings: s.settings, db: s.db, self: s.self, now: s.now, started: s.now(), log: s.log, batch: purgeBatch, posts: s.posts,
 		recorded: func(id snowflake.ID) bool { return s.scope(id).record },
-		jobs:     make(chan copyJob, copyQueueMax), quota: newAuthorQuota(quotaAuthors),
+		jobs:     make(chan copyJob, copyQueueMax), uploads: make(chan upload, uploadQueueMax), quota: newAuthorQuota(quotaAuthors),
 		free: func(ctx context.Context) (int64, error) { return freeDisk(ctx, cfg.DB) }, wait: waitFor,
 	}
 }
@@ -202,10 +204,10 @@ func (c *copier) offer(ctx context.Context, j copyJob) {
 	}
 }
 
-// coreJobs are the copies' jobs: the start's look at what is there, and the workers.
+// coreJobs are the copies' jobs: the start's look at what is there, the uploads and the workers.
 func (c *copier) coreJobs() []core.Job {
-	jobs := make([]core.Job, 0, 1+copyWorkers)
-	jobs = append(jobs, core.Job{Name: "copies", Run: c.start})
+	jobs := make([]core.Job, 0, 2+copyWorkers)
+	jobs = append(jobs, core.Job{Name: "copies", Run: c.start}, core.Job{Name: "uploads", Run: c.upload})
 	for i := range copyWorkers {
 		jobs = append(jobs, core.Job{Name: fmt.Sprintf("copy-%d", i+1), Run: c.work})
 	}

@@ -213,7 +213,7 @@ func (d *dispatcher) OnEvent(ev bot.Event) {
 // RunPurge runs the module's purge job (hourly) until ctx ends.
 func (d *dispatcher) RunPurge(ctx context.Context, _ time.Duration) {
 	jobs := d.m.Jobs()
-	if len(jobs) != 3+copyWorkers || jobs[0].Name != "purge" || jobs[1].Name != "settle" {
+	if len(jobs) != 4+copyWorkers || jobs[0].Name != "purge" || jobs[1].Name != "settle" {
 		d.tb.Errorf("jobs = %+v, want purge, settle and the copies'", jobs)
 		return
 	}

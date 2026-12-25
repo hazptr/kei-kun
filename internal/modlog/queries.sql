@@ -343,7 +343,7 @@ LIMIT sqlc.arg(lim);
 
 -- name: CopiesOf :many
 -- The rows of these attachments.
-SELECT attachment_id, message_id, state, size, content_type
+SELECT attachment_id, message_id, state, size, content_type, filename, sha256
 FROM attachment_copies
 WHERE attachment_id = ANY(sqlc.arg(ids)::bigint[]);
 

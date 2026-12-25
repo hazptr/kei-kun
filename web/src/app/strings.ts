@@ -400,7 +400,8 @@ const messages = {
   "messages.tapToLoad": "Tap to load",
   "messages.removeFile": "Remove file: {name}",
   "messages.removeFileTitle": "Remove {name}?",
-  "messages.removeFileText": "Every copy of this file goes, and it is never copied again.",
+  "messages.removeFileText":
+    "The bot's copies go, and the file is never copied again. Posts in log channels stay.",
   "messages.remove": "Remove",
   "messages.cancel": "Cancel",
   "messages.more": "More",

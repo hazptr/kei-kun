@@ -23,7 +23,7 @@ func (q *Queries) BlankMemberEvents(ctx context.Context, db DBTX, userID int64) 
 }
 
 const copiesOf = `-- name: CopiesOf :many
-SELECT attachment_id, message_id, state, size, content_type
+SELECT attachment_id, message_id, state, size, content_type, filename, sha256
 FROM attachment_copies
 WHERE attachment_id = ANY($1::bigint[])
 `
@@ -34,6 +34,8 @@ type CopiesOfRow struct {
 	State        string
 	Size         *int64
 	ContentType  *string
+	Filename     string
+	Sha256       []byte
 }
 
 // The rows of these attachments.
@@ -52,6 +54,8 @@ func (q *Queries) CopiesOf(ctx context.Context, db DBTX, ids []int64) ([]CopiesO
 			&i.State,
 			&i.Size,
 			&i.ContentType,
+			&i.Filename,
+			&i.Sha256,
 		); err != nil {
 			return nil, err
 		}

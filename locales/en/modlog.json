@@ -186,7 +186,7 @@
   "@cap_remove_files": {
     "description": "Capability label (modlog.files.remove): delete the copy of a file for good."
   },
-  "cap_remove_files_help": "Delete a file's copies. The same file is never copied again.",
+  "cap_remove_files_help": "Delete the bot's copies of a file. The same file is never copied again.",
   "@cap_remove_files_help": {
     "description": "Capability help (modlog.files.remove)."
   },
