@@ -528,7 +528,7 @@ func TestCSRF(t *testing.T) {
 
 // TestCSRFMultipart: a route registered with RawOpts.Multipart takes a multipart/form-data body
 // through the real session and CSRF checks, which still need the same-origin fetch and the
-// token; every other route still refuses one (ADR 0006 Amendments, emoji-steal).
+// token; every other route still refuses one (ADR 0006 §11).
 func TestCSRFMultipart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", provider{name: "files", title: "Files", api: func(r *webapi.Router) {

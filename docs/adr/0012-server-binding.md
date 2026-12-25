@@ -19,7 +19,7 @@ Today the server is bootstrap configuration:
   audit rows are keyed by it), `dashboard.NewAccess` and disgo's member chunking filter
   (`MemberChunkingFilterIncludeGuildIDs`). Modules that act take the guild from the event.
 - The invite link carries `guild_id` and `disable_guild_select=true` (ADR 0009); `/api/setup` serves
-  it signed out (ADR 0006, `perms-web`).
+  it signed out (ADR 0006 §3).
 - Every feature table is keyed by `guild_id` (settings, cases, scheduler, modlog, antispam,
   dashboard, and the planned feature tables).
 
@@ -462,20 +462,18 @@ Recorded here, applied to ADR 0004 as an amendment by slice 3a.
 - **Admin CLI**: the CLI reads the bound server from `binding` and `DATABASE_URL` from the
   environment; unbound, every command fails with `not bound (bot not added yet)`.
 
-## Amendment to ADR 0006
-
-Recorded here, applied to ADR 0006 as an amendment by slice 4 (the app's screens by slice 5).
+## What it adds to ADR 0006
 
 - **Setup variant** (§13): `dashboard.NewSetup` serves the static files, `/favicon.png`,
   `/api/setup` and `/api/brand` while the bot is unbound (§4 here); every other `/api` route is
   `401`, `/auth/login` and `/auth/callback` redirect to `/`. It runs on
   the setup host; the full dashboard replaces it on the same address once bound.
-- **`/api/setup`** (`perms-web`): gains `bound` and `publicBot`; `inviteUrl` is the setup link while
+- **`/api/setup`** (§3): gains `bound` and `publicBot`; `inviteUrl` is the setup link while
   unbound and private, and absent while public.
-- **The app** (`perms-web`): the signed-out screen adds `Public Bot on` and `Bot not added` (§4 here).
+- **The app**: the signed-out screen adds `Public Bot on` and `Bot not added` (§4 here).
 - **Sessions** (§4): found by `token_hash` and the bound server; the sweep deletes expired sessions of
   every guild (slice 1b), so a previous server's sessions don't stay.
-- **Why the link may be public** (`perms-web`): also covers the setup link (§6 here).
+- **Why the link may be public** (§3): also covers the setup link (§6 here).
 
 ## Amendment to ADR 0009
 
@@ -614,11 +612,9 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
   an empty or wrong database leaves its server); a run on a test application: setup mode, an add
   binds without restart.
 - **4. `bind-dashboard`**, after 3c: `dashboard.NewSetup`, its routes, `Setup.Bound` and
-  `Setup.PublicBot`, the setup host's dashboard, tygo types regenerated. ADR 0006's amendment
-  applied but for the app's screens. *Done*: the `dashboard` tests, the handoff lifecycle test,
+  `Setup.PublicBot`, the setup host's dashboard, tygo types regenerated. *Done*: the `dashboard` tests, the handoff lifecycle test,
   `generate-check`.
-- **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings; ADR 0006's
-  amendment gains the app's screens. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
+- **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
   the built image recorded in the branch description.
 - **6. `bind-unbind`** (not built yet; break-glass CLI, [ADR 0019](0019-dashboard-first.md) §2),
   after 3a (useful once 3c lands; before it, the next start exits `not bound`): `kei-kun unbind`.

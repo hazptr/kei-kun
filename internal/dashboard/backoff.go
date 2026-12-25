@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The failure backoff (ADR 0006, signin-backoff amendment): failLimit failed callbacks from one
+// The failure backoff (ADR 0006 §6): failLimit failed callbacks from one
 // client address within failWindow block its sign-in for firstBlock; a block starting within
 // blockMemory of the last one's end lasts twice as long, up to maxBlock.
 const (

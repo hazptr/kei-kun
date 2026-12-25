@@ -114,7 +114,7 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
 - A bot that isn't in the server runs Degraded and registers its commands when invited. With no
   guild reachable, the log is the only reliable place for the link: `/status` needs the commands and
   dashboard sign-in needs the server.
-  (Amended by ADR 0006's `perms-web` amendment: with the dashboard on, its sign-in screen offers
+  (ADR 0006 §3: with the dashboard on, its sign-in screen offers
   the link too, through the public `/api/setup`.)
 - A new module that calls Discord declares its permissions, pins them in a test and adds its constant
   to `requiredPermissions`; `TestBuildHost` fails if it doesn't.

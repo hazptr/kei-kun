@@ -53,7 +53,7 @@ func (d *Dashboard) static(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name string, asset bool) {
 	root, ok := d.openWeb()
 	if !ok {
-		// The page names no path; the health row does (ADR 0006 amendment).
+		// The page names no path; the log does (ADR 0006 §9).
 		d.writeText(w, r, http.StatusServiceUnavailable, msgPageNotBuilt())
 		return
 	}

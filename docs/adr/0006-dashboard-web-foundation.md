@@ -1,1265 +1,192 @@
 # 0006. Dashboard web foundation: Go JSON API and a React SPA
 
-- Status: Accepted (2026-12-12)
+- Status: Accepted
 - Date: 2026-12-12
 - Deciders: the maintainer
 
 ## Context
 
-Slice D1 gives the staff dashboard its foundation: an HTTP server in the bot's binary, Discord login,
-sessions, staff access, CSRF protection, security headers, an audit trail, health, and the app shell
-the later pages live in. D2 (settings page) through D7 (levels) add pages on top and must not need to
-change it.
+Staff need a web dashboard: settings, history, actions. It is the only part of the bot that faces the internet and the only
+one that isn't Go, so sign-in, access, HTTP security, the audit trail and the front-end toolchain are decided here, once, for
+every page.
 
-What is decided already:
-
-- **ADR 0001 §3** said the dashboard would be server-rendered Go templates with htmx and no JavaScript
-  build chain. **The maintainer has changed that (2026-12-12): the dashboard is a single-page app in
-  Vite + React + TypeScript**, served next to a JSON API by the same binary in the same container.
-  This ADR records that change; on acceptance ADR 0001 gets an amendment pointing here for its
-  dashboard clause and its "no JavaScript build chain" consequence.
-- **ADR 0003**: modules plug into `host` through optional capabilities; "dashboard pages are a new
-  optional interface declared by the web package, under `/m/<name>/`; health comes from
-  `ModuleHealth`". `main` starts no goroutines of its own; a `Worker`'s jobs run on the host, which
-  cancels them first at `Shutdown` and waits for them within its 10 s drain.
-- **ADR 0004**: the dashboard is the main settings editor, through `settings.Group` (`Snapshot`,
-  `Check`, `Set`, `History`, `Defaults`, `FormatText`/`ParseText`), auditing `via = 'dashboard'` with
-  the staff member as `actor_id`. It sits in the **Editors** layer next to `settingscli`: imports
-  shared packages only, imported only by `cmd/kei-kun`. Decision 2: the guild owner and members with
-  Administrator always get in, so invalid `shared` settings never lock staff out.
-- **The staff rule** is being moved into `core` for the whole bot (branch `generic-staff`, in
-  progress): `core.Shared.IsStaff(core.Member)`, true for the guild owner, a member with
-  Administrator, or a member with a role in `shared.staff_roles`; no other permission makes anyone
-  staff. The dashboard uses that rule and defines none of its own.
-- **The maintainer's decisions** (12-11, 12-12): Discord OAuth2 login; access for staff, rechecked
-  during the session; sessions in Postgres with HttpOnly cookies; CSRF protection; strict security
-  headers and a CSP without inline script; every dashboard edit audited; Go keeps authentication,
-  authorisation, audit and all settings validation, and the settings forms are generated from the Go
-  specs; Tailwind and shadcn/ui; the SPA is built in a Node stage of the Dockerfile into a directory of
-  the image, which the binary serves (no `go:embed`); the review decisions of 12-12 folded in below.
-  Built and tested locally first (listening on 127.0.0.1, Discord redirect URI on localhost); later
-  published through a TLS-terminating reverse proxy in compose with no code change. Deployment
-  specifics stay out of this repository.
-
-Today the bot opens no port (the container probe reads a file), the repository has no JavaScript,
-and CI, the lint gate and the pre-commit hook are Go-only. D1 is the first code that faces the
-internet and the first non-Go toolchain, so both are set here, once, for every later page.
-
-Out of scope: the settings page and every other content page (D2–D7, though §8 fixes the settings API
-shape D2 implements), the reverse proxy and its compose service.
+The bot is one process with one database, serving one server. Moderation must not depend on the dashboard. A feature's data
+may be queried only by the package that owns it ([ADR 0003](0003-module-architecture.md)), and settings are validated in Go
+([ADR 0004](0004-settings-in-database.md)).
 
 ## Options
 
-**A. Package layout (Go).**
-1. *One `dashboard` package holding every API endpoint, later slices included*: D4–D7 endpoints need
-   feature data (tags, levels) that only the owning feature may query (ADR 0003 §4), and an Editor
-   can't import a feature.
-2. *A server package plus an API contract providers implement*: the server (Editor layer) owns HTTP,
-   auth and static files; a small shared package declares how endpoints are contributed, so a feature
-   serves its own data without importing the server.
-
-**B. Router.** (1) *stdlib `http.ServeMux`*: no dependency; its precedence rules make some pattern
-pairs conflict (a panic at registration), so the patterns are fixed in §3. (2) *chi*: route groups for
-what a few wrapper functions do. (3) *An OpenAPI framework (huma)*: see F.
-
-**C. Discord's view of the member** (for the staff check).
-1. *OAuth scope `guilds.members.read`*: role IDs but not role permissions or the owner, so
-   Administrator still needs the bot's view; the user token must be stored (encrypted) and refreshed
-   for rechecks; a broader consent screen.
-2. *Scope `identify` only; member and guild through the bot's REST client*: the user token is used
-   once, for `/users/@me`, and dropped. Works with the gateway down; two REST calls per check on the
-   bot's rate limits.
-3. *`identify`, then the bot's gateway cache*: empty until READY and member chunking, stale while
-   disconnected.
-
-**D. Session state.** (1) *Signed or encrypted cookies*: a key to configure and rotate, no
-server-side revocation. (2) *Opaque random token in an HttpOnly cookie, row in Postgres keyed by its
-hash*: no key, revocable, a database leak yields no usable token.
-
-**E. Login flow state** (state, PKCE verifier, where to land). (1) *A table row per login, the state
-in a cookie*: single use enforced by the database, but a table, a row cap and a per-client limiter to
-keep strangers from filling it. (2) *All of it in one sealed HttpOnly cookie*: nothing stored, nothing
-for strangers to fill; the cookie is cleared at the callback and Discord's codes are single use.
-
-**F. TypeScript API types from Go.**
-1. *tygo*: generates TS declarations from Go types (structs, constants, generics), configured per
-   package and file, run with `go run` at a pinned version like sqlc. Go stays the source of truth and
-   regenerating needs no Node. It types payloads, not endpoints.
-2. *OpenAPI from Go (huma), then openapi-typescript*: endpoint-level typing, but huma becomes the
-   HTTP framework (routing, validation, errors), overlapping every middleware decision below, and the
-   second step needs Node, so a Go-only change to an API type couldn't be checked without it.
-3. *coder/guts*: a library for the same job as tygo; we would write and maintain the generator.
-4. *Hand-written TS types*: drift found only at run time.
-
-**G. CSRF for an SPA** (beside `SameSite` and Go's fetch-metadata check).
-1. *Double-submit cookie*: a JS-readable cookie echoed in a header. A second cookie, and without
-   signing it falls to a sibling subdomain writing the cookie (cookie tossing).
-2. *A custom header carrying a session-bound token*: the SPA gets the token from `GET /api/me` and
-   sends it on every unsafe request. A cross-site form can't set a header, a cross-origin `fetch` with
-   one needs a CORS preflight the server never grants, and the value is tied to the session even if an
-   endpoint is ever wrongly opened to CORS. No readable cookie.
-3. *A constant custom header (`X-Requested-With`)*: stops forms and preflights, but nothing ties the
-   request to the session.
-
-**H. Where the built SPA lives.**
-1. *`go:embed` in the binary*: one artifact, but `go build` and every Go test then need the built
-   assets (or a committed placeholder, or a build tag choosing between the two), so Go-only work
-   depends on Node or on a placeholder that can ship by mistake.
-2. *A directory in the image, served by the binary from a configured path*: the Dockerfile's Node
-   stage builds into it; `go build` and the Go tests never need Node or built assets (tests use a
-   temp-dir fixture); binary and assets still come from the same commit in the same image; the
-   directory could be served by a CDN or a Pages deploy later with no binary change.
-
-**I. Styles under the CSP.** (1) *`style-src 'self'` plus a per-response nonce*: the server rewrites
-`index.html` per response, the shell hands the nonce to every library that inserts `<style>` (Radix
-scroll lock, sonner, vaul each have their own way or none), and a static host can't serve the files.
-(2) *`style-src 'self' 'unsafe-inline'`*: injected style is tolerated. Style injection can restyle the
-page and, with attribute selectors, leak attribute values to an allowed image origin; it can't run
-code. Script stays strict either way.
-
-**J. Front-end toolchain.** *Package manager*: npm (bundled with Node) or pnpm (strict
-`node_modules`, no phantom dependencies, dependency build scripts off unless allowed, a minimum release
-age for new versions). *Lint and format*: ESLint + typescript-eslint + Prettier (largest rule set;
-several packages and plugin graphs to keep in step) or Biome (one tool for lint, format and import
-order, one dependency, includes the React hooks rules and type-aware checks such as floating
-promises).
-
-**Do nothing:** settings change only through the CLI and a restart; D2–D7 can't start.
+| Question | Chosen | Rejected |
+|---|---|---|
+| Pages | A single-page app on a JSON API | *Go templates with htmx* |
+| Packages | A server, and a contract that sections implement | *One package with every endpoint*: it would query other features' data |
+| Router | `http.ServeMux` | *chi*: a dependency for a few wrappers. *huma*: takes over routing, validation and errors |
+| The member's roles | Scope `identify`, then the bot's REST client | *Scope `guilds.members.read`*: no permissions or owner, and a user token to keep. *The gateway's cache*: empty at start, stale while disconnected |
+| Sessions | A random token, its hash in Postgres | *Signed cookies*: a key to configure, no revocation |
+| Sign-in state | A sealed cookie | *A table row*: strangers can fill it |
+| CSRF | A header with a token bound to the session | *Double-submit cookie*: a sibling subdomain can write it. *A constant header*: not tied to the session |
+| Built app | A directory in the image | *`go:embed`*: every Go build and test needs Node or a placeholder that can ship by mistake |
+| Inline styles | Allowed | *A nonce*: rewrites `index.html` per response, and each library inserts styles its own way |
+| API types | tygo, from Go | *OpenAPI*: needs huma, and Node to check a Go change. *guts*: a generator to maintain. *By hand*: drift |
+| Tools | pnpm and Biome | *npm*: phantom dependencies, build scripts run. *ESLint and Prettier*: several packages to keep in step |
 
 ## Decision
 
-A2, B1, C2, D2, E2, F1 (tygo), G2, H2, I2, pnpm and Biome; React, Tailwind and shadcn/ui as the
-maintainer chose. The details below are what the code is checked against.
-
 ### 1. Layout
 
-| Path | Layer | Holds |
-|---|---|---|
-| `internal/webapi` | shared (Go) | The API contract: `Provider`, `Router`, the typed registrations, the raw-handler escape hatch, `Error` and `FieldError`, `Viewer` and its request accessors, `SetAuditSummary`, the JSON encoder rules (§2). No server, auth or SQL. Imports `core` and the standard library. |
-| `internal/dashboard` | Editor (Go) | The server: config, the `dashboard` module (`Worker`, `Reporter`), `http.Server`, the `ServeMux`, middleware (recover, headers, host check, log, timeout, body limit, session, access, CSRF, audit), OAuth login and logout, sessions and the audit trail (owner of `dashboard_sessions` and `dashboard_audit`), the static file server and SPA fallback, `/api/me`, `/api/status`, and mounting every provider. |
-| `web/` | front end | The SPA: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `biome.json`, `vite.config.ts`, `index.html`, `src/` (`app/` shell, router and API client, `api/gen/` generated types, `components/ui/` shadcn components, `sections/<name>/` one folder per section). |
+- **`internal/webapi`** is the contract. Any feature may import it; it has no server, sign-in or SQL.
+- **`internal/dashboard`** is the server, **`internal/settingsapi`** the settings section, **`web/`** the app.
+- Only `cmd/kei-kun` builds the editors (`dashboard`, `settingsapi` and the settings CLI); no other package may import them.
 
-- `internal/dashboard` is one package, as `host` is; files by concern (`server.go`, `mux.go`,
-  `middleware.go`, `headers.go`, `static.go`, `oauth.go`, `loginstate.go`, `access.go`,
-  `sessions.go`, `csrf.go`, `audit.go`, `mount.go`, `queries.sql`, `queries.go`).
-- depguard gains `editors-from-main`: `internal/dashboard`, `internal/settingscli` and (from D2)
-  `internal/settingsapi` are denied to `internal/**` outside tests, as `host` is. `internal/webapi`
-  is a shared package any feature may import.
+### 2. Sections
 
-### 2. How sections plug in
+- **A section is a `webapi.Provider`**: endpoints under `/api/m/<name>/`, pages under `/m/<name>/`. `main` lists them in menu
+  order; the host doesn't know them.
+- **Every route names the capability it needs** ([ADR 0018](0018-access-control.md)), and the section names the one that
+  views it. A route without one, a duplicate or a conflicting pattern is an error at start, never a panic.
+- **The method carries the rules.** `Get` and `Query` (a `POST` that changes nothing) aren't audited and force no access
+  check. `Post`, `Patch` and `Delete` are audited (§4) and force one (§7). `Raw` is for what JSON can't carry.
+- **Wire types are declared per section**, in its `api.go`: no internal type goes on the wire. An empty list is `[]`, never
+  `null`; unknown members in a request are refused.
+- **One envelope for failures**: `code`, `message`, `fields`, and a request ID for internal errors, whose cause is only
+  logged. Clients branch on `code` alone ([ADR 0007](0007-internationalisation.md) §6).
+- **A section changes data through its owner**, with the viewer as the author.
+- **In the app, a section is a folder** under `web/src/sections/`, found at build time, so adding one edits no shell file.
+  The menu has the sections `/api/me` lists, which are the ones the viewer may open.
 
-A *section* is one provider's endpoints under `/api/m/<name>/` and its pages under `/m/<name>/` in
-the SPA.
+### 3. Routes
 
-```go
-package webapi
-
-// Provider contributes a dashboard section. main collects
-// providers and hands them to the dashboard; it is not a
-// host capability. Endpoints mount under /api/m/<Name()>/.
-type Provider interface {
-	Name() string  // [a-z0-9-], unique; a module's Name()
-	Title() string // navigation heading
-	API(r *Router)
-}
-
-// Admin returns a router whose routes require an Admin
-// viewer (owner or Administrator); others get 403.
-func (r *Router) Admin() *Router
-
-// Get registers a GET endpoint, path relative to the
-// section ("/cases/{id}"); the result is sent as JSON.
-func Get[Resp any](r *Router, path string,
-	h func(r *http.Request) (Resp, error))
-
-// Query registers a POST that changes nothing (a search, a
-// validation preview): CSRF-checked, not audited, no forced
-// access recheck.
-func Query[Req, Resp any](r *Router, path string,
-	h func(r *http.Request, req Req) (Resp, error))
-
-// Post, Patch and Delete change state: CSRF-checked, access
-// rechecked if older than 30 s, audited (§4). The body is
-// decoded into Req, unknown members refused.
-func Post[Req, Resp any](r *Router, path string,
-	h func(r *http.Request, req Req) (Resp, error))
-func Patch[Req, Resp any](...)
-func Delete[Resp any](...)
-
-// Raw registers a plain handler for what JSON can't carry
-// (a download, a file import). Same session, access, CSRF
-// and audit rules by method; o sets a body limit or marks
-// an unsafe method as a Query.
-func Raw(r *Router, method, path string, h http.Handler, o RawOpts)
-
-// SetAuditSummary attaches a one-line summary to the
-// request's audit row ("set antispam.shadow = false").
-func SetAuditSummary(r *http.Request, s string)
-
-// Error is a failure the user sees: Status 4xx, a stable
-// Code ("conflict", "validation", "not_found"), a message,
-// and per-field problems.
-type Error struct {
-	Status int
-	Code   string
-	Msg    string
-	Fields []FieldError
-}
-
-// FieldError is core.FieldError on the wire.
-type FieldError struct {
-	Field string `json:"field"` // "" for the whole group
-	Msg   string `json:"msg"`
-}
-
-type Viewer struct {
-	UserID snowflake.ID
-	Name   string
-	Admin  bool // the guild owner or Administrator
-}
-func ViewerOf(r *http.Request) Viewer
-func WithViewer(ctx context.Context, v Viewer) context.Context // dashboard and tests
-```
-
-- **Collected by `main`, not the host.** `main` passes the providers to `dashboard.New` in navigation
-  order, as it declares the chain. A module with pages (tags in D4) implements `webapi.Provider`
-  beside its `core` capabilities; the host never looks for it. An editor with pages (the settings API
-  in D2, package `internal/settingsapi`, an Editor like `settingscli`) is built in `main` and listed
-  the same way. A module replaced by `settings.Unavailable` isn't listed, so its section is absent
-  from `/api/me` and the SPA shows it as unavailable; its settings stay editable on D2's page.
-- **Admin-only routes.** `r.Admin()` gives a sub-router whose routes refuse a non-Admin viewer with
-  `403` code `admin_only`; a provider may put all of its routes there. `/api/me` tells the SPA whether
-  the viewer is Admin, to hide what it can't use (the server still refuses). In D2, changing
-  `shared.staff_roles` is Admin-only: staff can't grant staff.
-- **Mounting.** Each endpoint becomes a route of the dashboard's `/api/` dispatcher (§3), behind the
-  session, access and (by method) CSRF and audit middleware. `dashboard.New` fails (an error, never a
-  panic) for a bad or duplicate name, a malformed or duplicate path, two handlers for one method and
-  path, or a registration outside `API`.
-- **Wire types.** Each section declares its own JSON wire types in its `api.go`, with `json` tags,
-  and converts to them in its handlers; no internal type goes on the wire as it is (the settings
-  section redeclares `FieldInfo`, `Choice` and the rest with JSON tags). Responses are encoded with
-  `encoding/json/v2`, whose defaults write a nil slice as `[]` and a nil map as `{}`; that is the
-  rule, the generated TS declares arrays as non-null, and a `webapi` test pins it (nil slices and maps
-  at the top level, in nested structs, behind pointers). Requests are decoded with
-  `RejectUnknownMembers`.
-- **Responses.** Success: `200` with the JSON value. A `webapi.Error`: its status with
-  `{"error": {"code", "message", "fields"}}`. Any other error: `500` with code `internal` and the
-  request ID, logged with the cause. The same envelope for the dashboard's own failures (`401`
-  `unauthenticated` or `revoked`, `403` `forbidden`, `admin_only` or `csrf`, `404` `not_found`, `405`
-  `method_not_allowed` with `Allow`, `413`, `429`, `503`).
-- **Data.** A provider reads and writes through the package that owns the data (settings through
-  `settings.Group`, cases through `cases`, tags in `tags`), recording `webapi.ViewerOf(r).UserID` as
-  the author with `via = 'dashboard'` wherever that data has its own audit trail, besides the
-  foundation's row (§4).
-- **The SPA side.** Each section is a folder `web/src/sections/<name>/` with a `routes.ts` exporting
-  its name, routes and navigation entries. The shell finds them with
-  `import.meta.glob('../sections/*/routes.ts', { eager: true })`, so adding a section edits no shell
-  file; a Vitest test checks that each exported name equals its folder. The shell shows the sections
-  `/api/me` names, in its order. A new section is a provider in Go, an entry in `main`'s list and in
-  `tygo.yaml`, and a folder.
-- Tests: a provider's handlers are called with `httptest.NewRequest` and `webapi.WithViewer`; a
-  section's components are rendered with a fake API client (§14). Neither needs a server or Discord.
-
-### 3. Routes and the mux
-
-The dashboard's `http.ServeMux` holds exactly these patterns, which register without conflict
-(a method-less pattern and a method pattern with a less specific path would panic, so the catch-all
-is method-less and checks its own method):
-
-| Pattern | Handler |
-|---|---|
-| `/api/` | The API dispatcher: an inner `ServeMux` with one method-less pattern per registered path (`/api/me`, `/api/m/settings/groups/{group}`, …), whose handler picks by method or answers `405` `method_not_allowed` with `Allow`; no match (the inner mux reports an empty pattern) is `404` `not_found`. Both in the JSON envelope; `/api/…` never reaches the SPA. |
-| `GET /auth/login` | Starts the OAuth flow (§6). |
-| `GET /auth/callback` | Ends it. |
-| `/` | Static files and the SPA fallback (§9); methods other than GET and HEAD get `405`. |
-
-Every registration (outer and inner) runs in a wrapper that turns a `ServeMux` panic into an error,
-so a conflicting pattern from any provider fails `dashboard.New` with the pattern named.
-
-| API route | Access | What |
-|---|---|---|
-| `GET /api/me` | staff | The viewer (ID, name, avatar, `admin`), the CSRF token, the sections (`name`, `title`, `adminOnly`). `401` signed out. |
-| `POST /api/logout` | staff, CSRF | Deletes the session. Audited. |
-| `GET /api/status` | staff | The host's health rows and the gateway state, as `/status` shows them. |
-| `/api/m/<name>/…` | staff (by method: CSRF, audit) | Providers' endpoints. |
-
-The SPA itself is public: it holds no data, and every byte of data comes through `/api`, which is
-behind the session and access middleware by construction (no public API route exists). A test calls
-every registered `/api` route signed out and expects `401` for all of them. There is no `/healthz`:
-health is the bot's (§13).
+- **`/api/` never reaches the app**: an unknown path or a wrong method gets the envelope. Everything that isn't a route is
+  the app, which is public because it holds no data.
+- **Two API routes are public**, and no section can add one. `/api/setup` says whether the bot is in its server, with the
+  invite link: signing in needs the bot in the server. `/api/brand` is the bot's name and avatar, which anyone can see on
+  Discord. They read only memory and allow 60 requests a minute per address. There is no overall limit: strangers could use
+  it up and starve the setup screen.
+- `/privacy` is [ADR 0036](0036-privacy-page.md)'s. All routes: [dashboard.md](../dashboard.md#what-it-serves).
 
 ### 4. Sessions and the audit trail
 
-```sql
--- owner: dashboard
-CREATE TABLE dashboard_sessions (
-    token_hash   BYTEA       PRIMARY KEY CHECK (octet_length(token_hash) = 32),
-    guild_id     BIGINT      NOT NULL,
-    user_id      BIGINT      NOT NULL,
-    display_name TEXT        NOT NULL,
-    avatar       TEXT,                  -- Discord avatar hash
-    admin        BOOLEAN     NOT NULL,  -- owner or Administrator at the last check
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    seen_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    checked_at   TIMESTAMPTZ NOT NULL,  -- last access check (§7)
-    expires_at   TIMESTAMPTZ NOT NULL   -- absolute end
-);
-CREATE INDEX dashboard_sessions_user ON dashboard_sessions (guild_id, user_id);
-CREATE INDEX dashboard_sessions_expires ON dashboard_sessions (expires_at);
-
-CREATE TABLE dashboard_audit (
-    id       BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    guild_id BIGINT      NOT NULL,
-    user_id  BIGINT      NOT NULL,
-    method   TEXT        NOT NULL,
-    route    TEXT        NOT NULL,   -- the registered pattern, not the raw path
-    section  TEXT,                   -- provider name; NULL for the dashboard's own
-    status   INT         NOT NULL,
-    summary  TEXT,                   -- SetAuditSummary, at most 500 runes
-    at       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX dashboard_audit_at ON dashboard_audit (guild_id, at);
-```
-
-- Migration `00010_dashboard.sql`, owner `dashboard`; queries in `internal/dashboard/queries.sql`
-  through sqlc (ADR 0005); `TestTableOwners` covers both tables.
-- **Audit**: the wrapper of every state-changing route (`Post`, `Patch`, `Delete`, an unsafe `Raw`,
-  `/api/logout`) writes one `dashboard_audit` row after the handler: who, method, route pattern,
-  section, final status (refusals and failures too), and the summary if the handler set one. The row
-  is written on its own short context after the response status is known; a failed write is logged at
-  error and makes the health row Degraded for 5 minutes (it never changes the response already
-  decided). Sign-ins and refused sign-ins are audited the same way (`route` `/auth/callback`). Settings
-  keep their own richer audit (`guild_settings_audit`, the document written) as well. Rows are kept;
-  reading them is a later page.
-- **Token**: 32 bytes from `crypto/rand`, base64url in the cookie; the row stores its SHA-256 only. A
-  session is found by `token_hash` and `guild_id = GUILD_ID`.
-- **CSRF token**: SHA-256 of a fixed label and the session token, base64url. Derived, so no column and
-  no key; it reveals nothing about the session token.
-- **Lifetime**: 24 h idle, 7 days absolute, then sign in again (Discord skips its consent screen for a
-  returning user, §6). `seen_at` is written at most once per 5 minutes per session.
-- **Rotation**: a new token at every sign-in. There is no session before sign-in to fixate. Logout
-  deletes the row; a failed access check deletes every session of that user.
-- **Sweep**: the module's `sweep` job deletes expired sessions hourly.
+- **The token** is 32 random bytes, new at every sign-in; the database has its SHA-256, so a leak yields no usable token. The
+  CSRF token is derived from it: no column, no key.
+- **A session ends** after 24 hours without use or after 7 days. A change counts as use, and a request the app marks as
+  caused by the viewer (`X-Active`). Polling doesn't, or an open tab would never sign out.
+- **Every change writes one audit row**: who, the route, the status, a summary. Refusals are in it too, once they passed CSRF
+  and the rate limit, so forged requests can't fill it. Reads aren't audited, except one that finds the viewer's access gone.
+- **The row is written after the status is known.** If that fails, the change stands, the error is logged and the health row
+  is Degraded for 5 minutes. Rows are kept; only deleting a member's data removes or redacts them.
 
 ### 5. Cookies
 
-| Cookie | Holds | Attributes |
-|---|---|---|
-| `__Host-kei_session` (`kei_session` on http) | the session token | `HttpOnly`, `Path=/`, `SameSite=Lax`, expires with the session |
-| `__Host-kei_login` (`kei_login` on http) | the sealed login state (§6) | `HttpOnly`, `Path=/`, `SameSite=Lax`, 10 minutes |
+- `HttpOnly`, `Path=/`, and with an `https` base URL `Secure` and named `__Host-…`. The scheme comes from the configuration:
+  behind a proxy the server sees plain HTTP. One constructor makes them all.
+- **`SameSite=Lax`, not Strict**: Strict drops the cookies on the way back from Discord and on links posted in Discord.
 
-- With an `https` base URL both are `Secure` and `__Host-` prefixed; with an `http` one (loopback
-  only, §10) neither. The scheme comes from the configuration, never the request: behind a
-  TLS-terminating proxy the server sees plain HTTP.
-- **`__Host-` rule**, enforced by one cookie constructor and a test over every cookie the server sets:
-  a `__Host-` cookie has `Path=/`, `Secure` and no `Domain`; anything else is a programming error.
-- `SameSite=Lax`, not Strict: Strict would drop the cookies on the redirect back from Discord and on
-  dashboard links posted in Discord.
+### 6. Signing in
 
-### 6. OAuth flow
-
-Authorization code grant with PKCE (S256), which Discord supports, through `golang.org/x/oauth2`.
-Sign-in is full-page navigation, not `fetch`:
-
-1. **`GET /auth/login?next=<path>`**: a 32-byte random `state`, a verifier from
-   `oauth2.GenerateVerifier`, and the validated `next` (below) are sealed into the `kei_login` cookie
-   with an expiry 10 minutes out. `303` to `https://discord.com/oauth2/authorize` with
-   `response_type=code`, `client_id`, `scope=identify`, `state`, `redirect_uri=<base URL>/auth/callback`,
-   `code_challenge`, `code_challenge_method=S256`, `prompt=none` (no consent screen for a user who has
-   authorized before). Nothing is stored server-side.
-2. **`GET /auth/callback`**: the `kei_login` cookie is cleared whatever happens. An `error` parameter
-   (cancelled) redirects to `/?signin=cancelled`. Otherwise the cookie must open, be unexpired, and
-   hold the `state` the query carries (constant time); else `/?signin=expired`. The code is exchanged
-   (client secret by HTTP Basic, the verifier), `/users/@me` read with the bearer token, and the token
-   dropped: never stored or logged. The access check (§7) decides. Allowed: a session row, the
-   session cookie, `303` to the sealed `next`. Refused: `303` to `/?signin=denied`, audited and logged
-   at info with the user ID. The SPA's sign-in screen words each outcome.
-3. **Sealing without a configured key**: AES-256-GCM under a 32-byte key drawn from `crypto/rand`
-   when the process starts, never stored. A login in flight across a restart fails with
-   `signin=expired` and the user clicks again; one process serves the dashboard (ADR 0004 §8), so
-   nothing else needs the key. The seal gives integrity (a forged or edited cookie doesn't open) and
-   confidentiality (the verifier never leaves the server readable). The cookie binds the flow to the
-   browser that started it (login CSRF); it is cleared at the callback, and Discord accepts each code
-   once, so a replay gets nothing.
-4. **No `iss` check.** Discord adds `iss` (RFC 9207) to defend against mix-up attacks, where a client
-   talking to several authorization servers sends a code to the wrong one. The dashboard has one
-   provider and one token endpoint fixed in code, so there is nothing to mix up; the parameter is
-   ignored.
-5. **One global cap on outbound token exchanges**: at most 30 a minute across all users (fixed
-   window, injected clock); beyond it the callback redirects to `/?signin=busy`. `/auth/login` stores
-   nothing and calls nothing, so it needs no limit of its own, and a callback reaches Discord only
-   with a cookie this process sealed. A `429` from Discord's token endpoint also gives
-   `signin=busy`.
-6. Codes, tokens, states, verifiers and cookies never appear in logs or responses.
-
-The exchange and `/users/@me` share one 10 s timeout on the dashboard's own `http.Client`, so they
-never touch the bot's rate-limit buckets. The client ID is the bot's application ID
-(`client.ApplicationID`, which disgo reads from the token); only the secret is configured.
-
-**`next` validation** (`safeNext`, a pure function): the result is the input if all of these hold,
-else `/`:
-
-- at most 2048 bytes, no ASCII control characters (`0x00`–`0x1F`, `0x7F`) and no backslash anywhere;
-- starts with exactly one `/`: not `//`, not `/\`;
-- `url.Parse` succeeds with no scheme, no host, no user info and no opaque part;
-- `path.Clean` of the decoded path is neither `/api` nor `/auth` nor under `/api/` or `/auth/`;
-- the fragment is dropped; path and query are re-encoded from the parsed URL.
-
-Test cases: kept: `/`, `/m/settings`, `/m/settings?group=antispam`, `/m/cases/42`; replaced by `/`:
-the empty string, `settings`, ` /m` (leading space), `//evil.example`, `/\evil.example`,
-`/\/evil.example`, `\\evil.example`, `/%0d%0aSet-Cookie:x`, `/m\tx`, `https://evil.example`,
-`http:/evil.example`, `javascript:alert(1)`, `/api/me`, `/api`, `/auth/login`, `/auth`,
-`/%2e%2e/api/me`, `/m/../api/me`, and a 2049-byte path. `/m#x` becomes `/m`.
+- **OAuth2 authorization code with PKCE**, scope `identify`, no consent screen for a returning user.
+- **Nothing is stored before the callback.** The state, the verifier and where to land are in a cookie sealed with AES-GCM
+  for 10 minutes, which also binds the sign-in to the browser that started it. The key is drawn at start: nothing to
+  configure, and a restart only makes someone click again.
+- **Discord's token reads who the user is and is dropped.** The code exchange and that read have an HTTP client of
+  their own and 10 seconds together, so they never touch the bot's rate limits.
+- **`iss` isn't checked**: it protects clients of several providers, and there is one.
+- **Where to land** (`next`) must be a path on the dashboard outside `/api` and `/auth`, after decoding and cleaning; else
+  `/`.
+- **Limits**: 30 code exchanges a minute overall, 10 sign-ins started a minute per address and 60 overall. Each cookie
+  reaches Discord once.
+- **Failures block an address**: 5 within 10 minutes for 15 minutes, doubling up to an hour. Only a sign-in this browser
+  really started counts, and only when it ended refused or expired. So a page that points its visitors at the callback can't
+  block them, nor sign them out. The state is in memory, for 4,096 addresses.
+- **The block is off behind a proxy that isn't configured** (§10), where every visitor would share one address.
+- Codes, tokens, states and cookies are never logged; a blocked address is logged as a hash.
+- Outcomes and exact rules: [dashboard.md](../dashboard.md#discord-sign-in).
 
 ### 7. Access
 
-- **The rule** is `core.Shared.IsStaff` (from `generic-staff`): the guild owner, a member with
-  Administrator, or a member with a role in `shared.staff_roles`. `Viewer.Admin` is the first two.
-  A member still `pending` membership screening, or not a member (REST 404), is refused before the
-  rule is asked.
-- **Inputs from the bot's REST client**: `GetMember(GUILD_ID, user)` and `GetGuild(GUILD_ID)` (owner,
-  roles with permissions, from which the member's server-wide permissions are computed), 5 s
-  together. Independent of the gateway and its cache.
-- **Staff roles** come from `main`'s `core.Source[core.Shared]`. When `shared` is invalid that source
-  is nil and the rule runs with no staff roles: only the owner and Administrators get in (ADR 0004
-  decision 2); a fix saved on the dashboard applies to it at the next restart, as for modules.
-- **Rechecks**: a request whose session was checked more than 5 minutes ago is rechecked first. A
-  state-changing request (§2: `Post`, `Patch`, `Delete`, unsafe `Raw`) forces a recheck when the last
-  one is more than 30 s old. `Get` and `Query` (the settings `check` endpoint among them) never force
-  one. Checks are singleflighted per user: concurrent requests of one user share the check in flight.
-  So a revoked staff member reads for at most 5 minutes and can change something for at most 30 s.
-- **Outcomes**: allowed: `checked_at`, `admin`, `display_name` (server nickname, else global name,
-  else user name) and `avatar` updated. Refused: every session of the user deleted, `401` code
-  `revoked`. Discord failing: `503` code `discord_unavailable`, the session kept, nothing served (fail
-  closed).
+- **The rule is the capability `dashboard.use`**, asked of the member as Discord's REST API gives them. So the dashboard
+  works while the gateway is down. A member still in screening is refused.
+- **The member is read again** before any request when the last check is over 5 minutes old, and before a change when it is
+  over 30 seconds old. Someone who lost a role reads for 5 minutes at most and changes things for 30 seconds. One check
+  serves all of a viewer's concurrent requests. A changed grant applies at the next request.
+- **Refused**: all sessions of the user are deleted. **Discord failing**, which is any error but its *unknown member* or
+  *unknown user*: nothing is served, the session is kept, and Discord isn't asked again about that user for 10 seconds.
+- **Signing out asks only for the session and CSRF**, so an outage or a lost role never keeps anyone signed in.
+- **A timed-out member** reads but changes nothing ([ADR 0025](0025-moderation-tools.md) §10).
 
-### 8. The settings API (built in D2, shape fixed here)
+### 8. The settings API
 
-The forms are generated from the Go specs; the SPA has no validation rules of its own, only hints
-taken from the field descriptions. Endpoints of `internal/settingsapi` (section `settings`), with its
-wire types in its `api.go`:
+- **Forms are generated from the Go specs.** The app has no rules of its own and shows the server's verdict per field, so
+  there is one validator for the dashboard and the CLI.
+- **Values are JSON as the document has them.** A save sends only the changed and the reset keys, with the revision it was
+  based on. If another save came first, the answer is `409` with the current group, and nothing is overwritten. That stored
+  group is also put in use, or the bot would run behind what the page shows.
+- **A group needs its own capability**, and a protected setting one more. Channels the viewer can't see are left out of the
+  pickers and shown as a bare ID. Routes and shapes: [dashboard.md](../dashboard.md#settings-api).
 
-- `GET /api/m/settings/groups`: every group in registration order: name, title, module, version, last
-  change (when, by whom, how), `restart` (its module is down since start), problems, and per field
-  its description (key, label, help, section, kind, choices with labels, optional, maximum length,
-  channel types, shadow, `adminOnly`) plus `text` (`FormatText` of the current value, the CLI's text),
-  `default` (the same for the default), `stored` (false when the key follows its default) and `value`
-  (the document's JSON value, for pickers).
-- `POST /api/m/settings/groups/{group}/check` (a `Query`): `{values, reset}` → the problems
-  `Group.Check` finds, so the form shows server-side problems as the user types (debounced). Writes
-  nothing, isn't audited, forces no access recheck.
-- `PATCH /api/m/settings/groups/{group}` (a `Patch`): `{baseVersion, values: {key: text}, reset:
-  [key]}`. Each text goes through `settings.ParseText`, the same parser the CLI uses, then `Group.Set`
-  with `Actor{UserID: viewer, Via: "dashboard"}`. `200` with the group as `GET` shows it; `409`
-  `conflict` with the current group (the row's value is installed, ADR 0004 §5); `422` `validation`
-  with `fields`. A patch touching `shared.staff_roles` from a non-Admin viewer is `403` `admin_only`.
-  The audit summary names the keys changed.
-- `GET /api/m/settings/groups/{group}/history?before=&limit=`: `Group.History`.
-- Role and channel pickers read `GET /api/m/settings/guild/roles` and `/channels` from the bot's
-  cache (names, colours, types, for display only; IDs are validated on save like any value).
+### 9. Static files
 
-The SPA renders an input per `kind` (toggle, number, duration text, text, select over `choices`, role
-and channel pickers filtered by `channelTypes`), shows `help`, groups by `section`, and maps
-`fields[].field` to inputs. It never decides whether a value is valid.
-
-### 9. Static files and the SPA
-
-- **Where**: `DASHBOARD_WEB_DIR` (default `/web`, where the image puts the build).
-- **The root is opened per request**: the `/` handler calls `os.OpenRoot` on the directory, serves
-  from it and closes it before returning (deferred in the handler). So a directory created, rebuilt or
-  replaced after start is picked up with no restart, and no handle outlives a request. `os.Root`
-  refuses `..`, absolute paths and symlinks leading out of the directory at the OS level; a cleaned
-  path still containing `..` is `400` before that. Directory listings are off; dotfiles are `404`.
-- **Not built**: when the directory can't be opened or has no `index.html`, the API and `/auth` still
-  run, every SPA path answers `503` with a plain page "The dashboard isn't built: <dir> has no
-  index.html", and the `dashboard` health row is Degraded with the same detail.
-- **Caching**: `/assets/*` (Vite names them by content hash) `Cache-Control: public,
-  max-age=31536000, immutable`; `index.html` and every other file `no-cache`. A missing `/assets/`
-  file is `404`, never `index.html`, so a stale page never loads HTML as a script.
-- **Fallback**: `index.html` is served as built, unmodified, for `/` and for every GET path that isn't
-  a file (the SPA's router takes the path), never for `/api/…`, `/auth/…` or `/assets/…`.
-- **Same image, same commit**: the Dockerfile builds the SPA and the binary from one checkout, so they
-  can't drift; the API types the SPA was built against are the ones the binary serves (§12). The files
-  are plain static files the server doesn't rewrite, so a CDN or a static Pages deploy could serve the
-  directory later with no binary change (API on the same origin, or a CORS decision of its own).
+- **The directory is opened for each request**, through `os.Root`, which refuses paths and links that lead out of it. A build
+  placed or replaced later is served without a restart.
+- **Files under `/assets/`** have their hash in the name and are cached for a year. A missing one is `404`, never
+  `index.html`, so that a stale page doesn't load HTML as a script. Everything else is revalidated by `ETag`, without
+  `Last-Modified`: after a rollback the older file must not count as unchanged.
+- **`index.html` is served as built**, so a static host could serve the directory. Without a build the API still runs and
+  pages answer `503`, naming no path; the log does.
 
 ### 10. Configuration
 
-Process configuration (bootstrap, ADR 0004 §7), validated with the rest; a bad value exits 1 before
-any connection.
+- It is **process configuration**, in environment variables ([configuration.md](../configuration.md#dashboard)): the
+  dashboard can't configure how it is reached. Without `DASHBOARD_BASE_URL` it is off. No key is configured (§4, §6).
+- **The public scheme and host come only from the base URL**, never from a header.
+- **A client's address is read from a header only when the peer is a trusted proxy.** Ranges wider than `/8` (`/16` for IPv6)
+  are refused as mistakes. An IPv6 client counts as its `/64`, as one user has that many addresses.
+- **The optional tunnel shares the bot's network namespace**, so its peer address is always loopback. A network of its own
+  with a fixed subnet can overlap with others on the host, and then even a plain start fails.
 
-| Variable | Default | Rules |
-|---|---|---|
-| `DASHBOARD_BASE_URL` | unset: dashboard off | The public origin: `https://host[:port]`, or `http://` only for `localhost`, `127.0.0.1` or `[::1]`. No path, query, fragment or user info. Gives the redirect URI (`<base>/auth/callback`, registered in the Developer Portal), cookie security (§5), HSTS and the host check. |
-| `DASHBOARD_LISTEN` | `127.0.0.1:8080` | `host:port` for `net.Listen`. In a container it must be reachable by the proxy (`:8080` on the compose network, no published port). |
-| `DASHBOARD_CLIENT_SECRET` | none | Required when the dashboard is on: the application's OAuth2 client secret. |
-| `DASHBOARD_WEB_DIR` | `/web` | The built SPA (§9). An absolute path. |
+### 11. The request path
 
-- No session, signing or sealing key is configured (§4, §6). The client ID is the application ID.
-- The server never reads `X-Forwarded-*`: the public side comes from the base URL.
-- `.env.example` and `configuration.md` gain a *Dashboard* section; `compose.yaml` publishes nothing in
-  D1.
+- **Order**: recover, headers, host check, log, timeout (15 seconds), body limit (64 KB); under `/api` then session, CSRF,
+  rate limit ([ADR 0013](0013-dashboard-history-and-actions.md) §3), access, capability. CSRF comes right after the session,
+  so a forged request changes nothing, costs no limit and asks Discord nothing.
+- **CSRF is three checks** on everything but `GET` and `HEAD`: Go's `http.CrossOriginProtection`, the content type
+  `application/json` (`multipart/form-data` only on a route that says so), and the session's token in `X-CSRF-Token`. There
+  are no CORS headers. A `GET` never changes state.
+- **Another `Host` gets `421`**, against DNS rebinding. The request log never has query strings, cookies or bodies.
+- **Scripts are strict**: only our own files, no inline script, nonce or `eval`. Even the theme is set by a file,
+  `/theme.js`, before the first paint. **Inline styles are allowed**, a known gap: an injected style could restyle a page or
+  leak attribute values to Discord's CDN, the one foreign image origin. It can't run code. Media are our own origin's.
 
-### 11. Request path, CSRF and headers
+### 12. Front-end toolchain
 
-Middleware, outermost first: recover (a panic is a logged `500` with a request ID); security headers;
-host check; request log; per-request timeout (15 s); body limit (64 KB, per-route override through
-`RawOpts`); then on `/api` the session, access (with admin-only routes), CSRF on unsafe methods, and
-the audit wrapper on state-changing routes.
-
-- **CSRF** (G2), three checks on every POST, PATCH and DELETE under `/api`: Go's
-  `http.CrossOriginProtection` (`Sec-Fetch-Site`, else `Origin` against `Host`); `Content-Type:
-  application/json` (a cross-site form can't send it without a preflight; a `Raw` import may accept
-  `multipart/form-data` instead, the other two checks still apply); the `X-CSRF-Token` header equal to
-  the session's token (constant time). The SPA's API client sets the header from `/api/me`. Failure:
-  `403` code `csrf`, logged. With `SameSite=Lax` the session cookie doesn't ride cross-site POSTs in
-  the first place. GET handlers never change state. The server sends no CORS headers.
-- **Host check**: a `Host` other than the base URL's gets `421`. It stops DNS rebinding against the
-  loopback listener; the proxy must pass the public host through.
-- **Headers on every response:**
-  - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'
-    'unsafe-inline'; img-src 'self' data: https://cdn.discordapp.com; media-src 'self'; font-src 'self'; connect-src
-    'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
-  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`,
-    `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`,
-    `Permissions-Policy` denying camera, microphone, geolocation, payment, USB and the rest of the
-    usual list;
-  - `Strict-Transport-Security: max-age=63072000` with an `https` base URL;
-  - `Cache-Control: no-store` on `/api` and `/auth`; static files as §9.
-- **Script is strict, style is not** (I2). No inline script, ever: Vite's production build emits only
-  external module scripts; `script-src 'self'` has no nonce, hash, `unsafe-inline` or `unsafe-eval`;
-  `dangerouslySetInnerHTML` and `eval`-like calls are lint errors (§12). Inline style is allowed, so
-  Radix, sonner and vaul work as shipped and `index.html` is never rewritten. The trade-off is
-  recorded: an injection could restyle pages or leak attribute values through CSS to
-  `cdn.discordapp.com` (the only image origin besides our own), but never run code; data is reachable
-  only through `/api`, and the session cookie is HttpOnly. `img-src` allows Discord's CDN for avatars
-  and emoji; `media-src` is our own origin, for videos the bot copied (ADR 0013 §16). The Vite dev server is never behind this CSP: Go doesn't serve its pages. Trusted Types
-  are left for later.
-- **Request log**: one debug record per request (method, route pattern, status, duration, request
-  ID); one info record per state-changing call, sign-in, sign-out and refusal (user ID, route,
-  status). Never query strings of `/auth/*`, cookies, tokens or bodies.
-- `http.Server`: `ReadHeaderTimeout` 5 s, `ReadTimeout` 15 s, `WriteTimeout` 30 s, `IdleTimeout` 60 s,
-  `MaxHeaderBytes` 16 KB, `ErrorLog` bridged to slog.
-
-### 12. Front-end toolchain and code standard
-
-- **Node** pinned to an exact LTS release older than the 7-day hold in `web/.node-version` (26.15.0,
-  released 2026-12-07), used by CI (`actions/setup-node`'s
-  `node-version-file`) and by the Dockerfile's `node:26.15.0-trixie-slim` stage; a CI step fails if the
-  two differ.
-- **pnpm** pinned in `web/package.json`'s `packageManager` field as `pnpm@12.27.0` (released 12-04,
-  older than the hold), the one place its version is written:
-  - *CI*: `pnpm/action-setup` pinned by commit SHA (v6.1.1), with no `version` input, so it installs
-    what `packageManager` names; then `pnpm install --frozen-lockfile`.
-  - *Docker*: the Node stage copies `web/package.json` first and runs
-    `npm install --global --ignore-scripts "$(node -p "require('./package.json').packageManager")"`,
-    so the image installs exactly the pinned version from the registry; then `pnpm install
-    --frozen-lockfile`.
-  - Corepack isn't used (Node 25 stopped shipping it).
-  - `pnpm-lock.yaml` is committed. In `pnpm-workspace.yaml`: `allowBuilds` is an empty map, so no
-    dependency runs a build script (pnpm 12 ignores the old `onlyBuiltDependencies`); an entry needs a
-    comment saying why. `minimumReleaseAge` holds new versions back 7 days.
-- **TypeScript** strict: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
-  `noImplicitOverride`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`; `tsc --noEmit` is part
-  of lint (Vite only strips types).
-- **Biome** for formatting, import order and lint (`biome ci`), recommended rules plus: no `any`, no
-  non-null assertions, no `dangerouslySetInnerHtml`, no `console`, exhaustive hook dependencies,
-  floating promises. `web/src/api/gen/` is formatted by its generator and excluded from Biome's
-  formatter, not from `tsc`.
-- **Tests**: Vitest with Testing Library (`@testing-library/react`, `user-event`) on jsdom. Components
-  take the API client from a React context, so tests pass a fake instead of mocking `fetch`; no MSW.
-  Playwright end-to-end tests are a later decision.
-- **Runtime dependencies**, the whole list for D1: `react`, `react-dom`, `react-router` (client
-  routing), `@tanstack/react-query` (server state: caching, refetch after a save, retries), Tailwind
-  CSS, and what the shadcn/ui components we copy import (Radix primitives, `class-variance-authority`,
-  `clsx`, `tailwind-merge`, `lucide-react`; `sonner` and `vaul` when their components are added).
-  shadcn components are source in `web/src/components/ui/`, added with its CLI and reviewed like our
-  code; the CLI is not a dependency. No form, state-management or CSS-in-JS library: generated forms
-  are simple, and the server validates. Dev dependencies: `vite`, `@vitejs/plugin-react`,
-  `@tailwindcss/vite`, `typescript`, `@biomejs/biome`, `vitest`, `jsdom` and the Testing Library
-  packages. A new dependency of either kind names its reason in the branch description; a runtime one
-  needs the maintainer's yes.
-- **API types** (F1): `tygo` at a pinned version (`TYGO_VERSION` in the `Makefile`, `go run`, like
-  sqlc), added by the branch that adds the first API type (`d1b-sessions`, for `/api/me`).
-  `tygo.yaml` lists each package with API types and reads only its `api.go`, writing
-  `web/src/api/gen/<package>.ts`; snowflakes map to `string` (they are JSON strings), `time.Time` to
-  `string`, `json.RawMessage` to `unknown`, slices to non-null arrays (§2). Endpoint paths are Go
-  constants in the same files, so they arrive in TS too. `make generate` runs sqlc and tygo; `make
-  generate-check` also regenerates the TS into a temporary copy and diffs it, needing Go only; it runs
-  in CI's lint job and in the pre-commit hook when an `api.go`, `tygo.yaml` or the generated files
-  are staged. Generated files are committed and marked `linguist-generated`.
-- **Make targets**: `web-install`, `web-lint` (`biome ci` and `tsc --noEmit`), `web-fmt`, `web-test`
-  (`vitest run`), `web-build` (into `web/dist`), `dev-web` (§14). `make lint` and `make test` stay
-  Go-only, so Go contributors never need Node; `make all` adds the web targets.
-- **Pre-commit hook**: when files under `web/` are staged, `biome ci` on them and `tsc --noEmit`; if
-  `web/node_modules` is missing it fails, saying to run `make web-install` (or `--no-verify`; CI still
-  checks). Without a local pnpm but with Docker, it and the `web-*` targets run pnpm in
-  `node:<web/.node-version>` through one wrapper, `scripts/web-pnpm` (amendment `d1d-shell`).
-- **CI**: a `web` job: `setup-node` from `web/.node-version`, pnpm as above, cached store, install,
-  `web-lint`, `web-test`, `web-build`, the Node-version match. The docker job builds the image with the
-  Node stage. Go jobs are unchanged apart from the tygo check.
-- **Dockerfile**: a first stage `web` (`node:26.15.0-trixie-slim`): copies `web/package.json`, the
-  lockfile and the workspace file (a cached layer), installs pnpm and the dependencies, copies the rest
-  of `web/`, builds into `/out`. The Go stage copies only what the binary is built from (`go.mod`,
-  `go.sum`, `cmd/`, `internal/`), so editing `web/` doesn't invalidate its layers and editing Go
-  doesn't rebuild the SPA. The final stage adds `COPY --from=web /out /web`. `.dockerignore` excludes
-  `web/node_modules`, `web/dist`, `.git` and the private docs.
-- **Dependabot** (`.github/dependabot.yml`), weekly, with a 7-day cooldown: `npm` in `web/` grouped
-  into `web-runtime` and `web-dev` (major versions on their own), `gomod`, `github-actions` and
-  `docker` (the Node, Go and distroless images) each grouped. Dependabot over Renovate: built into
-  GitHub, no app to install, groups and cooldown cover what we need. Pins Dependabot doesn't track
-  (`.node-version`, `packageManager`) move by hand, checked against each other in CI.
-- `docs/code-standard.md` gains a *Web* section with these rules and those of §11 (no inline script,
-  no `dangerouslySetInnerHTML`, GET never changes state, every request through the API client).
+- **Node stays in `web/`.** Go builds, tests, lint and the check of the generated types don't need it.
+- **Node and pnpm are pinned**; CI checks that the image uses the same Node. Dependencies run no build scripts, and a version
+  must be 7 days old, so that a hijacked release is likely found first. Dependabot, not Renovate: there is no app to install.
+- **TypeScript is strict; Biome formats and lints.** The rules are in [code-standard.md](../code-standard.md#web).
+- **A runtime dependency needs the maintainer's yes.** There is no form, state or CSS-in-JS library: the forms are generated,
+  and the server validates.
+- **Every request goes through one API client**, handed down by context, so tests pass a fake. The app and the binary are
+  built from one commit into one image, so they can't drift apart.
 
 ### 13. Lifecycle and health
 
-- `dashboard.New(cfg, deps, providers...)` returns the `dashboard` module, registered on the host with
-  the others when `DASHBOARD_BASE_URL` is set. Dependencies by consumer interfaces: the pool, the bot's
-  REST client (`GetMember`, `GetGuild`), the host's health and the gateway's state (as `status` takes
-  them), the `shared` source, the clock, the logger.
-- **Jobs**: `serve` listens and serves; when its context ends it calls `Server.Shutdown` with 5 s,
-  then `Close`. Request contexts derive from the job's context without its cancellation, so requests
-  in flight finish within that budget. A listen or serve failure returns an error and the host
-  restarts the job with its backoff (1 s doubling to 1 min). `sweep` runs hourly.
-- **Shutdown order** is the host's: the gateway closes first (the dashboard still serves), then
-  `Shutdown` cancels the jobs, so the server stops inside the 10 s drain, before `logpost`, the REST
-  client and the pool close. `main`'s budgets and compose's 25 s are unchanged.
-- **The dashboard never takes the bot's health down.** Its row is OK or Degraded, never Down, so the
-  container probe (which fails only on Down rows and the gateway) ignores it. Degraded with a detail:
-  not serving (a port in use, a serve failure: the listen error), the web directory not built (§9),
-  an audit write failed in the last 5 minutes, a sign-in or access check failed on Discord's side in
-  the last 5 minutes (not a refusal). Fields: listen address, web directory, active sessions (a
-  bounded count). `/status`, `/api/status` and the error log show it; moderation is never affected.
-- **The dashboard doesn't need the gateway**: it serves from `Start`, before the gateway opens, and
-  while it is disconnected (§7 uses REST). The process lifetime is unchanged: a gateway that can't
-  open at start still ends the process.
+- **The dashboard is a module**: if it can't listen, the host retries with its backoff. At shutdown, requests in flight have
+  5 seconds. Its health row is Degraded at worst,
+  never Down, so a broken dashboard doesn't fail the container's health check.
+- **It doesn't need the gateway.** Before the bot has its server ([ADR 0012](0012-server-binding.md) §4) it serves the app
+  and the two public routes, and nobody can sign in.
 
-### 14. Local development
+### 16. The overview
 
-- `make dev-web` runs the Vite dev server on `127.0.0.1:5173` with `server.proxy` sending `/api` and
-  `/auth` to the bot on `127.0.0.1:8080`, keeping the `Host` header. The bot runs with
-  `DASHBOARD_BASE_URL=http://localhost:5173`, so the redirect URI, cookies and host check all name the
-  Vite origin; both the dev server's callback and the built one (`http://localhost:8080/auth/callback`)
-  are registered as redirect URIs on the test application.
-- To check the production serving path locally: `make web-build`, then run the bot with
-  `DASHBOARD_WEB_DIR=$PWD/web/dist` and `DASHBOARD_BASE_URL=http://localhost:8080`.
-
-### 15. Tests
-
-- **Go unit**: configuration (every base URL rule, defaults); `safeNext` (the cases in §6); the login
-  seal (round trip, tampered, expired, another process's key); the cookie rule over every cookie set,
-  for `http` and `https` base URLs; headers on each kind of response; host check; CSRF (each of the
-  three checks, GET and `Query` handling); the token-exchange cap; `webapi` registration errors
-  (including a conflicting pattern turned into an error), admin-only routes, the error envelope, the
-  `405`/`404` envelopes under `/api`, nil slices and maps as `[]`/`{}`; the static server against a
-  `t.TempDir()` fixture (index, hashed assets, a favicon): cache headers, fallback, `/assets/` miss
-  `404`, `/api` never the SPA, `index.html` byte-identical to the file, traversal (`..`, encoded
-  `%2e%2e`, a symlink out of the root) refused, a missing directory or index giving `503` and the
-  Degraded row, a directory created after start served without restart.
-- **Go HTTP end to end** (`httptest`): a fake Discord `httptest.Server` (authorize parameters, the
-  token endpoint checking Basic auth, `code`, `redirect_uri` and that the verifier matches the
-  challenge, `/users/@me`); the staff check through `discordtest.Rest` (gaining `GetMember`,
-  `GetGuild`) and `core.Shared.IsStaff`. Sign-in allowed and refused; state mismatch, expired or
-  missing cookie, a cookie from before a restart, `error=access_denied`, the cap; every `/api` route
-  signed out; rechecks (5 minutes for reads, 30 s for writes, none forced by `Query`, singleflight
-  under concurrent requests, refused deleting sessions, Discord down giving `503`); idle and absolute
-  expiry; logout; Admin set from owner and Administrator.
-- **Database** (`testdb`): sessions (create, find by hash and guild, touch throttling, expiry, delete
-  by user), audit rows (every state-changing route writes one, with status and summary; reads and
-  `Query` write none), sweep.
-- **Lifecycle**: the module on a real host with `Inline`: serves after `Start`; `Shutdown` finishes a
-  slow request in flight within budget, then refuses connections; a port in use gives a Degraded row
-  while the rest of the host runs and the probe stays healthy; `-race` on concurrent requests.
-- **Web** (Vitest): the API client (CSRF header on unsafe calls, `401` to the sign-in screen, the error
-  envelope to typed errors); section discovery (each folder's name, a missing section shown as
-  unavailable); the shell (sections from `/api/me`, admin-only entries hidden, sign-out); each sign-in
-  outcome's wording.
-- **Manual, before D1 is done**: against a test guild and a real application, through `make dev-web`
-  and through the built directory: sign in as staff, as an Administrator and as a non-staff member,
-  cancel the consent screen, sign out; no CSP violations in the browser console on every screen;
-  headers checked with `curl -I`. Steps in `docs/dashboard.md`.
+- **It answers one question: does anything need me?** `All OK`, the features in Shadow, or what needs attention, the broken
+  ones first and then those a new invite fixes. A feature that is Off needs nothing.
+- **It never says `All OK` on old data**: when loading fails or the last answer is too old, it says so instead.
+- **Features keep one order** whatever their state, so rows don't jump. Technical figures are folded.
+- **It shows what `/status` shows**, from the same report. Names come from caches, never from a call to Discord. Every reader
+  with `dashboard.health` sees every problem; others see only the modes.
 
 ## Consequences
 
-- One place decides HTTP security for every later section: a D2–D7 provider writes endpoints and a
-  section folder and gets sign-in, access, admin-only routes, CSRF, headers, errors, audit and logging
-  without touching `internal/dashboard` or the shell.
-- The repository gains a Node toolchain, confined to `web/`, the web CI job, the Dockerfile's first
-  stage and the hook's web branch. Go builds and tests don't need it; the generated TS types are
-  checked with Go alone.
-- New Go dependencies: `golang.org/x/oauth2` (in the binary), tygo (a tool, run pinned, not in
-  `go.mod`). The JS dependencies are listed in §12.
-- The image carries `/web` beside the binary; an image without it still runs the bot and the API,
-  with the dashboard row Degraded.
-- The bot opens a port when the dashboard is on, loopback by default; it never depends on it.
-- Two REST calls per access check on the bot's buckets: at most one per staff member per 5 minutes
-  while reading, one per 30 s while changing things.
-- A Discord outage blocks sign-in and rechecks (fail closed); moderation is unaffected.
-- The dashboard depends on `generic-staff`'s `core.Shared.IsStaff`; `d1c-oauth` lands after it.
-- On acceptance: ADR 0001's amendment (§Context); `architecture.md` (packages, the Editors layer with
-  `dashboard` and `settingsapi`, the `dashboard` row, routes, table owners), `configuration.md` and
-  `.env.example`, `development.md` (web setup, `make dev-web`, writing a section), `code-standard.md`
-  (*Web*), `.golangci.yml` (`editors-from-main`), `docs/dashboard.md` (signing in, access rules,
-  Developer Portal setup, local run, running behind a proxy in general terms).
-
-### Branches (one or two commits each)
-
-1. **`d1a-server`**: `internal/webapi` (contract, typed and raw registrations, admin sub-router, error
-   envelope, JSON v2 encoding rules, viewer); `internal/dashboard` without auth: config
-   (`DASHBOARD_BASE_URL`, `DASHBOARD_LISTEN`, `DASHBOARD_WEB_DIR`), the module with `serve` and health,
-   server timeouts, the mux of §3 with the registration wrapper and the `/api` 404/405 envelopes,
-   middleware (recover, headers and CSP, host check, log, timeout, body limit), the static server and
-   SPA fallback, provider mounting, the cookie constructor and its rule, and the access gate as a stub
-   answering `401` on every `/api` route. Wiring in `main`, depguard rule, docs skeleton. *Done*: the
-   Go unit and lifecycle tests for these parts (static server on a temp-dir fixture), a test provider
-   mounted and called through `webapi.WithViewer`, `make fmt lint test-db` clean, CI green. No Node.
-2. **`d1a-web`**: the `web/` scaffold (Vite, React, TS strict, Tailwind, shadcn init, a one-screen
-   app, section discovery), Biome, Vitest with a first test, pnpm and Node pins, Make targets, the
-   hook's web branch, the CI `web` job, the Dockerfile `web` stage with the narrowed Go `COPY`,
-   `.dockerignore`, Dependabot. *Done*: `web-lint`, `web-test`, `web-build` clean; the built image
-   serves the SPA from `/web` with the CSP and no console violations; a `web/` edit leaves the Go
-   stage's layers cached (checked by building twice); CI green.
-3. **`d1b-sessions`**: migration `00010_dashboard.sql` and its `sqlc.yaml` entry, the session store,
-   the audit table and wrapper, idle and absolute expiry, the session middleware, CSRF (the three
-   checks), `GET /api/me`, `POST /api/logout`, `GET /api/status`, `sweep`, tygo with
-   `generate-check`, the sessions field in health. Access goes through an interface that
-   `d1c-oauth` implements; tests create sessions through the store and use a fake checker. *Done*:
-   `testdb` store and audit tests, CSRF and session tests, recheck scheduling and singleflight against
-   the fake, the owner and generated-code checks (sqlc and tygo), CI green.
-4. **`d1c-oauth`**: `golang.org/x/oauth2`; `/auth/login`, `/auth/callback`, the sealed state cookie,
-   PKCE, `safeNext`; access through `core.Shared.IsStaff` and its REST inputs, `Viewer.Admin`;
-   rechecks; the token-exchange cap; `DASHBOARD_CLIENT_SECRET`. After `generic-staff` merges.
-   *Done*: the fake-provider end-to-end tests, a manual sign-in through the scaffold page and `curl`,
-   CI green.
-5. **`d1d-shell`**: the React shell: typed API client over the generated types (CSRF header, error
-   envelope, `401` handling), React Query, the router over the discovered sections, layout and
-   navigation from `/api/me` (admin-only entries hidden), the sign-in screen with each outcome,
-   sign-out, the status page, an error boundary. *Done*: the Vitest tests of §15, the manual run of
-   §15 recorded in the branch description, `docs/dashboard.md` complete, CI green. D1 is done when
-   this merges.
-
-### Risks
-
-- **An API route outside the gate.** No public API route exists, providers register only through
-  `webapi`, and a test calls every registered `/api` route signed out.
-- **XSS in the SPA.** React's escaping, no `dangerouslySetInnerHTML` (lint), a CSP without inline or
-  evaluated script, `nosniff`, an HttpOnly cookie. Inline style is the accepted gap (§11).
-- **Supply chain.** Small dependency list, lockfile, build scripts off, a 7-day release age and
-  Dependabot cooldown, grouped and reviewed updates; nothing from a CDN at run time.
-- **Two toolchains.** Node and pnpm pins are checked in CI; Go-only work never needs Node.
-- **Drift between Go API types and the SPA.** The generated types are checked in CI; image builds use
-  one commit.
-- **An audit row lost after a change.** Logged at error and shown as Degraded; the change itself
-  stands. Settings keep their own transactional audit.
-- **Discord changes PKCE or `prompt=none` behaviour.** Caught by the manual run on upgrades; without
-  `prompt=none` users only see the consent screen again.
-- **A restart during sign-in** fails that one sign-in (`signin=expired`); the user clicks again.
-
-## Amendments
-
-- 2026-12-12, `d1a-server` review:
-  - **Error envelope** (§2): `{"error": {"code", "message", "fields": [{"field", "code",
-    "message"}]}}`. `code` is the stable ID the SPA may branch on; `message` is text the server
-    renders for the viewer (English until locale selection, ADR 0007) and the SPA shows as it is,
-    never rendering server messages itself. `FieldError` gains `Code` and its text goes on the
-    wire as `message` (was `msg`); a `core.FieldError` becomes code `invalid_value`. Internal
-    errors add `requestId`. A handler's deadline is `503` `timeout`; a client that went away gets
-    no answer.
-  - **Contract additions** (§2): `webapi` also exports `Collect`, `Section`, `Endpoint` and `Kind`,
-    which the dashboard mounts (they bypass the gate until mounted), and `Decode`, `WriteJSON`,
-    `WriteError` and the codes. A typed endpoint returns its error and the dashboard writes the
-    envelope and logs, so `webapi` has no logger. `RawOpts` gains `Timeout` (request context,
-    plus read and write deadlines through `http.ResponseController`); `Raw` accepts only GET, HEAD,
-    POST, PUT, PATCH and DELETE. `Get` routes answer `HEAD`. A top-level `null` body is `400`.
-  - **Request path** (§11): under `/api` the timeout and body limit are per route (a per-route
-    override can't widen an outer limit); a path the mux would redirect is a `404` envelope; a
-    panic after a partial write drops the connection. Error pages (static 4xx, `421`, `503`) are
-    `no-store`.
-  - **Static files** (§9): routes are judged on the path with empty and `.` segments removed, so
-    escaped forms (`/%2e/api/…`) behave like the clean ones. Files other than `/assets/` carry an
-    `ETag` of size and modification time and no `Last-Modified`, so a rollback never gets a `304`.
-    The not-built page reads "Dashboard not built." without the directory; the health row names
-    it.
-- 2026-12-12, `d1b-sessions` (where the code differs from the text above):
-  - **CSRF order** (§11): CSRF runs straight after the session lookup, before `seen_at` is moved,
-    access is rechecked or the user is named for the audit, so a forged request changes nothing
-    (no touch, no REST call, no audit row; it is logged). The order is session, CSRF, access,
-    admin-only, audit, handler.
-  - **CSRF scope** (§11): the three checks apply to every method but `GET` and `HEAD` (POST, PUT,
-    PATCH, DELETE), `Query` routes included. A body-less `DELETE` still needs `Content-Type:
-    application/json`; the SPA's client sends it on every unsafe call. The `multipart/form-data`
-    allowance for a `Raw` import isn't built: the first import adds it as a `RawOpts` field.
-  - **Sign-out** (§3, §7): `POST /api/logout` checks the session and CSRF only, never access, so a
-    revoked member or a Discord outage never keeps anyone signed in.
-  - **Sign-in** (§4): a sign-in deletes the session the browser still sends, if any, before
-    creating the new one. Sign-ins and refused sign-ins are audited with status `303` (both
-    redirect) and the summary "Signed in" or "Sign-in refused".
-  - **Audit** (§4): rows name the user once the session passed CSRF, so signed-out and forged
-    requests have none. A change whose client went away before anything was written is `499`; a
-    panicking handler `500`. A body refused by its declared `Content-Length` (`413`) is refused
-    before the session is read and has no row; one that overruns the limit while the handler
-    reads it is audited. A revocation found by a read or a `Query` gets a row of its own (status
-    `401`, "Access revoked"); a change carries that summary on its own row.
-    `SetAuditSummary` replaces unprintable characters (controls, format characters such as
-    U+202E and U+200B, line and paragraph separators) with spaces.
-  - **Discord failures** (§7): a user whose check failed on Discord's side gets `503`
-    `discord_unavailable` without a new REST call for 10 s.
-  - **Health** (§13): Degraded for 5 minutes after a failed audit write or an access check
-    Discord failed; the sessions field counts up to 1000 (`1000+`), `unknown` when the count
-    fails. A client gone before its session is read gets nothing and logs at debug, not error.
-  - **`/api/status`** (§3): adds the version and start time. For staff who aren't Admin the
-    dashboard's own row leaves out the listen address, the web directory and the listen error.
-  - **tygo** (§12): `make generate-check` also fails when an `internal/*/api.go` isn't listed in
-    `tygo.yaml`; `webapi`'s envelope types and codes move to its `api.go` to reach the SPA.
-- 2026-12-12, `d1c-oauth` (where the code differs from the text above):
-  - **`next` validation** (§6): the control-character and backslash rule also applies to the
-    decoded path and query, which the listed case `/%0d%0aSet-Cookie:x` needs (its raw form has
-    neither). The decoded path must already be clean (`/.//evil.example`, `/m/./x` and `/m//x`
-    give `/`). A `signin` query key is dropped, so `next` can't put an outcome on the sign-in
-    screen. The query is re-encoded through `url.Values` (keys sorted), and the 2048-byte limit
-    also holds for the re-encoded result, so the sealed cookie stays under 4096 bytes.
-  - **Replay and issuance limits** (§6): a state a callback used is kept in memory until its
-    cookie expires; the same cookie again is `expired` before the exchange cap is touched, so
-    one cookie reaches Discord once. `/auth/login` starts at most 10 sign-ins a minute per client
-    address (the peer address; behind the proxy, the proxy's) and 60 overall, else `303`
-    `/?signin=busy` with no cookie. Many addresses can still keep sign-in `busy`; open sessions
-    are unaffected (documented in `dashboard.md`).
-  - **Callback order and outcomes** (§6): the cookie and state are checked first; only then
-    Discord's `error` parameter: `access_denied` is `cancelled`, any other value is logged (the
-    code only) and `unavailable`. A sixth outcome, `/?signin=unavailable`, covers Discord failing
-    at the exchange, `/users/@me` or the access check (5xx, unreachable, timeout); these mark the
-    same Degraded timestamp as a failed recheck. A `429` from `/users/@me` is `busy` like one from
-    the token endpoint. From the token endpoint a `401` or `invalid_client` is the client's fault
-    (`unavailable`, logged at error, Degraded); any other `4xx` (`invalid_grant`,
-    `invalid_request`) is `expired`, logged at debug, as are the other anonymous refusals. A
-    failure of the dashboard's own storage is a `500` page with the request ID.
-  - **Failed callbacks end the browser's session** (§4, §6): a callback that doesn't sign in
-    (any outcome but a new session, the `500` included) deletes the session row its cookie names
-    and clears the cookie. A refused sign-in also deletes every session of the refused user, as a
-    refused recheck does. The callback's writes (sessions, audit) run on a context of their own
-    with the 5 s write timeout, so a slow Discord or a client that left doesn't lose them.
-  - **Access** (§7): only Discord's Unknown Member (10007) and Unknown User (10013) are a
-    refusal for not being a member; any other error, another 404 such as Unknown Guild (the bot
-    isn't in the guild) included, is Discord unavailable.
-  - **Configuration** (§10): `dashboard.ParseConfig` takes the client secret, read untrimmed;
-    surrounding whitespace is an error. `Config` prints without it. `Deps.ClientID` carries the
-    application ID (`client.ApplicationID`). `AccessUnavailable` is gone; `main` passes
-    `dashboard.NewAccess(rest, shared, guildID)`, with `shared` nil when the stored group is
-    invalid.
-  - **Tests** (§15): `discordtest.Rest` gains `GetGuild`/`SetGuild`, and once a guild is set,
-    `GetMember` in another guild is `ErrUnknownGuild`; its `ErrUnknownMember` and `ErrUnknownGuild`
-    are the `404` `*rest.Error` disgo returns, and `discordtest.Client` has `SelfID` as its
-    application ID. Every sign-in test ends by scanning the logs for the client secret, codes,
-    states, verifiers, tokens and cookie values.
-- 2026-12-12, `d1d-shell` (where the code differs from the text above, and the branch's notes):
-  - **Dependencies** (§12): runtime `react-router` 8.5.3, `@tanstack/react-query` 5.108.5,
-    `radix-ui` 1.8.2, `class-variance-authority` 0.7.1, `tw-animate-css` 1.4.0; dev
-    `@testing-library/user-event` 14.6.14. `radix-ui` is the umbrella package the shadcn 4
-    components import (`import { Dialog } from "radix-ui"`), one version for every primitive
-    instead of one package each; unused primitives are tree-shaken. `tw-animate-css` holds the
-    `animate-in`/`fade-in`/`slide-in-from-*` utilities the shadcn sheet and toggle classes name
-    (the replacement for `tailwindcss-animate` under Tailwind 4), CSS only. All approved by the
-    maintainer.
-  - **shadcn's variants** (§12): `src/index.css` carries the `@custom-variant` blocks and the
-    `no-scrollbar` utility from `shadcn@4.24.1`'s `dist/tailwind.css`; without them its classes
-    (`data-open:`, `data-active:`, `data-horizontal:`) don't match Radix's `data-state` and
-    `data-orientation`.
-  - **Health flag** (§13): `core.Health` gains `Shadow` (the module records, doesn't act), set by
-    anti-spam and sent as `ModuleStatus.shadow`; the overview's shadow banner reads the flag, never
-    the field's text.
-  - **No theme flash** (§11): `index.html` loads `/theme.js` (`public/theme.js`), a blocking
-    classic script from `'self'`, which sets the `dark` class from the stored choice before the
-    first paint; `index.html` no longer hard-codes the class. Still no inline script.
-  - **Client** (§2, §11): a `403` `csrf` on an unsafe call fetches `/api/me` once and sends the
-    call again; any `401` drops the token; TanStack's abort signal reaches `fetch`. Any `401` ends
-    the session in the app: every cached response is dropped, calls in flight are cancelled, and
-    the first reason shown ("Access revoked") is never replaced by a vaguer later one.
-  - **Text** (ADR 0007): every UI string is a flat ID with ICU-style `{name}` placeholders in
-    `src/app/strings.ts`, formatted where it is shown; a client-side failure carries only a code.
-  - **Pre-commit and `web-*` targets** (§12): through `scripts/web-pnpm`, which uses Docker when
-    there is no local pnpm (above).
-  - **Mockups** (approved 12-12): the overview shows only what `/api/status` returns, so the
-    mockup's "Cases today" card is a Version card, and the server name, recent activity, module
-    titles and icons and per-section counts are absent; module rows show the module's name.
-    Sign-in has no Discord logo (lucide has none). Sidebar and phone sheet otherwise as drawn.
-- 2026-12-12, `signin-backoff`:
-  - **Client address** (§10, §11): the server reads the client's address from a header only when
-    the direct peer is in `DASHBOARD_TRUSTED_PROXIES` (comma-separated IPs and CIDRs, v4 and v6,
-    none wider than /8 or /16, and the keywords `loopback` and `private`: RFC 1918, ULA and
-    link-local, not CGNAT; unset: trust nobody), in `DASHBOARD_REAL_IP_HEADER` (default
-    `X-Forwarded-For`, case-insensitive, any other header holding one address, such as
-    `CF-Connecting-IP`). `X-Forwarded-For` (its lines joined in order) is walked from the right
-    past trusted addresses: the first untrusted one is the client, the leftmost when all are
-    trusted; entries may carry a port. A missing or malformed value keeps the peer, is logged at
-    warn at most every 5 minutes and turns the health row Degraded for 5 minutes; an untrusted
-    peer's headers are never read. One helper, `clientOf`, gives the key for the sign-in start
-    limit and the backoff: an IPv4 address or an IPv6 /64, with IPv4-mapped, IPv4-compatible
-    and NAT64 addresses as IPv4. Bad values fail at start; start logs the trusted set and the
-    header at info. The public side (scheme, host) still comes from the base URL only.
-    `ParseConfig` takes a `Vars` struct (six strings had become positional).
-  - **Failure backoff** (§6): 5 failed callbacks from one address within 10 minutes (sliding)
-    block `/auth/login` and `/auth/callback` from it for 15 minutes, landing on a seventh
-    outcome, `/?signin=blocked`, before the cookie, the limits, the exchange cap or Discord are
-    touched; a blocked callback clears the login cookie but keeps the browser's session. A
-    block starting within 24 hours of the last one's end doubles, up to 1 hour. A failure is a
-    callback whose sealed login cookie opened and held the query's state and that still ended
-    `denied` or `expired` (reused state, no code, a code Discord refused). Never counted:
-    `cancelled`, `busy`, `unavailable`; callbacks without that cookie or state (a lure page's
-    images and links); a `Sec-Fetch-Dest` other than `document`; a loopback or private peer no
-    header replaced; a trusted peer's unusable header. With an `https` base URL and nobody
-    trusted the backoff is off (the server speaks plain HTTP, so a proxy is in front and every
-    client would share its address): a warning at start and the health row Degraded with
-    `Trusted proxies: not set`. A sign-in drops the address's failures and keeps its block
-    history. The check and the count aren't atomic: callbacks in flight when a block starts
-    finish. State is in memory on the injected clock, at most 4096 addresses: at the cap
-    expired entries are pruned, then a batch of 256 evicted: entries with only failures first,
-    then ended blocks kept for the doubling, live blocks last, each soonest to expire first. A
-    block is logged once at info with `client_hash`, 12 hex digits of an HMAC-SHA256 under a
-    per-process key; no address is ever logged. Known limit: many addresses (several /64s)
-    aren't slowed.
-  - **Failed callbacks end the browser's session only when verified** (amends the `d1c-oauth`
-    rule above): a failed callback deletes the session the browser sends only once its sealed
-    login cookie opened and held the query's state, so this browser really started that
-    sign-in. A callback without the login cookie, with a tampered one or another state, or from
-    a blocked address clears the login cookie and redirects, leaving the session alone: a
-    cross-site navigation to `/auth/callback` (a lure page) can't sign staff out.
-- 2026-12-12, `d1e-tunnel` (the reverse proxy and its compose service, out of scope above):
-  - **Compose**: an optional `cloudflared` service (`cloudflare/cloudflared:2026.12.0`, profile
-    `tunnel`, read-only, 256 MB) publishes the dashboard through a Cloudflare Tunnel; no host
-    port. `COMPOSE_PROFILES=tunnel` in `.env` is the documented way to turn it on, so every
-    compose command covers it. `compose.yaml` fixes `DASHBOARD_LISTEN` at `:8080`; the variable
-    is for runs outside compose.
-  - **Network**: `cloudflared` runs in the bot's network namespace (`network_mode:
-    service:kei-kun`), reaches the dashboard on `127.0.0.1:8080` and is trusted as `loopback`
-    with `CF-Connecting-IP`. Rejected: a `tunnel` network with a fixed subnet and address. The
-    bot joins it, so compose creates it with or without the profile, and a pinned subnet can
-    overlap a network Docker already assigned (`172.31.0.0/16` is in Docker's default pools),
-    failing plain `up` for deployments without the tunnel; the bot's dynamic address also takes
-    the subnet's first host address unless an `ip_range` excludes the fixed one. Pinning the
-    default network's subnet has the same overlap. Cost: recreating the bot without the profile
-    strands `cloudflared` in the old namespace (hence `COMPOSE_PROFILES`).
-  - **Token**: a file secret, `./tunnel-token` (gitignored) at `/run/secrets/tunnel_token` via
-    `TUNNEL_TOKEN_FILE`; a bind mount, so it works read-only. Missing, `up` fails only with the
-    profile on. Readable by uid 65532.
-  - **Health**: `cloudflared tunnel ready` against its metrics on `127.0.0.1:2000`.
-  - **Docs**: `dashboard.md#publish-the-dashboard` (tunnel, route, `.env`, redirect URI, the
-    Cloudflare zone settings, the `421` cause). Code unchanged.
-- 2026-12-12, `perms-web` (first-time setup from the dashboard, on ADR 0009):
-  - **One public API route** (§3, amends "no public API route exists"): `GET /api/setup`
-    answers `{"known": bool, "inServer": bool, "inviteUrl"?: string}` without a session, CSRF or
-    access check; `known` is false before the gateway's first READY, and `inviteUrl` is present
-    only while the bot is known not to be in the server. Sign-in needs the bot in the server (the
-    access check reads the member through the bot), so the step that adds it has to be reachable
-    signed out. The route sits in the dashboard's own routes with its own gate (`public`),
-    outside `webapi`, so no provider can register a public route. The signed-out test expects
-    `401` from every route but this one.
-  - **Membership** is read from the caches through `permissions.Check`'s report
-    (`Report.Server`), no new state: unknown before READY; in while the server is cached, listed
-    in READY and not yet sent, or unavailable in an outage; out otherwise. disgo leaves the cache
-    stale in two cases, which `gwext` fixes at the source: READY after a new IDENTIFY keeps the
-    guilds it no longer lists (now dropped as their GUILD_DELETE would, GuildLeave included, so
-    `cmdsync` hears of it too), and a removal after an outage keeps the unavailable mark (now
-    cleared). Without a permissions report (`Deps.Permissions` nil) the bot counts as in.
-  - **Why the link may be public**: it holds only the application ID and `GUILD_ID`, both
-    visible to any member of the server, plus the scopes and the permission integer, which the
-    docs publish. Discord adds the bot only for a signed-in user with Manage Server on that
-    server, and `disable_guild_select` keeps it to that server. Anyone else gets Discord's
-    refusal.
-  - **Rate limit**: 60 requests a minute per client address (`clientOf`'s key: behind the trusted
-    proxies the client's, an IPv6 address as its /64), a fixed window on the dashboard's clock
-    like the sign-in start limit; over it, `429` `rate_limited` with `Retry-After` (the window's
-    remaining seconds). No overall cap: the route only reads the cache, and one would let
-    anonymous callers starve the setup screen. A window counts at most 4096 addresses; past
-    that, new ones pass uncounted. The app polls every 5 s, 12 a minute per tab.
-  - **`/api/status`** gains `permissions.inServer` (false only when the bot is known not to be in
-    the server) and `commands: {pending, refused}` from `cmdsync.State` through an adapter in
-    `main` (`Deps.Commands`): `pending` once a registration failed (`Registered` unset with
-    `NotInServer` or a `Cause`; the zero state before the first result isn't pending),
-    `refused` with `NotInServer`. The overview raises "Commands not registered" from flags, not
-    the row's text, and offers the link only when it fixes the refusal. Rows lose their
-    `Invite` field (`permissions.FieldInvite`, which `cmdsync` uses too): the link goes as
-    `permissions.inviteUrl` only.
-  - **The app**: signed out, the screen asks `/api/setup` first: "Bot connecting" while not
-    known, "Bot not in the server" with Add to server (the link, new tab) and no sign-in while
-    out, the sign-in otherwise. It polls every 5 s (also while the tab is hidden) until the bot
-    is known to be in, then every 30 s for a removal; a failed call keeps the last answer, or the
-    sign-in when there is none, and polls again in 5 s. The overview raises a banner for
-    `permissions.missing` ("Missing: …") and one for `commands.pending`, each with Grant
-    permissions (Add to server on the commands banner when `permissions.inServer` is false; the
-    link, new tab, announced as such) and a copy button, absent without a clipboard; the result
-    ("Copied") is said once, by a live region beside it. The commands banner has them only with
-    `refused`. Both controls are named with their banner's title, so two banners stay apart.
-    The link is never shown as text. ADR 0009's consequence that the log is the only place for
-    the link holds only with the dashboard off.
-- 2026-12-12, `d2a-settings-api` (§8 as built; where the code differs from the text above):
-  - **Values are JSON, not text.** `PATCH` takes `{baseVersion, values: {key: value}, reset:
-    [key]}` with each value as the group's document holds it (a boolean, a number, a duration
-    string, an ID string or `null`, an array of IDs), and `GET` gives `value` and `default` the
-    same way; `text` (`FormatText`) isn't sent. `Group.Set` decodes and validates them, the step
-    the CLI's `Write` runs after `ParseText`, so there is one validator and `ParseText` stays as
-    strict as the CLI needs (no `"on"` for checkboxes: the app sends JSON booleans). `null` clears
-    an ID or a list of IDs and is a `422` for records and other kinds; a reset is only `reset`.
-    Member names are case-sensitive, and a name given twice is a `400` (JSON v2).
-  - **Fields** carry `stored` (the document holds the key) and `isDefault` (the value in use
-    equals the default), `adminOnly` and `readOnly` (for this viewer), and for records `items`
-    and `maxItems`, grouped into `sections` in spec order. A group carries `via` (`seed`, `cli`,
-    `dashboard`: how its version was written, from the audit row, `settings.Doc.Via`; `""` for a version with no history row). `kind` is a typed string, a
-    union in the generated TypeScript. No bounds: they are `Validate`'s alone (ADR 0004 §4) and reach the form as `422`
-    messages. Labels, help and titles are the spec's English until `i18n-settings`.
-  - **Admin-only is per field** (`settings.Opts.AdminOnly`, ADR 0004 amendment): all staff read
-    every field; a change naming an admin-only key from a non-Admin, set or reset, alone or with
-    others, is `403` `admin_only`. **§8 is amended: every `shared` field is admin-only**, the
-    `log_*` channels as well as `staff_roles`: staff could otherwise send logged message content
-    to a channel of their choosing or turn the mod log off. `modlog.ignored_channels` is
-    admin-only for the same reason (it turns logging off for a channel). Admin status is the
-    session's, so a demoted Admin is refused once the change's recheck sees it.
-  - **The audit summary is set before the checks**: an unknown group's row names it (`settings
-    "x": no such group`); once the group is known the row names it (`bad request` for a body
-    that doesn't decode as a `Patch`), then the keys tried (`settings shared: staff_roles` on a
-    `403`), then the version and the changed keys on success (`normalised` when only stored forms
-    changed). A refused attempt that put another stored version in use adds `; installed version
-    N (via)`. A body that isn't one JSON value is refused by `webapi` before the handler, with
-    no summary.
-  - **The envelope gains `data`** (`webapi.Error.Data`, `ErrorBody.data`, optional): a `409`
-    `conflict` carries the group as it is now there. The conflict message is "Conflict.".
-  - **Field errors go through `webapi.FieldErrors`**, their `code` the message's catalog ID
-    (`core.above_zero`; `invalid_value` only for text from outside the catalog), so the d1a
-    amendment's "a `core.FieldError` becomes code `invalid_value`" no longer holds; IDs are wire
-    contract (ADR 0007 §6 amendment). `field` is the key, or inside a records value
-    `key.n.field` (`n` from 1) and `key.n` for an item. Messages are rendered with the request's
-    `Accept-Language` (`i18n.AcceptLanguage`, then `Catalog.Printer`), labels by
-    `settings.FormMessageIn`; the envelope's own message stays English until `i18n-settings`.
-  - **Other refusals**: a key the group lacks is `400` `unknown_setting`, a key both set and
-    reset `400` `bad_request`, an unknown group `404`.
-  - **Pickers**: `GET /guild/channels` (`id`, `name`, `type`, `position`, `parentId`, `null` for
-    none; threads left out) and `/guild/roles` (`id`, `name`, `color`, `position`, `managed`).
-  - **Channel visibility**: an Admin sees every channel; other staff those they have View Channel
-    on, computed from the cache (their roles, the channel's overwrites); a staff member the cache
-    doesn't hold sees none. A thread has no overwrites of its own, so it goes by its parent: a
-    public thread with the parent's View Channel, a private one with Manage Threads there too
-    (thread membership isn't cached, so a private thread's members who lack it see its ID). One
-    predicate serves the picker, the names in `422` messages and `problems`: a channel the viewer
-    can't see is left out of the picker and shown as its bare ID.
-  - **A CLI write reaches the dashboard on the next save attempt**: `Set` installs the row's
-    version on a conflict or refusal too (ADR 0004 §5), so a dashboard attempt on a group the CLI
-    changed puts the CLI's values in use whether or not the member saves again; an attempt
-    refused before `Set` (`400`, `403`) installs nothing, and one whose `baseVersion` already
-    names the CLI's version saves on top of it. Applying them only on success would leave the
-    running bot behind the row the dashboard shows. The audit row records it (above).
-  - **Not built yet**: `POST …/check` (slice `settings-check`); see the ADR 0019 amendment below. The
-    history is built as `GET /api/m/settings/history?group=` (ADR 0013 Amendments, `audit-settings`).
-- 2026-12-12, `dashboard-brand` (the bot's name and avatar instead of a fixed name):
-  - **A second public API route** (§3, amends `perms-web`'s "one public API route"): `GET
-    /api/brand` answers `{"known", "id", "name", "avatar", "discriminator"}`, the bot's own user,
-    with the same `public` gate in the dashboard's own routes, so providers still can't register
-    a public route. A route of its own rather than fields on `/api/setup`: the shell needs it
-    signed in, where `/api/setup` isn't asked, and `/api/setup` answers the setup question only.
-    Rate limit as `/api/setup` (60 a minute per client address, at most 4096 addresses a
-    window, no overall cap), counted apart, so the app's setup polling never starves it.
-  - **Source**: the client's self-user cache, set by READY and kept current by USER_UPDATE, read
-    on every call, so a new name or avatar shows without a restart. Before READY, a `self` job
-    makes one `GET /users/@me` at start (skipped when the cache already has it), bounded by the
-    10 s Discord timeout; a failure or timeout is a warning, not retried; a stop is silent. `Deps.SelfCache` and `Deps.SelfREST` are required.
-  - **Why it may be public**: the bot's ID, name and avatar are visible to anyone who sees it in
-    any server, and the sign-in screen needs them before a session exists.
-  - **Favicon** (§3, §9): `GET /favicon.png` in the outer mux is a `302` to the avatar on
-    Discord's CDN at 64 px, Discord's default avatar without one (the discriminator mod 5 on the
-    legacy username system, else `(id >> 22) % 6`), the first default avatar while not known;
-    `Cache-Control: public, max-age=300` (`no-cache` while not known). Not rate-limited: like static files it reads only
-    memory. `index.html` links it, so the tab icon is set before the app runs; the CSP's `img-src`
-    already allows the CDN.
-  - **The app**: the name and avatar on the sign-in and setup screens, in the sidebar (on phones
-    also the header) and as `document.title`; the initial while the image loads or fails;
-    "Dashboard" (`app.name`) only as the placeholder until known, or when the name is empty
-    (the avatar stays). `/api/brand` is asked every 5 s until known, then every 5 minutes, never
-    retried. The last known answer is kept in `localStorage` (`kei-brand`) and shown at once on
-    the next load. Once known, the tab icon's link points at the avatar directly, so a change
-    shows without the favicon's cache. `index.html`'s title is the same placeholder.
-- 2026-12-12, `d2b-settings-ui` (the settings pages, on §8 as `d2a-settings-api` built it):
-  - **Section navigation** (§2): a section's `routes.tsx` may export `nav`, a component the shell
-    renders under the section's entry (with `onNavigate`, which closes the phone sheet); the
-    settings section lists its groups there, one route each (`/m/settings/<group>`). The shell
-    change is that one slot.
-  - **Client** (§2): `ApiError` keeps the envelope's `data`, so a `409` carries the group as it is
-    now.
-  - **Record item fields on the wire** (§8): `Item` gains `optional`, `maxLen`, `channelTypes` and
-    `naturalKey` (`records-strings` added string and channel item fields; the form needs their
-    options).
-  - **Components**: shadcn `switch`, `popover` and `native-select`, added with its CLI, and
-    `alert-dialog` written in its style (the CLI wanted to overwrite `button.tsx`); Radix
-    primitives from `radix-ui`, no new dependency. Enums use a native select (keyboard and phone
-    pickers for free); role and channel pickers are a popover holding a search combobox over a
-    listbox (`aria-activedescendant`).
-  - **Conflict review cut** (mockup `03b`): no side-by-side review dialog with Mine/Theirs per key
-    and "Save as revision N". Reload moves the draft onto the stored revision and marks each key
-    the other writer changed too ("Changed elsewhere: <value>", **Use theirs**); keeping a value is
-    leaving it, and Save goes against the new revision. Whether the full dialog follows is the
-    maintainer's call.
-  - **"Revision", not "version"** (operator, 2026-12-12): every text a person reads calls a
-    group's numbered save a revision: the pages ("Revision 7", "Saved: revision 7", "Conflict:
-    revision 8 saved elsewhere"), the CLI (`antispam saved: revision 8`), the audit summaries
-    (`settings antispam: revision 8: shadow`, `; installed revision 6 (cli)`) and the docs. Wire
-    fields, columns and identifiers keep `version` (`version`, `baseVersion`); the bot's build
-    version stays a version.
-  - **Saves in flight**: changes made meanwhile stay unsaved on the saved revision; a sent change
-    taken back becomes a change back to the value from before (a reset when it wasn't stored).
-    Records items can't move or go until the answer, since its problems name positions.
-  - **String limits**: shown in the field's state line, not enforced with `maxlength`; the `422`
-    names a longer value.
-  - **Relative times** ("2 days ago") come from one helper in `strings.ts` on
-    `Intl.RelativeTimeFormat`, English until ADR 0007's catalogs, where react-intl's
-    `formatRelativeTime` takes it over.
-  - **Leaving with changes**: React Router's `useBlocker` for navigation in the app, `beforeunload`
-    for the tab.
-  - **No `check` while typing**: §8's debounced `POST …/check` isn't built (d2a); problems come
-    from the save's `422`.
-- 2026-12-12, `bind-dashboard` and `bind-web` ([ADR 0012](0012-server-binding.md) §4):
-  - **Setup variant** (§13): `dashboard.NewSetup` serves the static files, `/favicon.png`,
-    `/api/setup` and `/api/brand` while the bot is unbound; every other `/api` path is `401`
-    `unauthenticated`, and `/auth/login` and `/auth/callback` clear the login cookie and redirect
-    to `/`. Same middleware and per-address limits; no sessions, sweep, access check or token
-    exchange; health without the sessions field. It runs on the setup host; the full dashboard
-    replaces it on the same address once bound, its `serve` retrying with the job's backoff while
-    the port is still in use.
-  - **`/api/setup`** (`perms-web`): gains `bound` and `publicBot`; `inviteUrl` is the setup link
-    while unbound, known and private, and absent while public. Bound, `bound` is true and
-    `publicBot` false.
-  - **Sessions** (§4): found by `token_hash` and the bound server; the sweep deletes expired
-    sessions of every guild (`guild-reads`), so a previous server's sessions don't stay.
-  - **Why the link may be public** (`perms-web`): also covers the setup link: it names the
-    application and the permission set, and a private application can be added only by its owner
-    or team.
-  - **The app** (`perms-web`): signed out, the screens of ADR 0012 §4's table:
-    - not known: "Bot connecting";
-    - unbound, Public Bot on: "Public Bot on", "Turn off Public Bot in the Developer Portal.", no
-      button;
-    - unbound: "Bot not added", Add to server (the setup link, new tab);
-    - bound and out: "Bot not in the server", Add to server, as before;
-    - bound and in: the sign-in.
-
-    Only the last has the sign-in. One card shows them, its title a polite live region; on the
-    swap to the sign-in, focus moves to the sign-in button when it was in the card, else to the
-    title. It polls every 5 s until bound and in, then every 30 s, and 5 s after any failure.
-    From the bind until the full dashboard answers it shows "Bot connecting": the setup server
-    reports not known, and a poll failing during the listen handoff keeps that answer.
-- 2026-12-13, `dash-ratelimit`: a `429` from the per-user rate limit gets no audit row (§4), and a
-  failed CSRF check is logged at most once per user and window
-  ([ADR 0013](0013-dashboard-history-and-actions.md) Amendments).
-- 2026-12-13, `i18n-envelope`: the envelope's `message` is rendered per request (§2): a
-  `webapi.Error` carries a `core.Msg` (zero: its code's default, `webapi.<code>`, which only the
-  codes in `webapi`'s list have), `WriteError` takes the request's printer, and the dashboard picks
-  it with `i18n.Locales.ForRequest` (`Accept-Language`, then English). Only `code` is wire
-  contract ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-settings`).
-- 2026-12-13, `i18n-dashboard-text`: `Provider.Title()` (§2) returns a `core.Msg`, which `/api/me`
-  renders per request, and the plain-text pages outside `/api` are catalog messages rendered the
-  same way ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-dashboard-text`).
-- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **capabilities replace the
-  staff and Admin gates.** Sign-in and every request need `dashboard.use`; each section names its
-  view capability and each route its own (`Router.Need`, `Endpoint.Cap`, `webapi.Public`,
-  `webapi.SessionOnly`), refused `403` `missing_capability`; `Router.Admin` and `admin_only` go, and
-  `Viewer.Admin` is a display fact only. `dashboard_sessions` gains `role_ids`, `permissions` and
-  `owner` (migration 00031), the member each request computes capabilities on.
-- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **§8's two deferred routes are
-  slices.** `GET /api/m/settings/groups/{group}/history` is built by ADR 0013 slice 16
-  `audit-settings`, with a *History* link in each settings page's header. `POST
-  /api/m/settings/groups/{group}/check` is slice `settings-check`, under the group's
-  `settings.<group>` (and `settings.protected` for a protected key): the form sends its changed
-  values debounced and shows the problems per field before *Save*. *Done*: the problems equal to a
-  `PATCH`'s `422` fields for the same values, nothing written or audited, the permission tests,
-  Vitest, screenshots.
-- 2026-12-21, `emoji-steal` ([ADR 0022](0022-emoji.md)): **the `multipart/form-data` allowance is
-  built** (§11, the `d1b-sessions` note above). `RawOpts.Multipart` (`Endpoint.Multipart`) lets an
-  unsafe `Raw` route's body be `multipart/form-data` besides JSON; the cross-origin and token
-  checks are unchanged, every other route still refuses it, and a `GET` or `HEAD` can't set it.
-  The first user is `POST /api/m/emoji/emoji/upload`.
-- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **a route that takes a credential.**
-  `POST /api/m/github/account` and `…/account/check` take a GitHub token in the JSON body; no response, log or
-  audit summary holds any part of it. §10 stays true: no sealing key is configured, `internal/secrets`
-  derives its key from `DISCORD_TOKEN`.
-- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard): the app polls, every 10 s by default. **`seen_at` (§4) moves
-  only for a change, or a request with `X-Active: 1`**, which the app sends after real input: a tab
-  nobody touches for 24 hours is signed out. `/api/me` carries the built app's version. Both come with
-  slice `live`.
-- 2026-12-22, `overview-design`, **Accepted** after its gate review: **the overview answers "does
-  anything need me?"**, over the typed health of [ADR 0003](0003-module-architecture.md), same date. Two
-  slices: `health-typed` (the wire and `/status`, with the present page mapped to it), then
-  `overview-page` (the page and its details below, web only).
-  - **Page**, top to bottom:
-    1. *Title line*: gateway and latency, uptime, version. No stat cards, no Refresh button: the page
-       updates itself.
-    2. *Verdict*: a card reading `All OK`, or `N problems` (problems, not modules) with a row per
-       module that isn't OK, Off ones left out: its label, state badge, each problem (`<subject>:
-       <text>`, `Retry` as a relative time) and its action. Down first, then invite fixes, then the
-       rest, each in the report's order. Actions: *Grant permissions* (*Add to server* with
-       `fix.join`) and *Copy link* (`fix.invite`), *`<title>` settings* to the fix's page focusing
-       `key` (for viewers with `settings.view`), else *Details*, which opens and scrolls to the module.
-       A gateway that isn't `Ready` and the empty Moderators notice are rows here too. While the last
-       fetch failed, the verdict is the error with the time of the last answer, never `All OK`; the
-       rows below stay, dimmed. It replaces every banner of the page.
-    3. *Features*: a row per feature module in the `modules` group's order, whatever its state, so
-       rows don't jump on a live update. The section's icon (else the shell's `Puzzle`), label, *Off*
-       or *Shadow* badge, state badge only when not OK (screen readers get the state always), silent
-       labels, then the headline figures and its queues' *Dropped* and *Failed* summed, above zero.
-       The row links to the module's page: its section (`/m/<module>`) when the viewer has it, else
-       its settings group's page, else `/m/settings/modules`. A separate button on the right opens the
-       details; a row with nothing more to show has none.
-    4. *Services*: the other rows, smaller, without icons, headed `11 / 11 OK`. Beside Features from
-       1024 px; below it and closed at first under 768 px.
-  - **A settings group's page** is `/m/settings/<group>`, and `/access` for `access`: one rule for a
-    row's link and a fix's.
-  - **Details**: problems, then the groups, *Queue(s)* and *Events* as label and value lines, two
-    columns when wide. A headline is repeated there only when the details say more (a link, a ratio's
-    bar). An empty queue is `<label>: Idle`; one with items shows `612 / 1,000` with a
-    bar, its oldest item and size. A queue's counters and the host's show only above zero, except
-    *Handled*. Which details are open survives a live update.
-  - **Wire** (`GET /api/status`; `GET /api/modules`' `detail` becomes `problems` likewise, and its
-    services gain `label`):
-
-    ```go
-    type ModuleStatus struct {
-    	Module, Label, Mode, Group, State string
-    	Problems []HealthProblem // {state, subject *HealthValue, text, retry *time.Time, fix *HealthFix}
-    	Silent   []SilentSwitch
-    	Groups   []HealthGroup // {title *HealthValue, state, figures: [{label, value, headline}]}
-    	Queues   []HealthQueue // {label, waiting, max, bytes, oldestAt, dropped, droppedProtected, failed, expired}
-    	Host     HostStats
-    }
-
-    // HealthValue is text rendered for the request; At, URL and N/Of are what the page adds to it.
-    type HealthValue struct {
-    	Text  string     // numbers, names and lists as text; "" with At
-    	At    *time.Time // a time the page shows relative and ticking
-    	URL   string     // a link's address
-    	N, Of *int64     // a ratio's, for its bar
-    }
-
-    type HealthFix struct {
-    	Invite            string
-    	Join              bool
-    	Group, Key, Title string // Title: the group's, rendered
-    }
-    ```
-
-    Everything is rendered for the request's locale; names come from the bot's caches, never a REST
-    call, and an ID the cache lacks reads `Unknown channel 123`. Lists are `[]`, not `null`. Every
-    reader of the page gets every problem and figure: nothing in a report is for some of them only.
-    `fields` and `detail` go at once: the web ships in the same image. `permissions` and `commands` go
-    too, their contents now being problems of those rows.
-  - **`/status`** renders the same report: *Up since* and *Gateway ping*; a field per module with
-    problems, named `Log posts · Degraded`, worst first (`Retry` and `At` as `<t:…:R>`, IDs as mentions, `Fix.Invite` as a masked
-    link); *Features*, a line each: `**Tags** · Tags: 47`, with its mode, silent switches and headline
-    figures; *Services*, OK ones by name on one line; *Off*, by name. No plain details: those are the
-    dashboard's. Every rendered `Msg` is escaped once. Bounds: a field is cut at whole lines to 1,024
-    characters, ending `and N more`; at most 15 problem fields and 6,000 characters in all, what
-    doesn't fit counted in the footer, `and N more modules`; the lists always fit.
-    *As built* (`overview-page`): the details keep figures in one column and queues and events in the
-    other, so a queue that fills moves no figure; a page that no longer asks (a new version of the app, no
-    network) says *Not updating* like a failed fetch; the focused or selected line, or the first in view
-    once scrolled, stays where it is when something above it changes (`web/src/app/steady.tsx`).
-  - **Left to ADR 0017's slice 2**: the module health banner on settings pages, with these problems.
-  - `health-typed` is *done* with: API goldens of every value; `/status` goldens all well, with
-    problems, and with 25 modules failing at the longest texts; `dashboard.md`, `operations.md`.
-    `overview-page` with: Vitest for the verdict (order, each action, without `settings.view`, after a
-    failed fetch), a row's link in each case, figures at zero, two named queues, details kept open
-    over a refetch, `en-XA`; screenshots at 390 and 1280 px, dark and light.
+- A new section gets sign-in, access, CSRF, headers, errors, audit and logging without touching the server or the shell.
+- While Discord's API is down nobody can sign in, and open sessions stop at their next check. Moderation goes on.
+- Someone with many addresses can keep new sign-ins busy through the overall limits. Open sessions aren't affected.
+- A restart forgets blocks and limits, and fails the sign-ins in flight.

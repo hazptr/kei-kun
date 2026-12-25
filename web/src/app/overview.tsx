@@ -35,7 +35,7 @@ import { relativeTime, t } from "./strings";
  * so that a slow answer still arrives. */
 export const statusTimeoutMs = 16_000;
 
-/** The overview (ADR 0006): whether anything needs someone, then every module of GET /api/status. */
+/** The overview (ADR 0006 §16): whether anything needs someone, then every module of GET /api/status. */
 export function OverviewPage() {
   const { me } = useSession();
   // The access document, for the empty Moderators group; a failure shows nothing here.

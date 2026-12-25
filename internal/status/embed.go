@@ -24,7 +24,7 @@ const (
 	maxText     = 400 // a problem's text
 )
 
-// Embed builds the status embed, rendered by p (ADR 0006, 2026-12-22): version, uptime, gateway
+// Embed builds the status embed, rendered by p (ADR 0006 §16): version, uptime, gateway
 // ping (to the millisecond), a field per module with problems, the worst first, then the running
 // features with their headline figures, the services that are OK and the features that are off.
 // Problem fields that don't fit Discord's limits are counted in the footer. silent names the
