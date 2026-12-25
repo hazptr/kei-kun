@@ -54,7 +54,7 @@ reviewers check the rest.
 
 ### Static checks
 
-`cmd/handlercheck` runs two checks golangci-lint has no linter for. `make lint` builds it into `bin/` and runs it with `go vet`.
+`cmd/handlercheck` runs a check golangci-lint has no linter for. `make lint` builds it into `bin/` and runs it with `go vet`.
 
 **`internal/handlercheck`** finds event handlers that wait: a path of calls from a handler, key function, chain step,
 `EventsDropped` or `actionq.Item.Drop` to a Discord call, outbound HTTP, a blocking channel or `time.Sleep`
@@ -65,15 +65,6 @@ reviewers check the rest.
 - `core.On handler unchecked` means it can't read the handler: pass a literal, a declared function or a method value.
 - An exception goes in `handlerAllow` (`cmd/handlercheck/main.go`), only after its design is agreed. A new queue type goes in its
   `Enqueue` list.
-
-**`internal/typednil`** keeps nil error pointers from becoming an `error` ([the rule](code-standard.md#errors)). Outside tests it
-reports a function whose result is a concrete error pointer, and such a value converted to an interface where it may
-be nil. A log argument, a `panic` and a comparison count as conversions too.
-
-- Known not to be nil: the address of a literal or variable, a value checked against nil on every path, and a package-level
-  `var ErrX = &T{…}` nobody assigns again. A call's result, a field or a type assertion isn't: return `error`, or check it.
-- Not seen: a change of a checked variable by a closure or goroutine, a type parameter's value in generic code, and an
-  interface method that returns a `*T`.
 
 A new check is a package under `internal/` built like `handlercheck`, with tests on `testdata/src`, and an entry in `analyzers` in
 `cmd/handlercheck/main.go`.

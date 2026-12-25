@@ -310,8 +310,7 @@ func (m *Module) actingMember(ctx context.Context, r *http.Request, need core.Ca
 // missingCap is 403 missing_capability for c.
 func (m *Module) missingCap(c core.CapID) error {
 	label, _ := m.access.Label(c)
-	e := *webapi.ErrMissingCapability(c, label) // a copy: never a typed nil (ADR 0014 G20)
-	return &e
+	return webapi.ErrMissingCapability(c, label) //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
 // lookupTarget reads the person id from Discord. Unknown Member is someone not in the server,

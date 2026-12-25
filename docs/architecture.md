@@ -197,7 +197,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | Package | What it does |
 |---|---|
 | `host` | Runs the modules ([The module host](#the-module-host)). |
-| `handlercheck`, `typednil` | The static checks that `cmd/handlercheck` runs. |
+| `handlercheck` | The static check that `cmd/handlercheck` runs. |
 | `testdb` | A migrated database for each test. |
 | `discordtest` | A fake of Discord's REST API with a real client around it. |
 | `healthtest` | Compares a module's health reports with its golden file. |

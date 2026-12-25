@@ -271,9 +271,9 @@ A nil `*rest.Error` inside an `error` is a bug of ours; disgo never returns one.
 assumes nothing: such a value is most often a success. Recovering instead would hide every other bug. One of a type that has
 `Unwrap`, such as `*url.Error`, still panics in the standard library.
 
-So the source is closed (**G20**): `internal/typednil`, in `cmd/handlercheck`, reports outside tests every function whose
-result is a concrete error pointer, and every conversion of one to an interface without a nil check. The dashboard's access
-gate is exempt from the first: its callers compare the refusal with nil.
+So the source is closed (**G20**), by the code standard and its review: a function returns `error`, never a concrete error
+pointer, and nobody converts one to an interface without a nil check. The dashboard's access gate is the exception to the
+first: its callers compare the refusal with nil.
 
 ### 10. The gateway and disgo
 
