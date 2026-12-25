@@ -1,20 +1,35 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useId } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Embed } from "@/api/gen/reply";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { latest, useInstall } from "@/app/form-base";
+import { latest, useInstall, useRecordForm } from "@/app/form-base";
 import { t } from "@/app/strings";
-import { trimEmbed } from "@/components/embed-model";
-import { Check, Problem } from "@/components/form";
+import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, EmbedPart, NameField, RolesField, TagPreview } from "./fields";
-import { bodyOk, createPath, listKey, listPath, nameOk, rolesOk, tagKey, tagPage } from "./model";
+import { NameField, TagFields } from "./fields";
+import {
+  createPath,
+  type Draft,
+  draftOk,
+  listKey,
+  listPath,
+  nameOk,
+  sentDraft,
+  tagKey,
+  tagPage,
+} from "./model";
+import { useRefusedFocus } from "./refused-focus";
 
-// A new tag: its name, body, embed, allowed roles and whether its prefix calls are deleted; the server's
-// refusal shows above the buttons.
+// A new tag: its name and TagFields. A refusal shows at its fields, one naming none above the buttons.
+
+interface NewDraft extends Draft {
+  readonly name: string;
+}
+
+const empty: NewDraft = { name: "", content: "", embed: null, allowedRoles: [], deleteCall: false };
+const blank = () => empty;
 
 /** /m/tags/new. */
 export function NewTagPage() {
@@ -23,14 +38,14 @@ export function NewTagPage() {
   const install = useInstall();
   const navigate = useNavigate();
   const id = useId();
-  const [name, setName] = useState("");
-  const [content, setContent] = useState("");
-  const [embed, setEmbed] = useState<Embed | null>(null);
-  const [roles, setRoles] = useState<readonly string[]>([]);
-  const [deleteCall, setDeleteCall] = useState(false);
-  const create = useMutation({
-    mutationFn: (body: CreateTag) => api.send<Tag>("POST", createPath, body),
-    onSuccess: async (tag) => {
+  const form = useRecordForm<Tag | null, NewDraft, Tag>({
+    current: null,
+    fields: blank,
+    save: (draft) => {
+      const body: CreateTag = { name: draft.name.trim(), ...sentDraft(draft) };
+      return api.send<Tag>("POST", createPath, body);
+    },
+    onSaved: async (tag) => {
       await install(
         tagKey(tag.id),
         latest(tag, (x) => x.updatedAt),
@@ -39,16 +54,13 @@ export function NewTagPage() {
       await navigate(tagPage(tag.id), { replace: true });
     },
   });
-  const ready = nameOk(name) && bodyOk(content, embed) && rolesOk(roles) && !create.isPending;
+  const ready = nameOk(form.value.name) && draftOk(form.value) && form.ready;
+  const focus = useRefusedFocus(form.saving, form.errors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      const body: CreateTag = { name: name.trim(), content, allowedRoles: [...roles], deleteCall };
-      const sent = embed === null ? null : trimEmbed(embed);
-      if (sent !== null) {
-        body.embed = sent;
-      }
-      create.mutate(body);
+      focus.saves();
+      form.submit();
     }
   };
   return (
@@ -57,27 +69,29 @@ export function NewTagPage() {
         <BackLink />
         <h1 className="font-semibold text-2xl">{t("tags.new")}</h1>
       </div>
-      <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border p-4 md:p-6">
-        <NameField id={`${id}-name`} label={t("tags.name")} value={name} onChange={setName} />
-        <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
-        <EmbedPart id={`${id}-embed`} value={embed} refused={create.isError} onChange={setEmbed} />
-        <TagPreview content={content} embed={embed} />
-        <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
-        <Check
-          id={`${id}-delete`}
-          label={t("tags.deleteCall")}
-          value={deleteCall}
-          onChange={setDeleteCall}
-        />
-        {create.isError && <Problem error={create.error} />}
-        <div className="flex justify-end gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to={listPath}>{t("tags.cancel")}</Link>
-          </Button>
-          <Button type="submit" size="sm" disabled={!ready}>
-            {t("tags.create")}
-          </Button>
-        </div>
+      <form ref={focus.form} onSubmit={submit} className="rounded-lg border p-4 md:p-6">
+        <fieldset
+          disabled={form.saving}
+          className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
+        >
+          <NameField
+            id={`${id}-name`}
+            label={t("tags.name")}
+            value={form.value.name}
+            errors={form.errors.name}
+            onChange={(name) => form.change({ name })}
+          />
+          <TagFields id={id} value={form.value} errors={form.errors} onChange={form.change} />
+          {form.problem !== null && <Problem error={form.problem} />}
+          <div className="flex justify-end gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={listPath}>{t("tags.cancel")}</Link>
+            </Button>
+            <Button type="submit" size="sm" disabled={!ready}>
+              {t("tags.create")}
+            </Button>
+          </div>
+        </fieldset>
       </form>
     </div>
   );

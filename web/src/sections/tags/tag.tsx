@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, XIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import type { Embed } from "@/api/gen/reply";
 import { type AddAlias, type Deleted, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { isNotFound, latest, useInstall, useRecordForm, useReread } from "@/app/form-base";
@@ -11,32 +10,26 @@ import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConfirmDialog } from "@/components/confirm";
-import { trimEmbed } from "@/components/embed-model";
-import { ChangedBy, Check, ConflictNotice, Problem } from "@/components/form";
+import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import {
-  BodyField,
-  EmbedPart,
-  NameField,
-  RoleBadges,
-  RolesField,
-  TagEmbed,
-  TagPreview,
-} from "./fields";
+import { NameField, RoleBadges, TagEmbed, TagFields } from "./fields";
 import {
   aliasesPath,
   aliasPath,
-  bodyOk,
+  type Draft,
+  draftOf,
+  draftOk,
   listKey,
   listPath,
   nameOk,
-  rolesOk,
+  sentDraft,
   tagId,
   tagKey,
   tagPath,
 } from "./model";
+import { useRefusedFocus } from "./refused-focus";
 
 // A tag: its names, body, embed, review notes, options and history, with Edit (body and options), Add alias, alias
 // removal and Delete.
@@ -201,23 +194,6 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
   );
 }
 
-/** What the editor changes. */
-interface TagFields {
-  readonly content: string;
-  readonly embed: Embed | null;
-  readonly roles: readonly string[];
-  readonly deleteCall: boolean;
-}
-
-function fieldsOf(tag: Tag): TagFields {
-  return {
-    content: tag.content,
-    embed: tag.embed,
-    roles: tag.allowedRoles,
-    deleteCall: tag.deleteCall,
-  };
-}
-
 /** The body and options' editor, prefilled; Save sends them, Cancel drops them. */
 function EditTagForm({
   tag,
@@ -231,23 +207,14 @@ function EditTagForm({
   const api = useApi();
   const changed = useTagChange();
   const id = useId();
-  const form = useRecordForm<Tag, TagFields>({
+  const form = useRecordForm<Tag, Draft>({
     current: tag,
     version: updatedAt,
     gone,
     reread: useReread<Tag>(tagKey(tag.id)),
-    fields: fieldsOf,
-    save: ({ content, embed, roles, deleteCall }, base) => {
-      const sent = embed === null ? null : trimEmbed(embed);
-      const body: EditTag = {
-        content,
-        allowedRoles: [...roles],
-        deleteCall,
-        baseUpdatedAt: base.updatedAt,
-      };
-      if (sent !== null) {
-        body.embed = sent;
-      }
+    fields: draftOf,
+    save: (draft, base) => {
+      const body: EditTag = { ...sentDraft(draft), baseUpdatedAt: base.updatedAt };
       return api.send<Tag>("PATCH", tagPath(tag.id), body);
     },
     onSaved: async (next) => {
@@ -255,39 +222,27 @@ function EditTagForm({
       onDone();
     },
   });
-  const { content, embed, roles, deleteCall } = form.value;
-  const ready = bodyOk(content, embed) && rolesOk(roles) && form.ready;
+  const ready = draftOk(form.value) && form.ready;
+  const focus = useRefusedFocus(form.saving, form.errors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
+      focus.saves();
       form.submit();
     }
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form ref={focus.form} onSubmit={submit} className="flex flex-col gap-4">
       <fieldset
         disabled={form.saving}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
       >
-        <BodyField
-          id={`${id}-body`}
-          label={t("tags.body")}
-          value={content}
-          onChange={(v) => form.change({ content: v })}
-        />
-        <EmbedPart
-          id={`${id}-embed`}
-          value={embed}
-          refused={form.problem !== null}
-          onChange={(v) => form.change({ embed: v })}
-        />
-        <TagPreview content={content} embed={embed} people={tag.people} />
-        <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
-        <Check
-          id={`${id}-delete`}
-          label={t("tags.deleteCall")}
-          value={deleteCall}
-          onChange={(v) => form.change({ deleteCall: v })}
+        <TagFields
+          id={id}
+          value={form.value}
+          errors={form.errors}
+          people={tag.people}
+          onChange={form.change}
         />
       </fieldset>
       <ConflictNotice

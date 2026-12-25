@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
 import type { ImportReport, Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
+import { ApiError } from "@/app/api";
 import { apiError, deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
 import { section } from "./routes";
 
@@ -105,6 +106,29 @@ function tagsApi(
     },
   });
   return { api, calls, sent };
+}
+
+/** A 422 naming the fields it refuses, each with one message. */
+function refusal(fields: Record<string, string>): ApiError {
+  const list = Object.entries(fields).map(([field, message]) => ({
+    field,
+    code: "",
+    message,
+  }));
+  return new ApiError(422, {
+    code: "validation",
+    message: list[0]?.message ?? "",
+    fields: list,
+  });
+}
+
+/** What describes `control` besides its counter, state and hint: its refusal. */
+function refusedAt(control: HTMLElement): string {
+  const ids = control.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids
+    .filter((id) => id.endsWith("-problem"))
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
 }
 
 function render(api: ReturnType<typeof tagsApi>["api"], path = "/m/tags") {
@@ -232,14 +256,52 @@ describe("new tag", () => {
     expect(described).toEqual(["0 / 32", 'With a tag "rule", "rule-10" also answers "rule 10".']);
   });
 
-  it("shows the server's refusal as it comes and stays", async () => {
-    const { api } = tagsApi({}, () => apiError(409, "refused", "The name faq is taken."));
+  it("shows each refusal at its field until that changes, and stays", async () => {
+    const { api } = tagsApi({ [rolesPath]: roles }, () =>
+      refusal({
+        name: "The name faq is taken.",
+        embed: "Embed color invalid.",
+        content: "The text is empty.",
+        allowedRoles: "Up to 25 roles.",
+      }),
+    );
     const { user, router } = render(api, "/m/tags/new");
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), "faq");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await user.type(name, "faq");
+    const text = screen.getByRole("textbox", { name: "Text" });
+    await user.type(text, "x");
+    await user.click(screen.getByRole("button", { name: "Add embed" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "t");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(refusedAt(name)).toBe("The name faq is taken."));
+    expect(refusedAt(text)).toBe("The text is empty.");
+    expect(refusedAt(screen.getByRole("button", { name: "Add role" }))).toBe("Up to 25 roles.");
+    expect(screen.getByText("Embed color invalid.")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(router.state.location.pathname).toBe("/m/tags/new");
+    await waitFor(() => expect(document.activeElement).toBe(name));
+
+    await user.type(name, "s");
+    expect(refusedAt(name)).toBe("");
+    expect(refusedAt(text)).toBe("The text is empty.");
+    // A text may be empty beside an embed.
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "u");
+    expect(screen.queryByText("Embed color invalid.")).toBeNull();
+    expect(refusedAt(text)).toBe("");
+  });
+
+  it("shows a refusal that names no field above the buttons", async () => {
+    const { api } = tagsApi({}, () => refusal({ "": "At most 1,000 tags." }));
+    const { user } = render(api, "/m/tags/new");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await user.type(name, "faq");
     await user.type(screen.getByRole("textbox", { name: "Text" }), "x");
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByText("The name faq is taken.")).toBeDefined();
-    expect(router.state.location.pathname).toBe("/m/tags/new");
+    expect((await screen.findByRole("alert")).textContent).toBe("At most 1,000 tags.");
+    expect(name.getAttribute("aria-invalid")).toBe("false");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Create" })),
+    );
   });
 });
 
@@ -420,6 +482,25 @@ describe("tag page", () => {
     expect(document.querySelector("pre")?.textContent).toBe(tag().content);
   });
 
+  it("shows the edit's refusals at their fields", async () => {
+    const { api } = tagsApi(
+      { [path]: tag({ embed: { title: "t" }, allowedRoles: [mods] }), [rolesPath]: roles },
+      () => refusal({ embed: "Embed color invalid.", allowedRoles: "Role doesn't exist." }),
+    );
+    const { user } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "u");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Embed color invalid.")).toBeDefined();
+    const picker = screen.getByRole("button", { name: "Add role" });
+    expect(refusedAt(picker)).toBe("Role doesn't exist.");
+    expect(refusedAt(screen.getByRole("textbox", { name: "Text" }))).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" })),
+    );
+  });
+
   it("deletes after the confirmation, back to the list", async () => {
     const { api, sent } = tagsApi({ [path]: tag(), [base]: page([]) }, () => ({
       id: 5,
@@ -468,9 +549,7 @@ describe("tag page", () => {
   });
 
   it("shows a refused alias near its field", async () => {
-    const { api } = tagsApi({ [path]: tag() }, () =>
-      apiError(409, "refused", "The name help is taken."),
-    );
+    const { api } = tagsApi({ [path]: tag() }, () => refusal({ alias: "The name help is taken." }));
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Add alias" }));
     await user.type(screen.getByRole("textbox", { name: "Alias" }), "help{Enter}");

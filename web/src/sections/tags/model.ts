@@ -17,6 +17,7 @@ import {
   PathRoles,
   PathTag,
   PathTags,
+  type Tag,
 } from "@/api/gen/tags";
 import { searchParams } from "@/app/search";
 import { embedOk, trimEmbed } from "@/components/embed-model";
@@ -140,6 +141,35 @@ export function bodyOk(content: string, embed: Embed | null): boolean {
     return embed !== null && trimEmbed(embed) !== null;
   }
   return contentOk(content);
+}
+
+/** What the new and the edit form both change, by the server's field names. */
+export interface Draft {
+  readonly content: string;
+  readonly embed: Embed | null;
+  readonly allowedRoles: readonly string[];
+  readonly deleteCall: boolean;
+}
+
+/** A stored tag as its form starts. */
+export function draftOf({ content, embed, allowedRoles, deleteCall }: Tag): Draft {
+  return { content, embed, allowedRoles, deleteCall };
+}
+
+/** Whether a draft may be sent. */
+export function draftOk(d: Draft): boolean {
+  return bodyOk(d.content, d.embed) && rolesOk(d.allowedRoles);
+}
+
+/** A draft as sent: no embed that shows nothing. */
+export function sentDraft({ content, embed, allowedRoles, deleteCall }: Draft) {
+  const sent = embed === null ? null : trimEmbed(embed);
+  return {
+    content,
+    allowedRoles: [...allowedRoles],
+    deleteCall,
+    ...(sent !== null && { embed: sent }),
+  };
 }
 
 /** Whether `roles` may be sent as a tag's allowed roles: at most MaxAllowedRoles. */

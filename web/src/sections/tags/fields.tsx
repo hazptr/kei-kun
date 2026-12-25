@@ -11,27 +11,22 @@ import { Markdown, type MentionNames, useMentionNames } from "@/components/disco
 import { mentionedIds } from "@/components/discord-markdown-model";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
+import type { FieldErrors } from "@/components/field-errors";
 import { tagFills, useCaller } from "@/components/fill-ins";
-import { Counter } from "@/components/form";
-import { ListField } from "@/components/list-field";
+import { Check, Counter, describe, Labelled } from "@/components/form";
+import { ListField, type ListFieldProps } from "@/components/list-field";
 import { listStatus, RoleDot, roleName, rolesKind } from "@/components/picker";
 import { useChannelNames } from "@/components/post-text/mentions";
 import { type Offers, PostText } from "@/components/post-text/post-text";
+import { describedBy, ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMentionLists } from "@/sections/settings/mention-lists";
-import { contentLength, nameLength, rolesKey, rolesPath } from "./model";
+import { contentLength, type Draft, nameLength, rolesKey, rolesPath } from "./model";
 import { fillEmbed, fillPlaceholders } from "./placeholders";
 
 // The tag forms' fields, and the allowed roles as badges.
-
-interface FieldProps {
-  readonly id: string;
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (v: string) => void;
-}
 
 /** A name (primary or alias): its label, the input, its length in characters and how a name of
  * two words is called. */
@@ -39,23 +34,29 @@ export function NameField({
   id,
   label,
   value,
+  errors,
   onChange,
   ...rest
-}: FieldProps & Omit<ComponentProps<typeof Input>, "id" | "value" | "onChange">) {
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly errors?: readonly string[] | undefined;
+  readonly onChange: (v: string) => void;
+} & Omit<ComponentProps<typeof Input>, "id" | "value" | "onChange">) {
   const n = nameLength(value.trim());
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="font-medium text-sm">
-          {label}
-        </label>
-        <Counter id={`${id}-count`} count={n} max={MaxName} />
-      </div>
+    <Labelled
+      id={id}
+      label={label}
+      errors={errors}
+      aside={<Counter id={`${id}-aside`} count={n} max={MaxName} />}
+    >
       <Input
         id={id}
         autoComplete="off"
-        aria-describedby={`${id}-count ${id}-args`}
-        aria-invalid={n > MaxName}
+        aria-describedby={describedBy(describe(id, errors), `${id}-args`)}
+        aria-invalid={n > MaxName || errors !== undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         {...rest}
@@ -63,7 +64,7 @@ export function NameField({
       <p id={`${id}-args`} className="text-muted-foreground text-xs">
         {t("tags.nameArgs")}
       </p>
-    </div>
+    </Labelled>
   );
 }
 
@@ -76,41 +77,99 @@ function useOffers(): Offers {
   };
 }
 
+/** What a new and a stored tag's form share: the body, the embed, how both show, the allowed roles and
+ * whether calls are deleted, each with the server's refusal under it. */
+export function TagFields({
+  id,
+  value,
+  errors,
+  people,
+  onChange,
+}: {
+  /** Prefixes the controls' IDs. */
+  readonly id: string;
+  readonly value: Draft;
+  readonly errors: FieldErrors;
+  /** Names for the preview's mentions. */
+  readonly people?: People;
+  readonly onChange: (change: Partial<Draft>, also?: readonly string[]) => void;
+}) {
+  const { content, embed } = value;
+  return (
+    <>
+      <BodyField
+        id={`${id}-body`}
+        value={content}
+        errors={errors.content}
+        onChange={(v) => onChange({ content: v })}
+      />
+      <EmbedPart
+        id={`${id}-embed`}
+        value={embed}
+        errors={errors.embed}
+        // A body may be empty beside an embed.
+        onChange={(v) => onChange({ embed: v }, ["content"])}
+      />
+      <TagPreview content={content} embed={embed} {...(people !== undefined && { people })} />
+      <RolesField
+        id={`${id}-roles`}
+        value={value.allowedRoles}
+        errors={errors.allowedRoles}
+        onChange={(v) => onChange({ allowedRoles: v })}
+      />
+      <Check
+        id={`${id}-delete`}
+        label={t("tags.deleteCall")}
+        value={value.deleteCall}
+        onChange={(v) => onChange({ deleteCall: v })}
+      />
+    </>
+  );
+}
+
 /** A tag's body: its label, the text area and its length in UTF-16 code units. */
-export function BodyField({ id, label, value, onChange }: FieldProps) {
+function BodyField({
+  id,
+  value,
+  errors,
+  onChange,
+}: {
+  readonly id: string;
+  readonly value: string;
+  readonly errors: readonly string[] | undefined;
+  readonly onChange: (v: string) => void;
+}) {
   const n = contentLength(value);
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="font-medium text-sm">
-          {label}
-        </label>
-        <Counter id={`${id}-count`} count={n} max={MaxContent} />
-      </div>
+    <Labelled
+      id={id}
+      label={t("tags.body")}
+      errors={errors}
+      aside={<Counter id={`${id}-aside`} count={n} max={MaxContent} />}
+    >
       <PostText
         id={id}
         offers={useOffers()}
-        aria-describedby={`${id}-count`}
-        aria-invalid={n > MaxContent}
+        aria-describedby={describe(id, errors)}
+        aria-invalid={n > MaxContent || errors !== undefined}
         value={value}
         onChange={onChange}
         className="min-h-40 font-mono"
       />
-    </div>
+    </Labelled>
   );
 }
 
-/** A tag's embed in a form: Add embed while there is none, else its editor. `refused`: the server
- * refused the tag. */
-export function EmbedPart({
+/** A tag's embed in a form: Add embed while there is none, else its editor. */
+function EmbedPart({
   id,
   value,
-  refused,
+  errors,
   onChange,
 }: {
   readonly id: string;
   readonly value: Embed | null;
-  readonly refused: boolean;
+  readonly errors: readonly string[] | undefined;
   readonly onChange: (v: Embed | null) => void;
 }) {
   const offers = useOffers();
@@ -129,14 +188,17 @@ export function EmbedPart({
     );
   }
   return (
-    <EmbedEditor
-      id={id}
-      value={value}
-      offers={offers}
-      refused={refused}
-      onChange={onChange}
-      onRemove={() => onChange(null)}
-    />
+    <div className="flex min-w-0 flex-col gap-1.5" data-refused={errors !== undefined || undefined}>
+      <EmbedEditor
+        id={id}
+        value={value}
+        offers={offers}
+        refused={errors !== undefined}
+        onChange={onChange}
+        onRemove={() => onChange(null)}
+      />
+      <ProblemText id={`${id}-problem`} messages={errors} />
+    </div>
   );
 }
 
@@ -164,7 +226,7 @@ export function TagEmbed({
 }
 
 /** The message a tag's body and embed make once saved; nothing while both are blank. */
-export function TagPreview({
+function TagPreview({
   content,
   embed,
   people,
@@ -208,20 +270,12 @@ export function useTagRoles(enabled = true) {
 }
 
 /** A tag's allowed roles; none reads Everyone. */
-export function RolesField({
-  id,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly value: readonly string[];
-  readonly onChange: (v: readonly string[]) => void;
-}) {
+function RolesField(field: ListFieldProps) {
   const query = useTagRoles();
   const roles = query.data?.roles;
   return (
     <ListField
-      id={id}
+      {...field}
       label={t("tags.allowedRoles")}
       empty={t("tags.everyone")}
       max={MaxAllowedRoles}
@@ -229,9 +283,6 @@ export function RolesField({
         ...rolesKind(roles ?? [], listStatus(query)),
         nameOf: (role) => roleName(roles, role),
       }}
-      value={value}
-      errors={undefined}
-      onChange={onChange}
     />
   );
 }
