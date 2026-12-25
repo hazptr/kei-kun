@@ -3,11 +3,9 @@ package tags
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -44,9 +42,9 @@ func (m *Module) API(r *webapi.Router) {
 		panic("tags: listed as a dashboard section without People") //nolint:forbidigo // a wiring bug, see above
 	}
 	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
-	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTags),
+	webapi.Raw(imp, http.MethodPost, PathImport, m.importTags,
 		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
-	webapi.Raw(w, http.MethodGet, PathExport, http.HandlerFunc(m.exportTags), webapi.RawOpts{Timeout: importTimeout})
+	webapi.Raw(w, http.MethodGet, PathExport, m.exportTags, webapi.RawOpts{Timeout: importTimeout})
 	webapi.Get(all, PathTags, m.listTags)
 	webapi.Post(w, PathTags, m.createTag)
 	webapi.Get(all, PathTag, m.getTag)
@@ -178,7 +176,7 @@ func (m *Module) tagView(ctx context.Context, id int64, v *viewer) (Tag, error) 
 		return Tag{}, fmt.Errorf("tag %d: %w", id, err)
 	}
 	if !found || (v != nil && !v.may(t.AllowedRoles)) {
-		return Tag{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return Tag{}, webapi.NotFound()
 	}
 	out := Tag{
 		ID: t.ID, Name: t.Name, Aliases: t.Aliases, Content: t.Content, Embed: t.Embed, OwnerID: t.OwnerID, Uses: t.Uses,
@@ -201,7 +199,7 @@ func (m *Module) tagView(ctx context.Context, id int64, v *viewer) (Tag, error) 
 
 // createTag answers POST /tags: the new tag.
 func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
-	a, err := m.viewer(r)
+	a, err := changer(r)
 	if err != nil {
 		return Tag{}, err
 	}
@@ -222,7 +220,7 @@ func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := m.viewer(r)
+	a, err := changer(r)
 	if err != nil {
 		return Tag{}, err
 	}
@@ -242,7 +240,7 @@ func (m *Module) deleteTag(r *http.Request) (Deleted, error) {
 	if err != nil {
 		return Deleted{}, err
 	}
-	a, err := m.viewer(r)
+	a, err := changer(r)
 	if err != nil {
 		return Deleted{}, err
 	}
@@ -261,7 +259,7 @@ func (m *Module) addAlias(r *http.Request, req AddAlias) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := m.viewer(r)
+	a, err := changer(r)
 	if err != nil {
 		return Tag{}, err
 	}
@@ -280,7 +278,7 @@ func (m *Module) removeAlias(r *http.Request) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := m.viewer(r)
+	a, err := changer(r)
 	if err != nil {
 		return Tag{}, err
 	}
@@ -315,26 +313,18 @@ func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error
 	return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: code, Msg: refusal}
 }
 
-// errNoViewer is a change request without a viewer, which the dashboard's gate never lets
-// through.
-var errNoViewer = errors.New("no viewer")
-
-// viewer is the request's viewer as the cores' actor; the route's Need checked tags.manage.
-func (m *Module) viewer(r *http.Request) (Actor, error) {
-	v := webapi.ViewerOf(r)
-	if v.UserID == 0 {
-		return Actor{}, errNoViewer
+// changer is the request's viewer as the cores' actor; the route's Need checked tags.manage.
+func changer(r *http.Request) (Actor, error) {
+	v, err := webapi.Changer(r)
+	if err != nil {
+		return Actor{}, err //nolint:wrapcheck // the gate lets no request through without one
 	}
 	return Actor{ID: v.UserID, Via: ViaDashboard}, nil
 }
 
-// pathID reads {id}: a positive decimal; anything else is 404.
+// pathID is the tag {id}.
 func pathID(r *http.Request) (int64, error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 || strings.HasPrefix(r.PathValue("id"), "+") {
-		return 0, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	}
-	return id, nil
+	return webapi.PathNumber(r, "id") //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
 // names resolves ids, each once.

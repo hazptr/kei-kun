@@ -111,11 +111,12 @@ func TestShutdownBudget(t *testing.T) {
 	entered := make(chan struct{})
 	ctxErr := make(chan error, 1)
 	stuck := provider{name: "stuck", title: "Stuck", api: func(r *webapi.Router) {
-		webapi.Raw(r, http.MethodGet, "/wait", http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		webapi.Raw(r, http.MethodGet, "/wait", func(_ http.ResponseWriter, r *http.Request) error {
 			close(entered)
 			<-r.Context().Done()
 			ctxErr <- r.Context().Err()
-		}), webapi.RawOpts{Timeout: time.Hour})
+			return nil
+		}, webapi.RawOpts{Timeout: time.Hour})
 	}}
 	d, _ := newDashboard(t, options{}, stuck)
 	dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))

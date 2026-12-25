@@ -3,14 +3,11 @@ package levels
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -34,8 +31,8 @@ func (m *Module) importRoutes(r *webapi.Router) {
 	o := webapi.RawOpts{BodyLimit: MaxImportFile + formSlack, Timeout: importTimeout, Multipart: true}
 	dry := o
 	dry.Query = true
-	webapi.Raw(r, http.MethodPost, PathImportDryRun, http.HandlerFunc(m.postImportDryRun), dry)
-	webapi.Raw(r, http.MethodPost, PathImport, http.HandlerFunc(m.postImport), o)
+	webapi.Raw(r, http.MethodPost, PathImportDryRun, m.postImportDryRun, dry)
+	webapi.Raw(r, http.MethodPost, PathImport, m.postImport, o)
 	webapi.Get(r, PathImport, m.getImport)
 }
 
@@ -55,10 +52,14 @@ func (m *Module) getImport(r *http.Request) (ImportState, error) {
 }
 
 // postImportDryRun answers POST /import/dry-run: the report, nothing written.
-func (m *Module) postImportDryRun(w http.ResponseWriter, r *http.Request) { m.runImport(w, r, true) }
+func (m *Module) postImportDryRun(w http.ResponseWriter, r *http.Request) error {
+	return m.runImport(w, r, true)
+}
 
 // postImport answers POST /import: the report, the rows written unless it has refusals.
-func (m *Module) postImport(w http.ResponseWriter, r *http.Request) { m.runImport(w, r, false) }
+func (m *Module) postImport(w http.ResponseWriter, r *http.Request) error {
+	return m.runImport(w, r, false)
+}
 
 // runImport reads the form, runs the import as the viewer and writes the report, the reward
 // roles named from the cache where it has them; a write's summary goes to the audit trail.
@@ -67,16 +68,15 @@ func (m *Module) postImport(w http.ResponseWriter, r *http.Request) { m.runImpor
 // reconcile, which marks the imported members who have left. Once the file is read a write no longer
 // depends on the request: closing the page doesn't stop it, and GET /import tells how it went. The
 // module's jobs ending do, so no shutdown waits for it.
-func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) {
+func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) error {
+	running := &webapi.Error{Status: http.StatusConflict, Code: CodeImportRunning, Msg: msgImportRunning()}
 	if !m.importBusy.CompareAndSwap(false, true) {
-		m.writeError(w, r, &webapi.Error{Status: http.StatusConflict, Code: CodeImportRunning, Msg: msgImportRunning()})
-		return
+		return running
 	}
 	defer m.importBusy.Store(false)
 	f, o, err := readImportForm(r)
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	ctx := r.Context()
 	p := m.locales.ForServer()
@@ -92,11 +92,9 @@ func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) {
 	rep, err := m.imports.importAmari(ctx, &f, o)
 	switch {
 	case errors.Is(err, ErrImportRunning):
-		m.writeError(w, r, &webapi.Error{Status: http.StatusConflict, Code: CodeImportRunning, Msg: msgImportRunning()})
-		return
+		return running
 	case err != nil:
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	for i := range rep.Rewards {
 		if role, ok := m.roleCache.Role(m.guild, rep.Rewards[i].Role); ok {
@@ -117,115 +115,42 @@ func (m *Module) runImport(w http.ResponseWriter, r *http.Request, dry bool) {
 		}
 		webapi.SetAuditSummary(r, p.Text(summary))
 	}
-	if werr := webapi.WriteJSON(w, http.StatusOK, rep); werr != nil {
-		m.log.DebugContext(ctx, "write import report", slog.Any("err", werr))
-	}
+	return webapi.WriteJSON(w, http.StatusOK, rep) //nolint:wrapcheck // names the write
 }
 
 // readImportForm reads the upload: one "file" part, decoded as it streams, and at most one each
 // of "map", "replace" and "allowIncomplete"; any other part is refused.
-func readImportForm(r *http.Request) (AmariFile, ImportOptions, error) {
-	var bad error = &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return AmariFile{}, ImportOptions{}, bad
-	}
-	var (
-		f    AmariFile
-		o    ImportOptions
-		seen = map[string]bool{}
-	)
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
+func readImportForm(r *http.Request) (f AmariFile, o ImportOptions, err error) {
+	err = webapi.ReadForm(r, func(p *multipart.Part) (err error) {
+		if p.FormName() != "file" {
+			return setOption(&o, p)
 		}
-		if err != nil {
-			return AmariFile{}, ImportOptions{}, uploadError(err, bad)
+		f, err = ReadAmari(p)
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); err != nil && !tooLarge {
+			return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgImportBadFile(err.Error())}
 		}
-		name := part.FormName()
-		if seen[name] {
-			return AmariFile{}, ImportOptions{}, bad
-		}
-		seen[name] = true
-		if name == "file" {
-			if f, err = ReadAmari(part); err != nil {
-				return AmariFile{}, ImportOptions{}, uploadError(err, &webapi.Error{
-					Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgImportBadFile(err.Error()),
-				})
-			}
-			continue
-		}
-		if err := setOption(&o, name, part); err != nil {
-			return AmariFile{}, ImportOptions{}, uploadError(err, bad)
-		}
-	}
-	if !seen["file"] {
-		return AmariFile{}, ImportOptions{}, bad
-	}
-	return f, o, nil
+		return err
+	}, "file")
+	return f, o, err //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
-// setOption reads the small field name into o; an unknown field or value is an error.
-func setOption(o *ImportOptions, name string, p *multipart.Part) error {
-	b, err := io.ReadAll(io.LimitReader(p, maxField+1))
+// setOption reads the small field p into o; an unknown field or value is 400.
+func setOption(o *ImportOptions, p *multipart.Part) error {
+	b, err := webapi.ReadPart(p, maxField, webapi.BadRequest())
 	if err != nil {
-		return err //nolint:wrapcheck // uploadError reads it
+		return err //nolint:wrapcheck // webapi.ReadForm's
 	}
 	v := string(b)
-	flag := func(dst *bool) error {
-		switch v {
-		case "true":
-			*dst = true
-		case "false", "":
-		default:
-			return errors.New("not a flag")
-		}
-		return nil
-	}
-	switch name {
-	case "map":
-		if v != MapLevels && v != MapRaw {
-			return errors.New("not a mapping")
-		}
+	flag := v == "true"
+	switch name := p.FormName(); {
+	case name == "map" && (v == MapLevels || v == MapRaw):
 		o.Map = v
-		return nil
-	case "replace":
-		return flag(&o.Replace)
-	case "allowIncomplete":
-		return flag(&o.AllowIncomplete)
-	}
-	return errors.New("unknown field")
-}
-
-// uploadError is the answer to a failed read of the upload: 413 past the body limit, else bad.
-func uploadError(err, bad error) error {
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge}
-	}
-	return bad
-}
-
-// writeError writes err's envelope for a raw route, as the dashboard does for the typed ones: a
-// *webapi.Error as it is, a query past db.ReadTimeout 422 too_broad, a timeout or a shutdown 503 timeout, nothing
-// to a client that went away, anything else logged and 500.
-func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	we, ok := errors.AsType[*webapi.Error](err)
-	attrs := []any{slog.String("path", r.URL.Path), slog.Any("err", err)}
-	switch {
-	case ok:
-	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
-		m.log.DebugContext(r.Context(), "raw route cancelled", attrs...)
-		return
-	case errors.Is(err, db.ErrReadTimeout):
-		m.log.InfoContext(r.Context(), "raw route too broad", attrs...)
-		we = webapi.ErrTooBroad
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled): // too slow, or the bot is stopping
-		m.log.WarnContext(r.Context(), "raw route timed out", attrs...)
-		we = &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}
+	case name == "replace" && (flag || v == "false" || v == ""):
+		o.Replace = flag
+	case name == "allowIncomplete" && (flag || v == "false" || v == ""):
+		o.AllowIncomplete = flag
 	default:
-		m.log.ErrorContext(r.Context(), "raw route", attrs...)
-		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
+		return webapi.BadRequest()
 	}
-	webapi.WriteError(w, m.locales.ForRequest(r), we, "")
+	return nil
 }

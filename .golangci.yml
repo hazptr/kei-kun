@@ -586,6 +586,11 @@ linters:
       - path: _test\.go
         linters: [forbidigo]
         text: time\.Sleep
+      # The URL is one of imageURL's fixed hosts and paths. gosec reports it in some runs only, so a
+      # nolint on the line would be unused in the others.
+      - path: internal/emoji/fetch\.go
+        linters: [gosec]
+        text: G704
 
 formatters:
   enable:

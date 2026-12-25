@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -500,6 +501,11 @@ func TestManageRoutes(t *testing.T) {
 	}
 	if code, _, _ := patch(emojiA+77, `{"name":"nobody","baseName":"blob"}`); code != http.StatusNotFound {
 		t.Errorf("unknown %d", code)
+	}
+	for id, want := range map[snowflake.ID]int{math.MaxInt64: http.StatusNotFound, math.MaxInt64 + 1: http.StatusBadRequest} {
+		if code, _, _ := patch(id, `{"name":"nobody","baseName":"blob"}`); code != want {
+			t.Errorf("ID %d: %d, want %d", id, code, want)
+		}
 	}
 	del := func(body string) (int, string, string) {
 		return e.serveAudited(http.MethodPost, PathDelete, e.request(http.MethodPost, PathDelete, body))

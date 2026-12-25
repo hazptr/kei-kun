@@ -1,15 +1,10 @@
 package tags
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -23,8 +18,8 @@ import (
 // importTimeout bounds an import or export request: one transaction over at most 1,000 tags.
 const importTimeout = time.Minute
 
-// maxFormPart bounds the import form's small parts (format, dryRun, replace).
-const maxFormPart = 64
+// maxFormat bounds the import form's format part, in bytes.
+const maxFormat = 64
 
 // importForm is the import's form.
 type importForm struct {
@@ -37,22 +32,19 @@ type importForm struct {
 // importTags answers POST /tags/import: the file read in its format (detected when none) and imported
 // with the viewer as the owner of tags the file names none for; the report, the warnings and the
 // counts. A file that doesn't read is 409 refused; a dry run writes nothing.
-func (m *Module) importTags(w http.ResponseWriter, r *http.Request) {
-	form, err := readImportForm(r)
-	if err != nil {
-		m.writeError(w, r, err)
-		return
+func (m *Module) importTags(w http.ResponseWriter, r *http.Request) error {
+	form := importForm{format: FormatAuto}
+	if err := webapi.ReadForm(r, form.read, ImportFile); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	f, warnings, err := ReadFile(form.file, form.format)
 	if err != nil {
-		m.writeError(w, r, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportUnreadable(err.Error())})
-		return
+		return importRefused(msgImportUnreadable(err.Error()))
 	}
 	v := webapi.ViewerOf(r)
 	rep, err := Import(r.Context(), m.pool, m.guild, &f, ImportOptions{DryRun: form.dryRun, Replace: form.replace, Owner: v.UserID})
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	out := rep.Wire(form.dryRun, warnings)
 	summary := fmt.Sprintf("tags import: %d created, %d replaced, %d unchanged, %d conflicts, %d skipped, %d aliases added",
@@ -63,112 +55,49 @@ func (m *Module) importTags(w http.ResponseWriter, r *http.Request) {
 		m.Reload(r.Context())
 	}
 	webapi.SetAuditSummary(r, summary)
-	if err := webapi.WriteJSON(w, http.StatusOK, out); err != nil {
-		m.log.WarnContext(r.Context(), "write tags import answer", slog.Any("err", err))
-	}
+	return webapi.WriteJSON(w, http.StatusOK, out) //nolint:wrapcheck // names the write
 }
 
-// readImportForm reads the import's multipart form: one file part and the optional format,
-// dryRun and replace parts; anything else is 400, a file over MaxImportFile 409 refused.
-func readImportForm(r *http.Request) (importForm, error) {
-	bad := &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return importForm{}, bad
-	}
-	form := importForm{format: FormatAuto}
-	seen := map[string]bool{}
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return importForm{}, readError(err, bad)
-		}
-		name := part.FormName()
-		if seen[name] {
-			return importForm{}, bad
-		}
-		seen[name] = true
-		limit := int64(maxFormPart)
-		if name == ImportFile {
-			limit = MaxImportFile
-		}
-		b, err := readPart(part, limit)
-		if err != nil {
-			return importForm{}, readError(err, bad)
-		}
-		if err := form.set(name, b, bad); err != nil {
-			return importForm{}, err
-		}
-	}
-	if !seen[ImportFile] {
-		return importForm{}, bad
-	}
-	return form, nil
-}
-
-// set sets the form's part name to b: a file over MaxImportFile or an unknown format is 409
-// refused, a flag that isn't a bool or an unknown part bad.
-func (form *importForm) set(name string, b []byte, bad error) error {
-	switch name {
+// read sets the form's part p: a file over MaxImportFile or an unknown format is 409 refused, a flag
+// that isn't a bool or an unknown part 400.
+func (form *importForm) read(p *multipart.Part) (err error) {
+	switch p.FormName() {
 	case ImportFile:
-		if len(b) > MaxImportFile {
-			return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportTooBig(core.Size(MaxImportFile))}
-		}
-		form.file = b
+		form.file, err = webapi.ReadPart(p, MaxImportFile, importRefused(msgImportTooBig(core.Size(MaxImportFile))))
 	case ImportFormat:
+		var b []byte
+		b, err = webapi.ReadPart(p, maxFormat, importRefused(msgImportFormat()))
 		form.format = string(b)
-		if form.format != FormatAuto && form.format != FormatCarl && form.format != FormatKei {
-			return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportFormat()}
+		if err == nil && form.format != FormatAuto && form.format != FormatCarl && form.format != FormatKei {
+			err = importRefused(msgImportFormat())
 		}
-	case ImportDryRun, ImportReplace:
-		v, err := strconv.ParseBool(string(b))
-		if err != nil {
-			return bad
-		}
-		if name == ImportDryRun {
-			form.dryRun = v
-		} else {
-			form.replace = v
-		}
+	case ImportDryRun:
+		form.dryRun, err = webapi.ReadFlag(p)
+	case ImportReplace:
+		form.replace, err = webapi.ReadFlag(p)
 	default:
-		return bad
+		err = webapi.BadRequest()
 	}
-	return nil
+	return err
 }
 
-// readPart reads at most limit+1 bytes of p, so a longer part shows by its length.
-func readPart(p *multipart.Part, limit int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(p, limit+1))
-	if err != nil {
-		return nil, err //nolint:wrapcheck // readError reads it
-	}
-	return b, nil
-}
-
-// readError is the answer to a failed body read: 413 past the body limit, else bad.
-func readError(err, bad error) error {
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge}
-	}
-	return bad
+// importRefused is a file that can't be imported, 409 with the reason.
+func importRefused(msg core.Msg) error {
+	return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msg}
 }
 
 // exportTags answers GET /tags/export: every tag as /tags export's file, a download.
-func (m *Module) exportTags(w http.ResponseWriter, r *http.Request) {
+func (m *Module) exportTags(w http.ResponseWriter, r *http.Request) error {
 	body, _, err := m.export(r.Context())
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="tags.json"`)
-	w.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(w, bytes.NewReader(body)); err != nil {
-		m.log.WarnContext(r.Context(), "write tags export", slog.Any("err", err))
+	if _, err := w.Write(body); err != nil {
+		return fmt.Errorf("write tags export: %w", err)
 	}
+	return nil
 }
 
 // export is every tag as the import shape's JSON, in one bounded read, and how many.
@@ -185,17 +114,6 @@ func (m *Module) export(ctx context.Context) ([]byte, int, error) {
 	}
 	body, err := exportJSON(rows)
 	return body, len(rows), err
-}
-
-// writeError writes err as the dashboard's error envelope: a *webapi.Error as it is, anything
-// else logged and 500.
-func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	we, ok := errors.AsType[*webapi.Error](err)
-	if !ok {
-		m.log.ErrorContext(r.Context(), "tags route", slog.String("path", r.URL.Path), slog.Any("err", err))
-		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
-	}
-	webapi.WriteError(w, m.locales.ForRequest(r), we, "")
 }
 
 // Wire is r as the dashboard's ImportReport, with the file's warnings.

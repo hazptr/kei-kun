@@ -32,15 +32,16 @@ func Delete[Resp any](r *Router, path string, h func(r *http.Request) (Resp, err
 	r.add(Endpoint{Method: http.MethodDelete, Path: path, Kind: KindChange, Serve: noBody(h)})
 }
 
-// Raw registers a plain handler for what JSON can't carry (a download, a file import), with
-// the same session, access, CSRF and audit rules by method: GET and HEAD read, POST, PUT, PATCH
+// Raw registers a handler for what JSON can't carry (a download, a file import) or another status
+// than 200. It writes its own answer, or returns an error before it writes anything, answered as a
+// typed route's. It has the same session, access, CSRF and audit rules by method: GET and HEAD read, POST, PUT, PATCH
 // and DELETE change state unless o.Query says they don't. o.BodyLimit replaces the 64 KB body
 // limit; o.Timeout replaces the 15 s request timeout and sets the connection's read and write
 // deadlines to match, so a stream may run past the server's 30 s write timeout. The handler may
 // flush (http.ResponseController) as it streams. o.Files moves a GET into the viewer's file
 // bucket; on another method the registration is refused. o.Multipart lets an unsafe method's body
 // be multipart/form-data; on a GET or HEAD the registration is refused.
-func Raw(r *Router, method, path string, h http.Handler, o RawOpts) {
+func Raw(r *Router, method, path string, h func(w http.ResponseWriter, r *http.Request) error, o RawOpts) {
 	kind := KindChange
 	switch {
 	case method == http.MethodGet || method == http.MethodHead:
@@ -50,11 +51,7 @@ func Raw(r *Router, method, path string, h http.Handler, o RawOpts) {
 	}
 	r.add(Endpoint{
 		Method: method, Path: path, Kind: kind, BodyLimit: o.BodyLimit, Timeout: o.Timeout, Files: o.Files,
-		Multipart: o.Multipart,
-		Serve: func(w http.ResponseWriter, req *http.Request) error {
-			h.ServeHTTP(w, req)
-			return nil
-		},
+		Multipart: o.Multipart, Serve: h,
 	})
 }
 

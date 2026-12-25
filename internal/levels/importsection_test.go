@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +77,11 @@ func (h *harness) upload(t *testing.T, pattern string, body []byte, contentType 
 	}
 	h.m.locales = fixedLocales(p)
 	if err := ep.Serve(rec, r); err != nil {
-		t.Fatal(err)
+		we, ok := errors.AsType[*webapi.Error](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		webapi.WriteError(rec, p, we, "")
 	}
 	return rec, summary()
 }
@@ -243,19 +246,6 @@ func importForm(t *testing.T, h *harness, doc string) {
 // first is the first of two results.
 func first[A, B any](a A, _ B) A { return a }
 
-// TestUploadError: past the body limit is 413, any other read error the given one.
-func TestUploadError(t *testing.T) {
-	t.Parallel()
-	bad := errors.New("bad")
-	var we *webapi.Error
-	if err := uploadError(&http.MaxBytesError{Limit: 1}, bad); !errors.As(err, &we) || we.Status != http.StatusRequestEntityTooLarge {
-		t.Errorf("max bytes: %v", err)
-	}
-	if err := uploadError(io.ErrUnexpectedEOF, bad); !errors.Is(err, bad) {
-		t.Errorf("other: %v", err)
-	}
-}
-
 // importState is GET /import as decoded.
 func (h *harness) importState(t *testing.T) ImportState {
 	t.Helper()
@@ -374,16 +364,15 @@ func importEndsWithJobs(t *testing.T, off bool) {
 	body, ct := form(t, []byte(amariDoc(discordtest.GuildID, "", amari(0, 1655))))
 	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), ownerViewer()), http.MethodPost, "/x", bytes.NewReader(body))
 	r.Header.Set("Content-Type", ct)
-	rec := httptest.NewRecorder()
 	done := make(chan error, 1)
 	ep := endpoint(t, h.m, http.MethodPost, PathImport)
-	go func() { done <- ep.Serve(rec, r) }()
+	go func() { done <- ep.Serve(httptest.NewRecorder(), r) }()
 	<-b.started
 	stop()
 	select {
 	case err := <-done:
-		if err != nil || rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("served %v, status %d", err, rec.Code)
+		if !errors.Is(err, context.Canceled) || r.Context().Err() != nil { // the dashboard's 503 timeout
+			t.Errorf("served %v", err)
 		}
 	case <-time.After(20 * time.Second):
 		t.Error("the import goes on")

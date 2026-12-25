@@ -148,7 +148,7 @@ func (f *fetcher) file(ctx context.Context, rawURL string, limit int64) ([]byte,
 	defer cancel()
 	// imageURL checked the URL against the fixed hosts and their paths; the client checks the
 	// host again and every address it dials.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // G704: hosts and paths fixed by imageURL
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
 		return nil, errFetchURL
 	}

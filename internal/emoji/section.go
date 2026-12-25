@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -23,8 +24,8 @@ import (
 // The dashboard's Emoji section (ADR 0022 §7): the server's emoji and slots under dashboard.use;
 // resolving pasted text and both adds under emoji.add, through the commands' core with the viewer
 // as the actor (Via dashboard); edits and deletes under emoji.manage through the manage core
-// (managesection.go). The writes are Raw routes: an add's worst case (addWorst), or a lock wait
-// and a hold, is past the typed routes' 15 s.
+// (managesection.go). The writes have a longer time limit: an add's worst case (addWorst), or a lock
+// wait and a hold, is past the routes' 15 s.
 
 // addRouteTimeout bounds a write route: an add at its worst, or a batch of deletes cut to fit,
 // and the answer's margin.
@@ -47,15 +48,16 @@ func (m *Module) API(r *webapi.Router) {
 	all, w, mg := r.Need(webapi.CapUse), r.Need(CapAdd), r.Need(CapManage)
 	webapi.Get(all, PathEmoji, m.getEmoji)
 	webapi.Query(w, PathResolve, m.resolve)
-	webapi.Raw(w, http.MethodPost, PathEmoji, http.HandlerFunc(m.postEmoji),
+	webapi.Raw(w, http.MethodPost, PathEmoji, m.postEmoji,
 		webapi.RawOpts{Timeout: addRouteTimeout})
-	webapi.Raw(w, http.MethodPost, PathUpload, http.HandlerFunc(m.postUpload),
+	webapi.Raw(w, http.MethodPost, PathUpload, m.postUpload,
 		webapi.RawOpts{BodyLimit: MaxUploadBody, Timeout: addRouteTimeout, Multipart: true})
 	webapi.Get(w, PathSearch, m.getSearch)
-	webapi.Raw(w, http.MethodGet, PathPreview+"/{source}/{id}", http.HandlerFunc(m.getPreview),
+	webapi.Raw(w, http.MethodGet, PathPreview+"/{source}/{id}", m.getPreview,
 		webapi.RawOpts{Files: true})
-	webapi.Raw(mg, http.MethodPatch, PathEmojiID, http.HandlerFunc(m.patchEmoji), webapi.RawOpts{Timeout: addRouteTimeout})
-	webapi.Raw(mg, http.MethodPost, PathDelete, http.HandlerFunc(m.postDelete), webapi.RawOpts{Timeout: addRouteTimeout})
+	slow := mg.Within(addRouteTimeout)
+	webapi.Patch(slow, PathEmojiID, m.patchEmoji)
+	webapi.Post(slow, PathDelete, m.postDelete)
 	webapi.Get(mg, PathRoles, m.getRoles)
 }
 
@@ -166,11 +168,10 @@ func previewPath(source, id string) string {
 
 // postEmoji answers POST /emoji: one candidate added by its source and ref, re-read as untrusted
 // input: a Discord pick value, a 7TV ID (read again by Prepare) or a BTTV ID.
-func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) {
+func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) error {
 	var req AddEmoji
 	if err := webapi.Decode(r.Body, &req); err != nil {
-		m.writeError(w, r, err)
-		return
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	var c Candidate
 	ok := false
@@ -186,10 +187,9 @@ func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) {
 		c = Candidate{Kind: KindBTTV, Ref: req.Ref}
 	}
 	if !ok {
-		m.writeError(w, r, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest})
-		return
+		return webapi.BadRequest()
 	}
-	m.add(w, r, Input{Candidate: c}, strings.TrimSpace(req.Name))
+	return m.add(w, r, Input{Candidate: c}, strings.TrimSpace(req.Name))
 }
 
 // getSearch answers GET /emoji/search?q=&page=&period=: a page of SearchPageSize 7TV results,
@@ -203,19 +203,19 @@ func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 	if v := q.Get("page"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxSearchPage {
-			return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+			return SearchResults{}, webapi.BadRequest()
 		}
 		page = n
 	}
 	text := q.Get("q")
 	if len([]rune(text)) > MaxQuery {
-		return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+		return SearchResults{}, webapi.BadRequest()
 	}
 	period := DefaultPeriod
 	if q.Has("period") {
 		period = Period(q.Get("period"))
 		if _, ok := periodSort(period); !ok || foldQuery(text) != "" {
-			return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+			return SearchResults{}, webapi.BadRequest()
 		}
 	}
 	if set := m.set.Current(); !set.SevenTV {
@@ -245,22 +245,19 @@ func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 // privately for a day (IDs are immutable). Only emotes the section listed or resolved in the last
 // 10 minutes (shownSet); 404 for any other, a source switched off, or no image within the cap;
 // 503 while 7TV backs off or the CDN can't be reached.
-func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) {
+func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) error {
 	source, id := r.PathValue("source"), r.PathValue("id")
 	urls, err := m.previewURLs(source, id)
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	b, format, err := m.fetchPreview(r.Context(), urls)
 	if err != nil {
 		m.log.WarnContext(r.Context(), "emoji preview", slog.String("source", source), slog.Any("err", err))
-		m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgDownloadFailed()}))
-		return
+		return refusalError(Refusal{Kind: SourceUnavailable, Msg: msgDownloadFailed()})
 	}
 	if b == nil {
-		m.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
-		return
+		return webapi.NotFound()
 	}
 	h := w.Header()
 	h.Set("Content-Type", "image/"+string(format))
@@ -269,8 +266,9 @@ func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(b); err != nil {
-		m.log.DebugContext(r.Context(), "write emoji preview", slog.Any("err", err))
+		return fmt.Errorf("write emoji preview: %w", err)
 	}
+	return nil
 }
 
 // previewURLs are the preview files to try for source's emote id: 404 unless the section showed
@@ -287,7 +285,7 @@ func (m *Module) previewURLs(source, id string) ([]string, error) {
 	case source == SourceBTTV && bttvID().MatchString(id) && set.BTTV:
 		return bttvPreview(id), nil
 	}
-	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+	return nil, webapi.NotFound()
 }
 
 // fetchPreview downloads the first of urls that serves an image: a file missing, refused or too
@@ -313,104 +311,58 @@ func (m *Module) fetchPreview(ctx context.Context, urls []string) ([]byte, Forma
 
 // postUpload answers POST /emoji/upload: the multipart form's "file" (over 256 KiB refused
 // before the add) under its "name".
-func (m *Module) postUpload(w http.ResponseWriter, r *http.Request) {
+func (m *Module) postUpload(w http.ResponseWriter, r *http.Request) error {
 	name, file, filename, err := readUpload(r)
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	if len(file) > maxImage {
-		m.writeError(w, r, refusedError(msgTooLarge()))
-		return
+		return refusedError(msgTooLarge())
 	}
 	in := Input{
 		Candidate: Candidate{Kind: KindAttachment},
 		Upload:    Upload{Size: len(file), Filename: filename, Data: file},
 	}
-	m.add(w, r, in, name)
+	return m.add(w, r, in, name)
 }
 
-// readUpload reads the upload form: one "name" and one "file" part, other parts refused. The
+// readUpload reads the upload form: one "file" part and at most one "name", other parts refused. The
 // file is read to one byte past maxImage, so its size is known without holding more.
 func readUpload(r *http.Request) (name string, file []byte, filename string, err error) {
-	var bad error = &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return "", nil, "", bad
-	}
-	var gotName, gotFile bool
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", nil, "", readError(err, bad)
-		}
-		switch {
-		case part.FormName() == "name" && !gotName:
-			gotName = true
-			b, rerr := readPart(part, maxNamePart)
-			if rerr != nil || len(b) > maxNamePart {
-				return "", nil, "", readError(rerr, bad)
-			}
+	err = webapi.ReadForm(r, func(p *multipart.Part) (err error) {
+		switch p.FormName() {
+		case "name":
+			var b []byte
+			b, err = webapi.ReadPart(p, maxNamePart, webapi.BadRequest())
 			name = strings.TrimSpace(string(b))
-		case part.FormName() == "file" && !gotFile:
-			gotFile = true
-			filename = part.FileName()
-			if file, err = readPart(part, maxImage); err != nil {
-				return "", nil, "", readError(err, bad)
-			}
+		case "file":
+			filename = p.FileName()
+			file, err = io.ReadAll(io.LimitReader(p, maxImage+1))
 		default:
-			return "", nil, "", bad
+			err = webapi.BadRequest()
 		}
-	}
-	if !gotFile {
-		return "", nil, "", bad
-	}
-	return name, file, filename, nil
-}
-
-// readPart reads at most limit+1 bytes of p, so a longer part shows by its length.
-func readPart(p *multipart.Part, limit int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(p, limit+1))
-	if err != nil {
-		return nil, err //nolint:wrapcheck // readError reads it
-	}
-	return b, nil
-}
-
-// readError is the answer to a failed body read: 413 past the body limit, else bad.
-func readError(err, bad error) error {
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge}
-	}
-	return bad
+		return err
+	}, "file")
+	return name, file, filename, err //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
 // add runs one add for the viewer and writes its answer: 201 Added, 409 refused, 503 busy or
 // discord_unavailable.
-func (m *Module) add(w http.ResponseWriter, r *http.Request, in Input, name string) {
-	v := webapi.ViewerOf(r)
-	a := Actor{ID: v.UserID, Name: v.Name, Via: ViaDashboard}
+func (m *Module) add(w http.ResponseWriter, r *http.Request, in Input, name string) error {
 	ctx := r.Context()
-	prep, refusal, err := m.Prepare(ctx, a, in, name)
+	prep, refusal, err := m.Prepare(ctx, viewerActor(r), in, name)
+	var res Result
 	if err == nil && refusal.Kind == 0 {
-		var res Result
 		res, refusal, err = prep.Run(ctx)
-		if err == nil && refusal.Kind == 0 {
-			webapi.SetAuditSummary(r, "emoji "+res.Emoji.Name+": add ("+string(in.Kind)+")")
-			if werr := webapi.WriteJSON(w, http.StatusCreated, Added{Emoji: wireEmoji(res.Emoji)}); werr != nil {
-				m.log.DebugContext(ctx, "write emoji answer", slog.Any("err", werr))
-			}
-			return
-		}
 	}
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
-	m.writeError(w, r, refusalError(refusal))
+	if refusal.Kind != 0 {
+		return refusalError(refusal)
+	}
+	webapi.SetAuditSummary(r, "emoji "+res.Emoji.Name+": add ("+string(in.Kind)+")")
+	return webapi.WriteJSON(w, http.StatusCreated, Added{Emoji: wireEmoji(res.Emoji)}) //nolint:wrapcheck // names the write
 }
 
 // refusalError is a refusal's answer.
@@ -434,7 +386,7 @@ func refusalError(r Refusal) error {
 	}
 }
 
-// pausedError is GET /emoji's 503 paused, with the pause's end.
+// pausedError is 503 paused, with the pause's end.
 func pausedError(until time.Time) error {
 	return &webapi.Error{
 		Status: http.StatusServiceUnavailable, Code: CodePaused, Msg: msgRateLimited(),
@@ -445,15 +397,4 @@ func pausedError(until time.Time) error {
 // refusedError is 409 refused with msg.
 func refusedError(msg core.Msg) error {
 	return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msg}
-}
-
-// writeError writes err's envelope in the viewer's language: an *webapi.Error as it is, anything
-// else logged and answered 500 internal.
-func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	we, ok := errors.AsType[*webapi.Error](err)
-	if !ok {
-		m.log.ErrorContext(r.Context(), "emoji route", slog.String("path", r.URL.Path), slog.Any("err", err))
-		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
-	}
-	webapi.WriteError(w, m.locales.ForRequest(r), we, "")
 }

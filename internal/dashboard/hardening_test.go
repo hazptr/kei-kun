@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -25,24 +26,25 @@ import (
 // streams is a test section of Raw endpoints that stream, panic or stop half-way.
 func streams(proceed <-chan struct{}) provider {
 	return provider{name: "s", title: "S", api: func(r *webapi.Router) {
-		webapi.Raw(r, http.MethodGet, "/abort", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		webapi.Raw(r, http.MethodGet, "/abort", func(http.ResponseWriter, *http.Request) error {
 			panic(http.ErrAbortHandler) //nolint:forbidigo // the abort under test
-		}), webapi.RawOpts{})
-		webapi.Raw(r, http.MethodGet, "/half", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		}, webapi.RawOpts{})
+		webapi.Raw(r, http.MethodGet, "/half", func(w http.ResponseWriter, _ *http.Request) error {
 			_, _ = io.WriteString(w, "part")
 			if err := http.NewResponseController(w).Flush(); err != nil {
 				panic(err) //nolint:forbidigo // fails the request, which the test sees
 			}
 			panic("bug after a partial write") //nolint:forbidigo // the panic under test
-		}), webapi.RawOpts{})
-		webapi.Raw(r, http.MethodGet, "/stream", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		}, webapi.RawOpts{})
+		webapi.Raw(r, http.MethodGet, "/stream", func(w http.ResponseWriter, r *http.Request) error {
 			dl, _ := r.Context().Deadline()
 			_, _ = fmt.Fprintf(w, "deadline in %s\n", time.Until(dl).Round(time.Minute))
 			w.(http.Flusher).Flush() //nolint:forcetypeassert,errcheck // statusWriter is a Flusher; the test fails otherwise
 			<-proceed
 			_, _ = io.WriteString(w, "end\n")
-		}), webapi.RawOpts{Timeout: 10 * time.Minute})
-		webapi.Raw(r, http.MethodPost, "/nothing", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			return nil
+		}, webapi.RawOpts{Timeout: 10 * time.Minute})
+		webapi.Raw(r, http.MethodPost, "/nothing", func(http.ResponseWriter, *http.Request) error { return nil },
 			webapi.RawOpts{})
 		webapi.Get(r, "/cancelled", func(r *http.Request) (string, error) {
 			return "", fmt.Errorf("load: %w", r.Context().Err())
@@ -336,5 +338,79 @@ func TestTooBroad(t *testing.T) {
 	}
 	if recs := logs.find("api request failed"); len(recs) != 0 {
 		t.Errorf("logged as a failure: %+v", recs)
+	}
+}
+
+// TestRawErrors: a Raw route's error is answered and logged as a typed route's: a refusal as it is
+// and unlogged, a section's own 503 too, a failure 500 with the request ID, work the shutdown ended
+// 503 timeout; a client that went away gets nothing, also when the answer was half written, and no
+// error is logged.
+func TestRawErrors(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		err    error
+		writes bool // before it fails
+		left   bool // the client went away
+		status int  // 0: nothing written
+		code   string
+		log    string
+		level  slog.Level
+	}{
+		{name: "refusal", err: webapi.BadParam("x"), status: 400, code: webapi.CodeBadRequest},
+		{name: "busy", err: &webapi.Error{Status: 503, Code: "busy", Msg: core.Literal("Busy.")}, status: 503, code: "busy"},
+		{name: "Discord failed", err: &webapi.Error{Status: 503, Code: webapi.CodeDiscordUnavailable}, status: 503, code: webapi.CodeDiscordUnavailable, log: "api request failed on Discord", level: slog.LevelWarn},
+		{name: "failure", err: errors.New("broken"), status: 500, code: webapi.CodeInternal, log: "api request failed", level: slog.LevelError},
+		{name: "shutdown", err: fmt.Errorf("import: %w", context.Canceled), status: 503, code: webapi.CodeTimeout, log: "api request timed out", level: slog.LevelWarn},
+		{name: "client left", err: fmt.Errorf("import: %w", context.Canceled), left: true, log: "api request cancelled", level: slog.LevelDebug},
+		{name: "client left half-way", err: errors.New("broken pipe"), writes: true, left: true, log: "api request cancelled", level: slog.LevelDebug},
+		{name: "answer failed", err: errors.New("broken pipe"), writes: true, log: "api response failed", level: slog.LevelWarn},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			d, logs := newDashboard(t, options{}, provider{name: "s", title: "S", api: func(r *webapi.Router) {
+				webapi.Raw(r, http.MethodGet, "/raw", func(w http.ResponseWriter, _ *http.Request) error {
+					if tt.writes {
+						_, _ = io.WriteString(w, "part")
+					}
+					if tt.left {
+						cancel()
+					}
+					return tt.err
+				}, webapi.RawOpts{})
+			}})
+			dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/m/s/raw", nil)
+			r.Host = testHost
+			rec := httptest.NewRecorder()
+			dashboard.Handler(d).ServeHTTP(rec, r)
+			switch {
+			case tt.writes:
+				if rec.Body.String() != "part" {
+					t.Errorf("body %q", rec.Body)
+				}
+			case tt.status == 0:
+				if rec.Body.Len() != 0 {
+					t.Errorf("wrote %q", rec.Body)
+				}
+			default:
+				var env webapi.Envelope
+				err := json.Unmarshal(rec.Body.Bytes(), &env)
+				if err != nil || rec.Code != tt.status || env.Error.Code != tt.code {
+					t.Errorf("%d %s (%v)", rec.Code, rec.Body, err)
+				}
+				if failed := tt.level == slog.LevelError || tt.code == webapi.CodeTimeout; (env.Error.RequestID != "") != failed {
+					t.Errorf("request ID %q", env.Error.RequestID)
+				}
+			}
+			for _, msg := range []string{"api request cancelled", "api response failed", "api request timed out", "api request failed on Discord", "api request failed"} {
+				recs := logs.find(msg)
+				if msg != tt.log && len(recs) != 0 || msg == tt.log && (len(recs) != 1 || recs[0].level != tt.level) {
+					t.Errorf("%s: logged %+v", msg, recs)
+				}
+			}
+		})
 	}
 }

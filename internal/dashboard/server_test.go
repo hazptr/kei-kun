@@ -53,14 +53,15 @@ func things() provider {
 			}
 			return time.Until(dl).Round(time.Second).String(), nil
 		})
-		webapi.Raw(r, http.MethodPost, "/import", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webapi.Raw(r, http.MethodPost, "/import", func(w http.ResponseWriter, r *http.Request) error {
 			n, err := r.Body.Read(make([]byte, 200<<10))
 			if err != nil && n == 0 {
 				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
+				return nil
 			}
 			_, _ = fmt.Fprintf(w, "%d", n)
-		}), webapi.RawOpts{BodyLimit: 256 << 10})
+			return nil
+		}, webapi.RawOpts{BodyLimit: 256 << 10})
 	}}
 }
 
@@ -356,7 +357,7 @@ func TestNewErrors(t *testing.T) {
 		}}}, "GET x: path must start with /"},
 		{"same method and path", []webapi.Provider{provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Post(r, "/x", func(*http.Request, struct{}) (int, error) { return 0, nil })
-			webapi.Raw(r, "POST", "/x", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r, "POST", "/x", func(http.ResponseWriter, *http.Request) error { return nil }, webapi.RawOpts{})
 		}}}, "POST /x: registered twice"},
 		{"conflicting patterns", []webapi.Provider{provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Get(r, "/x/{id}", get)

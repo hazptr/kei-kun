@@ -90,6 +90,9 @@ func TestEnvelopesGolden(t *testing.T) {
 			_, err := webapi.PathID(listRequest(t, ""), "user")
 			return err
 		}}},
+		{"form.go ReadForm, BadRequest", []func() error{func() error {
+			return webapi.ReadForm(listRequest(t, ""), nil)
+		}}},
 	}
 	var b strings.Builder
 	for _, row := range rows {

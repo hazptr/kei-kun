@@ -2,11 +2,10 @@ package emoji
 
 import (
 	"cmp"
-	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -22,11 +21,6 @@ import (
 func viewerActor(r *http.Request) Actor {
 	v := webapi.ViewerOf(r)
 	return Actor{ID: v.UserID, Name: v.Name, Via: ViaDashboard}
-}
-
-// badRequest is 400 bad_request.
-func badRequest() error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
 }
 
 // change is the edit as a change of emoji id; false unless it has exactly a name or roles, with its
@@ -46,26 +40,18 @@ func (e EditEmoji) change(id snowflake.ID) (Change, bool) {
 // patchEmoji answers PATCH /emoji/{id}: exactly one of a name or the roles, with its base; 200 with
 // the emoji as it is now, also when nothing changed; 404 not_found, 409 refused, or conflict when
 // the base is stale, 503 paused, busy or discord_unavailable.
-func (m *Module) patchEmoji(w http.ResponseWriter, r *http.Request) {
+func (m *Module) patchEmoji(r *http.Request, req EditEmoji) (Edited, error) {
 	id, err := snowflake.Parse(r.PathValue("id"))
-	if err != nil {
-		m.writeError(w, r, badRequest())
-		return
-	}
-	var req EditEmoji
-	if err := webapi.Decode(r.Body, &req); err != nil {
-		m.writeError(w, r, err)
-		return
+	if err != nil || id > math.MaxInt64 {
+		return Edited{}, webapi.BadRequest()
 	}
 	c, ok := req.change(id)
 	if !ok {
-		m.writeError(w, r, badRequest())
-		return
+		return Edited{}, webapi.BadRequest()
 	}
 	out, ref := m.changeOne(r.Context(), viewerActor(r), c)
 	if ref.Kind != 0 {
-		m.writeError(w, r, manageError(ref))
-		return
+		return Edited{}, manageError(ref)
 	}
 	if !out.Unchanged {
 		summary := "emoji " + out.Emoji.Name + ": roles"
@@ -74,28 +60,19 @@ func (m *Module) patchEmoji(w http.ResponseWriter, r *http.Request) {
 		}
 		webapi.SetAuditSummary(r, summary)
 	}
-	if err := webapi.WriteJSON(w, http.StatusOK, Edited{Emoji: wireEmoji(out.Emoji)}); err != nil {
-		m.log.DebugContext(r.Context(), "write emoji answer", slog.Any("err", err))
-	}
+	return Edited{Emoji: wireEmoji(out.Emoji)}, nil
 }
 
 // postDelete answers POST /emoji/delete: 1 to MaxDelete distinct IDs (else 400) deleted one
 // after another under one management operation, 200 with a result per ID; 503 busy while
 // another runs. The audit summary names the emoji deleted, none when nothing was.
-func (m *Module) postDelete(w http.ResponseWriter, r *http.Request) {
-	var req DeleteEmoji
-	if err := webapi.Decode(r.Body, &req); err != nil {
-		m.writeError(w, r, err)
-		return
-	}
+func (m *Module) postDelete(r *http.Request, req DeleteEmoji) (DeleteResults, error) {
 	if len(req.IDs) == 0 || len(req.IDs) > MaxDelete || hasRepeat(req.IDs) {
-		m.writeError(w, r, badRequest())
-		return
+		return DeleteResults{}, webapi.BadRequest()
 	}
 	s, ref := m.BeginManage()
 	if ref.Kind != 0 {
-		m.writeError(w, r, manageError(ref))
-		return
+		return DeleteResults{}, manageError(ref)
 	}
 	outs := s.deleteAll(r.Context(), viewerActor(r), req.IDs)
 	s.End()
@@ -112,9 +89,7 @@ func (m *Module) postDelete(w http.ResponseWriter, r *http.Request) {
 		sp := m.locales.ForServer()
 		webapi.SetAuditSummary(r, sp.Text(msgAuditDelete(strings.Join(names, sp.Text(msgListSep())), len(names), len(outs))))
 	}
-	if err := webapi.WriteJSON(w, http.StatusOK, res); err != nil {
-		m.log.DebugContext(r.Context(), "write emoji answer", slog.Any("err", err))
-	}
+	return res, nil
 }
 
 // hasRepeat reports whether ids holds an ID twice.
@@ -159,10 +134,7 @@ func manageError(r Refusal) error {
 	case Stale:
 		return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict}
 	case Paused:
-		return &webapi.Error{
-			Status: http.StatusServiceUnavailable, Code: CodePaused, Msg: msgRateLimited(),
-			Data: RefusedData{PausedUntil: r.Until.UTC().Format(time.RFC3339)},
-		}
+		return pausedError(r.Until)
 	default:
 		return refusalError(r)
 	}

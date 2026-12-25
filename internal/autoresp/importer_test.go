@@ -57,9 +57,7 @@ func (e *env) uploadBy(viewer snowflake.ID, parts ...[2]string) (*httptest.Respo
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), e.viewer(viewer)))
 	rec := httptest.NewRecorder()
-	if err := s.Endpoints[i].Serve(rec, r.WithContext(ctx)); err != nil {
-		e.t.Fatal(err)
-	}
+	e.answered(rec, s.Endpoints[i].Serve(rec, r.WithContext(ctx)))
 	return rec, summary()
 }
 

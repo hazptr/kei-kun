@@ -41,3 +41,6 @@ list.go IDs
 list.go PathID, NotFound
   error:    "not_found: Not found."
   envelope: 404 {"error":{"code":"not_found","message":"Not found.","fields":[]}}
+form.go ReadForm, BadRequest
+  error:    "bad_request: Bad request."
+  envelope: 400 {"error":{"code":"bad_request","message":"Bad request.","fields":[]}}

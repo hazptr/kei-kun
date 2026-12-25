@@ -259,11 +259,11 @@ func (d *Dashboard) withTimeout(ctx context.Context, w http.ResponseWriter, time
 	return context.WithTimeout(ctx, timeout)
 }
 
-// answer writes the envelope for an endpoint's error: a 4xx *webapi.Error as it is, and a 502
-// or 503 one (Discord failed the section), logged at warn; a query past
-// db.ReadTimeout 422 too_broad, logged at info; a timeout 503 timeout, logged at warn; a client
-// that went away nothing (debug log); anything else 500 internal with the request ID, logged with
-// its cause. Nothing is written when the endpoint already wrote (its response failed half-way).
+// answer writes the envelope for an endpoint's error: a refusal as it is, a failure on Discord's
+// side too, logged at warn; a query past db.ReadTimeout 422 too_broad, logged at info; a timeout, or
+// work the bot's shutdown ended, 503 timeout, logged at warn; a client that went away nothing (debug
+// log); anything else 500 internal with the request ID, logged with its cause. Nothing is written
+// when the endpoint already wrote (its response failed half-way).
 func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section string, err error) {
 	if err == nil {
 		return
@@ -273,25 +273,39 @@ func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section strin
 		slog.String("request_id", st.id), slog.String("method", r.Method), slog.String("route", st.route),
 		slog.String("section", section), slog.Any("err", err),
 	}
-	var ae *webapi.Error
+	ae, _ := errors.AsType[*webapi.Error](err) // nil for any other error
+	wrote := st.w != nil && st.w.status != 0
+	left, ended := errors.Is(r.Context().Err(), context.Canceled), errors.Is(err, context.Canceled)
 	switch {
-	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
+	case left && (ended || wrote):
 		d.log.LogAttrs(r.Context(), slog.LevelDebug, "api request cancelled", attrs...)
-	case st.w != nil && st.w.status != 0:
+	case wrote:
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api response failed", attrs...)
 	case errors.Is(err, db.ErrReadTimeout):
 		d.log.LogAttrs(r.Context(), slog.LevelInfo, "api request too broad", attrs...)
 		d.writeAPIError(w, r, webapi.ErrTooBroad)
-	case errors.Is(err, context.DeadlineExceeded):
+	case ended || errors.Is(err, context.DeadlineExceeded):
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request timed out", attrs...)
 		d.writeError(w, r, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}, st.id)
-	case errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500:
+	case isRefusal(ae):
 		d.writeAPIError(w, r, ae)
-	case errors.As(err, &ae) && (ae.Status == http.StatusBadGateway || ae.Status == http.StatusServiceUnavailable):
+	case isOutage(ae):
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request failed on Discord", attrs...)
 		d.writeAPIError(w, r, ae)
 	default:
 		d.log.LogAttrs(r.Context(), slog.LevelError, "api request failed", attrs...)
 		d.writeError(w, r, &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}, st.id)
 	}
+}
+
+// isRefusal reports whether e is an answer rather than a failure: a 4xx, or a 503 with a section's
+// own code (busy, paused), which logs what is behind it itself.
+func isRefusal(e *webapi.Error) bool {
+	return e != nil && (e.Status >= 400 && e.Status < 500 ||
+		e.Status == http.StatusServiceUnavailable && e.Code != webapi.CodeDiscordUnavailable)
+}
+
+// isOutage reports whether e is a failure on Discord's side.
+func isOutage(e *webapi.Error) bool {
+	return e != nil && (e.Status == http.StatusBadGateway || e.Status == http.StatusServiceUnavailable)
 }

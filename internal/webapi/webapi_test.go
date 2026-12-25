@@ -36,6 +36,7 @@ const capEdit core.CapID = "cases.edit"
 
 func ok(*http.Request) (struct{}, error)               { return struct{}{}, nil }
 func okBody(*http.Request, struct{}) (struct{}, error) { return struct{}{}, nil }
+func okRaw(http.ResponseWriter, *http.Request) error   { return nil }
 
 func TestCollect(t *testing.T) {
 	t.Parallel()
@@ -45,11 +46,11 @@ func TestCollect(t *testing.T) {
 		webapi.Post(r.Need(webapi.CapUse), "/cases", okBody)
 		webapi.Patch(r.Need(capEdit), "/cases/{id}", okBody)
 		webapi.Delete(r.Need(capEdit), "/cases/{id}", ok)
-		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/export", http.NotFoundHandler(), webapi.RawOpts{})
-		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/import", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: 1 << 20})
-		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/preview", http.NotFoundHandler(), webapi.RawOpts{Query: true})
-		webapi.Raw(r.Need(webapi.CapUse), http.MethodPut, "/stream", http.NotFoundHandler(), webapi.RawOpts{Timeout: time.Minute})
-		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/files/{id}", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/export", okRaw, webapi.RawOpts{})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/import", okRaw, webapi.RawOpts{BodyLimit: 1 << 20})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/preview", okRaw, webapi.RawOpts{Query: true})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPut, "/stream", okRaw, webapi.RawOpts{Timeout: time.Minute})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/files/{id}", okRaw, webapi.RawOpts{Files: true})
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +81,35 @@ func TestCollect(t *testing.T) {
 	}
 }
 
+// TestWithin: a router's time limit goes to its typed routes and to a Raw one without its own.
+func TestWithin(t *testing.T) {
+	t.Parallel()
+	s, err := webapi.Collect(provider{name: "cases", title: "Cases", api: func(r *webapi.Router) {
+		slow := r.Need(webapi.CapUse).Within(time.Minute)
+		webapi.Get(slow, "/get", ok)
+		webapi.Post(slow.Need(capEdit), "/post", okBody)
+		webapi.Raw(slow, http.MethodGet, "/raw", okRaw, webapi.RawOpts{})
+		webapi.Raw(slow, http.MethodGet, "/raw-own", okRaw, webapi.RawOpts{Timeout: time.Hour})
+		webapi.Get(r.Need(webapi.CapUse), "/default", ok)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []time.Duration{time.Minute, time.Minute, time.Minute, time.Hour, 0} {
+		if e := s.Endpoints[i]; e.Timeout != want {
+			t.Errorf("%s: timeout %s, want %s", e.Path, e.Timeout, want)
+		}
+	}
+	if c := s.Endpoints[1].Cap; c != capEdit {
+		t.Errorf("Need after Within: cap %s", c)
+	}
+	if _, err := webapi.Collect(provider{name: "a", title: "T", api: func(r *webapi.Router) {
+		webapi.Get(r.Need(webapi.CapUse).Within(-1), "/x", ok)
+	}}); err == nil || !strings.Contains(err.Error(), "negative body limit or timeout") {
+		t.Errorf("negative: %v", err)
+	}
+}
+
 func TestCollectErrors(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -97,7 +127,7 @@ func TestCollectErrors(t *testing.T) {
 		{"route outside Need", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Get(r, "/read", ok)
 			webapi.Post(r, "/write", okBody)
-			webapi.Raw(r, http.MethodGet, "/raw", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r, http.MethodGet, "/raw", okRaw, webapi.RawOpts{})
 		}}, "GET /read: registered outside Need\nPOST /write: registered outside Need\nGET /raw: registered outside Need"},
 		{"Need(core.Public)", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Get(r.Need(core.Public), "/x", ok)
@@ -128,25 +158,25 @@ func TestCollectErrors(t *testing.T) {
 			webapi.Get(r.Need(capEdit), "/x", ok)
 		}}, "GET /x: registered twice"},
 		{"negative body limit", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: -1})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", okRaw, webapi.RawOpts{BodyLimit: -1})
 		}}, "negative body limit or timeout"},
 		{"negative timeout", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Timeout: -1})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", okRaw, webapi.RawOpts{Timeout: -1})
 		}}, "negative body limit or timeout"},
 		{"file bucket on a POST", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", okRaw, webapi.RawOpts{Files: true})
 		}}, "POST /x: file bucket only on a GET"},
 		{"file bucket on a HEAD", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), http.MethodHead, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodHead, "/x", okRaw, webapi.RawOpts{Files: true})
 		}}, "HEAD /x: file bucket only on a GET"},
 		{"multipart on a GET", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Multipart: true})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", okRaw, webapi.RawOpts{Multipart: true})
 		}}, "GET /x: multipart only on an unsafe method"},
 		{"lower-case method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), "get", "/x", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r.Need(webapi.CapUse), "get", "/x", okRaw, webapi.RawOpts{})
 		}}, "get /x: method not one of GET, HEAD, POST, PUT, PATCH, DELETE"},
 		{"unknown method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r.Need(webapi.CapUse), "PROPFIND", "/x", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r.Need(webapi.CapUse), "PROPFIND", "/x", okRaw, webapi.RawOpts{})
 		}}, "PROPFIND /x: method not one of"},
 	}
 	for _, tt := range tests {

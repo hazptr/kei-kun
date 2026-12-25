@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -206,39 +207,41 @@ func TestCardPreview(t *testing.T) {
 }
 
 // TestCardPreviewWaits: a second preview waits for the first, and one the page gave up waiting for
-// is answered nothing.
+// or whose card isn't drawn fails with the cause, for the dashboard's answer.
 func TestCardPreviewWaits(t *testing.T) {
 	t.Parallel()
 	h := newSectionHarness(t)
 	if err := h.m.previews.Acquire(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
+	c := preview(CardRank, "#ff0000", CardPlain)
+	fails := func(ctx context.Context) error {
+		r := httptest.NewRequestWithContext(webapi.WithViewer(ctx, c.viewer), c.method, "/x?"+c.query, nil)
+		return endpoint(t, h.m, c.method, c.pattern).Serve(httptest.NewRecorder(), r)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	c := preview(CardRank, "#ff0000", CardPlain)
-	c.ctx = ctx
-	if rec, _ := h.serve(t, c); rec.Body.Len() != 0 {
-		t.Errorf("given up: %d %s", rec.Code, rec.Body)
+	if err := fails(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("given up: %v", err)
 	}
 	late, cancelLate := context.WithDeadline(t.Context(), time.Unix(0, 0))
 	defer cancelLate()
-	c.ctx = late
-	if rec, _ := h.serve(t, c); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), webapi.CodeTimeout) {
-		t.Errorf("out of time: %d %s, want 503", rec.Code, rec.Body)
+	if err := fails(late); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("out of time: %v", err)
 	}
 	h.m.previews.Release(1)
 	h.draw.fail(fmt.Errorf("load: %w", db.ErrReadTimeout))
-	c.ctx = nil
-	if rec, _ := h.serve(t, c); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), webapi.CodeTooBroad) {
-		t.Errorf("a slow query: %d %s, want 422", rec.Code, rec.Body)
+	if err := fails(t.Context()); !errors.Is(err, db.ErrReadTimeout) {
+		t.Errorf("a slow query: %v", err)
 	}
 	h.draw.fail(errNoCardImage)
 	if rec, _ := h.serve(t, c); refusedField(t, rec).Field != "background" {
 		t.Errorf("the image removed meanwhile: %d %s", rec.Code, rec.Body)
 	}
-	h.draw.fail(errors.New("out of ink"))
-	if rec, _ := h.serve(t, c); rec.Code != http.StatusInternalServerError {
-		t.Errorf("not drawn: %d, want 500", rec.Code)
+	broken := errors.New("out of ink")
+	h.draw.fail(broken)
+	if err := fails(t.Context()); !errors.Is(err, broken) {
+		t.Errorf("not drawn: %v", err)
 	}
 }
 

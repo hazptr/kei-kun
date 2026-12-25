@@ -42,14 +42,13 @@ type namer interface {
 }
 
 // Pages is what the section reads through: the bound server, bounded reads on the pool, the
-// people resolver, the cases (for the cases behind a person's kicks and bans) and the viewers'
-// languages. Without the dashboard the section isn't mounted and all but GuildID go unused.
+// people resolver and the cases (for the cases behind a person's kicks and bans). Without the
+// dashboard the section isn't mounted and all but GuildID go unused.
 type Pages struct {
 	GuildID snowflake.ID
 	Read    reader
 	People  namer
 	Cases   caseFinder
-	Locales printers // the file route's refusals
 }
 
 // The date ranges of the list as durations (ADR 0013 §6).
@@ -76,7 +75,7 @@ func (s *Module) API(r *webapi.Router) {
 	webapi.Get(read, PathMessages, s.messages)
 	webapi.Get(read, PathChannels, s.channels)
 	webapi.Get(read, PathPerson, s.profile)
-	webapi.Raw(read, http.MethodGet, PathFile, http.HandlerFunc(s.getFile), webapi.RawOpts{Files: true, Timeout: fileTimeout})
+	webapi.Raw(read, http.MethodGet, PathFile, s.getFile, webapi.RawOpts{Files: true, Timeout: fileTimeout})
 	webapi.Post(r.Need(CapRemoveFiles), PathRemoveFile, s.removeFile)
 }
 

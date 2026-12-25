@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"strconv"
@@ -31,10 +30,10 @@ const cardImageTimeout = 30 * time.Second
 func (m *Module) cardRoutes(r *webapi.Router) {
 	webapi.Get(r, PathCards, m.getCards)
 	webapi.Post(r, PathCards, m.saveCards)
-	webapi.Raw(r, http.MethodPost, PathCardImage, http.HandlerFunc(m.postCardImage),
+	webapi.Raw(r, http.MethodPost, PathCardImage, m.postCardImage,
 		webapi.RawOpts{BodyLimit: MaxCardImage + formSlack, Timeout: cardImageTimeout, Multipart: true})
 	webapi.Delete(r, PathCardImage, m.removeCardImage)
-	webapi.Raw(r, http.MethodGet, PathCardPreview, http.HandlerFunc(m.getCardPreview), webapi.RawOpts{})
+	webapi.Raw(r, http.MethodGet, PathCardPreview, m.getCardPreview, webapi.RawOpts{})
 }
 
 // getCards answers GET /cards.
@@ -105,15 +104,12 @@ func (m *Module) saveCards(r *http.Request, req SaveCards) (Cards, error) {
 // postCardImage answers POST /cards/image: the image decoded within card's limits, scaled and
 // written anew (card.NormalizeBackground), then kept. One is read at a time (uploading, 409
 // upload_running), so only one decoded image is ever held.
-func (m *Module) postCardImage(w http.ResponseWriter, r *http.Request) {
+func (m *Module) postCardImage(w http.ResponseWriter, r *http.Request) error {
 	view, err := m.saveCardImage(r)
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
-	if err := webapi.WriteJSON(w, http.StatusOK, view); err != nil {
-		m.log.DebugContext(r.Context(), "write cards", slog.Any("err", err))
-	}
+	return webapi.WriteJSON(w, http.StatusOK, view) //nolint:wrapcheck // names the write
 }
 
 func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
@@ -121,9 +117,16 @@ func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
 		return Cards{}, &webapi.Error{Status: http.StatusConflict, Code: CodeUploadRunning, Msg: msgCardsUploadRunning()}
 	}
 	defer m.uploading.Store(false)
-	b, err := readFilePart(r, MaxCardImage)
+	var b []byte
+	err := webapi.ReadForm(r, func(p *multipart.Part) (err error) {
+		if p.FormName() != "file" {
+			return webapi.BadRequest()
+		}
+		b, err = webapi.ReadPart(p, MaxCardImage, &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge})
+		return err //nolint:wrapcheck // webapi.ReadForm's
+	}, "file")
 	if err != nil {
-		return Cards{}, err
+		return Cards{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	switch b, err = card.NormalizeBackground(r.Context(), b); {
 	case errors.Is(err, card.ErrImageFormat):
@@ -140,33 +143,6 @@ func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
 	return m.cardsView(r.Context())
 }
 
-// readFilePart reads a form of one "file" part of at most limit bytes; anything else is refused.
-func readFilePart(r *http.Request, limit int64) ([]byte, error) {
-	var bad error = &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return nil, bad
-	}
-	part, err := mr.NextPart()
-	if err != nil {
-		return nil, uploadError(err, bad)
-	}
-	if part.FormName() != "file" {
-		return nil, bad
-	}
-	b, err := io.ReadAll(io.LimitReader(part, limit+1))
-	if err != nil {
-		return nil, uploadError(err, bad)
-	}
-	if int64(len(b)) > limit {
-		return nil, &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge}
-	}
-	if _, err := mr.NextPart(); !errors.Is(err, io.EOF) {
-		return nil, uploadError(err, bad)
-	}
-	return b, nil
-}
-
 // removeCardImage answers DELETE /cards/image; 404 without one.
 func (m *Module) removeCardImage(r *http.Request) (Cards, error) {
 	removed, err := m.cards.db.removeImage(r.Context())
@@ -174,7 +150,7 @@ func (m *Module) removeCardImage(r *http.Request) (Cards, error) {
 		return Cards{}, err
 	}
 	if !removed {
-		return Cards{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return Cards{}, webapi.NotFound()
 	}
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(msgAuditCardsImageRemoved()))
 	return m.cardsView(r.Context())
@@ -183,11 +159,10 @@ func (m *Module) removeCardImage(r *http.Request) (Cards, error) {
 // getCardPreview answers GET /cards/preview: the card asked for as the bot draws it in the look
 // asked for, with made-up numbers: the viewer's rank card, or a page of made-up members with the
 // viewer among them. One preview is drawn at a time, leaving a drawer to the commands.
-func (m *Module) getCardPreview(w http.ResponseWriter, r *http.Request) {
+func (m *Module) getCardPreview(w http.ResponseWriter, r *http.Request) error {
 	b, err := m.cardPreview(r)
 	if err != nil {
-		m.writeError(w, r, err)
-		return
+		return err
 	}
 	h := w.Header()
 	h.Set("Content-Type", "image/png")
@@ -195,9 +170,10 @@ func (m *Module) getCardPreview(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(b); err != nil { //nolint:gosec // G705: a PNG the bot encoded, served as image/png with nosniff
-		m.log.DebugContext(r.Context(), "write card preview", slog.Any("err", err))
+	if _, err := w.Write(b); err != nil {
+		return fmt.Errorf("write card preview: %w", err)
 	}
+	return nil
 }
 
 func (m *Module) cardPreview(r *http.Request) ([]byte, error) {
@@ -211,7 +187,7 @@ func (m *Module) cardPreview(r *http.Request) ([]byte, error) {
 	}
 	kind := q.Get("card")
 	if kind != CardRank && kind != CardBoard {
-		return nil, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam("card")}
+		return nil, webapi.BadParam("card")
 	}
 	ctx := r.Context()
 	look, err := m.cards.db.look(ctx)

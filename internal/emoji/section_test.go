@@ -347,8 +347,10 @@ func TestPostUpload(t *testing.T) {
 	body, ct = form(t, [3]string{"name", "", "x"}, [3]string{"file", "a.png", string(pngImage(MaxUploadBody))})
 	r.Body = http.MaxBytesReader(big, io.NopCloser(body), MaxUploadBody)
 	r.Header.Set("Content-Type", ct)
-	e.endpoint(http.MethodPost, PathUpload).Serve(big, r) //nolint:errcheck // Raw: writes its own answer
-	errorOf(t, big, http.StatusRequestEntityTooLarge, webapi.CodeTooLarge)
+	we, _ := errors.AsType[*webapi.Error](e.endpoint(http.MethodPost, PathUpload).Serve(big, r))
+	if we == nil || we.Status != http.StatusRequestEntityTooLarge || we.Code != webapi.CodeTooLarge {
+		t.Errorf("past the body limit: %v", we)
+	}
 	if len(e.http.urls()) != 0 {
 		t.Errorf("downloads %v", e.http.urls())
 	}
@@ -358,13 +360,13 @@ func TestPostUpload(t *testing.T) {
 func TestSectionPseudo(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOpts{printer: i18ntest.Pseudo(t)})
-	rec := e.endpointWithLocale(http.MethodPost, PathResolve, ResolveText{Text: "hello"})
+	rec := e.endpointWithLocale(http.MethodPost, PathResolve, strings.NewReader(`{"text":"hello"}`), "application/json")
 	var env webapi.Envelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
 	body, ct := form(t, [3]string{"name", "", "x"}, [3]string{"file", "a.png", "<html>"})
-	up := e.serveRaw(http.MethodPost, PathUpload, body, ct)
+	up := e.endpointWithLocale(http.MethodPost, PathUpload, body, ct)
 	var upEnv webapi.Envelope
 	if err := json.Unmarshal(up.Body.Bytes(), &upEnv); err != nil {
 		t.Fatal(err)
@@ -375,14 +377,11 @@ func TestSectionPseudo(t *testing.T) {
 	}
 }
 
-// endpointWithLocale calls a typed route and writes its error in the module's locale.
-func (e *env) endpointWithLocale(method, path string, body any) *httptest.ResponseRecorder {
+// endpointWithLocale calls a route and writes its error in the module's locale.
+func (e *env) endpointWithLocale(method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
 	e.t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	r := httptest.NewRequestWithContext(e.t.Context(), method, "/api/m/emoji"+path, bytes.NewReader(raw))
+	r := httptest.NewRequestWithContext(e.t.Context(), method, "/api/m/emoji"+path, body)
+	r.Header.Set("Content-Type", contentType)
 	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: actorID, Caps: []core.CapID{CapAdd}}))
 	rec := httptest.NewRecorder()
 	if err := e.endpoint(method, path).Serve(rec, r); err != nil {
@@ -391,19 +390,6 @@ func (e *env) endpointWithLocale(method, path string, body any) *httptest.Respon
 			e.t.Fatal(err)
 		}
 		webapi.WriteError(rec, e.m.locales.ForRequest(r), we, "")
-	}
-	return rec
-}
-
-// serveRaw calls a Raw route as a viewer holding emoji.add.
-func (e *env) serveRaw(method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
-	e.t.Helper()
-	r := httptest.NewRequestWithContext(e.t.Context(), method, "/api/m/emoji"+path, body)
-	r.Header.Set("Content-Type", contentType)
-	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: actorID, Caps: []core.CapID{CapAdd}}))
-	rec := httptest.NewRecorder()
-	if err := e.endpoint(method, path).Serve(rec, r); err != nil {
-		e.t.Fatal(err)
 	}
 	return rec
 }

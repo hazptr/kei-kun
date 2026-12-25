@@ -2,6 +2,7 @@ package antispam
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -64,7 +65,7 @@ func (*Page) Cap() core.CapID { return webapi.CapUse }
 func (p *Page) API(r *webapi.Router) {
 	all := r.Need(webapi.CapUse)
 	webapi.Get(all, PathNotice, p.notice)
-	webapi.Raw(all, http.MethodGet, PathNoticePicture, http.HandlerFunc(picture), webapi.RawOpts{Files: true})
+	webapi.Raw(all, http.MethodGet, PathNoticePicture, picture, webapi.RawOpts{Files: true})
 	webapi.Get(r.Need(CapHits), PathHits, p.hits)
 }
 
@@ -91,11 +92,14 @@ func (p *Page) notice(r *http.Request) (Notice, error) {
 }
 
 // picture answers GET /notice/picture: the bot's own picture, the same bytes it uploads.
-func picture(w http.ResponseWriter, _ *http.Request) {
+func picture(w http.ResponseWriter, _ *http.Request) error {
 	h := w.Header()
 	h.Set("Content-Type", "image/png")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, max-age=3600")
 	h.Set("Content-Length", strconv.Itoa(len(honeypotPNG)))
-	_, _ = w.Write(honeypotPNG) // the viewer left
+	if _, err := w.Write(honeypotPNG); err != nil {
+		return fmt.Errorf("write honeypot picture: %w", err)
+	}
+	return nil
 }

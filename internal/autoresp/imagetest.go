@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"time"
 
@@ -43,15 +42,12 @@ func readerState(s imagetext.State) ReaderState {
 
 // testImage answers POST /test-image: the unsaved rule's matcher and response on the text read in
 // the uploaded image. Neither is kept.
-func (m *Module) testImage(w http.ResponseWriter, r *http.Request) {
+func (m *Module) testImage(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.runImageTest(r)
 	if err != nil {
-		m.writeError(w, r, m.answer(r, err))
-		return
+		return m.answer(r, err)
 	}
-	if err := webapi.WriteJSON(w, http.StatusOK, out); err != nil {
-		m.log.WarnContext(r.Context(), "write image test answer", slog.Any("err", err))
-	}
+	return webapi.WriteJSON(w, http.StatusOK, out) //nolint:wrapcheck // names the write
 }
 
 func (m *Module) runImageTest(r *http.Request) (Tested, error) {
@@ -59,10 +55,10 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	case m.testing <- struct{}{}:
 		defer func() { <-m.testing }()
 	default:
-		return Tested{}, imageRefused(msgImageBusy())
+		return Tested{}, conflict(msgImageBusy())
 	}
 	if m.images.State() != imagetext.StateRunning {
-		return Tested{}, imageRefused(msgImageReaderOff())
+		return Tested{}, conflict(msgImageReaderOff())
 	}
 	req, file, err := readImageTest(r)
 	if err != nil {
@@ -82,11 +78,11 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	text, err := m.images.Read(r.Context(), file)
 	switch {
 	case errors.Is(err, imagetext.ErrNotRunning):
-		return Tested{}, imageRefused(msgImageReaderOff())
+		return Tested{}, conflict(msgImageReaderOff())
 	case errors.Is(err, imagetext.ErrBusy):
-		return Tested{}, imageRefused(msgImageBusy())
+		return Tested{}, conflict(msgImageBusy())
 	case errors.Is(err, imagetext.ErrRefused):
-		return Tested{}, imageRefused(msgImageUnreadable())
+		return Tested{}, conflict(msgImageUnreadable())
 	case err != nil:
 		return Tested{}, err //nolint:wrapcheck // the service names the step
 	}
@@ -108,59 +104,29 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 // readImageTest reads the test's multipart form: the rule (JSON, a Test) and the image. Anything
 // else is 400, an image over the reader's limit 409 refused.
 func readImageTest(r *http.Request) (req Test, file []byte, err error) {
-	bad := &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return Test{}, nil, bad
-	}
 	var rule []byte
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return Test{}, nil, readError(err, bad)
-		}
-		switch name := part.FormName(); {
-		case name == ImageTestRule && rule == nil:
-			rule, err = readPart(part, maxTestRule, bad)
-		case name == ImageTestFile && file == nil:
-			file, err = readPart(part, imagetext.MaxBytes, imageRefused(msgImageTooBig(core.Size(imagetext.MaxBytes))))
+	if err := webapi.ReadForm(r, func(p *multipart.Part) (err error) {
+		switch p.FormName() {
+		case ImageTestRule:
+			rule, err = webapi.ReadPart(p, maxTestRule, webapi.BadRequest())
+		case ImageTestFile:
+			file, err = webapi.ReadPart(p, imagetext.MaxBytes, conflict(msgImageTooBig(core.Size(imagetext.MaxBytes))))
 		default:
-			err = bad // unknown or repeated
+			err = webapi.BadRequest()
 		}
-		if err != nil {
-			return Test{}, nil, err
-		}
-	}
-	if rule == nil || file == nil {
-		return Test{}, nil, bad
+		return err
+	}, ImageTestRule, ImageTestFile); err != nil {
+		return Test{}, nil, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	dec := json.NewDecoder(bytes.NewReader(rule))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return Test{}, nil, bad
+	if err := dec.Decode(&req); err != nil || len(file) == 0 {
+		return Test{}, nil, webapi.BadRequest()
 	}
 	return req, file, nil
 }
 
-// readPart reads a part of at most limit bytes; tooLong answers a longer one, 400 an empty one.
-func readPart(part io.Reader, limit int64, tooLong error) ([]byte, error) {
-	bad := &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
-	b, err := io.ReadAll(io.LimitReader(part, limit+1)) // one more, so a longer part shows by its length
-	switch {
-	case err != nil:
-		return nil, readError(err, bad)
-	case int64(len(b)) > limit:
-		return nil, tooLong
-	case len(b) == 0:
-		return nil, bad
-	}
-	return b, nil
-}
-
-// imageRefused is an image that can't be tested, 409 with the reason.
-func imageRefused(msg core.Msg) error {
+// conflict is an upload that can't be used, 409 refused with the reason.
+func conflict(msg core.Msg) error {
 	return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msg}
 }

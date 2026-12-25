@@ -578,6 +578,19 @@ func (e *env) uploadTest(parts ...[2]string) *httptest.ResponseRecorder {
 	return e.uploadTestAs(staffID, parts...)
 }
 
+// answered writes a route's error to rec as the dashboard writes it.
+func (e *env) answered(rec *httptest.ResponseRecorder, err error) {
+	e.t.Helper()
+	if err == nil {
+		return
+	}
+	we, ok := errors.AsType[*webapi.Error](err)
+	if !ok {
+		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
+	}
+	webapi.WriteError(rec, e.m.locales.ForRequest(nil), we, "")
+}
+
 func (e *env) uploadTestAs(viewer snowflake.ID, parts ...[2]string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	var body bytes.Buffer
@@ -593,7 +606,7 @@ func (e *env) uploadTestAs(viewer snowflake.ID, parts ...[2]string) *httptest.Re
 	r := httptest.NewRequestWithContext(webapi.WithViewer(e.t.Context(), e.viewer(viewer)), http.MethodPost, "/x", &body)
 	r.Header.Set("Content-Type", w.FormDataContentType())
 	rec := httptest.NewRecorder()
-	e.m.testImage(rec, r)
+	e.answered(rec, e.m.testImage(rec, r))
 	return rec
 }
 

@@ -3,6 +3,7 @@ package filing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -30,23 +31,31 @@ func (s *Service) API(r *webapi.Router) {
 	webapi.Get(r.Need(capView), PathForms, s.getForms)
 	connect := r.Need(CapConnect)
 	ask := webapi.RawOpts{Timeout: askTimeout}
-	webapi.Raw(connect, http.MethodPost, PathCheck, http.HandlerFunc(s.postCheck), webapi.RawOpts{Timeout: askTimeout, Query: true})
-	webapi.Raw(connect, http.MethodPost, PathAccount, http.HandlerFunc(s.postConnect), ask)
-	webapi.Raw(connect, http.MethodPost, PathTargets, http.HandlerFunc(s.postTargets), ask)
-	webapi.Raw(connect, http.MethodPost, PathTest, http.HandlerFunc(s.postTest), ask)
-	webapi.Raw(connect, http.MethodPost, PathDisconnect, http.HandlerFunc(s.postDisconnect), webapi.RawOpts{})
-	webapi.Raw(connect, http.MethodPost, PathDismiss, http.HandlerFunc(s.postDismiss), webapi.RawOpts{})
-	webapi.Raw(r.Need(capForms), http.MethodPost, PathRefresh, http.HandlerFunc(s.postRefresh), ask)
+	webapi.Raw(connect, http.MethodPost, PathCheck, plain(s.postCheck), webapi.RawOpts{Timeout: askTimeout, Query: true})
+	webapi.Raw(connect, http.MethodPost, PathAccount, plain(s.postConnect), ask)
+	webapi.Raw(connect, http.MethodPost, PathTargets, plain(s.postTargets), ask)
+	webapi.Raw(connect, http.MethodPost, PathTest, plain(s.postTest), ask)
+	webapi.Raw(connect, http.MethodPost, PathDisconnect, plain(s.postDisconnect), webapi.RawOpts{})
+	webapi.Raw(connect, http.MethodPost, PathDismiss, plain(s.postDismiss), webapi.RawOpts{})
+	webapi.Raw(r.Need(capForms), http.MethodPost, PathRefresh, plain(s.postRefresh), ask)
 	webapi.Post(r.Need(capForms), PathButton, s.postButton)
 	staff := r.Need(CapFiling)
 	webapi.Get(staff, PathFilings, s.getFilings)
 	webapi.Get(staff, PathFiling, s.getFiling)
 	webapi.Post(staff, PathRetry, s.postRetry)
-	webapi.Raw(staff, http.MethodPost, PathClose, http.HandlerFunc(s.postClose), ask)
-	webapi.Raw(staff, http.MethodPost, PathRemove, http.HandlerFunc(s.postRemove), ask)
+	webapi.Raw(staff, http.MethodPost, PathClose, plain(s.postClose), ask)
+	webapi.Raw(staff, http.MethodPost, PathRemove, plain(s.postRemove), ask)
 	webapi.Get(staff, PathBlocks, s.getBlocks)
 	webapi.Post(staff, PathBlocks, s.postBlock)
 	webapi.Delete(staff, PathBlock, s.deleteBlock)
+}
+
+// plain is a Raw handler that writes its errors itself (writeError).
+func plain(h http.HandlerFunc) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		h(w, r)
+		return nil
+	}
 }
 
 func (s *Service) getAccount(r *http.Request) (Account, error) { return s.account(r) }
@@ -213,12 +222,17 @@ func (s *Service) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	webapi.WriteError(w, s.Locales.ForRequest(r), we, "")
 }
 
-// viewerError is err as the viewer gets it; one of the bot's own stays as it is, for the route to log.
+// viewerError is err as the viewer gets it; one of the bot's own, or of a request that has ended,
+// stays an error for the dashboard to answer and log.
 func (s *Service) viewerError(r *http.Request, err error) error {
-	if we := s.apiError(r, err); we != nil && we.Code != webapi.CodeInternal {
+	switch we := s.apiError(r, err); {
+	case we == nil || we.Code == webapi.CodeInternal:
+		return err
+	case we.Code == webapi.CodeTimeout:
+		return fmt.Errorf("%w: %w", r.Context().Err(), err)
+	default:
 		return we
 	}
-	return err
 }
 
 // apiError is err as the dashboard shows it.

@@ -3,6 +3,7 @@ package tags
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -292,7 +293,11 @@ func (e *env) upload(parts ...[2]string) *httptest.ResponseRecorder {
 	r = r.WithContext(webapi.WithViewer(r.Context(), e.viewer(staffID)))
 	rec := httptest.NewRecorder()
 	if err := s.Endpoints[i].Serve(rec, r); err != nil {
-		e.t.Fatal(err)
+		we, ok := errors.AsType[*webapi.Error](err)
+		if !ok {
+			e.t.Fatal(err)
+		}
+		webapi.WriteError(rec, englishText{}, we, "")
 	}
 	return rec
 }

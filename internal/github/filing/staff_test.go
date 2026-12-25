@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -292,6 +293,23 @@ func TestRetryLate(t *testing.T) {
 		}
 		e.wantMade("Broken")
 	})
+}
+
+// TestViewerErrorDeadline: a request past its deadline ends as that, with its cause, for the dashboard
+// to answer 503 timeout and log; a refusal stays one.
+func TestViewerErrorDeadline(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, PathRetry, nil)
+	cause := errors.New("commit")
+	if err := e.s.viewerError(r, cause); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, cause) {
+		t.Errorf("past the deadline: %v", err)
+	}
+	if we, ok := errors.AsType[*webapi.Error](e.s.viewerError(r, notFound())); !ok || we.Code != webapi.CodeNotFound {
+		t.Errorf("a refusal: %v", we)
+	}
 }
 
 // TestRetryWaits: a retried issue has its 14 days from the retry.

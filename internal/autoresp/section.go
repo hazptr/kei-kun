@@ -58,14 +58,14 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Delete(w, PathRule, m.deleteRule)
 	webapi.Patch(w, PathEnabled, m.switchRule)
 	webapi.Query(w, PathTest, m.testRule)
-	webapi.Raw(w, http.MethodPost, PathTestImage, http.HandlerFunc(m.testImage), webapi.RawOpts{
+	webapi.Raw(w, http.MethodPost, PathTestImage, m.testImage, webapi.RawOpts{
 		BodyLimit: imagetext.MaxBytes + 1<<20, Timeout: imageTestTimeout, Multipart: true, Query: true,
 	})
 	webapi.Get(all, PathImageReader, m.imageReader)
 	webapi.Get(all, PathChannels, m.channels)
 	webapi.Get(all, PathRoles, m.roles)
 	webapi.Get(all, PathTags, m.pickTags)
-	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTriggers),
+	webapi.Raw(imp, http.MethodPost, PathImport, m.importTriggers,
 		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
 }
 
@@ -137,7 +137,7 @@ func (m *Module) ruleView(ctx context.Context, id int64) (Rule, error) {
 		return Rule{}, fmt.Errorf("auto response %d: %w", id, err)
 	}
 	if !found {
-		return Rule{}, notFound()
+		return Rule{}, webapi.NotFound()
 	}
 	var ids []snowflake.ID
 	for _, by := range []*snowflake.ID{s.CreatedBy, s.UpdatedBy} {
@@ -332,28 +332,17 @@ func (m *Module) answer(r *http.Request, err error) error {
 	}
 	switch {
 	case errors.Is(err, errGone):
-		return notFound()
+		return webapi.NotFound()
 	case errors.Is(err, errStale):
 		return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgEditStale()}
 	}
 	return err
 }
 
-func notFound() error {
-	return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-}
-
-// errNoViewer is a change request without a viewer, which the dashboard's gate never lets
-// through.
-var errNoViewer = errors.New("no viewer")
-
 // viewer is the request's viewer, whose autoresp.manage the route's Need checked.
 func viewer(r *http.Request) (snowflake.ID, error) {
-	id := webapi.ViewerOf(r).UserID
-	if id == 0 {
-		return 0, errNoViewer
-	}
-	return id, nil
+	v, err := webapi.Changer(r)
+	return v.UserID, err //nolint:wrapcheck // the gate lets no request through without one
 }
 
 // mayDelete refuses the request when it saves or enables a rule that deletes the matched message (deletes)
@@ -377,13 +366,9 @@ func target(r *http.Request) (id int64, by snowflake.ID, err error) {
 	return id, by, nil
 }
 
-// pathID reads {id}: a positive decimal; anything else is 404.
+// pathID is the rule {id}.
 func pathID(r *http.Request) (int64, error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 || strings.HasPrefix(r.PathValue("id"), "+") {
-		return 0, notFound()
-	}
-	return id, nil
+	return webapi.PathNumber(r, "id") //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
 // escapedName is a member's shown name with its markdown escaped.

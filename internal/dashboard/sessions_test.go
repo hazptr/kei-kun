@@ -532,15 +532,16 @@ func TestCSRF(t *testing.T) {
 func TestCSRFMultipart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", provider{name: "files", title: "Files", api: func(r *webapi.Router) {
-		webapi.Raw(r, http.MethodPost, "/upload", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webapi.Raw(r, http.MethodPost, "/upload", func(w http.ResponseWriter, r *http.Request) error {
 			f, _, err := r.FormFile("file")
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
+				return nil
 			}
 			b, _ := io.ReadAll(f)
 			_ = webapi.WriteJSON(w, http.StatusCreated, map[string]string{"name": r.FormValue("name"), "file": string(b)})
-		}), webapi.RawOpts{Multipart: true})
+			return nil
+		}, webapi.RawOpts{Multipart: true})
 		webapi.Post(r, "/json", func(*http.Request, struct{}) (string, error) { return "ok", nil })
 	}})
 	ck := h.signIn(5, false)
@@ -828,11 +829,12 @@ func TestAuditRows(t *testing.T) {
 			return "", &webapi.Error{Status: 409, Code: webapi.CodeConflict}
 		})
 		webapi.Delete(r, "/broken/{id}", func(*http.Request) (string, error) { return "", errBroken })
-		webapi.Raw(r, http.MethodPut, "/raw", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webapi.Raw(r, http.MethodPut, "/raw", func(w http.ResponseWriter, r *http.Request) error {
 			webapi.SetAuditSummary(r, "raw put")
 			w.WriteHeader(http.StatusAccepted)
-		}), webapi.RawOpts{})
-		webapi.Raw(r, http.MethodPost, "/raw-query", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			return nil
+		}, webapi.RawOpts{})
+		webapi.Raw(r, http.MethodPost, "/raw-query", func(http.ResponseWriter, *http.Request) error { return nil },
 			webapi.RawOpts{Query: true})
 		webapi.Post(r, "/panics", func(*http.Request, struct{}) (string, error) {
 			panic("handler bug") //nolint:forbidigo // the panic under test

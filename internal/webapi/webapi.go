@@ -126,7 +126,7 @@ type Endpoint struct {
 	Multipart bool
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).
-	// A Raw endpoint writes its own response and returns nil. Serve itself checks nothing:
+	// A Raw endpoint writes its own response, and fails the same way. Serve itself checks nothing:
 	// sign-in, capabilities, CSRF and audit are the dashboard's, around it, so only the
 	// dashboard (or a test) calls it.
 	Serve func(w http.ResponseWriter, r *http.Request) error
@@ -135,8 +135,9 @@ type Endpoint struct {
 // Router collects a provider's endpoints. Only the dashboard creates one (through Collect); a
 // registration on a zero Router is dropped.
 type Router struct {
-	reg *registry
-	cap core.CapID
+	reg     *registry
+	cap     core.CapID
+	timeout time.Duration
 }
 
 // registry is what a provider's routers share: the endpoints, the problems found, and whether
@@ -152,7 +153,13 @@ type registry struct {
 // dashboard answers a viewer without it 403 missing_capability. c is a declared capability:
 // core.Public, a marker or "" fails Collect, an undeclared one dashboard.New.
 func (r *Router) Need(c core.CapID) *Router {
-	return &Router{reg: r.reg, cap: c}
+	return &Router{reg: r.reg, cap: c, timeout: r.timeout}
+}
+
+// Within returns a router whose routes may take up to timeout, as RawOpts.Timeout says, instead of
+// the dashboard's default; a Raw route's own Timeout goes before it.
+func (r *Router) Within(timeout time.Duration) *Router {
+	return &Router{reg: r.reg, cap: r.cap, timeout: timeout}
 }
 
 func (r *Router) add(e Endpoint) {
@@ -160,6 +167,9 @@ func (r *Router) add(e Endpoint) {
 		return
 	}
 	e.Cap = r.cap
+	if e.Timeout == 0 {
+		e.Timeout = r.timeout
+	}
 	err := checkEndpoint(&e)
 	r.reg.mu.Lock()
 	defer r.reg.mu.Unlock()

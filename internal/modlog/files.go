@@ -1,7 +1,6 @@
 package modlog
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -13,7 +12,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -41,11 +39,6 @@ func kindOf(contentType string) FileKind {
 		return k
 	}
 	return FileOther
-}
-
-// printers picks the printer of a request's viewer (i18n.Locales).
-type printers interface {
-	ForRequest(r *http.Request) *i18n.Printer
 }
 
 // withCopies adds what became of each file's copy to items.
@@ -120,14 +113,13 @@ func (s *Module) shownFile(r *http.Request) (snowflake.ID, shownCopy, error) {
 // getFile answers GET /files/{attachment}: the copy's bytes, shown in the page only for
 // inlineKinds. The dashboard's no-store stays: a file removed or run out must not live on in a
 // browser's cache.
-func (s *Module) getFile(w http.ResponseWriter, r *http.Request) {
+func (s *Module) getFile(w http.ResponseWriter, r *http.Request) error {
 	_, c, err := s.shownFile(r)
-	if err == nil && c.state != CopyStored {
-		err = &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	}
 	if err != nil {
-		s.writeError(w, r, err)
-		return
+		return err
+	}
+	if c.state != CopyStored {
+		return webapi.NotFound()
 	}
 	ctx := r.Context()
 	f := &fileReader{size: c.size, part: func(first, n int) (part []byte, err error) {
@@ -151,6 +143,7 @@ func (s *Module) getFile(w http.ResponseWriter, r *http.Request) {
 	if f.err != nil && ctx.Err() == nil {
 		s.log.ErrorContext(ctx, "serve attachment copy", slog.Any("err", f.err))
 	}
+	return nil
 }
 
 // downloadName is a member's filename as the browser gets it: no path separators, control or
@@ -174,32 +167,21 @@ func downloadName(name string) string {
 // removeFile answers POST /files/{attachment}/remove: every copy of the file goes, whoever posted
 // it, and its hash is refused from now on.
 func (s *Module) removeFile(r *http.Request, _ struct{}) (FileRemoved, error) {
-	by := webapi.ViewerOf(r).UserID
-	if by == 0 {
-		return FileRemoved{}, errors.New("remove attachment copy: no viewer")
+	v, err := webapi.Changer(r)
+	if err != nil {
+		return FileRemoved{}, err //nolint:wrapcheck // the gate lets no request through without one
 	}
 	id, c, err := s.shownFile(r)
 	if err != nil {
 		return FileRemoved{}, err
 	}
 	if c.state != CopyStored && c.state != CopyRemoved {
-		return FileRemoved{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return FileRemoved{}, webapi.NotFound()
 	}
-	n, err := removeFile(r.Context(), s.copies.cfg.DB, c.sum, s.pages.GuildID, by)
+	n, err := removeFile(r.Context(), s.copies.cfg.DB, c.sum, s.pages.GuildID, v.UserID)
 	if err != nil {
 		return FileRemoved{}, err
 	}
 	webapi.SetAuditSummary(r, fmt.Sprintf("file %d: removed (%d copies)", id, n))
 	return FileRemoved{Copies: n}, nil
-}
-
-// writeError writes err's envelope in the viewer's language: a *webapi.Error as it is, anything else
-// logged and answered 500 internal.
-func (s *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	we, ok := errors.AsType[*webapi.Error](err)
-	if !ok {
-		s.log.ErrorContext(r.Context(), "attachment copy", slog.Any("err", err))
-		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
-	}
-	webapi.WriteError(w, s.pages.Locales.ForRequest(r), we, "")
 }
