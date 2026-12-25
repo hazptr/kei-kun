@@ -244,8 +244,7 @@ are named from the caches (View Channel, Send Messages, Read Message History in 
   notice: <Discord's message>`) when nothing else already made it so. `retrying` alone isn't
   Degraded: a tripped route already is.
 - **Dashboard**: the two settings on the Anti-spam settings page (switch; textarea with the default
-  texts as placeholder), the status in the health row. No route, panel or polling of its own;
-  anti-spam stays without a `webapi.Provider` until ADR 0013 slice 17.
+  texts as placeholder), the status in the health row.
 
 ### 6. Permissions
 
@@ -479,7 +478,6 @@ declares it). In the honeypot channel it is needed only for the bot's own pictur
 
 ### Consequences
 
-- Anti-spam has a dashboard section now, without a page of its own; ADR 0013 slice 17's hits page
-  can add its routes there.
+- Anti-spam has a dashboard section. The hits page ([ADR 0013](0013-dashboard-history-and-actions.md) §12) is in it too.
 - `core.ErrNotColor` is new, for any setting holding a color.
 - The settings page has a small map of previews by setting; another setting's preview is one entry.

@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
-// memberData deletes what the bot keeps about a member (ADR 0013, amendment delete-member-data). Each
+// memberData deletes what the bot keeps about a member (ADR 0013 §18). Each
 // package deletes from its own tables, whatever its module's mode; of the running ones, those that hold
 // members' data in memory write it first.
 type memberData struct {

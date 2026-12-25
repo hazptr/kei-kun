@@ -1036,7 +1036,7 @@ pointer for anything nullable. Cast every computed column (`count(*)::bigint`, `
 ### Deleting a member's data
 
 A table with anything of a member's (their ID, name or words) needs a decision on what **Delete data** does to it
-([ADR 0013](adr/0013-dashboard-history-and-actions.md), amendment `delete-member-data`). The owning package's
+([ADR 0013](adr/0013-dashboard-history-and-actions.md) §18). The owning package's
 `DeleteMember` deletes the member's rows, or empties their columns where the row belongs to something else;
 what they did as staff stays. A module that holds such data in memory and writes it later gets a `Settle` that writes it first,
 called in `cmd/kei-kun/memberdata.go`. `cmd/kei-kun/memberdata_test.go` lists every table, and fails for a new one:

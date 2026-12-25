@@ -19,7 +19,7 @@ export const PathChannels = "/channels";
 export const CodeRangeTooLong = "range_too_long";
 /**
  * MaxTextRangeDays is the longest date range a text search (q) may cover, in days: the scan
- * reads every row of the range (ADR 0013 §6, D4).
+ * reads every row of the range (ADR 0013 §6).
  */
 export const MaxTextRangeDays = 31;
 /**

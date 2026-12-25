@@ -301,7 +301,7 @@ func briefs(events []MemberEvent) []brief {
 }
 
 // TestProfileMerge checks the timeline's merge of a leave with the kick or ban that caused it
-// (ADR 0013 §7, the member-api amendment): kicks and bans come as themselves at their own time,
+// (ADR 0013 §7): kicks and bans come as themselves at their own time,
 // and each hides at most one leave, the nearest within 60 s; in either order, past 60 s, a ban of
 // someone who wasn't a member, a kick and a later ban near one leave, a second leave after a
 // rejoin, a softban's ban, unban and leave within a second; the same on pages of every size, so

@@ -219,8 +219,8 @@ func TestMembersLargeCache(t *testing.T) {
 	}
 }
 
-// BenchmarkMembers: one warm search over 50,000 members in disgo's member cache (recorded in
-// ADR 0013's amendments, not asserted): all ASCII, one in five non-ASCII, a non-ASCII q, and
+// BenchmarkMembers: one warm search over 50,000 members in disgo's member cache (recorded,
+// not asserted: ADR 0013 §3): all ASCII, one in five non-ASCII, a non-ASCII q, and
 // every member with three non-ASCII names (150,000, more than the store holds). The scan runs
 // under the cache's read lock, so its time is the lock's hold.
 func BenchmarkMembers(b *testing.B) {

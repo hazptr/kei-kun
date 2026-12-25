@@ -124,8 +124,6 @@ Known limit: rows past the first page of a newest-first list keep their content 
   takes a base.
 - An unattended tab is signed out after 24 hours.
 - CLI settings changes need a restart, as now.
-- Dated entries in [0006](0006-dashboard-web-foundation.md), [0013](0013-dashboard-history-and-actions.md),
-  [0018](0018-access-control.md), [0019](0019-dashboard-first.md) and [0022](0022-emoji.md).
 
 ### Slices
 

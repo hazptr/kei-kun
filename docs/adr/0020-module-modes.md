@@ -160,7 +160,7 @@ for it, so configuration order is free.
 Group `modules` (spec in `internal/settings`, `Module: "core"`), one enum key per feature module,
 choices from §1, default `off`, every key **Protected**. `kei-kun settings set modules.tags on` is the
 break-glass path (it prints today's `RestartHint`). Its history is the settings history (ADR 0013
-slice 16), with `Via`. The group is decoded per key: an invalid key is Off and the others keep their
+§10), with `Via`. The group is decoded per key: an invalid key is Off and the others keep their
 stored mode; unknown keys are ignored and listed among the problems; start never fails on this
 group, and the Modules page shows the problems.
 Pre-deployment: no compat or migration of the removed keys; the test database is reset, **except the

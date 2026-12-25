@@ -14,7 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
-// The copies in the log channel (ADR 0013 §16, amendment log-files): the post of a deleted message, or of
+// The copies in the log channel (ADR 0013 §16): the post of a deleted message, or of
 // files taken off one, goes out as any other, and an edit then adds the files. So no post waits
 // for its files or is lost with them. Discord's limit on edits is the channel's, though: a case's edit waits for an
 // upload there, and the posts behind it too, when messages and cases are logged in one channel.

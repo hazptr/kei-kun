@@ -66,7 +66,7 @@ func memberScaleName(rng *rand.Rand) (username string, global, nick *string) {
 }
 
 // TestScaleMemberEvents checks the member history's plans on a seeded member_events (ADR 0013
-// §15.4, slice 13): 750,000 rows of the bound server after 50,000 of a server bound before, five
+// §15.4): 750,000 rows of the bound server after 50,000 of a server bound before, five
 // rows a person (joined, renamed, left, joined, left; every 40th person banned 5 s before their
 // last leave), one person
 // with 5,100 rows, realistic names. The timeline of a person (newest page and a deep cursor, of

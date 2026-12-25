@@ -21,8 +21,7 @@ staff do outside the bot, and the same actions from the dashboard.
 - A native ban, unban, kick or timeout, or another bot's, opens no case. `modlog` posts it to the
   mod log and records bans, unbans and kicks in `member_events`. The source `audit` and the unique
   `cases.audit_entry_id` exist and nothing writes them.
-- The dashboard only reads. ADR 0013 designs its actions (§9, §11, slices 8–10, 24a–24c); none is
-  built. A dashboard request has 15 s.
+- The dashboard only reads. ADR 0013 designs its actions (§9, §11); none is built. A dashboard request has 15 s.
 - disgo's `MemberPermissionsInChannel` ignores the parent's overwrites for a thread.
 
 ### What Discord does
@@ -611,7 +610,6 @@ permissions it holds. Connect is checked per channel, not declared.
 
 ### Slices
 
-ADR 0013's slices 8–10 and 24a–24c become 1 and 2; its voiding slices (21, 22) can start after 1.
 Every slice ends with its docs, refusal tests per route and command, Vitest in `en-XA`, screenshots at
 phone and desktop width, and its own permissions and capabilities (§11).
 

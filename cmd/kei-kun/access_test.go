@@ -295,7 +295,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 // TestCommandPickerVisibility: the commands as registered, of the real module set: the six
 // member actions, /purge, Purge to here, /slowmode, /lock, /unlock, /lockdown, /emoji (its subcommands all need emoji.add), /emoji-manage (emoji.manage) and Add emoji carry their
 // Required capability's permission as default_member_permissions, every other command none,
-// /tags and /issue included: some of their subcommands are public (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
+// /tags and /issue included: some of their subcommands are public (ADR 0018 §6). It runs with every feature module On and
 // in Shadow where it has one. A message command is registered the same way, over the real
 // catalog (ADR 0022 §1).
 func TestCommandPickerVisibility(t *testing.T) {

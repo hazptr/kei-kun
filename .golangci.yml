@@ -421,7 +421,7 @@ linters:
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
-        # The dial address filter is a leaf (ADR 0013 amendments): outbound dials through it.
+        # The dial address filter is a leaf (ADR 0013 §16): outbound dials through it.
         addrfilter-leaf:
           list-mode: strict
           files: ["**/internal/addrfilter/**"]

@@ -43,7 +43,7 @@ type Capability struct {
 	// capability.
 	Default Grant
 	// Permission is the Discord permission that matches the action (Ban Members for a ban); 0 for
-	// none. With Required it is needed besides the grant (ADR 0013 P1); a Grant's Hand lets
+	// none. With Required it is needed besides the grant (ADR 0013 §4); a Grant's Hand lets
 	// holding it grant the capability.
 	Permission discord.Permissions
 	Required   bool

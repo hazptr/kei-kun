@@ -10,8 +10,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/modlog/internal/queries"
 )
 
-// DeleteMember deletes member's messages, their files and their history (ADR 0013, amendment
-// delete-member-data) in q's transaction; without moderation their kicks and bans stay, without their
+// DeleteMember deletes member's messages, their files and their history (ADR 0013
+// §18) in q's transaction; without moderation their kicks and bans stay, without their
 // names. The files go first, which takes seconds for many: from the cache's rows on, a delete event of the
 // member's messages waits, and with it the others of a bulk delete. The cache goes before the log, as a
 // deleted message moves through them. A file someone else posted too stays.
