@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
+	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/welcome"
@@ -46,6 +47,7 @@ type botSettings struct {
 	levels      group[levels.Settings]
 	mod         group[mod.Settings]
 	emoji       group[emoji.Settings]
+	reports     group[reports.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 	// registry holds them, for the settings history.
@@ -105,6 +107,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
 		&entry[mod.Settings]{spec: mod.SettingsSpec(), dst: &s.mod},
 		&entry[emoji.Settings]{spec: emoji.SettingsSpec(), dst: &s.emoji},
+		&entry[reports.Settings]{spec: reports.SettingsSpec(), dst: &s.reports},
 	}
 }
 
@@ -191,24 +194,24 @@ func (e *entry[T]) register(ctx context.Context, reg *settings.Registry, log *sl
 	return nil
 }
 
-// logChannels gives the channels the bot logs to, as set now: the mod log's and Logging's own,
-// whatever Logging's mode. No feature may purge one or post a notice in it. Logging's are read key
-// by key, so another setting that doesn't read leaves them known.
+// logChannels gives the channels the bot logs to, as set now: the mod log's, Logging's own and the
+// reports', whatever their modules' modes. No feature may purge one or post a notice in it. Those of the
+// modules are read key by key, so another setting that doesn't read leaves them known.
 func (s botSettings) logChannels() func() []snowflake.ID {
 	shared := orEmpty(s.shared.src)
-	i := slices.IndexFunc(s.groups, func(g *settings.Group) bool { return g.Name() == modlog.Name })
+	stored := []func() (json.RawMessage, bool){
+		s.storedValue(modlog.Name, modlog.KeyLogMessages), s.storedValue(modlog.Name, modlog.KeyLogMembers),
+		s.storedValue(modlog.Name, modlog.KeyLogMemberUpdates), s.storedValue(reports.Name, reports.KeyChannel),
+	}
 	return func() []snowflake.ID {
 		var out []snowflake.ID
 		if id := shared.Current().Logs.Mod; id != 0 {
 			out = append(out, id)
 		}
-		if i < 0 { // tests that build settings by hand
-			return out
-		}
-		values := s.groups[i].Snapshot().Values
-		for _, key := range []string{modlog.KeyLogMessages, modlog.KeyLogMembers, modlog.KeyLogMemberUpdates} {
+		for _, value := range stored {
+			raw, _ := value()
 			var id snowflake.ID
-			if err := json.Unmarshal(values[key], &id); err == nil && id != 0 {
+			if err := json.Unmarshal(raw, &id); err == nil && id != 0 {
 				out = append(out, id)
 			}
 		}

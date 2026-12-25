@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -202,6 +203,12 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
+	var reportsChannel discord.GuildTextChannel
+	if err = json.Unmarshal(fmt.Appendf(nil, `{"id":"7","type":0,"guild_id":"%d","name":"reports"}`, discordtest.GuildID), &reportsChannel); err != nil {
+		t.Fatal(err)
+	}
+	client.Caches.AddChannel(reportsChannel)
+	client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: 8}})
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), testOps())
 	if err != nil {
@@ -223,7 +230,7 @@ func TestBuildHost(t *testing.T) {
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "Add emoji", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "Add emoji", "report", "Report to staff", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())
@@ -235,7 +242,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "levels"}, []string{"autoresp", "github"})
@@ -368,7 +375,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)

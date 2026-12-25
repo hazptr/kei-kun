@@ -65,3 +65,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0035](0035-saved-commands.md) | Saved commands and saved reasons | Accepted |
 | [0036](0036-privacy-page.md) | Privacy page | Accepted |
 | [0037](0037-welcome.md) | Welcome | Accepted |
+| [0038](0038-reports.md) | Reports | Accepted |

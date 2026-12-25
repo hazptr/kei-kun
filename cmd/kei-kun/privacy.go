@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/privacy"
+	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/sticky"
@@ -69,6 +70,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		// It reads images for these two only.
 		part(cfg.OCRSocket != "" && (fb.built[autoresp.Name] || fb.built["github"]), imagetext.Privacy),
 		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),
+		part(fb.built[reports.Name], reports.Privacy),
 		part(true, func() core.Privacy { return shadowlog.Privacy(shadow) }),
 		part(true, dashboard.Privacy),
 		part(true, settings.Privacy),

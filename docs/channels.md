@@ -53,8 +53,8 @@ Filters combine, and look in forwarded messages too. `before` and `after` must b
 channel, else it is refused.
 
 **Never deleted**: pinned messages, a forum post's opening message, notices Discord doesn't let anyone
-delete, messages older than 14 days, and anything sent after the command. The log channels and their
-threads can't be purged (`Log channel.`). Without `count`, more than 500 matches are refused (`Over 500 messages.`).
+delete, messages older than 14 days, and anything sent after the command. The log channels, the
+[reports](reports.md) channel and their threads can't be purged (`Log channel.`). Without `count`, more than 500 matches are refused (`Over 500 messages.`).
 
 A search reads 1000 messages at most. When it ends there, or at 14 days, before the count or `after`,
 the answer says so: `Scanned: 1000.`, `Older than 14 days: kept.`

@@ -1,0 +1,298 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/reports",
+  "settings.title": "Reports",
+  "@settings.title": {
+    "description": "Settings form: heading of the reports settings group."
+  },
+  "settings.section.reports": "Reports",
+  "@settings.section.reports": {
+    "description": "Settings form: heading of the section about where members' reports go."
+  },
+  "settings.channel.label": "Channel",
+  "@settings.channel.label": {
+    "description": "Settings form: label of the channel members' reports are posted in."
+  },
+  "settings.channel.help": "Whoever can read it sees who reported.",
+  "@settings.channel.help": {
+    "description": "Settings form: help under the reports channel: its readers see the names of the members who report."
+  },
+  "settings.role.label": "Ping role",
+  "@settings.role.label": {
+    "description": "Settings form: label of the role a new report mentions."
+  },
+  "settings.role.help": "Pinged on a new report, once in 5 minutes.",
+  "@settings.role.help": {
+    "description": "Settings form: help under the role a new report mentions."
+  },
+  "settings.role.search": "mentions, notify",
+  "@settings.role.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ping role, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "cap_handle": "Handle reports",
+  "@cap_handle": {
+    "description": "Access: the capability to mark members' reports done."
+  },
+  "cap_handle_help": "Mark reports done.",
+  "@cap_handle_help": {
+    "description": "Access: what the reports.handle capability lets a member do."
+  },
+  "cmd_report": "Report a member to staff",
+  "@cmd_report": {
+    "description": "Discord command description of /report.",
+    "x-discord": "description"
+  },
+  "opt_member": "Member or ID",
+  "@opt_member": {
+    "description": "Discord option description: /report's member.",
+    "x-discord": "description"
+  },
+  "opt_reason": "Reason",
+  "@opt_reason": {
+    "description": "Discord option description: /report's reason.",
+    "x-discord": "description"
+  },
+  "cmd_report_message": "Report to staff",
+  "@cmd_report_message": {
+    "description": "Discord message command name (right-click a message, Apps): reports the message to the server's staff. Not Discord's own Report Message, which is in the same menu. At most 32 characters.",
+    "x-max": 32
+  },
+  "modal_title": "Report to staff",
+  "@modal_title": {
+    "description": "Modal title: reporting a message to staff.",
+    "x-max": 45
+  },
+  "field_reason": "Reason",
+  "@field_reason": {
+    "description": "Modal field: why the message is reported, optional.",
+    "x-max": 45
+  },
+  "sent": "Sent to staff.",
+  "@sent": {
+    "description": "Private answer: the report was sent."
+  },
+  "already_reported": "You already reported this.",
+  "@already_reported": {
+    "description": "Private answer: the member has reported this message before."
+  },
+  "already_handled": "Already handled.",
+  "@already_handled": {
+    "description": "Private answer: staff have dealt with this message's report."
+  },
+  "too_many": "Too many reports. Try later.",
+  "@too_many": {
+    "description": "Private answer: a limit on reports is reached; the report was not sent."
+  },
+  "not_sent": "Not sent. Try later.",
+  "@not_sent": {
+    "description": "Private answer: the report could not be sent."
+  },
+  "expired": "Expired. Report it again.",
+  "@expired": {
+    "description": "Private answer: the bot no longer has the message copied for this report."
+  },
+  "self": "You can't report yourself.",
+  "@self": {
+    "description": "Private answer: the member reported themself or their own message."
+  },
+  "this_bot": "You can't report this bot.",
+  "@this_bot": {
+    "description": "Private answer: the member reported this bot or its message."
+  },
+  "reader": "They can read the reports. Ask another staff member.",
+  "@reader": {
+    "description": "Private answer: whoever is reported can read the reports channel and would see who reported them."
+  },
+  "already_done": "Already done.",
+  "@already_done": {
+    "description": "Private answer to the Done button: someone marked the report done before."
+  },
+  "title": "Report",
+  "@title": {
+    "description": "Report post: heading."
+  },
+  "sent_in": "{member} in {channel}, sent {time}",
+  "@sent_in": {
+    "description": "Report post: whose message is reported, in which channel, and when it was sent, as a relative time (\"5 minutes ago\").",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "channel": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "files": "Files: {files}",
+  "@files": {
+    "description": "Report post: the message's files, a list of names.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      }
+    }
+  },
+  "files_more": "Files: {files} and {count, number} more",
+  "@files_more": {
+    "description": "Report post: the first of the message's files, a list of names, and how many more there are.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "embeds": "{count, plural, one {# embed} other {# embeds}}",
+  "@embeds": {
+    "description": "Report post: how many embeds the message has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stickers": "{count, plural, one {# sticker} other {# stickers}}",
+  "@stickers": {
+    "description": "Report post: how many stickers the message has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "polls": "{count, plural, one {# poll} other {# polls}}",
+  "@polls": {
+    "description": "Report post: how many polls the message has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "list": "{first}, {second}",
+  "@list": {
+    "description": "Report post: two things the message has (\"1 embed\", \"2 stickers\"), joined; first may be such a list itself.",
+    "placeholders": {
+      "first": {
+        "type": "Msg"
+      },
+      "second": {
+        "type": "Msg"
+      }
+    }
+  },
+  "no_text": "No text",
+  "@no_text": {
+    "description": "Report post: the message has neither text nor anything else the post names."
+  },
+  "reports": "Reports: {count, number}",
+  "@reports": {
+    "description": "Report post: heading of the list of members who reported it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reports_over": "Reports: {count, number}+",
+  "@reports_over": {
+    "description": "Report post: heading of the list of members who reported it, more than are listed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reporter": "{name}, {time}",
+  "@reporter": {
+    "description": "Report post: a member who reported it, and when, as a relative time (\"5 minutes ago\"). Their mention stands before it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "reporter_reason": "{name}, {time}: {reason}",
+  "@reporter_reason": {
+    "description": "Report post: a member who reported it, when, as a relative time (\"5 minutes ago\"), and why. Their mention stands before it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "done_by": "Done: {member}, {time}",
+  "@done_by": {
+    "description": "Report post: who marked it done, and when, as a relative time (\"5 minutes ago\").",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "button_message": "Message",
+  "@button_message": {
+    "description": "Report post: button that opens the reported message.",
+    "x-max": 80
+  },
+  "button_member": "Member",
+  "@button_member": {
+    "description": "Report post: button that opens the reported member's page on the dashboard.",
+    "x-max": 80
+  },
+  "button_done": "Done",
+  "@button_done": {
+    "description": "Report post: button that marks the report done.",
+    "x-max": 80
+  },
+  "health_no_channel": "No channel",
+  "@health_no_channel": {
+    "description": "Health: no reports channel is set, so no report is sent."
+  },
+  "health_gone": "Channel deleted",
+  "@health_gone": {
+    "description": "Health: the reports channel no longer exists."
+  },
+  "health_public": "Channel is public",
+  "@health_public": {
+    "description": "Health: everyone can read the reports channel, so no report is sent."
+  },
+  "health_missing": "Missing: {permissions}",
+  "@health_missing": {
+    "description": "Health: permissions the bot lacks in the reports channel, by Discord's names.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "health_role_gone": "Role deleted",
+  "@health_role_gone": {
+    "description": "Health: the role a new report mentions no longer exists."
+  },
+  "health_failed": "Last report not sent",
+  "@health_failed": {
+    "description": "Health: Discord did not take the last report."
+  },
+  "privacy_seen": "What you report, with your name and reason, is shown to staff.",
+  "@privacy_seen": {
+    "description": "Privacy page: who sees what a member reports."
+  }
+}

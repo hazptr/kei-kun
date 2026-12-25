@@ -47,6 +47,11 @@ func TestLogChannelsLive(t *testing.T) {
 	if got := set.logChannels()(); !slices.Equal(got, []snowflake.ID{14, 12}) {
 		t.Errorf("log channels %v with Logging down, want 14 and 12", got)
 	}
+	setStored(t, pool, "reports", `{"channel": "15"}`) // while Off
+	set, _ = load(t, pool)
+	if got := set.logChannels()(); !slices.Equal(got, []snowflake.ID{14, 12, 15}) {
+		t.Errorf("log channels %v with a reports channel, want 14, 12 and 15", got)
+	}
 }
 
 // TestLogChannelsThroughHost: on the host main builds, with Logging Off, its channels are kept clear

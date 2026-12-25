@@ -62,7 +62,7 @@ language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 ## Settings in the database
 
 - Each group (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`,
-  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`) is one JSON document per guild in `guild_settings`, with a revision (a number each
+  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`, `reports`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   first start, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
@@ -487,6 +487,7 @@ is ignored; both are logged at start and listed on the Overview, and never stop 
 | `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references, hints and fixed replies; Shadow keeps the index and logs replies, hints and fixed replies (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
 | `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.reward_roles` turns the role changes on and `levels.announce` the announcements. |
 | `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
+| `modules` `reports` | `off` | `off`, `on` | Reports: `/report` and *Report to staff* ([reports.md](reports.md)). |
 
 The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
 would have done is listed on the dashboard for 14 days ([shadowlog.md](shadowlog.md)); that has no settings.
@@ -532,6 +533,16 @@ The `welcome` group ([welcome.md](welcome.md)) starts at its defaults and is set
 |---|---|---|---|
 | `welcome` `channel` | none | text or announcement channel | Where new members are welcomed. Nothing is posted without one. |
 | `welcome` `tag` | none | at most 32 characters | The name or an alias of the [tag](tags.md) that is the message. A name no tag has is shown in health. |
+
+## Reports
+
+The `reports` group ([reports.md](reports.md#setting-up)) starts at
+its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `reports` `channel` | none | a text channel; protected | Where reports are posted. Whoever can read it sees who reported. None, or one @everyone can read: no report is sent. |
+| `reports` `role` | none | | *Ping role*. Pinged by a new post, at most once in 5 minutes. |
 
 ## Levels
 

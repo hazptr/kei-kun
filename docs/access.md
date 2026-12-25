@@ -197,6 +197,7 @@ that may change who is in it.
 | `github.filing` | github | Manage filed issues | staff | – | sensitive |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |
+| `reports.handle` | reports | Handle reports | staff | – | – |
 | `settings.view` | settings | View settings | staff | – | – |
 | `settings.shared` | settings | Edit settings: General | staff | – | – |
 | `settings.antispam` | settings | Edit settings: Anti-spam | staff | – | – |
@@ -211,6 +212,7 @@ that may change who is in it.
 | `settings.levels` | settings | Edit settings: Levels | staff | – | – |
 | `settings.mod` | settings | Edit settings: Moderation | staff | – | – |
 | `settings.emoji` | settings | Edit settings: Emoji | staff | – | – |
+| `settings.reports` | settings | Edit settings: Reports | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |
 

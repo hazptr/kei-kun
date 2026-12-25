@@ -185,6 +185,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"levels":      {core.ErrAtLeast("xp_max", 15)},
 		"mod":         {core.ErrNotBool("native_cases")},
 		"emoji":       {core.ErrNotBool("seventv")},
+		"reports":     {core.ErrNotString("channel")},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -285,6 +286,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Maximum XP: must be at least 15.",
 		"Cases from Discord: must be true or false.",
 		"7TV: must be true or false.",
+		"Channel: must be a string.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)

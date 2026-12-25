@@ -306,7 +306,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 | Sticky messages | Stickies |
 | Levels | Leaderboard, Rewards, Cards, Import |
 | Emoji | Emoji |
-| Welcome, Extension lookup, Extension announcements | none |
+| Welcome, Extension lookup, Extension announcements, Reports | none |
 
 **Settings** needs `settings.view`. **Shadow log** needs `shadowlog.view` and is there while the feature, or a part of it, is
 in Shadow.
@@ -387,7 +387,7 @@ modes, and a second time does no harm.
 | Emptied of them | kicks, bans and unbans in the timeline (their names; who did it and why stays); issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
 | With **Moderation history too** | cases, the timeline's kicks, bans and unbans, honeypot hits (the honeypot's ban count falls with them), filing block |
 | Stays | a temporary ban in force, with its case and those of their other bans, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |
-| Out of reach | the bot's posts in log channels, issues on GitHub and the bot's list of them, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
+| Out of reach | the bot's posts in log channels and [reports](reports.md#privacy), issues on GitHub and the bot's list of them, [backups](operations.md#backups), the container's log (honeypot and spam hits quote the message); level roles in Discord |
 
 Someone still in the server starts again from nothing with their next message. A file being copied during the deletion is
 deleted by Logging's next hourly purge.

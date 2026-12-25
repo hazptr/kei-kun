@@ -1618,6 +1618,71 @@
       "scopes": []
     },
     {
+      "name": "reports",
+      "title": "Reports",
+      "caps": [
+        {
+          "id": "reports.handle",
+          "label": "Handle reports",
+          "help": "Mark reports done.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        },
+        {
+          "id": "settings.reports",
+          "label": "Edit settings: Reports",
+          "help": "Change the settings under Reports, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "settings",
       "title": "Settings",
       "caps": [

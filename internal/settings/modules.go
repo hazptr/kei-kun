@@ -25,6 +25,7 @@ type Modules struct {
 	Extlookup   core.Mode
 	Mod         core.Mode
 	Emoji       core.Mode
+	Reports     core.Mode
 }
 
 // Validate accepts every value: each mode is checked on decode against its module's choices.
@@ -52,6 +53,7 @@ func modeFields() map[string]func(*Modules) *core.Mode {
 		"extlookup":   func(m *Modules) *core.Mode { return &m.Extlookup },
 		"mod":         func(m *Modules) *core.Mode { return &m.Mod },
 		"emoji":       func(m *Modules) *core.Mode { return &m.Emoji },
+		"reports":     func(m *Modules) *core.Mode { return &m.Reports },
 	}
 }
 
@@ -89,7 +91,7 @@ func DefaultModules() Modules {
 	return Modules{
 		Antispam: core.ModeOff, Modlog: core.ModeOff, Tags: core.ModeOff, Autoresp: core.ModeOff, Sticky: core.ModeOff,
 		Levels: core.ModeOff, GitHub: core.ModeOff, Extannounce: core.ModeOff, Extlookup: core.ModeOff, Mod: core.ModeOff,
-		Emoji: core.ModeOff, Welcome: core.ModeOff,
+		Emoji: core.ModeOff, Welcome: core.ModeOff, Reports: core.ModeOff,
 	}
 }
 

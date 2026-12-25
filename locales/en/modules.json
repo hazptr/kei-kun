@@ -280,5 +280,25 @@
   "settings.emoji.on": "On",
   "@settings.emoji.on": {
     "description": "Settings form: the emoji module's mode: running."
+  },
+  "settings.reports.label": "Reports",
+  "@settings.reports.label": {
+    "description": "Settings form: label of the reports module's mode (on the feature's page, in the menu and the settings history)."
+  },
+  "settings.reports.help": "/report and Report to staff.",
+  "@settings.reports.help": {
+    "description": "Settings form: help under the reports module's mode: what the module does."
+  },
+  "settings.reports.search": "flag, complaints",
+  "@settings.reports.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Reports, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.reports.off": "Off",
+  "@settings.reports.off": {
+    "description": "Settings form: the reports module's mode: not running; its pages are hidden."
+  },
+  "settings.reports.on": "On",
+  "@settings.reports.on": {
+    "description": "Settings form: the reports module's mode: running."
   }
 }

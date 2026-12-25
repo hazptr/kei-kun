@@ -24,6 +24,7 @@ func allFeatures() []Feature {
 		{Name: "github"},
 		{Name: "levels"},
 		{Name: "emoji"},
+		{Name: "reports"},
 	}
 }
 
@@ -77,7 +78,7 @@ func TestModesOf(t *testing.T) {
 	want := map[string]core.Mode{
 		"mod": core.ModeOff, "modlog": core.ModeOn, "antispam": core.ModeShadow, "tags": core.ModeOff,
 		"autoresp": core.ModeOff, "sticky": core.ModeOff, "welcome": core.ModeOff, "extannounce": core.ModeOff, "extlookup": core.ModeOff, "github": core.ModeOff, "levels": core.ModeOff,
-		"emoji": core.ModeOff,
+		"emoji": core.ModeOff, "reports": core.ModeOff,
 	}
 	if !maps.Equal(modes, want) {
 		t.Errorf("modes = %v, want %v", modes, want)

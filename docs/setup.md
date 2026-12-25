@@ -80,11 +80,11 @@ The required set, for reference:
 
 | Permission | Modules | Used for |
 |---|---|---|
-| View Channels | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
-| Send Messages | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `sticky`, `tags`, `welcome` | log posts; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock` |
-| Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `sticky`, `tags`, `welcome` | the embeds of those messages |
+| View Channels | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `reports`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
+| Send Messages | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `reports`, `sticky`, `tags`, `welcome` | log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock` |
+| Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `reports`, `sticky`, `tags`, `welcome` | the embeds of those messages |
 | Attach Files | `antispam`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `tags` | transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements |
-| Read Message History | `antispam`, `autoresp`, `github`, `logpost`, `mod`, `sticky`, `tags` | replying to a message; finding the messages of `/purge`; the honeypot notice |
+| Read Message History | `antispam`, `autoresp`, `github`, `logpost`, `mod`, `reports`, `sticky`, `tags` | replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice |
 | Send Messages in Threads | `autoresp`, `extlookup`, `github`, `levels`, `mod`, `tags` | answers, tags, auto responses and announcements in threads; `/lock` |
 | Create Public Threads | `mod` | `/lock`: a bot can only change the permissions it has |
 | Create Private Threads | `mod` | `/lock`, the same |
@@ -102,6 +102,9 @@ The required set, for reference:
 Permission integer: `10292083944598`.
 
 <!-- permissions:end -->
+
+Not in the set: Mention Everyone, which the bot needs in the reports channel only to ping a role not everyone may mention
+([reports.md](reports.md#setting-up)).
 
 The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The

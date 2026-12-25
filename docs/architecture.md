@@ -28,7 +28,7 @@ On start, `cmd/kei-kun/main.go`:
      and the start goes on with the same client and gateway. If it doesn't shut down in time the start fails, so
      two hosts are never live;
    logs `binding: server` with its `guild_id`, then registers the [settings](#settings) groups
-   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`) with the registry for the bound server, storing the
+   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`, `reports`) with the registry for the bound server, storing the
    defaults of a group that has no row yet;
 5. builds the shared services and the modules, each with its settings and the parts of the Discord client it uses. A
    feature that is Off, or whose settings are invalid in the database, is replaced by a stand-in ([Module
@@ -120,6 +120,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | `levels` | Counts XP, gives reward roles and draws rank cards ([levels.md](levels.md)). |
 | `mod` | The moderation commands, saved commands, temporary bans and channel locks ([commands.md](commands.md), [channels.md](channels.md)). |
 | `modlog` | Caches messages and logs what happens in the server ([logging.md](logging.md)). |
+| `reports` | Posts members' reports to staff ([reports.md](reports.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
 | `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |
@@ -459,6 +460,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `emoji`: adds in progress | 3 images of 256 KiB | 1.2 MiB |
 | `emoji`: the server's emoji list | 500 emoji and the managed ones | 1 MiB |
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
+| `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |
 | `tags`: cooldowns and paused channels | 1000 channels each | 1 MiB |
 | `tags`: the reply queue | 100 items, 1 MiB | 1.2 MiB |

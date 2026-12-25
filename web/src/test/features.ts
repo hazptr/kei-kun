@@ -82,6 +82,7 @@ const titles: Readonly<Record<string, string>> = {
   extannounce: "Extension announcements",
   extlookup: "Extension lookup",
   emoji: "Emoji",
+  reports: "Reports",
 };
 
 /** Every feature, On but for `modes`. */

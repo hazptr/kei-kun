@@ -190,7 +190,7 @@ runs, then switch the module Off.
 `Not posted`, or `Trying again` with *Notice error* and *Notice next try*; in Shadow `Would post`,
 `Would edit`, `Would delete` or `Up to date`. *Old notice* links one the bot couldn't delete, until a
 restart. Anti-spam is **Degraded** while the notice failed (with Discord's reason), its channel was
-deleted, is a log channel (the mod log's or one of Logging's: never used) or a forum (forum honeypots aren't
+deleted, is a log channel (the mod log's, one of Logging's or the reports': never used) or a forum (forum honeypots aren't
 supported yet); the problem leads to `honeypot_channel`.
 
 **Failures.** A failure is logged at warn (`honeypot notice failed`) and shown in the status; it

@@ -66,6 +66,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/redact"
+	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/secrets"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -655,7 +656,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.postHere, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	emMod, emPages := emojiModule(fb, d)
-	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
+	mods, pages = append(mods, modMod, emMod, reportsModule(fb, d)), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
 	// An image's text goes to the rules, then to the hints.
 	takers = imageTakers(arStep, refs)
 	d.images.SetTakers(takers...)
@@ -691,6 +692,18 @@ func emojiModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provide
 		return m, nil
 	}
 	return e, []webapi.Provider{e}
+}
+
+// reportsModule is the reports module in its mode, or its stand-in while Off or its group is invalid. It
+// has no Shadow and no page of its own.
+func reportsModule(fb *featureBuild, d featureDeps) core.Module {
+	m, _ := fb.feature(reports.Name, d.set.reports.problems, func(out discordOut) core.Module {
+		return reports.New(reports.Deps{
+			GuildID: d.guild, Settings: d.set.reports.src, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client},
+			Locales: d.pick, Dashboard: d.cfg.Dashboard.BaseURL, Now: time.Now, Log: d.log,
+		})
+	})
+	return m
 }
 
 // newBotProfile is the bot profile's service over the shared group (its defaults while that is
@@ -833,6 +846,7 @@ func staticModules() []staticModule {
 		{name: extannounce.Name, feature: true, shadow: true, onNote: extannounce.OnNote(), st: settings.Static{Permissions: extannounce.Permissions}},
 		{name: extlookup.Name, feature: true, st: settings.Static{Permissions: extlookup.Permissions}},
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
+		{name: reports.Name, feature: true, st: settings.Static{Permissions: reports.Permissions, Capabilities: reports.Capabilities()}},
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji",
+		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji", "reports",
 	}
 }
 
@@ -38,9 +38,11 @@ func accessReadExceptions() []string {
 		"welcome/welcome.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
-		"sticky/item.go:missing: discord.Permission",          // what it lacks in a channel, found before a call
-		"welcome/welcome.go:placeProblem: discord.Permission", // the same
-		"github/references.go:mayReply: discord.Permission",   // the bot's in a channel, before a reply
+		"reports/reports.go:Permissions: discord.Permission",
+		"reports/reports.go:pingPermission: discord.Permission", // the bot's, named when it's missing
+		"sticky/item.go:missing: discord.Permission",            // what it lacks in a channel, found before a call
+		"welcome/welcome.go:placeProblem: discord.Permission",   // the same
+		"github/references.go:mayReply: discord.Permission",     // the bot's in a channel, before a reply
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		"mod/native.go:nativeHealth: discord.Permission",           // the bot's, named when it's missing
@@ -66,6 +68,8 @@ func accessReadExceptions() []string {
 		"mod/place.go:actorLacks: RoleIDs",
 		"mod/place.go:visibilityOf: RoleIDs",
 		"mod/place.go:visibilityOf: discord.Permission",
+		// Who can read the reports channel: they would see who reported them (ADR 0038 §4).
+		"reports/channel.go:sees: discord.Permission",
 		"mod/purge.go:purgePermission: discord.Permission",
 		"mod/slowmode.go:slowmodePermission: discord.Permission",
 		// A lock changes four permissions in a channel: those it takes, who had them, and who of the

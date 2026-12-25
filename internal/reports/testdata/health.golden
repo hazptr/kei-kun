@@ -1,0 +1,31 @@
+== ok: ok
+
+== no channel: degraded
+! degraded No channel
+  fix: reports/channel
+
+== deleted channel: degraded
+! degraded Channel deleted
+  fix: reports/channel
+
+== public channel: degraded
+! degraded channel 1215000000000000052: Channel is public
+  fix: reports/channel
+
+== missing permission: degraded
+! degraded channel 1215000000000000053: Missing: Send Messages
+  fix: reports/channel
+
+== role not pingable: degraded
+! degraded role 1215000000000000033: Missing: Mention Everyone
+  fix: reports/role
+
+== deleted role: degraded
+! degraded Role deleted
+  fix: reports/role
+
+== last report not sent: degraded
+! degraded Last report not sent
+
+== server not cached: ok
+
