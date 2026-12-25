@@ -40,7 +40,7 @@ func endpointError(t *testing.T, m *Module, pattern, value, query string) *webap
 }
 
 // TestEnvelopesGolden: every place the Moderation section builds an *webapi.Error, one row each
-// (ADR 0007, the i18n-settings amendment's inventory: badRequest and the three calls that word
+// (ADR 0007 §6: badRequest and the three calls that word
 // it), with its Error() and the envelope the dashboard writes for it in English, against
 // testdata/envelopes.golden (GOLDEN_UPDATE=1 rewrites it).
 func TestEnvelopesGolden(t *testing.T) {

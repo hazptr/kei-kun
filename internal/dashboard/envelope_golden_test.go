@@ -45,7 +45,7 @@ type envelopeRow struct {
 	reach func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder
 }
 
-// envelopeRows are the dashboard's sites (ADR 0007, the i18n-settings amendment's inventory),
+// envelopeRows are the dashboard's sites (ADR 0007 §6),
 // one row each, less the 499 storeFailed never writes.
 func envelopeRows() []envelopeRow {
 	staff := webapi.Viewer{UserID: 9, Name: "staff"}

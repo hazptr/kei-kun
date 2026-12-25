@@ -33,8 +33,8 @@ func decodeInto(body io.Reader) error {
 	return webapi.Decode(body, &v)
 }
 
-// TestEnvelopesGolden: every place webapi builds an *Error, one row each (ADR 0007, the
-// i18n-settings amendment's inventory), with its Error() and the envelope the dashboard writes
+// TestEnvelopesGolden: every place webapi builds an *Error, one row each (ADR 0007
+// §6), with its Error() and the envelope the dashboard writes
 // for it in English, against testdata/envelopes.golden (GOLDEN_UPDATE=1 rewrites it). Decode's
 // fourth site words three failures; its row has each.
 func TestEnvelopesGolden(t *testing.T) {

@@ -141,7 +141,7 @@ func formName(f plural.Form) string {
 // MarkupAcrossCases lists the text of m the pseudo-locale treats differently from its rendered
 // English: markup, a code span, an identifier or a value (stayEnglish) that spans a plural's or
 // select's boundary, so the transform, which sees each case on its own, accents part of it or
-// keeps letters the rendered text doesn't account for. ADR 0007 (amendment of i18n-pseudo)
+// keeps letters the rendered text doesn't account for. ADR 0007 §10
 // forbids it in English messages; the catalog check rejects a message for which this isn't
 // empty. Every variant (Variants, English) is compared.
 func MarkupAcrossCases(m *msgfmt.Message) []string {

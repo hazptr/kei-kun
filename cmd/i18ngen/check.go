@@ -772,8 +772,8 @@ func changesMessage(msg *msgfmt.Message, perr error, other string) bool {
 	}
 }
 
-// apostropheProblems finds an apostrophe after a letter that starts quoted text (ADR 0007,
-// i18n-msgfmt's amendment): before "{", "}", "<", ">" or a plural's "#" ICU reads it as a
+// apostropheProblems finds an apostrophe after a letter that starts quoted text (ADR 0007
+// §4): before "{", "}", "<", ">" or a plural's "#" ICU reads it as a
 // quote, so an elision such as French "l'{item}" swallows the placeholder. An apostrophe counts
 // when doubling it changes the message.
 func apostropheProblems(pattern string) []string {

@@ -1,6 +1,6 @@
 /**
  * Every string the dashboard shows, by flat ID, in ICU message syntax limited to `{name}`
- * placeholders, so ADR 0007's web slice can move them into catalogs unchanged. Text is put
+ * placeholders, so that they can move into catalogs unchanged (ADR 0007 §6). Text is put
  * together only here: a render site calls t(id, args) and never concatenates. Server messages (the
  * error envelope's `message`) are shown as they come and are not here.
  */

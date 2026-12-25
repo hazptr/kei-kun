@@ -13,7 +13,7 @@
 //
 // Where the subset allows a pattern, it reads as FormatJS's parser reads it with ignoreTag, so a
 // message means the same in Go and in the dashboard; numbers follow golang.org/x/text's CLDR 32
-// data (ADR 0007, amendments). It is a leaf: it knows no catalog and no other kei-kun package.
+// data (ADR 0007 §4). It is a leaf: it knows no catalog and no other kei-kun package.
 package msgfmt
 
 import (

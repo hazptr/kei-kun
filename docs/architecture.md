@@ -879,8 +879,8 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `githu
 - **Text.** The title, sections, labels, help and choice labels aren't in the spec: each is a
   catalog message in the group's namespace whose ID the keys derive (`<group>.settings.title`,
   `<group>.settings.section.<section>`, `<group>.settings.<key>.label`, `.help`,
-  `<group>.settings.<key>.<value>`, record fields under `<group>.settings.<key>.<item>.`; ADR 0007 §5 and its
-  `i18n-settings` amendment). `main` loads the catalogs once and gives `settings.NewRegistry` their
+  `<group>.settings.<key>.<value>`, record fields under `<group>.settings.<key>.<item>.`; ADR 0007
+  §5). `main` loads the catalogs once and gives `settings.NewRegistry` their
   English (`Catalog.English`); `Describe` and `Register` resolve each `FieldInfo`'s and the title's
   `core.Msg` through it and refuse a spec whose messages it lacks (`CheckSpec`). The CLI loads the
   catalogs in its `open` and shows the English title; the dashboard renders the text per request

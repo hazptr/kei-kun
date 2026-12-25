@@ -223,7 +223,7 @@ func formatProblem(name, typ string, format *string) error {
 
 // newParam is the parameter of the placeholder name of type typ in the owner package. Ref and
 // ID arguments only core's messages take: a Ref names a setting the editor names, an ID a
-// setting's role or channel, which the dashboard names (ADR 0007, amendments). A web-* message
+// setting's role or channel, which the dashboard names (ADR 0007 §3). A web-* message
 // (web) takes no Duration, Size or Msg either: the dashboard formats its own with Intl.
 func newParam(name, typ, owner string, web bool) (param, error) {
 	goTyp, known := goType(typ)

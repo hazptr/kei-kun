@@ -183,8 +183,7 @@ func TestShippedManifest(t *testing.T) {
 	}
 }
 
-// The benchmarks behind ADR 0007's scale notes (the i18n-bot split): a printer is built per
-// output, never cached.
+// The benchmarks behind ADR 0007 §2: a printer is built per output, never cached.
 
 func BenchmarkPrinterServer(b *testing.B) {
 	c, err := i18n.Load(i18n.Fixture())
