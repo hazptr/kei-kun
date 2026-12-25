@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pre-push: everything CI checks, run locally first, so a pushed branch is expected to pass.
 # generate-check, lint and the full test suite against a throwaway Postgres, then the web
-# checks when web/ differs from origin/main, and the image reader's tests when ocr/ does. Installed by `make hooks`.
+# checks when web/ or a file its tests import differs from origin/main, and the image reader's tests when ocr/ does. Installed by `make hooks`.
 # Bypass once with `git push --no-verify` (only for pushes that change no code, e.g. a branch
 # deletion or an already-checked commit).
 set -euo pipefail
@@ -23,6 +23,10 @@ if ! git diff --quiet origin/main -- ocr/; then
 	make -s test-ocr
 fi
 
+# The web tests import files of the bot too ("…/cmd/kei-kun/testdata/access.golden?raw").
+imported=$(grep -rhoE '\.\./(cmd|internal)/[^"?]+\?raw' web/src | sed -E 's|^\.\./||; s|\?raw$||' | sort -u)
 if ! git diff --quiet origin/main -- web/; then
 	make -s web-install web-lint web-test web-build
+elif ! git diff --quiet origin/main -- $imported; then
+	make -s web-install web-test
 fi
