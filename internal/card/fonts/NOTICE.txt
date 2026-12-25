@@ -1,10 +1,10 @@
-Fonts drawn on the level cards, cut to the characters in use by scripts/card-fonts.py.
+Fonts drawn on the cards, cut to the characters in use by scripts/card-fonts.py.
 
 Inter*.ttf              Copyright 2020 The Inter Project Authors, SIL Open Font License 1.1 (OFL-Inter.txt)
                         https://github.com/rsms/inter
 NotoSans*.ttf           Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1 (OFL-Noto.txt)
                         https://github.com/notofonts
-NotoSansCJKjp-Medium.otf  Copyright 2014-2021 Adobe, SIL Open Font License 1.1 (OFL-NotoCJK.txt)
+NotoSansCJKjp-*.otf     Copyright 2014-2021 Adobe, SIL Open Font License 1.1 (OFL-NotoCJK.txt)
                         https://github.com/notofonts/noto-cjk
 Twemoji.ttf             Emoji by Twemoji, Copyright 2020 Twitter, Inc and other contributors, CC BY 4.0
                         (CC-BY-4.0-Twemoji.txt), as Mozilla's color font twemoji-colr 0.7.0

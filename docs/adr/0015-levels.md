@@ -171,8 +171,9 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [cards.md](..
 The drawing, the avatars and the look are shared packages, one of each for the whole bot ([cards.md](../cards.md)).
 
 - **Drawn in Go**, without a browser or cgo. `go-text/typesetting` shapes the text, since nothing smaller handles Arabic and
-  the Indic scripts. It stays at v0.3.3: the next two versions break joined Arabic letters, which `TestArabicJoined` guards.
-- **Fonts are in the binary**, 8.4 MiB for every script many Discord users write in. Rare Han characters and small scripts
+  the Indic scripts. The order of mixed text and the line breaks are the package's own: the library's put a number after
+  right-to-left words on the wrong side. It stays at v0.3.3: the next two versions break joined Arabic letters, which `TestArabicJoined` guards.
+- **Fonts are in the binary**, 8.5 MiB for every script many Discord users write in. Rare Han characters and small scripts
   are left out, and a name with nothing left is drawn as the username. Han has its Japanese forms: a font per region would
   add 5 MiB each.
 - **Avatars** come from Discord's CDN alone. A card waits 1.5 seconds for them, then draws a letter instead.

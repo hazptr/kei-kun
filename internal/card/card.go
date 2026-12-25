@@ -1,5 +1,5 @@
-// Package card draws the bot's cards as PNG images (docs/cards.md): a member's rank card and a
-// leaderboard page. It is pure drawing: texts come rendered, avatars and the background decoded; no
+// Package card draws the bot's cards as PNG images (docs/cards.md): a member's rank card, a
+// leaderboard page and a quoted message. It is pure drawing: texts come rendered, avatars and the background decoded; no
 // Discord, database, network or clock. A shared package: main builds one Renderer and hands it to every
 // feature that draws, so the fonts are read once and Concurrent holds for all of them together.
 //
@@ -57,6 +57,7 @@ type Person struct {
 // concurrent use.
 type Renderer struct {
 	painters chan *painter
+	fonts    *fontSet
 	encoder  png.Encoder
 
 	mu          sync.Mutex
@@ -71,10 +72,12 @@ type painter struct {
 
 // NewRenderer returns a renderer; fonts are read when first drawn from.
 func NewRenderer() *Renderer {
-	r := &Renderer{painters: make(chan *painter, Concurrent), encoder: png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: &encoderPool{}}}
-	fonts := newFontSet()
+	r := &Renderer{
+		painters: make(chan *painter, Concurrent), fonts: newFontSet(),
+		encoder: png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: &encoderPool{}},
+	}
 	for range Concurrent {
-		r.painters <- &painter{text: newTypesetter(fonts)}
+		r.painters <- &painter{text: newTypesetter(r.fonts)}
 	}
 	return r
 }
@@ -91,17 +94,32 @@ func (e *encoderPool) Get() *png.EncoderBuffer {
 // Put implements png.EncoderBufferPool.
 func (e *encoderPool) Put(b *png.EncoderBuffer) { e.p.Put(b) }
 
-// render draws a card of h units on t's background and encodes it. It waits for a painter within
-// ctx; draw is given the canvas.
-func (r *Renderer) render(ctx context.Context, h float64, t *Theme, draw func(*brush)) ([]byte, error) {
-	var p *painter
+// painter waits for a painter within ctx; release gives it back.
+func (r *Renderer) painter(ctx context.Context) (*painter, error) {
 	select {
-	case p = <-r.painters:
+	case p := <-r.painters:
+		return p, nil
 	case <-ctx.Done():
 		return nil, fmt.Errorf("wait to draw: %w", ctx.Err())
 	}
-	defer func() { r.painters <- p }()
-	bg, err := r.background(ctx, t, h)
+}
+
+func (r *Renderer) release(p *painter) { r.painters <- p }
+
+// render draws a card of h units on t's background and encodes it. It waits for a painter within
+// ctx; draw is given the canvas.
+func (r *Renderer) render(ctx context.Context, h float64, t *Theme, draw func(*brush)) ([]byte, error) {
+	p, err := r.painter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer r.release(p)
+	return r.paint(ctx, p, h, h, t, draw)
+}
+
+// paint is render with p, on the top of a background of under units.
+func (r *Renderer) paint(ctx context.Context, p *painter, h, under float64, t *Theme, draw func(*brush)) ([]byte, error) {
+	bg, err := r.background(ctx, t, under)
 	if err != nil {
 		return nil, err
 	}

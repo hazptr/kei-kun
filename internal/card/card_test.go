@@ -95,10 +95,10 @@ func TestArabicJoined(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run := l.runs[0]
+		last := l.clusters[len(l.clusters)-1] // drawn left to right: the word's first letter comes last
 		letter, _ := utf8.DecodeRuneInString(word)
-		alone, _ := run.Face.NominalGlyph(letter)
-		first := run.Glyphs[len(run.Glyphs)-1] // drawn left to right: the word's first letter comes last
+		alone, _ := last.run.Face.NominalGlyph(letter)
+		first := last.glyphs[len(last.glyphs)-1]
 		if first.GlyphID == alone || first.TextIndex() != 0 {
 			t.Errorf("%s: its first letter stands alone (glyph %d, text %d)", word, first.GlyphID, first.TextIndex())
 		}

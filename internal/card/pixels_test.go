@@ -71,26 +71,32 @@ func TestPixels(t *testing.T) {
 		theme Theme
 		rank  *Rank
 		board *Board
+		quote *Quote
 		want  string
 	}{
-		{"rank", theme(BackgroundGlow, 0x6d7cff), rank("Marlowe", func(*Rank) {}), nil, "f4e0708aed995075"},
-		{"rank with little", theme(BackgroundPlain, 0xffe600), rank(names[1], func(v *Rank) { v.Avatar, v.Place, v.Week, v.Role = nil, "", "", "" }), nil, "a9214d4296454fe8"},
-		{"rank with badges", theme(BackgroundLines, 0xa66bff), rank(names[4], func(v *Rank) { v.Medal, v.Badges = 1, sampleBadges() }), nil, "797bc377b3216f78"},
-		{"rank on dots", theme(BackgroundDots, 0xff5a67), rank(names[3], func(v *Rank) { v.Badges = sampleBadges()[:1] }), nil, "7fa4d2b56bf27537"},
-		{"rank on an image", theme(BackgroundCustom, 0x14b8a6), rank(names[2], func(*Rank) {}), nil, "e4d0f565ba027fc8"},
-		{"full page", theme(BackgroundAurora, 0xb5e33b), nil, board(MaxRows), "a8fa0f4b50f84886"},
-		{"short page", theme(BackgroundWaves, 0x3fa2ff), nil, board(3), "4ec3e893e8f15c3b"},
-		{"page on rings", theme(BackgroundRings, 0xffc2dc), nil, board(6), "5a2c3601a9fc5a6a"},
-		{"page on an image", theme(BackgroundCustom, 0), nil, board(MaxRows), "b5c7a25ec53a587f"},
+		{"rank", theme(BackgroundGlow, 0x6d7cff), rank("Marlowe", func(*Rank) {}), nil, nil, "f4e0708aed995075"},
+		{"rank with little", theme(BackgroundPlain, 0xffe600), rank(names[1], func(v *Rank) { v.Avatar, v.Place, v.Week, v.Role = nil, "", "", "" }), nil, nil, "a9214d4296454fe8"},
+		{"rank with badges", theme(BackgroundLines, 0xa66bff), rank(names[4], func(v *Rank) { v.Medal, v.Badges = 1, sampleBadges() }), nil, nil, "797bc377b3216f78"},
+		{"rank on dots", theme(BackgroundDots, 0xff5a67), rank(names[3], func(v *Rank) { v.Badges = sampleBadges()[:1] }), nil, nil, "7fa4d2b56bf27537"},
+		{"rank on an image", theme(BackgroundCustom, 0x14b8a6), rank(names[2], func(*Rank) {}), nil, nil, "e4d0f565ba027fc8"},
+		{"full page", theme(BackgroundAurora, 0xb5e33b), nil, board(MaxRows), nil, "a8fa0f4b50f84886"},
+		{"short page", theme(BackgroundWaves, 0x3fa2ff), nil, board(3), nil, "4ec3e893e8f15c3b"},
+		{"page on rings", theme(BackgroundRings, 0xffc2dc), nil, board(6), nil, "5a2c3601a9fc5a6a"},
+		{"page on an image", theme(BackgroundCustom, 0), nil, board(MaxRows), nil, "b5c7a25ec53a587f"},
+		{"quote", theme(BackgroundGlow, 0x6d7cff), nil, nil, quoteOf("Juniper Vale", "sample_user", "It was ||the baker||, ~~twice~~ <:cool:7>"), "4dd79d14c09f9040"},
+		{"long quote", theme(BackgroundDots, 0xb5e33b), nil, nil, quoteOf(names[2], "sample_user", "> \u05d0\u05d1 (12) no\n"+quoteLong), "283a04e1c1ae0925"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var b []byte
 			var err error
-			if c.rank != nil {
+			switch {
+			case c.rank != nil:
 				b, err = r.Rank(t.Context(), c.theme, c.rank)
-			} else {
+			case c.board != nil:
 				b, err = r.Board(t.Context(), c.theme, c.board)
+			default:
+				b, err = r.Quote(t.Context(), c.theme, c.quote)
 			}
 			if err != nil {
 				t.Fatal(err)

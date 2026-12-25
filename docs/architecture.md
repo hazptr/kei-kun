@@ -176,6 +176,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `i18n` | Loads the message catalogs and picks the language of each output. |
 | `memsize` | Estimates how much memory a value holds. |
 | `msgfmt` | Parses and renders the ICU message format. |
+| `msgtext` | Reads a message's text as Discord shows it, spoilers covered ([cards.md](cards.md#quotes)). |
 | `outbound` | Builds the HTTP clients for fetching from the web. |
 | `pickers` | Lists the channels a dashboard viewer may see, and the server's roles. |
 | `readback` | Reads back once whether a ban, a timeout or their end without a clear answer was done, for `mod` and `antispam`. |
@@ -487,7 +488,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `levels`: the announcement queue | 200 items, 256 KiB; 1000 channels | 0.5 MiB |
 | `levels`: the role queue | 1000 items, 1 MiB | 1.2 MiB |
 | `avatars`: the cards' avatars and emoji | 8 MiB of pixels, for an hour | 8 MiB |
-| `card`: fonts and backgrounds | 27 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
+| `card`: fonts and backgrounds | 28 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
 | `card`, `avatars`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
 | `levels`: a card background being decoded | one, 4 MiB and 4 megapixels | 120 MiB, measured, usually under a second |
 | `imagetext`: the image being read, and those waiting | one of 8 MiB; 20 waiting | 24 MiB |

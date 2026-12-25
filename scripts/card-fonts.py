@@ -220,7 +220,11 @@ def main():
     cjk = {c for c in cjk if c >= 0x2E80}
     cjk |= chars((0x1100, 0x11FF), (0x3000, 0x33FF), (0xAC00, 0xD7A3), (0xFF00, 0xFFEF))
     do("NotoSansCJKjp-Medium.otf", "NotoSansCJKjp-Medium.otf", cjk, features=("ccmp", "mark", "ljmo", "vjmo", "tjmo"))
-    do("NotoSansMath.ttf", "NotoSansMath.ttf", chars((0x2100, 0x214F), (0x1D400, 0x1D7FF)), features=("ccmp",))
+    # Boxes and upright brackets, which faces made of characters use: apart from the letters, to be read alone.
+    do("NotoSansCJKjp-Boxes.otf", "NotoSansCJKjp-Medium.otf", chars((0x2500, 0x259F), (0xFE30, 0xFE4F)), features=())
+    operators = chars((0x2190, 0x23FF), (0x27C0, 0x27EF))
+    maths = operators | chars((0x2100, 0x214F), (0x1D400, 0x1D7FF))
+    do("NotoSansMath.ttf", "NotoSansMath.ttf", maths, features=("ccmp",))
     symbols = chars((0x2000, 0x2BFF))
     do("NotoSansSymbols.ttf", "NotoSansSymbols.ttf", symbols | chars((0x1F100, 0x1F1FF)), features=("ccmp", "mark"))
     ornaments = chars((0x1F000, 0x1F0FF), (0x1F650, 0x1F67F), (0x1F780, 0x1F7FF))

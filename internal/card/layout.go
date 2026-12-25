@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"strings"
 	"unicode"
+
+	"github.com/hazptr/kei-kun/internal/msgtext"
 )
 
 // Rank is a member's rank card. Texts are drawn as given.
@@ -169,7 +171,7 @@ func (b *brush) initial(name string) string {
 		if unicode.In(g[0], unicode.L, unicode.N) {
 			return strings.ToUpper(string(g))
 		}
-		if first == "" && !blank(g[0]) {
+		if first == "" && !msgtext.Blank(g[0]) {
 			first = string(g)
 		}
 	}

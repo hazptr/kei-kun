@@ -359,6 +359,16 @@ linters:
             - github.com/go-text/typesetting
             - golang.org/x/image
             - golang.org/x/text/unicode
+            - github.com/disgoorg/snowflake/v2
+            - github.com/hazptr/kei-kun/internal/msgtext
+        # The reading of a message's text is pure: names and words are handed to it.
+        msgtext-leaf:
+          list-mode: strict
+          files: ["**/internal/msgtext/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake/v2
+            - github.com/hazptr/kei-kun/internal/discordfmt
         # The image reader's client is a shared service (ADR 0028 §1): features hand it images, it
         # never imports a feature.
         imagetext-no-features:
