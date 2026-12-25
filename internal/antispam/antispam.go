@@ -157,24 +157,42 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionManageMess
 	discord.PermissionBanMembers | discord.PermissionModerateMembers |
 	discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 
-// New returns the module for the server guildID. logs are the channels the bot logs to as set now,
-// which get no honeypot notice. acc answers antispam.exempt; locales renders the honeypot notice's
-// default text and the member's DM in the server locale. would keeps what Shadow skips. global pauses its actions while a
-// global rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
-func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared],
-	logs func() []snowflake.ID, locales serverLocale, acc scopeChecker, q db.DBTX, cs caseService,
-	r discordREST, caches guildCache, self identity, bans banLocker, posts poster,
-	would shadowLog, global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
-) *Module {
-	log = log.With(slog.String("module", "antispam"))
-	dupCfg := settings.Current().Dup
+// Deps are what the module works with.
+type Deps struct {
+	GuildID  snowflake.ID
+	Settings core.Source[Settings]
+	Shared   core.Source[core.Shared]
+	// LogChannels are the channels the bot logs to as set now, which get no honeypot notice.
+	LogChannels func() []snowflake.ID
+	// Locales render the honeypot notice's default text and the member's DM in the server locale.
+	Locales  serverLocale
+	Access   scopeChecker // answers antispam.exempt
+	DB       db.DBTX
+	Cases    caseService
+	REST     discordREST
+	Caches   guildCache
+	Self     identity
+	BanLocks banLocker
+	Posts    poster
+	Would    shadowLog // keeps what Shadow skips
+	// Global pauses the actions while a global rate-limit reset is pending (main's
+	// restlimit.Limiter); nil never pauses.
+	Global actionq.GlobalLimit
+	Now    func() time.Time
+	Log    *slog.Logger
+}
+
+// New returns the module.
+func New(d Deps) *Module {
+	log := d.Log.With(slog.String("module", "antispam"))
+	dupCfg := d.Settings.Current().Dup
 	s := &Module{
-		guildID: guildID, settings: settings, shared: shared, logs: logs, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
-		cases: cs, rest: r, caches: caches, self: self, bans: bans, posts: posts, would: would,
-		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
+		guildID: d.GuildID, settings: d.Settings, shared: d.Shared, logs: d.LogChannels, locales: d.Locales, access: d.Access,
+		db: d.DB, notices: dbNotices{q: d.DB}, cases: d.Cases, rest: d.REST, caches: d.Caches, self: d.Self, bans: d.BanLocks,
+		posts: d.Posts, would: d.Would, now: d.Now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(), readWait: readback.Wait, leftTick: leftoverTick,
 	}
-	s.queue = newActionQueue(now, actionQueueBytes, global, s.reportDropped, log)
+	s.queue = newActionQueue(d.Now, actionQueueBytes, d.Global, s.reportDropped, log)
 	return s
 }
 

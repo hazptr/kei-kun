@@ -213,9 +213,11 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	live := &liveSettings{v: set}
 	shared := &noticeShared{v: o.shared}
 	logs, would := &logRecorder{}, &shadowlogtest.Log{}
-	m := New(guildID, live, shared, func() []snowflake.ID { return o.logs },
-		i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
-		nopCases{}, r, c.Caches, c, banlock.New(), nopPoster{}, would, nil, time.Now, slog.New(logs))
+	m := New(Deps{
+		GuildID: guildID, Settings: live, Shared: shared, LogChannels: func() []snowflake.ID { return o.logs },
+		Locales: i18n.NewLocales(i18ntest.Catalog(t), shared), Access: testAccess(staffRole), DB: nopDB{}, Cases: nopCases{},
+		REST: r, Caches: c.Caches, Self: c, BanLocks: banlock.New(), Posts: nopPoster{}, Would: would, Now: time.Now, Log: slog.New(logs),
+	})
 	m.notices = store
 	if o.shadow {
 		m.EnterShadow()

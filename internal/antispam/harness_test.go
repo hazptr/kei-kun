@@ -184,8 +184,12 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	would := &shadowlogtest.Log{}
 	live := &liveSettings{v: settings}
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
-	m := New(guildID, live, core.Fixed(shared), noLogs, i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
-		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, banlock.New(), posts, would, nil, tc.now, log)
+	m := New(Deps{
+		GuildID: guildID, Settings: live, Shared: core.Fixed(shared), LogChannels: noLogs,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, Access: acc, DB: pool,
+		Cases: cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), REST: gates, Caches: c.Caches, Self: c,
+		BanLocks: banlock.New(), Posts: posts, Would: would, Now: tc.now, Log: log,
+	})
 	m.readWait, m.leftTick = 0, time.Hour // the tests run what is due themselves
 	if cfg.Shadow {
 		m.EnterShadow()

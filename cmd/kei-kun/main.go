@@ -417,8 +417,11 @@ func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *p
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	problems := slices.Concat(set.shared.problems, set.levels.problems)
 	build := func(out discordOut) *levels.Module {
-		return levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, botSelf{client}, out.posts,
-			pick, global, shadow.For("levels"), levels.CardDeps{People: ppl, PostHere: postHere, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
+		return levels.New(levels.Deps{
+			Settings: set.levels.src, Shared: set.shared.src, Access: acc, Pool: pool, GuildID: guild, Caches: client.Caches,
+			REST: out.rest, Self: botSelf{client}, Posts: out.posts, Locales: pick, Global: global, Would: shadow.For("levels"),
+			People: ppl, PostHere: postHere, HTTP: levels.NewHTTPClient(), Version: version, Now: time.Now, Log: log,
+		})
 	}
 	var lv *levels.Module
 	m, built := fb.feature("levels", problems, func(out discordOut) core.Module { lv = build(out); return lv })
@@ -629,8 +632,11 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	}
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
-		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.set.logChannels(), d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
-			botSelf{d.client}, bans, out.posts, d.shadow.For("antispam"), d.global, time.Now, d.log)
+		as = antispam.New(antispam.Deps{
+			GuildID: d.guild, Settings: d.set.antispam.src, Shared: d.set.shared.src, LogChannels: d.set.logChannels(), Locales: d.pick,
+			Access: d.acc, DB: d.pool, Cases: d.cs, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, BanLocks: bans,
+			Posts: out.posts, Would: d.shadow.For("antispam"), Global: d.global, Now: time.Now, Log: d.log,
+		})
 		return as
 	})
 	mods = append(mods, asMod)

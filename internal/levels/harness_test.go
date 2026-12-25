@@ -793,13 +793,14 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.client.Caches.AddRole(discord.Role{ID: quiet, GuildID: discordtest.GuildID})
 	h.client.Caches.AddRole(discord.Role{ID: plain, GuildID: discordtest.GuildID})
 	h.m = newModule(deps{
-		would:    &h.would,
-		postHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now),
-		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
-		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
-		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,
-		cards: h.cards, draw: h.draw, imports: noImports{}, people: h.people, http: h.cdn, version: "test",
-		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
+		Deps: Deps{
+			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
+			GuildID: discordtest.GuildID, Caches: h.client.Caches, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
+			Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
+			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
+		},
+		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, cards: h.cards, draw: h.draw, imports: noImports{},
+		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
 }

@@ -115,8 +115,11 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 		GuildID: guild, Locales: pick, Intents: gateway.IntentGuilds, Inline: true, Access: acc, Members: client.Caches,
 	}, log)
 	if err := h.Register(
-		noJobs{levels.New(core.Fixed(lv), core.Fixed(core.Shared{Locale: "en"}), acc, pool, guild, client.Caches, client.Rest, client, nil, pick, nil,
-			&shadowlogtest.Log{}, levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts, Timeout: drawTime}, now, log)},
+		noJobs{levels.New(levels.Deps{
+			Settings: core.Fixed(lv), Shared: core.Fixed(core.Shared{Locale: "en"}), Access: acc, Pool: pool, GuildID: guild,
+			Caches: client.Caches, REST: client.Rest, Self: client, Locales: pick, Would: &shadowlogtest.Log{}, People: ppl,
+			HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts, CardTimeout: drawTime, Now: now, Log: log,
+		})},
 		noJobs{github.New(core.Fixed(gh), pool, guild, nil, "tok", nil, extissues.New(), github.Discord{PostHere: posts}, nil, &shadowlogtest.Log{}, now, log)},
 		noJobs{extlookup.New(core.Fixed(extlookup.Settings{Answers: posthere.Public}), idx, pool, extissues.New(), posts)},
 	); err != nil {

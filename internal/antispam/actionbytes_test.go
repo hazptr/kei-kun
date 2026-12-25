@@ -255,8 +255,11 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 		Dup: DupConfig{Channels: 3, Copies: 5, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
 	// No printer: these tests never start the notice's job.
-	m := New(guildID, settings, core.Fixed(core.Shared{}), noLogs, i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, banlock.New(),
-		nopPoster{}, &shadowlogtest.Log{}, nil, now, slog.New(logs))
+	m := New(Deps{
+		GuildID: guildID, Settings: settings, Shared: core.Fixed(core.Shared{}), LogChannels: noLogs, Locales: i18ntest.Fixed{},
+		Access: testAccess(staffRole), DB: nopDB{}, Cases: nopCases{}, REST: r, Caches: c.Caches, Self: c, BanLocks: banlock.New(),
+		Posts: nopPoster{}, Would: &shadowlogtest.Log{}, Now: now, Log: slog.New(logs),
+	})
 	m.readWait = 0
 	if size != nil {
 		m.size = size

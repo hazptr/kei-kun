@@ -229,12 +229,42 @@ type shadowLog interface {
 	Record(ctx context.Context, e shadowlog.Entry)
 }
 
-// deps are what newModule builds the module from; New fills them for production.
+// Deps are what the module works with.
+type Deps struct {
+	Settings core.Source[Settings]
+	Shared   core.Source[core.Shared] // names the mod log channel the drop notices go to
+	Access   scopeChecker             // answers levels.no_xp
+	Pool     *pgxpool.Pool
+	GuildID  snowflake.ID
+	// Caches answer a thread's parent, whether the announcement channel exists, the cached members and roles.
+	Caches gatewayCaches
+	// REST sends the announcements and, with Self (the bot), makes the role changes.
+	REST  discordREST
+	Self  identity
+	Posts poster // queues the notices
+	// Locales render the notices, the announcements and the audit-log reasons for the server, /rank's and
+	// /leaderboard's answers for the member or the server and their descriptions.
+	Locales answerLocales
+	// Global pauses both of REST's uses while a global rate-limit reset is pending (main's
+	// restlimit.Limiter); nil never pauses.
+	Global actionq.GlobalLimit
+	Would  shadowLog // keeps what Shadow and the trials would do
+	People namer     // names the members on the cards
+	// HTTP fetches their avatars (NewHTTPClient), Version going in its User-Agent.
+	HTTP    httpDoer
+	Version string
+	// PostHere posts a member's private card in the channel when they ask for it.
+	PostHere *posthere.Service
+	// CardTimeout replaces cardTimeout when set: a test that draws many at once under -race needs longer.
+	CardTimeout time.Duration
+	// Now is the clock: its readings' monotonic part times cooldowns, eviction, the announcement limits and health.
+	Now func() time.Time
+	Log *slog.Logger
+}
+
+// deps are Deps with what New makes itself and tests replace.
 type deps struct {
-	settings core.Source[Settings]
-	shared   core.Source[core.Shared]
-	access   scopeChecker
-	guild    snowflake.ID
+	Deps
 	db       flushDB
 	members  membersDB
 	roles    rolesDB
@@ -244,83 +274,42 @@ type deps struct {
 	changes  changeDB
 	cards    cardsDB
 	draw     cardDrawer
-	people   namer
-	http     httpDoer
-	version  string
-	caches   gatewayCaches
-	rest     discordREST
-	self     identity
-	posts    poster
-	locales  answerLocales
-	global   actionq.GlobalLimit
-	would    shadowLog
-	postHere *posthere.Service
-	// cardTimeout is CardDeps.Timeout.
-	cardTimeout time.Duration
-	now         func() time.Time
-	log         *slog.Logger
-	seed        uint64 // the awards' random source
-	maxHeld     int    // the buffer's bound
-	pageSize    int    // reconcile's page
+	seed     uint64 // the awards' random source
+	maxHeld  int    // the buffer's bound
+	pageSize int    // reconcile's page
 }
 
-// CardDeps is what the rank and leaderboard cards need besides.
-type CardDeps struct {
-	// People names the members (people.Resolver).
-	People namer
-	// HTTP fetches their avatars (NewHTTPClient), Version going in its User-Agent.
-	HTTP    httpDoer
-	Version string
-	// PostHere posts a member's private card in the channel when they ask for it.
-	PostHere *posthere.Service
-	// Timeout replaces cardTimeout when set: a test that draws many at once under -race needs longer.
-	Timeout time.Duration
-}
-
-// New returns the module for guild. shared names the mod log channel the drop notices go to;
-// acc answers levels.no_xp;
-// caches answer a thread's parent, whether the announcement channel exists, the cached members and
-// roles; rest sends the announcements and, with self (the bot), makes the role changes, both paused
-// by global (the client's restlimit.Limiter) while its reset is pending; posts queues the notices;
-// locales render them, the announcements and the audit-log reasons for the server, /rank's and
-// /leaderboard's answers for the member or the server and their descriptions; cd draws
-// those; would keeps what Shadow and the trials would do. now is the clock (time.Now): its readings'
-// monotonic part times cooldowns, eviction, the announcement limits and health.
-func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, pool *pgxpool.Pool,
-	guild snowflake.ID, caches gatewayCaches, rest discordREST, self identity, posts poster, locales answerLocales, global actionq.GlobalLimit,
-	would shadowLog, cd CardDeps, now func() time.Time, log *slog.Logger,
-) *Module {
+// New returns the module.
+func New(d Deps) *Module {
+	pool, guild := d.Pool, d.GuildID
 	return newModule(deps{
-		settings: settings, shared: shared, access: acc, guild: guild, db: pgFlush{pool: pool, guild: guild},
-		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
+		Deps: d, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, postHere: cd.PostHere, cardTimeout: cd.Timeout, caches: caches,
-		rest: rest, self: self, posts: posts, locales: locales, global: global, would: would, now: now, log: log,
-		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
+		draw: card.NewRenderer(), seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
 
 func newModule(d deps) *Module {
-	log := d.log.With(slog.String("module", "levels"))
+	log := d.Log.With(slog.String("module", "levels"))
 	m := &Module{
-		settings: d.settings, shared: d.shared, access: d.access, guild: d.guild, db: d.db, members: d.members, caches: d.caches,
-		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
-		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.rest,
-		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
+		settings: d.Settings, shared: d.Shared, access: d.Access, guild: d.GuildID, db: d.db, members: d.members, caches: d.Caches,
+		memberCache: d.Caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
+		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.REST,
+		posts: d.Posts, locales: d.Locales, now: d.Now, log: log, start: d.Now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1), unclear: map[xpRequest]struct{}{},
-		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
-		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
-		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
-		rankDB: d.rank, board: d.board, postHere: d.postHere.Poster("levels", "/post", posthere.Options{}),
-		cards:       &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
-		cardTimeout: cmp.Or(d.cardTimeout, cardTimeout), wouldLog: d.would, people: d.people, previews: semaphore.NewWeighted(1),
+		queue: actionq.New(announceConfig(d.Global), d.Now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
+		roles: d.roles, self: d.Self, roleCache: d.Caches, roleList: d.Caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
+		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.Global), d.Now, log),
+		rankDB: d.rank, board: d.board, postHere: d.PostHere.Poster("levels", "/post", posthere.Options{}),
+		cards:       &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.HTTP, d.Version, d.Now, log)},
+		cardTimeout: cmp.Or(d.CardTimeout, cardTimeout), wouldLog: d.Would, people: d.People, previews: semaphore.NewWeighted(1),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)
 	m.jobs.Store(&base)
-	m.notRecorded = dropnote.NewPeriod(dropnote.Options{Now: d.now, OnClose: m.reportNotRecorded, Log: m.log})
-	m.lost = dropnote.NewPeriod(dropnote.Options{Now: d.now, Log: m.log})
+	m.notRecorded = dropnote.NewPeriod(dropnote.Options{Now: d.Now, OnClose: m.reportNotRecorded, Log: m.log})
+	m.lost = dropnote.NewPeriod(dropnote.Options{Now: d.Now, Log: m.log})
 	return m
 }
 

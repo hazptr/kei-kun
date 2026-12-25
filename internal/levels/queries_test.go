@@ -170,18 +170,16 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 	t.Helper()
 	h := newHarness(t, enabled(), clk.now, maxHeld)
 	h.m = newModule(deps{
-		would:    &h.would,
-		postHere: postheretest.New(t, h.client, &h.files, clk.now),
-		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
-		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
-		imports: pgImport{pool: pool, guild: guild},
-		roles:   pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
+		Deps: Deps{
+			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
+			GuildID: guild, Caches: h.client.Caches, REST: h.rest, Self: h.client, Posts: h.posts,
+			Locales: fixedLocales(i18ntest.Catalog(t).Printer()), Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
+			PostHere: postheretest.New(t, h.client, &h.files, clk.now), Now: clk.now, Log: slog.New(h.logs),
+		},
+		db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, imports: pgImport{pool: pool, guild: guild},
+		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
 		changes: pgChanges{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: h.draw, people: h.people, http: h.cdn, version: "test", caches: h.client.Caches,
-		rest: h.rest, self: h.client,
-		posts: h.posts, global: h.global,
-		locales: fixedLocales(i18ntest.Catalog(t).Printer()), now: clk.now, log: slog.New(h.logs),
-		seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
+		draw: h.draw, seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
 	})
 	return h
 }

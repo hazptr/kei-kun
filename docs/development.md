@@ -370,7 +370,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Edit a record on the web | `useRecordForm`, for a new one too. | [`useRecordForm`](../web/src/sections/autoresp/rule.tsx) |
 | Edit something else on the web | `useFormBase`. | [`useFormBase`](../web/src/sections/levels/cards.tsx) |
 
-Older modules differ in places, most in a `New` with a long row of arguments. New code follows the table. `mod` and `emoji` check first
+Older modules differ in places: `modlog`, `github` and `extannounce` have a `New` with a long row of arguments. New code follows the table. `mod` and `emoji` check first
 and act later (`Prepare…` and `Run`) for a reason: there are downloads or calls to Discord in between. For a record in our own
 database one checked write is enough.
 
