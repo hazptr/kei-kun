@@ -432,7 +432,7 @@ func (o lockOp) forEachCall(t *testing.T, match func(method string) bool, name s
 	}
 }
 
-// TestLockStops: every line of the ADR's table (§7) stopped before and after each call of Discord:
+// TestLockStops: every change of a lock's state (ADR 0025 §7) stopped before and after each call of Discord:
 // after a restart the work ends as it would have, and unlocking gives back what was there.
 func TestLockStops(t *testing.T) {
 	t.Parallel()
