@@ -298,17 +298,11 @@ roles change and delete needs Manage Expressions, the bot's own emoji included.
 
 ## Settings and modes
 
-`modules` `emoji`: `off` (default) or `on`; no Shadow, since every add and change is a staff
-request. Off: no
-command, no page. The module reads `shared` for the mod-log channel and the server's language (the
-log line and the audit reason) and its own group `emoji`; with either invalid it is Down.
+The mode is `off` (default) or `on`. There is no Shadow, since staff ask for every change. While Off there is no command
+and no page.
 
-| Setting | Default | What |
-|---|---|---|
-| `emoji` `seventv` | `true` | 7TV: `/emoji 7tv` and its autocomplete, 7TV links, the dashboard's Search. Off: `Off.` to the command, its autocomplete and its links; Search hidden. |
-| `emoji` `bttv` | `true` | BTTV links. Off: `Off.` to them. |
-
-Both are read per use; no restart.
+The `emoji` group switches 7TV and BTTV ([configuration.md](configuration.md#emoji)). Both apply at once. The module also reads `shared`, for the mod log
+and the server's language; with either group invalid it is Down.
 
 ## Health
 

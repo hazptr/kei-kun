@@ -237,10 +237,9 @@ adds at most 30 µs ([github.md](github.md#catalog)), and its readers take no lo
 
 ## Settings
 
-Group `extensions`, *Extension list* on the dashboard ([configuration.md](configuration.md#extensions)):
-`repositories` (protected: changing it on the dashboard needs `settings.protected`; URL, link, page URL), `content`, `languages`, `interval`. The filters
-apply to `/ext` and to posts; hints ignore them. A changed setting applies on the next run once it
-is live: at once from the dashboard, after the next start from the CLI.
+The `extensions` group, *Extension list* on the dashboard, is in [configuration.md](configuration.md#extensions). Its filters apply to
+`/ext` and to posts; hints ignore them. A change applies on the next run once it is live: at once from the dashboard, after the
+next start from the CLI.
 
 ## Health
 

@@ -28,26 +28,21 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 
 ## Settings and token
 
-The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match`,
-`form_fields` and `skip_labels`), `references`, `reference_scope` and `reference_channels`, `search`, `embed_image`, `hints`,
-`hint_channels`, `hint_ignore`, `hint_wait_member`, `hint_wait_member_extension`, `hint_wait_channel_extension`, `hint_fixed_days`, `fixed`, `fixed_channels` and `fixed_ping`. Keys, defaults and limits: [configuration.md](configuration.md#github).
-Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
-`github.hint_exempt`, `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default, the scopes edited
-with `settings.github` (each a list on the settings page, the reference limit's
-under Issue links, the hints' under Issue hints, the pings' under Fix notices). `/issue search` is public.
-`repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
-default for a bare `#123` and for search. A channel list is required while its feature is on
-(`hints` in Shadow counts as on).
+The `github` group, with every key, default and limit, and the token's variables are in
+[configuration.md](configuration.md#github). How to make a token is in [setup.md](setup.md#github-token). It is never a setting and never
+logged.
 
-The token comes from `GITHUB_TOKEN` or `GITHUB_TOKEN_FILE` (a regular file of at most 4 KiB, read
-once at start, trimmed), printable ASCII only, never a setting and never logged; both set is an
-error at start ([setup.md](setup.md#github-token)).
+- **Repositories**: the first one is the default for a bare `#123` and for search. `repo` and `alias` are lower case; GitHub's own
+  spelling is what members see.
+- **Channel lists** are required while their feature is on, a trial included.
+- **Access** ([access.md](access.md#catalog)): the capability `github.dismiss`, and the scopes `github.hint_exempt`,
+  `github.reference_limit_exempt` and `github.fixed_no_ping`, all Staff by default. The scopes are lists on the settings page.
+  `/issue search` is public.
 
-**Health**: *Repositories* `None` without any; Degraded, `No GitHub token. Set GITHUB_TOKEN`, with repositories and no
-token (the module then requests nothing, and its `sync` job isn't registered); otherwise the index's
-figures and a group per repository ([Index](#index)). While references or hints are on, *Scope cache
-misses*: the authors the member cache couldn't resolve for a scope since the start; such an author
-is in no scope, so hints and the reference limit apply to them.
+**Health**: *Repositories* is `None` without any. With repositories and no token it is Degraded (`No GitHub token. Set
+GITHUB_TOKEN`) and requests nothing. Otherwise it shows the index's figures and a group for each repository ([Index](#index)). *Scope cache
+misses* counts authors the member cache couldn't resolve while references or hints are on: they are in no scope, so hints
+and the reference limit apply to them.
 
 ## Fetching
 
