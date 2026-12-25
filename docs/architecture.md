@@ -192,7 +192,7 @@ Packages under `internal/` are in one of two layers:
   §4): no import (depguard `features-independent`), no other feature as a
   dependency handed in by `main`, no reading another feature's tables, settings or state. Data two
   features need belongs to a shared service; consumers learn of changes by pulling from its log
-  with a cursor of their own. Two exceptions: `modlog` asks `mod` through `core.NativeCases` which of them posts
+  with a cursor of their own. The exceptions are listed there, among them: `modlog` asks `mod` through `core.NativeCases` which of them posts
   what is done outside the bot ([ADR 0025](adr/0025-moderation-tools.md) §9), and `autoresp` reads the tags through the interface of
   the shared `tagtext`, handed in by `main` ([ADR 0023](adr/0023-auto-responses.md) `autoresp-tag`).
 - **Shared packages** (`core`, `access`, `duration`, `settings`, `db`, `binding`, `auditlog`, `cases`, `logpost`, `extindex`, `extissues`, `permissions`, `people`, `discordfmt`, `msgfmt`, `extmatch`, `httpbody`, `addrfilter`, `outbound`, `cdnfetch`, `imagetext`, `shadowlog`, `botprofile`, `failtext`, `discorderr`, `restlimit`, `memsize`, `dropnote`, `actionq`, `reply`, `posthere`, `tagtext`, `pickers`, `i18n`, `gwext`, `gwwatch`, `redact`, `secrets`, `testdb`, `discordtest`, `i18ntest`, `casestest`, `shadowlogtest`, `postheretest`, `settingstest`, `accesstest`, `healthtest`) hold
@@ -224,8 +224,8 @@ only `cmd/kei-kun` and tests import it. Features depend on `core`, never on the 
 
 ## The module host
 
-disgo runs events synchronously and the host ([ADR 0003](adr/0003-module-architecture.md)) is its only
-listener:
+disgo runs events synchronously. Its listeners are the binding guard, the bot's presence and the host
+([ADR 0003](adr/0003-module-architecture.md) §5), which alone passes events to modules:
 
 ```
 Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order)
