@@ -455,29 +455,22 @@ review:
 - **The seam test.** The handler or chain step that feeds it still makes no Discord call
   ([Testing](#testing)).
 
-A minimal module that answers `/ping`, `!ping` and its button, and counts joins:
+A minimal module that answers `/ping` and its button, and counts joins. Its texts are literals only to
+keep it short: they are [catalog messages](#messages).
 
 ```go
-// Package ping answers /ping, "!ping" and its button, and counts joins.
+// Package ping answers /ping and its button, and counts joins.
 package ping
 
 type Settings struct {
-	Shadow bool
-	Reply  string
+	Reply string
 }
 
 // Validate adds no rule: the spec's String field already refuses a blank reply.
 func (s Settings) Validate() error { return nil }
 
-type sender interface {
-	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate,
-		opts ...rest.RequestOpt) (*discord.Message, error)
-}
-
 type Module struct {
-	rest     sender
 	settings core.Source[Settings]
-	log      *slog.Logger
 	joins    atomic.Int64
 }
 
@@ -485,12 +478,9 @@ var (
 	_ core.Commander   = (*Module)(nil)
 	_ core.Interactive = (*Module)(nil)
 	_ core.Listener    = (*Module)(nil)
-	_ core.Trigger     = (*Module)(nil)
 )
 
-func New(r sender, s core.Source[Settings], log *slog.Logger) *Module {
-	return &Module{rest: r, settings: s, log: log.With(slog.String("module", "ping"))}
-}
+func New(s core.Source[Settings]) *Module { return &Module{settings: s} }
 
 func (m *Module) Name() string { return "ping" }
 
@@ -500,13 +490,14 @@ func (m *Module) Commands() []core.Command {
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/ping", m.slash)
 		},
+		Caps: map[string]core.CapID{"/ping": core.Public},
 	}}
 }
 
 // Answers at once: no I/O, so no defer.
 func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	mc := discord.NewMessageCreate().
-		WithContent(m.settings.Current().Reply).
+		WithContent(m.settings.Current().Reply). // one snapshot per use
 		AddActionRow(discord.NewPrimaryButton("Again", "/ping/again")) // under /<name>/
 	if err := e.CreateMessage(mc); err != nil {
 		return fmt.Errorf("answer /ping: %w", err)
@@ -525,6 +516,10 @@ func (m *Module) Components(r handler.Router) {
 	})
 }
 
+func (m *Module) ComponentCaps() map[string]core.CapID {
+	return map[string]core.CapID{"/again": core.Public}
+}
+
 func (m *Module) Listen(s *core.Subscriptions) {
 	core.On(s,
 		func(e *events.GuildMemberJoin) snowflake.ID { return e.Member.User.ID },
@@ -533,44 +528,35 @@ func (m *Module) Listen(s *core.Subscriptions) {
 			return nil
 		})
 }
-
-func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
-	cfg := m.settings.Current() // one snapshot per use
-	if msg.Claimed != "" || msg.Event.Message.Content != "!ping" {
-		return core.Pass, nil
-	}
-	if cfg.Shadow {
-		m.log.InfoContext(ctx, "would reply")
-		return core.Pass, nil // shadow never claims or drops
-	}
-	_, err := m.rest.CreateMessage(msg.Event.ChannelID,
-		discord.NewMessageCreate().WithContent(cfg.Reply), rest.WithCtx(ctx))
-	if err != nil {
-		return core.Claim, fmt.Errorf("reply !ping: %w", err)
-	}
-	return core.Claim, nil
-}
 ```
 
-Wiring in `cmd/kei-kun`, and a test of the step:
+Wiring in `cmd/kei-kun`: its group in `settingsList`, its declarations in `staticModules`, and its place
+in `featureModules`, where `fb.feature` builds it in its mode or puts its stand-in there:
 
 ```go
-p := ping.New(client.Rest, set.ping.src, log) // the group's live value (Writing settings)
-err := h.Register(p) // and h.Chain(antispam, p, …)
+m, _ := fb.feature("ping", set.ping.problems, func(discordOut) core.Module { return ping.New(set.ping.src) })
+```
 
-func TestOnMessage(t *testing.T) {
+A module that is also a `core.Trigger` returns itself there as a step of the message chain, and hands
+its replies to a queue; `internal/tags` is one to read. A test of the command:
+
+```go
+func TestPing(t *testing.T) {
 	t.Parallel()
-	r := &discordtest.Rest{}
-	ev := discordtest.GuildMessage(discordtest.Client(r), discord.Message{Content: "!ping"})
-	m := ping.New(r, core.Fixed(ping.Settings{Reply: "pong"}), slog.New(slog.DiscardHandler))
+	m := ping.New(core.Fixed(ping.Settings{Reply: "pong"}))
+	r := handler.New()
+	m.Commands()[0].Mount(r)
+	ev, got := discordtest.Slash(discordtest.Client(&discordtest.Rest{}), `{"type":2,"id":"1","application_id":"2",
+		"token":"t","guild_id":"3","channel_id":"4","data":{"type":1,"id":"5","name":"ping"}}`)
 
-	v, err := m.OnMessage(t.Context(), &core.Message{Event: ev})
+	r.OnEvent(ev)
 
-	if err != nil || v != core.Claim {
-		t.Errorf("got %v, %v; want Claim, nil", v, err)
+	all := got.All()
+	if len(all) != 1 {
+		t.Fatalf("responses = %+v, want one", all)
 	}
-	if c := r.Created(); len(c) != 1 || c[0].Message.Content != "pong" {
-		t.Errorf("created = %+v, want one pong", c)
+	if mc, ok := all[0].Data.(discord.MessageCreate); !ok || mc.Content != "pong" {
+		t.Errorf("response = %+v, want pong", all[0].Data)
 	}
 }
 ```
@@ -1082,9 +1068,8 @@ func TestSomething(t *testing.T) {
 }
 ```
 
-Until the first deployment the migrations are edited in place, so a development database migrated
-before such an edit (or before the schema was split by owner) must be dropped and recreated; goose
-doesn't re-run a version it has applied.
+A migration on `main` is never edited, only followed by a new one: goose doesn't run a version again
+that a database has applied.
 
 The first `Pool` on a server migrates a template database; each `Pool` is a copy of it.
 `testdb.URL(t)` gives a bare connection URL with its own empty schema when a test needs to run
@@ -1203,14 +1188,14 @@ no sleeps. See [code-standard.md](code-standard.md#tests).
 - Commit subject: imperative, says what the change is, ≤ 72 characters; at most one short body line.
   No issue numbers or attribution trailers. Commits are signed.
 - The branch description states the architecture check result (above).
-- CI (`.github/workflows/ci.yml`: format and lint, tests with Postgres, web, Docker build) must be green
+- CI (`.github/workflows/ci.yml`: format and lint, tests with Postgres, the image reader, web, Docker build) must be green
   before merge.
 
 ## Releases
 
 A signed version tag on a commit of `main` whose CI is green publishes the image
 (`.github/workflows/release.yml`): `ghcr.io/hazptr/kei-kun` for amd64 and arm64, tagged `1.2.3`, `1.2`
-and `latest`. A pre-release tag (`v1.2.3-rc.1`) gets only its own tag.
+and `latest`; and the image reader, `ghcr.io/hazptr/kei-kun-ocr`, for amd64 only, tagged alike. A pre-release tag (`v1.2.3-rc.1`) gets only its own tag.
 
 ```sh
 git tag -s v1.2.3 -m v1.2.3 && git push origin v1.2.3

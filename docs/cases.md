@@ -43,8 +43,7 @@ opened if it doesn't expire. A timeout counts for the window after it ends, not 
 Undone cases count too. The window is at least a microsecond. Now is the database's `now()`: the
 start of the transaction the count runs in (of the statement, outside one), the clock a case's
 opening time is written with; expiry times are written by the acting module from its own clock, so a skew between the
-two shifts a timeout's window by the skew. Anti-spam counts its strikes this way
-([ADR 0008](adr/0008-antispam-actions-and-escalation.md) §7).
+two shifts a timeout's window by the skew.
 
 Tests move cases in time with `casestest.Age` (`internal/cases/casestest`, test-only), which sets a
 case's opening and expiry relative to the database's `now()`, the start of the transaction; inside

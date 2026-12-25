@@ -78,9 +78,12 @@ The required set, for reference:
 
 | Permission | Module | Used for |
 |---|---|---|
-| View Channels | `logpost`, `modlog`, `antispam`, `mod` | log posts; the messages logging caches and anti-spam watches; channel actions |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` (Send Messages, Read Message History), `autoresp` (all but Attach Files), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Attach Files, Read Message History), `mod` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice; finding the messages of `/purge`; `/lock` |
-| Send Messages in Threads | `github`, `tags`, `autoresp`, `levels`, `mod` | replies to issue references, tags, auto responses and level-up announcements in threads; `/lock` |
+| View Channels | every module below but `emoji` | posting in a channel; the messages logging caches and anti-spam watches; channel actions |
+| Send Messages | `logpost`, `antispam`, `mod`, `tags`, `autoresp`, `sticky`, `levels`, `github`, `extannounce`, `extlookup` | log posts; the honeypot notice; `/lock`; tags; auto responses; sticky messages; level-up announcements; replies to issue references; extension announcements; answers posted with *Post here* |
+| Embed Links | the same but `antispam` and `mod` | the embeds of those messages |
+| Attach Files | `logpost`, `antispam`, `tags`, `levels`, `github`, `extannounce`, `extlookup` | bulk-delete transcripts; the honeypot notice's card; answers posted with *Post here*; `changes.md` of a long announcement |
+| Read Message History | `logpost`, `antispam`, `mod`, `tags`, `autoresp`, `sticky`, `github` | replying to a message; the honeypot notice; finding the messages of `/purge` |
+| Send Messages in Threads | `github`, `tags`, `autoresp`, `levels`, `extlookup`, `mod` | replies to issue references, tags, auto responses, level-up announcements and answers posted with *Post here* in threads; `/lock` |
 | Create Public Threads, Create Private Threads | `mod` | `/lock`: a bot can only change the permissions it has |
 | Manage Messages | `antispam`, `tags`, `autoresp`, `mod` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix commands of tags and the matched messages of auto responses set to; `/purge` |
 | Manage Channels | `mod` | `/slowmode` |
@@ -149,7 +152,7 @@ dashboard: [filing.md](filing.md#setup).
 
 The rate limit (5000 requests an hour) belongs to the token and is shared by everything using it; a
 token used by the bot alone keeps it for the bot. Without a token the module stays idle and, once
-repositories are configured, reports `No token`.
+repositories are configured, reports `No GitHub token. Set GITHUB_TOKEN`.
 
 ## First start
 

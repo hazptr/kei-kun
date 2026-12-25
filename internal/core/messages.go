@@ -250,11 +250,11 @@ func ErrAboveZeroWhen(key, setting, value string) FieldError {
 }
 
 // Item is the name of item n (from 1) of the records setting key, as a FieldError about the item
-// as a whole names it: "escalation_steps.2". Its first part is the setting.
+// as a whole names it: "saved_commands.2". Its first part is the setting.
 func Item(key string, n int) string { return key + "." + strconv.Itoa(n) }
 
 // ItemField is the name of field in item n (from 1) of the records setting key, as a FieldError
-// about it names it: "escalation_steps.2.duration". Its first part is the setting.
+// about it names it: "saved_commands.2.duration". Its first part is the setting.
 func ItemField(key string, n int, field string) string { return Item(key, n) + "." + field }
 
 // SplitItemField is Item's and ItemField's inverse (field "" for Item's): false when name names

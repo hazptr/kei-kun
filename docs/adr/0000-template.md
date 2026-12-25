@@ -1,6 +1,6 @@
 # NNNN. Title
 
-- Status: Proposed | Accepted | Rejected | Superseded by NNNN
+- Status: Proposed | Accepted | Rejected
 - Date: YYYY-MM-DD
 - Deciders: who decided
 

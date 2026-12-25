@@ -237,7 +237,7 @@ adds at most 30 µs ([github.md](github.md#catalog)), and its readers take no lo
 
 ## Settings
 
-Group `extensions`, Settings → Extensions ([configuration.md](configuration.md#extensions)):
+Group `extensions`, *Extension list* on the dashboard ([configuration.md](configuration.md#extensions)):
 `repositories` (protected: changing it on the dashboard needs `settings.protected`; URL, link, page URL), `content`, `languages`, `interval`. The filters
 apply to `/ext` and to posts; hints ignore them. A changed setting applies on the next run once it
 is live: at once from the dashboard, after the next start from the CLI.
@@ -258,4 +258,4 @@ settings are.
 
 ## Permissions
 
-None: the index makes no Discord call, and `/ext`'s answers are interaction responses.
+None for the index, which makes no Discord call. `/ext` needs those of a posted answer ([`/ext`](#ext)).

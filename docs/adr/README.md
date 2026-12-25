@@ -20,8 +20,9 @@ Not for decisions local to one feature that change no boundary; those go in the 
 3. Send it up the chain: whoever assigned the work, and ultimately the maintainer, who decides.
 4. On a decision, set the status to **Accepted** (or **Rejected**, keeping the file) with the date.
    Code that depends on the decision lands after it.
-5. ADRs are not rewritten later. A changed decision is a new ADR; the old one's status becomes
-   **Superseded by NNNN**.
+5. An ADR states what holds. When a decision changes, or the code turns out otherwise, edit the ADR in
+   place; git keeps the history. Code cites sections by number: a section keeps its number and meaning,
+   or its citations change in the same commit.
 
 ## Index
 
@@ -46,7 +47,7 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0017](0017-extension-index-service.md) | The extension index as a shared service | Accepted (2026-12-13) |
 | [0018](0018-access-control.md) | Access control: capabilities and role groups | Accepted (2026-12-13) |
 | [0019](0019-dashboard-first.md) | Dashboard first | Accepted |
-| [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Proposed |
+| [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Accepted |
 | [0021](0021-honeypot-notice.md) | Honeypot notice | Accepted (2026-12-21), amended 2026-12-22 (the card and its ban counter) |
 | [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted (2026-12-21) |
 | [0023](0023-auto-responses.md) | Auto responses | Accepted (2026-12-22) |

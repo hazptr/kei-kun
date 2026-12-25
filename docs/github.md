@@ -2,13 +2,13 @@
 
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module keeps
 an index of the issues and pull requests of the server's public GitHub repositories and serves
-references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
+references, `/issue search`, support hints and `/ext`'s open issues from it. Its settings,
 its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
 `hintreply.go`) with their `Dismiss` button (`dismiss.go`), and [fixed replies](#fixed-replies) (`mentions.go`,
-`fixes.go`, `fixmatch.go`, `fixreply.go`) exist; `/ext`'s open
+`fixes.go`, `fixmatch.go`, `fixreply.go`) are here; `/ext`'s open
 issues field reads what it publishes ([extensions.md](extensions.md#ext)). Filing issues from Discord is the package's other half,
 with its own token: [filing.md](filing.md).
 
@@ -22,7 +22,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
   `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
   counted in health (*Would reply*), never queued; hints and fixed replies `on` behave as in their own Shadow. `/issue` and the
-  *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works"). Each would-be
+  *Dismiss* button aren't registered (an old *Dismiss* gets `Expired.`). Each would-be
   reply, also of hints and fixed replies in their own Shadow, is in the dashboard's [shadow log](shadowlog.md).
 - **On**: everything runs; hints and fixed replies follow `hints` and `fixed`, whose own Shadow (stored as `trial`) stays silent.
 
@@ -208,7 +208,7 @@ listing one number twice is stored once (the latest updated).
 and the new key backfills from the start), except after a rename on GitHub: a removed repository in
 `renamed` whose stored `full_name`, lower-cased, is a key added in the same change is renamed in place
 before the removals. Its row takes the new key in state `ok`, its items and hint rows follow through
-`ON UPDATE CASCADE` (`00020_github_rename.sql`), and its sync progress and in-memory poll schedule
+`ON UPDATE CASCADE` (`00021_github_rename.sql`), and its sync progress and in-memory poll schedule
 are kept: the next run checks the new key (`checked_at` cleared) and requests nothing for its items
 beyond their usual schedule. Not when the new key is already stored, nor while the old key is still
 configured.
@@ -278,7 +278,7 @@ a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
 
 ## Live lookup
 
-`(*Module).Lookup(ctx, repo, number)` resolves a reference (slice 5) to an item: from the index, and
+`(*Module).Lookup(ctx, repo, number)` resolves a reference to an item: from the index, and
 past it from GitHub, `GET /repositories/{repo_id}/issues/{n}`, when the index can't tell:
 
 - the number is above the highest the index holds; or
@@ -332,7 +332,7 @@ feature ([ADR 0017](adr/0017-extension-index-service.md)). Like `sync`, it runs 
 **The catalog** is the extension index, `extindex.Service` ([extensions.md](extensions.md#catalog)),
 a shared service `main` passes to `github.New` through the module's own `Catalog` interface
 (`Extensions`, `Configured`, `Listed`): every listed package once, its names merged across repositories,
-bounded while it is read. The repositories are the `extensions` group's (Settings → Extensions);
+bounded while it is read. The repositories are the `extensions` group's ([extensions.md](extensions.md#settings));
 the module reads no announcement setting and no other feature's table. The matcher is `extmatch.New` over it
 with `hint_ignore`'s names (word boundaries, the joined form, the 4-character minimum, ignored and
 ambiguous names; ADR 0011 §8).

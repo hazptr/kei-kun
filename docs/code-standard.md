@@ -7,8 +7,8 @@ a rule followed by a linter name in parentheses is enforced by that linter, ever
 in review. Reviewers check structure, not just correctness. Why it is this strict:
 [ADR 0002](adr/0002-code-standard-and-lint-gate.md).
 
-A finding is fixed, not silenced. Where a fix is impossible or would change behaviour that a later slice
-owns, use a scoped `//nolint:<linter> // <reason>` on the line and mention it in the branch description.
+A finding is fixed, not silenced. Where a fix is impossible or would change behaviour outside the change's scope,
+use a scoped `//nolint:<linter> // <reason>` on the line and mention it in the branch description.
 nolintlint rejects a directive without a linter name or a reason, and one that no longer suppresses
 anything; that it names exactly one linter is checked in review.
 
@@ -47,8 +47,8 @@ make the change on your own: write a proposal and get an [ADR](adr/README.md) de
   another feature, and a shared package never imports a feature (depguard). Code two features need
   moves to a small shared package named for what it provides, not into one of the features.
 - Inside a feature, keep pure decision logic (no Discord, no database, no clock: time is a parameter)
-  apart from the code with side effects, so the logic is table-tested without fakes. Slice 1 does this
-  with `decide.go` and `embeds.go`.
+  apart from the code with side effects, so the logic is table-tested without fakes. `antispam/decide.go` and
+  `modlog/embeds.go` do.
 - A feature reaches Discord through interfaces it declares with only the calls it makes, satisfied by
   the disgo client's `Rest`, `Caches` and the client itself (`ID()`), all passed to `New`; handlers
   never take the client from the event, gateway or interaction (forbidigo; the interaction reply
@@ -219,7 +219,7 @@ Checked in review, except where noted:
 - Table-driven, one row per case with a name, checked with plain `if` and `t.Errorf` (review; testify
   is banned by depguard).
 - Every test and subtest calls `t.Parallel()` (paralleltest, tparallel); database tests are parallel
-  too, each with its own schema. A test that can't be parallel says why in its `//nolint:paralleltest`.
+  too, each with its own database. A test that can't be parallel says why in its `//nolint:paralleltest`.
 - Helpers take `testing.TB` as `tb` (review) and call `tb.Helper()` first (thelper).
 - Fakes over mocks (review): a small struct implementing the consumer interface and recording calls,
   not a mocking framework with expectations.

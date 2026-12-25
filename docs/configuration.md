@@ -24,23 +24,23 @@ With compose, the variables come from `.env` (copy `.env.example`).
 - **IDs** are Discord snowflakes (Developer Mode, right-click → Copy ID). A value that isn't a number is an
   error.
 - **ID lists** are separated by commas, spaces or both: `1, 2 3`.
-- **Records** (a bounded list such as a ladder's steps) are items separated by `;`, each its first
-  field bare and the others `field=value`: `warn duration=0; timeout duration=10m; timeout
-  duration=1d`. On input any field may be named (`duration=1h action=timeout`); a duration left
-  out is `0`, an action (an enum) can't be left out; empty items are skipped; an empty value (`''` in a shell) is no items.
+- **Records** (a bounded list such as the saved commands) are items separated by `;`, each its first
+  field bare and the others `field=value`: `calm command=timeout duration=10m; quiet command=timeout
+  duration=1d`. On input any field may be named (`command=kick name=out`); a duration left
+  out is `0`, a command (an enum) can't be left out; empty items are skipped; an empty value (`''` in a shell) is no items.
   Values are printed with every field in order. A stored item's key that no field knows is
-  dropped: `show` lists it (`dropped keys: escalation_steps.1.note`), the bot warns at start
+  dropped: `show` lists it (`dropped keys: saved_commands.1.note`), the bot warns at start
   (`unknown record keys dropped`), and the next write of the group stores the items without it. A
-  problem with one item is named by its position from 1: `escalation_steps.2.duration: must be
-  between 1s and 27d23h59m`, `escalation_steps.2: sets "duration" twice`.
+  problem with one item is named by its position from 1: `saved_commands.2.duration: must be
+  between 1m and 27d23h59m`, `saved_commands.2: sets "duration" twice`.
   - **Quoting.** A value may be single-quoted: `'a b'`, `''` for an empty string or an unset
     channel. Inside quotes `\'` is a quote and `\\` a backslash (any other backslash stays as it
     is); outside quotes a backslash or a quote within a word is literal. `;` and whitespace split
     items and words only outside quotes. A word starting with `'` is the first field's value;
     any other word is `field=value`, split at its first `=`, and its value may be quoted:
     `'https://example.org/index.json' channel=123 note='a; b'`. A quote left open
-    (`escalation_steps.1: has an unclosed quote`) and text after a closing quote in the same word
-    (`escalation_steps.1: has text after a closing quote in "'a'b"`) are problems; a quote left
+    (`saved_commands.1: has an unclosed quote`) and text after a closing quote in the same word
+    (`saved_commands.1: has text after a closing quote in "'a'b"`) are problems; a quote left
     open that runs into a later one is reported as left open. A word or value starting with `"`
     is refused (`"` is kept free), as is a word whose part before `=` isn't a field name
     (`https://x/?a=b`: quote it). Printed values
@@ -72,8 +72,8 @@ one of a group's variables is invalid, none of its variables are compared with t
 
 ## Settings in the database
 
-- Each group (`shared`, `antispam`, `modlog`, `extensions`, `extannounce`, `github`, `tags`,
-  `levels`) is one JSON document per guild in `guild_settings`, with a revision (a number each
+- Each group (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`,
+  `filing`, `tags`, `levels`, `mod`, `emoji`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   seed, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
@@ -88,7 +88,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   for each `log_*` key it seeds that now differs; once any does, replace it with the per-category
   variables (or remove it) to silence the warning.
 - **A stored group that doesn't decode or validate** stops only the modules using it: its own module,
-  or for `shared` both `modlog` and `antispam`. Such a module is shown as down in `/status` and the
+  or for `shared` `modlog`, `antispam`, `mod`, `levels` and `emoji`. Such a module is shown as down in `/status` and the
   container's health check, with each problem naming its setting and leading to it, and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
@@ -313,9 +313,9 @@ deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 |---|---|---|---|
 | (none) | `shared` `locale` | `en` | The server's language: one of the shipped locales' tags (`locales/locales.json`), shown on the dashboard by each language's own name. |
 
-The server language is for text everyone reads. Today that is the bot's own notice when a command
-fails after a public reply was promised; log posts, alerts, public replies and the reasons the bot
-writes to the audit log and cases follow as the bot is translated. It is also the fallback after a
+The server language is for text everyone reads: public replies and the bot's messages in channels,
+moderation DMs and the reasons it writes to the audit log. Still English whatever it is: event log
+posts, anti-spam's alerts, GitHub replies, extension announcements and `/ext`. It is also the fallback after a
 reader's own language: a member's Discord language for the replies only they see (and, once
 translated, a DM the bot sends because of their own command or button), a dashboard viewer's
 browser languages for the dashboard's server text; a message missing in the reader's language
@@ -404,7 +404,7 @@ The settings have no variables: they start at their defaults and are set on the 
 
 ## Extensions
 
-The `extensions` group ([extensions.md](extensions.md), Settings → Extensions) has no variables: it
+The `extensions` group ([extensions.md](extensions.md), *Extension list* on the dashboard) has no variables: it
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. `/ext`,
 support hints and announcements all use it.
 
@@ -423,7 +423,7 @@ Process configuration:
 
 ## Extension announcements
 
-The `extannounce` group ([extannounce.md](extannounce.md), Settings → Extension announcements) has
+The `extannounce` group ([extannounce.md](extannounce.md), the *Settings* tab of *Extension announcements*) has
 no variables and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |

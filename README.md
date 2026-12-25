@@ -29,8 +29,8 @@ in Go with Postgres, as one container.
   `/unlock`, which puts the channel's permissions back as they were; `/lockdown`, which does that to
   every open channel at once. All also on the dashboard, with
   their history. For staff only.
-- **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
-  acting. On by default.
+- **Shadow mode** ([docs](docs/architecture.md#module-modes)): a feature runs without acting, and the
+  [shadow log](docs/shadowlog.md) shows what it would have done.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and
   leaves; nickname, role and server avatar changes; bans, unbans, kicks and timeouts with moderator
   and reason from the audit log.
@@ -51,6 +51,19 @@ in Go with Postgres, as one container.
   their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
   (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format
   and free slots.
+- **Levels** ([docs](docs/levels.md)): XP for chatting, reward roles, level-up announcements, `/rank` and
+  `/leaderboard` as cards; staff change XP with `/xp`. Imports Amari's leaderboard.
+- **GitHub** ([docs](docs/github.md)): replies to issue references with the issue's state, `/issue search`,
+  hints in support channels when a message names an extension with open issues, and a notice when an issue
+  someone asked about is fixed.
+- **Issue filing** ([docs](docs/filing.md)): members file GitHub issues with `/issue new` or a button, through
+  the repository's own issue forms, as an account of the project's.
+- **Extension list** ([docs](docs/extensions.md)): polls Mihon/Tachiyomi extension repositories; `/ext`
+  looks an extension up, and [announcements](docs/extannounce.md) post what each publish changed.
+- **Access** ([docs](docs/access.md)): who may use each command, button and page, and who features leave
+  alone, by role.
+- **Privacy page** ([docs](docs/dashboard.md#privacy-page)): a public page saying what the bot keeps about
+  members, written from the features and settings in use.
 - **Dashboard** ([docs](docs/dashboard.md)): a web dashboard with Discord sign-in for staff, showing
   the bot's status and each module's health, and editing every setting.
 - **`/status`** ([docs](docs/operations.md#status)): uptime, gateway latency and the
@@ -80,7 +93,10 @@ live: [docs/setup.md](docs/setup.md).
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
   [sticky messages](docs/sticky.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md),
-  [text in images](docs/imagetext.md) and the [shadow log](docs/shadowlog.md)
+  [text in images](docs/imagetext.md), [levels](docs/levels.md), [GitHub](docs/github.md),
+  [issue filing](docs/filing.md), [extensions](docs/extensions.md),
+  [extension announcements](docs/extannounce.md) and the [shadow log](docs/shadowlog.md)
+- [Access](docs/access.md): who may use what
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [translating](docs/translating.md),
   [decision records](docs/adr/README.md)

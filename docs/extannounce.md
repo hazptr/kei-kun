@@ -159,7 +159,7 @@ post's.
 
 ## Settings
 
-Group `extannounce`, Settings → Extension announcements
+Group `extannounce`, the *Settings* tab of *Extension announcements*
 ([configuration.md](configuration.md#extension-announcements)): `channel`
 (the default) and `routes` (per-repository channels). A route for a URL
 that is no repository is ignored and shown in health. The repositories, their links and the filters

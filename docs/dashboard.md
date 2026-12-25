@@ -2,13 +2,7 @@
 
 The staff dashboard is a web app served by the bot's own process: a JSON API in Go and a
 single-page app built into a directory of the image
-([ADR 0006](adr/0006-dashboard-web-foundation.md)). It is being built in slices; this page grows
-with them.
-
-Status: the server runs (headers, host check, static files, the API's routing and error envelope),
-with Discord sign-in, sessions, access rechecks, CSRF protection, the audit trail and the app's
-shell (sign-in screen, navigation, overview), first-time setup (adding the bot to the server
-from the sign-in screen) and the settings pages.
+([ADR 0006](adr/0006-dashboard-web-foundation.md)).
 
 ## Turning it on
 

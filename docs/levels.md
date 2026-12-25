@@ -1,7 +1,7 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1 to L9) counts XP, gives reward roles, announces
+levels on a fixed curve. The package counts XP, gives reward roles, announces
 level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the dashboard: the
 chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
 reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
