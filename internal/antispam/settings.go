@@ -106,7 +106,8 @@ func DefaultSettings() Settings {
 }
 
 // SettingsSpec describes anti-spam's settings group; its text is locales/en/antispam.json's.
-// antispam.exempt shows as a line of its own, last (ADR 0018 §8).
+// antispam.exempt shows as a line of its own, last (ADR 0018 §8). What decides who is banned or timed out,
+// and what is deleted, is protected: settings.antispam is Staff's by default, who may not do so themselves.
 func SettingsSpec() settings.Spec[Settings] {
 	const honeypot, dup, alerts, exemptions = "honeypot", "duplicates", "alerts", "exemptions"
 	trapping := settings.When{Key: keyHoneypotChannel}
@@ -117,12 +118,12 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Channel(keyHoneypotChannel, func(s *Settings) *snowflake.ID { return &s.HoneypotChannel }, settings.Opts{
-				Section: honeypot, Search: true,
+				Section: honeypot, Search: true, Protected: true,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
 			settings.Enum(keyHoneypotAction, func(s *Settings) *Action { return &s.HoneypotAction },
-				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot, When: trapping}),
-			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot, When: trapping}),
+				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot, Protected: true, When: trapping}),
+			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot, Protected: true, When: trapping}),
 			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot, When: trapping}),
 			settings.String(keyHoneypotNoticeHeading, func(s *Settings) *string { return &s.HoneypotNoticeHeading }, settings.Opts{
 				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxHeading, Placeholder: true,
@@ -138,10 +139,10 @@ func SettingsSpec() settings.Spec[Settings] {
 			}),
 			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot, When: noticed}),
 			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot, When: settings.When{Key: keyHoneypotNoticeCounter}}),
-			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup, Search: true}),
-			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup}),
-			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),
-			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup, Search: true}),
+			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup, Search: true, Protected: true}),
+			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup, Protected: true}),
+			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup, Protected: true}),
+			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup, Search: true, Protected: true}),
 			settings.Role("alert_role", func(s *Settings) *snowflake.ID { return &s.AlertRoleID }, settings.Opts{Section: alerts, Search: true}),
 		},
 		Scopes: []settings.ScopeRef{{Scope: ScopeExempt, Section: exemptions}},

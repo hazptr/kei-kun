@@ -1,6 +1,7 @@
 package antispam
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,7 +45,9 @@ func TestHoneypot(t *testing.T) {
 		wantTitle string
 		wantColor int
 		wantError string // the hit's error and the alert's Error field
-		wantCase  bool
+		// wantAlertError is the alert's Error field when the hit has none.
+		wantAlertError string
+		wantCase       bool
 		// wantCaseAction is the case's action when it isn't the configured one.
 		wantCaseAction Action
 		wantErrs       int // error-level log records
@@ -98,7 +101,7 @@ func TestHoneypot(t *testing.T) {
 		{
 			name: "case insert fails", action: ActionBan, reject: "cases",
 			wantCalls: []string{"AddBan", "CreateMessage"},
-			wantTitle: "Honeypot: banned", wantColor: colorRed, wantErrs: 1,
+			wantTitle: "Honeypot: banned", wantColor: colorRed, wantAlertError: "case not stored", wantErrs: 1,
 		},
 		{
 			name: "hit insert fails", action: ActionBan, reject: "honeypot_hits",
@@ -178,8 +181,8 @@ func TestHoneypot(t *testing.T) {
 				WithTitle(tt.wantTitle).
 				WithColor(tt.wantColor).
 				WithDescription(fmt.Sprintf("<@%d> spam\\_bot (`%d`) in <#%d>\n```\n%s\n```", userID, userID, honeypotCh, spamText))
-			if tt.wantError != "" {
-				want = want.AddField("Error", tt.wantError, false)
+			if text := cmp.Or(tt.wantError, tt.wantAlertError); text != "" {
+				want = want.AddField("Error", text, false)
 			}
 			caseTitle := ""
 			if tt.wantCase {

@@ -541,6 +541,7 @@ func hitAttachments(atts []discord.Attachment) []hitAttachment {
 
 // honeypotOutcome is what a live honeypot action did.
 type honeypotOutcome struct {
+	noCase    bool  // the ban went through, but its case couldn't be stored
 	caseID    int64 // 0 if no case was opened
 	banErr    error // the ban failed: nothing was done
 	unbanErr  error // softban: the member was banned, but the ban couldn't be lifted
@@ -552,6 +553,9 @@ const maxErrorText = 1024
 
 // liftFailed starts the error of a hit whose ban went through and couldn't be lifted.
 const liftFailed = "lift ban: "
+
+// caseNotStored is an alert's line for an action whose case couldn't be stored.
+const caseNotStored = "case not stored"
 
 // errText is the failure as the hit and the alert show it; "" on success.
 func (o honeypotOutcome) errText() string {
@@ -645,9 +649,14 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	return release, errors.Join(errs...)
 }
 
-// alertErrText is the alert's Error field: errText, then a failed delete of an app's message.
+// alertErrText is the alert's Error field: errText, then a case that couldn't be stored and a failed
+// delete of an app's message.
 func (o honeypotOutcome) alertErrText(messageID snowflake.ID) string {
-	return joinErrors(o.errText(), o.deleteErrText(messageID))
+	caseText := ""
+	if o.noCase {
+		caseText = caseNotStored
+	}
+	return joinErrors(o.errText(), caseText, o.deleteErrText(messageID))
 }
 
 // deleteErrText is a failed delete of the app's message, messageID; "" for none.
@@ -713,6 +722,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 		Reason: reason, Source: cases.SourceAntispam, Extra: map[string]any{"honeypot_message_id": messageID.String()},
 	})
 	if err != nil {
+		out.noCase = true
 		errs = append(errs, fmt.Errorf("honeypot %s of %d: %w", act, userID, err))
 	} else {
 		out.caseID = c.ID
@@ -761,15 +771,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	}
 	log.InfoContext(ctx, "duplicate spam", slog.Uint64("message", uint64(m.ID)), slog.Any("errors", out.errTexts))
 
-	title, color := "Duplicate spam: timed out", discordfmt.ColorOrange
-	switch {
-	case s.shadow:
-		title, color = "Duplicate spam: timeout and deletes skipped (Shadow)", discordfmt.ColorGrey
-	case who.Gone:
-		title = "Duplicate spam: copies deleted (not in the server)"
-	case out.timeoutErr != nil:
-		title = "Duplicate spam: timeout failed"
-	}
+	title, color, length := dupShown(cfg, who, s.shadow, out)
 	var chans strings.Builder
 	for _, ch := range v.Channels {
 		fmt.Fprintf(&chans, "<#%d> ", ch)
@@ -782,8 +784,8 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 		AddField("Channels", discordfmt.Truncate(chans.String(), 1024), false).
 		AddField("Copies", strconv.Itoa(len(v.Messages)), true).
 		WithTimestamp(s.now())
-	if !who.Gone { // no timeout for a user not in the server
-		e = e.AddField("Timeout", duration.Format(cfg.DupTimeout), true)
+	if length != "" {
+		e = e.AddField("Timeout", length, true)
 	}
 	if len(out.errTexts) > 0 {
 		e = e.AddField("Errors", discordfmt.Truncate(strings.Join(out.errTexts, "\n"), 1024), false)
@@ -798,11 +800,32 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	return release, errors.Join(out.errs...)
 }
 
+// dupShown is a duplicate alert's title and colour, and its Timeout field, "" for none: a user not in the
+// server gets no timeout.
+func dupShown(cfg Settings, who sender, shadow bool, out dupOutcome) (title string, color int, length string) {
+	color, length = discordfmt.ColorOrange, duration.Format(cfg.DupTimeout)
+	if who.Gone {
+		length = ""
+	}
+	switch {
+	case shadow:
+		return "Duplicate spam: timeout and deletes skipped (Shadow)", discordfmt.ColorGrey, length
+	case who.Gone:
+		return "Duplicate spam: copies deleted (not in the server)", color, length
+	case !out.longer.IsZero():
+		return "Duplicate spam: copies deleted (already timed out)", color, "until " + discordfmt.Full(out.longer)
+	case out.timeoutErr != nil:
+		return "Duplicate spam: timeout failed", color, length
+	}
+	return "Duplicate spam: timed out", color, length
+}
+
 // dupOutcome is what a live duplicate action did.
 type dupOutcome struct {
-	caseID     int64    // 0 if no case was opened
-	timeoutErr error    // the timeout failed
-	errTexts   []string // Discord's refusals, as the alert lists them
+	caseID     int64     // 0 if no case was opened
+	longer     time.Time // when the user's timeout ends, if later than ours would: it was left alone
+	timeoutErr error     // the timeout failed
+	errTexts   []string  // what went wrong, as the alert lists it
 	errs       []error
 }
 
@@ -814,7 +837,7 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID,
 	var out dupOutcome
 	userID := who.User.ID
 	if !who.Gone { // nothing to time out; the run's claim is kept, as after a refused timeout
-		out = s.dupTimeout(ctx, cfg, guildID, userID, reason)
+		out = s.dupTimeout(ctx, cfg, guildID, who, reason)
 	}
 	for _, ref := range v.Messages {
 		err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx))
@@ -827,10 +850,17 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID,
 	return out
 }
 
-// dupTimeout times the user out and opens a case if that worked.
-func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID, userID snowflake.ID, reason string) dupOutcome {
+// dupTimeout times the user out and opens a case if that worked. A timeout that ends later than ours
+// would stays as it is, without a case.
+func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, reason string) dupOutcome {
 	var out dupOutcome
-	until := s.now().Add(cfg.DupTimeout)
+	userID, until := who.User.ID, s.now().Add(cfg.DupTimeout)
+	if who.Member != nil {
+		if now := who.Member.CommunicationDisabledUntil; now != nil && now.After(until) {
+			out.longer = *now
+			return out
+		}
+	}
 	_, err := s.rest.UpdateMember(guildID, userID, discord.MemberUpdate{
 		CommunicationDisabledUntil: omit.New(&until),
 	}, rest.WithReason(reason), rest.WithCtx(ctx))
@@ -843,6 +873,7 @@ func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID, userID s
 		GuildID: guildID, Action: string(ActionTimeout), TargetID: userID, ModeratorID: s.self.ID(),
 		Reason: reason, Source: cases.SourceAntispam, ExpiresAt: &until,
 	}); err != nil {
+		out.errTexts = append(out.errTexts, caseNotStored)
 		out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: %w", userID, err))
 	} else {
 		out.caseID = c.ID

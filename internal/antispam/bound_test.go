@@ -300,7 +300,7 @@ func TestRecentStaleEntrySkipped(t *testing.T) {
 	if n := settle(5); n != 0 {
 		t.Errorf("forgotten %d: the stale entry wasn't skipped", n)
 	}
-	if _, ok := r.claimHoneypot(1, at.Add(time.Minute)); ok {
+	if _, ok := r.claimHoneypot(1, at.Add(recentFor/2)); ok {
 		t.Error("the new claim was forgotten")
 	}
 }

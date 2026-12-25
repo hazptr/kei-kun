@@ -60,8 +60,8 @@ burst. Further messages are only deleted.
 
 - It is taken before the action is queued and holds while the action waits, however long, so a slow queue lets no second one
   in.
-- It then lasts **ten minutes** from the outcome: after success, and after a definite refusal by Discord (a 4xx but 429),
-  which would only be refused again.
+- It then lasts **a minute** from the outcome: after success, and after a definite refusal by Discord (a 4xx but 429),
+  which would only be refused again. Not longer: a member unbanned or let out of a timeout by hand is acted on again.
 - Any other outcome gives it back: a rate limit, a timeout, a 5xx, a drop, an action that found nothing to do. The next
   message then acts again.
 - Claims are in memory: a restart forgets them, and past 16,384 finished ones the oldest go first.
@@ -117,7 +117,7 @@ their quoting rules surprise people who write plain text. `page_url` of the exte
 |---|---|
 | The ban or timeout | No case; the alert says why. Copies and an app's message are still deleted |
 | Lifting a softban | The member stays banned: the case and the hit say `ban` |
-| Opening the case | The action stands; the alert goes alone. The error is logged |
+| Opening the case | The action stands; the alert goes alone and says so. The error is logged |
 | The action's time (1 min) or a shutdown | The hit row, the case and the alert still get 5 s of their own |
 | The queue is full, or the bot stops | The action is dropped, its claim given back, and a mod-log notice lists the members |
 

@@ -598,7 +598,8 @@ only: values are sent, validated and written either way.
   one naming a `protected` field, set or reset, `settings.protected` too (the owner and
   Administrators by default). Protected: every `shared` field (the `log_*` channels, so logged
   message content can't be sent elsewhere or the mod log turned off; the language; the bot's profile), `modlog`'s
-  `ignored_channels`, retention and attachment copies, `extensions.repositories` and `mod.saved_commands`, which takes
+  `ignored_channels`, retention and attachment copies, `antispam`'s `duplicate_*` fields, `honeypot_channel`,
+  `honeypot_action` and `honeypot_delete_messages`, `extensions.repositories` and `mod.saved_commands`, which takes
   `mod.warn`, `mod.timeout` and `mod.kick` as well. Without the
   capability the change is `403` `missing_capability` and nothing is saved. Every viewer with
   `settings.view` sees the value. Capabilities come from the session's member, rechecked with the

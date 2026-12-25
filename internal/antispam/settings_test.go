@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,6 +201,16 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)
+	}
+	// Staff hold settings.antispam: of the rest they may change only the notice and the alert role.
+	var open []string
+	for _, f := range fields {
+		if !f.Protected && !strings.HasPrefix(f.Key, "honeypot_notice") {
+			open = append(open, f.Key)
+		}
+	}
+	if !slices.Equal(open, []string{"alert_role"}) {
+		t.Errorf("unprotected settings %q", open)
 	}
 	// antispam.exempt shows where exempt_roles was: last, a section of its own.
 	if got, want := SettingsSpec().Scopes, []settings.ScopeRef{{Scope: ScopeExempt, Section: "exemptions"}}; !reflect.DeepEqual(got, want) {

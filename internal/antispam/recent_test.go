@@ -143,10 +143,10 @@ func TestRecentRunsKept(t *testing.T) {
 	}
 	r.settleRun(3, first.token, at)
 	r.releaseRun(3, second.token)
-	if _, _, late := r.observe(d, post(4, 6, "a"), at.Add(time.Minute), reason); !late {
+	if _, _, late := r.observe(d, post(4, 6, "a"), at.Add(recentFor/2), reason); !late {
 		t.Error("settled run forgotten")
 	}
-	if _, _, late := r.observe(d, post(4, 7, "b"), at.Add(time.Minute), reason); late {
+	if _, _, late := r.observe(d, post(4, 7, "b"), at.Add(recentFor/2), reason); late {
 		t.Error("released run still held")
 	}
 }

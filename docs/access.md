@@ -140,7 +140,7 @@ Issue hints, `github.reference_limit_exempt` under Issue links, `github.fixed_no
 responses' *Settings* tab. A list that counts only with some choice of a setting shows with that choice.
 
 - **Who may change one** is its editor, as the catalog names it: `settings.<feature>`, or `access.manage` for
-  `mod.protected`, `mod.lock_exempt` and `autoresp.exempt`. Everyone else with `settings.view` reads it.
+  `mod.protected`, `mod.lock_exempt`, `antispam.exempt` and `autoresp.exempt`. Everyone else with `settings.view` reads it.
 - **Saving** goes with the page's settings ([Settings pages](dashboard.md#settings-pages)). The list itself is a
   record of the `access` group: its history is the Access page's.
 - `@everyone` is in no list, directly or through a group.
@@ -218,7 +218,7 @@ that may change who is in it.
 |---|---|---|---|---|
 | `mod.protected` | mod | No mod actions on | staff | `access.manage` |
 | `mod.lock_exempt` | mod | Can write when locked | staff | `access.manage` |
-| `antispam.exempt` | antispam | No anti-spam for | staff | `settings.antispam` |
+| `antispam.exempt` | antispam | No anti-spam for | staff | `access.manage` |
 | `autoresp.exempt` | autoresp | No auto responses for | – | `access.manage` |
 | `levels.no_xp` | levels | No XP for | – | `settings.levels` |
 | `github.hint_exempt` | github | No issue hints for | staff | `settings.github` |

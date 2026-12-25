@@ -46,7 +46,7 @@ It skips a message entirely, with neither check, when the sender is:
 - a bot, a webhook, or Discord's system user, or the message is a system message (joins, boosts, pins…);
 - **exempt**: the server owner (from the guild cache), a member whose server-wide permissions (from
   the cached roles) include Administrator, or a member in the scope `antispam.exempt`
-  ([access.md](access.md#catalog); Staff by default, its groups changed with `settings.antispam`;
+  ([access.md](access.md#catalog); Staff by default, its groups changed with `access.manage`;
   members who aren't staff, such as trusted regulars, go in the list by a role or a custom group).
   The owner and Administrators are skipped whatever the scope holds. Moderator permissions alone
   (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't put a member in a group, so
@@ -235,18 +235,18 @@ The detector keeps, per user and in memory, the keys of their posts from the las
 key has been posted in `DUPLICATE_CHANNELS` or more distinct channels within the window, the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
 
-While the run's action is queued or running, and for ten minutes after it (on the bot's clock), any
+While the run's action is queued or running, and for a minute after it (on the bot's clock), any
 further message from the user carrying the key that triggered is a **late copy**, usually one already
 on its way when the timeout landed: it is
 deleted (reason as for the run) and nothing else happens (no timeout, case or alert; in shadow mode only
-the process log notes it). Other messages are checked as usual, and after the ten minutes copies start
+the process log notes it). Other messages are checked as usual, and after the minute copies start
 a new run.
 
 On a trigger:
 
 | Step | Live | Shadow |
 |---|---|---|
-| 1 | Time the author out for `DUPLICATE_TIMEOUT`. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
+| 1 | Time the author out for `DUPLICATE_TIMEOUT`, unless a timeout of theirs ends later. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
 | 2 | If the timeout succeeded: open a `timeout` case (source `antispam`, `expires_at` set). | nothing |
 | 3 | Delete every tracked copy carrying the key (including repeats in the same channel), whether or not the timeout worked. | nothing |
 | 4 | Post an alert to the mod log channel, pinging `ANTISPAM_ALERT_ROLE_ID` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (Shadow)`, no ping |
@@ -255,7 +255,8 @@ The alert shows the sender (name escaped), the triggering message's text (up to 
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
 each failure. Live title `Duplicate spam: timed out` (orange), or `Duplicate spam: timeout failed` when the
 timeout failed, or `Duplicate spam: copies deleted (not in the server)` for an app's owner Discord says
-isn't in the server (no timeout, case or *Timeout* field; [who is checked](#who-is-checked)); shadow title
+isn't in the server (no timeout, case or *Timeout* field; [who is checked](#who-is-checked)), or `Duplicate spam: copies
+deleted (already timed out)` when the author's own timeout ends later (no case; *Timeout* says until when); shadow title
 `Duplicate spam: timeout and deletes skipped (Shadow)` (grey).
 
 The ping only notifies if Discord lets the bot mention the role: the role must be mentionable (Server
@@ -441,9 +442,11 @@ anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads O
 ## Access
 
 Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
-Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
+Staff by default, edited with `access.manage`) and the capability `antispam.hits` (reading
 honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page
-has the list under Exceptions; it is stored in the `access` group.
+has the list under Exceptions; it is stored in the `access` group. The honeypot's channel, action and
+deleted messages and the duplicate check's four settings are protected (`settings.protected`): with them
+and the list, whoever has only `settings.antispam` could have the bot ban or time out anyone.
 
 ## Configuration
 
@@ -484,7 +487,7 @@ role is at or above the bot's.
 - A failed timeout or delete (late copies included) is logged at error level and, for a run, listed in
   the alert's *Errors* field. Nothing is retried.
 - A failed case insert or `honeypot_hits` insert is logged at error level; the action and the alert still
-  go ahead (the alert on its own, with no case). All failures of one message are logged together, once.
+  go ahead (the alert on its own, with no case; `case not stored` in its *Error* field). All failures of one message are logged together, once.
   Recording the post on the case, and later edits of it, are the `cases` service's
   ([cases.md](cases.md#failure-behaviour)).
 - A ban, softban or duplicate run the action queue drops (a full queue or shutdown, a paused
@@ -495,13 +498,13 @@ role is at or above the bot's.
   [logging.md](logging.md#posting)). With no mod log channel configured, actions still happen and only the
   process log records them. A failed alert post is logged at error level.
 - A burst of honeypot messages from one user gets one ban attempt, case, hit and alert: while the
-  action is queued or running and for ten minutes after it acted (or tried to) on a user, their further
+  action is queued or running and for a minute after it acted (or tried to) on a user, their further
   honeypot messages get no new action, case, hit or alert. The claim is taken when the action is
   queued, so messages arriving while it waits or runs are repeats too, however long it waits. In
   live mode each is deleted, in a batch queued after the member's action, since a softban, a failed
   ban or an app's message would leave it up; one the ban already removed counts as deleted, and any other
-  failed delete is logged at error level. In shadow mode they are only logged. The ten minutes run on
-  the bot's clock and are lost on restart, like the detector's memory.
+  failed delete is logged at error level. In shadow mode they are only logged. The minute runs on
+  the bot's clock and is lost on restart, like the detector's memory.
 - **A claim is kept while its action is held** by a paused route (Discord failing, [action
   queue](#action-queue)): the member's further messages are repeats until the action runs, however
   long the pause; dropped at shutdown, it is released.

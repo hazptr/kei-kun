@@ -23,11 +23,12 @@ func Capabilities() []core.Capability {
 	}}
 }
 
-// Scopes are the module's scopes: antispam.exempt, Staff by default, edited by
-// settings.antispam.
+// Scopes are the module's scopes: antispam.exempt, Staff by default. Only access.manage changes it: whoever
+// is taken out can be banned.
 func Scopes() []core.Scope {
 	return []core.Scope{{
 		ID: ScopeExempt, Label: msgScopeExempt(), Help: msgScopeExemptHelp(), Search: msgScopeExemptSearch(), Default: []core.GroupID{core.GroupStaff},
+		Editor: "access.manage",
 	}}
 }
 

@@ -11,10 +11,11 @@ import (
 
 // recentFor is how long anti-spam remembers acting on a user, from the action's outcome.
 // Messages already sent when the action landed (the rest of a burst, copies still on their way)
-// arrive well within it and get no second ban, timeout, case or alert.
-const recentFor = 10 * time.Minute
+// arrive well within it and get no second ban, timeout, case or alert. No longer: a member let back
+// in or a timeout lifted by hand is acted on again.
+const recentFor = time.Minute
 
-// recentMaxSettled is the most settled claims recent holds. Reaching it takes 27 actions settling
+// recentMaxSettled is the most settled claims recent holds. Reaching it takes 273 actions settling
 // a second for recentFor; a real raid settles a few thousand.
 const recentMaxSettled = 16_384
 

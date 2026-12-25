@@ -807,7 +807,7 @@
           },
           "changed": false,
           "ignored": "",
-          "editor": "settings.antispam",
+          "editor": "access.manage",
           "editable": true
         }
       ]

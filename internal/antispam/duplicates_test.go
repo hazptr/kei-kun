@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
@@ -135,8 +136,8 @@ func TestDuplicates(t *testing.T) {
 		},
 		{
 			name: "case insert fails", reject: "cases",
-			wantCalls: []string{"UpdateMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
-			wantErrs:  1,
+			wantCalls:  []string{"UpdateMember", "DeleteMessage", "DeleteMessage", "DeleteMessage", "CreateMessage"},
+			wantErrors: "case not stored", wantErrs: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -463,5 +464,64 @@ func TestLateCopies(t *testing.T) {
 				t.Errorf("alerts = %d, want only the run's", n)
 			}
 		})
+	}
+}
+
+// TestDuplicatesLongerTimeout: a member timed out for longer than the run would keeps that timeout:
+// the copies go, without a new timeout or case. One that ends sooner is replaced.
+func TestDuplicatesLongerTimeout(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		left time.Duration
+		kept bool
+	}{
+		{"ends later", 24 * time.Hour, true},
+		{"ends sooner", time.Minute, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, baseConfig())
+			until := h.clock.now().Add(tt.left)
+			for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
+				m := message(i+1, ch, dupText)
+				m.Member.CommunicationDisabledUntil = &until
+				h.send(m)
+			}
+			got := h.rest.Methods()
+			if timedOut := slices.Contains(got, discordtest.MethodUpdateMember); timedOut == tt.kept {
+				t.Errorf("REST calls %v, want a timeout %v", got, !tt.kept)
+			}
+			if n := len(deletedIDs(h)); n != 3 {
+				t.Errorf("%d copies deleted, want 3", n)
+			}
+			if n := len(h.cases(t)); (n == 0) != tt.kept {
+				t.Errorf("%d cases", n)
+			}
+			if !tt.kept {
+				return
+			}
+			e := alertOf(h.rest.Created()[0])
+			if e.Title != "Duplicate spam: copies deleted (already timed out)" || e.Fields[2].Value != "until "+discordfmt.Full(until) {
+				t.Errorf("alert %+v", e)
+			}
+		})
+	}
+}
+
+// TestDuplicateFollowUpMinute: a run a minute after the last one acts again, so a member whose
+// timeout was lifted by hand isn't only cleaned up after.
+func TestDuplicateFollowUpMinute(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
+		h.send(message(i+1, ch, dupText))
+	}
+	h.clock.advance(time.Minute + time.Second)
+	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
+		h.send(message(i+63, ch, dupText))
+	}
+	if n := len(h.cases(t)); n != 2 {
+		t.Errorf("%d cases, want 2", n)
 	}
 }
