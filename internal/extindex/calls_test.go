@@ -307,7 +307,7 @@ func TestConfigured(t *testing.T) {
 	}
 }
 
-// The change log has one writer (ADR 0017 §5, Risks): insertChange is reached only from Poll,
+// The change log has one writer (ADR 0017 §5): insertChange is reached only from Poll,
 // which serialises polls. A second caller (a refresh command beside the poll) must take the same
 // lock or the handoff must stop relying on ID order; this test names the chain so that change
 // is deliberate.
