@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/pickers"
@@ -25,13 +26,6 @@ import (
 // viewer.
 
 var _ webapi.Provider = (*Module)(nil)
-
-// Discord's links to a channel and a message (the section's title and refusals are catalog
-// messages: webapi's, and modlog's).
-const (
-	discordChannelURL = "https://discord.com/channels/%d/%d"    // guild, channel
-	discordMessageURL = "https://discord.com/channels/%d/%d/%d" // guild, channel, message
-)
 
 // reader runs fn inside db.Read on the bot's pool.
 type reader func(ctx context.Context, fn func(q db.DBTX) error) error
@@ -172,9 +166,9 @@ func (s *Module) entry(row *logEntry) MessageEntry {
 	}
 	// A deleted message has nothing left to jump to: its channel instead.
 	if row.kind == KindEdited {
-		e.Jump = fmt.Sprintf(discordMessageURL, s.pages.GuildID, row.channelID, row.messageID)
+		e.Jump = discord.MessageURL(s.pages.GuildID, row.channelID, row.messageID)
 	} else {
-		e.Jump = fmt.Sprintf(discordChannelURL, s.pages.GuildID, row.channelID)
+		e.Jump = discordfmt.ChannelURL(s.pages.GuildID, row.channelID)
 	}
 	return e
 }

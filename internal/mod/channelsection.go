@@ -98,18 +98,17 @@ func (m *Module) mayIn(a Actor, p place, action string) bool {
 
 // pathPlace is the channel {channel} of the request, one its viewer can see; else 404.
 func (m *Module) pathPlace(r *http.Request) (place, error) {
-	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	id, err := snowflake.Parse(r.PathValue("channel"))
+	id, err := webapi.PathID(r, "channel")
 	if err != nil {
-		return place{}, notFound
+		return place{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	ch, ok := m.channel(id)
 	if !ok {
-		return place{}, notFound
+		return place{}, webapi.NotFound()
 	}
 	p, err := m.placeOf(ch, false)
 	if err != nil || !m.visibilityOf(webapi.ViewerOf(r).Member).showsPlace(p) {
-		return place{}, notFound
+		return place{}, webapi.NotFound()
 	}
 	return p, nil
 }
@@ -218,9 +217,9 @@ func (m *Module) actionOf(r *http.Request, channel snowflake.ID, prep Prepared, 
 
 // getChannelAction answers GET /channel-actions/{id}.
 func (m *Module) getChannelAction(r *http.Request) (ChannelAction, error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, err := webapi.PathNumber(r, "id")
 	if err != nil {
-		return ChannelAction{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return ChannelAction{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	return m.actionView(r, id)
 }

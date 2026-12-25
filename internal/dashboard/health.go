@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
@@ -72,7 +73,7 @@ func (d *Dashboard) moduleStatus(p *i18n.Printer, row *core.ModuleHealth) Module
 	for i := range h.Queues {
 		q := &h.Queues[i]
 		m.Queues[i] = HealthQueue{
-			Label: p.Text(q.Label), Waiting: q.Waiting, Max: q.Max, Bytes: int64(q.Bytes), OldestAt: orNull(q.OldestAt),
+			Label: p.Text(q.Label), Waiting: q.Waiting, Max: q.Max, Bytes: int64(q.Bytes), OldestAt: db.NullTime(q.OldestAt),
 			Dropped: q.Dropped, DroppedProtected: q.DroppedProtected, Failed: q.Failed, Expired: q.Expired,
 		}
 	}
@@ -84,7 +85,7 @@ func (d *Dashboard) healthProblems(p *i18n.Printer, problems []core.Problem) []H
 	for i := range problems {
 		pr := &problems[i]
 		out[i] = HealthProblem{
-			State: pr.State.String(), Subject: d.subject(p, pr.Subject), Text: p.Text(pr.Text), Retry: orNull(pr.Retry), Part: pr.Part,
+			State: pr.State.String(), Subject: d.subject(p, pr.Subject), Text: p.Text(pr.Text), Retry: db.NullTime(pr.Retry), Part: pr.Part,
 		}
 		if f := pr.Fix; f != nil {
 			out[i].Fix = &HealthFix{Invite: f.Invite, Join: f.Join, Group: f.Group, Key: f.Key}
@@ -144,12 +145,4 @@ func (d *Dashboard) healthValue(p *i18n.Printer, v core.Value) HealthValue {
 		return HealthValue{Text: p.List(items)}
 	}
 	return HealthValue{}
-}
-
-// orNull is t for JSON, null for the zero time.
-func orNull(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
 }

@@ -181,6 +181,11 @@ func Relative(t time.Time) string { return fmt.Sprintf("<t:%d:R>", t.Unix()) }
 // Full is Discord's long date-time markup.
 func Full(t time.Time) string { return fmt.Sprintf("<t:%d:f>", t.Unix()) }
 
+// ChannelURL links a channel; discord.MessageURL links a message.
+func ChannelURL(guild, channel snowflake.ID) string {
+	return fmt.Sprintf("https://discord.com/channels/%d/%d", guild, channel)
+}
+
 // Units is s's length in UTF-16 code units, what Discord's limits count: a character outside
 // the BMP is two.
 func Units(s string) int {

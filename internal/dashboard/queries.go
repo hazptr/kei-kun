@@ -74,27 +74,13 @@ func deref(s *string) string {
 	return *s
 }
 
-func optionalTime(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
-}
-
-func derefTime(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return *t
-}
-
 // createSession stores a new session under hash, checked and seen at now.
 func (s *store) createSession(ctx context.Context, hash []byte, userID snowflake.ID, st Staff, now, expires time.Time,
 ) error {
 	err := s.q.CreateSession(ctx, s.db, queries.CreateSessionParams{
 		TokenHash: hash, GuildID: db.ID64(s.guildID), UserID: db.ID64(userID), DisplayName: st.Name,
 		Avatar: optional(st.Avatar), Admin: st.Admin, RoleIds: ids64(st.RoleIDs), Permissions: int64(st.Permissions),
-		Owner: st.Owner, Username: st.Username, TimeoutUntil: optionalTime(st.TimeoutUntil), Now: now, ExpiresAt: expires,
+		Owner: st.Owner, Username: st.Username, TimeoutUntil: db.NullTime(st.TimeoutUntil), Now: now, ExpiresAt: expires,
 	})
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
@@ -118,7 +104,7 @@ func (s *store) liveSession(ctx context.Context, hash []byte, now, idleSince tim
 	return sessionRow{
 		userID: db.FromDB(r.UserID), name: r.DisplayName, avatar: deref(r.Avatar), admin: r.Admin,
 		roleIDs: fromIDs64(r.RoleIds), permissions: discord.Permissions(r.Permissions), owner: r.Owner,
-		username: r.Username, timeoutUntil: derefTime(r.TimeoutUntil),
+		username: r.Username, timeoutUntil: db.OrZero(r.TimeoutUntil),
 		seenAt: r.SeenAt, checkedAt: r.CheckedAt,
 	}, true, nil
 }
@@ -139,7 +125,7 @@ func (s *store) recordCheck(ctx context.Context, userID snowflake.ID, st Staff, 
 	err := s.q.RecordCheck(ctx, s.db, queries.RecordCheckParams{
 		CheckedAt: at, Admin: st.Admin, DisplayName: st.Name, Avatar: optional(st.Avatar),
 		RoleIds: ids64(st.RoleIDs), Permissions: int64(st.Permissions), Owner: st.Owner,
-		Username: st.Username, TimeoutUntil: optionalTime(st.TimeoutUntil),
+		Username: st.Username, TimeoutUntil: db.NullTime(st.TimeoutUntil),
 		GuildID: db.ID64(s.guildID), UserID: db.ID64(userID),
 	})
 	if err != nil {

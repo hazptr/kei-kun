@@ -11,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/shadowlog/internal/queries"
@@ -19,8 +20,6 @@ import (
 
 // The dashboard's Shadow log section (ADR 0031): the entries, newest first, without those of channels
 // the viewer can't read in Discord.
-
-const discordChannelURL = "https://discord.com/channels/%d/%d" // guild, channel
 
 // Title implements webapi.Provider.
 func (*Service) Title() core.Msg { return msgSectionTitle() }
@@ -106,7 +105,7 @@ func (s *Service) wire(row *queries.EntriesRow, p *i18n.Printer) (Row, error) {
 		if row.MessageID != nil && !out.Detail.Deleted {
 			out.URL = discord.MessageURL(s.d.GuildID, ch, db.FromDB(*row.MessageID))
 		} else {
-			out.URL = fmt.Sprintf(discordChannelURL, s.d.GuildID, ch)
+			out.URL = discordfmt.ChannelURL(s.d.GuildID, ch)
 		}
 	}
 	return out, nil

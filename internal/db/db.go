@@ -181,3 +181,20 @@ func ID64(id snowflake.ID) int64 { return int64(id) } //nolint:gosec // see abov
 
 // FromDB converts a BIGINT column value back to a snowflake; the column only ever holds ID64 output.
 func FromDB(v int64) snowflake.ID { return snowflake.ID(v) } //nolint:gosec // see above
+
+// OrZero is *v, the zero value for nil: a column that may be NULL.
+func OrZero[T any](v *T) T {
+	if v == nil {
+		var zero T
+		return zero
+	}
+	return *v
+}
+
+// NullTime is t as a column that may be NULL or a JSON field that may be null: nil for the zero time.
+func NullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
