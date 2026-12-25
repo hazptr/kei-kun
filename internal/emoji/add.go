@@ -129,6 +129,11 @@ type Result struct {
 type Prepared struct {
 	m     *Module
 	actor Actor
+	loaded
+}
+
+// loaded is an input's downloaded image, under the name it gets.
+type loaded struct {
 	in    Input
 	name  string
 	image []byte
@@ -149,39 +154,59 @@ func (m *Module) Prepare(ctx context.Context, a Actor, in Input, name string) (*
 }
 
 func (m *Module) prepare(ctx context.Context, a Actor, in Input, name string) (*Prepared, Refusal, error) {
+	name, ref := m.checkInput(in, name)
+	if ref.Kind != 0 {
+		return nil, ref, nil
+	}
+	if until := m.pausedUntil(); !until.IsZero() {
+		return nil, Refusal{Kind: Paused, Msg: msgPaused(discordTime(until)), Until: until}, nil
+	}
+	l, ref, err := m.load(ctx, in, name, m.preCheck)
+	if err != nil || ref.Kind != 0 {
+		return nil, ref, err
+	}
+	return &Prepared{m: m, actor: a, loaded: l}, Refusal{}, nil
+}
+
+// checkInput refuses a source switched off and a bad name, before anything is asked of anyone, and
+// returns the name with in's default for "": still "" for a 7TV emote, whose default its read gives.
+func (m *Module) checkInput(in Input, name string) (string, Refusal) {
 	if set := m.set.Current(); !set.sourceOn(in.Kind) {
-		return nil, Refusal{Kind: SourceOff, Msg: msgOff()}, nil
+		return "", Refusal{Kind: SourceOff, Msg: msgOff()}
 	}
 	if name == "" && in.Kind != Kind7TV {
 		name = CleanName(in.Name)
 	}
 	if name != "" && !ValidName(name) || name == "" && in.Kind != Kind7TV {
-		return nil, refused(msgNameInvalid()), nil
+		return "", refused(msgNameInvalid())
 	}
-	if until := m.pausedUntil(); !until.IsZero() {
-		return nil, Refusal{Kind: Paused, Msg: msgPaused(discordTime(until)), Until: until}, nil
-	}
+	return name, Refusal{}
+}
+
+// load downloads in's image within prepareBudget, for an add or a suggestion, name as checkInput
+// returned it. check may refuse before the download, once the name and the kind are known.
+func (m *Module) load(ctx context.Context, in Input, name string, check func(ctx context.Context, in Input, name string) Refusal) (loaded, Refusal, error) {
 	ctx, cancel := context.WithTimeout(ctx, prepareBudget)
 	defer cancel()
 	var urls []string
 	if in.Kind == Kind7TV {
 		var ref Refusal
 		if name, urls, ref = m.prepare7TV(ctx, &in, name); ref.Kind != 0 {
-			return nil, ref, nil
+			return loaded{}, ref, nil
 		}
 	}
-	if ref := m.preCheck(in, name); ref.Kind != 0 {
-		return nil, ref, nil
+	if ref := check(ctx, in, name); ref.Kind != 0 {
+		return loaded{}, ref, nil
 	}
 	img, ref, err := m.download(ctx, in, urls)
 	if err != nil || ref.Kind != 0 {
-		return nil, ref, err
+		return loaded{}, ref, err
 	}
 	s, ok := Sniff(img)
 	if !ok {
-		return nil, refused(msgNotImage()), nil
+		return loaded{}, refused(msgNotImage()), nil
 	}
-	return &Prepared{m: m, actor: a, in: in, name: name, image: img, sniff: s}, Refusal{}, nil
+	return loaded{in: in, name: name, image: img, sniff: s}, Refusal{}, nil
 }
 
 // prepare7TV reads a 7TV add's emote (§3): the read replaces whatever the client sent
@@ -226,7 +251,7 @@ func (m *Module) sevenTVEmote(ctx context.Context, id string) (gqlEmote, Refusal
 
 // preCheck refuses, from a slot cache under a minute old, a name in use or no free slot of the
 // kind the input says (§3; Run decides).
-func (m *Module) preCheck(in Input, name string) Refusal {
+func (m *Module) preCheck(_ context.Context, in Input, name string) Refusal {
 	list, at, ok := m.cachedList()
 	if !ok || m.now().Sub(at) >= slotsFresh {
 		return Refusal{}
@@ -346,6 +371,25 @@ func (p *Prepared) Run(ctx context.Context) (Result, Refusal, error) {
 	}
 	m.added(ctx, p, e)
 	return Result{Emoji: e}, Refusal{}, nil
+}
+
+// serverEmoji is the server's emoji as last read when that is under a minute ago, else read now. While
+// the rate-limit pause runs nothing is asked of Discord. The older list answers for one that can't be
+// read; without one that is the refusal.
+func (m *Module) serverEmoji(ctx context.Context) ([]discord.Emoji, Refusal) {
+	list, at, ok := m.cachedList()
+	until := m.pausedUntil()
+	switch {
+	case ok && (m.now().Sub(at) < slotsFresh || !until.IsZero()):
+		return list, Refusal{}
+	case !until.IsZero():
+		return nil, Refusal{Kind: Paused, Msg: msgPaused(discordTime(until)), Until: until}
+	}
+	fresh, ref := m.list(ctx)
+	if ref.Kind != 0 && ok {
+		return list, Refusal{}
+	}
+	return fresh, ref
 }
 
 // list reads the server's emoji through the no-retry client with its own listTimeout and

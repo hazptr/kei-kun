@@ -305,7 +305,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 | Auto responses | Rules, Import |
 | Sticky messages | Stickies |
 | Levels | Leaderboard, Rewards, Cards, Import |
-| Emoji | Emoji |
+| Emoji | Emoji, Vote |
 | Welcome, Extension lookup, Extension announcements, Reports | none |
 
 **Settings** needs `settings.view`. **Shadow log** needs `shadowlog.view` and is there while the feature, or a part of it, is
@@ -383,7 +383,7 @@ modes, and a second time does no harm.
 
 | | What |
 |---|---|
-| Deleted | XP and its changes; cached, deleted and edited messages, and the copies of their files; joins, leaves and names; shadow log entries that name them, whole, also those about others too; ended temporary bans' schedules; their issue draft, and issues that weren't filed (one waiting is never sent); dashboard sessions and sign-ins |
+| Deleted | XP and its changes; cached, deleted and edited messages, and the copies of their files; joins, leaves and names; shadow log entries that name them, whole, also those about others too; ended temporary bans' schedules; the emoji they [suggested](emoji.md#suggestions); their issue draft, and issues that weren't filed (one waiting is never sent); dashboard sessions and sign-ins |
 | Emptied of them | kicks, bans and unbans in the timeline (their names; who did it and why stays); issues they filed (the issue's number stays, **Deleted member**); whom an issue's notice pings; purges of their messages; their ID in the audit trail's summaries |
 | With **Moderation history too** | cases, the timeline's kicks, bans and unbans, honeypot hits (the honeypot's ban count falls with them), filing block |
 | Stays | a temporary ban in force, with its case and those of their other bans, until it ends: delete again after; what they did as staff; what others wrote about them; the audit row of the deletion, with their ID |

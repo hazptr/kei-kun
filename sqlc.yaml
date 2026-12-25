@@ -110,6 +110,13 @@ sql:
         out: internal/autoresp/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
+    queries: internal/emoji/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/emoji/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
     queries: internal/sticky/queries.sql
     gen:
       go:

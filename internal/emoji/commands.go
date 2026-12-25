@@ -43,7 +43,7 @@ const (
 )
 
 // Commands implements core.Commander: /emoji (add, upload, 7tv) under emoji.add and
-// /emoji-manage (rename, delete) under emoji.manage.
+// /emoji-manage (rename, delete) under emoji.manage, and /suggest-emoji for everyone.
 func (m *Module) Commands() []core.Command {
 	desc := func(msg core.Msg) (string, map[discord.Locale]string) {
 		return msg.English(), m.locales.Descriptions(msg)
@@ -84,7 +84,7 @@ func (m *Module) Commands() []core.Command {
 			r.SlashCommand("/emoji/"+sub7TV, m.slash7TV)
 			r.Autocomplete("/emoji/"+sub7TV, m.autocomplete7TV)
 		},
-	}, m.manageCommand()}
+	}, m.manageCommand(), m.suggestCommand()}
 }
 
 // MessageCommands implements core.MessageCommander: Add emoji, under emoji.add.

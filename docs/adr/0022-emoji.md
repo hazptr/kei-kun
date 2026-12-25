@@ -74,7 +74,7 @@ before any download and nobody waits.
 **A create without a clear answer** is settled by one more read of the server's emoji, on a context of its own, so a caller
 who has gone doesn't stop it. A new emoji of that name made by the bot is the result.
 
-Nothing is stored. After a restart in the middle of an add, Discord's audit log has the emoji with who added it, but the mod
+Nothing about an add is stored. After a restart in the middle of an add, Discord's audit log has the emoji with who added it, but the mod
 log doesn't. A second try finds the name in use, so there is no duplicate.
 
 ### 4. Which file is taken
@@ -152,9 +152,30 @@ Rename, roles and delete, one change per call to Discord.
 - `/emoji-manage` is a command of its own, because Discord hides whole commands only: under `/emoji` it would make both
   visible to everyone.
 
+### 13. Members' suggestions
+
+Amended 2026-12-25. `/suggest-emoji` keeps an emoji a member proposes until staff decide on it, on the *Vote* tab of the Emoji
+page. It is there while the setting `vote_channel` names a channel.
+
+- **The same sources and checks as an add**, so that a suggestion can be added later. Only the free slots don't matter: the
+  server is often full when members suggest. The rate-limit pause doesn't either, as nothing is written to Discord.
+- **The image is stored**, at most 256 KiB, not a link: what staff decide on is what the member sent, and the source may be gone
+  by then. It is served through the bot.
+- **Bounds**: 100 wait at most, one per member, each image once, for 30 days. A member has one try a minute, counted
+  once the bot starts to work on it. A lock in the database makes the 100 and the comparisons hold for suggestions at the same moment.
+- **A place of their own**: one suggestion is worked on at a time, and it takes none of the three slots of the adds. The fetcher
+  has one request more for it. Members can't keep staff from adding.
+- **A new suggestion of a member is a new row.** Declining names the row, so it never takes one that staff haven't seen.
+- The member who left or was banned keeps their suggestion: staff decide on the image. *Delete data* deletes it, whatever the
+  module's mode.
+- `/suggest-emoji` is a command of its own, because Discord shows `/emoji` to holders of Create Expressions only. Seeing and
+  declining suggestions is `emoji.add`: who may add emoji decides which.
+- Declining tells nobody. The audit trail has it.
+
 ## Consequences
 
 - The invite asks for Create Expressions and Manage Expressions. A server without the module can leave them out.
 - Staff without Create Expressions can't add emoji through the bot either.
-- Memory: the three slots and the search cache, a few MiB in all.
+- Memory: the three slots, the one of the suggestions and the search cache, a few MiB in all.
+- The suggestions take at most 25 MiB in the database, and in its backups.
 - Stickers, a BTTV search and an export are not built.

@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -97,7 +98,7 @@ func (e *cmdEnv) runWith(typ int, data, extra string, perms discord.Permissions)
 		ev  *events.InteractionCreate
 		got *discordtest.Responses
 	)
-	if typ == 2 && (strings.Contains(data, `"type":1,"id":"4","name":"emoji"`) || strings.Contains(data, `"type":1,"id":"4","name":"emoji-manage"`)) {
+	if typ == 2 && strings.Contains(data, `"type":1,"id":"4","name":`) {
 		ev, got = discordtest.Slash(e.client, payload)
 	} else {
 		ev, got = discordtest.Interaction(e.client, payload)
@@ -217,8 +218,9 @@ func TestCommandsShape(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cmds := e.m.Commands()
-	if len(cmds) != 2 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 ||
-		cmds[1].Create.Name != cmdManage || cmds[1].Timeout != timeout || len(cmds[1].Caps) != 2 {
+	if len(cmds) != 3 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 ||
+		cmds[1].Create.Name != cmdManage || cmds[1].Timeout != timeout || len(cmds[1].Caps) != 2 ||
+		cmds[2].Create.Name != cmdSuggest || cmds[2].Timeout != suggestTimeout || cmds[2].Caps["/suggest-emoji"] != core.Public {
 		t.Fatalf("commands %+v", cmds)
 	}
 	for path, c := range cmds[0].Caps {

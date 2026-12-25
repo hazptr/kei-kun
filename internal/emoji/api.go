@@ -1,8 +1,11 @@
 package emoji
 
 import (
+	"time"
+
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/pickers"
 )
 
@@ -34,6 +37,13 @@ const (
 	PathDelete = "/emoji/delete"
 	// PathRoles is GET: the roles an emoji's roles may add (Roles).
 	PathRoles = "/emoji/roles"
+	// PathSuggestions is GET: the emoji members suggested (Suggestions).
+	PathSuggestions = "/suggestions"
+	// PathSuggestion is DELETE /suggestions/{id}: one declined (Declined), 404 once it is gone or its
+	// member replaced it.
+	PathSuggestion = "/suggestions/{id}"
+	// PathSuggestionImage is GET: its image, through the bot.
+	PathSuggestionImage = "/suggestions/{id}/image"
 )
 
 // The error codes the section adds to webapi's.
@@ -260,4 +270,28 @@ type DeleteResults struct {
 type Roles struct {
 	Roles []pickers.Role `json:"roles"`
 	Fixed []pickers.Role `json:"fixed"`
+}
+
+// Suggestion is an emoji a member suggested.
+type Suggestion struct {
+	// ID never comes again: a member's next suggestion has another.
+	ID       int64        `json:"id"`
+	Name     string       `json:"name"`
+	Animated bool         `json:"animated"`
+	UserID   snowflake.ID `json:"userId"`
+	At       time.Time    `json:"at"`
+}
+
+// Suggestions is GET /suggestions: at most 100, oldest first.
+type Suggestions struct {
+	Items []Suggestion `json:"items"`
+	// Open is whether members can suggest: a vote channel is set.
+	Open bool `json:"open"`
+	// People names their members, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Declined is a decline's answer: the suggestion that is gone.
+type Declined struct {
+	ID int64 `json:"id"`
 }

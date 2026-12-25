@@ -3,8 +3,8 @@ import { describe, it, vi } from "vitest";
 import { MaxImage } from "@/api/gen/emoji";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { candidates, emojiSection, list, searchResults } from "./fixtures";
-import { emojiPath, resolvePath } from "./model";
+import { candidates, emojiSection, list, searchResults, suggesters, suggestions } from "./fixtures";
+import { emojiPath, resolvePath, suggestionsPath } from "./model";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -111,5 +111,19 @@ describe("emoji page in en-XA", () => {
       second: "2-digit",
     });
     expectNoEnglish(renderedTexts(), [...values, time]);
+  });
+
+  it("leaves no English on Vote", async () => {
+    renderApp(
+      fakeApi({
+        me: () =>
+          Promise.resolve(me({ sections: [emojiSection], caps: ["dashboard.use", "emoji.add"] })),
+        get: <T,>(path: string) =>
+          Promise.resolve((path === suggestionsPath ? suggestions({ open: false }) : {}) as T),
+      }),
+      { path: "/m/emoji/vote", sections: [section] },
+    );
+    await screen.findByText("foxnod");
+    expectNoEnglish(renderedTexts(), [suggesters.gone, ...values, "foxnod", "pinkwow", "ana"]);
   });
 });

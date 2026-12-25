@@ -17,12 +17,14 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // IDs of the tests.
@@ -263,6 +265,19 @@ type envOpts struct {
 	printer *i18n.Printer
 	// now is the module's clock; time.Now by default.
 	now func() time.Time
+	// pool is the database, for the tests of the suggestions.
+	pool *pgxpool.Pool
+}
+
+// fakePeople names every ID "user <id>", gone members too.
+type fakePeople struct{}
+
+func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
+	out := map[snowflake.ID]people.Person{}
+	for _, id := range ids {
+		out[id] = people.Person{ID: id, Name: "user " + id.String()}
+	}
+	return out
 }
 
 // liveSettings is a settings source the test changes.
@@ -333,7 +348,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: self{}, Posts: e.posts,
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Settings: e.set,
-		Locales:  testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: now,
+		Locales:  testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: fakePeople{},
 		Log: slog.New(slog.DiscardHandler),
 	})
 	return e

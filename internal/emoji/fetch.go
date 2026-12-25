@@ -17,14 +17,14 @@ import (
 )
 
 // The module's fetcher (ADR 0022 §8): one outbound client over a fixed host list, the paths
-// checked per source, no redirects, every body capped, at most 4 requests at once.
+// checked per source, no redirects, every body capped, at most maxRequests at once.
 
 const (
 	// imageTimeout bounds one image download, also cut by what is left of the add's budget.
 	imageTimeout = 10 * time.Second
-	// maxRequests is how many fetches run at once (a weighted semaphore): adds, searches and
-	// previews share them.
-	maxRequests = 4
+	// maxRequests is how many fetches run at once (a weighted semaphore): 4 that adds, searches and
+	// previews share, and the one of the suggestion in work.
+	maxRequests = 4 + 1
 	// maxPreviews is how many of those previews may hold at once, so a page of previews leaves
 	// the rest to the API calls and the adds (autocomplete's 1.5 s among them).
 	maxPreviews = 2

@@ -177,6 +177,7 @@ function answers(): Record<string, unknown> {
     "/api/m/emoji/emoji": emoji.managedList(),
     "/api/m/emoji/emoji/search": emoji.hotResults(),
     "/api/m/emoji/emoji/roles": emoji.roles(),
+    "/api/m/emoji/suggestions": emoji.suggestions(),
     "/api/m/github/account": github.account(),
     "/api/m/github/forms": github.forms(),
     "/api/m/github/fixes": { items: [github.fix()], next: "" },
@@ -201,6 +202,7 @@ const allCaps = [
   "dashboard.health",
   "dashboard.setup",
   "dashboard.use",
+  "emoji.add",
   "github.connect",
   "github.filing",
   "levels.cards",
@@ -357,6 +359,7 @@ describe("a minute of each page", () => {
     [`/m/sticky/${sticky.rules}`, { [`/api/m/sticky/stickies/${sticky.rules}`]: 6 }],
     ["/m/sticky/new", { "/api/m/sticky/channels": 1 }],
     ["/m/emoji/list", { "/api/m/emoji/emoji": 1 }],
+    ["/m/emoji/vote", { "/api/m/emoji/suggestions": 6 }],
     ["/m/github/issues", { "/api/m/github/filings": 6 }],
     ["/m/github/issues/1042", { "/api/m/github/filings/1042": 6, "/api/m/github/blocks": 2 }],
     [

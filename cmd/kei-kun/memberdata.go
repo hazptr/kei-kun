@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/levels"
@@ -54,6 +55,7 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 	err := db.InTx(ctx, d.pool, func(tx pgx.Tx) error {
 		steps := []func(context.Context, db.DBTX, snowflake.ID) error{
 			levels.DeleteMember, shadowlog.DeleteMember, mod.DeleteMember, github.DeleteMember, dashboard.DeleteMember,
+			emoji.DeleteMember,
 			func(ctx context.Context, q db.DBTX, member snowflake.ID) error {
 				return filing.DeleteMember(ctx, q, member, moderation)
 			},

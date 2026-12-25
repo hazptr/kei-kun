@@ -1,5 +1,14 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { Emoji, List, ResolvedEmoji, Roles, SearchItem, SearchResults } from "@/api/gen/emoji";
+import type {
+  Emoji,
+  List,
+  ResolvedEmoji,
+  Roles,
+  SearchItem,
+  SearchResults,
+  Suggestion,
+  Suggestions,
+} from "@/api/gen/emoji";
 
 // The emoji tests' data: a server with emoji of every kind, and what a paste resolves to.
 
@@ -133,6 +142,35 @@ export function hotResults(over: Partial<SearchResults> = {}): SearchResults {
     ],
     page: 1,
     pages: 50,
+    ...over,
+  };
+}
+
+/** Who suggested: ana, and someone who left. */
+export const suggesters = { ana: "1215000000000000601", gone: "1215000000000000602" } as const;
+
+export function suggestion(over: Partial<Suggestion> = {}): Suggestion {
+  return {
+    id: 7,
+    name: "foxnod",
+    animated: false,
+    userId: suggesters.ana,
+    at: "2026-12-21T10:00:00Z",
+    ...over,
+  };
+}
+
+export function suggestions(over: Partial<Suggestions> = {}): Suggestions {
+  return {
+    items: [
+      suggestion(),
+      suggestion({ id: 9, name: "pinkwow", animated: true, userId: suggesters.gone }),
+    ],
+    open: true,
+    people: {
+      [suggesters.ana]: { id: suggesters.ana, name: "ana", avatar: "", left: false },
+      [suggesters.gone]: { id: suggesters.gone, name: "", avatar: "", left: true },
+    },
     ...over,
   };
 }

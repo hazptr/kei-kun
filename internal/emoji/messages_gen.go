@@ -22,6 +22,15 @@ func msgAuditAdd(name string, source core.Msg) core.Msg {
 	}
 }
 
+// msgAuditDecline: "emoji {name}: suggestion declined"
+func msgAuditDecline(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_decline",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "emoji {name}: suggestion declined",
+	}
+}
+
 // msgAuditDelete: "emoji delete: {names} ({done, number} of {total, number})"
 func msgAuditDelete(names string, done, total int) core.Msg {
 	return core.Msg{
@@ -89,11 +98,11 @@ func msgCapAdd() core.Msg {
 	}
 }
 
-// msgCapAddHelp: "Add emoji from messages, emoji links and image files, by command or on the dashboard."
+// msgCapAddHelp: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions."
 func msgCapAddHelp() core.Msg {
 	return core.Msg{
 		ID:      "emoji.cap_add_help",
-		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions.",
 	}
 }
 
@@ -143,6 +152,14 @@ func msgCmdEmojiManage() core.Msg {
 	return core.Msg{
 		ID:      "emoji.cmd_emoji_manage",
 		Pattern: "Rename or delete the server's emoji",
+	}
+}
+
+// msgCmdSuggest: "Suggest an emoji for the server"
+func msgCmdSuggest() core.Msg {
+	return core.Msg{
+		ID:      "emoji.cmd_suggest",
+		Pattern: "Suggest an emoji for the server",
 	}
 }
 
@@ -555,6 +572,14 @@ func msgOptNewName() core.Msg {
 	}
 }
 
+// msgOptSuggestEmoji: "A custom emoji, or an emoji link"
+func msgOptSuggestEmoji() core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_suggest_emoji",
+		Pattern: "A custom emoji, or an emoji link",
+	}
+}
+
 // msgOptUploadName: "Name: 2–32 letters, digits or _"
 func msgOptUploadName() core.Msg {
 	return core.Msg{
@@ -593,6 +618,31 @@ func msgPrivacySeen() core.Msg {
 	return core.Msg{
 		ID:      "emoji.privacy.seen",
 		Pattern: "What staff type into the emoji search is sent to 7TV.",
+	}
+}
+
+// msgPrivacySuggestionsUntil: "Until staff decide, {days, plural, one {# day} other {# days}} at most"
+func msgPrivacySuggestionsUntil(days int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.privacy.suggestions.until",
+		Args:    []core.Arg{{Name: "days", Value: days}},
+		Pattern: "Until staff decide, {days, plural, one {# day} other {# days}} at most",
+	}
+}
+
+// msgPrivacySuggestionsWhat: "Emoji you suggest: the image, its name, and that it was you"
+func msgPrivacySuggestionsWhat() core.Msg {
+	return core.Msg{
+		ID:      "emoji.privacy.suggestions.what",
+		Pattern: "Emoji you suggest: the image, its name, and that it was you",
+	}
+}
+
+// msgPrivacySuggestionsWhy: "So staff can decide which to add"
+func msgPrivacySuggestionsWhy() core.Msg {
+	return core.Msg{
+		ID:      "emoji.privacy.suggestions.why",
+		Pattern: "So staff can decide which to add",
 	}
 }
 
@@ -765,6 +815,64 @@ func msgSubUpload() core.Msg {
 	return core.Msg{
 		ID:      "emoji.sub_upload",
 		Pattern: "Add an image file as an emoji",
+	}
+}
+
+// msgSuggestDone: "{name} suggested."
+func msgSuggestDone(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_done",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "{name} suggested.",
+	}
+}
+
+// msgSuggestFull: "Too many suggestions. Try again later."
+func msgSuggestFull() core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_full",
+		Pattern: "Too many suggestions. Try again later.",
+	}
+}
+
+// msgSuggestKnown: "Already suggested."
+func msgSuggestKnown() core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_known",
+		Pattern: "Already suggested.",
+	}
+}
+
+// msgSuggestOne: "One emoji at a time."
+func msgSuggestOne() core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_one",
+		Pattern: "One emoji at a time.",
+	}
+}
+
+// msgSuggestOneOf: "One of emoji and file."
+func msgSuggestOneOf() core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_one_of",
+		Pattern: "One of emoji and file.",
+	}
+}
+
+// msgSuggestReplaced: "{name} suggested. It replaces your last one."
+func msgSuggestReplaced(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_replaced",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "{name} suggested. It replaces your last one.",
+	}
+}
+
+// msgSuggestWait: "One suggestion a minute."
+func msgSuggestWait() core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_wait",
+		Pattern: "One suggestion a minute.",
 	}
 }
 

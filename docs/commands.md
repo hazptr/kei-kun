@@ -50,6 +50,7 @@ set to be public or posted with [*Post here*](#post-here).
 | *Add emoji* (message) | Adds custom emoji of the message: one, or up to 10 picked. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | `/emoji-manage rename <emoji> <name>` | Renames one of the server's emoji (autocomplete). | `emoji.manage` | [emoji.md](emoji.md#managing) |
 | `/emoji-manage delete <emoji>` | Deletes one of the server's emoji after a Delete button. | `emoji.manage` | [emoji.md](emoji.md#managing) |
+| `/suggest-emoji [emoji] [file] [name]` | Suggests an emoji to staff: a custom emoji, an emoji link or an image file. | public | [emoji.md](emoji.md#suggestions) |
 | `/report <member> <reason>` | Reports a member to staff. | public | [reports.md](reports.md#reporting) |
 | *Report to staff* (message) | Reports a message to staff, with a copy of it. | public | [reports.md](reports.md#reporting) |
 

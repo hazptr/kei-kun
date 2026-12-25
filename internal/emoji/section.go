@@ -43,7 +43,7 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
 // API implements webapi.Provider: the list under dashboard.use, resolving and adding under
-// emoji.add, editing, deleting and the roles an edit may add under emoji.manage.
+// emoji.add, as the suggestions; editing, deleting and the roles an edit may add under emoji.manage.
 func (m *Module) API(r *webapi.Router) {
 	all, w, mg := r.Need(webapi.CapUse), r.Need(CapAdd), r.Need(CapManage)
 	webapi.Get(all, PathEmoji, m.getEmoji)
@@ -59,27 +59,22 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Patch(slow, PathEmojiID, m.patchEmoji)
 	webapi.Post(slow, PathDelete, m.postDelete)
 	webapi.Get(mg, PathRoles, m.getRoles)
+	webapi.Get(w, PathSuggestions, m.getSuggestions)
+	webapi.Delete(w, PathSuggestion, m.declineSuggestion)
+	webapi.Raw(w, http.MethodGet, PathSuggestionImage, m.getSuggestionImage, webapi.RawOpts{Files: true})
 }
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While
 // the rate-limit pause runs nothing is asked of Discord: the cache, however old, or without one
 // 503 paused. A refused list with an older cache answers the older list.
 func (m *Module) getEmoji(r *http.Request) (List, error) {
-	list, at, ok := m.cachedList()
-	if until := m.pausedUntil(); !until.IsZero() && !ok {
-		return List{}, pausedError(until)
-	}
-	if !ok || m.now().Sub(at) >= slotsFresh && m.pausedUntil().IsZero() {
-		fresh, refusal := m.list(r.Context())
-		switch {
-		case refusal.Kind == 0:
-			list = fresh
-		case ok:
-		case refusal.Kind == Paused:
-			return List{}, pausedError(refusal.Until)
-		default:
-			return List{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
-		}
+	list, refusal := m.serverEmoji(r.Context())
+	switch refusal.Kind {
+	case 0:
+	case Paused:
+		return List{}, pausedError(refusal.Until)
+	default:
+		return List{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 	}
 	s, a := m.slotCounts(list)
 	set := m.set.Current()
@@ -89,7 +84,7 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 		Animated:  SlotCount(a),
 		CanAdd:    webapi.ViewerOf(r).Can(CapAdd),
 		CanManage: webapi.ViewerOf(r).Can(CapManage),
-		Sources:   Sources(set),
+		Sources:   Sources{SevenTV: set.SevenTV, BTTV: set.BTTV},
 	}
 	if st := m.seven.status(); !st.DownUntil.IsZero() {
 		out.SevenTVDownUntil = st.DownUntil.UTC().Format(time.RFC3339)
@@ -259,14 +254,20 @@ func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) error {
 	if b == nil {
 		return webapi.NotFound()
 	}
+	return writeImage(w, b, format)
+}
+
+// writeImage answers b with the type its bytes say, cached privately for a day: what the address names
+// never changes.
+func writeImage(w http.ResponseWriter, b []byte, format Format) error {
 	h := w.Header()
 	h.Set("Content-Type", "image/"+string(format))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, max-age=86400")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(b); err != nil {
-		return fmt.Errorf("write emoji preview: %w", err)
+	if _, err := w.Write(b); err != nil { //nolint:gosec // G705: an image type and nosniff are set above.
+		return fmt.Errorf("write emoji image: %w", err)
 	}
 	return nil
 }

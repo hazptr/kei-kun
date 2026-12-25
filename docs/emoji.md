@@ -5,7 +5,8 @@ going through Discord's settings: a custom emoji seen in a message or pasted, it
 CDN, an emote from 7TV (searched or linked) or BetterTTV (linked), or an image file. Every way runs the same checks, writes the same mod-log line and leaves the
 same reason in Discord's audit log. Staff also rename and delete the server's emoji and restrict
 them to roles ([Managing](#managing)). The module is Off by default and has no Shadow mode
-([configuration.md](configuration.md#modules)).
+([configuration.md](configuration.md#modules)). Members can suggest emoji to staff
+([Suggestions](#suggestions)).
 
 ## Adding
 
@@ -231,6 +232,37 @@ and the rest answer `Out of time.` without waiting. The first `429` stops the ba
 answers `Rate limited by Discord.`, the rest `Not deleted.`. The answer lists each emoji's result, and the
 page keeps the failed ones selected.
 
+## Suggestions
+
+While a *Vote channel* is set ([settings](#settings-and-modes)), everyone can suggest an emoji:
+
+- **`/suggest-emoji emoji:<text> file:<attachment> name:<text>`**: one of `emoji` (one custom emoji or
+  one link, as `/emoji add` takes them) and `file`. `name` is needed for a file and for a link without
+  a name of its own; else it is the emoji's. The answer is ephemeral.
+
+The image passes [the checks of an add](#what-happens-on-an-add), but for the free slots and the
+rate-limit pause, and is kept as it was downloaded, 256 KiB at most.
+
+| Answer | When |
+|---|---|
+| `<name> suggested.`, with the image | Staff can see it now. |
+| `<name> suggested. It replaces your last one.` | The member had one waiting: each has one at a time. |
+| `Already suggested.` | The same image waits already, whoever suggested it. The member's own under another name replaces it. |
+| `Too many suggestions. Try again later.` | 100 are waiting. Replacing one's own still works. |
+| `One suggestion a minute.` | The member's last try is under a minute old. What is refused before any download (`Off.`, a bad name, a large file) is no try. |
+| `Busy.` | Another suggestion is being worked on: one at a time, apart from the adds. That is no try either. |
+| `Off.` | No vote channel is set, or the source is switched off. |
+| `One of emoji and file.`, `One emoji at a time.` | Both options or none; several emoji. |
+| an add's [refusals](#refusals) | `Name in use: <emoji>.`, `Over 256 KiB.`, `Image not found.` and the rest, as the add would. The server's emoji are read at most once a minute for it. |
+
+A suggestion waits until staff decline it, 30 days at most (a job deletes older ones each hour while the
+module runs). It outlives restarts, the module being Off, and its member leaving or being banned. An
+emoji of the same name added meanwhile changes nothing. [Delete data](dashboard.md#delete-data) deletes
+the member's.
+
+Staff see the suggestions on the **Vote** tab ([below](#dashboard)). Clearing the vote channel takes no new ones; those
+waiting stay.
+
 ## Dashboard
 
 Section "Emoji" (`emoji`), viewed under `dashboard.use`:
@@ -254,7 +286,10 @@ Section "Emoji" (`emoji`), viewed under `dashboard.use`:
   shows `Roles: <n>`; an integration's emoji has no menu. **Select** turns the grid into
   checkboxes, with a bar (`<n> selected`, **Delete**, **Cancel**; at most 25) that sticks to the
   bottom on a phone; the results come back per emoji, failures listed. Without `emoji.manage` the
-  grid is as above.
+  grid is as above;
+- the tab **Vote**, for holders of `emoji.add`: the [suggestions](#suggestions), oldest first, each with
+  its image, its name, its member, static or animated, and **Decline**, which deletes it and tells
+  nobody. Without a vote channel: `No vote channel`, with the way to the setting.
 
 Previews of 7TV and BTTV emotes come through the bot (`/preview`), so the page's
 Content-Security-Policy keeps Discord's CDN as its only outside image host.
@@ -270,6 +305,9 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name, baseName}` or `{roles, baseRoles}` (`[]` for everyone; both, neither or no base: `400` `bad_request`), the base being the name or the roles the edit started from → `200` `{emoji}`, also when `Unchanged.`; `404` `not_found` (`Emoji not found.`), `409` `conflict` when the emoji has another name or other roles than the base, `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
 | `POST /api/m/emoji/emoji/delete` | `emoji.manage` | `{ids}`: 1–25 distinct emoji IDs (else `400` `bad_request`) → `200` `{results: [{id, done, msg}]}` in the request's order; `503` `busy` while another management operation runs. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/roles` | `emoji.manage` | `roles`: the roles an emoji's roles may add ([above](#roles)), highest first; `fixed`: the other roles the bot sees but `@everyone`, which an emoji may hold and keep but not add. Under `emoji.manage`, since `settings.view` isn't implied. |
+| `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, member and time; `people` names the members; `open` is whether a vote channel is set. |
+| `GET /api/m/emoji/suggestions/{id}/image` | `emoji.add` | A suggestion's image, served as the previews are. |
+| `DELETE /api/m/emoji/suggestions/{id}` | `emoji.add` | Declines it → `200` `{id}`; `404` `not_found` once it is gone or its member replaced it: the new one has another ID. Audit trail: `emoji <name>: suggestion declined`. |
 
 Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a
 7TV emote is read again), and the add runs every check above. Refusals are `409` `refused` with the message (rate limited:
@@ -293,6 +331,8 @@ Expressions, `/emoji-manage` only to those holding Manage Expressions. Discord l
 Create Expressions edit the emoji they created; through the bot every emoji is the bot's creation,
 so that isn't offered here. See [access.md](access.md).
 
+`/suggest-emoji` is for everyone; seeing and declining the suggestions is `emoji.add`.
+
 The bot needs **Create Expressions** and **Manage Expressions** (both in the invite); every rename,
 roles change and delete needs Manage Expressions, the bot's own emoji included.
 
@@ -301,7 +341,7 @@ roles change and delete needs Manage Expressions, the bot's own emoji included.
 The mode is `off` (default) or `on`. There is no Shadow, since staff ask for every change. While Off there is no command
 and no page.
 
-The `emoji` group switches 7TV and BTTV ([configuration.md](configuration.md#emoji)). Both apply at once. The module also reads `shared`, for the mod log
+The `emoji` group switches 7TV and BTTV and names the vote channel ([configuration.md](configuration.md#emoji)). All apply at once. The module also reads `shared`, for the mod log
 and the server's language; with either group invalid it is Down.
 
 ## Health
@@ -318,6 +358,6 @@ The module requests only `7tv.io` (`POST /v4/gql`), `cdn.7tv.app` (`/emote/<id>/
 `cdn.betterttv.net` (`/emote/<id>/<1x|2x|3x>[.ext]`), `cdn.discordapp.com` and
 `media.discordapp.net` (the emoji and attachment paths), on port 443, through
 `internal/outbound`: https only, no redirects, private and reserved addresses refused at resolve
-and at the socket, at most 4 requests at once (adds, searches and previews share them, previews at most 2 of them, so a page of previews never holds up a search). Images:
+and at the socket, at most 5 requests at once: 4 that adds, searches and previews share (previews at most 2 of them, so a page of previews never holds up a search), and that of the suggestion being worked on. Images:
 10 s and 256 KiB each (previews 64 KiB), no encoded body. API answers: 5 s, gzip allowed, 1 MiB
 decompressed.

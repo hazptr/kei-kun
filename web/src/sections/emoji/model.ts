@@ -10,6 +10,9 @@ import {
   PathResolve,
   PathRoles,
   PathSearch,
+  PathSuggestion,
+  PathSuggestionImage,
+  PathSuggestions,
   PathUpload,
   type Period,
   PeriodAll,
@@ -145,6 +148,25 @@ export const rolesPath = `${apiBase}${PathRoles}`;
 
 /** The query key of the roles an emoji's roles may add. */
 export const rolesKey = ["emoji", "roles"] as const;
+
+/** The query key of the members' suggestions. */
+export const suggestionsKey = ["emoji", "suggestions"] as const;
+
+/** GET /suggestions's path. */
+export const suggestionsPath = `${apiBase}${PathSuggestions}`;
+
+/** DELETE /suggestions/{id}'s path. */
+export function suggestionPath(id: number): string {
+  return `${apiBase}${PathSuggestion.replace("{id}", String(id))}`;
+}
+
+/** A suggestion's image, through the bot. */
+export function suggestionImage(id: number): string {
+  return `${apiBase}${PathSuggestionImage.replace("{id}", String(id))}`;
+}
+
+/** Where the vote channel is set. */
+export const voteSetting = "/m/emoji/settings#vote_channel";
 
 /** How many emoji one delete takes. */
 export const maxDelete = MaxDelete;

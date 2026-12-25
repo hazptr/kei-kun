@@ -108,7 +108,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `antispam` | Acts on posts in the honeypot channel and on the same message posted in several channels or several times ([antispam.md](antispam.md)). |
 | `autoresp` | Answers messages that match a rule ([autoresp.md](autoresp.md)). |
 | `cmdsync` | Registers the slash and message commands with Discord. |
-| `emoji` | Adds and manages the server's emoji ([emoji.md](emoji.md)). |
+| `emoji` | Adds and manages the server's emoji, and takes members' suggestions ([emoji.md](emoji.md)). |
 | `extannounce` | Posts updates of extensions to channels ([extannounce.md](extannounce.md)). |
 | `extlookup` | Answers `/ext` from the extension index ([extensions.md](extensions.md#ext)). |
 | `github` | Indexes GitHub issues, answers references and searches, gives hints ([github.md](github.md)). |
@@ -468,6 +468,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `mod`: actions taken outside the bot | a page of 100 audit log entries | 1 MiB |
 | `mod`: previews of purges and lockdowns | 50 each, for 10 minutes | 300 KiB |
 | `emoji`: adds in progress | 3 images of 256 KiB | 1.2 MiB |
+| `emoji`: the suggestion being worked on, and the limit | 1 image of 256 KiB, encoded once more for its answer; 1000 members | 1 MiB |
 | `emoji`: the server's emoji list | 500 emoji and the managed ones | 1 MiB |
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |

@@ -6,6 +6,7 @@
 // add runs one core (add.go): an admission slot, the image downloaded before any lock, then the
 // list and the create under the module's lock through a client that never waits on or retries
 // a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
+// /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go).
 package emoji
 
 import (
@@ -19,11 +20,13 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // Name is the module's name.
@@ -71,6 +74,11 @@ type locales interface {
 	Descriptions(m core.Msg) map[discord.Locale]string
 }
 
+// resolver names the members who suggested (people.Resolver).
+type resolver interface {
+	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
+}
+
 // Deps are the module's dependencies.
 type Deps struct {
 	GuildID snowflake.ID // the bound server
@@ -83,6 +91,8 @@ type Deps struct {
 	// Settings are the emoji group: the sources switched on.
 	Settings core.Source[Settings]
 	Locales  locales
+	Pool     *pgxpool.Pool // the suggestions
+	People   resolver
 	// HTTP is the fetcher's client: NewHTTPClient in production.
 	HTTP    httpDoer
 	Version string
@@ -119,6 +129,11 @@ type Module struct {
 	// time.
 	admit, manage, lock *semaphore.Weighted
 
+	suggestions suggestionStore
+	people      resolver
+	suggesting  *semaphore.Weighted // the one suggestion in work, with its image
+	tries       tries
+
 	mu     sync.Mutex
 	paused time.Time // the emoji writes' backoff end
 	slots  slotCache
@@ -132,6 +147,7 @@ var (
 	_ core.Permissioned     = (*Module)(nil)
 	_ core.Capable          = (*Module)(nil)
 	_ core.Limited          = (*Module)(nil)
+	_ core.Worker           = (*Module)(nil)
 )
 
 // New returns the module.
@@ -142,6 +158,8 @@ func New(d Deps) *Module {
 		guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
 		set: d.Settings, locales: d.Locales, fetch: f, seven: newSevenTV(f, d.Now, log), shown: newShownSet(d.Now), now: d.Now, log: log,
 		admit: semaphore.NewWeighted(admissions), manage: semaphore.NewWeighted(1), lock: semaphore.NewWeighted(1),
+		suggestions: suggestionStore{pool: d.Pool, guild: d.GuildID}, people: d.People,
+		suggesting: semaphore.NewWeighted(1), tries: tries{last: map[snowflake.ID]time.Time{}},
 	}
 }
 

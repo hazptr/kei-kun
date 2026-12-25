@@ -179,7 +179,7 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /extannounce/lang/{post}",
 		"component /extlookup/post/{caller}/{embeds}", "component /github/post/{caller}/{embeds}", "component /levels/post/{caller}/{embeds}",
 		"component /tags/post/{caller}/{embeds}/{about}", "component /tags/post-tag/{caller}/{embeds}/{about}", "component /tags/post-list/{caller}/{embeds}",
-		"command /report", "command /Report to staff", "component /reports/send/{token}",
+		"command /report", "command /suggest-emoji", "command /Report to staff", "component /reports/send/{token}",
 	}
 	for _, tt := range []struct {
 		mode     core.Mode
@@ -189,7 +189,7 @@ func TestEveryRouteGated(t *testing.T) {
 		{core.ModeOn, allOpen, []string{"autoresp", "sticky", "welcome"}},
 		{core.ModeShadow, []string{
 			"command /ext", "component /extlookup/post/{caller}/{embeds}",
-			"command /report", "command /Report to staff", "component /reports/send/{token}",
+			"command /report", "command /suggest-emoji", "command /Report to staff", "component /reports/send/{token}",
 		}, []string{"antispam", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce"}},
 		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports"}},
 	} {

@@ -9,7 +9,7 @@
   "@cap_add": {
     "description": "Access: the capability to add emoji to the server."
   },
-  "cap_add_help": "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+  "cap_add_help": "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions.",
   "@cap_add_help": {
     "description": "Access: what the emoji.add capability lets a member do."
   },
@@ -581,6 +581,63 @@
       }
     }
   },
+  "cmd_suggest": "Suggest an emoji for the server",
+  "@cmd_suggest": {
+    "description": "Discord command description of /suggest-emoji.",
+    "x-discord": "description"
+  },
+  "opt_suggest_emoji": "A custom emoji, or an emoji link",
+  "@opt_suggest_emoji": {
+    "description": "Discord option description: /suggest-emoji's emoji text.",
+    "x-discord": "description"
+  },
+  "suggest_done": "{name} suggested.",
+  "@suggest_done": {
+    "description": "Result of /suggest-emoji: staff can see the emoji now; its image follows. name is the emoji's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "suggest_replaced": "{name} suggested. It replaces your last one.",
+  "@suggest_replaced": {
+    "description": "Result of /suggest-emoji for a member whose last suggestion still waited: only the new one waits now. name is the new emoji's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "suggest_known": "Already suggested.",
+  "@suggest_known": {
+    "description": "Refusal: the same image waits for staff already."
+  },
+  "suggest_full": "Too many suggestions. Try again later.",
+  "@suggest_full": {
+    "description": "Refusal: as many suggestions wait for staff as the bot takes."
+  },
+  "suggest_wait": "One suggestion a minute.",
+  "@suggest_wait": {
+    "description": "Refusal: the member used /suggest-emoji less than a minute ago."
+  },
+  "suggest_one_of": "One of emoji and file.",
+  "@suggest_one_of": {
+    "description": "Refusal: /suggest-emoji takes its option emoji or its option file, and got both or neither. Keep the option names."
+  },
+  "suggest_one": "One emoji at a time.",
+  "@suggest_one": {
+    "description": "Refusal: /suggest-emoji was given several emoji."
+  },
+  "audit_decline": "emoji {name}: suggestion declined",
+  "@audit_decline": {
+    "description": "Dashboard audit summary of a member's suggested emoji declined.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "settings.title": "Emoji",
   "@settings.title": {
     "description": "Settings form: heading of the emoji settings group."
@@ -605,6 +662,22 @@
   "@settings.bttv.help": {
     "description": "Settings form: help under the BetterTTV switch."
   },
+  "settings.section.votes": "Votes",
+  "@settings.section.votes": {
+    "description": "Emoji settings section: the votes on emoji members suggest."
+  },
+  "settings.vote_channel.label": "Vote channel",
+  "@settings.vote_channel.label": {
+    "description": "Settings form: label of the channel for votes on suggested emoji."
+  },
+  "settings.vote_channel.help": "Members can suggest emoji while one is set.",
+  "@settings.vote_channel.help": {
+    "description": "Settings form: help under the vote channel."
+  },
+  "settings.vote_channel.search": "suggestions",
+  "@settings.vote_channel.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Vote channel, separated by commas. Write the words of your language, not a translation of these."
+  },
   "health.down": "7TV can't be reached",
   "@health.down": {
     "description": "Health problem: the emoji site 7TV failed; the next try follows it."
@@ -628,6 +701,23 @@
   "health.writes_paused": "Changes paused until",
   "@health.writes_paused": {
     "description": "Health figure: Discord asked the bot to wait before the next emoji change."
+  },
+  "privacy.suggestions.what": "Emoji you suggest: the image, its name, and that it was you",
+  "@privacy.suggestions.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.suggestions.why": "So staff can decide which to add",
+  "@privacy.suggestions.why": {
+    "description": "Public privacy page, table of what is kept, column Why: emoji members suggest for the server."
+  },
+  "privacy.suggestions.until": "Until staff decide, {days, plural, one {# day} other {# days}} at most",
+  "@privacy.suggestions.until": {
+    "description": "Public privacy page, table of what is kept, column How long: emoji members suggest for the server.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
   },
   "privacy.seen": "What staff type into the emoji search is sent to 7TV.",
   "@privacy.seen": {

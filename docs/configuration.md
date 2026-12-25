@@ -488,7 +488,7 @@ is ignored; both are logged at start and listed on the Overview, and never stop 
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
 | `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references, hints and fixed replies; Shadow keeps the index and logs replies, hints and fixed replies (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
 | `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.reward_roles` turns the role changes on and `levels.announce` the announcements. |
-| `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
+| `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage`, `/suggest-emoji` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions and Manage Expressions for it ([setup.md](setup.md#permissions)). |
 | `modules` `reports` | `off` | `off`, `on` | Reports: `/report` and *Report to staff* ([reports.md](reports.md)). |
 
 The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
@@ -525,6 +525,7 @@ its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 |---|---|---|---|
 | `emoji` `seventv` | `true` | | 7TV: `/emoji 7tv`, its autocomplete, 7TV links and the dashboard's Search. Off: `Off.`. |
 | `emoji` `bttv` | `true` | | BTTV links. Off: `Off.`. |
+| `emoji` `vote_channel` | none | a text channel | *Vote channel*. Members can [suggest emoji](emoji.md#suggestions) while one is set. Unset: `/suggest-emoji` answers `Off.`. |
 
 ## Welcome
 

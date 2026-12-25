@@ -711,7 +711,7 @@ func emojiModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(emoji.Name, slices.Concat(d.set.shared.problems, d.set.emoji.problems), func(out discordOut) core.Module {
 		return emoji.New(emoji.Deps{
 			GuildID: d.guild, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
-			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, HTTP: emoji.NewHTTPClient(),
+			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, Pool: d.pool, People: d.ppl, HTTP: emoji.NewHTTPClient(),
 			Version: version, Now: time.Now, Log: d.log,
 		})
 	})

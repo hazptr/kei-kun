@@ -128,8 +128,10 @@ packages:
     enum_style: union
     type_mappings:
       <<: *types
+      people.Person: people.Person
       pickers.Role: pickers.Role
     frontmatter: |
+      import type * as people from "./people";
       import type * as pickers from "./pickers";
 
       export type { Role } from "./pickers";
