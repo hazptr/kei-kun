@@ -169,6 +169,10 @@ with it as `invite_url`. The first server it is added to
 through that link while Public Bot is off is bound, and the bot starts serving it without a
 restart; every other server is left ([setup.md](setup.md#first-start)).
 
+`kei-kun bind <server ID>` stores the server without a join, for a bot that is in it already
+([operations.md](operations.md#running)). `kei-kun unbind <server ID>` removes it again.
+A `GUILD_ID` variable chooses no server: set while none is bound it refuses the start, otherwise it is ignored with a warning.
+
 Each start logs `binding: server` with its `guild_id`.
 
 ## Process

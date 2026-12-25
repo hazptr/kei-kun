@@ -135,6 +135,31 @@ func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) (
 	return items, nil
 }
 
+const listGuilds = `-- name: ListGuilds :many
+SELECT DISTINCT guild_id FROM guild_settings ORDER BY guild_id
+`
+
+// The servers with settings, bound or not.
+func (q *Queries) ListGuilds(ctx context.Context, db DBTX) ([]int64, error) {
+	rows, err := db.Query(ctx, listGuilds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var guild_id int64
+		if err := rows.Scan(&guild_id); err != nil {
+			return nil, err
+		}
+		items = append(items, guild_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRevisions = `-- name: ListRevisions :many
 SELECT page.grp, page.version, page.value, prev.value AS before, page.actor_id, page.via, page.at
 FROM (

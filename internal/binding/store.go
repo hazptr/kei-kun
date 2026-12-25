@@ -20,7 +20,7 @@ type Via string
 
 // How a binding was made.
 const (
-	ViaJoin  Via = "join"  // the first eligible join
+	ViaJoin  Via = "join"  // the first eligible join, or kei-kun bind
 	ViaAdopt Via = "adopt" // stored by versions that took the server from the environment
 )
 
@@ -62,7 +62,7 @@ func (s *Store) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn) //nolint:wrapcheck // callers wrap
 }
 
-// Bind binds guild after a join, logging it as bound, unless a binding exists, in one
+// Bind binds guild after a join or by kei-kun bind, logging it as bound, unless a binding exists, in one
 // transaction. It returns the stored binding (guild's, or one stored before) and whether this call stored it.
 func (s *Store) Bind(ctx context.Context, guild snowflake.ID) (Binding, bool, error) {
 	if guild == 0 {

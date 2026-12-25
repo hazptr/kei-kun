@@ -26,9 +26,8 @@ func cliBoundServer(ctx context.Context, pool *pgxpool.Pool) (snowflake.ID, erro
 	ctx, cancel := context.WithTimeout(ctx, cliConnectTimeout)
 	defer cancel()
 	b, bound, err := binding.NewStore(pool).Load(ctx)
-	var pg *pgconn.PgError
 	switch {
-	case errors.As(err, &pg) && pg.Code == "42P01": // undefined_table
+	case undefinedTable(err):
 		return 0, errNoBindingTable
 	case err != nil:
 		return 0, fmt.Errorf("load binding: %w", err)
@@ -36,4 +35,10 @@ func cliBoundServer(ctx context.Context, pool *pgxpool.Pool) (snowflake.ID, erro
 		return 0, errCLINotBound
 	}
 	return b.Guild, nil
+}
+
+// undefinedTable says whether err is a query's on a table the database doesn't have.
+func undefinedTable(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "42P01"
 }

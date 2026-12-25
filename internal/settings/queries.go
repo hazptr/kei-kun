@@ -227,3 +227,16 @@ func optionalID(id snowflake.ID) *int64 {
 	v := db.ID64(id)
 	return &v
 }
+
+// Guilds are the servers with stored settings, by ID: the bound one, and those bound before.
+func Guilds(ctx context.Context, q db.DBTX) ([]snowflake.ID, error) {
+	ids, err := queries.New().ListGuilds(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("servers with settings: %w", err)
+	}
+	out := make([]snowflake.ID, len(ids))
+	for i, id := range ids {
+		out[i] = db.FromDB(id)
+	}
+	return out, nil
+}

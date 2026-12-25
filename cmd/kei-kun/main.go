@@ -128,12 +128,16 @@ func main() {
 
 // command runs the subcommand args name and returns the exit status: 0 done, 1 failed, 2 a
 // command line that doesn't parse. healthcheck writes its result to out, failures included (the
-// probe's output is what Docker keeps); settings and invite write failures to errOut.
+// probe's output is what Docker keeps); the others write failures to errOut.
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
 	switch args[0] {
 	case "access":
 		return accessCommand(ctx, args[1:], get, out, errOut)
+	case "bind":
+		return bindCommand(ctx, args[1:], get, out, errOut)
+	case "unbind":
+		return unbindCommand(ctx, args[1:], get, out, errOut)
 	case "settings":
 		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
@@ -156,7 +160,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: access, healthcheck, invite, levels, settings, tags)\n", args[0]) // the exit status is the result
+		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: access, bind, healthcheck, invite, levels, settings, tags, unbind)\n", args[0]) // the exit status is the result
 		return exitUsage
 	}
 }
@@ -197,9 +201,9 @@ func run() error {
 		return migErr
 	}
 	store := binding.NewStore(pool)
-	b, bound, err := store.Load(ctx)
+	b, bound, err := startBinding(ctx, store, os.Getenv, log)
 	if err != nil {
-		return fmt.Errorf("load binding: %w", err)
+		return err
 	}
 	limiter, watch := newRateLimiter(log), gwwatch.New(log)
 	client, guard, presence, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, watch, log)

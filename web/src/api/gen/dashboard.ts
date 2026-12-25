@@ -349,7 +349,7 @@ export interface AuditEntry {
 /**
  * Binding log actions.
  */
-export const BindingBound = "bound"; // bound by the first eligible join
+export const BindingBound = "bound"; // bound by the first eligible join, or kei-kun bind
 /**
  * Binding log actions.
  */

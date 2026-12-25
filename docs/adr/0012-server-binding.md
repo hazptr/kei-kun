@@ -405,10 +405,8 @@ All three connect once (`db.Connect`, 5 s) and never migrate.
   Discord call. Reads `DISCORD_TOKEN` and `DATABASE_URL`.
 - **`kei-kun settings …`**: registry for the bound server; unbound: `not bound (bot not added yet)`,
   exit 1.
-- **`kei-kun unbind <guild ID>`** (slice 6, not built yet): refused (exit 1) while `GUILD_ID` is set
-  (`GUILD_ID set: remove it first`, else the next start adopts it again), when not bound (`not
-  bound`), or when the ID isn't the bound one (`not the bound server (bound: <id>)`). Otherwise
-  `Store.Unbind` and `unbound: <id> (applies on restart)`. Usage errors exit 2. No `--by`: nothing
+- **`kei-kun unbind <server ID>`**: refused (exit 1) when no server is bound or the ID isn't the bound one, which it
+  names. Otherwise `Store.Unbind` and `unbound server <id> (applies on restart)`. Usage errors exit 2. No `--by`: nothing
   could verify it.
 - **What unbind does**: at the next start the bot runs in setup mode and leaves the old server at once
   (`joined_before_check`, §2). Its rows (settings, cases, scheduled actions, message cache, antispam
@@ -616,7 +614,7 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
   `generate-check`.
 - **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
   the built image recorded in the branch description.
-- **6. `bind-unbind`** (not built yet; break-glass CLI, [ADR 0019](0019-dashboard-first.md) §2),
+- **6. `bind-unbind`** (break-glass CLI, [ADR 0019](0019-dashboard-first.md) §2),
   after 3a (useful once 3c lands; before it, the next start exits `not bound`): `kei-kun unbind`.
   *Done*: the `unbind` tests; `operations.md` (moving servers, what stays); the manual unbind and
   re-add.
@@ -655,17 +653,18 @@ after production has started with 3a.
 
 ## Amendments
 
-- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **`unbind` is planned, not
-  built**: slice 6 `bind-unbind` is still to come, and the docs name `kei-kun unbind` as planned
-  until it lands. It stays a CLI command (H2; a web route changing the served server stays
-  rejected, H3). `rebind` was option H1, not chosen, and is not planned.
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **`unbind` stays a CLI command** (H2; a
+  web route changing the served server stays rejected, H3). `rebind` was option H1, not chosen, and is not planned.
 
 - 2026-12-23, disgo v0.21.0: `DispatchEvent` calls the listeners outside the event manager's mutex, so
   one may add a listener; `RequestMembersWithQuery` takes whether to ask for presences (`false` here).
 - 2026-12-24: a gateway that fails to open no longer ends the start, in setup mode or bound: `gwwatch` restarts
   the bot after 5 minutes ([ADR 0014](0014-action-queue.md#10-the-gateway-and-disgo)).
-- 2026-12-25: **`GUILD_ID` is no longer read**, nor the environment variables that seeded settings (§3, §5): every
-  deployment is bound and has its settings stored. `adopt`, `Store.Adopt` and `seedEnv` are gone; a server is bound
-  by a join only, and `via = 'adopt'` and the log's `adopted` stay for the rows that have them. The check §5 kept for
-  a set `GUILD_ID` with nothing stored isn't built either: the bot starts whatever the variable holds, in setup mode
-  when nothing is stored.
+- 2026-12-25: **`GUILD_ID` chooses no server any more**, and no environment variable seeds settings (§3, §5): every
+  deployment is bound and has its settings stored. `adopt`, `Store.Adopt` and `seedEnv` are gone; `via = 'adopt'` and
+  the log's `adopted` stay for the rows that have them. §5's check stays: with `GUILD_ID` set and nothing bound the start
+  exits 1, naming `kei-kun bind`, before the bot leaves its server. With a server bound it is ignored with a warning,
+  whatever it names.
+- 2026-12-25: **`kei-kun bind <server ID>`** binds without a join, for a database without a binding whose bot is in its server
+  already. It is refused while another server is bound or the stored settings are another's. **`kei-kun unbind <server ID>`**
+  (§7) is built, and works with `GUILD_ID` set: nothing adopts it again.

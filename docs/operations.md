@@ -33,7 +33,19 @@ copy with the production token.
 **Start against the right database.** A deployment started against an empty or wrong database (a fresh
 volume, a mistyped `DATABASE_URL`) finds no binding, runs in setup mode and leaves its server
 (`joined_before_check`). Restore the database first ([Restore](#restore)); after a correct restore,
-adding the bot again brings it back.
+adding the bot again brings it back. **Only with nothing to restore**, bind the server before the first start:
+
+```sh
+docker compose run --rm kei-kun bind <server ID>
+```
+
+It creates the tables if they are missing, stores the server and prints it. A server already bound stays: the same one is no error, another one is
+refused, as is a server other than the one the stored settings are of. The bot then keeps its server and starts with default settings,
+unless the database has some. `kei-kun unbind <server ID>` takes a wrong ID back, before a start with it: a bot started
+unbound, or bound to another server, leaves its server. The server's data stays.
+
+`GUILD_ID` with the server's ID in `.env` guards against that: it chooses no server, but with it set and none bound the bot refuses to
+start. With a server bound it is ignored, with a warning.
 
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
@@ -281,9 +293,17 @@ the dump (connected to the `postgres` database meanwhile), so no table the dump 
 survives. The dump includes goose's version table, so the bot migrates an older dump forward on start.
 The attachment copies aren't in it: their rows become `failed` at the next start.
 
+The binding is in the dump, so a restore needs no [`kei-kun bind`](#running): that is for when there is no backup, never before a
+restore, which replaces it. If the restore fails, don't start the bot: without a binding it leaves its server.
+
 ```sh
 docker compose stop kei-kun
 docker compose exec -T postgres pg_restore -U keikun -d postgres --clean --if-exists --create --exit-on-error < backups/keikun-YYYY-MM-DD.dump
+```
+
+Only when that succeeded:
+
+```sh
 docker compose start kei-kun
 ```
 

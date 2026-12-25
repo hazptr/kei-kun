@@ -277,7 +277,7 @@ type AuditEntry struct {
 
 // Binding log actions.
 const (
-	BindingBound   = "bound"   // bound by the first eligible join
+	BindingBound   = "bound"   // bound by the first eligible join, or kei-kun bind
 	BindingAdopted = "adopted" // from the environment, by earlier versions
 	BindingUnbound = "unbound"
 )

@@ -89,3 +89,7 @@ WHERE a.guild_id = sqlc.arg(guild_id) AND a.grp = sqlc.arg(grp) AND a.version > 
       AND b.value -> sqlc.arg(key)::text IS DISTINCT FROM s.value -> sqlc.arg(key)::text), 0)
 ORDER BY a.version
 LIMIT 1;
+
+-- name: ListGuilds :many
+-- The servers with settings, bound or not.
+SELECT DISTINCT guild_id FROM guild_settings ORDER BY guild_id;
