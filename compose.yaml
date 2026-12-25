@@ -38,8 +38,7 @@ services:
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
     mem_limit: 1536m
-    # Process config every start; the settings variables only seed the database on the first start
-    # (docs/configuration.md).
+    # Process config, read every start; the settings are in the database (docs/configuration.md).
     env_file: .env
     environment:
       # The password goes in PGPASSWORD (read by pgx), not the URL, so it needs no escaping.

@@ -3,17 +3,12 @@
 The bot reads two kinds of configuration ([ADR 0004](adr/0004-settings-in-database.md)), and
 serves the server stored in the database ([Server](#server)):
 
-- **Process configuration** (*Setting* `bootstrap` below, and the required variables): token,
-  database, process logging, health file. Read from environment variables at every start
-  (`cmd/kei-kun/config.go`); a change takes effect on the next start (`docker compose up -d`).
-- **Settings** (every variable with a group and key in the *Setting* column): staff roles, log
-  channels, anti-spam's and logging's settings. They live in the database, one group per document,
-  and the settings CLI edits them there. Their variables are **legacy**: they only **seed** a
-  group on its first start (`cmd/kei-kun/seed.go`), and only for a server adopted from
-  `GUILD_ID`: a group with no stored row is written from them, an unset variable taking the
-  default. From then on the stored value wins and the variable is ignored. A server bound by a join
-  seeds every group from its defaults, with one warning per seed variable set (`settings: env seed
-  ignored`, `variable`).
+- **Process configuration** (the variables below): token, database, process logging, health file. Read
+  from the environment at every start (`cmd/kei-kun/config.go`); a change takes effect on the next start
+  (`docker compose up -d`).
+- **Settings** (a group and a key): log channels, staff roles, what each feature does. They live in the
+  database, one group per document, and are changed on the dashboard or with the
+  [settings CLI](#settings-cli). A group's first start stores its defaults.
 
 With compose, the variables come from `.env` (copy `.env.example`).
 
@@ -60,15 +55,9 @@ With compose, the variables come from `.env` (copy `.env.example`).
   changes something.
 
 Invalid process values are reported all at once, and the bot exits with status 1 before connecting
-to anything. Settings variables are read once the database is reached, and each group
-is checked by its owner (the shared group, `core.Shared`: the mod log's channel, language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
-`antispam.Settings`; logging's, `modlog.Settings`): a value that doesn't parse is reported by its
-variable, one that parses but breaks a group's rule by the setting's key. An ID must be from 1 to
-9223372036854775807; leave the variable empty for none. On a group's first start an invalid
-variable stops the bot before anything is stored (status 1, every invalid value of every group
-listed); once the group is stored, its variables are ignored with a warning instead (`settings: invalid
-env ignored, group already stored`). That warning replaces the group's differing-value warnings below: while
-one of a group's variables is invalid, none of its variables are compared with the stored values.
+to anything. Each settings group is checked by its owner (the shared group, `core.Shared`: the mod log's channel,
+language and bot profile; access's, `access.Settings`: staff roles; anti-spam's, `antispam.Settings`; logging's,
+`modlog.Settings`). An ID must be from 1 to 9223372036854775807.
 
 ## Settings in the database
 
@@ -76,17 +65,9 @@ one of a group's variables is invalid, none of its variables are compared with t
   `filing`, `tags`, `levels`, `mod`, `emoji`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
-  seed, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
-  document written. The first start's seed is revision 1. `kei-kun settings history` lists them, and so does the
+  first start, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
+  document written. The first start's defaults are revision 1 (`seed`). `kei-kun settings history` lists them, and so does the
   dashboard, which can also [restore one](dashboard.md#settings-history).
-- **A variable that differs from the stored value** is logged at every start as a warning and
-  ignored: `settings: env differs from stored value, ignored`, with the `variable`,
-  its `group` and `key`, and a `fix`: the [settings CLI](#settings-cli) command,
-  `kei-kun settings set <group> <key> <value>`. Only variables that are set are compared; an unset
-  one never warns, whatever is stored. To make the warning go away, change the setting where it lives
-  and then remove the variable from `.env` (or set it to the stored value). `LOG_CHANNEL_ID` warns
-  for each `log_*` key it seeds that now differs; once any does, replace it with the per-category
-  variables (or remove it) to silence the warning.
 - **A stored group that doesn't decode or validate** stops only the modules using it: its own module,
   or for `shared` `modlog`, `antispam`, `mod`, `levels` and `emoji`. Such a module is shown as down in `/status` and the
   container's health check, with each problem naming its setting and leading to it, and
@@ -95,8 +76,7 @@ one of a group's variables is invalid, none of its variables are compared with t
 - Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now
   and whether it is `valid`.
 - The [settings CLI](#settings-cli) changes a stored group. A development database can also be recreated (`docker compose down
-  -v`) to seed again from `.env`; that also recreates development databases made before the store
-  (its migration was edited in place before the first deployment).
+  -v`): every group starts at its defaults again.
 
 ## Settings CLI
 
@@ -128,7 +108,7 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   then a row per setting: key, value, type (an enum's values, `ban|softban`; records their item
   form, `warn|timeout|kick|ban duration=duration`, with `max 10` in the note) and a note, `default`
   when the group doesn't store the key (it takes the default and follows it), `invalid` when it has
-  a problem. A seeded group stores every key, so `default` appears after a `reset` or for settings
+  a problem. A first start stores every key, so `default` appears after a `reset` or for settings
   added later. Keys the group stores but no setting knows are listed as `unknown key`. An invalid
   group lists its problems by key; its modules stay down until it is fixed and the bot restarted.
 - **`set`** takes a key and a value per setting, one argument each, in the formats above: `1,2`
@@ -151,7 +131,7 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   release changes them). It also removes a stored key no setting knows.
 - **`history`** lists the group's revisions, newest first (20 by default; `--limit` up to 1000): how
   each was written, by whom, when, and the keys it changed (`old -> new`, `(default)` for a key not
-  stored); the seed lists what it stored.
+  stored); the first start's lists what it stored.
 - **`--by <user ID>`** records a Discord user as the change's author (`actor_id`, shown by `show`
   and `history`); without it the change is recorded as the CLI's, author unknown. An empty `--by`
   is refused. It is a label for
@@ -189,36 +169,21 @@ with it as `invite_url`. The first server it is added to
 through that link while Public Bot is off is bound, and the bot starts serving it without a
 restart; every other server is left ([setup.md](setup.md#first-start)).
 
-`GUILD_ID` is no longer a setting. Deployments from before the binding may still have it set; it
-is read only at start (an ID; `0` is an error):
-
-| Stored | `GUILD_ID` | Start |
-|---|---|---|
-| none | unset | setup mode |
-| none | set | stored (adopted): info `binding: adopted GUILD_ID`; runs |
-| bound | unset | runs |
-| bound, same ID | set | warn `GUILD_ID: ignored, remove it`; runs |
-| bound, other ID | set | exit 1: `GUILD_ID <x> is not the bound server <y>: remove GUILD_ID` |
-
 Each start logs `binding: server` with its `guild_id`.
-
-Before the first start of this version on an existing deployment, check that `GUILD_ID` is the
-server the settings are stored under: the adopted server can only be changed with `kei-kun unbind`,
-which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built yet.
 
 ## Process
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
-| `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
-| `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
-| `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
-| `OCR_SOCKET` | bootstrap | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
+| Variable | Default | Description |
+|---|---|---|
+| `RESTART_POLICY` | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
+| `LOG_LEVEL` | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
+| `LOG_FORMAT` | `json` | Process log format on stdout: `json` or `text`. |
+| `HEALTH_FILE` | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
+| `OCR_SOCKET` | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
 
 ## Dashboard
 
-Process configuration (bootstrap): the staff dashboard ([dashboard.md](dashboard.md)) runs only when
+Process configuration: the staff dashboard ([dashboard.md](dashboard.md)) runs only when
 `DASHBOARD_BASE_URL` is set. A bad value is an error at start, like the other process variables.
 
 | Variable | Default | Description |
@@ -270,48 +235,44 @@ or the proxy's Tailscale address, explicitly.
 
 ## Staff
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| `STAFF_ROLE_IDS` | `access` `staff_roles` | none | The Staff group's roles ([access](access.md)). A zero or repeated ID, or the server's ID (@everyone), is an error. |
+| Setting | Default | Description |
+|---|---|---|
+| `access` `staff_roles` | none | The Staff group's roles ([access](access.md)). A zero or repeated ID, or the server's ID (@everyone), is an error. |
 
-`STAFF_ROLE_IDS` seeds the Staff group on the first start; afterwards the `access` group is the
-source ([access](access.md)). Moderators, custom groups and who holds what are set there too. With
+Moderators, custom groups and who holds what are set in the `access` group too. With
 no staff roles, only the owner and Administrators are staff.
 
 Who a feature skips (anti-spam, hints, the reference limit, XP) is a scope in the `access` group,
-a list of groups and roles changed on the feature's page; no feature has a role list of its own, and `ANTISPAM_EXEMPT_ROLE_IDS`
-is gone (no group to seed it into).
+a list of groups and roles changed on the feature's page; no feature has a role list of its own.
 
 ## Log channels
 
-Each category posts to its own variable, or to `LOG_CHANNEL_ID` when that is empty. A category with
-neither is not logged; an unset channel reads *Off* on the settings page. See [logging.md](logging.md).
+Each category posts to its own channel. A category without one is not logged; an unset channel reads
+*Off* on the settings page. See [logging.md](logging.md).
 On the dashboard the four log channels,
 `ignored_channels`, `message_log_ttl` and `member_events_ttl` are protected (logged message content
 could otherwise be sent elsewhere, logging turned off, or deleted content or member history dropped
 early): changing them needs `settings.protected`, the owner and Administrators by default
 ([access](access.md)); other staff see them.
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| `LOG_CHANNEL_ID` | seeds the four below | none | Fallback for every category below, when seeding. |
-| `LOG_CHANNEL_MESSAGES` | `modlog` `log_messages` | `LOG_CHANNEL_ID` | Message edits, deletes and bulk deletes. |
-| `LOG_CHANNEL_MEMBERS` | `modlog` `log_members` | `LOG_CHANNEL_ID` | Joins and leaves. |
-| `LOG_CHANNEL_MEMBER_UPDATES` | `modlog` `log_member_updates` | `LOG_CHANNEL_ID` | Nickname, role and server avatar changes. |
-| `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Case posts ([cases.md](cases.md)), those for bans, unbans, kicks and timeouts done outside the bot included, and anti-spam alerts. |
-| `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
-| `MESSAGE_CACHE_TTL` | `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
-| (none) | `modlog` `member_events_ttl` | `1095d` (3 years) | How long each person's joins, leaves, kicks, bans and name changes are kept ([logging.md](logging.md#member-history)). `30d` to `3650d`. Protected on the dashboard. |
+| Setting | Default | Description |
+|---|---|---|
+| `modlog` `log_messages` | none | Message edits, deletes and bulk deletes. |
+| `modlog` `log_members` | none | Joins and leaves. |
+| `modlog` `log_member_updates` | none | Nickname, role and server avatar changes. |
+| `shared` `log_mod` | none | Case posts ([cases.md](cases.md)), those for bans, unbans, kicks and timeouts done outside the bot included, and anti-spam alerts. |
+| `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
+| `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
+| `modlog` `member_events_ttl` | `1095d` (3 years) | How long each person's joins, leaves, kicks, bans and name changes are kept ([logging.md](logging.md#member-history)). `30d` to `3650d`. Protected on the dashboard. |
 
-`modlog` `message_log_ttl` has no variable: it starts at `30d` and is set on the dashboard or with the
-[settings CLI](#settings-cli); protected on the dashboard. It is how long recorded edits and
+`modlog` `message_log_ttl` starts at `30d` and is protected on the dashboard. It is how long recorded edits and
 deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 
 ## Language
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| (none) | `shared` `locale` | `en` | The server's language: one of the shipped locales' tags (`locales/locales.json`), shown on the dashboard by each language's own name. |
+| Setting | Default | Description |
+|---|---|---|
+| `shared` `locale` | `en` | The server's language: one of the shipped locales' tags (`locales/locales.json`), shown on the dashboard by each language's own name. |
 
 The server language is for text everyone reads: public replies and the bot's messages in channels,
 moderation DMs and the reasons it writes to the audit log. Still English whatever it is: event log
@@ -330,12 +291,12 @@ logs a warning at start and keeps running. See [ADR 0007](adr/0007-international
 What Discord shows of the bot, on the dashboard's General page. Everyone who meets the bot sees it;
 its name, avatar and banner are set in Discord's developer portal.
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| (none) | `shared` `bot_status_type` | `none` | `none`, `custom` (the text alone), `playing`, `watching`, `listening` or `competing`, which Discord puts before the text. |
-| (none) | `shared` `bot_status_text` | none | The status text, up to 128 characters; required with any type but `none`. Standard emoji only: a server's custom ones show as text. |
-| (none) | `shared` `bot_presence` | `online` | `online`, `idle` or `dnd` (Do not disturb). |
-| (none) | `shared` `bot_description` | none | The bot's About Me, up to 400 characters, several lines. Empty: the bot never writes it, and what the developer portal has stays. |
+| Setting | Default | Description |
+|---|---|---|
+| `shared` `bot_status_type` | `none` | `none`, `custom` (the text alone), `playing`, `watching`, `listening` or `competing`, which Discord puts before the text. |
+| `shared` `bot_status_text` | none | The status text, up to 128 characters; required with any type but `none`. Standard emoji only: a server's custom ones show as text. |
+| `shared` `bot_presence` | `online` | `online`, `idle` or `dnd` (Do not disturb). |
+| `shared` `bot_description` | none | The bot's About Me, up to 400 characters, several lines. Empty: the bot never writes it, and what the developer portal has stays. |
 
 - **The status** is sent when the bot connects and within a second of a save on the dashboard. Updates
   are 5 s apart (Discord takes 5 in 20 s); of several saves in between, only the last is sent.
@@ -354,10 +315,10 @@ its name, avatar and banner are set in Discord's developer portal.
 
 The bot's public privacy policy, a [page of the dashboard](dashboard.md#privacy-page), on the General page.
 
-| Variable | Setting | Default | Description |
-|---|---|---|---|
-| (none) | `shared` `privacy_contact` | none | Where members ask about their data: a link, an email address or a line of text (`Ask the staff on the server`), up to 200 characters. Everyone sees it. Empty: there is no privacy page. |
-| (none) | `shared` `privacy_operator` | none | Who runs the bot, a person or a team, named on the page; up to 100 characters. |
+| Setting | Default | Description |
+|---|---|---|
+| `shared` `privacy_contact` | none | Where members ask about their data: a link, an email address or a line of text (`Ask the staff on the server`), up to 200 characters. Everyone sees it. Empty: there is no privacy page. |
+| `shared` `privacy_operator` | none | Who runs the bot, a person or a team, named on the page; up to 100 characters. |
 
 Both are protected on the dashboard ([access](access.md)).
 
@@ -368,8 +329,7 @@ files stay viewable after Discord drops them ([logging.md](logging.md#attachment
 They live in the database ([operations.md](operations.md#attachment-copies)) and need the dashboard,
 the only place that shows them.
 
-The settings have no variables: they start at their defaults and are set on the dashboard or with the
-[settings CLI](#settings-cli); protected on the dashboard.
+The settings are protected on the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
@@ -380,33 +340,33 @@ The settings have no variables: they start at their defaults and are set on the 
 
 ## Anti-spam: honeypot
 
-| Variable | Setting | Default | Valid | Description |
-|---|---|---|---|---|
-| `HONEYPOT_CHANNEL_ID` | `antispam` `honeypot_channel` | none (off) | ID | The channel nobody should post in; threads and forum posts under it count too. |
-| `HONEYPOT_ACTION` | `antispam` `honeypot_action` | `ban` | `ban`, `softban` (any case) | `softban` bans and immediately unbans, which only deletes the author's recent messages. |
-| `HONEYPOT_DELETE_MESSAGES` | `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history Discord deletes with the ban. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
-| none | `antispam` `honeypot_notice` | `true` | `true`, `false` | Keep a notice in the honeypot channel saying what it is ([antispam.md](antispam.md#honeypot-notice)). Posted once a channel is set; off deletes it. |
-| none | `antispam` `honeypot_notice_heading` | empty | up to 200 characters | The notice's heading. Empty: the default, in the server language. |
-| none | `antispam` `honeypot_notice_text` | empty | up to 2000 characters, several lines | The notice's text, used as written. Empty: the default for `honeypot_action`, in the server language (`shared` `locale`). The dashboard shows both defaults as the empty field's placeholder and trims the text it sends. |
-| none | `antispam` `honeypot_notice_image` | empty | an https URL with a dot in its host, without user info or fragment, up to 2048 characters | The notice's picture; a dead link shows none. Empty: the bot's own honeypot. |
-| none | `antispam` `honeypot_notice_color` | empty | `#rrggbb` | The bar on the notice's left edge. Empty: none. |
-| none | `antispam` `honeypot_notice_counter` | `true` | `true`, `false` | Show the number of bans on the notice ([antispam.md](antispam.md#the-ban-counter)). |
-| none | `antispam` `honeypot_notice_count_start` | `0` | `0` to `1000000000` | Added to the bot's own honeypot bans in that number. |
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `antispam` `honeypot_channel` | none (off) | ID | The channel nobody should post in; threads and forum posts under it count too. |
+| `antispam` `honeypot_action` | `ban` | `ban`, `softban` | `softban` bans and immediately unbans, which only deletes the author's recent messages. |
+| `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history Discord deletes with the ban. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
+| `antispam` `honeypot_notice` | `true` | `true`, `false` | Keep a notice in the honeypot channel saying what it is ([antispam.md](antispam.md#honeypot-notice)). Posted once a channel is set; off deletes it. |
+| `antispam` `honeypot_notice_heading` | empty | up to 200 characters | The notice's heading. Empty: the default, in the server language. |
+| `antispam` `honeypot_notice_text` | empty | up to 2000 characters, several lines | The notice's text, used as written. Empty: the default for `honeypot_action`, in the server language (`shared` `locale`). The dashboard shows both defaults as the empty field's placeholder and trims the text it sends. |
+| `antispam` `honeypot_notice_image` | empty | an https URL with a dot in its host, without user info or fragment, up to 2048 characters | The notice's picture; a dead link shows none. Empty: the bot's own honeypot. |
+| `antispam` `honeypot_notice_color` | empty | `#rrggbb` | The bar on the notice's left edge. Empty: none. |
+| `antispam` `honeypot_notice_counter` | `true` | `true`, `false` | Show the number of bans on the notice ([antispam.md](antispam.md#the-ban-counter)). |
+| `antispam` `honeypot_notice_count_start` | `0` | `0` to `1000000000` | Added to the bot's own honeypot bans in that number. |
 
 ## Anti-spam: cross-channel duplicates
 
-| Variable | Setting | Default | Valid | Description |
-|---|---|---|---|---|
-| `DUPLICATE_CHANNELS` | `antispam` `duplicate_channels` | `3` | ≥ 2 | Distinct channels the same content must reach to trigger. |
-| `DUPLICATE_WINDOW` | `antispam` `duplicate_window` | `30s` | above `0` | Within how long the copies have to appear. |
-| `DUPLICATE_MIN_TEXT_LENGTH` | `antispam` `duplicate_min_text_length` | `10` | ≥ 1 | Normalised texts shorter than this many characters are ignored. Attachments, and texts over 1024 normalised characters, always count. |
-| `DUPLICATE_TIMEOUT` | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
-| `ANTISPAM_ALERT_ROLE_ID` | `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `antispam` `duplicate_channels` | `3` | ≥ 2 | Distinct channels the same content must reach to trigger. |
+| `antispam` `duplicate_window` | `30s` | above `0` | Within how long the copies have to appear. |
+| `antispam` `duplicate_min_text_length` | `10` | ≥ 1 | Normalised texts shorter than this many characters are ignored. Attachments, and texts over 1024 normalised characters, always count. |
+| `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
+| `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
 
 ## Extensions
 
-The `extensions` group ([extensions.md](extensions.md), *Extension list* on the dashboard) has no variables: it
-starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. `/ext`,
+The `extensions` group ([extensions.md](extensions.md), *Extension list* on the dashboard) starts
+at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. `/ext`,
 support hints and announcements all use it.
 
 | Setting | Default | Valid | Description |
@@ -424,8 +384,8 @@ Process configuration:
 
 ## Extension announcements
 
-The `extannounce` group ([extannounce.md](extannounce.md), the *Settings* tab of *Extension announcements*) has
-no variables and is set with the [settings CLI](#settings-cli) or the dashboard.
+The `extannounce` group ([extannounce.md](extannounce.md), the *Settings* tab of *Extension announcements*) is
+set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
@@ -434,7 +394,7 @@ no variables and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 ## Extension lookup
 
-The `extlookup` group ([extensions.md](extensions.md#ext)) has no variables: it starts at its defaults and is set with
+The `extlookup` group ([extensions.md](extensions.md#ext)) starts at its defaults and is set with
 the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
@@ -443,7 +403,7 @@ the [settings CLI](#settings-cli) or the dashboard.
 
 ## GitHub
 
-The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no seed variables: it
+The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md))
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
 repositories the module is off. This version stores the settings, keeps the index of
 the repositories' issues and pull requests ([github.md](github.md#index)), answers `/issue search`
@@ -481,8 +441,8 @@ Process configuration (never a setting, never logged):
 
 ## Issue filing
 
-The `filing` group ([filing.md](filing.md), [ADR 0026](adr/0026-filing-issues-from-discord.md)) has no
-seed variables. Its page is GitHub → Filing on the dashboard, where the account and its repositories
+The `filing` group ([filing.md](filing.md), [ADR 0026](adr/0026-filing-issues-from-discord.md)) has its
+page at GitHub → Filing on the dashboard, where the account and its repositories
 are connected too; those aren't settings, and no setting names another repository to file to.
 
 | Setting | Default | Valid | Description |
@@ -502,7 +462,7 @@ are connected too; those aren't settings, and no setting names another repositor
 ## Modules
 
 The `modules` group ([ADR 0020](adr/0020-module-modes.md), [architecture.md](architecture.md#module-modes))
-holds each feature module's mode, applied at the next start. It has no seed variables: every module
+holds each feature module's mode, applied at the next start. Every module
 starts Off. A mode is set on the feature's page on the dashboard
 (`dashboard.features`, [dashboard.md](dashboard.md#modes-and-the-restart)) or with the
 [settings CLI](#settings-cli) (`kei-kun settings set modules antispam shadow`). The bot reads it key
@@ -528,7 +488,7 @@ would have done is listed on the dashboard for 14 days ([shadowlog.md](shadowlog
 
 ## Tags
 
-The `tags` group ([tags.md](tags.md)) has no seed variables. It starts at its defaults and is set
+The `tags` group ([tags.md](tags.md)) starts at its defaults and is set
 with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
@@ -539,7 +499,7 @@ with the [settings CLI](#settings-cli) or the dashboard.
 
 ## Moderation
 
-The `mod` group ([cases.md](cases.md#cases-and-the-audit-log)) has no seed variables. It starts at its
+The `mod` group ([cases.md](cases.md#cases-and-the-audit-log)) starts at its
 defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
@@ -550,7 +510,7 @@ defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 ## Emoji
 
-The `emoji` group ([emoji.md](emoji.md#settings-and-modes)) has no seed variables. It starts at
+The `emoji` group ([emoji.md](emoji.md#settings-and-modes)) starts at
 its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
@@ -560,8 +520,8 @@ its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 ## Levels
 
-The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md)) has no seed variables:
-it starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
+The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md))
+starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 This version counts and saves XP ([levels.md](levels.md#earning-xp)), gives reward roles
 ([levels.md](levels.md#role-rewards)), announces level-ups ([levels.md](levels.md#announcements))
 and reports health.

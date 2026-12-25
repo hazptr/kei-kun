@@ -38,7 +38,7 @@ func TestTagPrefix(t *testing.T) {
 			t.Parallel()
 			pool := testdb.Pool(t)
 			put(t, pool, testGuild, map[string]string{"tags": tt.tags})
-			set, _ := load(t, pool, map[string]string{})
+			set, _ := load(t, pool)
 			if got, reads := set.tagPrefix()(); got != tt.want || reads != tt.reads {
 				t.Errorf("prefix %q, reads %v; want %q, %v", got, reads, tt.want, tt.reads)
 			}
@@ -71,14 +71,14 @@ func TestSavedCommandNames(t *testing.T) {
 			t.Parallel()
 			pool := testdb.Pool(t)
 			put(t, pool, testGuild, map[string]string{"mod": tt.mod})
-			set, _ := load(t, pool, map[string]string{})
+			set, _ := load(t, pool)
 			if got := set.savedCommandNames()(); !slices.Equal(got, tt.want) {
 				t.Errorf("names %q, want %q", got, tt.want)
 			}
 		})
 	}
 	pool := testdb.Pool(t)
-	set, _ := load(t, pool, map[string]string{})
+	set, _ := load(t, pool)
 	names := set.savedCommandNames()
 	i := slices.IndexFunc(set.groups, func(g *settings.Group) bool { return g.Name() == "mod" })
 	if _, err := set.groups[i].Set(t.Context(), settings.Actor{Via: settings.ViaDashboard, UserID: 1}, settings.Patch{

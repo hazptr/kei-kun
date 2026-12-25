@@ -15,16 +15,14 @@ channel. Choose one`, while neither a channel of its own nor the mod log is set:
 
 ## Categories
 
-| Category | Channel variable | Logged |
+| Category | Channel setting | Logged |
 |---|---|---|
-| Messages | `LOG_CHANNEL_MESSAGES` | edits, deletes, bulk deletes |
-| Members | `LOG_CHANNEL_MEMBERS` | joins, leaves |
-| Member updates | `LOG_CHANNEL_MEMBER_UPDATES` | nickname, role and server avatar changes |
-| Mod | `LOG_CHANNEL_MOD` | bans, unbans, kicks, timeouts, timeout removals, [missed events](#missed-events) (and [anti-spam](antispam.md) alerts) |
+| Messages | `modlog.log_messages` | edits, deletes, bulk deletes |
+| Members | `modlog.log_members` | joins, leaves |
+| Member updates | `modlog.log_member_updates` | nickname, role and server avatar changes |
+| Mod | `shared.log_mod` | bans, unbans, kicks, timeouts, timeout removals, [missed events](#missed-events) (and [anti-spam](antispam.md) alerts) |
 
-An empty variable falls back to `LOG_CHANNEL_ID`; a category with neither is off. The variables seed
-the `modlog` group's `log_messages`, `log_members` and `log_member_updates` and the `shared` group's `log_mod`
-on the first start; after that the database holds them. On
+A category without a channel is off. On
 Logging's Settings tab an unset log channel reads *Off*; with none set the page says `No log channel`.
 
 ## Message cache
@@ -33,7 +31,7 @@ Discord sends no content with a delete event, and only the new content with an e
 every message it sees in `message_cache`:
 
 - Every new message in the guild is cached, bots' messages included, except in log channels and
-  channels in `LOG_IGNORED_CHANNEL_IDS` and their threads and forum posts, whose messages are never
+  channels in `ignored_channels` and their threads and forum posts, whose messages are never
   logged (see [the channel rule](#messages)). Stored: IDs, the thread's parent channel (from the
   channel cache), author username, the name the server showed (nickname, else global name, else
   username), the avatar it showed (as a CDN path: the server avatar, else the user's), bot flag (bots
@@ -43,7 +41,7 @@ every message it sees in `message_cache`:
   the message it forwards, what the channel showed. Embeds (link previews, bots' embeds) are not stored.
 - An edit overwrites content, attachments, edited time and the author's username, name and avatar.
 - A delete or bulk delete removes the rows it reads.
-- At start and then every hour (the `purge` job), messages sent more than `MESSAGE_CACHE_TTL` (default 7
+- At start and then every hour (the `purge` job), messages sent more than `message_cache_ttl` (default 7
   days, must be above 0) ago are deleted, by message ID (a snowflake carries its send time), in
   batches of 5,000 with a 100 ms pause between them, each batch its own transaction.
 
@@ -55,7 +53,7 @@ expire after a while; the files themselves are kept only with [attachment copies
 One rule decides both the post and the [message log](#message-log) row:
 
 - **The channel rule**: edits and deletes are not logged in a log channel or a channel in
-  `LOG_IGNORED_CHANNEL_IDS`. A thread or forum post is judged by its parent channel from the channel
+  `ignored_channels`. A thread or forum post is judged by its parent channel from the channel
   cache, so a thread under an ignored or log channel is neither posted nor recorded. A channel missing
   from the channel cache (it could be such a thread) is never recorded, and is posted judged by its
   own ID alone.
@@ -358,9 +356,7 @@ deleted is handed back to the feature (which forgets the message) and is not cou
 
 ## Configuration
 
-`LOG_CHANNEL_ID`, `LOG_CHANNEL_MESSAGES`, `LOG_CHANNEL_MEMBERS`, `LOG_CHANNEL_MEMBER_UPDATES`,
-`LOG_CHANNEL_MOD`, `LOG_IGNORED_CHANNEL_IDS`, `MESSAGE_CACHE_TTL`: seeds of the `shared` and `modlog`
-settings groups, read on the first start only; `member_events_ttl` has no variable. See
+The `modlog` settings group, and `shared.log_mod`. Keys, defaults and limits:
 [configuration.md](configuration.md).
 
 ## Required permissions and intents

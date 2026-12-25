@@ -16,7 +16,6 @@ import (
 // Log actions (binding_log.action).
 const (
 	actionBound   = "bound"
-	actionAdopted = "adopted"
 	actionUnbound = "unbound"
 )
 
@@ -33,8 +32,8 @@ func readBinding(ctx context.Context, q db.DBTX) (Binding, bool, error) {
 }
 
 // insertBinding stores guild; false when a binding exists already.
-func insertBinding(ctx context.Context, q db.DBTX, guild snowflake.ID, via Via) (Binding, bool, error) {
-	r, err := queries.New().InsertBinding(ctx, q, queries.InsertBindingParams{GuildID: db.ID64(guild), Via: string(via)})
+func insertBinding(ctx context.Context, q db.DBTX, guild snowflake.ID) (Binding, bool, error) {
+	r, err := queries.New().InsertBinding(ctx, q, queries.InsertBindingParams{GuildID: db.ID64(guild), Via: string(ViaJoin)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Binding{}, false, nil
 	}

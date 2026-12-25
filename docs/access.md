@@ -45,7 +45,7 @@ and Administrators, and the member actions only those Discord lets act by hand.
 
 | Key | What |
 |---|---|
-| `staff_roles` | Staff's roles (`STAFF_ROLE_IDS` seeds it) |
+| `staff_roles` | Staff's roles |
 | `moderator_roles` | Moderators' roles |
 | `groups` | custom groups: `id`, `name`, `roles` |
 | `grants` | overrides of a capability's default, whole: `capability`, `groups`, `roles`, `hand`; no subjects is the owner and Administrators only |

@@ -56,7 +56,7 @@ func TestRecordsCLI(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	reg := settings.NewRegistry(pool, 1, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
-	if _, _, err := settings.Register(t.Context(), reg, ladderSpec(), nil); err != nil {
+	if _, _, err := settings.Register(t.Context(), reg, ladderSpec()); err != nil {
 		t.Fatal(err)
 	}
 	g, _ := reg.Group("ladder")
@@ -145,7 +145,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	reg := settings.NewRegistry(pool, 1, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
-	if _, _, err := settings.Register(t.Context(), reg, feedsSpec(), nil); err != nil {
+	if _, _, err := settings.Register(t.Context(), reg, feedsSpec()); err != nil {
 		t.Fatal(err)
 	}
 	g, _ := reg.Group("feeds")

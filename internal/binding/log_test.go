@@ -23,9 +23,7 @@ func TestLog(t *testing.T) {
 	if _, _, err := s.Unbind(ctx, 5); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Adopt(ctx, 6); err != nil {
-		t.Fatal(err)
-	}
+	adopted(t, pool, 6)
 	if _, _, err := s.Unbind(ctx, 6); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +77,7 @@ func TestLog(t *testing.T) {
 		t.Errorf("below the oldest: %+v, %v", rest, err)
 	}
 	if other, err := s.Log(ctx, 6, 0, 100); err != nil || len(other) != 2 || other[0].Action != actionUnbound ||
-		other[1].Action != actionAdopted || other[0].Guild != 6 || other[1].Guild != 6 {
+		other[1].Action != "adopted" || other[0].Guild != 6 || other[1].Guild != 6 {
 		t.Errorf("server 6: %+v, %v", other, err)
 	}
 	if none, err := s.Log(ctx, 7, 0, 100); err != nil || len(none) != 0 {

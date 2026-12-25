@@ -263,7 +263,7 @@ func TestSplitRestore(t *testing.T) {
 	exec(t, pool, up)
 	for guild, order := range orders {
 		reg := settings.NewRegistry(pool, guild, i18ntest.English(t), slog.New(slog.DiscardHandler))
-		live, rep, err := settings.Register(t.Context(), reg, SettingsSpec(), nil)
+		live, rep, err := settings.Register(t.Context(), reg, SettingsSpec())
 		if err != nil || live == nil {
 			t.Fatalf("register: %v, problems %v", err, rep.Problems)
 		}

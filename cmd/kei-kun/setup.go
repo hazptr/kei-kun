@@ -307,17 +307,16 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 	return client, guard, presence, nil
 }
 
-// fullBuilder is process.build over the client: the settings for the bound server (seeded from
-// get only for an adopted binding, their text from catalog's English) and the feature modules'
+// fullBuilder is process.build over the client: the settings for the bound server (their
+// text from catalog's English) and the feature modules'
 // last runs, the full host with the guard, added to the client as its listener after the guard.
 // restart is the dashboard's way to restart the process.
 func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *bot.Client, guard *binding.Guard,
-	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger, noRetry rest.Rest,
+	global actionq.GlobalLimit, restart *restarter, log *slog.Logger, noRetry rest.Rest,
 	presence *botprofile.Presence,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
-		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog),
-			seedEnv(ctx, b, get, log), log)
+		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog), log)
 		if err != nil {
 			return fullBot{}, err
 		}

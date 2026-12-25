@@ -174,12 +174,20 @@ func newEnvWith(t *testing.T, roles cache.Caches, pre func(pool *pgxpool.Pool)) 
 	if pre != nil {
 		pre(pool)
 	}
+	def := access.SettingsSpec(guild).Default()
+	def.StaffRoles, def.ModeratorRoles = []snowflake.ID{staffRole}, []snowflake.ID{modRole}
+	doc, err := settings.Encode(access.SettingsSpec(guild), def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(t.Context(), `WITH g AS (INSERT INTO guild_settings (guild_id, grp, value, version)
+			VALUES ($1, $2, $3, 1) ON CONFLICT DO NOTHING RETURNING guild_id, grp, value)
+		INSERT INTO guild_settings_audit (guild_id, grp, version, value, via) SELECT guild_id, grp, 1, value, 'seed' FROM g`,
+		int64(guild), access.Name, doc); err != nil {
+		t.Fatal(err)
+	}
 	reg := settings.NewRegistry(pool, guild, i18ntest.English(t), log)
-	live, rep, err := settings.Register(t.Context(), reg, access.SettingsSpec(guild), func() (access.Settings, error) {
-		s := access.SettingsSpec(guild).Default()
-		s.StaffRoles, s.ModeratorRoles = []snowflake.ID{staffRole}, []snowflake.ID{modRole}
-		return s, nil
-	})
+	live, rep, err := settings.Register(t.Context(), reg, access.SettingsSpec(guild))
 	if err != nil {
 		t.Fatal(err)
 	}

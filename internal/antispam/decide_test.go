@@ -9,31 +9,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-func TestParseHoneypotAction(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name    string
-		in      string
-		want    Action
-		wantErr bool
-	}{
-		{"empty is the default", "", ActionBan, false},
-		{"ban", "ban", ActionBan, false},
-		{"upper case", "BAN", ActionBan, false},
-		{"surrounding whitespace", "\tsoftban\n", ActionSoftban, false},
-		{"mixed case", "SoftBan", ActionSoftban, false},
-		{"kick is not an action", "kick", ActionNone, true},
-		{"timeout is not a honeypot action", "timeout", ActionNone, true},
-		{"inner space", "soft ban", ActionNone, true},
-	}
-	for _, c := range cases {
-		got, err := ParseHoneypotAction(c.in)
-		if got != c.want || (err != nil) != c.wantErr {
-			t.Errorf("%s: ParseHoneypotAction(%q) = %q, %v; want %q, error %v", c.name, c.in, got, err, c.want, c.wantErr)
-		}
-	}
-}
-
 func TestAuthorSkipped(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

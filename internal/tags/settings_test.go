@@ -79,7 +79,7 @@ func TestSettingsValidate(t *testing.T) {
 func TestPrefixSaved(t *testing.T) {
 	t.Parallel()
 	r := settings.NewRegistry(testdb.Pool(t), discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	live, _, err := settings.Register(t.Context(), r, SettingsSpec(), nil)
+	live, _, err := settings.Register(t.Context(), r, SettingsSpec())
 	if err != nil {
 		t.Fatal(err)
 	}

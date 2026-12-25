@@ -314,7 +314,7 @@ func TestOneSwitchLive(t *testing.T) {
 		"shared": `{"log_messages": "11", "log_members": "12", "log_mod": "14", "locale": "en"}`, "modlog": `{"message_cache_ttl": "24h"}`,
 	})
 	runSQL(t, pool, up)
-	set, _ := load(t, pool, map[string]string{})
+	set, _ := load(t, pool)
 	sh, _, ml := current(t, set)
 	if sh.Logs.Mod != 14 || ml.LogMessages != 11 || ml.LogMembers != 12 || ml.LogMemberUpdates != 0 {
 		t.Errorf("channels: %+v, %+v", sh.Logs, ml)
@@ -342,8 +342,8 @@ func TestOneSwitchLive(t *testing.T) {
 func TestLogChannelsLive(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	load(t, pool, map[string]string{"LOG_CHANNEL_MESSAGES": "11", "LOG_CHANNEL_MOD": "14"})
-	set, _ := load(t, pool, map[string]string{})
+	put(t, pool, testGuild, map[string]string{"modlog": `{"log_messages": "11"}`, "shared": `{"log_mod": "14"}`})
+	set, _ := load(t, pool)
 	logs := set.logChannels()
 	if got := logs(); !slices.Equal(got, []snowflake.ID{14, 11}) {
 		t.Errorf("log channels %v, want 14 and 11", got)
@@ -358,7 +358,7 @@ func TestLogChannelsLive(t *testing.T) {
 		t.Errorf("log channels %v after a change, want 14 and 13", got)
 	}
 	setStored(t, pool, "modlog", `{"log_members": "12", "message_cache_ttl": "never"}`)
-	set, _ = load(t, pool, map[string]string{})
+	set, _ = load(t, pool)
 	if set.modlog.src != nil {
 		t.Fatal("modlog valid")
 	}
@@ -371,7 +371,7 @@ func TestLogChannelsLive(t *testing.T) {
 // gone and names the upgrade in the history.
 func TestCLIOneSwitch(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, nil)
+	pool, get := cliDB(t)
 	up, down := oneSwitch(t)
 	runSQL(t, pool, down)
 	put(t, pool, testGuild, map[string]string{
@@ -399,9 +399,12 @@ func TestCLIOneSwitch(t *testing.T) {
 func TestLogChannelsThroughHost(t *testing.T) {
 	t.Parallel()
 	const honeypot = snowflake.ID(1215000000000000046)
-	set, _ := load(t, testdb.Pool(t), map[string]string{
-		"LOG_CHANNEL_MESSAGES": shadowChat.String(), "LOG_CHANNEL_MEMBERS": honeypot.String(), "HONEYPOT_CHANNEL_ID": honeypot.String(),
+	pool := testdb.Pool(t)
+	put(t, pool, testGuild, map[string]string{
+		"modlog":   fmt.Sprintf(`{"log_messages": "%d", "log_members": "%d"}`, shadowChat, honeypot),
+		"antispam": fmt.Sprintf(`{"honeypot_channel": "%d"}`, honeypot),
 	})
+	set, _ := load(t, pool)
 	s := startModesHost(t, map[string]core.Mode{"mod": core.ModeOn, "antispam": core.ModeOn}, set, func(c *bot.Client) {
 		joinGuild(c.Caches, discordtest.GuildID, requiredPermissions())
 		c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: shadowMember}})

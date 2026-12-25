@@ -547,7 +547,7 @@ func TestRecordsWriteAndHistory(t *testing.T) {
 	pool := testdb.Pool(t)
 	var logs bytes.Buffer
 	reg := NewRegistry(pool, guild+7, testEnglish(t), slog.New(slog.NewTextHandler(&logs, nil)))
-	if _, rep, err := Register(t.Context(), reg, ladderSpec(), nil); err != nil || len(rep.Problems) != 0 || !rep.Seeded {
+	if _, rep, err := Register(t.Context(), reg, ladderSpec()); err != nil || len(rep.Problems) != 0 || !rep.Seeded {
 		t.Fatalf("Register = %+v, %v", rep, err)
 	}
 	g, _ := reg.Group("ladder")
@@ -603,7 +603,7 @@ func TestRecordsStoredUnknownKeys(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	const g0 = guild + 8
-	if _, _, err := Register(t.Context(), NewRegistry(pool, g0, testEnglish(t), slog.New(slog.DiscardHandler)), ladderSpec(), nil); err != nil {
+	if _, _, err := Register(t.Context(), NewRegistry(pool, g0, testEnglish(t), slog.New(slog.DiscardHandler)), ladderSpec()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE guild_settings SET value = jsonb_set(value, '{steps}',
@@ -613,7 +613,7 @@ func TestRecordsStoredUnknownKeys(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	reg := NewRegistry(pool, g0, testEnglish(t), slog.New(slog.NewTextHandler(&logs, nil)))
-	_, rep, err := Register(t.Context(), reg, ladderSpec(), nil)
+	_, rep, err := Register(t.Context(), reg, ladderSpec())
 	if err != nil || len(rep.Problems) != 0 {
 		t.Fatalf("Register = %+v, %v", rep, err)
 	}

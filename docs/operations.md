@@ -25,22 +25,15 @@ charged to the container (the `/tmp` tmpfs, page cache). Postgres runs alongside
 needs a few hundred MiB plus page cache, and the optional image reader up to 640 MiB, so the host needs at least **3 GiB** of RAM, **4 GiB**
 recommended.
 
-**Upgrading to the binding** ([configuration.md](configuration.md#server)): before the first start
-of a version with the binding, check that `GUILD_ID` is the server the settings are stored under
-(`guild_settings.guild_id`), and keep `GUILD_ID` set for that start. That start stores `GUILD_ID`
-as the bound server; a wrong one can only be undone with `kei-kun unbind` (planned, not built yet).
-Remove `GUILD_ID` only afterwards: a first start without it enters setup mode and leaves the
-production server.
+**One application per deployment.** Any process started with the token leaves every server except its own
+binding: a second deployment, or a development copy run with the production token against another
+database, leaves the production server. Use one application per deployment; never run a development
+copy with the production token.
 
-**One application per deployment.** From this version, any process started with the token leaves
-every server except its own binding: a second deployment, or a development copy run with the
-production token against another database, leaves the production server. Use one application per
-deployment; never run a development copy with the production token.
-
-**Start against the right database.** An existing deployment started without `GUILD_ID` against an
-empty or wrong database (a fresh volume, a mistyped `DATABASE_URL`) finds no binding, runs in setup
-mode and leaves its server (`joined_before_check`). Restore the database first
-([Restore](#restore)); after a correct restore, adding the bot again brings it back.
+**Start against the right database.** A deployment started against an empty or wrong database (a fresh
+volume, a mistyped `DATABASE_URL`) finds no binding, runs in setup mode and leaves its server
+(`joined_before_check`). Restore the database first ([Restore](#restore)); after a correct restore,
+adding the bot again brings it back.
 
 **Upgrading levels settings.** Migration `00060` replaces `levels.shadow` with `levels.reward_roles`;
 `levels.announce` alone governs the announcements. `shadow` off becomes `reward_roles` on, announcements as
@@ -83,8 +76,8 @@ only once an administrator turns *Attachment copies* on ([what that keeps](loggi
 in the old directory aren't taken over: their rows become `failed`. To do:
 
 - Add `--exclude-table-data=attachment_files` to the [backup](#backups), or every dump holds the files.
-- Take `MODLOG_ATTACHMENT_DIR`, its mount and its volume out of your own `compose.yaml` or `.env`; while it is set, each
-  start logs that it is unused. Delete the directory, or the volume: `docker volume rm <project>_attachments`.
+- Take `MODLOG_ATTACHMENT_DIR`, its mount and its volume out of your own `compose.yaml` or `.env`.
+  Delete the directory, or the volume: `docker volume rm <project>_attachments`.
 - The disk of the `pgdata` volume needs the room of `attachment_budget`.
 - PNGs removed with *Remove file* before the upgrade can be copied again when someone posts them: they are now kept [as
   WebP](logging.md#attachment-copies), which has another SHA-256.

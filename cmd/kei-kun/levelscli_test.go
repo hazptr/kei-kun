@@ -62,7 +62,7 @@ func TestLevelsCommandOffline(t *testing.T) {
 // reaches the lowest reward and prints the count; --member queues that member.
 func TestLevelsResyncCLI(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, nil)
+	pool, get := cliDB(t)
 	g := db.ID64(testGuild)
 	for _, q := range []string{
 		`INSERT INTO guild_settings (guild_id, grp, value, version) VALUES ($1, 'levels', '{"reward_roles": true}', 1)`,
@@ -114,7 +114,7 @@ func TestLevelsResyncCLIOff(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pool, get := cliDB(t, nil)
+			pool, get := cliDB(t)
 			g := db.ID64(testGuild)
 			for grp, doc := range map[string]string{"levels": tt.levels, "modules": tt.modules} {
 				if doc == "" {
@@ -193,7 +193,7 @@ func amariExport(t *testing.T, guild snowflake.ID, exps ...int64) string {
 // second import is refused (exit 1) without --replace and runs with it.
 func TestLevelsImportAmariCLI(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, nil)
+	pool, get := cliDB(t)
 	file := amariExport(t, testGuild, 1655, 40)
 	code, out, errOut := levelsCLI(t, get, "import-amari", "--dry-run", file)
 	for _, line := range []string{
@@ -247,7 +247,7 @@ func TestLevelsImportAmariCLIRefused(t *testing.T) {
 	t.Parallel()
 	const guild = snowflake.ID(1215000000000000003) // the lock is the database's: a server of this test's own
 	pool, dsn := migratedDB(t)
-	if _, _, err := binding.NewStore(pool).Adopt(t.Context(), guild); err != nil {
+	if _, _, err := binding.NewStore(pool).Bind(t.Context(), guild); err != nil {
 		t.Fatal(err)
 	}
 	get := env(map[string]string{"DATABASE_URL": dsn})

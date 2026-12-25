@@ -147,7 +147,7 @@ func TestSharedLocaleStale(t *testing.T) {
 
 	pool := testdb.Pool(t)
 	ctx := t.Context()
-	_, _, err := Register(ctx, newRegistry(t, pool, guild), SharedSpec(enDE), nil)
+	_, _, err := Register(ctx, newRegistry(t, pool, guild), SharedSpec(enDE))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestSharedLocaleStale(t *testing.T) {
 	}
 	var logs strings.Builder
 	r := NewRegistry(pool, guild, testEnglish(t), slog.New(slog.NewTextHandler(&logs, nil)))
-	live, rep, err := Register(ctx, r, SharedSpec(en), nil)
+	live, rep, err := Register(ctx, r, SharedSpec(en))
 	if err != nil || live == nil || rep.Problems != nil || live.Current().Locale != "en" {
 		t.Fatalf("Register: live %v, %+v, %v", live, rep, err)
 	}

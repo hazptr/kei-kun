@@ -289,8 +289,8 @@ func TestAllOff(t *testing.T) {
 func TestAfterStart(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	load(t, pool, base())
-	set, _ := load(t, pool, base())
+	load(t, pool)
+	set, _ := load(t, pool)
 	doc, err := set.modulesGroup.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +301,7 @@ func TestAfterStart(t *testing.T) {
 		}}); err != nil {
 		t.Fatal(err)
 	}
-	set, _ = load(t, pool, base())
+	set, _ = load(t, pool)
 	const modLog = snowflake.ID(1215000000000000054)
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})}
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -416,7 +416,7 @@ func TestRunsSavedAfterStart(t *testing.T) {
 					started: func(context.Context) { o.add("started"); cancel() },
 				}, nil
 			})
-			_ = p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaAdopt}, func() {})
+			_ = p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaJoin}, func() {})
 			if got := o.get(); len(got) < len(tt.want) || !slices.Equal(got[:len(tt.want)], tt.want) ||
 				tt.startErr != nil && slices.Contains(got, "started") {
 				t.Errorf("steps = %q, want them to begin %q", got, tt.want)
@@ -453,7 +453,7 @@ func TestRestarter(t *testing.T) {
 			},
 		}, nil
 	})
-	err := r.after(p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaAdopt}, func() { o.add("stop") }),
+	err := r.after(p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaJoin}, func() { o.add("stop") }),
 		slog.New(slog.DiscardHandler))
 	if !errors.Is(err, errRestart) || exitRestart != 75 {
 		t.Errorf("run = %v, want errRestart (exit %d)", err, exitRestart)
@@ -525,9 +525,9 @@ func TestRestartHangs(t *testing.T) {
 func TestModesView(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	load(t, pool, base())
+	load(t, pool)
 	setStored(t, pool, settings.ModulesGroup, `{"antispam": "shadow", "levels": "loud", "bogus": "on"}`)
-	set, _ := load(t, pool, base())
+	set, _ := load(t, pool)
 	set.modes = allModes(core.ModeOff) // as the bot started, before the change
 	text := testText(t)
 	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), text, slog.New(slog.DiscardHandler))

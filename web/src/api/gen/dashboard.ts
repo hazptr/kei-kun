@@ -353,7 +353,7 @@ export const BindingBound = "bound"; // bound by the first eligible join
 /**
  * Binding log actions.
  */
-export const BindingAdopted = "adopted"; // adopted from GUILD_ID
+export const BindingAdopted = "adopted"; // from the environment, by earlier versions
 /**
  * Binding log actions.
  */

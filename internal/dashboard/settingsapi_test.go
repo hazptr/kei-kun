@@ -74,11 +74,11 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	t.Helper()
 	pool := testdb.Pool(t)
 	reg := settings.NewRegistry(pool, testGuild, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
-	live, _, err := settings.Register(t.Context(), reg, sectionSpec(), nil)
+	live, _, err := settings.Register(t.Context(), reg, sectionSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(i18ntest.ShippedLocales[settings.LiteralChoice](t)), nil); err != nil {
+	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(i18ntest.ShippedLocales[settings.LiteralChoice](t))); err != nil {
 		t.Fatal(err)
 	}
 	catalog, err := i18n.Load(catalogs)

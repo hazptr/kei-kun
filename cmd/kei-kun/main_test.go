@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -374,8 +373,8 @@ func TestBuildHostDashboard(t *testing.T) {
 }
 
 // TestModulesThroughHost drives the real modlog and antispam modules through the host main
-// builds, with settings seeded from the environment and real shards and the logpost job: a
-// honeypot message bans, opens a case and alerts, and a deleted message is logged with its cached text.
+// builds, with stored settings, real shards and the logpost job: a honeypot message bans, opens a case
+// and alerts, and a deleted message is logged with its cached text.
 func TestModulesThroughHost(t *testing.T) {
 	t.Parallel()
 	const (
@@ -385,12 +384,7 @@ func TestModulesThroughHost(t *testing.T) {
 		mod      = snowflake.ID(1215000000000000054)
 		user     = snowflake.ID(1215000000000000020)
 	)
-	m := base()
-	maps.Copy(m, map[string]string{
-		"HONEYPOT_CHANNEL_ID":  honeypot.String(),
-		"LOG_CHANNEL_MESSAGES": messages.String(), "LOG_CHANNEL_MOD": mod.String(),
-	})
-	cfg, err := LoadConfig(env(m))
+	cfg, err := LoadConfig(env(base()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +394,11 @@ func TestModulesThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), slog.New(logs))
+	put(t, pool, discordtest.GuildID, map[string]string{
+		"antispam": fmt.Sprintf(`{"honeypot_channel": "%d"}`, honeypot),
+		"modlog":   fmt.Sprintf(`{"log_messages": "%d"}`, messages), "shared": fmt.Sprintf(`{"log_mod": "%d"}`, mod),
+	})
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,20 +485,19 @@ func TestNativeActionPosts(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m := base()
-			m["LOG_CHANNEL_MOD"] = modLog.String()
 			log := slog.New(slog.DiscardHandler)
 			pool := testdb.Pool(t)
+			put(t, pool, discordtest.GuildID, map[string]string{"shared": fmt.Sprintf(`{"log_mod": "%d"}`, modLog)})
 			load := func(t *testing.T) botSettings {
 				t.Helper()
 				set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), log),
-					i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), log)
+					i18ntest.ShippedLocales[settings.LiteralChoice](t), log)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return set
 			}
-			cfg, err := LoadConfig(env(m))
+			cfg, err := LoadConfig(env(base()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -551,9 +548,7 @@ func TestShadowThroughHost(t *testing.T) {
 		mod      = snowflake.ID(1215000000000000054)
 		user     = snowflake.ID(1215000000000000020)
 	)
-	m := base()
-	maps.Copy(m, map[string]string{"HONEYPOT_CHANNEL_ID": honeypot.String(), "LOG_CHANNEL_MOD": mod.String()})
-	cfg, err := LoadConfig(env(m))
+	cfg, err := LoadConfig(env(base()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +558,10 @@ func TestShadowThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), slog.New(logs))
+	put(t, pool, discordtest.GuildID, map[string]string{
+		"antispam": fmt.Sprintf(`{"honeypot_channel": "%d"}`, honeypot), "shared": fmt.Sprintf(`{"log_mod": "%d"}`, mod),
+	})
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}

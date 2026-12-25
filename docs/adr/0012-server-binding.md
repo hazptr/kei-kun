@@ -664,3 +664,8 @@ after production has started with 3a.
   one may add a listener; `RequestMembersWithQuery` takes whether to ask for presences (`false` here).
 - 2026-12-24: a gateway that fails to open no longer ends the start, in setup mode or bound: `gwwatch` restarts
   the bot after 5 minutes ([ADR 0014](0014-action-queue.md#10-the-gateway-and-disgo)).
+- 2026-12-25: **`GUILD_ID` is no longer read**, nor the environment variables that seeded settings (§3, §5): every
+  deployment is bound and has its settings stored. `adopt`, `Store.Adopt` and `seedEnv` are gone; a server is bound
+  by a join only, and `via = 'adopt'` and the log's `adopted` stay for the rows that have them. The check §5 kept for
+  a set `GUILD_ID` with nothing stored isn't built either: the bot starts whatever the variable holds, in setup mode
+  when nothing is stored.

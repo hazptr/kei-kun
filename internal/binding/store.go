@@ -21,7 +21,7 @@ type Via string
 // How a binding was made.
 const (
 	ViaJoin  Via = "join"  // the first eligible join
-	ViaAdopt Via = "adopt" // GUILD_ID of an existing deployment
+	ViaAdopt Via = "adopt" // stored by versions that took the server from the environment
 )
 
 // Binding is the bound server.
@@ -30,7 +30,7 @@ type Binding struct {
 	Via   Via
 }
 
-// storeAttempts bounds Bind and Adopt when a conflicting binding is gone before it can be read
+// storeAttempts bounds Bind when a conflicting binding is gone before it can be read
 // (an unbind in between).
 const storeAttempts = 3
 
@@ -56,27 +56,15 @@ func (s *Store) Load(ctx context.Context) (Binding, bool, error) {
 	return readBinding(ctx, s.pool)
 }
 
-// Bind binds guild after a join, logging it as bound, unless a binding exists. It returns the
-// stored binding (guild's, or one stored before) and whether this call stored it.
-func (s *Store) Bind(ctx context.Context, guild snowflake.ID) (Binding, bool, error) {
-	return s.store(ctx, guild, ViaJoin, actionBound)
-}
-
-// Adopt binds guild from GUILD_ID, logging it as adopted, unless a binding exists. It returns
-// what Bind does.
-func (s *Store) Adopt(ctx context.Context, guild snowflake.ID) (Binding, bool, error) {
-	return s.store(ctx, guild, ViaAdopt, actionAdopted)
-}
-
 // inTx runs fn in a read committed transaction: each statement sees the rows committed before
 // it began, so a read after a conflicting insert sees the writer that won.
 func (s *Store) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn) //nolint:wrapcheck // callers wrap
 }
 
-// store inserts the binding and its log row in one transaction, or reads the binding that
-// conflicted.
-func (s *Store) store(ctx context.Context, guild snowflake.ID, via Via, action string) (Binding, bool, error) {
+// Bind binds guild after a join, logging it as bound, unless a binding exists, in one
+// transaction. It returns the stored binding (guild's, or one stored before) and whether this call stored it.
+func (s *Store) Bind(ctx context.Context, guild snowflake.ID) (Binding, bool, error) {
 	if guild == 0 {
 		return Binding{}, false, errNoGuild
 	}
@@ -86,7 +74,7 @@ func (s *Store) store(ctx context.Context, guild snowflake.ID, via Via, action s
 		for range storeAttempts {
 			var ok bool
 			var err error
-			if b, inserted, ok, err = s.attempt(ctx, tx, guild, via, action); err != nil || ok {
+			if b, inserted, ok, err = s.attempt(ctx, tx, guild); err != nil || ok {
 				return err
 			}
 		}
@@ -101,14 +89,13 @@ func (s *Store) store(ctx context.Context, guild snowflake.ID, via Via, action s
 // attempt inserts the binding and its log row, or reads the binding that conflicted. It
 // returns the binding, whether it inserted it, and false when the conflicting binding is gone
 // before the read.
-func (s *Store) attempt(ctx context.Context, tx pgx.Tx, guild snowflake.ID, via Via, action string,
-) (Binding, bool, bool, error) {
-	b, inserted, err := insertBinding(ctx, tx, guild, via)
+func (s *Store) attempt(ctx context.Context, tx pgx.Tx, guild snowflake.ID) (Binding, bool, bool, error) {
+	b, inserted, err := insertBinding(ctx, tx, guild)
 	switch {
 	case err != nil:
 		return Binding{}, false, false, err
 	case inserted:
-		if logErr := insertLog(ctx, tx, action, guild); logErr != nil {
+		if logErr := insertLog(ctx, tx, actionBound, guild); logErr != nil {
 			return Binding{}, false, false, logErr
 		}
 		return b, true, true, nil

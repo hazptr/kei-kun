@@ -26,18 +26,6 @@ const (
 	ActionTimeout Action = "timeout"
 )
 
-// ParseHoneypotAction validates the HONEYPOT_ACTION setting.
-func ParseHoneypotAction(s string) (Action, error) {
-	switch Action(strings.ToLower(strings.TrimSpace(s))) {
-	case "", ActionBan:
-		return ActionBan, nil
-	case ActionSoftban:
-		return ActionSoftban, nil
-	default:
-		return ActionNone, fmt.Errorf("honeypot action %q: want ban or softban", s)
-	}
-}
-
 // Author describes who sent a message, as far as anti-spam cares.
 type Author struct {
 	Bot    bool // bot account or webhook

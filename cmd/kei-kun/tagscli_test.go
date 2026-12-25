@@ -73,7 +73,7 @@ func TestTagsCommandOffline(t *testing.T) {
 
 func TestTagsImportCLI(t *testing.T) {
 	t.Parallel()
-	_, get := cliDB(t, nil)
+	_, get := cliDB(t)
 	// A Carl snapshot as the browser script saves it: the server's text kept in body_raw.
 	raw := `{"guild_roles": [], "channels": [], "tags": [
 		{"name": "guide", "content": "{delete}\nRead the guide {if({user(id)} != {target(id)}):<@{target(id)}>}", "embed": "{}",

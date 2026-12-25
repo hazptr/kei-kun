@@ -375,7 +375,7 @@ func TestFailuresAfterBind(t *testing.T) {
 			o := &order{}
 			gw := &gatewayFake{o: o}
 			p := testProcess(o, gw, tt.unbound, tt.build(o))
-			err := p.run(t.Context(), binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaAdopt}, func() {})
+			err := p.run(t.Context(), binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaJoin}, func() {})
 			if err == nil || err.Error() != tt.err {
 				t.Errorf("run = %v, want %q", err, tt.err)
 			}
@@ -505,7 +505,7 @@ func TestSetupSequence(t *testing.T) {
 		client.EventManager.DispatchEvent(&events.Ready{GenericEvent: events.NewGenericEvent(client, 0, 0)})
 		client.EventManager.DispatchEvent(join())
 	}}
-	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log, nil, presence)
+	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, nil, log, nil, presence)
 	built := make(chan binding.Binding, 1)
 	p := process{
 		open: gw, gateway: gw, rest: client.Rest, pool: poolStep{o: o}, log: log, store: binding.NewStore(pool),

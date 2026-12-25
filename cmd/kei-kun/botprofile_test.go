@@ -160,7 +160,7 @@ func TestHostNeedsPresence(t *testing.T) {
 // description waits for.
 func TestSharedRevision(t *testing.T) {
 	t.Parallel()
-	set, _ := load(t, testdb.Pool(t), base())
+	set, _ := load(t, testdb.Pool(t))
 	revision := sharedRevision(set)
 	before := revision()
 	g, ok := set.registry.Group("shared")
@@ -181,9 +181,9 @@ func TestSharedRevision(t *testing.T) {
 func TestStoredProfileInvalid(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	load(t, pool, base())
+	load(t, pool)
 	setStored(t, pool, "shared", `{"bot_status_type": "streaming", "bot_status_text": "x", "bot_description": "x"}`)
-	set, _ := load(t, pool, base())
+	set, _ := load(t, pool)
 	if set.shared.src != nil || len(set.shared.problems) != 1 || set.shared.problems[0].Field() != "shared.bot_status_type" {
 		t.Fatalf("shared = %+v", set.shared)
 	}

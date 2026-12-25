@@ -145,7 +145,7 @@ func TestSavedCommandsUpgraded(t *testing.T) {
 	up, _ := savedCommandsMigration(t)
 	put(t, pool, testGuild, map[string]string{"mod": `{"saved_timeouts": [` + calmTimeout + `]}`})
 	runSQL(t, pool, up)
-	set, _ := load(t, pool, map[string]string{})
+	set, _ := load(t, pool)
 	if set.mod.src == nil {
 		t.Fatalf("mod down: %v", set.mod.problems)
 	}
@@ -327,7 +327,8 @@ func TestSavedCommandsRestore(t *testing.T) {
 // TestCLISavedCommands: the CLI knows the setting by its new name only.
 func TestCLISavedCommands(t *testing.T) {
 	t.Parallel()
-	_, get := cliDB(t, map[string]string{})
+	pool, get := cliDB(t)
+	load(t, pool)
 	if code, out, errOut := cli(t, get, "set", "mod", "saved_timeouts", "name=calm duration=1h"); code == 0 || !strings.Contains(out+errOut, "saved_timeouts") {
 		t.Errorf("set saved_timeouts = %d, %q, %q", code, out, errOut)
 	}

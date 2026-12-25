@@ -702,3 +702,6 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   names the keys the group no longer has under "Not restored", and the ones a later upgrade brought into it, which stay
   as they are instead of taking their default. The `settings.Shadow` builtin (§9), its section `mode`, `FieldInfo.Shadow`
   and its rules in `CheckSpec` are gone: a module's mode is its only switch. `shared` keeps `log_mod`.
+- 2026-12-25: **no environment seeds**. `settings.Register(ctx, r, spec)` stores the spec's defaults for a group
+  without a row; the seed functions, `Registry.Stored`, `Registered.Differs` and `Registered.SeedErr` are gone, with the
+  warnings about variables. Revision 1 keeps `via = 'seed'`.

@@ -1,6 +1,6 @@
 // Package duration reads and writes the bot's duration text: Go's syntax plus d (days) and w
-// (weeks). Settings store it, the CLI and the dashboard read and print it, environment seeds
-// and messages use it. A leaf package: it imports only the standard library.
+// (weeks). Settings store it, the CLI and the dashboard read and print it, messages use it. A leaf
+// package: it imports only the standard library.
 package duration
 
 import (

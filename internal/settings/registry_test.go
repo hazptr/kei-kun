@@ -5,10 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 
@@ -125,33 +123,6 @@ func TestApplyPatch(t *testing.T) {
 	}
 	if string(stored["count"]) != "4" || len(stored) != 3 {
 		t.Errorf("applyPatch changed the stored document: %v", stored)
-	}
-}
-
-func TestDiffers(t *testing.T) {
-	t.Parallel()
-	s := sampleSpec()
-	seed := sampleDefault()
-	seed.Wait = time.Hour
-	seed.Room = 7
-	tests := []struct {
-		name, stored string
-		want         []string
-	}{
-		{"absent keys are defaults", `{}`, []string{"wait", "room"}},
-		{"same values written differently", `{"wait": "60m", "room": "7"}`, nil},
-		{"stored differs", `{"wait": "1h", "room": "8", "count": 4}`, []string{"count", "room"}},
-		{"broken stored value differs", `{"wait": "1h", "room": "7", "name": 5}`, []string{"name"}},
-		{"unknown keys don't count", `{"wait": "1h", "room": "7", "old": 1}`, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := differs(s, parseDoc(t, tt.stored), seed)
-			if err != nil || !slices.Equal(got, tt.want) {
-				t.Errorf("differs = %v (err %v), want %v", got, err, tt.want)
-			}
-		})
 	}
 }
 

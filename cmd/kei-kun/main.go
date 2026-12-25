@@ -171,9 +171,6 @@ func run() error {
 		return fmt.Errorf("config: %w", err)
 	}
 	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version))
-	if os.Getenv("MODLOG_ATTACHMENT_DIR") != "" {
-		log.Warn("MODLOG_ATTACHMENT_DIR no longer used: attachment copies are in the database, the directory can be deleted")
-	}
 	// The catalogs are loaded once: the settings groups' text resolves from their English, and
 	// the dashboard renders in each request's locale.
 	catalog, err := i18n.Load(locales.FS)
@@ -200,9 +197,9 @@ func run() error {
 		return migErr
 	}
 	store := binding.NewStore(pool)
-	b, bound, err := adopt(ctx, store, os.Getenv, log)
+	b, bound, err := store.Load(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("load binding: %w", err)
 	}
 	limiter, watch := newRateLimiter(log), gwwatch.New(log)
 	client, guard, presence, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, watch, log)
@@ -217,7 +214,7 @@ func run() error {
 	defer open.Close()
 	p := process{
 		open: open, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
-		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, restart, log,
+		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, restart, log,
 			noRetryREST(cfg.Token, client.Rest, limiter, log), presence),
 	}
 	if !bound {

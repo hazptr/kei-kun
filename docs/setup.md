@@ -115,7 +115,7 @@ bot's role above every role it may act on and above every level reward role. A r
 above the bot's, managed by an integration, or deleted is skipped and named in the `levels` health
 ([levels.md](levels.md#role-rewards)).
 
-`ANTISPAM_ALERT_ROLE_ID` only notifies when the role is mentionable (*Allow anyone to @mention this
+Anti-spam's *Alert role* only notifies when the role is mentionable (*Allow anyone to @mention this
 role*) or the bot has Mention Everyone; otherwise duplicate-spam alerts are posted without the ping.
 
 ## Configuration

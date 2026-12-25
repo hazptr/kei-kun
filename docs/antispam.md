@@ -60,15 +60,15 @@ A message in the honeypot channel goes only to the honeypot check, never to the 
 
 ## Honeypot channel
 
-Set `HONEYPOT_CHANNEL_ID` to a channel no real member has a reason to post in. Any checked message there,
-or in a thread or forum post under it, triggers `HONEYPOT_ACTION`. Threads are recognised from the
+Set `honeypot_channel` to a channel no real member has a reason to post in. Any checked message there,
+or in a thread or forum post under it, triggers `honeypot_action`. Threads are recognised from the
 channel cache, which Discord fills as threads are created, unarchived or listed on connect: a message in
 an archived thread the bot hasn't seen since it connected counts as the thread's own channel, not the
 honeypot, unless the thread was unarchived before the message arrived.
 
 | Step | Live | Shadow |
 |---|---|---|
-| 1 | Ban the author, deleting `HONEYPOT_DELETE_MESSAGES` of their history. Audit-log reason: `Honeypot: message in honeypot channel`. | nothing |
+| 1 | Ban the author, deleting `honeypot_delete_messages` of their history. Audit-log reason: `Honeypot: message in honeypot channel`. | nothing |
 | 2 | `softban` only: lift the ban straight away (reason `Honeypot: softban, ban lifted`). | nothing |
 | 2a | Message posted through a user-installed app: delete it (same reason), since the ban's deleted history covers only the member's own messages. | nothing |
 | 3 | If the ban succeeded: open a case (action `ban`/`softban`, source `antispam`, moderator = the bot, `extra.honeypot_message_id`). If a softban's unban failed, the member stays banned and the case says `ban`. | nothing |
@@ -223,16 +223,16 @@ Every checked message outside the honeypot is reduced to a set of **keys**:
 
 - **Text**: the content normalised (Unicode NFKC, lower case, invisible format characters such as
   zero-width spaces and direction marks removed, runs of whitespace collapsed to one space, trimmed).
-  Counted only if at least `DUPLICATE_MIN_TEXT_LENGTH` characters long.
+  Counted only if at least `duplicate_min_text_length` characters long.
   Normalising stops at 1024 characters: a longer text is keyed by those and a hash of the rest of the
   original content, so past that point copies match only if byte-identical, and it always counts.
 - **Attachments**, one key each, always counted. Images are fingerprinted by size, dimensions and
   Discord's thumbhash placeholder (so a re-upload under another name matches); other files by size,
   content type and lower-cased file name. Files are never downloaded.
 
-The detector keeps, per user and in memory, the keys of their posts from the last `DUPLICATE_WINDOW`
+The detector keeps, per user and in memory, the keys of their posts from the last `duplicate_window`
 (by message timestamp, inclusive at the edge; events arriving out of order are handled). When any one
-key has been posted in `DUPLICATE_CHANNELS` or more distinct channels within the window, the run
+key has been posted in `duplicate_channels` or more distinct channels within the window, the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
 
 While the run's action is queued or running, and for a minute after it (on the bot's clock), any
@@ -246,10 +246,10 @@ On a trigger:
 
 | Step | Live | Shadow |
 |---|---|---|
-| 1 | Time the author out for `DUPLICATE_TIMEOUT`, unless a timeout of theirs ends later. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
+| 1 | Time the author out for `duplicate_timeout`, unless a timeout of theirs ends later. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
 | 2 | If the timeout succeeded: open a `timeout` case (source `antispam`, `expires_at` set). | nothing |
 | 3 | Delete every tracked copy carrying the key (including repeats in the same channel), whether or not the timeout worked. | nothing |
-| 4 | Post an alert to the mod log channel, pinging `ANTISPAM_ALERT_ROLE_ID` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (Shadow)`, no ping |
+| 4 | Post an alert to the mod log channel, pinging `alert_role` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (Shadow)`, no ping |
 
 The alert shows the sender (name escaped), the triggering message's text (up to 3000 characters, 2400 with a case), the
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
@@ -268,7 +268,7 @@ restart.
 
 The detector holds at most 100 000 posts (keys stored as 64-bit hashes; ~22 MiB at the bound). Past
 that it forgets the oldest post whoever sent it, so under a flood the effective window is shorter
-than `DUPLICATE_WINDOW` (about 33 s at 3000 posts a second). Each post forgotten while still inside
+than `duplicate_window` (about 33 s at 3000 posts a second). Each post forgotten while still inside
 the window is counted (*Messages forgotten early*), warned about at most once a minute (`duplicate detector
 full, oldest posts forgotten`) and makes health Degraded for a minute (`Too many messages: duplicates
 checked over 33 s only`). The burst claims (late copies, honeypot repeats) keep at most 16 384 settled claims (~6 MiB); past
@@ -450,13 +450,9 @@ and the list, whoever has only `settings.antispam` could have the bot ban or tim
 
 ## Configuration
 
-`HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
-`DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`;
-alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). The honeypot notice's `honeypot_notice` and
-`honeypot_notice_*` have no variable: set them on the dashboard or with the CLI. These variables
-seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
-`access` group's Staff, which `antispam.exempt` names by default); after that the database holds
-them. Details and limits: [configuration.md](configuration.md).
+The `antispam` settings group; alerts go to the mod log (`shared.log_mod`), and `antispam.exempt` in the
+`access` group says who is skipped (Staff by default). Keys, defaults and limits:
+[configuration.md](configuration.md).
 
 ## Required permissions
 

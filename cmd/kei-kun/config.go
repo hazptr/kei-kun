@@ -6,24 +6,20 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
-	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
-	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 // Config is the process configuration, read from the environment at every start (see
 // .env.example). The settings groups live in the database (ADR 0004), the server in the binding
-// (ADR 0012; GUILD_ID is read by adopt alone).
+// (ADR 0012).
 type Config struct {
 	Token       string
 	DatabaseURL string
@@ -101,46 +97,6 @@ func valueErr(err error) error {
 	return err
 }
 
-// parseID parses one ID: a decimal snowflake from 1 to math.MaxInt64 (the database's BIGINT).
-// 0 is refused rather than read as unset, so an ID variable that is set always counts.
-func parseID(s string) (snowflake.ID, error) {
-	id, err := snowflake.Parse(s)
-	switch {
-	case err != nil:
-		return 0, fmt.Errorf("not an ID: %w", valueErr(err))
-	case id == 0:
-		return 0, errors.New("0: not an ID (empty for none)")
-	case uint64(id) > math.MaxInt64:
-		return 0, fmt.Errorf("above the largest ID (%d)", int64(math.MaxInt64))
-	}
-	return id, nil
-}
-
-func (r *envReader) id(key string) snowflake.ID {
-	v := r.str(key, "")
-	if v == "" {
-		return 0
-	}
-	id, err := parseID(v)
-	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
-	}
-	return id
-}
-
-func (r *envReader) ids(key string) []snowflake.ID {
-	var out []snowflake.ID
-	for _, f := range strings.FieldsFunc(r.str(key, ""), func(c rune) bool { return c == ',' || c == ' ' }) {
-		id, err := parseID(f)
-		if err != nil {
-			r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
-			continue
-		}
-		out = append(out, id)
-	}
-	return out
-}
-
 func (r *envReader) boolean(key string, def bool) bool {
 	v := r.str(key, "")
 	if v == "" {
@@ -153,37 +109,7 @@ func (r *envReader) boolean(key string, def bool) bool {
 	return b
 }
 
-func (r *envReader) integer(key string, def int) int {
-	v := r.str(key, "")
-	if v == "" {
-		return def
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil {
-		// The default keeps settings validation from reporting the variable a second time.
-		r.errs = append(r.errs, fmt.Errorf("%s: want a whole number: %w", key, valueErr(err)))
-		return def
-	}
-	return n
-}
-
-func (r *envReader) duration(key string, def time.Duration) time.Duration {
-	v := r.str(key, "")
-	if v == "" {
-		return def
-	}
-	d, err := duration.Parse(v)
-	if err != nil {
-		// As in integer: the default keeps validation from reporting it again. Parse's error
-		// quotes the value, so it is left out.
-		r.errs = append(r.errs, fmt.Errorf("%s: not a duration (like 90s, 10m, 1d)", key))
-		return def
-	}
-	return d
-}
-
-// LoadConfig reads the process configuration through get (os.Getenv in production). The
-// settings groups are read from the database; their variables only seed it (seed.go).
+// LoadConfig reads the process configuration through get (os.Getenv in production).
 func LoadConfig(get func(string) string) (Config, error) {
 	r := &envReader{get: get}
 	c := Config{

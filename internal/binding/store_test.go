@@ -58,21 +58,6 @@ func rejectLog(tb testing.TB, pool *pgxpool.Pool) {
 	}
 }
 
-// writer is Bind or Adopt.
-type writer struct {
-	name   string
-	via    Via
-	action string
-	write  func(s *Store, ctx context.Context, g snowflake.ID) (Binding, bool, error)
-}
-
-func writers() []writer {
-	return []writer{
-		{"Bind", ViaJoin, actionBound, (*Store).Bind},
-		{"Adopt", ViaAdopt, actionAdopted, (*Store).Adopt},
-	}
-}
-
 func TestLoadUnbound(t *testing.T) {
 	t.Parallel()
 	if b, ok := load(t, NewStore(testdb.Pool(t))); ok || b != (Binding{}) {
@@ -80,79 +65,89 @@ func TestLoadUnbound(t *testing.T) {
 	}
 }
 
-func TestWriteOneTransaction(t *testing.T) {
+func TestBindOneTransaction(t *testing.T) {
 	t.Parallel()
-	for _, w := range writers() {
-		t.Run(w.name, func(t *testing.T) {
-			t.Parallel()
-			pool := testdb.Pool(t)
-			s := NewStore(pool)
-			b, inserted, err := w.write(s, t.Context(), 7)
-			want := Binding{Guild: 7, Via: w.via}
-			if err != nil || !inserted || b != want {
-				t.Errorf("%s = %+v, %v, %v; want %+v, inserted", w.name, b, inserted, err, want)
-			}
-			if got, ok := load(t, s); !ok || got != want {
-				t.Errorf("Load = %+v, %v", got, ok)
-			}
-			if got := logRows(t, pool); !slices.Equal(got, []logRow{{w.action, 7}}) {
-				t.Errorf("log = %+v", got)
-			}
-			// now() is the transaction's start: equal times mean one transaction.
-			var boundAt, at time.Time
-			if err := pool.QueryRow(t.Context(), `SELECT b.bound_at, l.at FROM binding b, binding_log l`).Scan(&boundAt, &at); err != nil {
-				t.Fatal(err)
-			}
-			if !boundAt.Equal(at) {
-				t.Errorf("bound_at %v, log at %v: not one transaction", boundAt, at)
-			}
-		})
+	pool := testdb.Pool(t)
+	s := NewStore(pool)
+	b, inserted, err := s.Bind(t.Context(), 7)
+	want := Binding{Guild: 7, Via: ViaJoin}
+	if err != nil || !inserted || b != want {
+		t.Errorf("Bind = %+v, %v, %v; want %+v, inserted", b, inserted, err, want)
+	}
+	if got, ok := load(t, s); !ok || got != want {
+		t.Errorf("Load = %+v, %v", got, ok)
+	}
+	if got := logRows(t, pool); !slices.Equal(got, []logRow{{actionBound, 7}}) {
+		t.Errorf("log = %+v", got)
+	}
+	// now() is the transaction's start: equal times mean one transaction.
+	var boundAt, at time.Time
+	if err := pool.QueryRow(t.Context(), `SELECT b.bound_at, l.at FROM binding b, binding_log l`).Scan(&boundAt, &at); err != nil {
+		t.Fatal(err)
+	}
+	if !boundAt.Equal(at) {
+		t.Errorf("bound_at %v, log at %v: not one transaction", boundAt, at)
 	}
 }
 
-func TestWriteLogFails(t *testing.T) {
+func TestBindLogFails(t *testing.T) {
 	t.Parallel()
-	for _, w := range writers() {
-		t.Run(w.name, func(t *testing.T) {
-			t.Parallel()
-			pool := testdb.Pool(t)
-			rejectLog(t, pool)
-			s := NewStore(pool)
-			if b, inserted, err := w.write(s, t.Context(), 7); err == nil || inserted || b != (Binding{}) {
-				t.Errorf("%s = %+v, %v, %v; want an error", w.name, b, inserted, err)
-			}
-			if b, ok := load(t, s); ok {
-				t.Errorf("binding left behind: %+v", b)
-			}
-		})
+	pool := testdb.Pool(t)
+	rejectLog(t, pool)
+	s := NewStore(pool)
+	if b, inserted, err := s.Bind(t.Context(), 7); err == nil || inserted || b != (Binding{}) {
+		t.Errorf("Bind = %+v, %v, %v; want an error", b, inserted, err)
+	}
+	if b, ok := load(t, s); ok {
+		t.Errorf("binding left behind: %+v", b)
+	}
+}
+
+// adopted stores a binding the way versions that took the server from the environment did.
+func adopted(tb testing.TB, pool *pgxpool.Pool, guild int64) {
+	tb.Helper()
+	if _, err := pool.Exec(tb.Context(), `WITH l AS (INSERT INTO binding_log (action, guild_id) VALUES ('adopted', $1))
+		INSERT INTO binding (guild_id, via) VALUES ($1, 'adopt')`, guild); err != nil {
+		tb.Fatal(err)
 	}
 }
 
 func TestStoredBindingWins(t *testing.T) {
 	t.Parallel()
-	for _, first := range writers() {
-		for _, again := range writers() {
-			t.Run(first.name+" then "+again.name, func(t *testing.T) {
-				t.Parallel()
-				pool := testdb.Pool(t)
-				s := NewStore(pool)
-				want, _, err := first.write(s, t.Context(), 1)
-				if err != nil {
-					t.Fatal(err)
+	for _, tc := range []struct {
+		name  string
+		store func(t *testing.T, s *Store, pool *pgxpool.Pool)
+		via   Via
+	}{
+		{"bound", func(t *testing.T, s *Store, _ *pgxpool.Pool) {
+			t.Helper()
+			if _, _, err := s.Bind(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+		}, ViaJoin},
+		{"adopted", func(t *testing.T, _ *Store, pool *pgxpool.Pool) {
+			t.Helper()
+			adopted(t, pool, 1)
+		}, ViaAdopt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pool := testdb.Pool(t)
+			s := NewStore(pool)
+			tc.store(t, s, pool)
+			want := Binding{Guild: 1, Via: tc.via}
+			for _, g := range []snowflake.ID{2, 1} {
+				if got, inserted, err := s.Bind(t.Context(), g); err != nil || inserted || got != want {
+					t.Errorf("Bind %d = %+v, %v, %v; want %+v, not inserted", g, got, inserted, err, want)
 				}
-				for _, g := range []snowflake.ID{2, 1} {
-					if got, inserted, err := again.write(s, t.Context(), g); err != nil || inserted || got != want {
-						t.Errorf("second write of %d = %+v, %v, %v; want %+v, not inserted", g, got, inserted, err, want)
-					}
-				}
-				if got, ok := load(t, s); !ok || got != want {
-					t.Errorf("Load = %+v, %v; want %+v", got, ok, want)
-				}
-				if got := logRows(t, pool); len(got) != 1 {
-					t.Errorf("log = %+v, want the first write only", got)
-				}
-			})
-		}
+			}
+			if got, ok := load(t, s); !ok || got != want {
+				t.Errorf("Load = %+v, %v; want %+v", got, ok, want)
+			}
+			if got := logRows(t, pool); len(got) != 1 {
+				t.Errorf("log = %+v, want the first write only", got)
+			}
+		})
 	}
 }
 
@@ -200,7 +195,7 @@ func TestBindConflictGone(t *testing.T) {
 			t.Parallel()
 			pool := testdb.Pool(t)
 			s := NewStore(pool)
-			if _, _, err := s.Adopt(t.Context(), 1); err != nil {
+			if _, _, err := s.Bind(t.Context(), 1); err != nil {
 				t.Fatal(err)
 			}
 			calls := 0
@@ -231,8 +226,8 @@ func TestBindConflictGone(t *testing.T) {
 			if !errors.Is(err, errUnsettled) {
 				t.Errorf("Bind = %v; want errUnsettled", err)
 			}
-			if got, ok := load(t, s); !ok || got != (Binding{Guild: 1, Via: ViaAdopt}) {
-				t.Errorf("after the failed Bind: Load = %+v, %v; want the adopted binding", got, ok)
+			if got, ok := load(t, s); !ok || got != (Binding{Guild: 1, Via: ViaJoin}) {
+				t.Errorf("after the failed Bind: Load = %+v, %v; want the first binding", got, ok)
 			}
 		})
 	}
@@ -242,10 +237,8 @@ func TestGuildZero(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	s := NewStore(pool)
-	for _, w := range writers() {
-		if _, _, err := w.write(s, t.Context(), 0); !errors.Is(err, errNoGuild) {
-			t.Errorf("%s(0) = %v", w.name, err)
-		}
+	if _, _, err := s.Bind(t.Context(), 0); !errors.Is(err, errNoGuild) {
+		t.Errorf("Bind(0) = %v", err)
 	}
 	if _, _, err := s.Unbind(t.Context(), 0); !errors.Is(err, errNoGuild) {
 		t.Errorf("Unbind(0) = %v", err)
@@ -318,16 +311,14 @@ func TestBindAfterUnbind(t *testing.T) {
 	pool := testdb.Pool(t)
 	s := NewStore(pool)
 	ctx := t.Context()
-	if _, _, err := s.Adopt(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
+	adopted(t, pool, 1)
 	if _, found, err := s.Unbind(ctx, 1); err != nil || !found {
 		t.Fatalf("Unbind = %v, %v", found, err)
 	}
 	if b, inserted, err := s.Bind(ctx, 2); err != nil || !inserted || b != (Binding{Guild: 2, Via: ViaJoin}) {
 		t.Errorf("Bind after Unbind = %+v, %v, %v", b, inserted, err)
 	}
-	want := []logRow{{actionAdopted, 1}, {actionUnbound, 1}, {actionBound, 2}}
+	want := []logRow{{"adopted", 1}, {actionUnbound, 1}, {actionBound, 2}}
 	if got := logRows(t, pool); !slices.Equal(got, want) {
 		t.Errorf("log = %+v, want %+v", got, want)
 	}

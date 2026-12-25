@@ -654,8 +654,7 @@ module:
 8. `main`: a field in `botSettings`; in `buildHost`, a group with problems registers
    `settings.Unavailable(name, problems)` instead of the module (with `shared`'s problems too if it
    takes `core.Source[core.Shared]`).
-9. One entry in `main`'s `settingsList` (`cmd/kei-kun/settings.go`): the spec, a nil seed (no env
-   seed: the defaults) and the `botSettings` field. The bot registers it from there and the CLI
+9. One entry in `main`'s `settingsList` (`cmd/kei-kun/settings.go`): the spec and the `botSettings` field. The bot registers it from there and the CLI
    (`kei-kun settings`) describes it from there; neither it nor the dashboard page needs further code.
 10. Document the keys in `docs/<feature>.md`; records staff manage get their own table instead.
 

@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,14 +56,6 @@ func (r *Registry) Group(name string) (*Group, bool) {
 		}
 	}
 	return nil, false
-}
-
-// Stored reports whether the group named name has a row for the registry's guild, reading the
-// database only: the group need not be added. The bot asks before registering, so a start
-// whose seeds are invalid stores nothing.
-func (r *Registry) Stored(ctx context.Context, name string) (bool, error) {
-	_, ok, err := readRow(ctx, r.pool, r.guild, name)
-	return ok, err
 }
 
 // Since is when the setting key of the group name took the value it has now, by the group's
@@ -176,22 +167,14 @@ type Registered struct {
 	Problems []core.FieldError
 	// Seeded: the group had no row and was seeded now.
 	Seeded bool
-	// Differs lists the keys (spec order) whose value from seed differs from the stored one,
-	// when the row existed already and so seed was ignored: the database wins. The seed's
-	// value may be a default; the caller warns only for keys its environment set.
-	Differs []string
-	// SeedErr is seed's error when the row existed already: nothing needed seeding, so it was
-	// not fatal and Differs is empty.
-	SeedErr error
 }
 
-// Register adds the spec as a group the bot runs on: it loads the group's row, first seeding a
-// missing one from seed (nil: the defaults) as version 1 with its audit row. When the stored
+// Register adds the spec as a group the bot runs on: it loads the group's row, first storing
+// the defaults of a missing one as version 1 with its audit row. When the stored
 // document decodes and validates, live holds it (a stale value, Opts.StaleAsDefault, as its
 // default, logged); otherwise live is nil and rep.Problems says why. err is for the database, a
-// bad spec (CheckSpec, a message missing from the registry's English included), a name added
-// twice, or a seed that fails or doesn't validate when the row is missing (a ValidationError).
-func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed func() (T, error)) (
+// bad spec (CheckSpec, a message missing from the registry's English included), or a name added twice.
+func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T]) (
 	live *Live[T], rep Registered, err error,
 ) {
 	g, impl, err := newGroup(r, s)
@@ -202,26 +185,8 @@ func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed
 	if err != nil {
 		return nil, Registered{}, err
 	}
-	switch {
-	case !ok:
-		var v T
-		cur, v, rep.Seeded, err = seedGroup(ctx, r, s, seed)
-		if err != nil {
-			return nil, Registered{}, err
-		}
-		if !rep.Seeded && seed != nil {
-			// Another process seeded it first, so this seed lost to the stored row too.
-			if rep.Differs, err = differs(s, cur.values, v); err != nil {
-				return nil, Registered{}, err
-			}
-		}
-	case seed != nil:
-		v, serr := seed()
-		if serr != nil {
-			rep.SeedErr = fmt.Errorf("seed settings group %s: %w", s.Name, serr)
-			break
-		}
-		if rep.Differs, err = differs(s, cur.values, v); err != nil {
+	if !ok {
+		if cur, rep.Seeded, err = seedGroup(ctx, r, s); err != nil {
 			return nil, Registered{}, err
 		}
 	}
@@ -250,25 +215,12 @@ func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed
 	return live, rep, nil
 }
 
-// seedGroup writes version 1 of a group from seed (nil: the defaults) and returns the row and
-// the seed's value. If another process seeded it first, the row is that one and seeded false.
-// A seed that doesn't decode back from its document or doesn't validate is a ValidationError,
-// so a value only the decoder refuses (too long, blank, not a choice) is never stored.
-func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed func() (T, error)) (
-	cur row, v T, seeded bool, err error,
-) {
-	v = s.Default()
-	if seed != nil {
-		if v, err = seed(); err != nil {
-			return row{}, v, false, fmt.Errorf("seed settings group %s: %w", s.Name, err)
-		}
-	}
-	values, err := encode(s, v)
+// seedGroup writes version 1 of a group, its defaults, and returns the row. If another process
+// stored it first, the row is that one and seeded false.
+func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T]) (cur row, seeded bool, err error) {
+	values, err := encode(s, s.Default())
 	if err != nil {
-		return row{}, v, false, err
-	}
-	if _, _, _, problems := load(s, values); len(problems) > 0 {
-		return row{}, v, false, fmt.Errorf("seed settings group %s: %w", s.Name, ValidationError{Fields: problems})
+		return row{}, false, err
 	}
 	err = db.InTx(ctx, r.pool, func(tx pgx.Tx) error {
 		cur, seeded, err = seedRow(ctx, tx, r.guild, s.Name, values)
@@ -278,47 +230,20 @@ func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T], see
 		return insertAudit(ctx, tx, r.guild, s.Name, cur, ViaSeed)
 	})
 	if err != nil {
-		return row{}, v, false, fmt.Errorf("seed settings group %s: %w", s.Name, err)
+		return row{}, false, fmt.Errorf("seed settings group %s: %w", s.Name, err)
 	}
 	if seeded {
 		r.log.InfoContext(ctx, "seeded settings group", slog.String("group", s.Name))
-		return cur, v, true, nil
+		return cur, true, nil
 	}
 	cur, ok, err := readRow(ctx, r.pool, r.guild, s.Name)
 	if err != nil {
-		return row{}, v, false, err
+		return row{}, false, err
 	}
 	if !ok {
-		return row{}, v, false, fmt.Errorf("seed settings group %s: row gone after a concurrent seed", s.Name)
+		return row{}, false, fmt.Errorf("seed settings group %s: row gone after a concurrent seed", s.Name)
 	}
-	return cur, v, false, nil
-}
-
-// differs lists the keys, in spec order, where seed's value isn't the stored one. Both sides
-// are compared encoded, so equal values written differently ("60m", "1h0m0s", "1h") match; a key
-// absent from the document stands for its default, and one that doesn't decode differs.
-func differs[T core.Settings](s Spec[T], stored map[string]json.RawMessage, seed T) ([]string, error) {
-	cur, _, _, problems := decode(s, stored) // a stale value is a problem, so it differs
-	broken := make(map[string]bool, len(problems))
-	for _, p := range problems {
-		broken[core.SettingKey(p.Field())] = true
-	}
-	have, err := encode(s, cur)
-	if err != nil {
-		return nil, err
-	}
-	want, err := encode(s, seed)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, f := range s.Fields {
-		key := f.Info().Key
-		if broken[key] || !bytes.Equal(have[key], want[key]) {
-			out = append(out, key)
-		}
-	}
-	return out, nil
+	return cur, false, nil
 }
 
 // Decode reads doc (a group's values, as Doc.Values holds them) as s's type: an absent key keeps

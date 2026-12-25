@@ -403,7 +403,7 @@ func TestRecordsStringsWriteAndHistory(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	reg := NewRegistry(pool, guild+9, testEnglish(t), slog.New(slog.DiscardHandler))
-	if _, rep, err := Register(t.Context(), reg, feedsSpec(), nil); err != nil || len(rep.Problems) != 0 {
+	if _, rep, err := Register(t.Context(), reg, feedsSpec()); err != nil || len(rep.Problems) != 0 {
 		t.Fatalf("Register = %+v, %v", rep, err)
 	}
 	g, _ := reg.Group("feeds")

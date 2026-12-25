@@ -25,7 +25,7 @@ func TestInviteCommandOffline(t *testing.T) {
 		{
 			"no config",
 			[]string{"invite"},
-			map[string]string{"GUILD_ID": "1"},
+			nil,
 			1, "",
 			"kei-kun invite: config: DISCORD_TOKEN is required\nDATABASE_URL is required\n",
 		},
@@ -62,12 +62,12 @@ func TestInviteCommandOffline(t *testing.T) {
 	}
 }
 
-// TestInviteCommand: the link names the bound server, whatever GUILD_ID says; unbound, the setup
+// TestInviteCommand: the link names the bound server; unbound, the setup
 // link and `not bound`; before the migrations, an error.
 func TestInviteCommand(t *testing.T) {
 	t.Parallel()
 	pool, bound := migratedDB(t)
-	if _, _, err := binding.NewStore(pool).Adopt(t.Context(), testGuild); err != nil {
+	if _, _, err := binding.NewStore(pool).Bind(t.Context(), testGuild); err != nil {
 		t.Fatal(err)
 	}
 	_, unbound := migratedDB(t)
@@ -95,7 +95,7 @@ func TestInviteCommand(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out, errOut strings.Builder
-			get := env(map[string]string{"DISCORD_TOKEN": inviteToken, "DATABASE_URL": tt.url, "GUILD_ID": "1"})
+			get := env(map[string]string{"DISCORD_TOKEN": inviteToken, "DATABASE_URL": tt.url})
 			code := command(t.Context(), []string{"invite"}, get, &out, &errOut, time.Now())
 			if code != tt.code || out.String() != tt.out || errOut.String() != tt.err {
 				t.Errorf("command = %d, %q, %q; want %d, %q, %q", code, out.String(), errOut.String(), tt.code, tt.out, tt.err)

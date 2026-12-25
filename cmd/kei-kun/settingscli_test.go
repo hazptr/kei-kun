@@ -93,15 +93,12 @@ func migratedDB(t *testing.T) (*pgxpool.Pool, string) {
 }
 
 // cliDB is a migrated test database for the CLI bound to testGuild, with its environment;
-// the bot's first start seeds it from vars (nil: seeds nothing).
-func cliDB(t *testing.T, vars map[string]string) (*pgxpool.Pool, func(string) string) {
+// no settings group is stored yet (load does what the bot's start does).
+func cliDB(t *testing.T) (*pgxpool.Pool, func(string) string) {
 	t.Helper()
 	pool, dsn := migratedDB(t)
-	if _, _, err := binding.NewStore(pool).Adopt(t.Context(), testGuild); err != nil {
+	if _, _, err := binding.NewStore(pool).Bind(t.Context(), testGuild); err != nil {
 		t.Fatal(err)
-	}
-	if vars != nil {
-		load(t, pool, vars)
 	}
 	return pool, env(map[string]string{"DATABASE_URL": dsn})
 }
@@ -141,7 +138,8 @@ func cliGroup(t *testing.T, pool *pgxpool.Pool, group string) (*settings.Group, 
 // keeps the others.
 func TestCLIForms(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, base())
+	pool, get := cliDB(t)
+	load(t, pool)
 	setStored(t, pool, "filing", `{"forms": [{"form": "example/app/bug.yml"}, {"form": "example/app/idea.yml", "closed_within": "90d"}]}`)
 	code, out, errOut := cli(t, get, "show", "filing")
 	if code != 0 || !strings.Contains(out, `"'example/app/bug.yml' closed_within=0; 'example/app/idea.yml' closed_within=90d"`) {
@@ -165,7 +163,8 @@ func TestCLIForms(t *testing.T) {
 // store, what show and history print about it.
 func TestCLIShowSetResetHistory(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, map[string]string{"HONEYPOT_CHANNEL_ID": "40"})
+	pool, get := cliDB(t)
+	load(t, pool)
 
 	code, out, errOut := cli(t, get, "show")
 	if code != 0 || errOut != "" {
@@ -180,7 +179,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 			t.Errorf("show lacks %q:\n%s", want, out)
 		}
 	}
-	for _, row := range [][]string{{"honeypot_channel", "40", "channel"}, {"staff_roles", `''`, "roles"}} {
+	for _, row := range [][]string{{"honeypot_channel", `''`, "channel"}, {"staff_roles", `''`, "roles"}} {
 		if !hasRow(out, row...) {
 			t.Errorf("show lacks the row %q:\n%s", row, out)
 		}
@@ -226,7 +225,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 		`  honeypot_action: ban -> softban\n  duplicate_window: 30s -> 1h\n` +
 		`revision 1, seed` + stamp +
 		`(  \w+ = .*\n)+$`)
-	if code != 0 || !re.MatchString(out) || !strings.Contains(out, "  honeypot_channel = 40\n") {
+	if code != 0 || !re.MatchString(out) || !strings.Contains(out, "  honeypot_channel = ''\n") {
 		t.Errorf("history = %d:\n%s", code, out)
 	}
 
@@ -249,7 +248,8 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 // problem listed, and the database is left as it was.
 func TestCLIRefused(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, map[string]string{})
+	pool, get := cliDB(t)
+	load(t, pool)
 	tests := []struct {
 		name string
 		args []string
@@ -331,7 +331,8 @@ func (r racingEditor) Load(ctx context.Context) (settings.Doc, error) {
 // nothing and says so.
 func TestCLIConflict(t *testing.T) {
 	t.Parallel()
-	pool, _ := cliDB(t, map[string]string{})
+	pool, _ := cliDB(t)
+	load(t, pool)
 	g, _ := cliGroup(t, pool, "antispam")
 	var out, errOut strings.Builder
 	open := func(context.Context) ([]settingscli.Editor, func(), error) {
@@ -348,10 +349,10 @@ func TestCLIConflict(t *testing.T) {
 }
 
 // TestCLINotStored: a bound server's group with no row yet shows the defaults and refuses
-// writes; with no binding, or before the migrations, every command fails, whatever GUILD_ID says.
+// writes; with no binding, or before the migrations, every command fails.
 func TestCLINotStored(t *testing.T) {
 	t.Parallel()
-	_, get := cliDB(t, nil)
+	_, get := cliDB(t)
 	code, out, _ := cli(t, get, "show", "modlog")
 	if code != 0 || !strings.HasPrefix(out, "modlog (Logging): not stored; defaults:\n") ||
 		!hasRow(out, "message_cache_ttl", "1w", "duration", "default") {
@@ -374,7 +375,7 @@ func TestCLINotStored(t *testing.T) {
 		{"no tables", testdb.URL(t), "kei-kun settings: no binding table (bot not started yet)\n"},
 		{"unbound", unbound, "kei-kun settings: not bound (bot not added yet)\n"},
 	} {
-		get := env(map[string]string{"DATABASE_URL": tt.url, "GUILD_ID": testGuild.String()})
+		get := env(map[string]string{"DATABASE_URL": tt.url})
 		for _, args := range [][]string{{"show"}, {"set", "modlog", "message_cache_ttl", "1h"}, {"history", "modlog"}} {
 			if code, out, errOut := cli(t, get, args...); code != 1 || out != "" || errOut != tt.want {
 				t.Errorf("%s, %v = %d, %q, %q", tt.name, args, code, out, errOut)
@@ -387,7 +388,8 @@ func TestCLINotStored(t *testing.T) {
 // login fails at once with the server's reason.
 func TestCLIConnection(t *testing.T) {
 	t.Parallel()
-	_, get := cliDB(t, map[string]string{})
+	pool, get := cliDB(t)
+	load(t, pool)
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
 		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, modules, antispam, modlog, extensions, extannounce, extlookup, github, filing, tags, levels, mod, emoji)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
@@ -410,7 +412,8 @@ func TestCLIConnection(t *testing.T) {
 // only some of them is refused, and one that fixes all of them is stored.
 func TestCLIFixesInvalidGroup(t *testing.T) {
 	t.Parallel()
-	pool, get := cliDB(t, map[string]string{})
+	pool, get := cliDB(t)
+	load(t, pool)
 	setStored(t, pool, "antispam", `{"duplicate_channels": 1, "honeypot_action": "kick", "legacy": true}`)
 
 	code, out, _ := cli(t, get, "show", "antispam")

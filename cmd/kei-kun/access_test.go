@@ -81,7 +81,8 @@ func TestAccessCheck(t *testing.T) {
 		banner    snowflake.ID = 1215000000000000103
 		banRole   snowflake.ID = 1215000000000000302
 	)
-	pool, _ := cliDB(t, base())
+	pool, _ := cliDB(t)
+	load(t, pool)
 	r := &discordtest.Rest{}
 	r.SetGuild(discord.RestGuild{Guild: discord.Guild{ID: testGuild, OwnerID: owner}, Roles: []discord.Role{
 		{ID: testGuild}, {ID: staffRole}, {ID: banRole, Permissions: discord.PermissionBanMembers},
