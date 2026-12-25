@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Embed } from "@/api/gen/reply";
@@ -225,66 +225,68 @@ describe("embed editor", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add field" }));
   });
 
-  it("offers the server's emoji but in the author and the footer, and none in links", async () => {
-    const all = { title: "t", url: "https://example.org", author: { name: "a" } };
-    const { user } = editor({ ...all, footer: { text: "f" }, fields: [{ name: "n", value: "v" }] });
-    const shows = async (name: string) => {
-      const field = screen.getByLabelText(name);
-      await user.clear(field);
-      await user.type(field, ":smug");
-      await settled();
-      const found = screen.queryByRole("option", { name: ":smug_cat:" }) !== null;
-      await user.clear(field);
-      return found;
+  /** Types `text` in the field `name` as one input: each one draws the whole page again. */
+  async function put(name: string, text: string) {
+    const field = screen.getByLabelText(name);
+    act(() => field.focus());
+    fireEvent.input(field, { target: { value: text }, inputType: "insertText" });
+    await settled();
+  }
+
+  describe("offers", () => {
+    const filled: Embed = {
+      title: "t",
+      url: "https://example.org",
+      author: { name: "a" },
+      footer: { text: "f" },
+      fields: [{ name: "n", value: "v" }],
     };
-    await part("Footer");
-    await user.type(screen.getByRole("textbox", { name: "Title" }), " :smug");
-    await screen.findByRole("option", { name: ":smug_cat:" }); // the emoji are in
-    for (const name of ["Title", "Description", "Field name", "Field value"]) {
-      expect([name, await shows(name)]).toEqual([name, true]);
-    }
-    for (const name of ["Author", "Footer", "Title link", "Author icon link"]) {
-      expect([name, await shows(name)]).toEqual([name, false]);
-    }
-    // Mentions only where Discord shows their names.
-    const mentions = async (name: string, typed = "@help", option = "@Helper") => {
-      const field = screen.getByLabelText(name);
-      await user.type(field, typed);
-      await settled();
-      const found = screen.queryByRole("option", { name: option }) !== null;
-      await user.clear(field);
+    /** Which of the parts named list `option` after `text`. */
+    async function listing(names: readonly string[], text: string, option: string) {
+      editor(filled);
+      await part("Footer");
+      await put("Description", `a ${text}`);
+      await screen.findByRole("option", { name: option }); // the answers are in
+      const found: string[] = [];
+      for (const name of names) {
+        await put(name, text);
+        if (screen.queryByRole("option", { name: option }) !== null) {
+          found.push(name);
+        }
+      }
       return found;
-    };
-    for (const name of ["Description", "Field value"]) {
-      expect([name, await mentions(name)]).toEqual([name, true]);
     }
-    for (const name of ["Title", "Field name", "Author", "Footer", "Title link"]) {
-      expect([name, await mentions(name)]).toEqual([name, false]);
-    }
-    for (const name of ["Title", "Description", "Field name", "Field value"]) {
-      expect([name, await mentions(name, "#he", "help")]).toEqual([name, true]);
-    }
-    for (const name of ["Author", "Footer", "Title link"]) {
-      expect([name, await mentions(name, "#he", "help")]).toEqual([name, false]);
-    }
-    // One button for each text, none for a link.
-    expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);
+    const texts = ["Title", "Description", "Field name", "Field value"];
+    const plain = ["Author", "Footer", "Title link"];
+
+    it("the server's emoji but in the author and the footer, and none in links", async () => {
+      const names = [...texts, ...plain, "Author icon link"];
+      expect(await listing(names, ":smug", ":smug_cat:")).toEqual(texts);
+      // One button for each text, none for a link.
+      expect(screen.getAllByRole("button", { name: "Emoji" })).toHaveLength(6);
+    });
+
+    it("roles only where Discord shows their names", async () => {
+      const found = await listing([...texts, ...plain], "@help", "@Helper");
+      expect(found).toEqual(["Description", "Field value"]);
+    });
+
+    it("channels where Discord shows their names", async () => {
+      expect(await listing([...texts, ...plain], "#he", "help")).toEqual(texts);
+    });
   });
 
   it("lists a mention only in the description and field values, and never as a ping", async () => {
     const all = { title: "t", url: "https://example.org", author: { name: "a" } };
     const first = { ...all, footer: { text: "f" }, fields: [{ name: "n", value: "v" }] };
-    const { user } = page(() => {
+    page(() => {
       const [value, setValue] = useState<Embed>(first);
       const text = { fills: tagFills };
       return <EmbedEditor id="e" value={value} offers={text} refused={false} onChange={setValue} />;
     });
     const listed = async (name: string) => {
-      const field = screen.getByLabelText(name);
-      await user.clear(field);
-      await user.type(field, "{{");
+      await put(name, "{");
       const found = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
-      await user.clear(field);
       return found.filter((x) => /^\{(mention|channel)\}/.test(x));
     };
     await part("Footer");
@@ -303,8 +305,7 @@ describe("embed editor", () => {
     ] as const) {
       expect([name, await listed(name)]).toEqual([name, want]);
       // One already there is filled in, so not "Sent as written".
-      await user.type(screen.getByLabelText(name), "{{mention}");
-      await settled();
+      await put(name, "{mention}");
       expect(screen.queryByText(/^Sent as written/)).toBeNull();
     }
   });
