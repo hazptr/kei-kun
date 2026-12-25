@@ -55,7 +55,7 @@ is drawn as it is or not at all. The username is always there in full.
 
 - **Spoilers**: covered text never leaves `msgtext`, whose result says only that something is covered and about how long it
   is. Every `||` and backtick must find its partner, both in the
-  text as a whole and in each line alone; when one is left over, everything from the first `||` to the last is covered. The description for screen readers says `[spoiler]`.
+  text as a whole and in each line alone (a code block may have more lines, but not in a heading or a list); when one is left over, everything from the first `||` to the last is covered. The description for screen readers says `[spoiler]`.
 - **Refused**: a text with a letter, digit, sign of maths or money, or mark that crosses a character out no font has, wherever
   it is, since it would say something else without it; and one of nothing but spoilers, blanks or ornaments without a font. Missing ornaments are left out.
 - **Size**: 28 units for up to four lines, then 24, 20 and 16. A card is at most 410 units high; what doesn't fit is cut with

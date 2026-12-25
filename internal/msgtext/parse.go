@@ -77,41 +77,78 @@ func (p *parser) message(cs []char) {
 // and escapes; false when a bar or backtick is left over.
 func cover(cs []char) (paired bool) {
 	paired = true
-	// fresh: nothing but the signs of a quote is before i on its line, which ends at end.
-	for i, end, fresh := 0, lineEnd(cs, 0), true; i < len(cs); {
-		line := cs[i:end]
-		switch {
-		case i == end:
-			i++
-			end, fresh = lineEnd(cs, i), true
-			continue
-		case fresh && (cs[i].r == ' ' || cs[i].r == '>'):
-			i++
-			continue
-		case escaped(line):
-			i += 2
-		case cs[i].r == '`':
-			c, ok := codeAt(line)
-			if !ok && fresh { // code may have more lines, but not in a heading or a list
-				c, ok = codeAt(cs[i:])
-			}
-			if !ok {
-				c.size = run(line)
+	listed := false // the line is part of a list item
+	for i := 0; i < len(cs); i++ {
+		alone := false // the line is a heading or in a list item, so no code goes on after it
+		alone, listed = endsWithLine(cs[i:], listed)
+		for end := lineEnd(cs, i); i < end; {
+			line, n, ok := cs[i:end], 1, true
+			switch {
+			case escaped(line):
+				n = 2
+			case line[0].r == '`':
+				n, ok = codeSize(cs[i:], line, alone)
+				end = lineEnd(cs, i+n)
+			case starts(line, bars):
+				n = spoilerAt(line)
+				hide(line[:n])
+				ok = n > 0 && !leavesLink(line[:n])
+				n = max(n, 1)
 			}
 			paired = paired && ok
-			i += c.size
-			end = lineEnd(cs, i)
-		case starts(line, bars):
-			n := spoilerAt(line)
-			hide(line[:n])
-			paired = paired && n > 0
-			i += max(n, 1)
-		default:
-			i++
+			i += n
 		}
-		fresh = false
 	}
 	return paired
+}
+
+// ownLine is the start of a line that is read alone: a heading, small text (the group) or a list item.
+// quoteSign is what a quoted line starts with.
+var (
+	ownLine   = regexp.MustCompile(`^[ >]*(?:(-?#{1,3})|[-*+]|\d{1,9}[.)])(?:\s|$)`)
+	quoteSign = regexp.MustCompile(`^ *>+ ?`)
+)
+
+// endsWithLine reports whether the form of the line cs starts with ends with it, and whether that is a list
+// item, to which indented and blank lines after it belong; listed: the line before is one.
+func endsWithLine(cs []char, listed bool) (ends, item bool) {
+	line := text(cs[:lineEnd(cs, 0)])
+	if m := ownLine.FindStringSubmatch(line); m != nil {
+		return true, m[1] == ""
+	}
+	inside := quoteSign.ReplaceAllString(line, "")
+	item = listed && (inside == "" || inside[0] == ' ')
+	return item, item
+}
+
+// codeSize is the size of the code cs starts with, in its line or, unless that is read alone, a block of
+// more lines; false, with that of the backticks, when there is none.
+func codeSize(cs, line []char, alone bool) (size int, ok bool) {
+	c, ok := codeAt(line)
+	if !ok && !alone {
+		c, ok = codeAt(cs)
+		ok = ok && c.block
+	}
+	if !ok || leavesLink(cs[:c.size]) {
+		return run(line), false
+	}
+	return c.size, true
+}
+
+// leavesLink reports whether cs starts in the text of a link and ends after it: the link may come first.
+func leavesLink(cs []char) bool {
+	depth := 0
+	for i := range cs {
+		switch {
+		case cs[i].r == '[':
+			depth++
+		case cs[i].r == ']' && depth > 0:
+			depth--
+		case cs[i].r == ']' && at(cs, i+1) == '(':
+			return true
+		}
+	}
+	return false
 }
 
 // lineEnd is where the line of the character at i ends.
@@ -327,21 +364,30 @@ func codeAt(cs []char) (codeForm, bool) {
 	return codeForm{}, false
 }
 
-// blockAt is the code block that cs starts with, of whose signs there are n.
+// blockAt is the code block that cs starts with, of whose signs there are n. It has at least one character
+// after its language and line breaks, whatever that is.
 func blockAt(cs []char, n int) (codeForm, bool) {
 	if n < 3 {
 		return codeForm{}, false
 	}
-	end := index(cs, 4, "```")
-	if end <= 0 {
+	if first := index(cs, 3, "\n"); first > 3 && language.MatchString(text(cs[3:first])) {
+		if c, ok := blockFrom(cs, first+1); ok {
+			return c, true
+		}
+	}
+	return blockFrom(cs, 3)
+}
+
+// blockFrom is the code block whose inside starts at i or after line breaks there.
+func blockFrom(cs []char, i int) (codeForm, bool) {
+	for at(cs, i) == '\n' {
+		i++
+	}
+	end := index(cs, i+1, "```")
+	if end < 0 {
 		return codeForm{}, false
 	}
-	inside := cs[3:end]
-	if first := index(inside, 0, "\n"); first > 0 && first < len(inside)-1 && language.MatchString(text(inside[:first])) {
-		inside = inside[first+1:]
-	}
-	inside = trim(inside, '\n')
-	return codeForm{inside: inside, block: true, size: end + 3}, len(inside) > 0
+	return codeForm{inside: trim(cs[i:end]), block: true, size: end + 3}, true
 }
 
 // run is how many backticks cs starts with.
@@ -764,12 +810,9 @@ func index(cs []char, from int, s string) int {
 	return -1
 }
 
-// trim is cs without r at its ends.
-func trim(cs []char, r rune) []char {
-	for len(cs) > 0 && cs[0].r == r {
-		cs = cs[1:]
-	}
-	for len(cs) > 0 && cs[len(cs)-1].r == r {
+// trim is cs without the line breaks at its end.
+func trim(cs []char) []char {
+	for len(cs) > 0 && cs[len(cs)-1].r == '\n' {
 		cs = cs[:len(cs)-1]
 	}
 	return cs
