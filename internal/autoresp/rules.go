@@ -39,6 +39,7 @@ const (
 	fieldNotIn     = "notIn"
 	fieldImagesIn  = "imagesIn"
 	fieldCooldown  = "cooldown"
+	fieldDelete    = "deleteMessage"
 	fieldMessage   = "message"
 )
 

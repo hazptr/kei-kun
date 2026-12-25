@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -60,6 +61,10 @@ func (m *Module) runImport(r *http.Request) (ImportReport, error) {
 	}
 	if err != nil {
 		return ImportReport{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportUnreadable(err.Error())}
+	}
+	deletes := slices.ContainsFunc(rules, func(im imported) bool { return im.rule.DeleteMessage && len(im.skip) == 0 })
+	if refused := mayDelete(r, deletes); refused != nil {
+		return ImportReport{}, refused
 	}
 	rep, err := m.importRules(r.Context(), by, rules, form.opts)
 	if err != nil {

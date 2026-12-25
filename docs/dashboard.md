@@ -169,7 +169,7 @@ is used once, to read the user ID, and dropped. A sign-in that fails lands on th
 A callback that didn't come from this browser's own sign-in changes nothing but the login cookie. So a page that sends its
 visitors to `/auth/callback` can't sign them out or block them.
 
-**Limits**: 10 sign-ins started a minute from one address and 60 overall; 30 codes exchanged with Discord a minute.
+**Limits**: 10 sign-ins started a minute from one address and 600 overall; 30 codes exchanged with Discord a minute.
 
 **Backoff**: 5 failures (`denied` or `expired`) from one address within 10 minutes block sign-in from it for 15 minutes. Each further
 block within 24 hours lasts twice as long, up to 1 hour. A sign-in clears the count, and so does a restart. A block is logged

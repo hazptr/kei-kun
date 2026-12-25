@@ -202,6 +202,8 @@ The Auto responses section, under `dashboard.use`:
   choice. See [Import](#import).
 
 Without `autoresp.manage` the fields are read only, and the switches, Test and Delete are left out.
+A rule with *Delete message* is saved, switched on or imported only by someone who has Manage Messages themselves
+(server-wide); others may switch it off or delete it.
 
 | Route | What |
 |---|---|
@@ -230,7 +232,8 @@ Errors:
 - `409` `refused`: an import file that can't be read, with the reason, or over 32 MiB; an image that
   can't be tested: the reader isn't running or is busy, the file isn't one it reads, or it is over 8 MiB.
 - `413` `too_large`: a request past the import's body limit.
-- `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.
+- `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field. `deleteMessage` without Manage Messages is
+  one, for switching a rule on and an import too.
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `auto response help: edit`.
 An import is one entry with its counts (`auto responses import: 12 created, …`, `; preview` for one).

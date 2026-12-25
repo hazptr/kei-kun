@@ -215,6 +215,7 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
             label={t("autoresp.deleteMessage")}
             value={value.deleteMessage}
             onChange={(deleteMessage) => onChange({ deleteMessage })}
+            errors={errors.deleteMessage}
           />
           <Check
             id={at("showExtension")}

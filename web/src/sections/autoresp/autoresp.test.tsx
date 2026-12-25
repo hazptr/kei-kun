@@ -219,10 +219,17 @@ describe("rule form", () => {
 
   it("shows a refusal at its fields until they change", async () => {
     const { api } = rulesApi({ [`${list}/5`]: rule() }, () =>
-      refusal(["name", "Name taken: help."], ["pattern", "Pattern invalid: missing closing ): ("]),
+      refusal(
+        ["name", "Name taken: help."],
+        ["pattern", "Pattern invalid: missing closing ): ("],
+        ["deleteMessage", "Delete the message: needs Manage Messages."],
+      ),
     );
     const { user } = render(api, "/m/autoresp/5");
     await user.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText("Delete the message: needs Manage Messages.");
+    const deletes = screen.getByRole("checkbox", { name: "Delete message" });
+    expect(deletes.getAttribute("aria-invalid")).toBe("true");
     const name = screen.getByRole("textbox", { name: "Name" });
     const pattern = screen.getByRole("textbox", { name: "Pattern" });
     await screen.findByText("Name taken: help.");

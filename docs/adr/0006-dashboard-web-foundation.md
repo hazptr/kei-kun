@@ -92,7 +92,7 @@ may be queried only by the package that owns it ([ADR 0003](0003-module-architec
 - **`iss` isn't checked**: it protects clients of several providers, and there is one.
 - **Where to land** (`next`) must be a path on the dashboard outside `/api` and `/auth`, after decoding and cleaning; else
   `/`.
-- **Limits**: 30 code exchanges a minute overall, 10 sign-ins started a minute per address and 60 overall. Each cookie
+- **Limits**: 30 code exchanges a minute overall, 10 sign-ins started a minute per address and 600 overall. Each cookie
   reaches Discord once.
 - **Failures block an address**: 5 within 10 minutes for 15 minutes, doubling up to an hour. Only a sign-in this browser
   really started counts, and only when it ended refused or expired. So a page that points its visitors at the callback can't

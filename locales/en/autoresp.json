@@ -182,6 +182,15 @@
   "@roles_everyone": {
     "description": "Refusal: @everyone (every member) was picked as a role a rule is not for."
   },
+  "delete_permission": "Delete the message: needs {permission}.",
+  "@delete_permission": {
+    "description": "Refusal: whoever saves or enables a rule that deletes the matched message lacks the Discord permission to delete it themselves. permission is Discord's name for it.",
+    "placeholders": {
+      "permission": {
+        "type": "String"
+      }
+    }
+  },
   "cooldown_invalid": "Cooldown: 0s to {max}, in whole seconds.",
   "@cooldown_invalid": {
     "description": "Refusal: a rule's cooldown isn't a duration (as in 30s or 1h30m) in the range.",

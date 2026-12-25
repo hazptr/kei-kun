@@ -57,6 +57,9 @@ func accessReadExceptions() []string {
 		"mod/checks.go:botPermission: discord.Permission",
 		"mod/checks.go:botRankRefusal: RoleIDs",
 		"mod/checks.go:actorRankRefusal: RoleIDs",
+		// Who has the bot delete messages could do it themselves.
+		"autoresp/section.go:mayDelete: Permissions",
+		"autoresp/section.go:mayDelete: discord.Permission",
 		// A channel action's permissions in the very channel, of the bot and the caller, and the
 		// channels a viewer of the dashboard can see (ADR 0025 §4, §10).
 		"mod/place.go:needs: discord.Permission",

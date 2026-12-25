@@ -137,6 +137,15 @@ func msgCooldownInvalid(max time.Duration) core.Msg {
 	}
 }
 
+// msgDeletePermission: "Delete the message: needs {permission}."
+func msgDeletePermission(permission string) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.delete_permission",
+		Args:    []core.Arg{{Name: "permission", Value: permission}},
+		Pattern: "Delete the message: needs {permission}.",
+	}
+}
+
 // msgEditStale: "Rule changed since you opened it."
 func msgEditStale() core.Msg {
 	return core.Msg{

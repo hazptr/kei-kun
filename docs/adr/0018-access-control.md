@@ -69,7 +69,8 @@ knows no feature, and only `cmd/kei-kun` imports it; others take an interface. `
 5. Granted, but without a required permission: no, naming the permission.
 
 Features don't read roles or permissions themselves. The exceptions are Discord's own gates: what the bot needs, the role
-hierarchy, a member's permissions in the channel acted on or posted in, and which channels a viewer sees. Roles picked for
+hierarchy, a member's permissions in the channel acted on or posted in, Manage Messages for saving an auto response that
+deletes, and which channels a viewer sees. Roles picked for
 one tag, auto response or saved command are the other exception (§5). A test lists them all (`accessReadExceptions`).
 
 ### 3. Groups

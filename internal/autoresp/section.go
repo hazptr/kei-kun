@@ -163,6 +163,9 @@ func (m *Module) createRule(r *http.Request, req RuleInput) (Rule, error) {
 	if err = m.checkTag(r, 0, &req); err != nil {
 		return Rule{}, m.answer(r, err)
 	}
+	if err = mayDelete(r, req.DeleteMessage); err != nil {
+		return Rule{}, m.answer(r, err)
+	}
 	id, err := m.create(r.Context(), by, &req)
 	if err != nil {
 		return Rule{}, m.answer(r, err)
@@ -179,6 +182,9 @@ func (m *Module) editRule(r *http.Request, req EditRule) (Rule, error) {
 	if err := m.checkTag(r, id, &req.Rule); err != nil {
 		return Rule{}, m.answer(r, err)
 	}
+	if err := mayDelete(r, req.Rule.DeleteMessage); err != nil {
+		return Rule{}, m.answer(r, err)
+	}
 	if err := m.edit(r.Context(), by, id, &req.Rule, req.BaseUpdatedAt); err != nil {
 		return Rule{}, m.answer(r, err)
 	}
@@ -190,6 +196,16 @@ func (m *Module) switchRule(r *http.Request, req SetEnabled) (Rule, error) {
 	id, by, err := target(r)
 	if err != nil {
 		return Rule{}, err
+	}
+	if req.Enabled {
+		// A change between this read and the switch makes the switch stale.
+		cur, err := m.ruleView(r.Context(), id)
+		if err != nil {
+			return Rule{}, err
+		}
+		if err := mayDelete(r, cur.DeleteMessage); err != nil {
+			return Rule{}, m.answer(r, err)
+		}
 	}
 	if err := m.setEnabled(r.Context(), by, id, req.Enabled, req.BaseUpdatedAt); err != nil {
 		return Rule{}, m.answer(r, err)
@@ -338,6 +354,16 @@ func viewer(r *http.Request) (snowflake.ID, error) {
 		return 0, errNoViewer
 	}
 	return id, nil
+}
+
+// mayDelete refuses the request when it saves or enables a rule that deletes the matched message (deletes)
+// for a viewer who couldn't delete it themselves: autoresp.manage is Staff's by default.
+func mayDelete(r *http.Request, deletes bool) error {
+	mem := webapi.ViewerOf(r).Member
+	if !deletes || mem.OwnerOrAdmin() || mem.Permissions.Has(discord.PermissionManageMessages) {
+		return nil
+	}
+	return refusals{{field: fieldDelete, msg: msgDeletePermission(core.PermissionName(discord.PermissionManageMessages))}}
 }
 
 // target is the rule a change names and who makes it.

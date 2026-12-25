@@ -19,9 +19,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// upload serves POST /import with the multipart form parts (name, value), by staff, and returns the
+// upload serves POST /import with the multipart form parts (name, value), by the owner, and returns the
 // answer and the audit summary.
 func (e *env) upload(parts ...[2]string) (*httptest.ResponseRecorder, string) {
+	e.t.Helper()
+	return e.uploadBy(ownerID, parts...)
+}
+
+func (e *env) uploadBy(viewer snowflake.ID, parts ...[2]string) (*httptest.ResponseRecorder, string) {
 	e.t.Helper()
 	var b bytes.Buffer
 	mw := multipart.NewWriter(&b)
@@ -50,7 +55,7 @@ func (e *env) upload(parts ...[2]string) (*httptest.ResponseRecorder, string) {
 	i := slices.IndexFunc(s.Endpoints, func(ep webapi.Endpoint) bool { return ep.Path == PathImport })
 	r := httptest.NewRequestWithContext(e.t.Context(), http.MethodPost, "/x", &b)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
-	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), e.viewer(staffID)))
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), e.viewer(viewer)))
 	rec := httptest.NewRecorder()
 	if err := s.Endpoints[i].Serve(rec, r.WithContext(ctx)); err != nil {
 		e.t.Fatal(err)
@@ -135,7 +140,7 @@ func TestImportRoute(t *testing.T) {
 	e.wantActive("after the import", "guide")
 	r := e.stored()[0]
 	if r.Response != "{mention}, read the guide" || !r.DeleteMessage || r.Reply || !slices.Equal(r.NotIn, []snowflake.ID{chanB}) ||
-		!slices.Equal(r.NotForRoles, []snowflake.ID{staffRole}) || r.CreatedBy == nil || *r.CreatedBy != staffID || r.UpdatedBy != nil {
+		!slices.Equal(r.NotForRoles, []snowflake.ID{staffRole}) || r.CreatedBy == nil || *r.CreatedBy != ownerID || r.UpdatedBy != nil {
 		t.Errorf("stored %+v", r)
 	}
 

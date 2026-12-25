@@ -7,9 +7,11 @@ import (
 
 // Sign-in limits (ADR 0006 §6): a minute's fixed window each, on the dashboard's clock.
 const (
-	limitWindow   = time.Minute
-	exchangeCap   = 30 // token exchanges, across all users
-	loginCap      = 60 // sign-ins started, across all clients
+	limitWindow = time.Minute
+	exchangeCap = 30 // token exchanges, across all users
+	// loginCap is sign-ins started, across all clients: one costs no request and no database, so it only
+	// bounds loginsByAddr, and a few addresses can't use it up for everyone.
+	loginCap      = 600
 	loginCapPerIP = 10 // sign-ins started from one client address
 	// publicCapPerIP is each public route's limit per client address (the app polls /api/setup
 	// every 5 s).

@@ -290,6 +290,37 @@ func TestSectionChanges(t *testing.T) {
 	}
 }
 
+// TestDeletingRuleNeedsManageMessages: a rule that deletes the matched message is saved, switched on and
+// imported only by a viewer who may delete messages themselves; without it Staff keep every change, and may
+// switch such a rule off.
+func TestDeletingRuleNeedsManageMessages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	refused := func(what string, q request) {
+		t.Helper()
+		body := errorOf(e, q, http.StatusUnprocessableEntity, webapi.CodeValidation)
+		if len(body.Fields) != 1 || body.Fields[0].Field != "deleteMessage" || body.Fields[0].Message != "Delete the message: needs Manage Messages." {
+			t.Errorf("%s: fields %+v", what, body.Fields)
+		}
+	}
+	in := input("all", ".", "x")
+	in.DeleteMessage = true
+	refused("create", request{method: http.MethodPost, pattern: PathRules, body: in})
+	made, _ := get[Rule](e, request{method: http.MethodPost, pattern: PathRules, body: in, viewer: modID})
+	refused("edit", request{method: http.MethodPatch, pattern: PathRule, id: made.ID, body: EditRule{Rule: in, BaseUpdatedAt: made.UpdatedAt}})
+	off, _ := get[Rule](e, request{method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{BaseUpdatedAt: made.UpdatedAt}})
+	on := request{method: http.MethodPatch, pattern: PathEnabled, id: made.ID, body: SetEnabled{Enabled: true, BaseUpdatedAt: off.UpdatedAt}}
+	refused("enable", on)
+	on.viewer = ownerID
+	get[Rule](e, on)
+
+	file := string(carlFile(t, carlTrig(1, "gone", "{delete}x", nil)))
+	rec, _ := e.uploadBy(staffID, [2]string{ImportFile, file})
+	if body := decode[webapi.Envelope](t, rec, http.StatusUnprocessableEntity).Error; len(body.Fields) != 1 || body.Fields[0].Field != "deleteMessage" {
+		t.Errorf("import: %+v", body)
+	}
+}
+
 // TestSectionRefusals: a refused rule is 422, each reason at its field in the viewer's language.
 func TestSectionRefusals(t *testing.T) {
 	t.Parallel()

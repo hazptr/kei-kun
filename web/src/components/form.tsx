@@ -162,24 +162,35 @@ export function describe(id: string, errors: readonly string[] | undefined): str
   return describedBy(`${id}-aside`, errors !== undefined && `${id}-problem`);
 }
 
-/** A checkbox and its label. */
+/** A checkbox and its label, and the messages the server refused it with. */
 export function Check({
   id,
   label,
   value,
   onChange,
+  errors,
 }: {
   readonly id: string;
   readonly label: string;
   readonly value: boolean;
   readonly onChange: (v: boolean) => void;
+  readonly errors?: readonly string[] | undefined;
 }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <Checkbox id={id} checked={value} onCheckedChange={(v) => onChange(v === true)} />
-      <label htmlFor={id} className="font-medium text-sm">
-        {label}
-      </label>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2.5">
+        <Checkbox
+          id={id}
+          checked={value}
+          onCheckedChange={(v) => onChange(v === true)}
+          aria-invalid={errors !== undefined}
+          aria-describedby={describedBy(errors !== undefined && `${id}-problem`)}
+        />
+        <label htmlFor={id} className="font-medium text-sm">
+          {label}
+        </label>
+      </div>
+      <ProblemText id={`${id}-problem`} messages={errors} />
     </div>
   );
 }
