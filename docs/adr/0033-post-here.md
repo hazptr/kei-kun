@@ -4,14 +4,12 @@
 - Date: 2026-12-23
 - Deciders: the maintainer
 
-The maintainer decided what members and admins see (Decision 1, 2 and the refusals of 5).
-
 ## Context
 
-`/rank`, `/leaderboard`, `/issue search` and `/ext` answered in the channel with an option (`public`, `show`) that had to be
-set before the answer was seen, each with its own channel limit (30 s in `levels`, 10 s in `extlookup` and `github`) and its own
-refusal. Other private answers couldn't be posted at all. Four features need the same button, checks and limit, and
-features don't depend on each other ([ADR 0003](0003-module-architecture.md)).
+Members ask `/rank`, `/ext` or `/issue search` for themselves, and sometimes want to show the answer to everyone. An option
+set before the answer is seen comes too early, and each feature would need its own channel limit and
+refusal. Four features need the same button, checks and limit, and features don't depend on each other
+([ADR 0003](0003-module-architecture.md)).
 
 A press may come minutes later or after a restart. It must post the answer that was shown, only for the member it was shown
 to, and nothing private may be kept longer than the button works.
@@ -81,10 +79,7 @@ whole server.
 
 ## Consequences
 
-- The options `public` and `show` are gone, and with them `levels`' and `extlookup`'s limits. `github` keeps its channel limit
-  for references alone. `/issue search` may be posted in any channel the member can write in.
-- A channel gets posts more often than before (every 3 seconds instead of 30 or 10), a member's own are 15 seconds apart.
+- `/issue search` may be posted in any channel the member can write in.
 - `/tag` doesn't post in a locked thread for a member who can't write there either: the check is shared.
-- `extlookup` and `levels` now need the permissions to post with embeds and files. The bot's set as a whole is unchanged.
-- This changes ADR 0010 and 0011 (`show`), 0015 §8 and §9 (`public`) and 0017 §2 (`extlookup` has a settings group).
+- `extlookup` and `levels` need the permissions to post with embeds and files. The bot's set as a whole is unchanged.
 - A new command that answers a member uses the same package.
