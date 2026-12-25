@@ -23,6 +23,8 @@ type Rank struct {
 	// none).
 	Role      string
 	RoleColor int
+	// Badges are the row under it, at most three; without any the card has none and is lower.
+	Badges []Badge
 }
 
 // Row is one member on the leaderboard.
@@ -53,7 +55,8 @@ const (
 	pad = 16
 
 	rankHeight     = 144
-	rankAvatar     = 88 // its picture's diameter
+	badgedHeight   = 178 // with badges
+	rankAvatar     = 88  // its picture's diameter
 	rankAvatarX    = pad + 4 + rankAvatar/2
 	boardAvatar    = 24
 	medalAvatar    = 32
@@ -185,12 +188,17 @@ func (b *brush) bar(x, y, w, h, progress float64, from, to color.RGBA) {
 
 // Rank draws a rank card.
 func (r *Renderer) Rank(ctx context.Context, t Theme, v *Rank) ([]byte, error) {
-	return r.render(ctx, rankHeight, &t, func(b *brush) { b.rank(&t, v) })
+	h := float64(rankHeight)
+	if len(v.Badges) > 0 {
+		h = badgedHeight
+	}
+	return r.render(ctx, h, &t, func(b *brush) { b.rank(&t, v, h) })
 }
 
-func (b *brush) rank(t *Theme, v *Rank) {
+// rank draws a rank card of h units; badges only add to its height, below the rest.
+func (b *brush) rank(t *Theme, v *Rank, h float64) {
 	accent := vivid(t.Accent)
-	b.panel(t.Background)
+	b.panel(t.Background, h)
 	name := b.name(&v.Person)
 	const cx, cy = rankAvatarX, rankHeight / 2
 	edge := accent
@@ -199,16 +207,19 @@ func (b *brush) rank(t *Theme, v *Rank) {
 	}
 	b.avatar(&v.Person, name, cx, cy, rankAvatar)
 	b.ring(cx, cy, rankAvatar/2+4, 2.5, flat(edge))
-	b.badge(v.Place, cx, cy+rankAvatar/2, edge)
+	b.place(v.Place, cx, cy+rankAvatar/2, edge)
 	const x, x1 = cx + rankAvatar/2 + 20, float64(cardWidth - pad - 2)
 	b.rankText(v, name, accent, x, x1)
 	b.bar(x, 96, x1-x, 11, v.Progress, accent, beside(t.Accent))
+	if len(v.Badges) > 0 {
+		b.badges(v.Badges, accent)
+	}
 }
 
-// panel darkens a rank card's middle over the operator's image.
-func (b *brush) panel(bg Background) {
+// panel darkens the middle of a rank card of h units over the operator's image.
+func (b *brush) panel(bg Background, h float64) {
 	if bg == BackgroundCustom {
-		b.round(6, 6, cardWidth-12, rankHeight-12, 10, flat(alpha(ink(), panelOf(bg))))
+		b.round(6, 6, cardWidth-12, h-12, 10, flat(alpha(ink(), panelOf(bg))))
 	}
 }
 
@@ -246,8 +257,8 @@ func (b *brush) fit(name string, x, y, maxWidth float64) {
 	b.put(name, st, left, x, y, maxWidth, white())
 }
 
-// badge draws s in a pill centred on cx, cy.
-func (b *brush) badge(s string, cx, cy float64, col color.RGBA) {
+// place draws s in a pill centred on cx, cy.
+func (b *brush) place(s string, cx, cy float64, col color.RGBA) {
 	if s == "" {
 		return
 	}

@@ -404,8 +404,8 @@ member who ran it.
 The answer is an image, the member's [card](#cards): their avatar and display name (server ones
 first), `Level <level>`, their place (`#<rank>`, gold, silver or bronze for the first three), a bar
 of their progress through the level with `<into> / <need> XP` (at the top level, 838, a full bar and
-`Max level`), all their XP, [this week's](#saving-xp) (`1,240 XP this week`, left out when there is none), and the reward role of the highest level among those they hold now, with
-its colour. Its description (alt text) says the same in words. Numbers are in the reader's language. Under it is the
+`Max level`), all their XP, [this week's](#saving-xp) (`1,240 XP this week`, left out when there is none), the reward role of the highest level among those they hold now, with
+its colour, and their [badges](#badges). Its description (alt text) says the same in words. Numbers are in the reader's language. Under it is the
 button [*Style*](#style).
 
 - **XP**, in all and this week's, is the stored count plus what the buffer holds unsaved, so a message's award
@@ -422,6 +422,25 @@ button [*Style*](#style).
   anything is posted gives the cooldown back; one whose card fails later shows an error in the channel, which counts.
 - It pings nobody (`allowed_mentions` empty). One database read (2 s at most) finds the member's XP;
   then it defers, and the card follows, usually well within a second and in 15 s at most.
+
+### Badges
+
+A row of pills under the card, each an icon, a number and a word. They are worked out when a card is drawn, never awarded or
+stored: nothing is announced, and one that no longer holds is gone from the next card. There is no setting for them.
+
+| Badge | From | Counts |
+|---|---|---|
+| `2 years` | 1 | full years in the server since the member last joined |
+
+- **Without a badge** the card has no row and is 144 units high instead of 178.
+- **The date** is the one Discord gives for the member: with the press for `/rank` and *Style*, from the member cache for a
+  member picked under a [leaderboard](#leaderboard). Who leaves and returns starts again. No badge without a date, as for a
+  member who left or isn't in the cache.
+- **After a lost gateway session** the cache still has the members who left meanwhile. Picked under a leaderboard, one who
+  stayed away keeps the badge until the bot restarts, and one who returned has their old years until the bot has read the
+  member list again.
+- A year is full on the anniversary, to the second, in UTC; that of February 29 is on March 1 in other years.
+- **A row too wide for the card** has the numbers alone in every pill. The description of the image always has the words.
 
 ### Style
 
@@ -549,11 +568,11 @@ of the member who ran the command.
   for a minute. Cards needing the same avatar at once share one download. A member without an avatar gets the letter too.
 - **Limits**: two cards are drawn at once, the others wait; the whole answer has 15 s, after which
   it says it failed. Measured on a desktop processor (Ryzen 7 5800XT): 9 ms and 1.6 MB allocated for
-  a rank card, 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
-  make it 500). A rank card on a background not drawn lately takes 12 to 21 ms more (Plain 1); up to eleven are kept, 11 MiB at
-  most with the leaderboard's.
+  a rank card (with badges 1.5 ms more), 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
+  make it 500). A rank card on a background not drawn lately takes 12 to 25 ms more (Plain 1); nine to eleven are kept (with and without
+  [badges](#badges) counts as two), 11 MiB at most with the leaderboard's.
 - **Contrast**: a built-in background is darkened, softly, wherever it is brighter than the texts allow, whatever the color:
-  names and the small grey texts have at least 4.5:1 on every pixel, the large level 3:1 (WCAG AA), which a test holds. On an
+  names, badges and the small grey texts have at least 4.5:1 on every pixel, the large level and the badges' icons 3:1 (WCAG AA), which a test holds. On an
   uploaded image a rank card has a dark panel for the same.
 - **The look** is the server's, set on the dashboard's [Cards page](#dashboard), and on a rank card what its member
   [picked](#style) instead. An uploaded

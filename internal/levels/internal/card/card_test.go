@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -196,8 +197,16 @@ func leastContrasts(accent, bg color.RGBA) (name, grey, level float64) {
 	return contrast(white(), bg), contrast(muted(), bg), contrast(vivid(accent), bg)
 }
 
+// badgeContrasts are the contrasts of a badge over bg: its words and its icon on the pill, and the lines on
+// the icon.
+func badgeContrasts(accent, bg color.RGBA) (words, icon, lines float64) {
+	pill := mix(bg, ink(), badgePanel)
+	return contrast(white(), pill), contrast(vivid(accent), pill), contrast(ink(), vivid(accent))
+}
+
 // TestContrast: whatever the accent, the texts read on every pixel of every built-in background, by
-// WCAG AA: 4.5, and 3 for the level, large and bold; the place reads on its pill.
+// WCAG AA: 4.5, and 3 for the level, large and bold; the place reads on its pill,
+// and a badge's words and icon (3, a picture) on theirs.
 func TestContrast(t *testing.T) {
 	t.Parallel()
 	accents := []color.RGBA{rgb(0xffffff), rgb(0), rgb(0xffe600), rgb(0xffff00), rgb(0x0000ff), rgb(0x00ff00), rgb(0x6d7cff)}
@@ -220,10 +229,15 @@ func TestContrast(t *testing.T) {
 			t.Errorf("accent %v: the place %.1f on its pill", accent, c)
 		}
 		for _, bg := range allBuiltins() {
-			// The whole picture, not only under the texts.
-			p := brightestOf(builtin(bg, accent, cardWidth/2, rankHeight/2, 0.5))
-			if name, grey, level := leastContrasts(accent, p); name < 4.5 || grey < 4.5 || level < 3 {
-				t.Errorf("accent %v on %s: name %.2f, grey %.2f, level %.2f on %v", accent, bg, name, grey, level, p)
+			for _, h := range []int{rankHeight, badgedHeight} {
+				// The whole picture, not only under the texts.
+				p := brightestOf(builtin(bg, accent, cardWidth/2, h/2, 0.5))
+				if name, grey, level := leastContrasts(accent, p); name < 4.5 || grey < 4.5 || level < 3 {
+					t.Errorf("accent %v on %s, %d high: name %.2f, grey %.2f, level %.2f on %v", accent, bg, h, name, grey, level, p)
+				}
+				if words, icon, lines := badgeContrasts(accent, p); words < 4.5 || icon < 3 || lines < 3 {
+					t.Errorf("accent %v on %s, %d high: badge words %.2f, icon %.2f, its lines %.2f on %v", accent, bg, h, words, icon, lines, p)
+				}
 			}
 		}
 	}
@@ -233,12 +247,18 @@ func TestContrast(t *testing.T) {
 func TestContrastImage(t *testing.T) {
 	t.Parallel()
 	src := paint(300, 300, 1, func(float64, float64) color.RGBA { return rgb(0xffffff) })
-	c := &canvas{img: custom(src, pixels(cardWidth), pixels(rankHeight)), scale: Scale, pen: &pen{}}
-	(&brush{canvas: c}).panel(BackgroundCustom)
+	c := &canvas{img: custom(src, pixels(cardWidth), pixels(badgedHeight)), scale: Scale, pen: &pen{}}
+	(&brush{canvas: c}).panel(BackgroundCustom, badgedHeight)
 	p := c.img.RGBAAt(pixels(cardWidth/2), pixels(rankHeight/2))
+	if under := c.img.RGBAAt(pixels(cardWidth/2), pixels(badgeY+badgeHeight-1)); under != p {
+		t.Errorf("under the badges %v, want the panel's %v", under, p)
+	}
 	for v := 0; v <= 0xffffff; v += 0x030507 {
 		if name, grey, level := leastContrasts(rgb(v), p); name < 4.5 || grey < 4.5 || level < 3 {
 			t.Fatalf("accent %06x: name %.2f, grey %.2f, level %.2f on %v", v, name, grey, level, p)
+		}
+		if words, icon, lines := badgeContrasts(rgb(v), p); words < 4.5 || icon < 3 || lines < 3 {
+			t.Fatalf("accent %06x: badge words %.2f, icon %.2f, its lines %.2f on %v", v, words, icon, lines, p)
 		}
 	}
 }
@@ -269,6 +289,143 @@ func TestCalm(t *testing.T) {
 
 func sample() *Rank {
 	return &Rank{Person: Person{Name: "Marlowe"}, Place: "#1", Medal: 1, Level: "Level 1", Progress: 0.5, Into: "1 / 2 XP", Total: "1 XP", Week: "1 XP this week"}
+}
+
+// sampleBadges are a full row.
+func sampleBadges() []Badge {
+	return []Badge{
+		{Icon: IconClock, Words: "2 years", Number: "2"},
+		{Icon: IconAnswer, Words: "37 helped", Number: "37"},
+		{Icon: IconBug, Words: "3 fixed", Number: "3"},
+	}
+}
+
+// drawnRank is v drawn and decoded.
+func drawnRank(t *testing.T, r *Renderer, th Theme, v *Rank) *image.RGBA {
+	t.Helper()
+	b, err := r.Rank(t.Context(), th, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, ok := img.(*image.RGBA)
+	if !ok {
+		t.Fatalf("drawn as %T", img)
+	}
+	return out
+}
+
+// TestBadges: a card without badges has no place for them; with one or three it is higher, the row in it
+// and everything above as without.
+func TestBadges(t *testing.T) {
+	t.Parallel()
+	r, th := NewRenderer(), Theme{Accent: rgb(0x6d7cff), Background: BackgroundPlain}
+	v := sample()
+	bare := drawnRank(t, r, th, v)
+	if bare.Rect != image.Rect(0, 0, 840, 288) {
+		t.Errorf("without badges: %v", bare.Rect)
+	}
+	flatBack := base(th.Accent) // the plain background
+	ends := map[int]int{}
+	for _, n := range []int{1, 3} {
+		v.Badges = sampleBadges()[:n]
+		img := drawnRank(t, r, th, v)
+		if img.Rect != image.Rect(0, 0, 840, 356) {
+			t.Fatalf("%d badges: %v", n, img.Rect)
+		}
+		if above := pixels(badgeY) * img.Stride; !bytes.Equal(img.Pix[:above], bare.Pix[:above]) {
+			t.Errorf("%d badges changed the card above them", n)
+		}
+		for x := range img.Rect.Dx() {
+			if img.RGBAAt(x, pixels(badgeY+badgeHeight/2)) != flatBack {
+				ends[n] = x
+			}
+		}
+	}
+	if ends[1] < 150 || ends[3] < 2*ends[1] || ends[3] >= pixels(cardWidth-pad) {
+		t.Errorf("one badge ends at %d, three at %d", ends[1], ends[3])
+	}
+}
+
+// TestBadgesPanel: over an uploaded image the dark panel reaches down behind the badges.
+func TestBadgesPanel(t *testing.T) {
+	t.Parallel()
+	snow := Theme{Background: BackgroundCustom, CustomID: 1, Custom: func(context.Context) (image.Image, error) {
+		return paint(300, 300, 1, func(float64, float64) color.RGBA { return rgb(0xffffff) }), nil
+	}}
+	v := sample()
+	v.Badges = sampleBadges()
+	img := drawnRank(t, NewRenderer(), snow, v)
+	const x = cardWidth - 11 // right of the texts and the badges, inside the panel
+	panel, outside := img.RGBAAt(pixels(x), pixels(60)), img.RGBAAt(pixels(x), 2)
+	if beside := img.RGBAAt(pixels(x), pixels(badgeY+badgeHeight-1)); beside != panel || beside == outside {
+		t.Errorf("beside the badges %v, want the panel's %v, not the image's %v", beside, panel, outside)
+	}
+}
+
+// TestBadgesFit: a row is in words while it fits, at the sizes a big server has too; one that doesn't is
+// numbers in every badge, and fits then.
+func TestBadgesFit(t *testing.T) {
+	t.Parallel()
+	c := &canvas{img: image.NewRGBA(image.Rect(0, 0, pixels(cardWidth), pixels(badgedHeight))), scale: Scale, pen: &pen{}}
+	b := &brush{canvas: c, text: newTestTypesetter()}
+	words := func(row []Badge) []Badge { // the same row in words alone, however wide
+		out := slices.Clone(row)
+		for i := range out {
+			out[i].Number = out[i].Words
+		}
+		return out
+	}
+	numbers := func(row []Badge) []Badge {
+		out := slices.Clone(row)
+		for i := range out {
+			out[i].Words = out[i].Number
+		}
+		return out
+	}
+	drawn := func(row []Badge) []uint8 {
+		clear(c.img.Pix)
+		b.badges(row, white())
+		return slices.Clone(c.img.Pix)
+	}
+	big := []Badge{
+		{Icon: IconClock, Words: "10 years", Number: "10"},
+		{Icon: IconAnswer, Words: "1,204 helped", Number: "1,204"},
+		{Icon: IconBug, Words: "118 fixed", Number: "118"},
+	}
+	long := []Badge{
+		{Icon: IconClock, Words: "3 ans sur le serveur", Number: "3"},
+		{Icon: IconAnswer, Words: "1 204 personnes aidées", Number: "1 204"},
+		{Icon: IconBug, Words: "18 corrigés", Number: "18"},
+	}
+	for _, c := range []struct {
+		name  string
+		row   []Badge
+		words bool
+	}{
+		{"one", sampleBadges()[:1], true},
+		{"three", sampleBadges(), true},
+		{"big numbers", big, true},
+		{"long words", long, false},
+		{"one long", long[:1], true},
+	} {
+		want := numbers(c.row)
+		if c.words {
+			want = words(c.row)
+		}
+		if !bytes.Equal(drawn(c.row), drawn(want)) {
+			t.Errorf("%s: drawn otherwise, want words %v", c.name, c.words)
+		}
+		if _, w := b.badgeLines(want, func(v *Badge) string { return v.Words }); w > cardWidth-2*pad {
+			t.Errorf("%s: %.0f wide", c.name, w)
+		}
+	}
+	if b.err != nil {
+		t.Fatal(b.err)
+	}
 }
 
 // TestConcurrent: Concurrent cards are drawn at once and no more; one waiting gives up with its
@@ -314,8 +471,9 @@ func TestBackgroundsKept(t *testing.T) {
 		loads.Add(1)
 		return image.NewRGBA(image.Rect(0, 0, 300, 300)), nil
 	}}
+	v := sample()
 	draw := func(th Theme) error {
-		_, err := r.Rank(t.Context(), th, sample())
+		_, err := r.Rank(t.Context(), th, v)
 		return err
 	}
 	for i := range 3 {
@@ -338,6 +496,15 @@ func TestBackgroundsKept(t *testing.T) {
 	}
 	if n := len(r.backgrounds); n != 11 {
 		t.Errorf("%d kept, want 11", n)
+	}
+	v.Badges = sampleBadges() // higher, and with a background of that height
+	for i := range 12 {
+		if err := draw(Theme{Accent: rgb(i * 1000), Background: BackgroundPlain}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(r.backgrounds); n != 9 {
+		t.Errorf("%d kept with badges, want 9", n)
 	}
 	gone := errors.New("gone")
 	broken := Theme{Background: BackgroundCustom, CustomID: 3, Custom: func(context.Context) (image.Image, error) { return nil, gone }}

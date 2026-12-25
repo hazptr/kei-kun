@@ -611,7 +611,7 @@ func (f *fakeDB) rank(_ context.Context, user snowflake.ID, w week) (storedRank,
 	if !ok && !picked {
 		return storedRank{}, false, nil
 	}
-	r := storedRank{xp: xp, messages: f.msgs[user], inServer: true, style: look}
+	r := storedRank{xp: xp, messages: f.msgs[user], style: look}
 	if wk := f.weeks[user]; wk.week == w {
 		r.week = wk.xp
 	}

@@ -1,4 +1,4 @@
-en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this week, role Regular
+en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this week, 2 years, role Regular
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -12,7 +12,14 @@ en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this we
   "Total": "1,234 XP",
   "Week": "240 XP this week",
   "Role": "Regular",
-  "RoleColor": 3066993
+  "RoleColor": 3066993,
+  "Badges": [
+    {
+      "Icon": 0,
+      "Words": "2 years",
+      "Number": "2"
+    }
+  ]
 }
 en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 40 XP this week
 {
@@ -28,9 +35,10 @@ en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 40 XP t
   "Total": "40 XP",
   "Week": "40 XP this week",
   "Role": "",
-  "RoleColor": 0
+  "RoleColor": 0,
+  "Badges": null
 }
-en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP this week
+en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP this week, 1 year
 {
   "Name": "top",
   "Username": "top",
@@ -44,7 +52,14 @@ en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP thi
   "Total": "1,000,000,000 XP",
   "Week": "12,345 XP this week",
   "Role": "",
-  "RoleColor": 0
+  "RoleColor": 0,
+  "Badges": [
+    {
+      "Icon": 0,
+      "Words": "1 year",
+      "Number": "1"
+    }
+  ]
 }
 en idle: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
 {
@@ -60,9 +75,10 @@ en idle: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
   "Total": "1,234 XP",
   "Week": "",
   "Role": "Regular",
-  "RoleColor": 3066993
+  "RoleColor": 3066993,
+  "Badges": null
 }
-en-XA ⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦240 ẊÞ ţĥîŝ ŵééķ⟧⟧, ŕöļé Regular⟧
+en-XA ⟦⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦240 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦2 ýéåŕŝ⟧⟧, ŕöļé Regular⟧
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -76,7 +92,14 @@ en-XA ⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#�
   "Total": "⟦1,234 ẊÞ⟧",
   "Week": "⟦240 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "Regular",
-  "RoleColor": 3066993
+  "RoleColor": 3066993,
+  "Badges": [
+    {
+      "Icon": 0,
+      "Words": "⟦2 ýéåŕŝ⟧",
+      "Number": "⟦2⟧"
+    }
+  ]
 }
 en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ ŕåñķéð⟧, þŕöĝŕéŝŝ ⟦40 / 100 ẊÞ⟧, ţöţåļ ⟦40 ẊÞ⟧⟧, ⟦40 ẊÞ ţĥîŝ ŵééķ⟧⟧
 {
@@ -92,9 +115,10 @@ en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ
   "Total": "⟦40 ẊÞ⟧",
   "Week": "⟦40 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "",
-  "RoleColor": 0
+  "RoleColor": 0,
+  "Badges": null
 }
-en-XA ⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧⟧
+en-XA ⟦⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦1 ýéåŕ⟧⟧
 {
   "Name": "top",
   "Username": "top",
@@ -108,7 +132,14 @@ en-XA ⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧�
   "Total": "⟦1,000,000,000 ẊÞ⟧",
   "Week": "⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "",
-  "RoleColor": 0
+  "RoleColor": 0,
+  "Badges": [
+    {
+      "Icon": 0,
+      "Words": "⟦1 ýéåŕ⟧",
+      "Number": "⟦1⟧"
+    }
+  ]
 }
 en-XA ⟦⟦idle: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ŕöļé Regular⟧
 {
@@ -124,5 +155,6 @@ en-XA ⟦⟦idle: ⟦Ļéṽéļ 5⟧, ⟦#2⟧
   "Total": "⟦1,234 ẊÞ⟧",
   "Week": "",
   "Role": "Regular",
-  "RoleColor": 3066993
+  "RoleColor": 3066993,
+  "Badges": null
 }

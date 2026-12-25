@@ -186,6 +186,15 @@ func msgCardAlt(name string, level, place, progress, total core.Msg) core.Msg {
 	}
 }
 
+// msgCardAltBadge: "{card}, {badge}"
+func msgCardAltBadge(card, badge core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.alt_badge",
+		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "badge", Value: badge}},
+		Pattern: "{card}, {badge}",
+	}
+}
+
 // msgCardAltRole: "{card}, role {role}"
 func msgCardAltRole(card core.Msg, role string) core.Msg {
 	return core.Msg{
@@ -254,6 +263,15 @@ func msgCardWeek(xp int) core.Msg {
 		ID:      "levels.card.week",
 		Args:    []core.Arg{{Name: "xp", Value: xp}},
 		Pattern: "{xp, number} XP this week",
+	}
+}
+
+// msgCardYears: "{years, plural, one {# year} other {# years}}"
+func msgCardYears(years int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.years",
+		Args:    []core.Arg{{Name: "years", Value: years}},
+		Pattern: "{years, plural, one {# year} other {# years}}",
 	}
 }
 
@@ -829,11 +847,11 @@ func msgPrivacyReads() core.Msg {
 	}
 }
 
-// msgPrivacySeen: "Everyone in the server can see your level, XP and place on the leaderboard."
+// msgPrivacySeen: "Everyone in the server can see your level, XP, place on the leaderboard and badges."
 func msgPrivacySeen() core.Msg {
 	return core.Msg{
 		ID:      "levels.privacy.seen",
-		Pattern: "Everyone in the server can see your level, XP and place on the leaderboard.",
+		Pattern: "Everyone in the server can see your level, XP, place on the leaderboard and badges.",
 	}
 }
 

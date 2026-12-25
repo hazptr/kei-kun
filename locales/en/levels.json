@@ -701,6 +701,27 @@
       }
     }
   },
+  "card.years": "{years, plural, one {# year} other {# years}}",
+  "@card.years": {
+    "description": "Level card image (/rank answers with a picture): badge under the card, beside a clock: how many full years the member has been in the server. Keep it short.",
+    "placeholders": {
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "card.alt_badge": "{card}, {badge}",
+  "@card.alt_badge": {
+    "description": "Text description of the rank card image of a member with a badge, once per badge: card is the description without it, badge the badge's text ('2 years').",
+    "placeholders": {
+      "card": {
+        "type": "Msg"
+      },
+      "badge": {
+        "type": "Msg"
+      }
+    }
+  },
   "card.alt_role": "{card}, role {role}",
   "@card.alt_role": {
     "description": "Text description of the rank card image of a member with a level reward role: card is the description without it, role the role's name.",
@@ -1054,7 +1075,7 @@
   "@privacy.reads": {
     "description": "Public privacy page, under what the bot reads. Levels is the feature's name."
   },
-  "privacy.seen": "Everyone in the server can see your level, XP and place on the leaderboard.",
+  "privacy.seen": "Everyone in the server can see your level, XP, place on the leaderboard and badges.",
   "@privacy.seen": {
     "description": "Public privacy page, under who sees it."
   },

@@ -25,7 +25,7 @@ const (
 	// Concurrent is how many cards are drawn at once; the others wait.
 	Concurrent = 2
 	// keptBackgrounds is how many bytes of drawn backgrounds are kept: four leaderboards' (2.6 MiB
-	// each), or eleven rank cards' (0.9 MiB), or some of both.
+	// each), or nine to eleven rank cards' (0.9 MiB, 1.1 with badges), or some of both.
 	keptBackgrounds = 11 << 20
 )
 
@@ -132,9 +132,10 @@ type keptBackground struct {
 }
 
 // background returns t's background for a card of h units, from the kept ones when it was drawn
-// lately. A leaderboard's is drawn at a full page's height whatever the page's.
+// lately. A rank card has its own with badges and without. A leaderboard's is drawn at a full page's
+// height whatever the page's.
 func (r *Renderer) background(ctx context.Context, t *Theme, h float64) (*image.RGBA, error) {
-	if h > rankHeight {
+	if h > rankHeight && h != badgedHeight {
 		h = boardMaxHeight
 	}
 	k := backgroundKey{kind: t.Background, accent: t.Accent, w: pixels(cardWidth), h: pixels(h)}

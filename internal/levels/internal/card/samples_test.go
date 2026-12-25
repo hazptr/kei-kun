@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +67,19 @@ func TestSamples(t *testing.T) {
 		b, err := r.Rank(ctx, th, &v)
 		save(t, name, b, err)
 	}
+	badges := func(name string, bg Background, accent int, row ...Badge) {
+		v := ranks[name]
+		v.Badges = row
+		b, err := r.Rank(ctx, Theme{Accent: rgb(accent), Background: bg}, &v)
+		save(t, "badges-"+strconv.Itoa(len(row))+"-"+strings.TrimPrefix(name, "rank-")+"-"+string(bg), b, err)
+	}
+	all := sampleBadges()
+	badges("rank-zero", BackgroundGlow, 0x6d7cff)
+	badges("rank-idle-plain", BackgroundGlow, 0x6d7cff, all[0])
+	badges("rank-emoji", BackgroundAurora, 0xb5e33b, all[0])
+	badges("rank-first", BackgroundLines, 0xa66bff, Badge{IconClock, "10 years", "10"}, Badge{IconAnswer, "1,204 helped", "1,204"}, Badge{IconBug, "118 fixed", "118"})
+	badges("rank-long", BackgroundDots, 0xff6fb5, all...)
+	badges("rank-cjk", BackgroundWaves, 0x14b8a6, Badge{IconClock, "3 ans sur le serveur", "3"}, Badge{IconAnswer, "1 204 personnes aidées", "1 204"}, Badge{IconBug, "18 corrigés", "18"})
 	typical := ranks["rank-typical"]
 	for _, bg := range allBuiltins() {
 		b, err := r.Rank(ctx, Theme{Accent: th.Accent, Background: bg}, &typical)
@@ -133,6 +147,8 @@ func TestSamples(t *testing.T) {
 	save(t, "board-custom", b, err)
 	b, err = r.Rank(ctx, cu, &typical)
 	save(t, "rank-custom", b, err)
+	badged := typical
+	badged.Badges = all
 	snow := cu
 	snow.CustomID, snow.Custom = 2, func(context.Context) (image.Image, error) {
 		return paint(300, 300, 1, func(float64, float64) color.RGBA { return rgb(0xffffff) }), nil
@@ -146,6 +162,8 @@ func TestSamples(t *testing.T) {
 			look.Accent = rgb(c.rgb)
 			b, err = r.Rank(ctx, look, &typical)
 			save(t, "style-"+name+"-"+c.name, b, err)
+			b, err = r.Rank(ctx, look, &badged)
+			save(t, "badged-"+name+"-"+c.name, b, err)
 		}
 	}
 }
@@ -153,9 +171,16 @@ func TestSamples(t *testing.T) {
 func benchAvatar(b *testing.B) *image.RGBA { b.Helper(); return genAvatar(3, BoardAvatarPx) }
 
 func BenchmarkRank(b *testing.B) {
+	for n := range 4 {
+		b.Run(strconv.Itoa(n)+" badges", func(b *testing.B) { benchmarkRank(b, sampleBadges()[:n]) })
+	}
+}
+
+func benchmarkRank(b *testing.B, badges []Badge) {
+	b.Helper()
 	r := NewRenderer()
 	th := Theme{Accent: rgb(0x6d7cff), Background: BackgroundGlow}
-	v := Rank{Person: Person{Name: "Juniper Vale", Avatar: genAvatar(2, AvatarPx)}, Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.8, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Week: "9,310 XP this week", Role: "Veteran"}
+	v := Rank{Person: Person{Name: "Juniper Vale", Avatar: genAvatar(2, AvatarPx)}, Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.8, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Week: "9,310 XP this week", Role: "Veteran", Badges: badges}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := r.Rank(b.Context(), th, &v); err != nil {
@@ -185,7 +210,7 @@ func BenchmarkBackground(b *testing.B) {
 		b.Run(string(bg), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				builtin(bg, rgb(0x6d7cff), pixels(cardWidth), pixels(rankHeight), Scale)
+				builtin(bg, rgb(0x6d7cff), pixels(cardWidth), pixels(badgedHeight), Scale)
 			}
 		})
 	}

@@ -211,6 +211,15 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [levels.md](.
 - **Contrast is a rule of the drawing, not of the choice**: every built-in background is held to the light a rank card's texts allow, the
   server's own look too, so no combination has to be left out.
 
+### 20. Badges
+
+- **Worked out when a card is drawn, never awarded**: nothing to back-fill after an import, to announce, or to take back when
+  it no longer holds.
+- **Years count from the date Discord gives with the member**, not from one the bot keeps: who comes back starts again, and
+  without a date there is no badge rather than a guess.
+- **No badge, no row**: most cards stay as they were. The row's words give way to numbers together, so its pills look alike in
+  every language.
+
 ## Consequences
 
 - A crash costs up to 10 seconds of XP. A crash during a database outage costs everything since the outage began.

@@ -1,6 +1,7 @@
 package levels
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,6 +90,7 @@ type rankCall struct {
 	bot    bool         // the target is a bot
 	public bool         // rank_answers is Public
 	fail   bool         // every response fails, as a lost interaction would
+	joined string       // the target's joined_at, else the invoker's: JSON, "" for this year
 }
 
 // userJSON is a user's JSON: a display name with markdown, an avatar for member1.
@@ -110,21 +112,22 @@ func (e *rankEnv) run(c rankCall) answered {
 	if c.locale == "" {
 		c.locale = "en-US"
 	}
+	joined := cmp.Or(c.joined, `"2026-01-01T00:00:00Z"`)
 	opts, resolved := []string{}, `{}`
 	if c.target != 0 {
 		opts = append(opts, fmt.Sprintf(`{"type":6,"name":%q,"value":"%d"}`, optMember, c.target))
 		members := ""
 		if c.member {
-			members = fmt.Sprintf(`,"members":{"%d":{"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"0"}}`, c.target)
+			members = fmt.Sprintf(`,"members":{"%d":{"roles":[],"joined_at":%s,"permissions":"0"}}`, c.target, joined)
 		}
 		resolved = fmt.Sprintf(`{"users":{"%d":%s}%s}`, c.target, userJSON(c.target, c.bot), members)
 	}
 	e.h.set.update(func(s *Settings) { s.RankAnswers = answersIn(c.public) })
 	payload := fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
 		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d",
-		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
+		"member":{"user":%s,"roles":[],"joined_at":%s,"permissions":"%d"},"locale":%q,
 		"data":{"type":1,"id":"4","name":"rank","options":[%s],"resolved":%s}}`,
-		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, postheretest.CanWrite, userJSON(c.by, false), c.perms, c.locale,
+		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, postheretest.CanWrite, userJSON(c.by, false), joined, c.perms, c.locale,
 		strings.Join(opts, ","), resolved)
 	return e.slash(payload, c.fail)
 }
@@ -154,19 +157,19 @@ func (e *rankEnv) slash(payload string, fail bool) answered {
 }
 
 // TestRankGolden: a rank card's texts and description in en and en-XA, against testdata/rank.golden
-// (GOLDEN_UPDATE=1 rewrites it): ranked with a role, not ranked at level 0, at the cap, and with
+// (GOLDEN_UPDATE=1 rewrites it): ranked with a role and a badge, not ranked at level 0, at the cap, and with
 // no XP this week, which isn't shown.
 func TestRankGolden(t *testing.T) {
 	t.Parallel()
 	views := []RankView{
 		{
 			Member: member1, Name: "Some *One*", Username: "someone", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
-			Rank: 2, Week: 240, Role: "Regular", RoleColor: 0x2ecc71,
+			Rank: 2, Week: 240, Years: 2, Role: "Regular", RoleColor: 0x2ecc71,
 		},
 		{Member: member2, Name: "# plain\nname", Username: "plain", Level: 0, XP: 40, Into: 40, Need: Need(0), Week: 40},
 		{
 			Member: member3, Name: "top", Username: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel),
-			Need: Need(MaxLevel), Rank: 1, Week: 12_345,
+			Need: Need(MaxLevel), Rank: 1, Week: 12_345, Years: 1,
 		},
 		{
 			Member: member4, Name: "idle", Username: "idle", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
@@ -421,6 +424,100 @@ func TestRankMaxLevel(t *testing.T) {
 	}
 }
 
+// TestFullYears: a year counts from its anniversary's second on, whatever the zone; a date of February 29
+// has it on March 1; one still to come is none.
+func TestFullYears(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		from, now string
+		want      int
+	}{
+		{"2024-03-10T12:00:00Z", "2024-03-10T12:00:00Z", 0},
+		{"2024-03-10T12:00:00Z", "2025-03-10T11:59:59Z", 0},
+		{"2024-03-10T12:00:00Z", "2025-03-10T12:00:00Z", 1},
+		{"2016-03-10T12:00:00Z", "2026-12-25T00:00:00Z", 10},
+		{"2024-02-29T00:00:00Z", "2025-02-28T23:59:59Z", 0},
+		{"2024-02-29T00:00:00Z", "2025-03-01T00:00:00Z", 1},
+		{"2024-02-29T00:00:00Z", "2028-02-29T00:00:00Z", 4},
+		{"2024-01-01T05:00:00+14:00", "2024-12-31T20:00:00Z", 1},
+		{"2026-01-01T00:00:00Z", "2025-12-31T23:59:59Z", 0},
+	} {
+		from, err := time.Parse(time.RFC3339, c.from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := time.Parse(time.RFC3339, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fullYears(from, now); got != c.want {
+			t.Errorf("from %s to %s: %d, want %d", c.from, c.now, got, c.want)
+		}
+	}
+}
+
+// TestRankYears: the badge counts from the date the press brings, the member option's or the invoker's own,
+// Style's too, or the member cache has for one picked under a leaderboard. There is none in the first year, after
+// coming back, without a date, for a member who left, one whose row says so, or one not in the cache.
+func TestRankYears(t *testing.T) {
+	t.Parallel()
+	clk := newClock()
+	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h.db.setXP(member1, 300)
+	h.db.setXP(member2, 200)
+	e := newRankEnv(t, h)
+	check := func(name string, a answered, want string) {
+		t.Helper()
+		got := ""
+		for _, b := range rankOf(t, a).Badges {
+			got += b.Words + "/" + b.Number + ";"
+		}
+		if inAlt := strings.Contains(a.alt, " year"); got != want || inAlt != (want != "") {
+			t.Errorf("%s: badges %q, described %q; want %q", name, got, a.alt, want)
+		}
+	}
+	ago := func(years, days int) time.Time { return clk.now().AddDate(-years, 0, -days) }
+	quoted := func(at time.Time) string { return at.Format(`"` + time.RFC3339 + `"`) }
+
+	check("invoker", e.run(rankCall{by: member1, perms: permSend, joined: quoted(ago(3, 1))}), "3 years/3;")
+	check("first year", e.run(rankCall{by: member1, perms: permSend, joined: quoted(ago(0, 360))}), "")
+	check("no date", e.run(rankCall{by: member1, perms: permSend, joined: "null"}), "")
+	other := rankCall{by: member2, perms: permSend, target: member1, member: true, joined: quoted(ago(1, 1))}
+	check("another member", e.run(other), "1 year/1;")
+	other.member = false
+	check("another who left", e.run(other), "")
+
+	pick := func() answered {
+		a, _ := e.press(boardPress{by: member2, id: "/levels/lb-member", pick: member1.String()})
+		return a
+	}
+	cached := func(joined *time.Time) {
+		h.client.Caches.AddMember(discord.Member{GuildID: discordtest.GuildID, User: discord.User{ID: member1, Username: "m"}, JoinedAt: joined})
+	}
+	check("not cached", pick(), "")
+	old, back := ago(2, 1), ago(0, 1)
+	cached(&old)
+	check("cached", pick(), "2 years/2;")
+	style := func(joined string) answered {
+		a, _ := e.press(boardPress{by: member1, id: "/levels/style", joined: joined})
+		return a
+	}
+	check("Style, the cache holding another date", style(quoted(ago(4, 1))), "4 years/4;")
+	check("Style without a date, the cache holding one", style("null"), "")
+	cached(&back)
+	check("back since", pick(), "")
+	cached(nil)
+	check("cached without a date", pick(), "")
+
+	who := h.m.memberOf(discord.User{ID: member1}, &discord.Member{JoinedAt: &old})
+	if y := h.m.rankView(&who, storedRank{xp: 300, left: true}, h.m.thisWeek()).Years; y != 0 {
+		t.Errorf("a row marked left: %d years, want none", y)
+	}
+	if y := h.m.rankView(&who, storedRank{}, h.m.thisWeek()).Years; y != 2 {
+		t.Errorf("no row yet: %d years, want 2", y)
+	}
+}
+
 // TestRankViewKeepsMember: building the view leaves the interaction's member as it was.
 func TestRankViewKeepsMember(t *testing.T) {
 	t.Parallel()
@@ -547,25 +644,25 @@ func TestRankQuery(t *testing.T) {
 	ins(otherGuild, member5, 5000, false)
 	r := pgRank{pool: pool, guild: discordtest.GuildID}
 	for _, c := range []struct {
-		user     snowflake.ID
-		ok       bool
-		rank     int64
-		inServer bool
+		user snowflake.ID
+		ok   bool
+		rank int64
+		left bool
 	}{
-		{member1, true, 1, true},
-		{member2, true, 2, true},
-		{member3, true, 2, true},
-		{member4, true, 4, true},
-		{gone, true, 0, false},
-		{zero, true, 0, true},
+		{member1, true, 1, false},
+		{member2, true, 2, false},
+		{member3, true, 2, false},
+		{member4, true, 4, false},
+		{gone, true, 0, true},
+		{zero, true, 0, false},
 		{member5, false, 0, false},
 	} {
 		got, ok, err := r.rank(t.Context(), c.user, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok != c.ok || got.rank != c.rank || (ok && (got.inServer != c.inServer || got.messages != 7)) {
-			t.Errorf("rank(%d) = %+v, %v; want rank %d, in server %v, found %v", c.user, got, ok, c.rank, c.inServer, c.ok)
+		if ok != c.ok || got.rank != c.rank || got.left != c.left || (ok && got.messages != 7) {
+			t.Errorf("rank(%d) = %+v, %v; want rank %d, left %v, found %v", c.user, got, ok, c.rank, c.left, c.ok)
 		}
 	}
 }

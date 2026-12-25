@@ -1,6 +1,7 @@
 package levels
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -69,6 +70,7 @@ type boardPress struct {
 	content   string // the message's text
 	bare      bool   // the message has no image
 	locale    string
+	joined    string // the presser's joined_at: JSON, "" for this year
 }
 
 // press sends p and returns its answer: an update's when updated, else a new message's.
@@ -103,12 +105,12 @@ func (e *rankEnv) pressed(p boardPress) (*events.InteractionCreate, *discordtest
 	}
 	return discordtest.Interaction(e.h.client, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
 		"guild_id":"%d","channel_id":"%d","channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
-		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
+		"member":{"user":%s,"roles":[],"joined_at":%s,"permissions":"%d"},"locale":%q,
 		"message":{"id":"9","channel_id":"%d","type":20,"content":%q,"flags":%d,"attachments":%s,"timestamp":"2026-12-13T00:00:00Z",
 			"author":{"id":"1","username":"kei-kun","bot":true},
 			"components":[{"type":1,"components":[{"type":2,"style":2,"label":"Next","custom_id":%q}]}]},
 		"data":%s}`,
-		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, p.content, flags, files,
+		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), cmp.Or(p.joined, `"2026-01-01T00:00:00Z"`), permSend, p.locale, chanA, p.content, flags, files,
 		p.id, data))
 }
 

@@ -56,6 +56,8 @@ type RankView struct {
 	// (0xRRGGBB, 0 for none).
 	Role      string
 	RoleColor int
+	// Years is how many full years the member has been in the server: 0 in the first, and when that isn't known.
+	Years int
 	// Style is the look the member picked, as stored: what they have of it at Level is drawn.
 	Style style
 }
@@ -70,7 +72,7 @@ type rankDB interface {
 type storedRank struct {
 	xp, messages int64
 	week         int64 // XP of the week asked for
-	inServer     bool
+	left         bool  // marked as having left the server
 	imported     bool  // an import set their XP
 	rank         int64 // 0: not ranked (left, or no XP)
 	style        style
@@ -96,7 +98,7 @@ func (p pgRank) rank(ctx context.Context, user snowflake.ID, w week) (storedRank
 		return storedRank{}, false, fmt.Errorf("read rank: %w", err)
 	}
 	return storedRank{
-		xp: r.Xp, messages: r.Messages, week: r.WeekXp, inServer: r.InServer, imported: r.Imported, rank: r.Rank,
+		xp: r.Xp, messages: r.Messages, week: r.WeekXp, left: !r.InServer, imported: r.Imported, rank: r.Rank,
 		style: style{background: r.Background, color: r.Color},
 	}, true, nil
 }
@@ -135,6 +137,7 @@ type rankMember struct {
 	person   people.Person
 	username string
 	roles    []snowflake.ID
+	joined   *time.Time // when they last joined, nil when Discord didn't say or they aren't in the server
 }
 
 // memberOf is user as a card shows them, mem nil when not in the server.
@@ -144,7 +147,7 @@ func (m *Module) memberOf(user discord.User, mem *discord.Member) rankMember {
 	}
 	own := *mem // a copy: mem may be the interaction's own member
 	own.User = user
-	return rankMember{person: people.FromMember(m.guild, own), username: user.Username, roles: own.RoleIDs}
+	return rankMember{person: people.FromMember(m.guild, own), username: user.Username, roles: own.RoleIDs, joined: own.JoinedAt}
 }
 
 // rankTarget is whom /rank shows: the member option's user, else the invoker.
@@ -203,12 +206,26 @@ func (m *Module) rankView(who *rankMember, stored storedRank, w week) RankView {
 	if _, skew := m.clocks(); e.week(skew) == w {
 		inWeek = min(inWeek+int64(e.xp), MaxXP)
 	}
-	level := Level(total)
+	level, years := Level(total), 0
+	if who.joined != nil && !stored.left {
+		years = fullYears(*who.joined, m.now())
+	}
 	return RankView{
 		Member: id, Name: cmp.Or(who.person.Name, id.String()), Username: cmp.Or(who.username, id.String()), Avatar: who.person.Avatar,
 		Level: level, XP: total, Week: inWeek, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
-		Messages: stored.messages + int64(e.msgs), Imported: stored.imported, Style: stored.style,
+		Messages: stored.messages + int64(e.msgs), Imported: stored.imported, Years: years, Style: stored.style,
 	}
+}
+
+// fullYears is how many anniversaries of from have passed at now, in UTC; one of February 29 is on March 1
+// in other years.
+func fullYears(from, now time.Time) int {
+	from, now = from.UTC(), now.UTC()
+	n := now.Year() - from.Year()
+	if from.AddDate(n, 0, 0).After(now) {
+		n--
+	}
+	return max(n, 0)
 }
 
 // rankCard is the message of v's card, with the Style button.

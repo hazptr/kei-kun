@@ -4,7 +4,7 @@
 Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 - Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles.
 - Anti-spam compares messages, to find the same one posted in many channels.
@@ -62,7 +62,7 @@ Whoever runs the bot may also keep copies of its database, and a technical log t
 
 - Whoever runs the bot, and the server's staff, each as far as they are allowed to.
 - What the bot posts on Discord, its logs too, stays there until someone deletes it.
-- Everyone in the server can see your level, XP and place on the leaderboard.
+- Everyone in the server can see your level, XP, place on the leaderboard and badges.
 - An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.
 - What staff type into the emoji search is sent to 7TV.
 - What you report, with your name and reason, is shown to staff.
@@ -81,7 +81,7 @@ Text last changed: 2026-12-25
 Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 ## What it keeps
 
@@ -142,7 +142,7 @@ Text last changed: 2026-12-25
 Example is a Discord bot for one Discord server. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar and roles of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 ## What it keeps
 Nothing.

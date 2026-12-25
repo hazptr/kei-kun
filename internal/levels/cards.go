@@ -254,6 +254,21 @@ func textsOf(v *RankView) rankTexts {
 	return t
 }
 
+// badge is one of a rank card's badges: in words, and the number alone.
+type badge struct {
+	icon          card.Icon
+	words, number core.Msg
+}
+
+// badgesOf are v's badges. They are worked out for each card and never awarded or stored.
+func badgesOf(v *RankView) []badge {
+	var out []badge
+	if v.Years > 0 {
+		out = append(out, badge{icon: card.IconClock, words: msgCardYears(v.Years), number: msgCardNumber(v.Years)})
+	}
+	return out
+}
+
 // progress is how far into is through a level of need XP, 0 to 1; 1 at the last level.
 func progress(level int, into, need int64) float64 {
 	if level >= MaxLevel || need <= 0 {
@@ -284,6 +299,9 @@ func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look *cardLook, 
 	if v.Week > 0 {
 		r.Week = p.Text(t.week)
 	}
+	for _, bd := range badgesOf(v) {
+		r.Badges = append(r.Badges, card.Badge{Icon: bd.icon, Words: p.Text(bd.words), Number: p.Text(bd.number)})
+	}
 	r.Avatar = c.avatars.get(ctx, []string{v.Avatar}, card.AvatarPx)[0]
 	b, err := c.draw.Rank(ctx, c.theme(look), r)
 	if err != nil {
@@ -303,6 +321,9 @@ func rankAlt(p *i18n.Printer, v *RankView) string {
 	alt := msgCardAlt(oneLine(v.Name), t.level, t.place, t.into, t.total)
 	if v.Week > 0 {
 		alt = msgCardAltWeek(alt, t.week)
+	}
+	for _, bd := range badgesOf(v) {
+		alt = msgCardAltBadge(alt, bd.words)
 	}
 	if v.Role != "" {
 		alt = msgCardAltRole(alt, oneLine(v.Role))
