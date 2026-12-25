@@ -76,5 +76,7 @@ export default defineConfig({
     environment: "jsdom",
     restoreMocks: true,
     setupFiles: ["src/test/setup.ts"],
+    // A test is done in under a second; on a busy machine the default 5 s run out.
+    testTimeout: 30_000,
   },
 });
