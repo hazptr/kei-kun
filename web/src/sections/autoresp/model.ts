@@ -33,6 +33,7 @@ import {
   TagStateReady,
   type Test,
 } from "@/api/gen/autoresp";
+import type { RecordKind } from "@/app/record";
 import { searchParams } from "@/app/search";
 import { type MessageId, t } from "@/app/strings";
 
@@ -104,6 +105,14 @@ export function readerLabel(state: ReaderState): MessageId {
 export function rulePath(id: number): string {
   return `${apiBase}${PathRule.replace("{id}", String(id))}`;
 }
+
+/** Where rules are, for the parts the record pages share. */
+export const rules: RecordKind<Rule> = {
+  listPath,
+  listKey,
+  key: (rule) => ruleKey(rule.id),
+  path: (rule) => rulePath(rule.id),
+};
 
 /** PATCH /rules/{id}/enabled's path. */
 export function enabledPath(id: number): string {

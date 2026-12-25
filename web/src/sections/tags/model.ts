@@ -19,6 +19,7 @@ import {
   PathTags,
   type Tag,
 } from "@/api/gen/tags";
+import type { RecordKind } from "@/app/record";
 import { searchParams } from "@/app/search";
 import { embedOk, trimEmbed } from "@/components/embed-model";
 
@@ -57,6 +58,14 @@ export const createPath = `${apiBase}${PathTags}`;
 export function tagPath(id: number): string {
   return `${apiBase}${PathTag.replace("{id}", String(id))}`;
 }
+
+/** Where tags are, for the parts the record pages share. */
+export const tags: RecordKind<Tag> = {
+  listPath,
+  listKey,
+  key: (tag) => tagKey(tag.id),
+  path: (tag) => tagPath(tag.id),
+};
 
 /** POST /tags/{id}/aliases's path. */
 export function aliasesPath(id: number): string {

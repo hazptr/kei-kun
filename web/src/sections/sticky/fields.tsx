@@ -142,7 +142,10 @@ export function StickyFields({
           />
         </Labelled>
       ) : (
-        <div className="flex min-w-0 flex-col gap-3">
+        <div
+          className="flex min-w-0 flex-col gap-3"
+          data-refused={errors.embed !== undefined || undefined}
+        >
           <EmbedEditor
             id={at("embed")}
             value={value.embed}

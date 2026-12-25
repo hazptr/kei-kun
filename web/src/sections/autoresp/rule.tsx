@@ -1,39 +1,38 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
-import type { Deleted, EditRule, Rule, RuleInput, TagRef } from "@/api/gen/autoresp";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useId } from "react";
+import { Link, Navigate, useParams } from "react-router";
+import type { EditRule, Rule, RuleInput, TagRef } from "@/api/gen/autoresp";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
-import {
-  isNotFound,
-  latest,
-  type RecordForm,
-  useInstall,
-  useRecordForm,
-  useReread,
-} from "@/app/form-base";
+import { type RecordForm, useRecordForm, useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
+import {
+  DeleteButton,
+  RecordNotFound,
+  RecordPage,
+  RecordState,
+  useDelete,
+  useSaved,
+} from "@/app/record";
+import { useSubmit } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
-import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { ConfirmDialog } from "@/components/confirm";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { BackLink } from "./back";
+import { Back } from "./back";
 import { RuleFields } from "./fields";
 import {
   answerOf,
   capManage,
   emptyRule,
   inputOf,
-  listKey,
   listPath,
   ruleId,
   ruleKey,
   ruleOk,
   rulePath,
+  rules,
   rulesPath,
 } from "./model";
 import { TestBox } from "./test-box";
@@ -46,18 +45,6 @@ function useCanManage(): boolean {
   return useSession().me.caps.includes(capManage);
 }
 
-function Page({ title, children }: { readonly title: string; readonly children?: ReactNode }) {
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <h1 className="break-all font-semibold text-2xl">{title}</h1>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 const blank = () => emptyRule;
 const updatedAt = (rule: Rule) => rule.updatedAt;
 
@@ -66,22 +53,10 @@ function sentRule(rule: RuleInput): RuleInput {
   return { ...rule, ...answerOf(rule), name: rule.name.trim(), cooldown: rule.cooldown.trim() };
 }
 
-/** A saved rule goes in the cache and the list opens. */
-function useSaved() {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const install = useInstall();
-  return async (rule: Rule) => {
-    await install(ruleKey(rule.id), latest(rule, updatedAt));
-    await queryClient.invalidateQueries({ queryKey: listKey });
-    await navigate(listPath);
-  };
-}
-
 /** /m/autoresp/new. */
 export function NewRulePage() {
   const api = useApi();
-  const onSaved = useSaved();
+  const onSaved = useSaved(rules);
   const canManage = useCanManage();
   const form = useRecordForm<Rule | null, RuleInput, Rule>({
     current: null,
@@ -93,16 +68,16 @@ export function NewRulePage() {
     return <Navigate to={listPath} replace />;
   }
   return (
-    <Page title={t("autoresp.new")}>
+    <RecordPage back={<Back />} title={t("autoresp.new")}>
       <RuleForm form={form} tag={null} submitLabel={t("autoresp.create")} />
-    </Page>
+    </RecordPage>
   );
 }
 
 /** /m/autoresp/<id>. */
 export function RulePage() {
   const id = ruleId(useParams().id);
-  return id === undefined ? <Page title={t("state.notFound")} /> : <RuleView id={id} />;
+  return id === undefined ? <RecordNotFound back={<Back />} /> : <RuleView id={id} />;
 }
 
 function RuleView({ id }: { readonly id: number }) {
@@ -111,17 +86,10 @@ function RuleView({ id }: { readonly id: number }) {
     queryKey: ruleKey(id),
     queryFn: ({ signal }) => api.get<Rule>(rulePath(id), signal),
   });
-  const gone = isNotFound(query.error);
-  if (query.data !== undefined) {
-    return <RuleEditor key={id} rule={query.data} gone={gone} />;
-  }
-  if (query.isPending) {
-    return <Loading />;
-  }
-  return gone ? (
-    <Page title={t("state.notFound")} />
-  ) : (
-    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  return (
+    <RecordState query={query} back={<Back />}>
+      {(rule, gone) => <RuleEditor key={id} rule={rule} gone={gone} />}
+    </RecordState>
   );
 }
 
@@ -129,6 +97,7 @@ function RuleView({ id }: { readonly id: number }) {
 function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolean }) {
   const api = useApi();
   const canManage = useCanManage();
+  const remove = useDelete(rules, rule);
   const form = useRecordForm<Rule, RuleInput>({
     current: rule,
     version: updatedAt,
@@ -139,13 +108,13 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
       const body: EditRule = { rule: sentRule(next), baseUpdatedAt: base.updatedAt };
       return api.send<Rule>("PATCH", rulePath(rule.id), body);
     },
-    onSaved: useSaved(),
+    onSaved: useSaved(rules),
   });
   if (gone && !form.edited) {
-    return <Page title={t("state.notFound")} />;
+    return <RecordNotFound back={<Back />} />;
   }
   return (
-    <Page title={rule.name}>
+    <RecordPage back={<Back />} title={rule.name}>
       <RuleForm
         form={form}
         tag={rule.tag}
@@ -159,8 +128,17 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
         }
       />
       <History rule={rule} />
-      {canManage && <DeleteRule rule={rule} />}
-    </Page>
+      {canManage && (
+        <div className="flex flex-col gap-3">
+          {remove.isError && <Problem error={remove.error} />}
+          <DeleteButton
+            remove={remove}
+            label={t("autoresp.delete")}
+            title={t("autoresp.deleteTitle", { name: rule.name })}
+          />
+        </div>
+      )}
+    </RecordPage>
   );
 }
 
@@ -194,15 +172,10 @@ function RuleForm<T>({
   const id = useId();
   const { value, errors } = form;
   const ready = ruleOk(value) && form.ready;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      form.submit();
-    }
-  };
+  const submit = useSubmit(form, ready);
   return (
     <>
-      <form onSubmit={submit} className="rounded-lg border p-4 md:p-6">
+      <form {...submit} className="rounded-lg border p-4 md:p-6">
         <fieldset
           disabled={!canManage || form.saving}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -254,44 +227,5 @@ function History({ rule }: { readonly rule: Rule }) {
         {by(rule.updatedBy)}
       </dd>
     </dl>
-  );
-}
-
-/** Delete, confirmed in a dialog; the list opens after it. */
-function DeleteRule({ rule }: { readonly rule: Rule }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
-  const remove = useMutation({
-    mutationFn: () => api.send<Deleted>("DELETE", rulePath(rule.id)),
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: ruleKey(rule.id) });
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      await navigate(listPath, { replace: true });
-    },
-  });
-  return (
-    <div className="flex flex-col gap-3">
-      {remove.isError && <Problem error={remove.error} />}
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-fit"
-        disabled={remove.isPending}
-        onClick={() => setConfirming(true)}
-      >
-        <Trash2 aria-hidden />
-        {t("autoresp.delete")}
-      </Button>
-      <ConfirmDialog
-        open={confirming}
-        title={t("autoresp.deleteTitle", { name: rule.name })}
-        confirm={t("autoresp.delete")}
-        destructive
-        onConfirm={() => remove.mutate()}
-        onOpenChange={setConfirming}
-      />
-    </div>
   );
 }

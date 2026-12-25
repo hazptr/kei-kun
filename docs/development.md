@@ -286,6 +286,9 @@ record a save goes against, `same` lets the base follow changes to the document'
 the query's running fetch first, so a `GET` sent before the change can't put the old data back.
 `latest()` keeps a newer version already in the cache.
 
+**A page of one record** is built from `src/app/record.tsx`: the frame with the way back, loading and Not found (`RecordState`),
+and, for records with `updatedAt`, deletion and the list's switch.
+
 **The page shows the data it has**: test `query.data !== undefined` first, then `isPending`, and only
 then the error. An error that comes first unmounts the form with everything typed in it. Don't give a
 form a `key` made of the version, and don't copy the record into `useState`: both drop edits or save

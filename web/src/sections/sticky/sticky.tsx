@@ -1,29 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+import { Link, Navigate, useParams } from "react-router";
 import type { Person } from "@/api/gen/people";
-import type { CreateSticky, Deleted, EditSticky, Sticky } from "@/api/gen/sticky";
+import type { CreateSticky, EditSticky, Sticky } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
-import {
-  isNotFound,
-  latest,
-  type RecordForm,
-  useInstall,
-  useRecordForm,
-  useReread,
-} from "@/app/form-base";
+import { type RecordForm, useRecordForm, useReread } from "@/app/form-base";
 import { isId, When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { pollEvery } from "@/app/query";
+import {
+  DeleteButton,
+  RecordNotFound,
+  RecordPage,
+  RecordState,
+  useDelete,
+  useSaved,
+} from "@/app/record";
+import { useSubmit } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
-import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { ConfirmDialog } from "@/components/confirm";
 import { withoutFields } from "@/components/field-errors";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { BackLink } from "./back";
+import { Back } from "./back";
 import { ChannelField, StickyFields } from "./fields";
 import {
   capManage,
@@ -33,9 +33,9 @@ import {
   draftOk,
   emptyDraft,
   inputOf,
-  listKey,
   listPath,
   pollFor,
+  stickies,
   stickiesPath,
   stickyKey,
   stickyPath,
@@ -50,40 +50,16 @@ function useCanManage(): boolean {
   return useSession().me.caps.includes(capManage);
 }
 
-function Page({ title, children }: { readonly title: string; readonly children?: ReactNode }) {
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <h1 className="break-all font-semibold text-2xl">{title}</h1>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 const blank = () => emptyDraft;
 const fieldsOf = (s: Sticky) => draftOf(s.input);
 const updatedAt = (s: Sticky) => s.updatedAt;
-
-/** A saved sticky goes in the cache and the list opens. */
-function useSaved() {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const install = useInstall();
-  return async (s: Sticky) => {
-    await install(stickyKey(s.post.channelId), latest(s, updatedAt));
-    await queryClient.invalidateQueries({ queryKey: listKey });
-    await navigate(listPath);
-  };
-}
 
 /** /m/sticky/new. */
 export function NewStickyPage() {
   const api = useApi();
   const id = useId();
   const [channel, setChannel] = useState<string | null>(null);
-  const onSaved = useSaved();
+  const onSaved = useSaved(stickies);
   const canManage = useCanManage();
   const form = useRecordForm<Sticky | null, Draft, Sticky>({
     current: null,
@@ -98,7 +74,7 @@ export function NewStickyPage() {
     return <Navigate to={listPath} replace />;
   }
   return (
-    <Page title={t("sticky.new")}>
+    <RecordPage back={<Back />} title={t("sticky.new")}>
       <StickyForm form={form} submitLabel={t("sticky.create")} ready={channel !== null}>
         <ChannelField
           id={`${id}-channel`}
@@ -110,14 +86,14 @@ export function NewStickyPage() {
           }}
         />
       </StickyForm>
-    </Page>
+    </RecordPage>
   );
 }
 
 /** /m/sticky/<channel>. */
 export function StickyPage() {
   const channel = useParams().channel ?? "";
-  return isId(channel) ? <StickyView channel={channel} /> : <Page title={t("state.notFound")} />;
+  return isId(channel) ? <StickyView channel={channel} /> : <RecordNotFound back={<Back />} />;
 }
 
 function StickyView({ channel }: { readonly channel: string }) {
@@ -128,17 +104,10 @@ function StickyView({ channel }: { readonly channel: string }) {
     // Its state follows the bot.
     refetchInterval: pollEvery((s: Sticky) => pollFor([s.post])),
   });
-  const gone = isNotFound(query.error);
-  if (query.data !== undefined) {
-    return <StickyEditor key={channel} sticky={query.data} gone={gone} />;
-  }
-  if (query.isPending) {
-    return <Loading />;
-  }
-  return gone ? (
-    <Page title={t("state.notFound")} />
-  ) : (
-    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  return (
+    <RecordState query={query} back={<Back />}>
+      {(sticky, gone) => <StickyEditor key={channel} sticky={sticky} gone={gone} />}
+    </RecordState>
   );
 }
 
@@ -147,6 +116,7 @@ function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone
   const api = useApi();
   const canManage = useCanManage();
   const channel = sticky.post.channelId;
+  const remove = useDelete(stickies, sticky);
   const form = useRecordForm<Sticky, Draft>({
     current: sticky,
     version: updatedAt,
@@ -157,13 +127,13 @@ function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone
       const body: EditSticky = { sticky: inputOf(draft), baseUpdatedAt: base.updatedAt };
       return api.send<Sticky>("PATCH", stickyPath(channel), body);
     },
-    onSaved: useSaved(),
+    onSaved: useSaved(stickies),
   });
   if (gone && !form.edited) {
-    return <Page title={t("state.notFound")} />;
+    return <RecordNotFound back={<Back />} />;
   }
   return (
-    <Page title={channelName(sticky.post)}>
+    <RecordPage back={<Back />} title={channelName(sticky.post)}>
       <StickyForm
         form={form}
         submitLabel={t("sticky.save")}
@@ -176,8 +146,17 @@ function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone
         }
       />
       <Posted sticky={sticky} />
-      {canManage && <DeleteSticky sticky={sticky} />}
-    </Page>
+      {canManage && (
+        <div className="flex flex-col gap-3">
+          {remove.isError && <Problem error={remove.error} />}
+          <DeleteButton
+            remove={remove}
+            label={t("sticky.delete")}
+            title={t("sticky.deleteTitle", { name: channelName(sticky.post) })}
+          />
+        </div>
+      )}
+    </RecordPage>
   );
 }
 
@@ -199,14 +178,9 @@ function StickyForm<T>({
   const canManage = useCanManage();
   const id = useId();
   const ok = ready && draftOk(form.value) && form.ready;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ok) {
-      form.submit();
-    }
-  };
+  const submit = useSubmit(form, ok);
   return (
-    <form onSubmit={submit} className="rounded-lg border p-4 md:p-6">
+    <form {...submit} className="rounded-lg border p-4 md:p-6">
       <fieldset
         disabled={!canManage || form.saving}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -268,45 +242,5 @@ function Posted({ sticky }: { readonly sticky: Sticky }) {
         {by(sticky.updatedBy)}
       </dd>
     </dl>
-  );
-}
-
-/** Delete, confirmed in a dialog; the list opens after it. */
-function DeleteSticky({ sticky }: { readonly sticky: Sticky }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
-  const channel = sticky.post.channelId;
-  const remove = useMutation({
-    mutationFn: () => api.send<Deleted>("DELETE", stickyPath(channel)),
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: stickyKey(channel) });
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      await navigate(listPath, { replace: true });
-    },
-  });
-  return (
-    <div className="flex flex-col gap-3">
-      {remove.isError && <Problem error={remove.error} />}
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-fit"
-        disabled={remove.isPending}
-        onClick={() => setConfirming(true)}
-      >
-        <Trash2 aria-hidden />
-        {t("sticky.delete")}
-      </Button>
-      <ConfirmDialog
-        open={confirming}
-        title={t("sticky.deleteTitle", { name: channelName(sticky.post) })}
-        confirm={t("sticky.delete")}
-        destructive
-        onConfirm={() => remove.mutate()}
-        onOpenChange={setConfirming}
-      />
-    </div>
   );
 }

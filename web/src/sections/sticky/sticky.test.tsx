@@ -63,6 +63,20 @@ describe("sticky list", () => {
     ]);
   });
 
+  it("shows a refused switch and the sticky as it is now", async () => {
+    const gets: Record<string, unknown> = { [list]: stickies(row()) };
+    const { api } = stickyApi(gets, () => {
+      gets[list] = stickies(row({ title: "Theirs" }));
+      return apiError(409, "conflict", "Sticky changed since you opened it.");
+    });
+    const { user } = render(api);
+    const toggle = await screen.findByRole("switch", { name: "Enable #rules" });
+    await user.click(toggle);
+    await screen.findByText("Sticky changed since you opened it.");
+    await screen.findByText("Theirs");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("offers no change without sticky.manage", async () => {
     render(stickyApi({ [list]: stickies(row()) }, undefined, false).api);
     await screen.findByRole("link", { name: "#rules" });

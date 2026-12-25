@@ -90,6 +90,8 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
         <Labelled {...labelled("matchType")} label={t("autoresp.matchType")}>
           <NativeSelect
             id={at("matchType")}
+            aria-invalid={errors.matchType !== undefined}
+            aria-describedby={errors.matchType && `${at("matchType")}-problem`}
             className="w-full"
             value={value.matchType}
             onChange={(e) => {

@@ -1,21 +1,17 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, Image, Plus, Tag } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
-  type Rule,
   type RuleRow,
   type Rules,
-  type SetEnabled,
   type TagRef,
   TagStateMissing,
   TagStateOff,
 } from "@/api/gen/autoresp";
-import { useApi } from "@/app/api";
-import { latest, useInstall } from "@/app/form-base";
 import { linkClass } from "@/app/link";
 import { ListState } from "@/app/list";
 import { useSortedList } from "@/app/list-data";
+import { useSwitches } from "@/app/record";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
@@ -30,8 +26,8 @@ import {
   enabledPath,
   listKey,
   newPath,
-  ruleKey,
   rulePage,
+  rules,
   rulesPath,
   tagLabel,
   typeLabel,
@@ -48,7 +44,7 @@ export function RulesPage() {
   const q = searchOf(params);
   const path = rulesPath(q);
   const list = useSortedList<RuleRow, Rules>({ key: [...listKey, path], path });
-  const toggle = useToggle();
+  const switches = useSwitches(rules, (r: RuleRow) => enabledPath(r.id));
   return (
     <div className="flex flex-col gap-4">
       {canManage && (
@@ -65,7 +61,7 @@ export function RulesPage() {
           value={q}
           onSearch={(next, replace) => setParams(searchParams(next), { replace })}
         />
-        {toggle.isError && <Problem error={toggle.error} />}
+        {switches.error !== null && <Problem error={switches.error} />}
         <ListState list={list}>
           {(items) => (
             <ul className="divide-y rounded-lg border">
@@ -73,14 +69,9 @@ export function RulesPage() {
                 <RuleItem
                   key={r.id}
                   r={r}
-                  // The switch shows where it is going until the list is read again.
-                  enabled={
-                    toggle.isPending && toggle.variables.id === r.id
-                      ? !toggle.variables.enabled
-                      : r.enabled
-                  }
-                  busy={toggle.isPending}
-                  onToggle={canManage ? toggle.mutate : undefined}
+                  enabled={switches.isOn(r)}
+                  busy={switches.busy}
+                  onToggle={canManage ? switches.toggle : undefined}
                 />
               ))}
             </ul>
@@ -89,26 +80,6 @@ export function RulesPage() {
       </div>
     </div>
   );
-}
-
-/** Switches a rule on or off; it settles once the list is read again, after a refusal too: a
- * rule someone changed shows as it is now. */
-function useToggle() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const install = useInstall();
-  return useMutation({
-    mutationFn: (r: RuleRow) => {
-      const body: SetEnabled = { enabled: !r.enabled, baseUpdatedAt: r.updatedAt };
-      return api.send<Rule>("PATCH", enabledPath(r.id), body);
-    },
-    onSuccess: (rule) =>
-      install(
-        ruleKey(rule.id),
-        latest(rule, (r) => r.updatedAt),
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
-  });
 }
 
 /** A rule in the list: its name (opening it), match type, a mark when it reads images, uses and switch (a badge for a viewer

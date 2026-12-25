@@ -1,25 +1,24 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { Link, useNavigate } from "react-router";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { latest, useInstall, useRecordForm } from "@/app/form-base";
+import { useRecordForm } from "@/app/form-base";
+import { RecordPage, useStored } from "@/app/record";
 import { useSubmit } from "@/app/refused-focus";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { BackLink } from "./back";
+import { Back } from "./back";
 import { NameField, TagFields } from "./fields";
 import {
   createPath,
   type Draft,
   draftOk,
-  listKey,
   listPath,
   nameOk,
   sentDraft,
-  tagKey,
   tagPage,
+  tags,
 } from "./model";
 
 // A new tag: its name and TagFields. A refusal shows at its fields, one naming none above the buttons.
@@ -34,8 +33,7 @@ const blank = () => empty;
 /** /m/tags/new. */
 export function NewTagPage() {
   const api = useApi();
-  const queryClient = useQueryClient();
-  const install = useInstall();
+  const stored = useStored(tags);
   const navigate = useNavigate();
   const id = useId();
   const form = useRecordForm<Tag | null, NewDraft, Tag>({
@@ -46,22 +44,14 @@ export function NewTagPage() {
       return api.send<Tag>("POST", createPath, body);
     },
     onSaved: async (tag) => {
-      await install(
-        tagKey(tag.id),
-        latest(tag, (x) => x.updatedAt),
-      );
-      await queryClient.invalidateQueries({ queryKey: listKey });
+      await stored(tag);
       await navigate(tagPage(tag.id), { replace: true });
     },
   });
   const ready = nameOk(form.value.name) && draftOk(form.value) && form.ready;
   const submit = useSubmit(form, ready);
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <h1 className="font-semibold text-2xl">{t("tags.new")}</h1>
-      </div>
+    <RecordPage back={<Back />} title={t("tags.new")}>
       <form {...submit} className="rounded-lg border p-4 md:p-6">
         <fieldset
           disabled={form.saving}
@@ -86,6 +76,6 @@ export function NewTagPage() {
           </div>
         </fieldset>
       </form>
-    </div>
+    </RecordPage>
   );
 }

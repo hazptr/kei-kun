@@ -1,0 +1,362 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Tag } from "@/api/gen/tags";
+import * as autoresp from "@/sections/autoresp/fixtures";
+import { capManage as capRules } from "@/sections/autoresp/model";
+import { section as autorespSection } from "@/sections/autoresp/routes";
+import * as sticky from "@/sections/sticky/fixtures";
+import { capManage as capStickies } from "@/sections/sticky/model";
+import { section as stickySection } from "@/sections/sticky/routes";
+import { section as tagsSection } from "@/sections/tags/routes";
+import {
+  apiError,
+  deferred,
+  dropFocus,
+  fakeApi,
+  me,
+  refetched,
+  renderApp,
+  settled,
+} from "@/test/app";
+import { ApiError, CodeNetwork } from "./api";
+import type { Section } from "./sections";
+
+// What the pages of a tag, an auto response and a sticky message have in common: loading, not found, deletion,
+// and what was typed when a save fails or the record is gone. Each one's own fields are tested in its section.
+
+const later = "2026-12-12T00:00:00Z";
+
+const tag: Tag = {
+  id: 5,
+  name: "faq",
+  aliases: [],
+  content: "Read first",
+  ownerId: autoresp.sora,
+  uses: 3,
+  createdAt: "2026-12-01T10:00:00Z",
+  updatedAt: autoresp.updated,
+  updatedBy: autoresp.rowan,
+  review: false,
+  allowedRoles: [],
+  deleteCall: false,
+  embed: null,
+  reviewNotes: [],
+  people: autoresp.rule().people,
+};
+
+interface Kind {
+  readonly section: Section;
+  readonly title: string;
+  readonly back: string;
+  readonly list: string;
+  readonly page: string;
+  /** An address no record can have. */
+  readonly bad: string;
+  /** The record's path in the API. */
+  readonly path: string;
+  readonly stored: { readonly updatedAt: string };
+  /** The field the tests type in, and what it holds. */
+  readonly field: string;
+  readonly value: string;
+  /** Its name in a refusal. */
+  readonly refused: string;
+  /** Whether Edit opens the form. */
+  readonly edit?: boolean;
+  /** What a save sends once "!" was typed. */
+  readonly sent: unknown;
+}
+
+const rule = autoresp.rule();
+const post = sticky.sticky();
+const kinds: Record<string, Kind> = {
+  "a tag": {
+    section: tagsSection,
+    title: "faq",
+    back: "Tags",
+    list: "/m/tags/list",
+    page: "/m/tags/5",
+    bad: "/m/tags/05",
+    path: "/api/m/tags/tags/5",
+    stored: tag,
+    field: "Text",
+    value: tag.content,
+    refused: "content",
+    edit: true,
+    sent: {
+      content: "Read first!",
+      allowedRoles: [],
+      deleteCall: false,
+      baseUpdatedAt: tag.updatedAt,
+    },
+  },
+  "an auto response": {
+    section: autorespSection,
+    title: "install",
+    back: "Auto responses",
+    list: "/m/autoresp/rules",
+    page: "/m/autoresp/5",
+    bad: "/m/autoresp/05",
+    path: `${autoresp.base}/rules/5`,
+    stored: rule,
+    field: "Name",
+    value: rule.name,
+    refused: "name",
+    sent: { rule: autoresp.input({ name: "install!" }), baseUpdatedAt: rule.updatedAt },
+  },
+  "a sticky message": {
+    section: stickySection,
+    title: "#rules",
+    back: "Sticky messages",
+    list: "/m/sticky/list",
+    page: `/m/sticky/${sticky.rules}`,
+    bad: "/m/sticky/rules",
+    path: `${sticky.list}/${sticky.rules}`,
+    stored: post,
+    field: "Title",
+    value: "Read first",
+    refused: "embed",
+    sent: {
+      sticky: { ...post.input, embed: { ...post.input.embed, title: "Read first!" } },
+      baseUpdatedAt: post.updatedAt,
+    },
+  },
+};
+
+const settle = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v));
+
+/** Opens a record's page: `gets` answers its path, `answer` every change; both recorded. */
+function open(kind: Kind, stored: unknown, answer: () => unknown = () => new Error("unexpected")) {
+  const gets = { stored, asked: 0 };
+  const sent: unknown[] = [];
+  const lists: Record<string, unknown> = {
+    [`${autoresp.base}/channels`]: autoresp.channels,
+    [`${autoresp.base}/roles`]: autoresp.roles,
+    [`${autoresp.base}/image-reader`]: { state: "running" },
+    [`${sticky.base}/channels`]: sticky.channels,
+    "/api/m/tags/roles": { roles: [] },
+  };
+  const viewer = me({
+    sections: [{ name: kind.section.name, title: kind.back, cap: "dashboard.use" }],
+  });
+  const api = fakeApi({
+    me: () => Promise.resolve({ ...viewer, caps: [...viewer.caps, capRules, capStickies] }),
+    get: <T,>(path: string) => {
+      if (path === kind.path) {
+        gets.asked++;
+        return settle(gets.stored) as Promise<T>;
+      }
+      // Every other read is a list: empty, the pickers' aside.
+      return Promise.resolve((lists[path] ?? { items: [], next: "", people: {} }) as T);
+    },
+    send: <T,>(method: string, path: string, body?: unknown) => {
+      sent.push({ method, path, body });
+      return settle(answer()) as Promise<T>;
+    },
+  });
+  const app = renderApp(api, { path: kind.page, sections: [kind.section] });
+  return { ...app, gets, sent };
+}
+
+type Opened = ReturnType<typeof open>;
+
+/** The form with "!" typed in its field. */
+async function typed(kind: Kind, { user }: Opened) {
+  if (kind.edit === true) {
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+  }
+  await user.type(await screen.findByRole("textbox", { name: kind.field }), "!");
+}
+
+const box = (kind: Kind) => screen.getByRole<HTMLInputElement>("textbox", { name: kind.field });
+const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+const main = () => within(screen.getByRole("main"));
+
+describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
+  it("says it loads, then shows the record under a link back to the list", async () => {
+    const answer = deferred<unknown>();
+    open(kind, answer.promise);
+    await screen.findByRole("main");
+    const status = await main().findByText("Loading");
+    expect(main().queryByRole("heading", { level: 1 })).toBeNull();
+    answer.resolve(kind.stored);
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+    expect(status.isConnected).toBe(false);
+    const back = main().getByRole("link", { name: kind.back });
+    expect(back.getAttribute("href")).toBe(kind.list);
+  });
+
+  it("says Not found for an address no record has, and asks nothing", async () => {
+    const { gets } = open({ ...kind, page: kind.bad }, kind.stored);
+    await screen.findByRole("heading", { level: 1, name: "Not found" });
+    expect(main().getByRole("link", { name: kind.back }).getAttribute("href")).toBe(kind.list);
+    expect(gets.asked).toBe(0);
+  });
+
+  it("says Not found for a record that isn't there", async () => {
+    open(kind, apiError(404, "not_found"));
+    await screen.findByRole("heading", { level: 1, name: "Not found" });
+    expect(main().getByRole("link", { name: kind.back }).getAttribute("href")).toBe(kind.list);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers a retry when the first read fails", async () => {
+    const { gets, user } = open(kind, apiError(500, "internal", "Internal error."));
+    await screen.findByText("Internal error.");
+    gets.stored = kind.stored;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+  });
+
+  it("goes to Not found when it is deleted elsewhere with nothing typed", async () => {
+    const { gets, queryClient } = open(kind, kind.stored);
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+    gets.stored = apiError(404, "not_found");
+    await refetched(queryClient);
+    await screen.findByRole("heading", { level: 1, name: "Not found" });
+    expect(screen.queryByRole("textbox", { name: kind.field })).toBeNull();
+  });
+
+  it("keeps what was typed when it is deleted elsewhere", async () => {
+    const app = open(kind, kind.stored);
+    await typed(kind, app);
+    app.gets.stored = apiError(404, "not_found");
+    await refetched(app.queryClient);
+    expect((await screen.findByRole("alert")).textContent).toBe("Deleted");
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    expect(save().disabled).toBe(true);
+  });
+
+  it.each([
+    ["the server fails", apiError(500, "internal", "Internal error."), "Internal error."],
+    ["it can't be reached", apiError(0, CodeNetwork, ""), "Server unreachable"],
+    ["it is refused", apiError(409, "refused", "Limit reached."), "Limit reached."],
+  ])("keeps what was typed when %s, and sends it again", async (_why, refusal, says) => {
+    const answers: unknown[] = [refusal, { ...kind.stored, updatedAt: later }];
+    const app = open(kind, kind.stored, () => answers.shift());
+    await typed(kind, app);
+    await app.user.click(save());
+    expect((await screen.findByRole("alert")).textContent).toContain(says);
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    await app.user.click(save());
+    await waitFor(() => expect(app.sent).toHaveLength(2));
+    const request = { method: "PATCH", path: kind.path, body: kind.sent };
+    expect(app.sent).toEqual([request, request]);
+  });
+
+  it("keeps what was typed when a save finds it deleted", async () => {
+    const app = open(kind, kind.stored, () => {
+      app.gets.stored = apiError(404, "not_found");
+      return apiError(404, "not_found", "Not found.");
+    });
+    await typed(kind, app);
+    await app.user.click(save());
+    await screen.findByText("Deleted");
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    expect(save().disabled).toBe(true);
+  });
+
+  it("stays when its deletion is refused, and says why", async () => {
+    const { user, router, sent } = open(kind, kind.stored, () =>
+      apiError(503, "unavailable", "Try again shortly."),
+    );
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Try again shortly.");
+    expect(router.state.location.pathname).toBe(kind.page);
+    expect(sent).toEqual([{ method: "DELETE", path: kind.path, body: undefined }]);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete" })),
+    );
+  });
+
+  it("leaves for the list once deleted, and Back doesn't return to it", async () => {
+    const { user, router } = open(kind, kind.stored, () => ({}));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(kind.list));
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  describe("after a refused save gives the focus", () => {
+    const refusal = (field: string) =>
+      new ApiError(422, {
+        code: "validation",
+        message: "Refused.",
+        fields: [{ field, code: "x", message: "Refused." }],
+      });
+    /** Answers a save, sent with a click, only once its form is disabled, as a server does. */
+    async function refused(
+      answer: ApiError,
+      app: Opened,
+      first: { resolve: (v: unknown) => void },
+    ) {
+      await typed(kind, app);
+      await app.user.click(save());
+      await waitFor(() => expect(box(kind).matches(":disabled")).toBe(true));
+      dropFocus();
+      first.resolve(answer);
+    }
+    const start = () => {
+      const first = deferred<unknown>();
+      const app = open(kind, kind.stored, () =>
+        first.promise.then((v) => (v instanceof Error ? Promise.reject(v) : v)),
+      );
+      return { app, first };
+    };
+
+    it("to the refused field", async () => {
+      const { app, first } = start();
+      await refused(refusal(kind.refused), app, first);
+      await screen.findByText("Refused.");
+      await waitFor(() => expect(document.activeElement).toBe(box(kind)));
+    });
+
+    it("back to Save when it names no field", async () => {
+      const { app, first } = start();
+      await refused(apiError(503, "unavailable", "Try again shortly."), app, first);
+      await screen.findByText("Try again shortly.");
+      await waitFor(() => expect(document.activeElement).toBe(save()));
+    });
+
+    it("to the notice that it changed elsewhere, then to Save once it is reloaded", async () => {
+      const { app, first } = start();
+      await refused(apiError(409, "conflict", "Changed."), app, first);
+      const notice = await screen.findByRole("alert");
+      await waitFor(() => expect(document.activeElement).toBe(notice));
+      expect(notice.textContent).toContain("Changed elsewhere");
+      expect(box(kind).value).toBe(`${kind.value}!`);
+      await app.user.tab();
+      expect(document.activeElement?.textContent).toBe("Discard and reload");
+      app.gets.stored = { ...kind.stored, updatedAt: later };
+      await app.user.keyboard("{Enter}");
+      await waitFor(() => expect(box(kind).value).toBe(kind.value));
+      await waitFor(() => expect(document.activeElement).toBe(save()));
+    });
+
+    it("to the notice that it was deleted", async () => {
+      const { app, first } = start();
+      app.gets.stored = kind.stored;
+      const answer = apiError(404, "not_found", "Not found.");
+      await typed(kind, app);
+      app.gets.stored = answer;
+      await app.user.click(save());
+      first.resolve(answer);
+      const notice = await screen.findByText("Deleted");
+      await waitFor(() => expect(document.activeElement).toBe(notice.closest("[role=alert]")));
+    });
+
+    it("nowhere when the viewer went elsewhere meanwhile", async () => {
+      const { app, first } = start();
+      await typed(kind, app);
+      await app.user.click(save());
+      const elsewhere = main().getByRole("link", { name: kind.back });
+      act(() => elsewhere.focus());
+      first.resolve(refusal(kind.refused));
+      await screen.findByText("Refused.");
+      await settled();
+      expect(document.activeElement).toBe(elsewhere);
+    });
+  });
+});

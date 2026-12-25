@@ -15,8 +15,10 @@ import {
   StatePending,
   StateRemoving,
   StateRetrying,
+  type Sticky,
 } from "@/api/gen/sticky";
 import { pollMs } from "@/app/query";
+import type { RecordKind } from "@/app/record";
 import { t } from "@/app/strings";
 import { embedOk, trimEmbed } from "@/components/embed-model";
 
@@ -46,6 +48,14 @@ export const channelsPath = `${apiBase}${PathChannels}`;
 export function stickyPath(channel: string): string {
   return `${apiBase}${PathSticky.replace("{channel}", channel)}`;
 }
+
+/** Where stickies are, for the parts the record pages share. */
+export const stickies: RecordKind<Sticky> = {
+  listPath,
+  listKey,
+  key: (sticky) => stickyKey(sticky.post.channelId),
+  path: (sticky) => stickyPath(sticky.post.channelId),
+};
 
 /** PATCH /stickies/{channel}/enabled's path. */
 export function enabledPath(channel: string): string {

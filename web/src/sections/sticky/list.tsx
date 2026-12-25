@@ -1,13 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { memo } from "react";
 import { Link } from "react-router";
-import type { Row, SetEnabled, Stickies, Sticky } from "@/api/gen/sticky";
+import type { Row, Stickies } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
-import { latest, useInstall } from "@/app/form-base";
 import { linkClass } from "@/app/link";
 import { When } from "@/app/list";
 import { pollEvery } from "@/app/query";
+import { useSwitches } from "@/app/record";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
@@ -23,8 +23,8 @@ import {
   listKey,
   newPath,
   pollFor,
+  stickies,
   stickiesPath,
-  stickyKey,
   stickyPage,
 } from "./model";
 import { PostProblem, StateBadge } from "./state";
@@ -41,7 +41,7 @@ export function StickiesPage() {
     queryFn: ({ signal }) => api.get<Stickies>(stickiesPath, signal),
     refetchInterval: pollEvery((s: Stickies) => pollFor(s.items.map((r) => r.post))),
   });
-  const toggle = useToggle();
+  const switches = useSwitches(stickies, (r: Row) => enabledPath(r.post.channelId));
   return (
     <div className="flex flex-col gap-4">
       {canManage && (
@@ -52,7 +52,7 @@ export function StickiesPage() {
           </Link>
         </Button>
       )}
-      {toggle.isError && <Problem error={toggle.error} />}
+      {switches.error !== null && <Problem error={switches.error} />}
       {query.data === undefined ? (
         query.isPending ? (
           <Loading />
@@ -69,40 +69,15 @@ export function StickiesPage() {
             <StickyItem
               key={r.post.channelId}
               r={r}
-              // The switch shows where it is going until the list says so.
-              enabled={
-                toggle.isPending && toggle.variables.post.channelId === r.post.channelId
-                  ? !r.enabled
-                  : r.enabled
-              }
-              busy={toggle.isPending}
-              onToggle={canManage ? toggle.mutate : undefined}
+              enabled={switches.isOn(r)}
+              busy={switches.busy}
+              onToggle={canManage ? switches.toggle : undefined}
             />
           ))}
         </ul>
       )}
     </div>
   );
-}
-
-/** Switches a sticky on or off; it settles once the list is read again, after a refusal too: a
- * sticky someone changed shows as it is now. */
-function useToggle() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const install = useInstall();
-  return useMutation({
-    mutationFn: (r: Row) => {
-      const body: SetEnabled = { enabled: !r.enabled, baseUpdatedAt: r.updatedAt };
-      return api.send<Sticky>("PATCH", enabledPath(r.post.channelId), body);
-    },
-    onSuccess: (s) =>
-      install(
-        stickyKey(s.post.channelId),
-        latest(s, (x) => x.updatedAt),
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
-  });
 }
 
 /** A sticky in the list: its channel (opening it), state, last post and switch, why it isn't

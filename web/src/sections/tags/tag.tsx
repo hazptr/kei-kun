@@ -1,20 +1,28 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2, XIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { type AddAlias, type Deleted, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Pencil, Plus, XIcon } from "lucide-react";
+import { type FormEvent, useId, useState } from "react";
+import { useParams } from "react-router";
+import { type AddAlias, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { isNotFound, latest, useInstall, useRecordForm, useReread } from "@/app/form-base";
+import { useRecordForm, useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
+import {
+  DeleteButton,
+  Detail,
+  Details,
+  RecordNotFound,
+  RecordPage,
+  RecordState,
+  useDelete,
+  useStored,
+} from "@/app/record";
 import { useSubmit } from "@/app/refused-focus";
-import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
-import { ConfirmDialog } from "@/components/confirm";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { BackLink } from "./back";
+import { Back } from "./back";
 import { NameField, RoleBadges, TagEmbed, TagFields } from "./fields";
 import {
   aliasesPath,
@@ -22,13 +30,12 @@ import {
   type Draft,
   draftOf,
   draftOk,
-  listKey,
-  listPath,
   nameOk,
   sentDraft,
   tagId,
   tagKey,
   tagPath,
+  tags,
 } from "./model";
 
 // A tag: its names, body, embed, review notes, options and history, with Edit (body and options), Add alias, alias
@@ -37,16 +44,7 @@ import {
 /** /m/tags/<id>. */
 export function TagPage() {
   const id = tagId(useParams().id);
-  return id === undefined ? <NotFound /> : <TagView id={id} />;
-}
-
-function NotFound() {
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <BackLink />
-      <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>
-    </div>
-  );
+  return id === undefined ? <RecordNotFound back={<Back />} /> : <TagView id={id} />;
 }
 
 function TagView({ id }: { readonly id: number }) {
@@ -55,81 +53,50 @@ function TagView({ id }: { readonly id: number }) {
     queryKey: tagKey(id),
     queryFn: ({ signal }) => api.get<Tag>(tagPath(id), signal),
   });
-  const gone = isNotFound(query.error);
-  if (query.data !== undefined) {
-    return <TagDetail key={id} tag={query.data} gone={gone} />;
-  }
-  if (query.isPending) {
-    return <Loading />;
-  }
-  return gone ? (
-    <NotFound />
-  ) : (
-    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  return (
+    <RecordState query={query} back={<Back />}>
+      {(tag, gone) => <TagDetail key={id} tag={tag} gone={gone} />}
+    </RecordState>
   );
 }
 
 const updatedAt = (tag: Tag) => tag.updatedAt;
 
-/** The mutations' shared answer: the tag as it is now goes in the cache, the lists go stale. */
-function useTagChange() {
-  const queryClient = useQueryClient();
-  const install = useInstall();
-  return async (tag: Tag) => {
-    await install(tagKey(tag.id), latest(tag, updatedAt));
-    await queryClient.invalidateQueries({ queryKey: listKey });
-  };
-}
-
 /** The tag. A deleted one stays while its editor is open. */
 function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const remove = useMutation({
-    mutationFn: () => api.send<Deleted>("DELETE", tagPath(tag.id)),
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: tagKey(tag.id) });
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      await navigate(listPath, { replace: true });
-    },
-  });
+  const remove = useDelete(tags, tag);
   if (gone && !editing) {
-    return <NotFound />;
+    return <RecordNotFound back={<Back />} />;
   }
   const people = tag.people;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <BackLink />
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="break-all font-semibold text-2xl">{tag.name}</h1>
-          {tag.review && <Badge variant="secondary">{t("tags.needsReview")}</Badge>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={editing} onClick={() => setEditing(true)}>
-            <Pencil aria-hidden />
-            {t("tags.edit")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={remove.isPending}
-            onClick={() => setConfirming(true)}
-          >
-            <Trash2 aria-hidden />
-            {t("tags.delete")}
-          </Button>
-        </div>
-        {remove.isError && <Problem error={remove.error} />}
-      </div>
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border p-4 sm:grid-cols-[8rem_1fr] md:p-6">
-        <Row label={t("tags.aliases")}>
+    <RecordPage
+      back={<Back />}
+      title={tag.name}
+      badges={tag.review && <Badge variant="secondary">{t("tags.needsReview")}</Badge>}
+      head={
+        <>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={editing} onClick={() => setEditing(true)}>
+              <Pencil aria-hidden />
+              {t("tags.edit")}
+            </Button>
+            <DeleteButton
+              remove={remove}
+              label={t("tags.delete")}
+              title={t("tags.deleteTitle", { name: tag.name })}
+            />
+          </div>
+          {remove.isError && <Problem error={remove.error} />}
+        </>
+      }
+    >
+      <Details>
+        <Detail label={t("tags.aliases")}>
           <Aliases tag={tag} />
-        </Row>
-        <Row label={t(editing ? "tags.edit" : "tags.body")}>
+        </Detail>
+        <Detail label={t(editing ? "tags.edit" : "tags.body")}>
           {editing ? (
             <EditTagForm tag={tag} gone={gone} onDone={() => setEditing(false)} />
           ) : (
@@ -144,9 +111,9 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
               )}
             </div>
           )}
-        </Row>
+        </Detail>
         {tag.reviewNotes.length > 0 && (
-          <Row label={t("tags.reviewNotes")}>
+          <Detail label={t("tags.reviewNotes")}>
             <ul className="list-disc pl-4">
               {tag.reviewNotes.map((n) => (
                 <li key={n} className="break-words">
@@ -154,43 +121,37 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
                 </li>
               ))}
             </ul>
-          </Row>
+          </Detail>
         )}
         {!editing && (
           <>
-            <Row label={t("tags.allowedRoles")}>
+            <Detail label={t("tags.allowedRoles")}>
               <RoleBadges ids={tag.allowedRoles} />
-            </Row>
-            <Row label={t("tags.deleteCall")}>{t(tag.deleteCall ? "tags.on" : "tags.off")}</Row>
+            </Detail>
+            <Detail label={t("tags.deleteCall")}>
+              {t(tag.deleteCall ? "tags.on" : "tags.off")}
+            </Detail>
           </>
         )}
-        <Row label={t("tags.owner")}>
+        <Detail label={t("tags.owner")}>
           <PersonName id={tag.ownerId} person={people[tag.ownerId]} />
-        </Row>
-        <Row label={t("tags.uses")}>
+        </Detail>
+        <Detail label={t("tags.uses")}>
           <span className="tabular-nums">{tag.uses.toLocaleString()}</span>
-        </Row>
-        <Row label={t("tags.created")}>
+        </Detail>
+        <Detail label={t("tags.created")}>
           <When at={tag.createdAt} />
-        </Row>
-        <Row label={t("tags.updated")}>
+        </Detail>
+        <Detail label={t("tags.updated")}>
           <When at={tag.updatedAt} />
-        </Row>
+        </Detail>
         {tag.updatedBy !== null && (
-          <Row label={t("tags.editor")}>
+          <Detail label={t("tags.editor")}>
             <PersonName id={tag.updatedBy} person={people[tag.updatedBy]} />
-          </Row>
+          </Detail>
         )}
-      </dl>
-      <ConfirmDialog
-        open={confirming}
-        title={t("tags.deleteTitle", { name: tag.name })}
-        confirm={t("tags.delete")}
-        destructive
-        onConfirm={() => remove.mutate()}
-        onOpenChange={setConfirming}
-      />
-    </div>
+      </Details>
+    </RecordPage>
   );
 }
 
@@ -205,7 +166,7 @@ function EditTagForm({
   readonly onDone: () => void;
 }) {
   const api = useApi();
-  const changed = useTagChange();
+  const changed = useStored(tags);
   const id = useId();
   const form = useRecordForm<Tag, Draft>({
     current: tag,
@@ -259,7 +220,7 @@ function EditTagForm({
 /** The aliases, each removable, and Add alias opening its form. */
 function Aliases({ tag }: { readonly tag: Tag }) {
   const api = useApi();
-  const changed = useTagChange();
+  const changed = useStored(tags);
   const id = useId();
   const [adding, setAdding] = useState(false);
   const [alias, setAlias] = useState("");
@@ -352,15 +313,6 @@ function Aliases({ tag }: { readonly tag: Tag }) {
           </div>
         </form>
       )}
-    </div>
-  );
-}
-
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="contents">
-      <dt className="font-medium text-muted-foreground text-sm">{label}</dt>
-      <dd className="-mt-3 min-w-0 text-sm sm:mt-0">{children}</dd>
     </div>
   );
 }

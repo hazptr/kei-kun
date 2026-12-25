@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, CircleX, Eraser, RotateCw } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { CircleX, Eraser, RotateCw } from "lucide-react";
+import { useState } from "react";
+import { useLocation, useParams } from "react-router";
 import {
   ActionClose,
   ActionRemove,
@@ -11,10 +11,10 @@ import {
   MaxComment,
 } from "@/api/gen/filing";
 import { useApi } from "@/app/api";
-import { isNotFound, useInstall } from "@/app/form-base";
+import { useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
 import { memberPath, PersonName } from "@/app/people";
-import { ErrorState, Loading } from "@/app/states";
+import { BackLink, Detail, Details, RecordNotFound, RecordPage, RecordState } from "@/app/record";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -39,16 +39,7 @@ import { Filer, FilingBadges, type FilingLinkState, IssueLink, isDeleted } from 
 /** /m/github/issues/<n>. */
 export function FilingPage() {
   const n = filingNumber(useParams().n);
-  return n === undefined ? <NotFound /> : <FilingView key={n} n={n} />;
-}
-
-function NotFound() {
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <BackLink />
-      <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>
-    </div>
-  );
+  return n === undefined ? <RecordNotFound back={<Back />} /> : <FilingView key={n} n={n} />;
 }
 
 function FilingView({ n }: { readonly n: number }) {
@@ -57,66 +48,56 @@ function FilingView({ n }: { readonly n: number }) {
     queryKey: filingKey(n),
     queryFn: ({ signal }) => api.get<Filing>(filingPath(n), signal),
   });
-  if (query.data !== undefined) {
-    return <Detail filing={query.data} />;
-  }
-  if (query.isPending) {
-    return <Loading />;
-  }
-  return isNotFound(query.error) ? (
-    <NotFound />
-  ) : (
-    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  return (
+    <RecordState query={query} back={<Back />}>
+      {(filing) => <FilingDetail filing={filing} />}
+    </RecordState>
   );
 }
 
 /** The back link: to the list the filing was opened from, filters kept. */
-function BackLink() {
+function Back() {
   const state = useLocation().state as FilingLinkState | null;
   const from = typeof state?.from === "string" ? state.from : "";
   return (
-    <Link
+    <BackLink
       to={from === "" ? issuesPath() : `${issuesPath()}?${from}`}
-      className="inline-flex min-h-8 w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
-    >
-      <ChevronLeft aria-hidden className="size-4" />
-      {t("github.issues")}
-    </Link>
+      label={t("github.issues")}
+    />
   );
 }
 
-function Detail({ filing: f }: { readonly filing: Filing }) {
+function FilingDetail({ filing: f }: { readonly filing: Filing }) {
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex min-w-0 flex-col gap-3">
-        <BackLink />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="font-semibold text-2xl">
-            {t("github.filingNumber", { number: String(f.number) })}
-          </h1>
-          <FilingBadges filing={f} />
-        </div>
-        {f.title !== "" && <p className="break-words font-medium">{f.title}</p>}
-        {f.problem !== "" && <p className="break-words text-sm">{f.problem}</p>}
-        <Actions filing={f} />
-      </div>
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border p-4 sm:grid-cols-[8rem_1fr] md:p-6">
-        <Row label={t(f.issue === null ? "github.repository.one" : "github.issue")}>
+    <RecordPage
+      back={<Back />}
+      title={t("github.filingNumber", { number: String(f.number) })}
+      badges={<FilingBadges filing={f} />}
+      head={
+        <>
+          {f.title !== "" && <p className="break-words font-medium">{f.title}</p>}
+          {f.problem !== "" && <p className="break-words text-sm">{f.problem}</p>}
+          <Actions filing={f} />
+        </>
+      }
+    >
+      <Details>
+        <Detail label={t(f.issue === null ? "github.repository.one" : "github.issue")}>
           <IssueLink filing={f} />
-        </Row>
-        <Row label={t("github.form")}>
+        </Detail>
+        <Detail label={t("github.form")}>
           <span className="break-words">{f.form}</span>
-        </Row>
-        <Row label={t("github.member")}>
+        </Detail>
+        <Detail label={t("github.member")}>
           <Filer filing={f} member={f.people[f.userId]} />
-        </Row>
-        <Row label={t("github.submitted")}>
+        </Detail>
+        <Detail label={t("github.submitted")}>
           <When at={f.submittedAt} />
-        </Row>
+        </Detail>
         <Act label={t("github.retried")} filing={f} at={f.retriedAt} by={f.retriedBy} />
         <Act label={t("github.ended")} filing={f} at={f.finishedAt} by={null} />
         {(f.labels.length > 0 || f.unlabelled.length > 0) && (
-          <Row label={t("github.labels")}>
+          <Detail label={t("github.labels")}>
             <span className="flex flex-wrap gap-1">
               {f.labels
                 .filter((l) => !f.unlabelled.includes(l))
@@ -131,12 +112,14 @@ function Detail({ filing: f }: { readonly filing: Filing }) {
                 </Badge>
               ))}
             </span>
-          </Row>
+          </Detail>
         )}
         <Act label={t("github.closed")} filing={f} at={f.closedAt} by={f.closedBy} />
-        {f.comment !== "" && <Row label={t("github.comment")}>{t(commentLabels[f.comment])}</Row>}
+        {f.comment !== "" && (
+          <Detail label={t("github.comment")}>{t(commentLabels[f.comment])}</Detail>
+        )}
         <Act label={t("github.textRemoved")} filing={f} at={f.removedAt} by={f.removedBy} />
-      </dl>
+      </Details>
       <section aria-label={t("github.text")} className="flex min-w-0 flex-col gap-2">
         <h2 className="font-semibold text-lg">{t("github.text")}</h2>
         {f.text === "" ? (
@@ -149,16 +132,7 @@ function Detail({ filing: f }: { readonly filing: Filing }) {
         )}
       </section>
       {!isDeleted(f) && <BlockControl userId={f.userId} />}
-    </div>
-  );
-}
-
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="contents">
-      <dt className="font-medium text-muted-foreground text-sm">{label}</dt>
-      <dd className="-mt-3 min-w-0 text-sm sm:mt-0">{children}</dd>
-    </div>
+    </RecordPage>
   );
 }
 
@@ -175,12 +149,12 @@ function Act({
   readonly by: string | null;
 }) {
   return at === null ? null : (
-    <Row label={label}>
+    <Detail label={label}>
       <span className="inline-flex max-w-full flex-wrap items-center gap-2">
         {by !== null && <PersonName id={by} person={f.people[by]} to={memberPath(by)} />}
         <When at={at} />
       </span>
-    </Row>
+    </Detail>
   );
 }
 
