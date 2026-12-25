@@ -53,7 +53,7 @@ func queueConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: queueWorkers, MaxItems: queueSize, MaxBytes: queueBytes, Timeout: sendTimeout, Bookkeeping: useTimeout,
 		BacklogDepth: backlogDepth, BacklogAge: backlogAge, Global: global, MaxAge: maxAge,
-		Pause: actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute},
+		Pause: actionq.DefaultPause(),
 	}
 }
 

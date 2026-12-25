@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 )
@@ -44,10 +45,7 @@ func (m *Module) reportMessage(data discord.MessageCommandInteractionData, e *ha
 		_, refusal = m.admit(e.Ctx, &about, by.ID)
 	}
 	if refusal.ID != "" {
-		if err := e.CreateMessage(private(p.Text(refusal))); err != nil {
-			return fmt.Errorf("answer %s: %w", CmdReport, err)
-		}
-		return nil
+		return answer.Text(e.CreateMessage, p.Text(refusal), "answer "+CmdReport)
 	}
 	token := m.copies.put(by.ID, about, m.now())
 	in := discord.NewShortTextInput(inputReason).WithRequired(false).WithMaxLength(maxReason)
@@ -63,19 +61,13 @@ func (m *Module) modalSend(e *handler.ModalEvent) error {
 	p, by := m.locales.ForInteraction(e.ModalSubmitInteraction), e.User()
 	about, ok := m.copies.take(e.Vars["token"], by.ID, m.now())
 	if !ok {
-		if err := e.CreateMessage(private(p.Text(msgExpired()))); err != nil {
-			return fmt.Errorf("answer %s: %w", CmdReport, err)
-		}
-		return nil
+		return answer.Text(e.CreateMessage, p.Text(msgExpired()), "answer "+CmdReport)
 	}
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer %s: %w", CmdReport, err)
 	}
 	text := p.Text(m.send(e.Ctx, &about, by, e.Data.Text(inputReason)))
-	if _, err := e.UpdateInteractionResponse(answer(text)); err != nil {
-		return fmt.Errorf("answer %s: %w", CmdReport, err)
-	}
-	return nil
+	return answer.Edit(e.UpdateInteractionResponse, answer.Edited(text), "answer "+CmdReport)
 }
 
 // slashReport answers /report: the member, also one who left, without a message.
@@ -90,20 +82,7 @@ func (m *Module) slashReport(data discord.SlashCommandInteractionData, e *handle
 		msg = m.send(e.Ctx, &about, e.User(), data.String(optReason))
 	}
 	text := m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg)
-	if _, err := e.UpdateInteractionResponse(answer(text)); err != nil {
-		return fmt.Errorf("answer /report: %w", err)
-	}
-	return nil
-}
-
-// private is an answer only the member sees.
-func private(text string) discord.MessageCreate {
-	return discord.NewMessageCreate().WithContent(text).WithEphemeral(true).WithAllowedMentions(&discord.AllowedMentions{})
-}
-
-// answer is private for a deferred answer.
-func answer(text string) discord.MessageUpdate {
-	return discord.MessageUpdate{Content: &text, AllowedMentions: &discord.AllowedMentions{}}
+	return answer.Edit(e.UpdateInteractionResponse, answer.Edited(text), "answer /report")
 }
 
 // admit is the channel a report of about by the member reporting goes to, or why it can't be sent:
@@ -243,7 +222,7 @@ func (m *Module) buttonDone(_ discord.ButtonInteractionData, e *handler.Componen
 	}
 	if !done {
 		p := m.locales.ForInteraction(e.ComponentInteraction)
-		if _, err := e.CreateFollowupMessage(private(p.Text(msgAlreadyDone()))); err != nil {
+		if _, err := e.CreateFollowupMessage(answer.Private(p.Text(msgAlreadyDone()))); err != nil {
 			return fmt.Errorf("answer Done: %w", err)
 		}
 	}

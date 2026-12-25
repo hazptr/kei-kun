@@ -39,6 +39,12 @@ type PauseConfig struct {
 	Max    time.Duration // the longest pause
 }
 
+// DefaultPause is what a module's Config.Pause is: after 5 transient failures in a row within a minute of each
+// other, for 5 s, doubling after each failed probe up to a minute (ADR 0014 G3).
+func DefaultPause() PauseConfig {
+	return PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
+}
+
 // invalid returns what is wrong with c, "" if nothing.
 func (c *PauseConfig) invalid() string {
 	switch {

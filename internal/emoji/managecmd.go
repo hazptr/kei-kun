@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -103,7 +104,7 @@ func (m *Module) slashRename(data discord.SlashCommandInteractionData, e *handle
 	if ref.Kind != 0 {
 		res = ref.Msg
 	}
-	return editText(e.UpdateInteractionResponse, p.Text(res), "answer /emoji-manage rename")
+	return answer.Edit(e.UpdateInteractionResponse, answer.Edited(p.Text(res)), "answer /emoji-manage rename")
 }
 
 // slashDelete answers /emoji-manage delete: deferred, the emoji found by the value, then the
@@ -118,19 +119,11 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	em, ref := m.resolveEmoji(e.Ctx, data.String(optEmoji))
 	if ref.Kind != 0 {
-		return editText(e.UpdateInteractionResponse, p.Text(ref.Msg), "answer /emoji-manage delete")
+		return answer.Edit(e.UpdateInteractionResponse, answer.Edited(p.Text(ref.Msg)), "answer /emoji-manage delete")
 	}
-	content := p.Text(msgDeleteConfirm(mention(em), discordfmt.EscapeInline(em.Name)))
-	mu := discord.MessageUpdate{
-		Content: &content, AllowedMentions: &discord.AllowedMentions{},
-		Components: &[]discord.LayoutComponent{discord.NewActionRow(
-			discord.NewDangerButton(p.Text(msgButtonDelete()), deleteButtonID(em.ID)),
-		)},
-	}
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer /emoji-manage delete: %w", err)
-	}
-	return nil
+	mu := answer.Edited(p.Text(msgDeleteConfirm(mention(em), discordfmt.EscapeInline(em.Name)))).
+		AddActionRow(discord.NewDangerButton(p.Text(msgButtonDelete()), deleteButtonID(em.ID)))
+	return answer.Edit(e.UpdateInteractionResponse, mu, "answer /emoji-manage delete")
 }
 
 // deleteButtonID is the Delete button's custom ID.
@@ -158,23 +151,7 @@ func (m *Module) buttonDelete(_ discord.ButtonInteractionData, e *handler.Compon
 			res = msgDeleted(discordfmt.EscapeInline(out.Emoji.Name))
 		}
 	}
-	content := p.Text(res)
-	mu := discord.MessageUpdate{
-		Content: &content, Components: &[]discord.LayoutComponent{}, AllowedMentions: &discord.AllowedMentions{},
-	}
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer Delete: %w", err)
-	}
-	return nil
-}
-
-// editText edits the deferred answer to content, pinging nobody.
-func editText(edit func(discord.MessageUpdate, ...rest.RequestOpt) (*discord.Message, error), content, what string) error {
-	mu := discord.MessageUpdate{Content: &content, AllowedMentions: &discord.AllowedMentions{}}
-	if _, err := edit(mu); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
+	return answer.Edit(e.UpdateInteractionResponse, answer.Edited(p.Text(res)).ClearComponents(), "answer Delete")
 }
 
 // resolveEmoji finds the emoji a command's value names, in the server's list (peekList): an ID

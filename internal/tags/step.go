@@ -55,7 +55,7 @@ func replyConfig(global actionq.GlobalLimit) actionq.Config {
 		Workers: replyWorkers, MaxItems: replyQueueSize, MaxBytes: replyQueueBytes, Timeout: replyTimeout,
 		Bookkeeping: replyBookkeeping, BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge,
 		Global: global, MaxAge: replyMaxAge,
-		Pause: actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute},
+		Pause: actionq.DefaultPause(),
 	}
 }
 

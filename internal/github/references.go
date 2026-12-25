@@ -53,19 +53,13 @@ const (
 // sendRoutes is a reply's and a hint's Item.Routes, one slice for every item.
 var sendRoutes = []actionq.Route{routeSend} //nolint:gochecknoglobals // shared by every item, never written
 
-// replyPause pauses the send route after 5 transient failures in a row within a minute of each
-// other, for 5 s, doubling after each failed probe up to a minute (ADR 0014 G3).
-func replyPause() actionq.PauseConfig {
-	return actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
-}
-
 // replyConfig is the reply queue's configuration, paused by global and on transient send
 // failures, its items expiring at replyMaxAge.
 func replyConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: replyWorkers, MaxItems: replyQueueSize, Timeout: replyTimeout, Bookkeeping: replyBookkeeping,
 		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes, Global: global,
-		MaxAge: replyMaxAge, Pause: replyPause(),
+		MaxAge: replyMaxAge, Pause: actionq.DefaultPause(),
 	}
 }
 

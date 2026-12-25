@@ -158,6 +158,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | `core` | The contract between modules and the host: `Module`, its optional interfaces, and the types they use. |
 | `actionq` | A bounded queue with workers, for a module's Discord calls. |
 | `addrfilter` | Refuses connections to private and reserved IP addresses. |
+| `answer` | Answers an interaction with a message only its user sees. |
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
 | `carl` | Reads Carl-bot's exports, for the imports. |
 | `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |

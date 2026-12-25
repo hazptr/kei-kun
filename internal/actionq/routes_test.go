@@ -45,6 +45,13 @@ var (
 	testPause = PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
 )
 
+func TestDefaultPause(t *testing.T) {
+	t.Parallel()
+	if got := DefaultPause(); got != testPause {
+		t.Errorf("pause = %+v, want %+v", got, testPause)
+	}
+}
+
 // pauseFor is testPause with every pause d long.
 func pauseFor(d time.Duration) PauseConfig {
 	return PauseConfig{After: testPause.After, Window: testPause.Window, First: d, Max: d}

@@ -191,18 +191,12 @@ func (m *Module) runLockAction(ctx context.Context, row channelAction, ask askFu
 		return lockOutcome(asked.row), core.Msg{}, nil
 	}
 	defer m.locking.forget(asked.row.id)
-	wait := time.NewTimer(cmp.Or(m.purgeWait, dashboardWait))
-	defer wait.Stop()
-	select {
-	case asked.row = <-asked.wait:
-	case <-wait.C:
-	case <-ctx.Done():
-	}
-	out := lockOutcome(asked.row)
-	cause := asked.row.details.Cause
+	row = awaitResult(ctx, asked.row, asked.wait, cmp.Or(m.purgeWait, dashboardWait))
+	out := lockOutcome(row)
+	cause := row.details.Cause
 	ended := cause == string(causeUnknownChannel) || cause == string(causeAlreadyLocked)
-	if asked.endMoved && asked.row.state == StateFailed && !ended {
-		out.Msg = msgLockFailedEnd(cause, lockUntil(asked.row.endsAt))
+	if asked.endMoved && row.state == StateFailed && !ended {
+		out.Msg = msgLockFailedEnd(cause, lockUntil(row.endsAt))
 	}
 	return out, core.Msg{}, nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -192,7 +193,7 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	typed := cleanName(data.String(optName))
 	t, ok := snap.lookup(typed)
 	if !ok || !m.interactionUser(e.Member(), e.User()).may(t) {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
+		return answer.Text(e.CreateMessage, p.Text(msgNotFound(core.Quoted(typed))), "answer /tag")
 	}
 	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID(), avatar: reply.AvatarURL(e.User(), nil, m.guild)}
 	if mem := e.Member(); mem != nil {
@@ -201,13 +202,13 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	}
 	r := m.renderer.call(t, who)
 	if r.empty() {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNothing())), "answer /tag")
+		return answer.Text(e.CreateMessage, p.Text(msgNothing()), "answer /tag")
 	}
 	s, now := m.settings.Current(), m.now()
 	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.Allow(who.channelID, who.channelID, now, s.Cooldown)
 	mc := discord.MessageCreate{Content: r.text, Embeds: r.embeds(), AllowedMentions: allowedMentions(r, who)}
 	if !public {
-		mc = ephemeral(r.text)
+		mc = answer.Private(r.text)
 		mc.Embeds = r.embeds()
 		if len(t.roles) > 0 {
 			mc.Content = privately(p, r.text)
@@ -278,11 +279,11 @@ func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.
 		return fmt.Errorf("/tags edit: %w", err)
 	}
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags edit")
+		return answer.Text(e.CreateMessage, p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName))))), "answer /tags edit")
 	}
 	roles, ok := m.cachedRoles(t.roles)
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgRolesUnloaded())), "answer /tags edit")
+		return answer.Text(e.CreateMessage, p.Text(msgRolesUnloaded()), "answer /tags edit")
 	}
 	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(t.embed == nil).WithMaxLength(MaxContent).
 		WithValue(t.content)
@@ -388,7 +389,7 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 		return fmt.Errorf("/tags delete: %w", err)
 	}
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tags delete")
+		return answer.Text(e.CreateMessage, p.Text(msgNotFound(core.Quoted(typed))), "answer /tags delete")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -409,7 +410,7 @@ func (m *Module) slashAlias(data discord.SlashCommandInteractionData, e *handler
 		return fmt.Errorf("/tags alias: %w", err)
 	}
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags alias")
+		return answer.Text(e.CreateMessage, p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName))))), "answer /tags alias")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -423,12 +424,12 @@ func (m *Module) finish(ctx context.Context, send func(discord.MessageCreate, ..
 	p *i18n.Printer, done core.Msg, err error,
 ) error {
 	if msg, ok := refusal(err); ok {
-		return answer(send, ephemeral(p.Text(msg)), "answer a refused tag change")
+		return answer.Text(send, p.Text(msg), "answer a refused tag change")
 	}
 	if err != nil {
 		return err
 	}
-	err = answer(send, ephemeral(p.Text(done)), "answer a tag change")
+	err = answer.Text(send, p.Text(done), "answer a tag change")
 	m.Reload(ctx)
 	return err
 }
@@ -469,7 +470,7 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 		}
 	}
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags info")
+		return answer.Text(e.CreateMessage, p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName))))), "answer /tags info")
 	}
 	options := len(full.AllowedRoles) == 0 || u.manager()
 	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full, options)).WithEphemeral(true).
@@ -477,7 +478,7 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 	if len(full.AllowedRoles) == 0 {
 		mc.Components = m.infoPost.About(t.id).AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
 	}
-	return answer(e.CreateMessage, mc, "answer /tags info")
+	return answer.Send(e.CreateMessage, mc, "answer /tags info")
 }
 
 // infoEmbed is /tags info's embed for t, with its options when options.
@@ -541,7 +542,7 @@ func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.Com
 	if len(openNames(p, snap)) > 0 {
 		mc.Components = m.listPost.AddTo(nil, e.ApplicationCommandInteraction, len(mc.Embeds))
 	}
-	return answer(e.CreateMessage, mc, "answer /tags list")
+	return answer.Send(e.CreateMessage, mc, "answer /tags list")
 }
 
 // checkPost is posthere's Check of an answer about the tag id: posted only while the tag is there and
@@ -645,21 +646,5 @@ func (m *Module) slashExport(_ discord.SlashCommandInteractionData, e *handler.C
 		content = p.Text(msgExportTooBig(core.Size(len(body)), core.Size(maxAttachment)))
 		mu.Files = nil
 	}
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer /tags export: %w", err)
-	}
-	return nil
-}
-
-func ephemeral(content string) discord.MessageCreate {
-	return discord.NewMessageCreate().WithContent(content).WithEphemeral(true).
-		WithAllowedMentions(&discord.AllowedMentions{})
-}
-
-// answer sends mc with send (the event's CreateMessage), wrapping a failure with what.
-func answer(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
-	if err := send(mc); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
+	return answer.Edit(e.UpdateInteractionResponse, mu, "answer /tags export")
 }

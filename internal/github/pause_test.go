@@ -160,11 +160,11 @@ func TestReferencesSendPause(t *testing.T) {
 	failing.Store(true)
 	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
 		func(discordtest.Call) bool { return failing.Load() })
-	for i := range snowflake.ID(replyPause().After) {
+	for i := range snowflake.ID(actionq.DefaultPause().After) {
 		h.post(i+1, refsA, member, "#1") // each failed send gives the limits back
 	}
-	if st := h.m.queue.Stats().Routes[routeSend]; st.State != "open" || st.Failures != int64(replyPause().After) {
-		t.Fatalf("send route = %+v, want open after %d failures", st, replyPause().After)
+	if st := h.m.queue.Stats().Routes[routeSend]; st.State != "open" || st.Failures != int64(actionq.DefaultPause().After) {
+		t.Fatalf("send route = %+v, want open after %d failures", st, actionq.DefaultPause().After)
 	}
 	lookups := len(h.gh.requests())
 	h.step(10, refsB, member, "#9") // past the index: a live lookup if it ran
@@ -200,13 +200,13 @@ func TestReferencesLookupFailuresDontPause(t *testing.T) {
 	h := newRefsHarness(t)
 	h.start()
 	before := len(h.gh.requests())
-	for i := range 2 * replyPause().After {
+	for i := range 2 * actionq.DefaultPause().After {
 		n := 20 + i // past the index: the live lookup, failing
 		h.gh.setFail("/repositories/5/issues/"+strconv.Itoa(n), http.StatusInternalServerError)
 		h.post(snowflake.ID(i+1), refsA, member, "#"+strconv.Itoa(n))
 		h.clk.add(showEvery)
 	}
-	if got := h.rest.Created(); len(got) != 0 || len(h.gh.requests())-before < 2*replyPause().After {
+	if got := h.rest.Created(); len(got) != 0 || len(h.gh.requests())-before < 2*actionq.DefaultPause().After {
 		t.Fatalf("sent %d replies after %d lookups, want a failed lookup each and nothing sent", len(got),
 			len(h.gh.requests())-before)
 	}
@@ -218,11 +218,10 @@ func TestReferencesLookupFailuresDontPause(t *testing.T) {
 	}
 }
 
-// TestReplyPauseConfig: the send route pauses after 5 transient failures in a row within a
-// minute of each other, for 5 s at first and a minute at most (ADR 0014 G3).
+// TestReplyPauseConfig: the send route pauses as every queue's routes do (ADR 0014 G3).
 func TestReplyPauseConfig(t *testing.T) {
 	t.Parallel()
-	want := actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
+	want := actionq.DefaultPause()
 	if got := replyConfig(nil).Pause; got != want {
 		t.Errorf("pause = %+v, want %+v", got, want)
 	}
@@ -240,11 +239,11 @@ func TestReferencesRetryObserved(t *testing.T) {
 		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE"}]}}`)
 	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
 	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""))
-	for i := range snowflake.ID(replyPause().After) {
+	for i := range snowflake.ID(actionq.DefaultPause().After) {
 		h.post(i+1, refsA, member, "#1")
 	}
 	st := h.m.queue.Stats().Routes[routeSend]
-	if n := int64(replyPause().After); st.Answers != n || st.Failures != n || st.State != "closed" || st.Run != 1 {
+	if n := int64(actionq.DefaultPause().After); st.Answers != n || st.Failures != n || st.State != "closed" || st.Run != 1 {
 		t.Errorf("send route = %+v, want %d answers and %d failures, closed with run 1", st, n, n)
 	}
 }
@@ -258,7 +257,7 @@ func TestHintsHeldWhileSendPaused(t *testing.T) {
 	go func() { _ = h.m.queue.Job().Run(ctx) }()
 	defer cancel()
 	h.m.queue.Enqueue(h.ctx, actionq.Item{Key: 1, Name: "fails", Run: func(ctx context.Context) error {
-		for range replyPause().After {
+		for range actionq.DefaultPause().After {
 			actionq.Observe(ctx, routeSend, restErr(http.StatusBadGateway, 0, ""))
 		}
 		return nil

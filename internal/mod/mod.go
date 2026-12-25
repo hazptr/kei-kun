@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -322,9 +323,9 @@ func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.
 		return fmt.Errorf("/case %d: %w", number, err)
 	}
 	if !found {
-		return answer(e.CreateMessage, ephemeral(m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(caseNotFound(number))), "answer /case")
+		return answer.Text(e.CreateMessage, m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(caseNotFound(number)), "answer /case")
 	}
-	return answer(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(cases.PostEmbeds(c)...).WithEphemeral(true),
+	return answer.Send(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(cases.PostEmbeds(c)...).WithEphemeral(true),
 		"answer /case")
 }
 
@@ -336,7 +337,7 @@ func (m *Module) slashHistory(data discord.SlashCommandInteractionData, e *handl
 		return err
 	}
 	mc := discord.NewMessageCreate().WithEmbeds(view.Embeds...).WithComponents(view.Components...).WithEphemeral(true)
-	return answer(e.CreateMessage, mc, "answer /history")
+	return answer.Send(e.CreateMessage, mc, "answer /history")
 }
 
 // historyPage turns the /history message to another page.
@@ -383,17 +384,4 @@ func parsePage(s string) (int, error) {
 		return 0, fmt.Errorf("page %q is not a page number", s)
 	}
 	return n, nil
-}
-
-func ephemeral(content string) discord.MessageCreate {
-	return discord.NewMessageCreate().WithContent(content).WithEphemeral(true).
-		WithAllowedMentions(&discord.AllowedMentions{})
-}
-
-// answer sends mc with send (the event's CreateMessage), wrapping a failure with what.
-func answer(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
-	if err := send(mc); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
 }

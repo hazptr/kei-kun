@@ -390,14 +390,7 @@ func (m *Module) runPurge(ctx context.Context, a Actor, p place, plan purgePlan)
 		return Outcome{}, msgBusy(), nil
 	default:
 	}
-	wait := time.NewTimer(m.answerWait(a))
-	defer wait.Stop()
-	select {
-	case row = <-result:
-	case <-wait.C:
-	case <-ctx.Done():
-	}
-	return purgeOutcome(row), core.Msg{}, nil
+	return purgeOutcome(awaitResult(ctx, row, result, m.answerWait(a))), core.Msg{}, nil
 }
 
 // purge deletes ids, newest first, but those pinned by now, records what came of it and returns row

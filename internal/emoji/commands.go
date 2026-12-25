@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -144,7 +145,7 @@ func (m *Module) slashAdd(data discord.SlashCommandInteractionData, e *handler.C
 		refusal = msgNameWithMany()
 	}
 	if refusal.ID != "" {
-		return answer(e.CreateMessage, ephemeral(p.Text(refusal)), "answer /emoji add")
+		return answer.Text(e.CreateMessage, p.Text(refusal), "answer /emoji add")
 	}
 	items := make([]item, len(cands))
 	for i, c := range cands {
@@ -162,7 +163,7 @@ func (m *Module) slashUpload(data discord.SlashCommandInteractionData, e *handle
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	att := data.Attachment(optFile)
 	if att.Size > maxImage {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgTooLarge())), "answer /emoji upload")
+		return answer.Text(e.CreateMessage, p.Text(msgTooLarge()), "answer /emoji upload")
 	}
 	in := Input{
 		Candidate: Candidate{Kind: KindAttachment},
@@ -187,7 +188,7 @@ func (m *Module) messageAdd(data discord.MessageCommandInteractionData, e *handl
 	}
 	cands := MessageEmoji(contents...)
 	if len(cands) == 0 {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNoCustomEmoji())), "answer Add emoji")
+		return answer.Text(e.CreateMessage, p.Text(msgNoCustomEmoji()), "answer Add emoji")
 	}
 	if err := e.Modal(pickModal(cands, p)); err != nil {
 		return fmt.Errorf("open Add emoji modal: %w", err)
@@ -229,7 +230,7 @@ func (m *Module) modalOne(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	c, ok := discordCandidate(e.Vars["kind"], e.Vars["id"], "")
 	if !ok {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNoInput())), "answer Add emoji")
+		return answer.Text(e.CreateMessage, p.Text(msgNoInput()), "answer Add emoji")
 	}
 	name := strings.TrimSpace(e.Data.Text(inputName))
 	return m.deferAndAdd(e.Ctx, e.DeferCreateMessage, e.UpdateInteractionResponse, actorOf(e.User()),
@@ -245,14 +246,14 @@ func (m *Module) modalPick(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	values := e.Data.StringValues(inputPick)
 	if len(values) > maxAdd {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgTooMany(maxAdd))), "answer Add emoji")
+		return answer.Text(e.CreateMessage, p.Text(msgTooMany(maxAdd)), "answer Add emoji")
 	}
 	var items []item
 	seen := map[snowflake.ID]bool{}
 	for _, v := range values {
 		c, ok := ParsePick(v)
 		if !ok {
-			return answer(e.CreateMessage, ephemeral(p.Text(msgNoInput())), "answer Add emoji")
+			return answer.Text(e.CreateMessage, p.Text(msgNoInput()), "answer Add emoji")
 		}
 		if !seen[c.ID] {
 			seen[c.ID] = true
@@ -260,7 +261,7 @@ func (m *Module) modalPick(e *handler.ModalEvent) error {
 		}
 	}
 	if len(items) == 0 {
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNoInput())), "answer Add emoji")
+		return answer.Text(e.CreateMessage, p.Text(msgNoInput()), "answer Add emoji")
 	}
 	return m.deferAndAdd(e.Ctx, e.DeferCreateMessage, e.UpdateInteractionResponse, actorOf(e.User()), items, p, "Add emoji")
 }
@@ -268,18 +269,13 @@ func (m *Module) modalPick(e *handler.ModalEvent) error {
 // deferAndAdd defers the answer before any download, adds items one after another and edits
 // the answer to one line each.
 func (m *Module) deferAndAdd(ctx context.Context, deferCreate func(bool, ...rest.RequestOpt) error,
-	edit func(discord.MessageUpdate, ...rest.RequestOpt) (*discord.Message, error),
+	edit answer.Update,
 	a Actor, items []item, p *i18n.Printer, what string,
 ) error {
 	if err := deferCreate(true); err != nil {
 		return fmt.Errorf("defer %s: %w", what, err)
 	}
-	content := m.addAll(ctx, a, items, p)
-	mu := discord.MessageUpdate{Content: &content, AllowedMentions: &discord.AllowedMentions{}}
-	if _, err := edit(mu); err != nil {
-		return fmt.Errorf("answer %s: %w", what, err)
-	}
-	return nil
+	return answer.Edit(edit, answer.Edited(m.addAll(ctx, a, items, p)), "answer "+what)
 }
 
 // addAll runs items one after another, each its own admission, Prepare and Run, and returns
@@ -349,19 +345,6 @@ func timeLeft(ctx context.Context, now time.Time) bool {
 	return ctx.Err() == nil && (!ok || deadline.Sub(now) >= addWorst)
 }
 
-func ephemeral(content string) discord.MessageCreate {
-	return discord.NewMessageCreate().WithContent(content).WithEphemeral(true).
-		WithAllowedMentions(&discord.AllowedMentions{})
-}
-
-// answer sends mc with send (the event's CreateMessage), wrapping a failure with what.
-func answer(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
-	if err := send(mc); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
 // slash7TV answers /emoji 7tv: Off. while 7TV is switched off and a bad name at once, else
 // deferred, the emote read (a value that isn't a choice searched first, its first result
 // taken) and answered with a preview and the Add button.
@@ -373,18 +356,14 @@ func (m *Module) slash7TV(data discord.SlashCommandInteractionData, e *handler.C
 	name := strings.TrimSpace(data.String(optName))
 	switch set := m.set.Current(); {
 	case !set.SevenTV:
-		return answer(e.CreateMessage, ephemeral(p.Text(msgOff())), "answer /emoji 7tv")
+		return answer.Text(e.CreateMessage, p.Text(msgOff()), "answer /emoji 7tv")
 	case name != "" && !ValidName(name):
-		return answer(e.CreateMessage, ephemeral(p.Text(msgNameInvalid())), "answer /emoji 7tv")
+		return answer.Text(e.CreateMessage, p.Text(msgNameInvalid()), "answer /emoji 7tv")
 	}
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /emoji 7tv: %w", err)
 	}
-	mu := m.preview7TV(e.Ctx, data.String(optEmote), name, p)
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer /emoji 7tv: %w", err)
-	}
-	return nil
+	return answer.Edit(e.UpdateInteractionResponse, m.preview7TV(e.Ctx, data.String(optEmote), name, p), "answer /emoji 7tv")
 }
 
 // offChoice is the value of autocomplete's Off. choice; never searched.
@@ -394,10 +373,7 @@ const offChoice = "7tv:off"
 // search text): the emote read as an add reads it, its name and the rendition an add would take
 // (by the listed sizes; nothing is downloaded) with the Add button, or the refusal.
 func (m *Module) preview7TV(ctx context.Context, value, name string, p *i18n.Printer) discord.MessageUpdate {
-	text := func(msg core.Msg) discord.MessageUpdate {
-		s := p.Text(msg)
-		return discord.MessageUpdate{Content: &s, AllowedMentions: &discord.AllowedMentions{}}
-	}
+	text := func(msg core.Msg) discord.MessageUpdate { return answer.Edited(p.Text(msg)) }
 	if value == offChoice {
 		// The Off. choice, picked while 7TV was off: nothing to search.
 		return text(msgOff())
@@ -550,12 +526,7 @@ func (m *Module) button7TV(_ discord.ButtonInteractionData, e *handler.Component
 		it := item{in: Input{Candidate: Candidate{Kind: Kind7TV, Ref: id}}, name: name}
 		content = m.addAll(e.Ctx, actorOf(e.User()), []item{it}, p)
 	}
-	mu := discord.MessageUpdate{
-		Content: &content, Embeds: &[]discord.Embed{}, Components: &[]discord.LayoutComponent{},
-		AllowedMentions: &discord.AllowedMentions{},
-	}
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer Add: %w", err)
-	}
-	return nil
+	mu := answer.Edited(content)
+	mu.Embeds, mu.Components = &[]discord.Embed{}, &[]discord.LayoutComponent{}
+	return answer.Edit(e.UpdateInteractionResponse, mu, "answer Add")
 }

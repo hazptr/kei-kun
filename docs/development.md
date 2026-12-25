@@ -346,7 +346,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Construct | `New` takes one struct with named fields. It starts nothing and copies no setting. | [`Deps`](../internal/autoresp/autoresp.go), [`New`](../internal/autoresp/autoresp.go) |
 | Build in a mode | One function in `main`, over `featureDeps`. `featureBuild.feature` gives it a stand-in while Off and refusing clients in Shadow, and finds its chain step and its page by type. `featureOrOffPage` keeps the page while Off. | [`welcomeModule`](../cmd/kei-kun/main.go), [`stickyModule`](../cmd/kei-kun/main.go), [`feature`](../cmd/kei-kun/modes.go), [`featureOrOffPage`](../cmd/kei-kun/modes.go) |
 | Reach Discord | A small interface of the module's own, with only the calls it makes. | [`discordREST`](../internal/sticky/sticky.go) |
-| Answer a command | `Command.Caps` names each path's capability. One that only reads a few rows answers at once, on one `db.Bound`. | [`Commands`](../internal/extlookup/lookup.go), [`slashExt`](../internal/extlookup/lookup.go) |
+| Answer a command | `Command.Caps` names each path's capability. One that only reads a few rows answers at once, on one `db.Bound`. The answer only its user sees is an `answer.Text`. | [`Commands`](../internal/extlookup/lookup.go), [`slashExt`](../internal/extlookup/lookup.go) |
 | Answer a slow command | Defer first, then draw or call Discord. | [`answerCard`](../internal/levels/rank.go) |
 | Act on messages | A step of the message chain. It decides from memory and queues the answer. | [`OnMessage`](../internal/autoresp/step.go) |
 | Watch events | `core.On` with a key that keeps the right events in order. | [`Listen`](../internal/sticky/sticky.go) |

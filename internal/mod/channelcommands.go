@@ -7,10 +7,11 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/disgo/rest"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // /purge, Purge to here, their preview's Delete, /slowmode, /lock and /unlock; /lockdown is
@@ -139,49 +140,25 @@ func (m *Module) purgeCommand(e *handler.CommandEvent, cmd string, ask int,
 func (m *Module) showPreview(e *handler.CommandEvent, cmd, token string, plan purgePlan) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	text := p.Text(msgPurgeAsk(len(plan.ids), shortTime(plan.oldest()), shortTime(plan.newest()), plan.kept, plan.scanned))
-	mu := discord.NewMessageUpdate().WithContent(text).WithAllowedMentions(&discord.AllowedMentions{}).
-		AddActionRow(discord.NewDangerButton(p.Text(msgPurgeDelete()), "/mod/purge/"+token))
-	if _, err := e.UpdateInteractionResponse(mu); err != nil {
-		return fmt.Errorf("answer /%s: %w", cmd, err)
-	}
-	return nil
+	mu := answer.Edited(text).AddActionRow(discord.NewDangerButton(p.Text(msgPurgeDelete()), "/mod/purge/"+token))
+	return answer.Edit(e.UpdateInteractionResponse, mu, "answer /"+cmd)
 }
 
 // shortTime is Discord's short date-time markup.
 func shortTime(t time.Time) string { return fmt.Sprintf("<t:%d:f>", t.Unix()) }
 
-// purgeButton is a preview's Delete: it takes the preview, once, for the member it was shown and in
-// its channel, checks the channel again and deletes the messages it counted. The button goes first,
-// so the result isn't lost to a second press, which says Expired. in a message of its own.
+// purgeButton is a preview's Delete (pressPreview): it checks the channel again and deletes the messages
+// the preview counted.
 func (m *Module) purgeButton(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	a, err := m.memberActor(e.Member())
-	if err != nil {
-		return fmt.Errorf("purge button: %w", err)
-	}
 	p, err := m.usedIn(e.Channel())
 	if err != nil {
 		return fmt.Errorf("purge button: %w", err)
 	}
-	pr := m.locales.ForInteraction(e.ComponentInteraction)
-	plan, ok := m.previews.take(e.Vars["token"], a.Member.UserID, p.ch.ID(), m.now())
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(pr.Text(msgExpired())), "answer purge button")
-	}
-	if err = e.UpdateMessage(discord.NewMessageUpdate().ClearComponents()); err != nil {
-		return fmt.Errorf("answer purge button: %w", err)
-	}
-	prep, refusal, err := m.prepareDelete(a, p, plan)
-	msg, err := m.deferredAnswer(e.Ctx, cmdPurge, prep, refusal, err)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := bookkeeping(e.Ctx)
-	defer cancel()
-	if _, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(pr.Text(msg)).
-		WithAllowedMentions(&discord.AllowedMentions{}), rest.WithCtx(ctx)); err != nil {
-		return fmt.Errorf("answer purge button: %w", err)
-	}
-	return nil
+	return pressPreview(m, e, &m.previews, "purge button", func(pr *i18n.Printer, a Actor, plan purgePlan) (discord.MessageUpdate, error) {
+		prep, refusal, err := m.prepareDelete(a, p, plan)
+		msg, err := m.deferredAnswer(e.Ctx, cmdPurge, prep, refusal, err)
+		return answer.Edited(pr.Text(msg)), err
+	})
 }
 
 // slashSlowmode answers /slowmode <delay> [channel]: in the channel given, or this one.

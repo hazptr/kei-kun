@@ -3,11 +3,18 @@ package mod
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/answer"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // The previews waiting for their button (ADR 0025 §5, §8): a purge's Delete, a lockdown's Lock.
@@ -60,4 +67,33 @@ func (s *previewStore[T]) take(token string, member, channel snowflake.ID, now t
 	plan = s.list[i].plan
 	s.list = slices.Delete(s.list, i, i+1)
 	return plan, true
+}
+
+// pressPreview is a press of a preview's button: it takes the preview from s, once, for the member it was
+// shown and in its channel, and edits the message to what act did. The button goes first, so the result isn't
+// lost to a second press, which says Expired. in a message of its own. An error of act's leaves the answer to
+// the host; what names the button in the others.
+func pressPreview[T any](m *Module, e *handler.ComponentEvent, s *previewStore[T], what string,
+	act func(p *i18n.Printer, a Actor, plan T) (discord.MessageUpdate, error),
+) error {
+	a, err := m.memberActor(e.Member())
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	p := m.locales.ForInteraction(e.ComponentInteraction)
+	plan, ok := s.take(e.Vars["token"], a.Member.UserID, e.Channel().ID(), m.now())
+	if !ok {
+		return answer.Text(e.CreateMessage, p.Text(msgExpired()), "answer "+what)
+	}
+	if err = e.UpdateMessage(discord.NewMessageUpdate().ClearComponents()); err != nil {
+		return fmt.Errorf("answer %s: %w", what, err)
+	}
+	mu, err := act(p, a, plan)
+	if err != nil {
+		return err
+	}
+	// act may have spent the interaction's deadline; the answer has its own.
+	ctx, cancel := bookkeeping(e.Ctx)
+	defer cancel()
+	return answer.Edit(e.UpdateInteractionResponse, mu, "answer "+what, rest.WithCtx(ctx))
 }

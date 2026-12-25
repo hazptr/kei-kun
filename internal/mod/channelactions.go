@@ -87,6 +87,18 @@ func (m *Module) begin(ctx context.Context, a Actor, p place, action string, d a
 	return row, nil
 }
 
+// awaitResult is what comes on result within wait, or row as it is: the work goes on without anyone waiting.
+func awaitResult(ctx context.Context, row channelAction, result <-chan channelAction, wait time.Duration) channelAction {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case row = <-result:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return row
+}
+
 // finish records row's result, posts it and returns the row with its end. One that couldn't be ended
 // stays running in the database, and the next start ends it.
 func (m *Module) finish(ctx context.Context, row channelAction, moderator string) channelAction {

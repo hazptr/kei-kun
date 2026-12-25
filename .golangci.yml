@@ -110,6 +110,7 @@ linters:
       # Interfaces count by the package that declares them: a consumer-side interface in a feature
       # package is not listed, so errors through it (Discord REST, another package's service) get wrapped.
       ignore-package-globs:
+        - github.com/hazptr/kei-kun/internal/answer
         - github.com/hazptr/kei-kun/internal/db
         - github.com/hazptr/kei-kun/internal/cases
         - github.com/hazptr/kei-kun/internal/logpost

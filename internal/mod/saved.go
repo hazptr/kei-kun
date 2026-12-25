@@ -71,7 +71,7 @@ func savedConfig(global actionq.GlobalLimit) actionq.Config {
 		Workers: savedWorkers, MaxItems: savedItems, MaxBytes: savedBytes, Timeout: savedTimeout,
 		Bookkeeping: bookkeepingTimeout, BacklogDepth: savedItems / 2, BacklogAge: savedMaxAge / 2,
 		Global: global, MaxAge: savedMaxAge,
-		Pause: actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute},
+		Pause: actionq.DefaultPause(),
 	}
 }
 

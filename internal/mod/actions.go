@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -214,7 +215,7 @@ func (m *Module) answerNow(e *handler.CommandEvent, cmd string, prep Prepared, m
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
 	text := m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg)
-	return answer(e.CreateMessage, ephemeral(text), "answer /"+cmd)
+	return answer.Text(e.CreateMessage, text, "answer /"+cmd)
 }
 
 // runAction runs an action about the user in option opt: a refusal is answered at once; else it
@@ -242,7 +243,7 @@ func (m *Module) runPrepared(e *handler.CommandEvent, cmd string, prep Prepared,
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
 	if refused(refusal) {
-		return answer(e.CreateMessage, ephemeral(m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(refusal)), "refuse /"+cmd)
+		return answer.Text(e.CreateMessage, m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(refusal), "refuse /"+cmd)
 	}
 	if err = e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /%s: %w", cmd, err)
@@ -261,7 +262,8 @@ func (m *Module) runDeferred(e *handler.CommandEvent, cmd string, prep Prepared,
 	// The action may have spent the interaction's deadline; the answer has its own.
 	ctx, cancel := bookkeeping(e.Ctx)
 	defer cancel()
-	return editAnswer(ctx, e, m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg), "answer /"+cmd)
+	text := m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg)
+	return answer.Edit(e.UpdateInteractionResponse, answer.Edited(text), "answer /"+cmd, rest.WithCtx(ctx))
 }
 
 // deferredAnswer runs a prepared action and is what to answer: msg, its refusal, if that isn't the
@@ -281,14 +283,4 @@ func (m *Module) deferredAnswer(ctx context.Context, cmd string, prep Prepared, 
 		return core.Msg{}, fmt.Errorf("/%s: %w", cmd, err)
 	}
 	return msg, nil
-}
-
-// editAnswer edits the deferred answer to msg on ctx, mentioning nobody, wrapping a failure with
-// what.
-func editAnswer(ctx context.Context, e *handler.CommandEvent, msg, what string) error {
-	if _, err := e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg).
-		WithAllowedMentions(&discord.AllowedMentions{}), rest.WithCtx(ctx)); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
 }

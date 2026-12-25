@@ -994,6 +994,50 @@ func TestLockdownCommands(t *testing.T) {
 	}
 }
 
+// TestPressUnanswered: a press of a preview's button takes the button away before it does anything. When Discord
+// doesn't take that answer nothing is done, and the preview is used up. The result's edit has a live deadline.
+func TestPressUnanswered(t *testing.T) {
+	t.Parallel()
+	e := newLockdownEnv(t, true, general)
+	e.fill(general, 60)
+	fail := func(button string) {
+		t.Helper()
+		edits, writes := len(e.rest.Edits()), len(e.writtenTo())
+		ev, got := pressIn(e.client, general, button, testNow(), staffID, staffRole)
+		got.Fail(errors.New("unknown interaction"))
+		e.host.OnEvent(ev)
+		if len(e.rest.Edits()) != edits || len(e.writtenTo()) != writes || len(e.deleted()) != 0 || len(e.actionRows(t)) != 0 {
+			t.Errorf("%s: %d edits, %d deleted, rows %+v; want nothing done", button, len(e.rest.Edits())-edits, len(e.deleted()), e.actionRows(t))
+		}
+		if got := e.press(t, general, button); got != "Expired." {
+			t.Errorf("%s: a second press %q", button, got)
+		}
+	}
+	e.purgeIn(t, general, purgeArgs{count: 51})
+	fail(e.lastButton(t))
+	e.lockdownCommand(t, "start", "")
+	fail(e.lastButton(t))
+
+	e.purgeIn(t, general, purgeArgs{count: 51})
+	if got := e.press(t, general, e.lastButton(t)); got != "Purge: 51 deleted." {
+		t.Errorf("purge %q", got)
+	}
+	e.lockdownCommand(t, "start", "")
+	if got := e.press(t, general, e.lastButton(t)); got != "Lockdown: 1 channel." {
+		t.Errorf("lockdown %q", got)
+	}
+	last := 0
+	calls := e.rest.Calls()
+	for i, c := range calls {
+		if c.Method == discordtest.MethodUpdateInteractionResponse {
+			last = i
+		}
+	}
+	if c := calls[last]; !c.HasDeadline || c.CtxDone {
+		t.Errorf("the result's edit %+v, want it on a live deadline", c)
+	}
+}
+
 // TestLockdownRoutes: the dashboard's, with the names of failed channels only for who sees them.
 func TestLockdownRoutes(t *testing.T) {
 	t.Parallel()

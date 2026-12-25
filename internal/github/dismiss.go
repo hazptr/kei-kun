@@ -10,6 +10,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
@@ -60,7 +61,7 @@ func (m *Module) dismiss(data discord.ButtonInteractionData, e *handler.Componen
 	case err != nil:
 		return fmt.Errorf("dismiss: %w", err)
 	case !ok:
-		return answerComponent(e, ephemeralText(msgNotAllowed()), "refuse dismiss")
+		return answer.Text(e.CreateMessage, msgNotAllowed().English(), "refuse dismiss")
 	}
 	ctx, cancel := db.Bound(e.Ctx) // for both statements: the answer comes after them
 	defer cancel()
@@ -120,7 +121,7 @@ func (m *Module) deleteHint(e *handler.ComponentEvent, msg *discord.Message) err
 	case discorderr.Classify(err).Code != rest.JSONErrorCodeUnknownMessage:
 		return fmt.Errorf("delete hint %d in %d: %w", msg.ID, msg.ChannelID, err)
 	}
-	if _, err = e.CreateFollowupMessage(ephemeralText(msgDone())); err != nil {
+	if _, err = e.CreateFollowupMessage(answer.Private(msgDone().English())); err != nil {
 		return fmt.Errorf("answer dismiss: %w", err)
 	}
 	return nil
@@ -138,12 +139,4 @@ func parseDismiss(a, t string) (author, thread snowflake.ID, err error) {
 		return 0, 0, fmt.Errorf("thread %q is not a snowflake", t)
 	}
 	return snowflake.ID(au), snowflake.ID(th), nil
-}
-
-// answerComponent answers a component interaction with mc.
-func answerComponent(e *handler.ComponentEvent, mc discord.MessageCreate, what string) error {
-	if err := e.CreateMessage(mc); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
 }

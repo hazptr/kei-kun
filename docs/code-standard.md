@@ -84,8 +84,8 @@ type DiscordAPI interface { /* 60 methods */ }
   wrapped at our boundary. Lower-case messages, no trailing punctuation (revive `error-strings`), no
   "failed to" (review).
 - Errors from our own packages may be returned as they are only from packages that wrap everything they
-  return; `.golangci.yml` lists them (`ignore-package-globs`, today `internal/db`, `internal/cases`, `internal/logpost`
-  and `internal/secrets`). An error that comes
+  return; `.golangci.yml` lists them (`ignore-package-globs`, today `internal/answer`, `internal/db`,
+  `internal/cases`, `internal/logpost` and `internal/secrets`). An error that comes
   through an interface is wrapped at the call site, because the interface hides what produced it: a
   consumer-side interface over Discord REST or another package's service is an adapter boundary, and wrapcheck checks it
   like an external call.

@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/answer"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -105,11 +106,11 @@ func (m *Module) searching(s *Settings) bool {
 func (m *Module) slashSearch(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	s := m.settings.Current()
 	if !m.searching(&s) {
-		return respond(e, ephemeralText(msgOff()), "answer /issue search off")
+		return answer.Text(e.CreateMessage, msgOff().English(), "answer /issue search off")
 	}
 	conf, ok := pickRepo(s.Repositories, data.String(optRepo))
 	if !ok {
-		return respond(e, ephemeralText(msgUnknownRepo()), "refuse /issue search")
+		return answer.Text(e.CreateMessage, msgUnknownRepo().English(), "refuse /issue search")
 	}
 	query := searchQuery(data.String(optQuery))
 	states := searchStates(data.String(optState))
@@ -127,7 +128,7 @@ func (m *Module) slashSearch(data discord.SlashCommandInteractionData, e *handle
 	}
 	if !found {
 		mc.Flags |= discord.MessageFlagEphemeral
-		return respond(e, mc, "answer /issue search")
+		return answer.Send(e.CreateMessage, mc, "answer /issue search")
 	}
 	if err := m.postHere.Answer(e, s.SearchAnswers, mc); err != nil {
 		return fmt.Errorf("answer /issue search: %w", err)
@@ -453,19 +454,4 @@ func number(s string) (int, bool) {
 		return 0, false
 	}
 	return n, true
-}
-
-// respond answers the interaction with mc.
-func respond(e *handler.CommandEvent, mc discord.MessageCreate, what string) error {
-	if err := e.CreateMessage(mc); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
-// ephemeralText is an ephemeral answer of one message's text, in English.
-func ephemeralText(msg core.Msg) discord.MessageCreate {
-	return discord.MessageCreate{
-		Content: msg.English(), Flags: discord.MessageFlagEphemeral, AllowedMentions: &discord.AllowedMentions{},
-	}
 }

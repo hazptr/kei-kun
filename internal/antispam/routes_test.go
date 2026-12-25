@@ -30,12 +30,12 @@ import (
 // These run the module on fakes inside a synctest bubble, through the host's chain where the
 // raid's messages matter.
 
-// TestActionPauseConfig: anti-spam pauses a route after 5 transient failures in a row within a
-// minute, for 5 s doubling to a minute, and its actions never expire (ADR 0014 G3a).
+// TestActionPauseConfig: anti-spam pauses a route as every queue does, and its actions never expire
+// (ADR 0014 G3a).
 func TestActionPauseConfig(t *testing.T) {
 	t.Parallel()
 	cfg := actionConfig(actionQueueBytes, nil, nil)
-	want := actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
+	want := actionq.DefaultPause()
 	if cfg.Pause != want || cfg.MaxAge != 0 {
 		t.Errorf("pause = %+v, max age %v; want %+v and 0", cfg.Pause, cfg.MaxAge, want)
 	}
