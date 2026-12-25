@@ -725,10 +725,6 @@
   "@reason.off": {
     "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
   },
-  "reason.untrusted": "not allowed to file now.",
-  "@reason.untrusted": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
-  },
   "reason.account": "GitHub account not connected.",
   "@reason.account": {
     "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."

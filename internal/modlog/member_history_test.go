@@ -307,8 +307,8 @@ func TestMemberEventWriteFails(t *testing.T) {
 func seedMemberEvents(tb testing.TB, q dbtx, n int, at time.Time) {
 	tb.Helper()
 	_, err := q.Exec(tb.Context(), `
-		INSERT INTO member_events (guild_id, user_id, kind, event_at, at)
-		SELECT 1, g, 'joined', $2, $2 FROM generate_series(1, $1::int) AS g`, n, at)
+		INSERT INTO member_events (guild_id, user_id, kind, names_folded, event_at, at)
+		SELECT 1, g, 'joined', '', $2, $2 FROM generate_series(1, $1::int) AS g`, n, at)
 	if err != nil {
 		tb.Fatalf("seed member events: %v", err)
 	}
@@ -472,8 +472,8 @@ func TestPruneMemberEventsOutOfOrder(t *testing.T) {
 	seedMemberEvents(t, pool, 1, recent)                // the earliest since the cutoff: the bound
 	seedMemberEvents(t, pool, 3, old)                   // old, but above the bound: kept this run
 	pause := func(ctx context.Context) error {          // old rows arriving mid-purge, above the bound
-		_, err := pool.Exec(ctx, `INSERT INTO member_events (guild_id, user_id, kind, event_at, at)
-			SELECT 1, g, 'joined', $1, $1 FROM generate_series(1, 4) AS g`, old)
+		_, err := pool.Exec(ctx, `INSERT INTO member_events (guild_id, user_id, kind, names_folded, event_at, at)
+			SELECT 1, g, 'joined', '', $1, $1 FROM generate_series(1, 4) AS g`, old)
 		return err
 	}
 	n, err := purger(t, pool, 2, pause).purgeMemberEvents(t.Context(), cutoff)

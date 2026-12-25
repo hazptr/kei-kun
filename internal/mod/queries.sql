@@ -295,33 +295,6 @@ SELECT * FROM mod_channel_actions
 WHERE guild_id = sqlc.arg(guild_id) AND state = 'running' AND action IN ('lockdown', 'lockdown_end')
 ORDER BY id;
 
--- name: ResumeLockdown :execrows
--- An older version of the bot takes a lockdown for one channel's action: it finishes the row with the
--- first of its locks, without the details it doesn't know. Such a row, with locks still made or being
--- made, runs again, its numbers and its count anew; not beside another lockdown.
-WITH resumed AS (
-    UPDATE mod_channel_actions a
-    SET state = 'running', finished_at = NULL,
-        details = jsonb_build_object('lockdown', jsonb_build_object('channels', (
-            SELECT count(*) FROM mod_channel_locks c WHERE c.action_id = a.id AND (c.failure IS NULL OR c.plan IS NOT NULL)
-               OR c.lockdown_id = a.id AND c.relocked)))
-    WHERE a.id = (
-        SELECT d.id FROM mod_channel_locks l JOIN mod_channel_actions d ON d.id = coalesce(l.lockdown_id, l.action_id)
-        WHERE l.guild_id = sqlc.arg(guild_id) AND l.state <> 'ended' AND l.state IN ('applying', 'active')
-          AND d.action = 'lockdown' AND d.state <> 'running'
-        ORDER BY d.id DESC
-        LIMIT 1)
-      AND a.state <> 'running'
-      AND NOT EXISTS (SELECT 1 FROM mod_channel_actions r WHERE r.guild_id = sqlc.arg(guild_id) AND r.state = 'running' AND r.action = 'lockdown')
-    RETURNING a.id
-), theirs AS (
-    -- One that a later lockdown held was let go by its end.
-    UPDATE mod_channel_locks l SET lockdown_id = l.action_id
-    FROM resumed
-    WHERE l.action_id = resumed.id AND l.lockdown_id IS NULL AND l.state <> 'ended'
-)
-SELECT id FROM resumed;
-
 -- name: LockRunningAction :one
 -- The row id while it is running, held until the transaction ends.
 SELECT * FROM mod_channel_actions WHERE id = sqlc.arg(id) AND state = 'running' FOR NO KEY UPDATE;

@@ -14,8 +14,6 @@ const (
 	CapCasesView core.CapID = "mod.cases.view"
 	// CapCasesEdit edits a case's reason: /reason, a case's page.
 	CapCasesEdit core.CapID = "mod.cases.edit"
-	// CapCasesVoid voids and un-voids a case.
-	CapCasesVoid core.CapID = "mod.cases.void"
 	// CapWarn is /warn and /note, and the dashboard's.
 	CapWarn core.CapID = "mod.warn"
 	// CapTimeout is /timeout and /untimeout, and the dashboard's.
@@ -47,7 +45,7 @@ type scopeChecker interface {
 }
 
 // Capabilities are the module's capabilities. Defaults follow ADR 0013 §4: cases for all Staff,
-// voiding for Admins only, the actions for Moderators and whoever Discord lets act by hand, the
+// the actions for Moderators and whoever Discord lets act by hand, the
 // Discord permission required besides the grant.
 func Capabilities() []core.Capability {
 	staff := core.Grant{Groups: []core.GroupID{core.GroupStaff}}
@@ -56,7 +54,6 @@ func Capabilities() []core.Capability {
 	return []core.Capability{
 		{ID: CapCasesView, Label: msgCapCasesView(), Help: msgCapCasesViewHelp(), Default: staff, Sensitive: true},
 		{ID: CapCasesEdit, Label: msgCapCasesEdit(), Help: msgCapCasesEditHelp(), Default: staff},
-		{ID: CapCasesVoid, Label: msgCapCasesVoid(), Help: msgCapCasesVoidHelp(), Dangerous: true},
 		{ID: CapWarn, Label: msgCapWarn(), Help: msgCapWarnHelp(), Default: mods},
 		{
 			ID: CapTimeout, Label: msgCapTimeout(), Help: msgCapTimeoutHelp(), Default: byHand,

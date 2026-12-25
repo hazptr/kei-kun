@@ -239,22 +239,6 @@ func msgCapCasesViewHelp() core.Msg {
 	}
 }
 
-// msgCapCasesVoid: "Void cases"
-func msgCapCasesVoid() core.Msg {
-	return core.Msg{
-		ID:      "mod.cap_cases_void",
-		Pattern: "Void cases",
-	}
-}
-
-// msgCapCasesVoidHelp: "Void a case or undo the void."
-func msgCapCasesVoidHelp() core.Msg {
-	return core.Msg{
-		ID:      "mod.cap_cases_void_help",
-		Pattern: "Void a case or undo the void.",
-	}
-}
-
 // msgCapChannels: "Manage channels"
 func msgCapChannels() core.Msg {
 	return core.Msg{

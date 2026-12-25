@@ -160,15 +160,9 @@ func (m *Module) listActiveBans(r *http.Request) (ActiveBans, error) {
 // wire is u on the wire, its reason and moderator those of its case among of, where they may have been
 // changed; before it has one, those it will be opened with.
 func (u *unban) wire(of map[int64]cases.Case) ActiveBan {
-	out := ActiveBan{UserID: u.target, EndsAt: u.runAt, ModeratorID: optionalID(u.Moderator), Reason: rowReason(u.Reason)}
+	out := ActiveBan{UserID: u.target, EndsAt: u.runAt, ModeratorID: optionalID(u.Moderator), Reason: rowReason(u.Reason), Cause: string(u.cause)}
 	if c, ok := of[u.caseID]; ok {
 		out.Case, out.ModeratorID, out.Reason = &c.Number, optionalID(c.ModeratorID), rowReason(c.Reason)
-	}
-	switch u.cause {
-	case "", causePermissions, causeRateLimited, causeNoAnswer:
-		out.Cause = string(u.cause)
-	default:
-		out.Cause = string(causeOther) // an earlier version kept the error's text
 	}
 	return out
 }

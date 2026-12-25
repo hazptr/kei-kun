@@ -261,8 +261,6 @@ func (r reason) msg() core.Msg {
 	switch r {
 	case reasonOff:
 		return msgReasonOff()
-	case reasonNotIn:
-		return msgReasonUntrusted()
 	case reasonAccount:
 		return msgReasonAccount()
 	case reasonTarget:

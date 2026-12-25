@@ -104,8 +104,7 @@ sent and when the row was written.
   message edited three times holds its original text.
 - **Delete**: a row for a cached message unless a bot, a webhook or this bot wrote it; for an
   uncached one, a row without author or text. The thread parent is the channel cache's at the delete
-  (a thread cached only after its message was still gets one), else what the cache stored; a message
-  cached before names were stored is named by its username.
+  (a thread cached only after its message was still gets one), else what the cache stored.
 - **Bulk delete**: a row per message by the delete's rules, marked bulk: cached messages of people,
   and every ID that wasn't cached.
 
@@ -205,10 +204,7 @@ the handler that posts it (one `INSERT`, in order per person):
 
 An empty display name or nickname is stored as none. Each row also keeps its names folded as the
 dashboard's member search folds a query (`names_folded`: format characters dropped, NFKC, case folded, Latin, Greek and Cyrillic accents
-stripped, the words joined by spaces), which the search for people who left matches. Rows recorded
-before migration 00023 are folded by the same function after it: the hourly `purge` job writes
-their `names_folded` in batches of 5,000 (a partial index finds them), and the search doesn't find
-them until it has. A row's `event_at` is when it happened: the audit
+stripped, the words joined by spaces), which the search for people who left matches. A row's `event_at` is when it happened: the audit
 entry's time (from its ID) for kicks, bans and unbans, Discord's join time for joins, and the bot's
 clock when the event arrived for leaves (the remove event carries no time) and renames. The pending
 flag is the state at the join and isn't updated afterwards. The bot's own kicks and

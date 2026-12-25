@@ -733,7 +733,6 @@ func TestDeclarations(t *testing.T) {
 	want := []string{
 		"mod.cases.view {[staff] [] false} perm=0 req=false danger=false sens=true",
 		"mod.cases.edit {[staff] [] false} perm=0 req=false danger=false sens=false",
-		"mod.cases.void {[] [] false} perm=0 req=false danger=true sens=false",
 		"mod.warn {[moderators] [] false} perm=0 req=false danger=false sens=false",
 		fmt.Sprintf("mod.timeout {[moderators] [] true} perm=%d req=true danger=false sens=false", discord.PermissionModerateMembers),
 		fmt.Sprintf("mod.kick {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionKickMembers),

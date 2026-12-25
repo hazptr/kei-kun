@@ -425,8 +425,6 @@ A single lock says so in the channel: `Locked.` or `Locked until <time>.`, and `
     own action, plan and end, as `/lock` on it would, and counts as one of the lockdown's.
   - **A lock that ends open**, by what someone allowed meanwhile, stays `active` with the `failure` `open`, and
     counts as failed.
-  - **An older version finishes the `lockdown` row** with the first of its locks. The feeder, a start and an
-    end first set such a row, with locks still `applying` or `active`, back to `running`.
   - `/lockdown end` without a lockdown makes the locks an ended one is still lifting due at once.
 
 ### 9. Cases for native actions

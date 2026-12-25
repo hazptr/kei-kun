@@ -224,13 +224,6 @@ func TestActiveBanCause(t *testing.T) {
 			if got := read[ActiveBans](t, e.testEnv, PathActiveBans, "", nil); len(got.Items) != 1 || got.Items[0].Cause != tt.want {
 				t.Errorf("%+v, want %s", got.Items, tt.want)
 			}
-			// As an earlier version left it.
-			if _, err := e.pool.Exec(t.Context(), `UPDATE scheduled_actions SET last_error = 'unban 5: dial tcp 10.0.0.1'`); err != nil {
-				t.Fatal(err)
-			}
-			if got := e.send(t, change{path: PathActiveBans}); !strings.Contains(got.body, `"cause":"other"`) || strings.Contains(got.body, "10.0.0.1") {
-				t.Errorf("%s", got.body)
-			}
 		})
 	}
 }

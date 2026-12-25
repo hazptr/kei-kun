@@ -27,14 +27,6 @@
   "@cap_cases_edit_help": {
     "description": "Capability help (mod.cases.edit)."
   },
-  "cap_cases_void": "Void cases",
-  "@cap_cases_void": {
-    "description": "Capability label (mod.cases.void): void and un-void moderation cases."
-  },
-  "cap_cases_void_help": "Void a case or undo the void.",
-  "@cap_cases_void_help": {
-    "description": "Capability help (mod.cases.void)."
-  },
   "cap_warn": "Warn and note",
   "@cap_warn": {
     "description": "Capability label (mod.warn): the /warn and /note commands."

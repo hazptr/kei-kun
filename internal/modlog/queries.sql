@@ -62,9 +62,8 @@ FROM old;
 -- name: DeleteMessage :one
 -- Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
 -- message by a bot, a webhook or this bot gets no row; an uncached one gets a row without text.
--- The parent is the event's when known (a thread cached after its message was), else the cache's;
--- a row cached before author_name existed is named by its username. copied: a file of it has a stored
--- copy.
+-- The parent is the event's when known (a thread cached after its message was), else the cache's.
+-- copied: a file of it has a stored copy.
 WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = sqlc.arg(message_id)
@@ -75,7 +74,7 @@ WITH gone AS (
                              author_avatar, cached, content, attachments, sent_at)
     SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
            coalesce(sqlc.narg(parent_id)::bigint, gone.parent_id), gone.author_id,
-           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, gone.content,
+           gone.author_name, gone.author_avatar, true, gone.content,
            gone.attachments, gone.created_at
     FROM gone
     WHERE sqlc.arg(record)::boolean AND NOT gone.author_bot AND gone.author_id <> sqlc.arg(self_id)::bigint
@@ -104,7 +103,7 @@ WITH gone AS (
                              author_avatar, cached, bulk, content, attachments, sent_at)
     SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
            coalesce(sqlc.narg(parent_id)::bigint, gone.parent_id), gone.author_id,
-           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, true, gone.content,
+           gone.author_name, gone.author_avatar, true, true, gone.content,
            gone.attachments, gone.created_at
     FROM gone
     WHERE sqlc.arg(record)::boolean AND NOT gone.author_bot AND gone.author_id <> sqlc.arg(self_id)::bigint
@@ -221,22 +220,6 @@ SELECT EXISTS (
     SELECT 1 FROM member_events
     WHERE guild_id = sqlc.arg(guild_id) AND user_id = sqlc.arg(user_id) AND kind NOT IN ('banned', 'unbanned'));
 
--- name: UnfoldedMemberEvents :many
--- Rows recorded before migration 00023, whose names_folded the purge job still has to write, at
--- most lim, on their partial index.
-SELECT id, username, global_name, nick
-FROM member_events
-WHERE names_folded IS NULL
-ORDER BY id
-LIMIT sqlc.arg(lim);
-
--- name: SetNamesFolded :exec
--- names_folded given as a JSON array of objects (id, folded), written only where still unwritten.
-UPDATE member_events AS e
-SET names_folded = s.folded
-FROM jsonb_to_recordset(sqlc.arg(rows)::jsonb) AS s (id bigint, folded text)
-WHERE e.id = s.id AND e.names_folded IS NULL;
-
 -- name: MemberEventsCutoff :one
 -- The purge's bound: the id of the earliest row recorded at or after cutoff, found on the at
 -- index; past every row when none is that new; 0 on an empty table.
@@ -293,8 +276,7 @@ WHERE sha256 = ANY(ARRAY(
     LIMIT sqlc.narg(lim)::bigint));
 
 -- name: FailMissingFiles :execrows
--- The stored rows whose file isn't there: a dump without the contents was restored, or the file was in the
--- directory older versions kept them in.
+-- The stored rows whose file isn't there: a dump without the contents was restored.
 UPDATE attachment_copies AS a SET state = 'failed', sha256 = NULL
 WHERE a.state = 'stored' AND NOT EXISTS (SELECT 1 FROM attachment_files AS f WHERE f.sha256 = a.sha256);
 
@@ -465,7 +447,6 @@ DELETE FROM member_events
 WHERE user_id = sqlc.arg(user_id) AND (sqlc.arg(moderation)::boolean OR kind NOT IN ('kicked', 'banned', 'unbanned'));
 
 -- name: BlankMemberEvents :exec
--- names_folded is '' and not NULL, which the purge job would fill.
 UPDATE member_events
 SET username = '', global_name = NULL, nick = NULL, avatar = NULL, before = NULL, names_folded = ''
 WHERE user_id = sqlc.arg(user_id);

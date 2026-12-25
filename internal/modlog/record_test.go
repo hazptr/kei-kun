@@ -461,26 +461,6 @@ func TestRecordLateThread(t *testing.T) {
 	})
 }
 
-// TestRecordPreMigrationRow: a message cached before author_name existed (stored ”) is recorded
-// with its username, by a delete and a bulk delete alike.
-func TestRecordPreMigrationRow(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, baseConfig())
-	for _, n := range []int{1, 2} {
-		if _, err := h.db.Exec(t.Context(), `
-			INSERT INTO message_cache (message_id, guild_id, channel_id, author_id, author_tag, content, created_at)
-			VALUES ($1, $2, $3, $4, $5, 'old', $6)`,
-			int64(messageID(n)), int64(guildID), int64(chanA), int64(authorID), authorName, sentAt(n)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.svc.OnEvent(discordtest.GuildMessageDelete(h.client, guildID, chanA, messageID(1)))
-	h.svc.OnEvent(discordtest.BulkDelete(h.client, guildID, chanA, messageID(2)))
-	bulk := deleteRow(2, chanA, "old")
-	bulk.Bulk = true
-	checkRecorded(t, h, []logRow{deleteRow(1, chanA, "old"), bulk}) // deleteRow names authorName
-}
-
 // TestRecordFailureKeepsCache: when the message_log insert fails, the statement fails whole: the
 // cache keeps the message as it was, and the events are posted as uncached.
 func TestRecordFailureKeepsCache(t *testing.T) {

@@ -330,31 +330,6 @@
           "picker": false
         },
         {
-          "id": "mod.cases.void",
-          "label": "Void cases",
-          "help": "Void a case or undo the void.",
-          "default": {
-            "groups": [],
-            "roles": [],
-            "hand": false
-          },
-          "grant": {
-            "groups": [],
-            "roles": [],
-            "hand": false
-          },
-          "changed": false,
-          "stored": null,
-          "ignored": "",
-          "permission": "",
-          "required": false,
-          "dangerous": true,
-          "locked": false,
-          "sensitive": false,
-          "everyoneOk": false,
-          "picker": false
-        },
-        {
           "id": "mod.warn",
           "label": "Warn and note",
           "help": "Warn a member or add a note about them.",

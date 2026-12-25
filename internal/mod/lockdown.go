@@ -151,9 +151,6 @@ type lockdownAsk struct {
 // previewLockdown is what a lockdown started now would do; refused while there is one, without a role
 // that keeps writing, or when it is nothing.
 func (m *Module) previewLockdown(ctx context.Context) (lockdownScope, core.Msg, error) {
-	if err := resumeLockdown(ctx, m.db, m.guild); err != nil {
-		return lockdownScope{}, core.Msg{}, err
-	}
 	running, err := m.lockdown(ctx, m.db)
 	if err != nil {
 		return lockdownScope{}, core.Msg{}, err
@@ -312,9 +309,6 @@ func (m *Module) endLockdown(ctx context.Context, end channelAction, id int64, d
 		down          channelAction
 		ended, unsaid bool // unsaid: its count wasn't posted
 	)
-	if err := resumeLockdown(ctx, m.db, m.guild); err != nil {
-		return channelAction{}, false, err
-	}
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		found, err := m.lockdown(ctx, tx)
 		if err != nil || found == nil || due && (found.endsAt == nil || end.createdAt.Before(*found.endsAt)) {
@@ -375,9 +369,6 @@ func recordLockdownEnd(ctx context.Context, tx pgx.Tx, guild snowflake.ID, down,
 // tendLockdowns ends the lockdown whose time has come, and records and posts what became of one, or of
 // an end, once each of its channels was tried.
 func (m *Module) tendLockdowns(ctx context.Context) error {
-	if err := resumeLockdown(ctx, m.db, m.guild); err != nil {
-		return err
-	}
 	rows, err := runningLockdowns(ctx, m.db, m.guild)
 	if err != nil {
 		return err

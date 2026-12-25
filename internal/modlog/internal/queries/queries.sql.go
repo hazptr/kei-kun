@@ -16,7 +16,6 @@ SET username = '', global_name = NULL, nick = NULL, avatar = NULL, before = NULL
 WHERE user_id = $1
 `
 
-// names_folded is ” and not NULL, which the purge job would fill.
 func (q *Queries) BlankMemberEvents(ctx context.Context, db DBTX, userID int64) error {
 	_, err := db.Exec(ctx, blankMemberEvents, userID)
 	return err
@@ -177,7 +176,7 @@ WITH gone AS (
                              author_avatar, cached, content, attachments, sent_at)
     SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
            coalesce($2::bigint, gone.parent_id), gone.author_id,
-           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, gone.content,
+           gone.author_name, gone.author_avatar, true, gone.content,
            gone.attachments, gone.created_at
     FROM gone
     WHERE $3::boolean AND NOT gone.author_bot AND gone.author_id <> $4::bigint
@@ -222,9 +221,8 @@ type DeleteMessageRow struct {
 
 // Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
 // message by a bot, a webhook or this bot gets no row; an uncached one gets a row without text.
-// The parent is the event's when known (a thread cached after its message was), else the cache's;
-// a row cached before author_name existed is named by its username. copied: a file of it has a stored
-// copy.
+// The parent is the event's when known (a thread cached after its message was), else the cache's.
+// copied: a file of it has a stored copy.
 func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageParams) (DeleteMessageRow, error) {
 	row := db.QueryRow(ctx, deleteMessage,
 		arg.MessageID,
@@ -266,7 +264,7 @@ WITH gone AS (
                              author_avatar, cached, bulk, content, attachments, sent_at)
     SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
            coalesce($2::bigint, gone.parent_id), gone.author_id,
-           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, true, gone.content,
+           gone.author_name, gone.author_avatar, true, true, gone.content,
            gone.attachments, gone.created_at
     FROM gone
     WHERE $3::boolean AND NOT gone.author_bot AND gone.author_id <> $4::bigint
@@ -557,8 +555,7 @@ UPDATE attachment_copies AS a SET state = 'failed', sha256 = NULL
 WHERE a.state = 'stored' AND NOT EXISTS (SELECT 1 FROM attachment_files AS f WHERE f.sha256 = a.sha256)
 `
 
-// The stored rows whose file isn't there: a dump without the contents was restored, or the file was in the
-// directory older versions kept them in.
+// The stored rows whose file isn't there: a dump without the contents was restored.
 func (q *Queries) FailMissingFiles(ctx context.Context, db DBTX) (int64, error) {
 	result, err := db.Exec(ctx, failMissingFiles)
 	if err != nil {
@@ -667,7 +664,7 @@ type InsertMemberEventParams struct {
 	Reason       *string
 	Before       []byte
 	EventAt      time.Time
-	NamesFolded  *string
+	NamesFolded  string
 }
 
 // A replayed audit entry is a no-op (the partial unique index on audit_entry_id).
@@ -1373,7 +1370,7 @@ ORDER BY h.event_at DESC, h.id DESC
 
 type SearchDepartedParams struct {
 	GuildID int64
-	Pattern *string
+	Pattern string
 	Lim     int32
 }
 
@@ -1413,19 +1410,6 @@ func (q *Queries) SearchDeparted(ctx context.Context, db DBTX, arg SearchDeparte
 		return nil, err
 	}
 	return items, nil
-}
-
-const setNamesFolded = `-- name: SetNamesFolded :exec
-UPDATE member_events AS e
-SET names_folded = s.folded
-FROM jsonb_to_recordset($1::jsonb) AS s (id bigint, folded text)
-WHERE e.id = s.id AND e.names_folded IS NULL
-`
-
-// names_folded given as a JSON array of objects (id, folded), written only where still unwritten.
-func (q *Queries) SetNamesFolded(ctx context.Context, db DBTX, rows []byte) error {
-	_, err := db.Exec(ctx, setNamesFolded, rows)
-	return err
 }
 
 const shownCopy = `-- name: ShownCopy :many
@@ -1601,48 +1585,6 @@ func (q *Queries) UncopiedMessages(ctx context.Context, db DBTX, arg UncopiedMes
 			&i.ChannelID,
 			&i.AuthorID,
 			&i.Attachments,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const unfoldedMemberEvents = `-- name: UnfoldedMemberEvents :many
-SELECT id, username, global_name, nick
-FROM member_events
-WHERE names_folded IS NULL
-ORDER BY id
-LIMIT $1
-`
-
-type UnfoldedMemberEventsRow struct {
-	ID         int64
-	Username   string
-	GlobalName *string
-	Nick       *string
-}
-
-// Rows recorded before migration 00023, whose names_folded the purge job still has to write, at
-// most lim, on their partial index.
-func (q *Queries) UnfoldedMemberEvents(ctx context.Context, db DBTX, lim int32) ([]UnfoldedMemberEventsRow, error) {
-	rows, err := db.Query(ctx, unfoldedMemberEvents, lim)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []UnfoldedMemberEventsRow
-	for rows.Next() {
-		var i UnfoldedMemberEventsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Username,
-			&i.GlobalName,
-			&i.Nick,
 		); err != nil {
 			return nil, err
 		}

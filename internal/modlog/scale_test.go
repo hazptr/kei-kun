@@ -45,8 +45,8 @@ func TestScalePurgePlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO member_events (guild_id, user_id, kind, username, event_at, at)
-		SELECT 1, g, 'joined', 'someone', $1::timestamptz + g * interval '1 second', $1::timestamptz + g * interval '1 second'
+		INSERT INTO member_events (guild_id, user_id, kind, username, names_folded, event_at, at)
+		SELECT 1, g, 'joined', 'someone', 'someone', $1::timestamptz + g * interval '1 second', $1::timestamptz + g * interval '1 second'
 		FROM generate_series(1, $2) AS g`, base, rows); err != nil {
 		t.Fatal(err)
 	}

@@ -99,7 +99,7 @@ func staffRows() []memberRow {
 		staff("cases", `(id, guild_id, number, action, target_id, moderator_id, reason_edited_by, reason_edited_at) VALUES ({k}5, {g}, {k}5, 'warn', 7, {id}, {id}, now())`,
 			"moderator_id", "reason_edited_by"),
 		staff("xp_changes", `(guild_id, user_id, actor_id, via, old_xp, new_xp) VALUES ({g}, 7, {id}, 'dashboard', 0, 50)`, "actor_id"),
-		staff("member_events", `(guild_id, user_id, kind, username, moderator_id, event_at) VALUES ({g}, 7, 'kicked', 'x', {id}, now())`, "moderator_id"),
+		staff("member_events", `(guild_id, user_id, kind, username, names_folded, moderator_id, event_at) VALUES ({g}, 7, 'kicked', 'x', 'x', {id}, now())`, "moderator_id"),
 		staff("mod_channel_actions", `(guild_id, channel_id, action, moderator_id, source, state, finished_at) VALUES ({g}, 5, 'lock', {id}, 'bot', 'done', now())`, "moderator_id"),
 		staff("dashboard_audit", `(guild_id, user_id, method, route, status, summary, at) VALUES ({g}, {id}, 'PATCH', '/api/s/settings/{group}', 200, 'saved', now())`, "user_id"),
 		staff("attachment_removed", `(sha256, guild_id, removed_by) VALUES (sha256('{k}'), {g}, {id})`, "removed_by"),

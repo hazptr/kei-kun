@@ -127,11 +127,9 @@ func TestDepartedSearch(t *testing.T) {
 	}
 }
 
-// TestDepartedFoldedBackfill checks the backfill of rows recorded before migration 00023: their
-// names_folded, NULL until written, is written in batches by the purge job with
-// extmatch.Normalize, so accented and Cyrillic names are found by the same words as new rows,
-// accented or not.
-func TestDepartedFoldedBackfill(t *testing.T) {
+// TestDepartedFolded: names are found by the words extmatch.Normalize makes of them, accented or not,
+// in capitals, wide or Cyrillic.
+func TestDepartedFolded(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	type row struct {
@@ -147,23 +145,7 @@ func TestDepartedFoldedBackfill(t *testing.T) {
 	for i, r := range rows {
 		addEvent(t, pool, memberEvent{UserID: r.user, Kind: EventLeft, Names: r.names, EventAt: clock().Add(time.Duration(i) * time.Second)})
 	}
-	// As migration 00023 leaves the rows recorded before it.
-	if _, err := pool.Exec(t.Context(), `UPDATE member_events SET names_folded = NULL`); err != nil {
-		t.Fatal(err)
-	}
 	d := NewDeparted(guildID, readOn(pool))
-	if got, err := d.Search(t.Context(), "row name", 25); err != nil || len(got) != 0 {
-		t.Fatalf("before the backfill: %v, %v", got, err)
-	}
-	m, _ := profileModule(t, pool, &fakeCases{}, &fakeNamer{})
-	m.batch = 3 // two batches for four rows
-	if err := m.purge(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	var left int
-	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM member_events WHERE names_folded IS NULL`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d rows left unfolded, %v", left, err)
-	}
 	for _, tt := range []struct {
 		q    string
 		want snowflake.ID
@@ -194,19 +176,8 @@ func TestDepartedFoldedBackfill(t *testing.T) {
 			ids = append(ids, p.ID)
 		}
 		if want := []snowflake.ID{tt.want}; tt.want == 0 && len(ids) != 0 || tt.want != 0 && !slices.Equal(ids, want) {
-			t.Errorf("Search(%q) after the backfill = %v, want %v", tt.q, ids, tt.want)
+			t.Errorf("Search(%q) = %v, want %v", tt.q, ids, tt.want)
 		}
-	}
-	// A row written after the backfill keeps what insert wrote; a second run finds nothing to do.
-	var folded string
-	if err := pool.QueryRow(t.Context(), `SELECT names_folded FROM member_events WHERE user_id = $1`, db.ID64(thirdUser)).Scan(&folded); err != nil {
-		t.Fatal(err)
-	}
-	if want := rows[2].names.folded(); folded != want {
-		t.Errorf("backfilled %q, want %q as insert writes", folded, want)
-	}
-	if n, err := foldNamesBatch(t.Context(), pool, 10); err != nil || n != 0 {
-		t.Errorf("second run: %d, %v", n, err)
 	}
 }
 

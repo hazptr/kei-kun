@@ -46,7 +46,6 @@ type reason string
 const (
 	// Waiting.
 	reasonOff     reason = "off"
-	reasonNotIn   reason = "untrusted" // stored until 00068: such an issue is refused now
 	reasonAccount reason = "account"
 	reasonTarget  reason = "target"
 	reasonLimit   reason = "limit"

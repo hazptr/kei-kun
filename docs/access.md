@@ -173,7 +173,6 @@ that may change who is in it.
 | `status.view` | status | View bot status | staff | – | everyone OK |
 | `mod.cases.view` | mod | View cases | staff | – | sensitive |
 | `mod.cases.edit` | mod | Edit case reasons | staff | – | – |
-| `mod.cases.void` | mod | Void cases | – | – | dangerous |
 | `mod.warn` | mod | Warn and note | moderators | – | – |
 | `mod.timeout` | mod | Time out members | moderators, hand | Moderate Members (required) | – |
 | `mod.kick` | mod | Kick members | moderators, hand | Kick Members (required) | dangerous |

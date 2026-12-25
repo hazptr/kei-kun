@@ -73,7 +73,7 @@ func memberScaleName(rng *rand.Rand) (username string, global, nick *string) {
 // the busy person and of an ordinary one) reads through member_events_user_idx at most three rows
 // a returned row (the row, and the lookups of the merge); the search over recorded names through
 // member_events_names_idx, reading at most the rows that match; a person's last names and whether
-// they were a member a few rows; the backfill's list of unfolded rows, its partial index empty.
+// they were a member a few rows.
 // The table's and indexes' sizes are logged per row (the ADR's Sizing). Times are logged, not
 // asserted.
 // memberSeed makes the scale test's rows in order, carrying each person's names from their
@@ -144,7 +144,7 @@ func TestScaleMemberEvents(t *testing.T) {
 	logSizes(t, pool)
 
 	timeline, search, last := generatedQuery(t, "memberTimeline"), generatedQuery(t, "searchDeparted"), generatedQuery(t, "lastNames")
-	was, unfolded := generatedQuery(t, "wasMember"), generatedQuery(t, "unfoldedMemberEvents")
+	was := generatedQuery(t, "wasMember")
 	deepAt := base.Add(time.Duration(memberScaleOther+147*200) * step) // 200 of the busy person's rows from their oldest
 	ordinary := memberScaleUser + 100_000
 	noAt := (*time.Time)(nil)
@@ -158,7 +158,6 @@ func TestScaleMemberEvents(t *testing.T) {
 		{"ordinary person", timeline, "member_events_user_idx", []any{int64(scaleGuild), ordinary, noAt, int64(0), int32(limit)}, 3 * 5},
 		{"last names", last, "member_events_user_idx", []any{int64(scaleGuild), memberScaleBusyU}, 2},
 		{"was a member", was, "member_events_user_idx", []any{int64(scaleGuild), memberScaleBusyU}, 2},
-		{"nothing left to fold", unfolded, "member_events_unfolded_idx", []any{purgeBatch}, 0},
 		{"rare name", search, "member_events_names_idx", []any{int64(scaleGuild), "%" + extmatch.Normalize("quorrava") + "%", int32(25)}, 5 + 25},
 		{"common name", search, "member_events_names_idx", []any{int64(scaleGuild), "%kai%", int32(25)}, common*11/10 + 25},
 		{"no match", search, "member_events_names_idx", []any{int64(scaleGuild), "%qqqzzz%", int32(25)}, 25},

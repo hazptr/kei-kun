@@ -51,16 +51,6 @@ func runningLockdowns(ctx context.Context, q db.DBTX, guild snowflake.ID) ([]cha
 	return actionsOf(rows)
 }
 
-// resumeLockdown has a lockdown whose row an older version of the bot finished, though it still locks
-// channels, run again.
-func resumeLockdown(ctx context.Context, q db.DBTX, guild snowflake.ID) error {
-	_, err := queries.New().ResumeLockdown(ctx, q, db.ID64(guild))
-	if err != nil && !anotherRuns(err) {
-		return fmt.Errorf("resume lockdown: %w", err)
-	}
-	return nil
-}
-
 // holdAction is the row id, which nobody else changes until the transaction ends; false when it isn't
 // running any more.
 func holdAction(ctx context.Context, q db.DBTX, id int64) (a channelAction, ok bool, err error) {

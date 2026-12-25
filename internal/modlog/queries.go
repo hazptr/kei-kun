@@ -292,7 +292,7 @@ func insertMemberEvent(ctx context.Context, q db.DBTX, e memberEvent) error {
 		GuildID: db.ID64(e.GuildID), UserID: db.ID64(e.UserID), Kind: e.Kind,
 		Username: e.Names.Username, GlobalName: e.Names.GlobalName, Nick: e.Names.Nick, Avatar: e.Avatar,
 		Flags: flags, Pending: e.Pending, ModeratorID: optionalID(e.ModeratorID), AuditEntryID: optionalID(e.AuditEntryID),
-		Reason: e.Reason, Before: before, EventAt: e.EventAt, NamesFolded: new(e.Names.folded()),
+		Reason: e.Reason, Before: before, EventAt: e.EventAt, NamesFolded: e.Names.folded(),
 	})
 	if err != nil {
 		return fmt.Errorf("record %s of %d: %w", e.Kind, e.UserID, err)
@@ -781,11 +781,11 @@ type departedRow struct {
 }
 
 // searchDeparted finds up to lim people whose recorded names (names_folded) contain folded, an
-// extmatch.Normalize result, those matched most recently first, each with their newest names.
+// extmatch.Normalize result (letters, digits and spaces), those matched most recently first, each with their newest names.
 // Rows without a username are skipped. Run it inside db.Read.
 func searchDeparted(ctx context.Context, q db.DBTX, guildID snowflake.ID, folded string, lim int32) ([]departedRow, error) {
 	rows, err := queries.New().SearchDeparted(ctx, q, queries.SearchDepartedParams{
-		GuildID: db.ID64(guildID), Pattern: likePattern(folded), Lim: lim,
+		GuildID: db.ID64(guildID), Pattern: "%" + folded + "%", Lim: lim,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search recorded names: %w", err)
@@ -873,35 +873,6 @@ func wasMember(ctx context.Context, q db.DBTX, guildID, userID snowflake.ID) (bo
 		return false, fmt.Errorf("membership of %d: %w", userID, err)
 	}
 	return ok, nil
-}
-
-// foldNamesBatch writes names_folded (memberNames.folded) of up to lim rows recorded before
-// migration 00023, oldest first, and returns how many it read: fewer than lim once none are left.
-func foldNamesBatch(ctx context.Context, q db.DBTX, lim int32) (int64, error) {
-	rows, err := queries.New().UnfoldedMemberEvents(ctx, q, lim)
-	if err != nil {
-		return 0, fmt.Errorf("list member events without folded names: %w", err)
-	}
-	if len(rows) == 0 {
-		return 0, nil
-	}
-	type set struct {
-		ID     int64  `json:"id"`
-		Folded string `json:"folded"`
-	}
-	sets := make([]set, len(rows))
-	for i := range rows {
-		r := &rows[i]
-		sets[i] = set{ID: r.ID, Folded: memberNames{Username: r.Username, GlobalName: r.GlobalName, Nick: r.Nick}.folded()}
-	}
-	raw, err := json.Marshal(sets)
-	if err != nil {
-		return 0, fmt.Errorf("encode folded names: %w", err)
-	}
-	if err := queries.New().SetNamesFolded(ctx, q, raw); err != nil {
-		return 0, fmt.Errorf("write folded names: %w", err)
-	}
-	return int64(len(rows)), nil
 }
 
 // optionalFromDB is a nullable ID column's value; 0 for NULL.

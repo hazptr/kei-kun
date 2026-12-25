@@ -1272,14 +1272,6 @@ func msgReasonUnclear() core.Msg {
 	}
 }
 
-// msgReasonUntrusted: "not allowed to file now."
-func msgReasonUntrusted() core.Msg {
-	return core.Msg{
-		ID:      "filing.reason.untrusted",
-		Pattern: "not allowed to file now.",
-	}
-}
-
 // msgReasonYouNotAllowed: "you can't file issues now."
 func msgReasonYouNotAllowed() core.Msg {
 	return core.Msg{
