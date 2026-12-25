@@ -55,7 +55,7 @@ type Capability struct {
 	Sensitive bool
 	// EveryoneOK: a grant may reach @everyone (the role whose ID is the guild's), which then
 	// means every member. Without it no grant reaches @everyone, directly or through a group
-	// (ADR 0018 slice 2b): such a record is refused on save and ignored when stored. Never with
+	// (ADR 0018 §4): such a record is refused on save and ignored when stored. Never with
 	// Dangerous, Sensitive or Locked.
 	EveryoneOK bool
 }

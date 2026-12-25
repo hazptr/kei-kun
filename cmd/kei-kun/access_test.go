@@ -406,7 +406,7 @@ func ids(caps []core.Capability) []core.CapID {
 }
 
 // TestEveryoneOnRealCatalog: on the real catalog only status.view and github.dismiss may reach
-// @everyone (ADR 0018 slice 2b); a grant of status.view to it holds for a member with no roles,
+// @everyone (ADR 0018 §4); a grant of status.view to it holds for a member with no roles,
 // and dashboard.use (sensitive), levels.xp and mod.warn granted to it, directly or through a
 // custom group, are ignored and reported.
 func TestEveryoneOnRealCatalog(t *testing.T) {

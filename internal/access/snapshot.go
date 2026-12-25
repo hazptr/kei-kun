@@ -82,7 +82,7 @@ type snapshot struct {
 	roles   map[snowflake.ID]roleEntry
 	// everyone is @everyone's entry (the role whose ID is the guild's), which every member
 	// holds: Discord leaves it out of a member's roles. Only capabilities marked EveryoneOK and
-	// groups holding @everyone reach it (ADR 0018 slice 2b).
+	// groups holding @everyone reach it (ADR 0018 §4).
 	everyone roleEntry
 	// hand are the capabilities a hand grant gives, each to the holders of its Permission.
 	hand capBits

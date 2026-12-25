@@ -13,7 +13,7 @@ the bot has no expression features: no emoji REST calls, no guild emoji cache (`
 commands only: `core.Command.Create` is a `discord.SlashCommandCreate`, the host's `checkPath` and
 `earlierMatch` (`internal/host/register.go`) match `ApplicationCommandTypeSlash` only, and command
 paths (`Caps`, `CommandCap`, `Gates`, `interactionPath`) are `/<name>` strings with no type. The
-recorder already wraps `MessageCommand` routes (ADR 0018 slice 2).
+recorder already wraps `MessageCommand` routes (ADR 0018 §1).
 
 Architecture check: **needs this ADR**: a new feature module, an additive core contract for message
 commands, a shared outbound HTTP client extracted from `modlog` and `extindex`, and a dashboard
@@ -362,7 +362,7 @@ per add, without a backoff (one request per add, no API).
 ### 9. Access (ADR 0018) and permissions (ADR 0009)
 
 - **`emoji.add`**: every command, component and write route above, the search and preview routes.
-  Default **Staff + hand**, Permission **Create Expressions, required** (§4 P1, §14 Q3: a grant never
+  Default **Staff + hand**, Permission **Create Expressions, required** (ADR 0018 §4: a grant never
   lets a member make the bot do what Discord wouldn't let them do by hand). So Discord's picker shows
   `/emoji` and *Add emoji* only to members holding Create Expressions (`cmdsync`), and a holder of
   the capability without the permission is refused `Missing: Create Expressions.`. Not dangerous
@@ -603,7 +603,7 @@ can't mix subscription roles (the guild subscription integration's) with others.
 `10014`.
 
 **Access (§9).** New capability **`emoji.manage`**: every manage command, component and route.
-Default **Staff + hand**, Permission **Manage Expressions, required** (ADR 0018 Q3, no exception),
+Default **Staff + hand**, Permission **Manage Expressions, required** (ADR 0018 §4, no exception),
 **dangerous** (a deleted emoji is gone with its image: the Access page confirms grants, never
 `@everyone`), not sensitive. **Not modelled: "own emoji"**. Create Expressions lets a member edit
 the emoji *they* created, but every emoji added through the bot is created by the bot (Discord's
@@ -792,9 +792,9 @@ description; `docs/emoji.md` (a Managing section, the routes, the log lines, `Ou
 
 ## Open questions for the maintainer
 
-1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
+1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 §4), so staff without
    it can't add through the bot either. Letting Staff add without the permission would be the first
-   exception to Q3.
+   exception to that.
 
 ## Amendments
 

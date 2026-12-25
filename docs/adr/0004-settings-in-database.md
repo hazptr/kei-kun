@@ -683,7 +683,7 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   section key. Keys, section keys and choice values are `[a-z][a-z0-9_]*`, and `CheckSpec(spec,
   english)` refuses a spec whose messages English lacks. `FieldInfo`'s text is `core.Msg`, and
   `FormMessage` renders through a printer.
-- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **the `access` group and
+- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) §7): **the `access` group and
   typed reads.** A new group, `access` (`staff_roles` from `shared`, `moderator_roles`, `groups`,
   `grants`, `scopes`), owned by the access service; `shared` keeps the log channels and language.
   Record items may also be `bool`, `roles` and `names` (a new kind), a records field may hold up to

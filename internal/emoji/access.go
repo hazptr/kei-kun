@@ -16,7 +16,7 @@ const CapAdd core.CapID = "emoji.add"
 const CapManage core.CapID = "emoji.manage"
 
 // Capabilities are the module's, each Staff and whoever Discord lets do it by hand, its
-// permission required besides the grant (ADR 0018 Q3: a grant never lets a member make the bot
+// permission required besides the grant (ADR 0018 §4: a grant never lets a member make the bot
 // do what Discord wouldn't let them do by hand): emoji.add (Create Expressions; not dangerous:
 // an emoji is one click to delete) and emoji.manage (Manage Expressions; dangerous: a deleted
 // emoji is gone with its image). Neither is sensitive.

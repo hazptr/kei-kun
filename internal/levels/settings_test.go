@@ -24,7 +24,7 @@ func TestSettingsSpec(t *testing.T) {
 	if err := DefaultSettings().Validate(); err != nil {
 		t.Errorf("defaults: %v", err)
 	}
-	// levels.no_xp shows where exempt_roles was: closing the exemptions section (ADR 0018 §13).
+	// levels.no_xp closes the exemptions section (ADR 0018 §13).
 	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, []settings.ScopeRef{{Scope: ScopeNoXP, Section: "exemptions"}}) {
 		t.Errorf("scopes = %+v", got)
 	}

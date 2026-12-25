@@ -582,7 +582,7 @@ func BenchmarkCheck(b *testing.B) {
 	for i := range 20 {
 		doc.ModeratorRoles = append(doc.ModeratorRoles, snowflake.ID(6000+i))
 	}
-	// @everyone holds an everyone-OK capability (slice 2b), so every check reads its entry too.
+	// @everyone holds an everyone-OK capability (ADR 0018 §4), so every check reads its entry too.
 	doc.Grants = []GrantRecord{{Capability: string(capStatus), Roles: roles(guild)}}
 	s := New(testCatalog(b), core.Fixed(doc), nil, slog.New(slog.DiscardHandler))
 	rs := make([]snowflake.ID, 0, 8)

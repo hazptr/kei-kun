@@ -16,8 +16,8 @@ import (
 // Options are a tag's options.
 type Options struct {
 	// AllowedRoles are the roles whose members may use the tag, ascending; empty: everyone.
-	// Holders of tags.manage may use every tag. Discord roles directly, not groups: a deliberate
-	// exception to ADR 0018 §5 (the amendment says why).
+	// Holders of tags.manage may use every tag. Picked on the tag, not in a scope: the
+	// exception of ADR 0018 §5.
 	AllowedRoles []snowflake.ID
 	// DeleteCall deletes a prefix call once the tag's reply went out.
 	DeleteCall bool
