@@ -80,14 +80,15 @@ The required set, for reference:
 
 | Permission | Modules | Used for |
 |---|---|---|
-| View Channels | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `reports`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
-| Send Messages | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `reports`, `sticky`, `tags`, `welcome` | log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock` |
+| View Channels | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `reports`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
+| Send Messages | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `reports`, `sticky`, `tags`, `welcome` | log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock` |
 | Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `reports`, `sticky`, `tags`, `welcome` | the embeds of those messages |
 | Attach Files | `antispam`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `tags` | transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements |
-| Read Message History | `antispam`, `autoresp`, `github`, `logpost`, `mod`, `reports`, `sticky`, `tags` | replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice |
+| Read Message History | `antispam`, `autoresp`, `emoji`, `github`, `logpost`, `mod`, `reports`, `sticky`, `tags` | replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice; the result of a vote on emoji |
 | Send Messages in Threads | `autoresp`, `extlookup`, `github`, `levels`, `mod`, `tags` | answers, tags, auto responses and announcements in threads; `/lock` |
 | Create Public Threads | `mod` | `/lock`: a bot can only change the permissions it has |
 | Create Private Threads | `mod` | `/lock`, the same |
+| Create Polls | `emoji` | votes on suggested emoji |
 | Manage Messages | `antispam`, `autoresp`, `mod`, `tags` | deleting spam; `/purge`; deleting the message a tag or an auto response answers, where that is set |
 | Manage Channels | `mod` | `/slowmode` |
 | Manage Threads | `mod` | `/slowmode`, `/lock` and `/unlock` in a thread; purging a private thread from the dashboard |
@@ -99,7 +100,7 @@ The required set, for reference:
 | Manage Expressions | `emoji` | renaming, restricting and deleting emoji |
 | Manage Roles | `levels`, `mod` | reward roles; changing a channel's permissions for `/lock`, `/unlock` and `/lockdown` |
 
-Permission integer: `10292083944598`.
+Permission integer: `573242037365910`.
 
 <!-- permissions:end -->
 

@@ -46,6 +46,11 @@ func newSuggestEnv(t *testing.T, o envOpts) *suggestEnv {
 	return e
 }
 
+// methods are the REST calls but for the job's, which runs beside the test.
+func (e *suggestEnv) methods() []string {
+	return slices.DeleteFunc(e.cmdEnv.methods(), func(m string) bool { return m == discordtest.MethodGetApplicationEmojis })
+}
+
 // command is /suggest-emoji by a member without permissions, a minute after the last one.
 func (e *suggestEnv) command(opts ...string) []discordtest.Response {
 	e.t.Helper()
@@ -128,8 +133,8 @@ func TestSuggestAtOnce(t *testing.T) {
 		}
 		e.set.set(func(s *Settings) { *s = was })
 	}
-	if len(e.http.urls()) != 0 || len(e.rest.Calls()) != 0 || len(e.waiting()) != 0 || len(e.m.tries.last) != 0 {
-		t.Errorf("downloads %v, calls %v, waiting %v, tries %v", e.http.urls(), e.rest.Calls(), e.waiting(), e.m.tries.last)
+	if len(e.http.urls()) != 0 || len(e.methods()) != 0 || len(e.waiting()) != 0 || len(e.m.tries.last) != 0 {
+		t.Errorf("downloads %v, calls %v, waiting %v, tries %v", e.http.urls(), e.methods(), e.waiting(), e.m.tries.last)
 	}
 }
 
@@ -426,8 +431,12 @@ func TestSuggestionsJob(t *testing.T) {
 	if err := <-done; len(jobs) != 1 || err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("%d jobs, %v", len(jobs), err)
 	}
-	if err := jobs[0].Run(ctx); err == nil {
-		t.Error("no error on a dead context")
+	if err := e.m.suggestions.uploading(t.Context(), 1, &candidate{id: 1}, "vote_1_1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.rest.Fail(discordtest.MethodGetApplicationEmojis, errDown())
+	if err := jobs[0].Run(t.Context()); err == nil {
+		t.Error("no error while Discord is down")
 	}
 }
 

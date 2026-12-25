@@ -41,6 +41,8 @@ func notPersonal() map[string]string {
 		"levels_flush":             "whether the last write was clean",
 		"levels_imports":           "imports: counts and when",
 		"tag_state":                "whether tags were imported",
+		"emoji_votes":              "polls: where and until when",
+		"emoji_vote_images":        "emoji of the bot's application, for the polls",
 		"extindex_feeds":           "extension lists",
 		"extindex_packages":        "extensions",
 		"extindex_changes":         "extensions",

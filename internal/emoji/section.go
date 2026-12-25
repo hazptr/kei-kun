@@ -61,7 +61,12 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Get(mg, PathRoles, m.getRoles)
 	webapi.Get(w, PathSuggestions, m.getSuggestions)
 	webapi.Delete(w, PathSuggestion, m.declineSuggestion)
+	webapi.Post(w, PathDecline, m.declineSuggestions)
 	webapi.Raw(w, http.MethodGet, PathSuggestionImage, m.getSuggestionImage, webapi.RawOpts{Files: true})
+	slowAdd := w.Within(addRouteTimeout)
+	webapi.Post(slowAdd, PathSuggestionAdd, m.postWinner)
+	webapi.Post(slowAdd, PathVotes, m.postVote)
+	webapi.Post(slowAdd, PathVoteStop, m.postStop)
 }
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While

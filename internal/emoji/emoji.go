@@ -6,7 +6,8 @@
 // add runs one core (add.go): an admission slot, the image downloaded before any lock, then the
 // list and the create under the module's lock through a client that never waits on or retries
 // a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
-// /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go).
+// /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go), alone or by a vote, a
+// Discord poll (vote.go).
 package emoji
 
 import (
@@ -33,8 +34,8 @@ import (
 const Name = "emoji"
 
 // Permissions is what the module's own calls need: creating emoji (Create Expressions), and
-// renaming, restricting and deleting them (Manage Expressions), its own creations included.
-const Permissions = discord.PermissionCreateGuildExpressions | discord.PermissionManageGuildExpressions
+// renaming, restricting and deleting them (Manage Expressions), its own creations included; and a vote's.
+const Permissions = discord.PermissionCreateGuildExpressions | discord.PermissionManageGuildExpressions | votePermissions
 
 // timeout bounds every interaction of the module: the commands, the message command and the
 // modals (§6): 4 adds at their worst, far more at their usual few seconds.
@@ -47,12 +48,23 @@ type emojiREST interface {
 	CreateEmoji(guildID snowflake.ID, emojiCreate discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error)
 	UpdateEmoji(guildID, emojiID snowflake.ID, emojiUpdate discord.EmojiUpdate, opts ...rest.RequestOpt) (*discord.Emoji, error)
 	DeleteEmoji(guildID, emojiID snowflake.ID, opts ...rest.RequestOpt) error
+
+	// The votes'.
+	GetApplicationEmojis(applicationID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Emoji, error)
+	CreateApplicationEmoji(applicationID snowflake.ID, emojiCreate discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error)
+	DeleteApplicationEmoji(applicationID, emojiID snowflake.ID, opts ...rest.RequestOpt) error
+	CreateMessage(channelID snowflake.ID, messageCreate discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
+	GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
+	ExpirePoll(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
 // guildCache is what the module reads from the gateway caches: the server's boost level and
-// features (its slots), its roles (an emoji's roles) and the bot's own permissions.
+// features (its slots), its roles (an emoji's roles) and the bot's own permissions, a channel's too.
 type guildCache interface {
 	core.RoleCache
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 }
 
@@ -82,6 +94,7 @@ type resolver interface {
 // Deps are the module's dependencies.
 type Deps struct {
 	GuildID snowflake.ID // the bound server
+	AppID   snowflake.ID // the bot's application, which holds the images of the votes
 	// REST is the no-retry client (restlimit.NoRetry over the process's limiter).
 	REST   emojiREST
 	Caches guildCache
@@ -112,6 +125,7 @@ type slotCache struct {
 // Module is the emoji module.
 type Module struct {
 	guild   snowflake.ID
+	app     snowflake.ID
 	rest    emojiREST
 	caches  guildCache
 	self    identity
@@ -134,6 +148,11 @@ type Module struct {
 	suggesting  *semaphore.Weighted // the one suggestion in work, with its image
 	tries       tries
 
+	// voting holds the one thing done with a vote at a time: a start, a stop, an add from one, the tidying.
+	voting *semaphore.Weighted
+	looks  looks
+	tidied core.Wake // wakes the job
+
 	mu     sync.Mutex
 	paused time.Time // the emoji writes' backoff end
 	slots  slotCache
@@ -155,11 +174,12 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", Name))
 	f := newFetcher(d.HTTP, d.Version)
 	return &Module{
-		guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
+		guild: d.GuildID, app: d.AppID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
 		set: d.Settings, locales: d.Locales, fetch: f, seven: newSevenTV(f, d.Now, log), shown: newShownSet(d.Now), now: d.Now, log: log,
 		admit: semaphore.NewWeighted(admissions), manage: semaphore.NewWeighted(1), lock: semaphore.NewWeighted(1),
 		suggestions: suggestionStore{pool: d.Pool, guild: d.GuildID}, people: d.People,
 		suggesting: semaphore.NewWeighted(1), tries: tries{last: map[snowflake.ID]time.Time{}},
+		voting: semaphore.NewWeighted(1), tidied: core.NewWake(),
 	}
 }
 

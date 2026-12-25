@@ -1530,7 +1530,7 @@
         {
           "id": "emoji.add",
           "label": "Add emoji",
-          "help": "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions.",
+          "help": "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions and run votes.",
           "default": {
             "groups": [
               "staff"

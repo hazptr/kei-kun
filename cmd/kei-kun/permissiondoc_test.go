@@ -30,13 +30,14 @@ type permissionUse struct {
 func permissionUses() []permissionUse {
 	return []permissionUse{
 		{discord.PermissionViewChannel, "seeing the channels it logs, watches and posts in; channel actions"},
-		{discord.PermissionSendMessages, "log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock`"},
+		{discord.PermissionSendMessages, "log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
 		{discord.PermissionEmbedLinks, "the embeds of those messages"},
 		{discord.PermissionAttachFiles, "transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements"},
-		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice"},
+		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice; the result of a vote on emoji"},
 		{discord.PermissionSendMessagesInThreads, "answers, tags, auto responses and announcements in threads; `/lock`"},
 		{discord.PermissionCreatePublicThreads, "`/lock`: a bot can only change the permissions it has"},
 		{discord.PermissionCreatePrivateThreads, "`/lock`, the same"},
+		{discord.PermissionSendPolls, "votes on suggested emoji"},
 		{discord.PermissionManageMessages, "deleting spam; `/purge`; deleting the message a tag or an auto response answers, where that is set"},
 		{discord.PermissionManageChannels, "`/slowmode`"},
 		{discord.PermissionManageThreads, "`/slowmode`, `/lock` and `/unlock` in a thread; purging a private thread from the dashboard"},

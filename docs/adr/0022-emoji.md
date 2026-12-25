@@ -1,4 +1,4 @@
-# 0022. Emoji: adding emoji from messages, links, 7TV and BTTV
+# 0022. Emoji: adding emoji from messages, links, 7TV and BTTV, members' suggestions and votes on them
 
 - Status: Accepted
 - Date: 2026-12-21
@@ -178,10 +178,39 @@ page. It is there while the setting `vote_channel` names a channel.
   declining suggestions is `emoji.add`: who may add emoji decides which.
 - Declining tells nobody. The audit trail has it.
 
+### 14. Votes on suggestions
+
+Amended 2026-12-25. Staff put waiting suggestions to a vote on the *Vote* tab. It runs as a Discord poll in the vote channel.
+
+- **Discord's own poll**, not buttons of the bot: members know it, Discord counts it and ends it, and the bot keeps no record of who
+  voted. It needs Create Polls, which joins the invite.
+- **The images are emoji of the bot's application**, as an answer of a poll can only show an emoji. They need no server slot, and
+  the server is often full. An application holds 2000; a vote uses 10 at most.
+- **The database is the truth.** The vote is stored first, without a poll. Then the images go up, then the poll, then the vote gets
+  the poll's ID. Each image has a row from before its upload until its emoji is deleted, with the emoji's ID. An image whose
+  suggestion is in no vote any more is deleted by that ID, however it came to be left: by a failure, a crash, *Delete data* or a
+  deleted poll. Only when an upload had no answer is there no ID; then the emoji is found by its name among the bot's own uploads,
+  for an hour. Emoji others put into the application are never touched.
+- **A start is finished whether or not the viewer waits**, within a minute, on a context of its own. If the process ends in the
+  middle, the job of the next run settles it, once the gateway has told the bot its own ID.
+- **No second poll.** The poll is sent with a nonce Discord enforces, so one more try after an unclear answer can't make another.
+  After a crash, or when that try is unclear too, the bot looks through the channel for its poll, by its images. One
+  that is there becomes the vote's. Deleting it instead would throw away votes members may have cast.
+- **One vote at a time**, by a unique index. Start, Stop and Add take turns in the process, so two staff who press at once do it
+  once. The clean-up job takes the same turn, and can't delete the images of a start under way.
+- **The result is read when staff look**, at most every 15 seconds. A gateway intent for votes, or a poller, would run for something
+  that is only ever looked at on that page. While Discord counts, it looks every 2 seconds. Only the count Discord calls final is stored, never one before it.
+- **Staff add**, not the result: the vote is advice. Add uses the stored image and all checks of an add, as names and slots change
+  while a vote runs.
+- **No two of one name in a vote**: the poll's answers would read the same. The start is refused, and staff choose.
+- **A deleted poll ends the vote.** Its suggestions wait again for a full 30 days, so that they can go to another vote.
+- *Delete data* leaves a suggestion in a vote that isn't over, without the member: the poll shows it, and the result is matched to
+  its answers by order.
+
 ## Consequences
 
-- The invite asks for Create Expressions and Manage Expressions. A server without the module can leave them out.
+- The invite asks for Create Expressions, Manage Expressions and Create Polls. A server without the module can leave them out.
 - Staff without Create Expressions can't add emoji through the bot either.
 - Memory: the three slots, the one of the suggestions and the search cache, a few MiB in all.
-- The suggestions take at most 25 MiB in the database, and in its backups.
+- The waiting suggestions take at most 25 MiB in the database, and in its backups; each vote of the last 30 days 2.5 MiB more.
 - Stickers, a BTTV search and an export are not built.

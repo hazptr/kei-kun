@@ -8,6 +8,8 @@ import type {
   SearchResults,
   Suggestion,
   Suggestions,
+  Vote,
+  VoteCandidate,
 } from "@/api/gen/emoji";
 
 // The emoji tests' data: a server with emoji of every kind, and what a paste resolves to.
@@ -174,6 +176,48 @@ export function suggestions(over: Partial<Suggestions> = {}): Suggestions {
     },
     ...over,
   };
+}
+
+export function voteCandidate(over: Partial<VoteCandidate> = {}): VoteCandidate {
+  return {
+    id: 3,
+    name: "foxhug",
+    animated: false,
+    hash: "7a".repeat(32),
+    userId: suggesters.ana,
+    votes: 0,
+    added: false,
+    ...over,
+  };
+}
+
+/** A vote that runs; its second emoji's member had their data deleted. */
+export function vote(over: Partial<Vote> = {}): Vote {
+  return {
+    id: 4,
+    state: "running",
+    url: "https://discord.com/channels/1/2/3",
+    endsAt: "2026-12-24T10:00:00Z",
+    problem: "",
+    candidates: [
+      voteCandidate(),
+      { id: 5, name: "pinkjam", animated: true, hash: "9b".repeat(32), votes: 0, added: false },
+    ],
+    ...over,
+  };
+}
+
+/** A vote that is over: foxhug has 5 votes, pinkjam 2 and is on the server. */
+export function lastVote(over: Partial<Vote> = {}): Vote {
+  return vote({
+    id: 2,
+    state: "over",
+    candidates: [
+      voteCandidate({ votes: 5 }),
+      voteCandidate({ id: 5, name: "pinkjam", animated: true, votes: 2, added: true }),
+    ],
+    ...over,
+  });
 }
 
 export const emojiSection: Section = { name: "emoji", title: "Emoji", cap: "dashboard.use" };

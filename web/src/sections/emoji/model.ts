@@ -1,19 +1,25 @@
 import {
   type AddEmoji,
+  DefaultVoteDays,
+  MaxCandidates,
   MaxDelete,
   MaxEmojiRoles,
   MaxImage,
   MaxName,
   MinName,
+  PathDecline,
   PathDelete,
   PathEmoji,
   PathResolve,
   PathRoles,
   PathSearch,
   PathSuggestion,
+  PathSuggestionAdd,
   PathSuggestionImage,
   PathSuggestions,
   PathUpload,
+  PathVoteStop,
+  PathVotes,
   type Period,
   PeriodAll,
   PeriodDay,
@@ -165,6 +171,32 @@ export function suggestionPath(id: number): string {
 export function suggestionImage({ id, hash }: Pick<Suggestion, "id" | "hash">): string {
   return `${apiBase}${PathSuggestionImage.replace("{id}", String(id)).replace("{hash}", hash)}`;
 }
+
+/** POST /suggestions/{id}/add's path. */
+export function winnerPath(id: number): string {
+  return `${apiBase}${PathSuggestionAdd.replace("{id}", String(id))}`;
+}
+
+/** POST /suggestions/decline's path. */
+export const declinePath = `${apiBase}${PathDecline}`;
+
+/** POST /votes's path. */
+export const votesPath = `${apiBase}${PathVotes}`;
+
+/** POST /votes/{id}/stop's path. */
+export function stopPath(id: number): string {
+  return `${apiBase}${PathVoteStop.replace("{id}", String(id))}`;
+}
+
+/** How many suggestions a vote takes. */
+export const maxCandidates = MaxCandidates;
+
+/** How long a vote may run, in days, with the labels. */
+export const voteDays: readonly (readonly [number, MessageId])[] = [
+  [1, "emoji.oneDay"],
+  [DefaultVoteDays, "emoji.threeDays"],
+  [7, "emoji.sevenDays"],
+];
 
 /** Where the vote channel is set. */
 export const voteSetting = "/m/emoji/settings#vote_channel";

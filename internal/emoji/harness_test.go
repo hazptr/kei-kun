@@ -273,6 +273,8 @@ type envOpts struct {
 	now func() time.Time
 	// pool is the database, for the tests of the suggestions.
 	pool *pgxpool.Pool
+	// self is the bot's identity; self{} by default.
+	self identity
 }
 
 // fakePeople names every ID "user <id>", gone members too.
@@ -346,12 +348,16 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	if now == nil {
 		now = time.Now
 	}
+	who := o.self
+	if who == nil {
+		who = self{}
+	}
 	e := &env{
 		t: t, rest: r, caches: discordtest.Caches(), http: newFakeHTTP(), posts: &fakePoster{},
 		set: &liveSettings{s: DefaultSettings()},
 	}
 	e.m = New(Deps{
-		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: self{}, Posts: e.posts,
+		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: who, AppID: discordtest.SelfID, Posts: e.posts,
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Settings: e.set,
 		Locales:  testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: fakePeople{},

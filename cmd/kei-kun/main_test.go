@@ -222,8 +222,8 @@ func TestBuildHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
-	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 10292083944598 {
-		t.Errorf("Permissions = %d, requiredPermissions = %d, want 10292083944598", p, cli)
+	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 573242037365910 {
+		t.Errorf("Permissions = %d, requiredPermissions = %d, want 573242037365910", p, cli)
 	}
 	created := h.Commands()
 	cmds := make([]string, 0, len(created))

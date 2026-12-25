@@ -42,9 +42,18 @@ const (
 	// PathSuggestion is DELETE /suggestions/{id}: one declined (Declined), 404 once it is gone or its
 	// member replaced it.
 	PathSuggestion = "/suggestions/{id}"
+	// PathDecline is POST DeclineSuggestions: several declined at once, answered with DeclinedMany.
+	PathDecline = "/suggestions/decline"
 	// PathSuggestionImage is GET: its image, through the bot. {hash} is Suggestion.Hash: browsers keep
 	// what an address answered.
 	PathSuggestionImage = "/suggestions/{id}/image/{hash}"
+	// PathSuggestionAdd is POST AddWinner: a suggestion of the last vote added to the server, answered 200 with
+	// Added.
+	PathSuggestionAdd = "/suggestions/{id}/add"
+	// PathVotes is POST StartVote: a vote on waiting suggestions, answered 200 with Vote.
+	PathVotes = "/votes"
+	// PathVoteStop is POST: a vote ended now, also when it had ended (VoteStopped); 404 once its poll is gone.
+	PathVoteStop = "/votes/{id}/stop"
 )
 
 // The error codes the section adds to webapi's.
@@ -100,11 +109,31 @@ const (
 	// MaxEmojiRoles is how many roles an emoji may be restricted to, unless it already holds
 	// more.
 	MaxEmojiRoles = 25
+	// MaxDecline is how many suggestions one request declines: more than can wait.
+	MaxDecline = 200
+	// MaxCandidates is how many suggestions a vote takes: a poll's answers.
+	MaxCandidates = 10
+	// DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
+	DefaultVoteDays = 3
 )
 
 type (
 	// Period is the type of the constants below, which carry its doc (tygo writes it as their union).
 	Period string
+	// VoteState is the type of the constants below, which carry its doc.
+	VoteState string
+)
+
+// VoteState is how far a vote is.
+const (
+	// VoteStarting is a vote whose poll isn't confirmed.
+	VoteStarting VoteState = "starting"
+	// VoteRunning is a vote members can take part in.
+	VoteRunning VoteState = "running"
+	// VoteCounting is one that ended, its votes not final yet.
+	VoteCounting VoteState = "counting"
+	// VoteOver is one with its result.
+	VoteOver VoteState = "over"
 )
 
 // Period is a hot list's window: what 7TV ranks an empty search by.
@@ -285,13 +314,71 @@ type Suggestion struct {
 	At     time.Time    `json:"at"`
 }
 
-// Suggestions is GET /suggestions: at most 100, oldest first.
+// Suggestions is GET /suggestions: those that wait, oldest first, and the votes.
 type Suggestions struct {
 	Items []Suggestion `json:"items"`
 	// Open is whether members can suggest: a vote channel is set.
 	Open bool `json:"open"`
-	// People names their members, keyed by ID.
+	// Vote is the one that isn't over.
+	Vote *Vote `json:"vote,omitzero" tstype:"Vote,optional"`
+	// Last is the newest that is over, for 30 days.
+	Last *Vote `json:"last,omitzero" tstype:"Vote,optional"`
+	// People names the members of all of them, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Vote is a vote on suggestions, a Discord poll.
+type Vote struct {
+	ID    int64     `json:"id"`
+	State VoteState `json:"state"`
+	// URL is the poll; "" while it starts.
+	URL    string    `json:"url"`
+	EndsAt time.Time `json:"endsAt"`
+	// Problem is why the poll can't be read; "" when it can.
+	Problem string `json:"problem"`
+	// Candidates are its suggestions: once it is over the most votes first, before that as the poll has them.
+	Candidates []VoteCandidate `json:"candidates"`
+}
+
+// VoteCandidate is a suggestion in a vote.
+type VoteCandidate struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Animated bool   `json:"animated"`
+	// Hash is the image's SHA-256, in hex.
+	Hash string `json:"hash"`
+	// UserID is who suggested it; absent once their data was deleted.
+	UserID snowflake.ID `json:"userId,omitzero" tstype:",optional"`
+	// Votes are 0 until the vote is over.
+	Votes int `json:"votes"`
+	// Added is that it was added to the server.
+	Added bool `json:"added"`
+}
+
+// StartVote is POST /votes's body: 1 to MaxCandidates distinct waiting suggestions, and 1, 3 or 7 days.
+type StartVote struct {
+	IDs  []int64 `json:"ids"`
+	Days int     `json:"days"`
+}
+
+// VoteStopped is a stop's answer.
+type VoteStopped struct {
+	ID int64 `json:"id"`
+}
+
+// AddWinner is POST /suggestions/{id}/add's body: the name, "" for the suggestion's.
+type AddWinner struct {
+	Name string `json:"name"`
+}
+
+// DeclineSuggestions is POST /suggestions/decline's body: 1 to MaxDecline distinct suggestions.
+type DeclineSuggestions struct {
+	IDs []int64 `json:"ids"`
+}
+
+// DeclinedMany are the suggestions a request declined; those it names besides were gone.
+type DeclinedMany struct {
+	IDs []int64 `json:"ids"`
 }
 
 // Declined is a decline's answer: the suggestion that is gone.

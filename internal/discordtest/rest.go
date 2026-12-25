@@ -69,6 +69,11 @@ const (
 	MethodCreateEmoji = "CreateEmoji"
 	MethodUpdateEmoji = "UpdateEmoji"
 	MethodDeleteEmoji = "DeleteEmoji"
+
+	MethodGetApplicationEmojis   = "GetApplicationEmojis"
+	MethodCreateApplicationEmoji = "CreateApplicationEmoji"
+	MethodDeleteApplicationEmoji = "DeleteApplicationEmoji"
+	MethodExpirePoll             = "ExpirePoll"
 )
 
 // Call is one recorded REST call. Only the fields the method takes are set.
@@ -436,6 +441,7 @@ func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, o
 		ID: id, ChannelID: channelID, Content: mc.Content, Embeds: mc.Embeds, Flags: mc.Flags,
 		Components: mc.Components,
 		Author:     discord.User{ID: SelfID, Username: "kei-kun", Bot: true}, Type: discord.MessageTypeDefault,
+		Poll: r.pollOf(mc.Poll, id),
 	}
 	r.setMessageLocked(m)
 	return &m, nil

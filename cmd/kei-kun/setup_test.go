@@ -488,7 +488,7 @@ func TestSetupSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantURL := "https://discord.com/oauth2/authorize?client_id=123456789012345678" +
-		"&scope=bot+applications.commands&permissions=10292083944598"
+		"&scope=bot+applications.commands&permissions=573242037365910"
 	if w := logs.find(slog.LevelWarn, "binding: not bound"); len(w) != 1 || w[0]["invite_url"] != wantURL {
 		t.Errorf("setup warnings = %v", w)
 	}

@@ -34,6 +34,8 @@ const (
 	KindDiscord Kind = "discord"
 	// KindAttachment is a file: a Discord attachment (/emoji upload) or the dashboard's upload.
 	KindAttachment Kind = "attachment"
+	// KindVote is a suggestion of a vote that is over, its image stored.
+	KindVote Kind = "vote"
 	// Kind7TV is a 7TV emote: 7tv:<id> (autocomplete, the Add button), its page or CDN link.
 	Kind7TV Kind = Source7TV
 	// KindBTTV is a BetterTTV emote: its page or CDN link.

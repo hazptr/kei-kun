@@ -83,6 +83,8 @@ func memberRows() []memberRow {
 			stays: []string{"target_id", "reason"}, staysAll: []string{"target_id"},
 		},
 		{table: "emoji_suggestions", sql: `(guild_id, user_id, name, animated, image, sha256, created_at) VALUES ({g}, {id}, '{name}', false, '{name}', sha256('{name}'), now())`},
+		// In a vote that isn't over, which the poll shows.
+		{table: "emoji_suggestions", sql: `(guild_id, user_id, name, animated, image, sha256, created_at, vote_id) VALUES ({k}, {id}, 'xy', false, 'x', sha256('x'), now(), {k})`},
 		{table: "scheduled_actions", sql: `(guild_id, case_id, action, target_id, run_at, wake_at, state) VALUES
 			({g}, {k}2, 'unban', {id}, now() + interval '1 day', now() + interval '1 day', 'pending'),
 			({g}, {k}1, 'unban', {id}, now(), now(), 'done')`, stays: []string{"target_id"}, staysAll: []string{"target_id"}},
@@ -132,9 +134,10 @@ func fillMember(t *testing.T, pool *pgxpool.Pool, member snowflake.ID) {
 	own, shared := memberFiles(member)
 	in := strings.NewReplacer("{id}", member.String(), "{name}", memberName(member), "{k}", member.String()[18:], "{g}", discordtest.GuildID.String(),
 		"{file}", hashOf(own), "{shared}", hashOf(shared), "{own}", own, "{both}", shared)
-	repo := memberRow{table: "github_repos", sql: `(guild_id, repo) VALUES ({k}, 'a/b')`} // the mentions' and asks'
+	repo := memberRow{table: "github_repos", sql: `(guild_id, repo) VALUES ({k}, 'a/b')`}                                                                                                          // the mentions' and asks'
+	vote := memberRow{table: "emoji_votes", sql: `(id, guild_id, channel_id, message_id, started_at, ends_at) OVERRIDING SYSTEM VALUE VALUES ({k}, {k}, 5, {k}, now(), now() + interval '1 day')`} // a suggestion's
 	if err := db.InTx(t.Context(), pool, func(tx pgx.Tx) error {
-		for _, r := range append([]memberRow{repo}, memberRows()...) {
+		for _, r := range append([]memberRow{repo, vote}, memberRows()...) {
 			if _, err := tx.Exec(t.Context(), "INSERT INTO "+r.table+" "+in.Replace(r.sql)); err != nil {
 				return fmt.Errorf("%s: %w", r.table, err)
 			}

@@ -1,9 +1,19 @@
 import { screen, within } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { MaxImage } from "@/api/gen/emoji";
+import { formatStarted } from "@/app/format";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { candidates, emojiSection, list, searchResults, suggesters, suggestions } from "./fixtures";
+import {
+  candidates,
+  emojiSection,
+  lastVote,
+  list,
+  searchResults,
+  suggesters,
+  suggestions,
+  vote,
+} from "./fixtures";
 import { emojiPath, resolvePath, suggestionsPath } from "./model";
 import { section } from "./routes";
 
@@ -113,17 +123,28 @@ describe("emoji page in en-XA", () => {
     expectNoEnglish(renderedTexts(), [...values, time]);
   });
 
-  it("leaves no English on Vote", async () => {
+  it.each([
+    ["picking", { last: lastVote() }],
+    ["without a channel", { open: false }],
+    ["running", { vote: vote() }],
+    ["counting", { vote: vote({ state: "counting" }) }],
+    ["starting", { vote: vote({ state: "starting", url: "" }) }],
+  ])("leaves no English on Vote, %s", async (_, over) => {
     renderApp(
       fakeApi({
         me: () =>
           Promise.resolve(me({ sections: [emojiSection], caps: ["dashboard.use", "emoji.add"] })),
         get: <T,>(path: string) =>
-          Promise.resolve((path === suggestionsPath ? suggestions({ open: false }) : {}) as T),
+          Promise.resolve((path === suggestionsPath ? suggestions(over) : {}) as T),
       }),
       { path: "/m/emoji/vote", sections: [section] },
     );
     await screen.findByText("foxnod");
-    expectNoEnglish(renderedTexts(), [suggesters.gone, ...values, "foxnod", "pinkwow", "ana"]);
+    expectNoEnglish(renderedTexts(), [
+      suggesters.gone,
+      ...values,
+      ...["foxnod", "pinkwow", "foxhug", "pinkjam", "ana", formatStarted(vote().endsAt)],
+      ...[0, 2, 5, 7, 10].map((n) => n.toLocaleString()),
+    ]);
   });
 });

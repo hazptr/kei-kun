@@ -135,7 +135,7 @@ func TestSectionRoutes(t *testing.T) {
 	for _, ep := range s.Endpoints {
 		got[ep.Method+" "+ep.Path] = ep
 	}
-	if s.Cap != webapi.CapUse || len(got) != 12 {
+	if s.Cap != webapi.CapUse || len(got) != 16 {
 		t.Fatalf("section %+v", s)
 	}
 	for route, want := range map[string]core.CapID{
@@ -143,6 +143,7 @@ func TestSectionRoutes(t *testing.T) {
 		"GET /emoji/search": CapAdd, "GET /emoji/preview/{source}/{id}": CapAdd,
 		"PATCH /emoji/{id}": CapManage, "POST /emoji/delete": CapManage, "GET /emoji/roles": CapManage,
 		"GET /suggestions": CapAdd, "DELETE /suggestions/{id}": CapAdd, "GET /suggestions/{id}/image/{hash}": CapAdd,
+		"POST /suggestions/decline": CapAdd, "POST /suggestions/{id}/add": CapAdd, "POST /votes": CapAdd, "POST /votes/{id}/stop": CapAdd,
 	} {
 		if got[route].Cap != want {
 			t.Errorf("%s: %s, want %s", route, got[route].Cap, want)
@@ -154,7 +155,7 @@ func TestSectionRoutes(t *testing.T) {
 	if ep := got["POST /emoji/upload"]; ep.BodyLimit != MaxUploadBody || ep.Timeout < addWorst || !ep.Multipart {
 		t.Errorf("upload route %+v", ep)
 	}
-	for _, route := range []string{"PATCH /emoji/{id}", "POST /emoji/delete"} {
+	for _, route := range []string{"PATCH /emoji/{id}", "POST /emoji/delete", "POST /suggestions/{id}/add", "POST /votes", "POST /votes/{id}/stop"} {
 		if ep := got[route]; ep.Kind != webapi.KindChange || ep.Timeout != addRouteTimeout || ep.Multipart {
 			t.Errorf("%s %+v", route, ep)
 		}

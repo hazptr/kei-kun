@@ -72,7 +72,7 @@ type Actor struct {
 // Input is one add's source: a candidate (Parse, MessageEmoji, ParsePick) or an upload.
 type Input struct {
 	Candidate
-	// Upload is the file of a KindAttachment input.
+	// Upload is the file of a KindAttachment input, or the stored image of a KindVote one.
 	Upload Upload
 }
 
@@ -273,7 +273,7 @@ func (m *Module) download(ctx context.Context, in Input, sevenTVURLs []string) (
 	var urls []string
 	unavailable := msgDownloadFailed()
 	switch in.Kind {
-	case KindAttachment:
+	case KindAttachment, KindVote:
 		return m.downloadUpload(ctx, in.Upload)
 	case Kind7TV:
 		urls, unavailable = sevenTVURLs, msgSeventvUnavailable()
@@ -508,7 +508,7 @@ func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 func (p *Prepared) reason() string {
 	ref := p.in.ID.String()
 	switch p.in.Kind {
-	case KindAttachment:
+	case KindAttachment, KindVote:
 		ref = p.in.Upload.Filename
 	case Kind7TV, KindBTTV:
 		ref = p.in.Ref
@@ -534,6 +534,8 @@ func sourceLabel(k Kind) core.Msg {
 		return msgSource7tv()
 	case KindBTTV:
 		return msgSourceBttv()
+	case KindVote:
+		return msgSourceVote()
 	case KindDiscord:
 	}
 	return msgSourceDiscord()

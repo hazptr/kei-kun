@@ -25,6 +25,7 @@ func namedPermissions() []namedPermission {
 		{discord.PermissionEmbedLinks, "Embed Links"},
 		{discord.PermissionAttachFiles, "Attach Files"},
 		{discord.PermissionReadMessageHistory, "Read Message History"},
+		{discord.PermissionSendPolls, "Create Polls"},
 		{discord.PermissionManageMessages, "Manage Messages"},
 		{discord.PermissionManageChannels, "Manage Channels"},
 		{discord.PermissionManageThreads, "Manage Threads"},

@@ -52,7 +52,7 @@ in Go with Postgres, as one container.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
   their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
   (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format
-  and free slots. Members can suggest emoji (`/suggest-emoji`).
+  and free slots. Members can suggest emoji (`/suggest-emoji`), and staff can put them to a vote.
 - **Reports** ([docs](docs/reports.md)): members report a message (*Report to staff*) or a person (`/report`)
   in private; staff get one post with a copy of the message, the reports and a Done button. Off by default.
 - **Levels** ([docs](docs/levels.md)): XP for chatting, reward roles, level-up announcements, `/rank` and

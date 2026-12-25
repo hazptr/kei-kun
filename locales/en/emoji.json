@@ -9,7 +9,7 @@
   "@cap_add": {
     "description": "Access: the capability to add emoji to the server."
   },
-  "cap_add_help": "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions.",
+  "cap_add_help": "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions and run votes.",
   "@cap_add_help": {
     "description": "Access: what the emoji.add capability lets a member do."
   },
@@ -658,6 +658,80 @@
       }
     }
   },
+  "audit_decline_many": "emoji: {count, plural, one {# suggestion} other {# suggestions}} declined ({names})",
+  "@audit_decline_many": {
+    "description": "Dashboard audit summary of several suggested emoji declined at once: how many, and their names, which may be cut off.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "source_vote": "vote",
+  "@source_vote": {
+    "description": "Where an emoji came from, in the mod-log line and the audit log reason: a vote on members' suggestions."
+  },
+  "vote_question": "Which emoji should we add?",
+  "@vote_question": {
+    "description": "Question of the Discord poll on suggested emoji, for all members. At most 300 characters."
+  },
+  "vote_no_channel": "No vote channel.",
+  "@vote_no_channel": {
+    "description": "Refusal: a vote on suggested emoji can't start, as no channel is set for it."
+  },
+  "vote_channel_gone": "Vote channel not found.",
+  "@vote_channel_gone": {
+    "description": "Refusal: Discord doesn't know the channel set for votes."
+  },
+  "vote_no_access": "Missing permissions in the vote channel.",
+  "@vote_no_access": {
+    "description": "Refusal: Discord refused the bot in the channel of a vote, without naming the permission."
+  },
+  "vote_running": "Another vote isn't over.",
+  "@vote_running": {
+    "description": "Refusal: a vote on suggested emoji can't start while another runs or is counted."
+  },
+  "vote_changed": "A picked suggestion is gone.",
+  "@vote_changed": {
+    "description": "Refusal: a vote can't start, as a suggestion picked for it was declined or replaced meanwhile."
+  },
+  "vote_same_name": "Two emoji are named {name}.",
+  "@vote_same_name": {
+    "description": "Refusal: a vote can't start on two suggestions of one name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "vote_refused": "Refused by Discord.",
+  "@vote_refused": {
+    "description": "Refusal: Discord refused the poll of a vote on suggested emoji."
+  },
+  "vote_poll_deleted": "The poll was deleted.",
+  "@vote_poll_deleted": {
+    "description": "Refusal: the Discord poll of a vote to be stopped is gone."
+  },
+  "vote_added": "Already added.",
+  "@vote_added": {
+    "description": "Refusal: an emoji of a vote is one of the server's already."
+  },
+  "audit_vote_start": "emoji vote: start ({names})",
+  "@audit_vote_start": {
+    "description": "Dashboard audit summary of a vote on suggested emoji started: the names of the emoji.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_vote_stop": "emoji vote: stop",
+  "@audit_vote_stop": {
+    "description": "Dashboard audit summary of a vote on suggested emoji ended early."
+  },
   "settings.title": "Emoji",
   "@settings.title": {
     "description": "Settings form: heading of the emoji settings group."
@@ -690,7 +764,7 @@
   "@settings.vote_channel.label": {
     "description": "Settings form: label of the channel for votes on suggested emoji."
   },
-  "settings.vote_channel.help": "Members can suggest emoji while one is set.",
+  "settings.vote_channel.help": "Where votes are posted. Members can suggest emoji while one is set.",
   "@settings.vote_channel.help": {
     "description": "Settings form: help under the vote channel."
   },
@@ -730,9 +804,9 @@
   "@privacy.suggestions.why": {
     "description": "Public privacy page, table of what is kept, column Why: emoji members suggest for the server."
   },
-  "privacy.suggestions.until": "Until staff decide, {days, plural, one {# day} other {# days}} at most",
+  "privacy.suggestions.until": "Until staff decide, {days, plural, one {# day} other {# days}} at most, or as long after a vote",
   "@privacy.suggestions.until": {
-    "description": "Public privacy page, table of what is kept, column How long: emoji members suggest for the server.",
+    "description": "Public privacy page, table of what is kept, column How long: emoji members suggest for the server. As long after a vote: the same number of days, from the end of a vote on them.",
     "placeholders": {
       "days": {
         "type": "int"

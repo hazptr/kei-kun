@@ -91,6 +91,8 @@ func accessReadExceptions() []string {
 		"mod/mod.go:discordREST: discord.Permission",
 		"levels/roles.go:botTop: RoleIDs",
 		"emoji/add.go:botMay: discord.Permission",
+		// What the bot needs in the vote channel.
+		"emoji/vote.go:votePermissions: discord.Permission",
 		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",

@@ -54,7 +54,7 @@ func (s *Settings) sourceOn(k Kind) bool {
 		return s.SevenTV
 	case KindBTTV:
 		return s.BTTV
-	case KindDiscord, KindAttachment:
+	case KindDiscord, KindAttachment, KindVote:
 	}
 	return true
 }

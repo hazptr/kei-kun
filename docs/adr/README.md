@@ -49,7 +49,7 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0019](0019-dashboard-first.md) | Dashboard first | Accepted |
 | [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Accepted |
 | [0021](0021-honeypot-notice.md) | Honeypot notice | Accepted |
-| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted |
+| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV, members' suggestions and votes on them | Accepted |
 | [0023](0023-auto-responses.md) | Auto responses | Accepted |
 | [0024](0024-sticky-messages.md) | Sticky messages | Accepted |
 | [0025](0025-moderation-tools.md) | Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions | Accepted |

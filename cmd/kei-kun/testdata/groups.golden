@@ -3620,7 +3620,7 @@
               "key": "vote_channel",
               "kind": "channel",
               "label": "Vote channel",
-              "help": "Members can suggest emoji while one is set.",
+              "help": "Where votes are posted. Members can suggest emoji while one is set.",
               "value": null,
               "default": null,
               "stored": false,

@@ -11,7 +11,7 @@ import (
 )
 
 const countSuggestions = `-- name: CountSuggestions :one
-SELECT count(*) FROM emoji_suggestions WHERE guild_id = $1 AND user_id <> $2
+SELECT count(*) FROM emoji_suggestions WHERE guild_id = $1 AND user_id <> $2::bigint AND vote_id IS NULL
 `
 
 type CountSuggestionsParams struct {
@@ -28,7 +28,7 @@ func (q *Queries) CountSuggestions(ctx context.Context, db DBTX, arg CountSugges
 }
 
 const declineSuggestion = `-- name: DeclineSuggestion :one
-DELETE FROM emoji_suggestions WHERE guild_id = $1 AND id = $2 RETURNING name
+DELETE FROM emoji_suggestions WHERE guild_id = $1 AND id = $2 AND vote_id IS NULL RETURNING name
 `
 
 type DeclineSuggestionParams struct {
@@ -43,17 +43,64 @@ func (q *Queries) DeclineSuggestion(ctx context.Context, db DBTX, arg DeclineSug
 	return name, err
 }
 
-const deleteMemberSuggestions = `-- name: DeleteMemberSuggestions :exec
-DELETE FROM emoji_suggestions WHERE user_id = $1
+const declineSuggestions = `-- name: DeclineSuggestions :many
+DELETE FROM emoji_suggestions WHERE guild_id = $1 AND id = ANY ($2::bigint[]) AND vote_id IS NULL RETURNING id, name
 `
 
+type DeclineSuggestionsParams struct {
+	GuildID int64
+	Ids     []int64
+}
+
+type DeclineSuggestionsRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) DeclineSuggestions(ctx context.Context, db DBTX, arg DeclineSuggestionsParams) ([]DeclineSuggestionsRow, error) {
+	rows, err := db.Query(ctx, declineSuggestions, arg.GuildID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeclineSuggestionsRow
+	for rows.Next() {
+		var i DeclineSuggestionsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteMemberSuggestions = `-- name: DeleteMemberSuggestions :exec
+DELETE FROM emoji_suggestions s
+WHERE s.user_id = $1::bigint
+    AND (s.vote_id IS NULL OR EXISTS (SELECT 1 FROM emoji_votes v WHERE v.id = s.vote_id AND v.final))
+`
+
+// One in a vote that isn't over stays, for ForgetMember: the poll has it as an answer.
 func (q *Queries) DeleteMemberSuggestions(ctx context.Context, db DBTX, userID int64) error {
 	_, err := db.Exec(ctx, deleteMemberSuggestions, userID)
 	return err
 }
 
+const deleteNobodys = `-- name: DeleteNobodys :exec
+DELETE FROM emoji_suggestions WHERE vote_id = $1::bigint AND user_id IS NULL
+`
+
+// Those of a vote whose members' data was deleted meanwhile.
+func (q *Queries) DeleteNobodys(ctx context.Context, db DBTX, voteID int64) error {
+	_, err := db.Exec(ctx, deleteNobodys, voteID)
+	return err
+}
+
 const deleteOldSuggestions = `-- name: DeleteOldSuggestions :execrows
-DELETE FROM emoji_suggestions WHERE guild_id = $1 AND created_at < $2
+DELETE FROM emoji_suggestions WHERE guild_id = $1 AND created_at < $2 AND vote_id IS NULL
 `
 
 type DeleteOldSuggestionsParams struct {
@@ -69,8 +116,26 @@ func (q *Queries) DeleteOldSuggestions(ctx context.Context, db DBTX, arg DeleteO
 	return result.RowsAffected(), nil
 }
 
+const deleteOldVotes = `-- name: DeleteOldVotes :execrows
+DELETE FROM emoji_votes WHERE guild_id = $1 AND ends_at < $2
+`
+
+type DeleteOldVotesParams struct {
+	GuildID int64
+	EndsAt  time.Time
+}
+
+// With their suggestions.
+func (q *Queries) DeleteOldVotes(ctx context.Context, db DBTX, arg DeleteOldVotesParams) (int64, error) {
+	result, err := db.Exec(ctx, deleteOldVotes, arg.GuildID, arg.EndsAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOwnSuggestion = `-- name: DeleteOwnSuggestion :execrows
-DELETE FROM emoji_suggestions WHERE guild_id = $1 AND user_id = $2
+DELETE FROM emoji_suggestions WHERE guild_id = $1 AND user_id = $2::bigint AND vote_id IS NULL
 `
 
 type DeleteOwnSuggestionParams struct {
@@ -86,40 +151,220 @@ func (q *Queries) DeleteOwnSuggestion(ctx context.Context, db DBTX, arg DeleteOw
 	return result.RowsAffected(), nil
 }
 
+const deleteVote = `-- name: DeleteVote :exec
+DELETE FROM emoji_votes WHERE id = $1
+`
+
+func (q *Queries) DeleteVote(ctx context.Context, db DBTX, id int64) error {
+	_, err := db.Exec(ctx, deleteVote, id)
+	return err
+}
+
+const deleteVoteImage = `-- name: DeleteVoteImage :exec
+DELETE FROM emoji_vote_images WHERE guild_id = $1 AND name = $2
+`
+
+type DeleteVoteImageParams struct {
+	GuildID int64
+	Name    string
+}
+
+func (q *Queries) DeleteVoteImage(ctx context.Context, db DBTX, arg DeleteVoteImageParams) error {
+	_, err := db.Exec(ctx, deleteVoteImage, arg.GuildID, arg.Name)
+	return err
+}
+
+const endVote = `-- name: EndVote :exec
+UPDATE emoji_votes SET ends_at = least(ends_at, $2::timestamptz) WHERE id = $1 AND NOT final
+`
+
+type EndVoteParams struct {
+	ID     int64
+	EndsAt time.Time
+}
+
+// Its end, when that is earlier.
+func (q *Queries) EndVote(ctx context.Context, db DBTX, arg EndVoteParams) error {
+	_, err := db.Exec(ctx, endVote, arg.ID, arg.EndsAt)
+	return err
+}
+
+const finishVote = `-- name: FinishVote :execrows
+UPDATE emoji_votes SET final = true, ends_at = least(ends_at, $2::timestamptz) WHERE id = $1 AND NOT final
+`
+
+type FinishVoteParams struct {
+	ID     int64
+	EndsAt time.Time
+}
+
+func (q *Queries) FinishVote(ctx context.Context, db DBTX, arg FinishVoteParams) (int64, error) {
+	result, err := db.Exec(ctx, finishVote, arg.ID, arg.EndsAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const forgetMember = `-- name: ForgetMember :exec
+UPDATE emoji_suggestions SET user_id = NULL WHERE user_id = $1::bigint
+`
+
+func (q *Queries) ForgetMember(ctx context.Context, db DBTX, userID int64) error {
+	_, err := db.Exec(ctx, forgetMember, userID)
+	return err
+}
+
 const insertSuggestion = `-- name: InsertSuggestion :exec
-INSERT INTO emoji_suggestions (guild_id, user_id, name, animated, image, sha256, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO emoji_suggestions (guild_id, user_id, name, animated, image, sha256, created_at)
+VALUES ($1, $7::bigint, $2, $3, $4, $5, $6)
 `
 
 type InsertSuggestionParams struct {
 	GuildID   int64
-	UserID    int64
 	Name      string
 	Animated  bool
 	Image     []byte
 	Sha256    []byte
 	CreatedAt time.Time
+	UserID    int64
 }
 
 func (q *Queries) InsertSuggestion(ctx context.Context, db DBTX, arg InsertSuggestionParams) error {
 	_, err := db.Exec(ctx, insertSuggestion,
 		arg.GuildID,
-		arg.UserID,
 		arg.Name,
 		arg.Animated,
 		arg.Image,
 		arg.Sha256,
 		arg.CreatedAt,
+		arg.UserID,
 	)
 	return err
 }
 
+const insertVote = `-- name: InsertVote :one
+INSERT INTO emoji_votes (guild_id, channel_id, started_at, ends_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (guild_id) WHERE NOT final DO NOTHING RETURNING id
+`
+
+type InsertVoteParams struct {
+	GuildID   int64
+	ChannelID int64
+	StartedAt time.Time
+	EndsAt    time.Time
+}
+
+// No row while another isn't over.
+func (q *Queries) InsertVote(ctx context.Context, db DBTX, arg InsertVoteParams) (int64, error) {
+	row := db.QueryRow(ctx, insertVote,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.StartedAt,
+		arg.EndsAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertVoteImage = `-- name: InsertVoteImage :exec
+INSERT INTO emoji_vote_images (guild_id, name, vote_id, suggestion_id, made_at) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertVoteImageParams struct {
+	GuildID      int64
+	Name         string
+	VoteID       int64
+	SuggestionID int64
+	MadeAt       time.Time
+}
+
+func (q *Queries) InsertVoteImage(ctx context.Context, db DBTX, arg InsertVoteImageParams) error {
+	_, err := db.Exec(ctx, insertVoteImage,
+		arg.GuildID,
+		arg.Name,
+		arg.VoteID,
+		arg.SuggestionID,
+		arg.MadeAt,
+	)
+	return err
+}
+
+const lastVote = `-- name: LastVote :one
+SELECT id, channel_id, message_id, ends_at FROM emoji_votes WHERE guild_id = $1 AND final ORDER BY id DESC LIMIT 1
+`
+
+type LastVoteRow struct {
+	ID        int64
+	ChannelID int64
+	MessageID *int64
+	EndsAt    time.Time
+}
+
+// The newest vote that is over.
+func (q *Queries) LastVote(ctx context.Context, db DBTX, guildID int64) (LastVoteRow, error) {
+	row := db.QueryRow(ctx, lastVote, guildID)
+	var i LastVoteRow
+	err := row.Scan(
+		&i.ID,
+		&i.ChannelID,
+		&i.MessageID,
+		&i.EndsAt,
+	)
+	return i, err
+}
+
+const listCandidates = `-- name: ListCandidates :many
+SELECT id, user_id, name, animated, sha256, votes, added FROM emoji_suggestions WHERE vote_id = $1::bigint ORDER BY id
+`
+
+type ListCandidatesRow struct {
+	ID       int64
+	UserID   *int64
+	Name     string
+	Animated bool
+	Sha256   []byte
+	Votes    int32
+	Added    bool
+}
+
+// A vote's suggestions, in the order of its poll's answers.
+func (q *Queries) ListCandidates(ctx context.Context, db DBTX, voteID int64) ([]ListCandidatesRow, error) {
+	rows, err := db.Query(ctx, listCandidates, voteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCandidatesRow
+	for rows.Next() {
+		var i ListCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.Animated,
+			&i.Sha256,
+			&i.Votes,
+			&i.Added,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSuggestions = `-- name: ListSuggestions :many
-SELECT id, user_id, name, animated, sha256, created_at FROM emoji_suggestions WHERE guild_id = $1 ORDER BY id
+SELECT id, user_id, name, animated, sha256, created_at FROM emoji_suggestions WHERE guild_id = $1 AND vote_id IS NULL ORDER BY id
 `
 
 type ListSuggestionsRow struct {
 	ID        int64
-	UserID    int64
+	UserID    *int64
 	Name      string
 	Animated  bool
 	Sha256    []byte
@@ -154,14 +399,161 @@ func (q *Queries) ListSuggestions(ctx context.Context, db DBTX, guildID int64) (
 	return items, nil
 }
 
+const listUnusedImages = `-- name: ListUnusedImages :many
+SELECT i.name, i.emoji_id, i.made_at FROM emoji_vote_images i
+WHERE i.guild_id = $1 AND NOT EXISTS (SELECT 1 FROM emoji_suggestions s WHERE s.id = i.suggestion_id AND s.vote_id = i.vote_id)
+`
+
+type ListUnusedImagesRow struct {
+	Name    string
+	EmojiID *int64
+	MadeAt  time.Time
+}
+
+// The images whose suggestion isn't in their vote, or is gone.
+func (q *Queries) ListUnusedImages(ctx context.Context, db DBTX, guildID int64) ([]ListUnusedImagesRow, error) {
+	rows, err := db.Query(ctx, listUnusedImages, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnusedImagesRow
+	for rows.Next() {
+		var i ListUnusedImagesRow
+		if err := rows.Scan(&i.Name, &i.EmojiID, &i.MadeAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVoteImages = `-- name: ListVoteImages :many
+SELECT emoji_id::bigint AS emoji_id FROM emoji_vote_images WHERE vote_id = $1 AND emoji_id IS NOT NULL
+`
+
+// The emoji of a vote's images.
+func (q *Queries) ListVoteImages(ctx context.Context, db DBTX, voteID int64) ([]int64, error) {
+	rows, err := db.Query(ctx, listVoteImages, voteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var emoji_id int64
+		if err := rows.Scan(&emoji_id); err != nil {
+			return nil, err
+		}
+		items = append(items, emoji_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSuggestions = `-- name: LockSuggestions :exec
 SELECT pg_advisory_xact_lock(hashtextextended('emoji_suggestions', $1::bigint))
 `
 
-// First in the transaction of a new suggestion, so that the ones it counts and compares with stay
-// until it commits.
+// First in the transaction of a new suggestion, and of a vote's that takes some or sends its own back, so that the
+// ones counted and compared with stay until it commits.
 func (q *Queries) LockSuggestions(ctx context.Context, db DBTX, guildID int64) error {
 	_, err := db.Exec(ctx, lockSuggestions, guildID)
+	return err
+}
+
+const lockUnfinishedVote = `-- name: LockUnfinishedVote :one
+SELECT id FROM emoji_votes WHERE id = $1 AND NOT final FOR UPDATE
+`
+
+func (q *Queries) LockUnfinishedVote(ctx context.Context, db DBTX, id int64) (int64, error) {
+	row := db.QueryRow(ctx, lockUnfinishedVote, id)
+	var id_2 int64
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const putInVote = `-- name: PutInVote :execrows
+UPDATE emoji_suggestions SET vote_id = $2::bigint
+WHERE guild_id = $1 AND id = ANY ($3::bigint[]) AND vote_id IS NULL
+`
+
+type PutInVoteParams struct {
+	GuildID int64
+	VoteID  int64
+	Ids     []int64
+}
+
+func (q *Queries) PutInVote(ctx context.Context, db DBTX, arg PutInVoteParams) (int64, error) {
+	result, err := db.Exec(ctx, putInVote, arg.GuildID, arg.VoteID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setAdded = `-- name: SetAdded :exec
+UPDATE emoji_suggestions SET added = true WHERE id = $1
+`
+
+func (q *Queries) SetAdded(ctx context.Context, db DBTX, id int64) error {
+	_, err := db.Exec(ctx, setAdded, id)
+	return err
+}
+
+const setVoteImageEmoji = `-- name: SetVoteImageEmoji :exec
+UPDATE emoji_vote_images SET emoji_id = $3::bigint WHERE guild_id = $1 AND name = $2
+`
+
+type SetVoteImageEmojiParams struct {
+	GuildID int64
+	Name    string
+	EmojiID int64
+}
+
+func (q *Queries) SetVoteImageEmoji(ctx context.Context, db DBTX, arg SetVoteImageEmojiParams) error {
+	_, err := db.Exec(ctx, setVoteImageEmoji, arg.GuildID, arg.Name, arg.EmojiID)
+	return err
+}
+
+const setVotePoll = `-- name: SetVotePoll :execrows
+UPDATE emoji_votes SET message_id = $3::bigint, ends_at = $2 WHERE id = $1 AND message_id IS NULL
+`
+
+type SetVotePollParams struct {
+	ID        int64
+	EndsAt    time.Time
+	MessageID int64
+}
+
+func (q *Queries) SetVotePoll(ctx context.Context, db DBTX, arg SetVotePollParams) (int64, error) {
+	result, err := db.Exec(ctx, setVotePoll, arg.ID, arg.EndsAt, arg.MessageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setVotes = `-- name: SetVotes :exec
+UPDATE emoji_suggestions s SET votes = c.votes
+FROM unnest($2::bigint[]) WITH ORDINALITY AS i (id, n)
+JOIN unnest($3::integer[]) WITH ORDINALITY AS c (votes, n) ON c.n = i.n
+WHERE s.id = i.id AND s.vote_id = $1::bigint
+`
+
+type SetVotesParams struct {
+	VoteID int64
+	Ids    []int64
+	Votes  []int32
+}
+
+func (q *Queries) SetVotes(ctx context.Context, db DBTX, arg SetVotesParams) error {
+	_, err := db.Exec(ctx, setVotes, arg.VoteID, arg.Ids, arg.Votes)
 	return err
 }
 
@@ -184,7 +576,9 @@ func (q *Queries) SuggestionImage(ctx context.Context, db DBTX, arg SuggestionIm
 }
 
 const suggestionWithImage = `-- name: SuggestionWithImage :one
-SELECT user_id, name FROM emoji_suggestions WHERE guild_id = $1 AND sha256 = $2
+SELECT s.user_id, s.name, (s.vote_id IS NOT NULL)::boolean AS in_vote
+FROM emoji_suggestions s LEFT JOIN emoji_votes v ON v.id = s.vote_id
+WHERE s.guild_id = $1 AND s.sha256 = $2 AND v.final IS NOT TRUE
 `
 
 type SuggestionWithImageParams struct {
@@ -193,14 +587,80 @@ type SuggestionWithImageParams struct {
 }
 
 type SuggestionWithImageRow struct {
-	UserID int64
+	UserID *int64
 	Name   string
+	InVote bool
 }
 
-// The waiting suggestion of an image.
+// The suggestion of an image that waits, or is in a vote that isn't over.
 func (q *Queries) SuggestionWithImage(ctx context.Context, db DBTX, arg SuggestionWithImageParams) (SuggestionWithImageRow, error) {
 	row := db.QueryRow(ctx, suggestionWithImage, arg.GuildID, arg.Sha256)
 	var i SuggestionWithImageRow
-	err := row.Scan(&i.UserID, &i.Name)
+	err := row.Scan(&i.UserID, &i.Name, &i.InVote)
+	return i, err
+}
+
+const takeFromVote = `-- name: TakeFromVote :exec
+UPDATE emoji_suggestions SET vote_id = NULL, created_at = greatest(created_at, $1::timestamptz)
+WHERE vote_id = $2::bigint
+`
+
+type TakeFromVoteParams struct {
+	Since  time.Time
+	VoteID int64
+}
+
+// Its suggestions wait again, since since when that is later than they were made.
+func (q *Queries) TakeFromVote(ctx context.Context, db DBTX, arg TakeFromVoteParams) error {
+	_, err := db.Exec(ctx, takeFromVote, arg.Since, arg.VoteID)
+	return err
+}
+
+const unfinishedVote = `-- name: UnfinishedVote :one
+SELECT id, channel_id, message_id, started_at, ends_at FROM emoji_votes WHERE guild_id = $1 AND NOT final
+`
+
+type UnfinishedVoteRow struct {
+	ID        int64
+	ChannelID int64
+	MessageID *int64
+	StartedAt time.Time
+	EndsAt    time.Time
+}
+
+func (q *Queries) UnfinishedVote(ctx context.Context, db DBTX, guildID int64) (UnfinishedVoteRow, error) {
+	row := db.QueryRow(ctx, unfinishedVote, guildID)
+	var i UnfinishedVoteRow
+	err := row.Scan(
+		&i.ID,
+		&i.ChannelID,
+		&i.MessageID,
+		&i.StartedAt,
+		&i.EndsAt,
+	)
+	return i, err
+}
+
+const winnerImage = `-- name: WinnerImage :one
+SELECT s.name, s.added, s.image FROM emoji_suggestions s JOIN emoji_votes v ON v.id = s.vote_id
+WHERE s.guild_id = $1 AND s.id = $2 AND v.final
+`
+
+type WinnerImageParams struct {
+	GuildID int64
+	ID      int64
+}
+
+type WinnerImageRow struct {
+	Name  string
+	Added bool
+	Image []byte
+}
+
+// A suggestion of a vote that is over.
+func (q *Queries) WinnerImage(ctx context.Context, db DBTX, arg WinnerImageParams) (WinnerImageRow, error) {
+	row := db.QueryRow(ctx, winnerImage, arg.GuildID, arg.ID)
+	var i WinnerImageRow
+	err := row.Scan(&i.Name, &i.Added, &i.Image)
 	return i, err
 }

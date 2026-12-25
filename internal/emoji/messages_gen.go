@@ -31,6 +31,15 @@ func msgAuditDecline(name string) core.Msg {
 	}
 }
 
+// msgAuditDeclineMany: "emoji: {count, plural, one {# suggestion} other {# suggestions}} declined ({names})"
+func msgAuditDeclineMany(count int, names string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_decline_many",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "names", Value: names}},
+		Pattern: "emoji: {count, plural, one {# suggestion} other {# suggestions}} declined ({names})",
+	}
+}
+
 // msgAuditDelete: "emoji delete: {names} ({done, number} of {total, number})"
 func msgAuditDelete(names string, done, total int) core.Msg {
 	return core.Msg{
@@ -55,6 +64,23 @@ func msgAuditRoles(name string) core.Msg {
 		ID:      "emoji.audit_roles",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "emoji {name}: roles",
+	}
+}
+
+// msgAuditVoteStart: "emoji vote: start ({names})"
+func msgAuditVoteStart(names string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_vote_start",
+		Args:    []core.Arg{{Name: "names", Value: names}},
+		Pattern: "emoji vote: start ({names})",
+	}
+}
+
+// msgAuditVoteStop: "emoji vote: stop"
+func msgAuditVoteStop() core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_vote_stop",
+		Pattern: "emoji vote: stop",
 	}
 }
 
@@ -98,11 +124,11 @@ func msgCapAdd() core.Msg {
 	}
 }
 
-// msgCapAddHelp: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions."
+// msgCapAddHelp: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions and run votes."
 func msgCapAddHelp() core.Msg {
 	return core.Msg{
 		ID:      "emoji.cap_add_help",
-		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions.",
+		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard. Decide on suggestions and run votes.",
 	}
 }
 
@@ -630,12 +656,12 @@ func msgPrivacySeen() core.Msg {
 	}
 }
 
-// msgPrivacySuggestionsUntil: "Until staff decide, {days, plural, one {# day} other {# days}} at most"
+// msgPrivacySuggestionsUntil: "Until staff decide, {days, plural, one {# day} other {# days}} at most, or as long after a vote"
 func msgPrivacySuggestionsUntil(days int) core.Msg {
 	return core.Msg{
 		ID:      "emoji.privacy.suggestions.until",
 		Args:    []core.Arg{{Name: "days", Value: days}},
-		Pattern: "Until staff decide, {days, plural, one {# day} other {# days}} at most",
+		Pattern: "Until staff decide, {days, plural, one {# day} other {# days}} at most, or as long after a vote",
 	}
 }
 
@@ -787,6 +813,14 @@ func msgSourceUpload() core.Msg {
 	}
 }
 
+// msgSourceVote: "vote"
+func msgSourceVote() core.Msg {
+	return core.Msg{
+		ID:      "emoji.source_vote",
+		Pattern: "vote",
+	}
+}
+
 // msgSub7tv: "Search 7TV and add an emote"
 func msgSub7tv() core.Msg {
 	return core.Msg{
@@ -925,5 +959,86 @@ func msgUnrecognised(text core.Quoted) core.Msg {
 		ID:      "emoji.unrecognised",
 		Args:    []core.Arg{{Name: "text", Value: text}},
 		Pattern: "Not an emoji or emoji link: {text}.",
+	}
+}
+
+// msgVoteAdded: "Already added."
+func msgVoteAdded() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_added",
+		Pattern: "Already added.",
+	}
+}
+
+// msgVoteChanged: "A picked suggestion is gone."
+func msgVoteChanged() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_changed",
+		Pattern: "A picked suggestion is gone.",
+	}
+}
+
+// msgVoteChannelGone: "Vote channel not found."
+func msgVoteChannelGone() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_channel_gone",
+		Pattern: "Vote channel not found.",
+	}
+}
+
+// msgVoteNoAccess: "Missing permissions in the vote channel."
+func msgVoteNoAccess() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_no_access",
+		Pattern: "Missing permissions in the vote channel.",
+	}
+}
+
+// msgVoteNoChannel: "No vote channel."
+func msgVoteNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_no_channel",
+		Pattern: "No vote channel.",
+	}
+}
+
+// msgVotePollDeleted: "The poll was deleted."
+func msgVotePollDeleted() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_poll_deleted",
+		Pattern: "The poll was deleted.",
+	}
+}
+
+// msgVoteQuestion: "Which emoji should we add?"
+func msgVoteQuestion() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_question",
+		Pattern: "Which emoji should we add?",
+	}
+}
+
+// msgVoteRefused: "Refused by Discord."
+func msgVoteRefused() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_refused",
+		Pattern: "Refused by Discord.",
+	}
+}
+
+// msgVoteRunning: "Another vote isn't over."
+func msgVoteRunning() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_running",
+		Pattern: "Another vote isn't over.",
+	}
+}
+
+// msgVoteSameName: "Two emoji are named {name}."
+func msgVoteSameName(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_same_name",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Two emoji are named {name}.",
 	}
 }

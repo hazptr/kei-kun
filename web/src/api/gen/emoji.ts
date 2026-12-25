@@ -56,14 +56,31 @@ export const PathSuggestions = "/suggestions";
  */
 export const PathSuggestion = "/suggestions/{id}";
 /**
+ * PathDecline is POST DeclineSuggestions: several declined at once, answered with DeclinedMany.
+ */
+export const PathDecline = "/suggestions/decline";
+/**
  * PathSuggestionImage is GET: its image, through the bot. {hash} is Suggestion.Hash: browsers keep
  * what an address answered.
  */
 export const PathSuggestionImage = "/suggestions/{id}/image/{hash}";
 /**
+ * PathSuggestionAdd is POST AddWinner: a suggestion of the last vote added to the server, answered 200 with
+ * Added.
+ */
+export const PathSuggestionAdd = "/suggestions/{id}/add";
+/**
+ * PathVotes is POST StartVote: a vote on waiting suggestions, answered 200 with Vote.
+ */
+export const PathVotes = "/votes";
+/**
+ * PathVoteStop is POST: a vote ended now, also when it had ended (VoteStopped); 404 once its poll is gone.
+ */
+export const PathVoteStop = "/votes/{id}/stop";
+/**
  * The section's routes, under /api/m/emoji.
  */
-export type Path = typeof PathEmoji | typeof PathResolve | typeof PathUpload | typeof PathSearch | typeof PathPreview | typeof PathEmojiID | typeof PathDelete | typeof PathRoles | typeof PathSuggestions | typeof PathSuggestion | typeof PathSuggestionImage;
+export type Path = typeof PathEmoji | typeof PathResolve | typeof PathUpload | typeof PathSearch | typeof PathPreview | typeof PathEmojiID | typeof PathDelete | typeof PathRoles | typeof PathSuggestions | typeof PathSuggestion | typeof PathDecline | typeof PathSuggestionImage | typeof PathSuggestionAdd | typeof PathVotes | typeof PathVoteStop;
 /**
  * CodeRefused is an add the rules refuse (a name in use, no free slot, an image Discord
  * refused, the adds rate-limited: RefusedData), 409, its message the refusal.
@@ -154,6 +171,38 @@ export const MaxDelete = 25;
  * more.
  */
 export const MaxEmojiRoles = 25;
+/**
+ * MaxDecline is how many suggestions one request declines: more than can wait.
+ */
+export const MaxDecline = 200;
+/**
+ * MaxCandidates is how many suggestions a vote takes: a poll's answers.
+ */
+export const MaxCandidates = 10;
+/**
+ * DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
+ */
+export const DefaultVoteDays = 3;
+/**
+ * VoteState is the type of the constants below, which carry its doc.
+ */
+export type VoteState = string;
+/**
+ * VoteStarting is a vote whose poll isn't confirmed.
+ */
+export const VoteStarting: VoteState = "starting";
+/**
+ * VoteRunning is a vote members can take part in.
+ */
+export const VoteRunning: VoteState = "running";
+/**
+ * VoteCounting is one that ended, its votes not final yet.
+ */
+export const VoteCounting: VoteState = "counting";
+/**
+ * VoteOver is one with its result.
+ */
+export const VoteOver: VoteState = "over";
 /**
  * PeriodDay is trending today.
  */
@@ -400,7 +449,7 @@ export interface Suggestion {
   at: string;
 }
 /**
- * Suggestions is GET /suggestions: at most 100, oldest first.
+ * Suggestions is GET /suggestions: those that wait, oldest first, and the votes.
  */
 export interface Suggestions {
   items: Suggestion[];
@@ -409,9 +458,92 @@ export interface Suggestions {
    */
   open: boolean;
   /**
-   * People names their members, keyed by ID.
+   * Vote is the one that isn't over.
+   */
+  vote?: Vote;
+  /**
+   * Last is the newest that is over, for 30 days.
+   */
+  last?: Vote;
+  /**
+   * People names the members of all of them, keyed by ID.
    */
   people: { [key: string]: people.Person};
+}
+/**
+ * Vote is a vote on suggestions, a Discord poll.
+ */
+export interface Vote {
+  id: number /* int64 */;
+  state: VoteState;
+  /**
+   * URL is the poll; "" while it starts.
+   */
+  url: string;
+  endsAt: string;
+  /**
+   * Problem is why the poll can't be read; "" when it can.
+   */
+  problem: string;
+  /**
+   * Candidates are its suggestions: once it is over the most votes first, before that as the poll has them.
+   */
+  candidates: VoteCandidate[];
+}
+/**
+ * VoteCandidate is a suggestion in a vote.
+ */
+export interface VoteCandidate {
+  id: number /* int64 */;
+  name: string;
+  animated: boolean;
+  /**
+   * Hash is the image's SHA-256, in hex.
+   */
+  hash: string;
+  /**
+   * UserID is who suggested it; absent once their data was deleted.
+   */
+  userId?: string;
+  /**
+   * Votes are 0 until the vote is over.
+   */
+  votes: number /* int */;
+  /**
+   * Added is that it was added to the server.
+   */
+  added: boolean;
+}
+/**
+ * StartVote is POST /votes's body: 1 to MaxCandidates distinct waiting suggestions, and 1, 3 or 7 days.
+ */
+export interface StartVote {
+  ids: number /* int64 */[];
+  days: number /* int */;
+}
+/**
+ * VoteStopped is a stop's answer.
+ */
+export interface VoteStopped {
+  id: number /* int64 */;
+}
+/**
+ * AddWinner is POST /suggestions/{id}/add's body: the name, "" for the suggestion's.
+ */
+export interface AddWinner {
+  name: string;
+}
+/**
+ * DeclineSuggestions is POST /suggestions/decline's body: 1 to MaxDecline distinct suggestions.
+ */
+export interface DeclineSuggestions {
+  ids: number /* int64 */[];
+}
+/**
+ * DeclinedMany are the suggestions a request declined; those it names besides were gone.
+ */
+export interface DeclinedMany {
+  ids: number /* int64 */[];
 }
 /**
  * Declined is a decline's answer: the suggestion that is gone.

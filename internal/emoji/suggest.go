@@ -30,10 +30,10 @@ const cmdSuggest = "suggest-emoji"
 const (
 	// maxSuggestions is how many suggestions wait at most.
 	maxSuggestions = 100
-	// keepSuggestions is how long one waits.
+	// keepSuggestions is how long one waits, and a vote and those in it are kept after its end.
 	keepSuggestions = 30 * 24 * time.Hour
-	// sweepEvery is how often older ones are deleted.
-	sweepEvery = time.Hour
+	// tidyEvery is how often older ones are deleted (vote.go).
+	tidyEvery = time.Hour
 	// suggestEvery is the least time between two tries of a member, from the first download or read on.
 	suggestEvery = time.Minute
 	// maxTries is how many members' tries are remembered; past it none is taken.
@@ -209,15 +209,4 @@ func (m *Module) nameFree(ctx context.Context, _ Input, name string) Refusal {
 		return refused(msgNameInUse(mention(e)))
 	}
 	return Refusal{}
-}
-
-// Jobs implements core.Worker: the one that deletes suggestions nobody decided on.
-func (m *Module) Jobs() []core.Job {
-	return []core.Job{core.Every("suggestions", func() time.Duration { return sweepEvery }, func(ctx context.Context) error {
-		n, err := m.suggestions.deleteOld(ctx, m.now().Add(-keepSuggestions))
-		if n > 0 {
-			m.log.InfoContext(ctx, "old emoji suggestions deleted", slog.Int64("suggestions", n))
-		}
-		return err
-	})}
 }
