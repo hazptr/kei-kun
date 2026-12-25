@@ -1044,8 +1044,8 @@ one that holds something of a member's goes into `memberRows` by hand.
 
 ## Testing
 
-Run `make test-db` before pushing; CI runs the same suite with `-race -shuffle=on` and a Postgres
-service, and fails database tests that would skip.
+Run `make test-db` before pushing; CI runs the same script, `scripts/test-db.sh`, with `-shuffle=on`:
+the same server, and database tests that would skip fail.
 
 **Unit tests** (no Discord, no database, no network) are required for:
 
@@ -1071,6 +1071,7 @@ A migration on `main` is never edited, only followed by a new one: goose doesn't
 that a database has applied.
 
 The first `Pool` on a server migrates a template database; each `Pool` is a copy of it.
+Changed migrations get a new template, and building it drops the ones no test process uses.
 `testdb.URL(t)` gives a bare connection URL with its own empty schema when a test needs to run
 migrations itself. Tests of `internal/db` are in the external package `db_test`, because `testdb`
 imports `db`. `TestTableOwners` there checks that each package's SQL (its `queries.sql` and any

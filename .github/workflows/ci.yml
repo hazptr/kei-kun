@@ -52,23 +52,8 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17.12-trixie
-        env:
-          POSTGRES_PASSWORD: test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
-      KEIKUN_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
-      # Database tests fail instead of skipping if the URL is missing.
-      KEIKUN_TEST_DB_REQUIRED: "1"
-      # So do the tests that render with cmark-gfm.
+      # The tests that render with cmark-gfm fail instead of skipping without it.
       KEIKUN_TEST_CMARK_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,22 +62,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Service containers take no server flags; raise the connection and lock limits as
-      # scripts/test-db.sh does (parallel tests each hold a pool and drop whole schemas) and restart.
-      - name: Raise Postgres connection and lock limits
-        env:
-          PG: ${{ job.services.postgres.id }}
-        run: |
-          docker exec "$PG" psql -U postgres -qc 'ALTER SYSTEM SET max_connections = 300'
-          docker exec "$PG" psql -U postgres -qc 'ALTER SYSTEM SET max_locks_per_transaction = 256'
-          docker restart "$PG"
-          for i in $(seq 1 60); do docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres -q && exit 0; sleep 0.5; done
-          exit 1
       # GitHub's own Markdown parser, for what internal/github/issueform writes.
       - name: Install cmark-gfm
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends cmark-gfm
-      - name: go test -race
-        run: go test -race -count=1 -shuffle=on ./...
+      - name: go test -race against a throwaway Postgres
+        run: scripts/test-db.sh -race -count=1 -shuffle=on ./...
 
   # The image reader, a Go module of its own (ADR 0028), beside the others: nothing waits for it.
   ocr:

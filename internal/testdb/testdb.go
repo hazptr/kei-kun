@@ -3,7 +3,8 @@
 // Tests run against the Postgres server named by KEIKUN_TEST_DATABASE_URL. The first Pool on a
 // server applies the migrations to a template database, and each Pool is a copy of it, dropped when
 // the test ends, so tests can run in parallel and never see each other's rows. The template is
-// named by the migration files' hash: a changed migration gets a new one. URL gives an empty schema
+// named by the migration files' hash: a changed migration gets a new one, and building it drops the
+// others no process uses. URL gives an empty schema
 // instead, for tests that run migrations themselves. The extensions migrations rely on (pg_trgm,
 // ADR 0013 §5) are created in the public schema first, as production's database has them.
 // Without KEIKUN_TEST_DATABASE_URL the test is skipped, unless KEIKUN_TEST_DB_REQUIRED is set (CI
@@ -113,17 +114,17 @@ func URL(tb testing.TB) string {
 func Pool(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 	base := serverURL(tb)
-	template, err := migrated()
+	srv, err := shared()
 	if err != nil {
 		tb.Fatalf("test database template: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
 	defer cancel()
 	name := "keikun_test_" + strings.ToLower(rand.Text())
-	if err = adminExec(ctx, base, "CREATE DATABASE "+name+" TEMPLATE "+template); err != nil {
+	if _, err = srv.admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE "+srv.template+" STRATEGY "+srv.strategy); err != nil {
 		tb.Fatalf("create test database: %v", err)
 	}
-	tb.Cleanup(func() { dropDatabase(tb, base, name) })
+	tb.Cleanup(func() { srv.drop(tb, name) })
 	dsn, err := withDatabase(base, name)
 	if err != nil {
 		tb.Fatal(err)
@@ -137,51 +138,138 @@ func Pool(tb testing.TB) *pgxpool.Pool {
 	return pool
 }
 
-// migrated is the name of the server's template database, made on a process's first call.
+// server is the test server as one test process uses it, until the process ends.
+type server struct {
+	admin    *pgxpool.Pool // creates and drops the tests' databases
+	template string
+	strategy string
+	// using is the session that holds the template's lock, so no other process drops it.
+	using *pgx.Conn
+}
+
+// adminConns bounds server.admin: `go test` runs a process per package, each with its own.
+const adminConns = 4
+
+// shared is the process's server, opened on its first call.
 //
 //nolint:gochecknoglobals // one template per process, whichever test comes first
-var migrated = sync.OnceValues(func() (string, error) { return ensureTemplate(os.Getenv(EnvURL)) })
+var shared = sync.OnceValues(func() (*server, error) { return openServer(os.Getenv(EnvURL)) })
 
-// ensureTemplate creates the template database unless another process has. It is migrated under
-// another name and renamed when complete, so a template that exists is whole and nothing connects
-// to it: Postgres copies no database in use.
-func ensureTemplate(base string) (string, error) {
+func openServer(base string) (*server, error) {
 	hash, err := migrationsHash()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	name := "keikun_template_" + hash
-	building := name + "_building"
+	srv := &server{template: templatePrefix + hash}
 	ctx, cancel := context.WithTimeout(context.Background(), templateTimeout)
 	defer cancel()
+	cfg, err := pgxpool.ParseConfig(base)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", EnvURL, err)
+	}
+	cfg.MaxConns = adminConns
+	if srv.admin, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
+		return nil, fmt.Errorf("create pool: %w", err)
+	}
+	// Copying the files takes less than half the time of the default, which writes every page to the
+	// WAL, but pg_tde refuses it for encrypted tables.
+	if err = srv.admin.QueryRow(ctx, `SELECT CASE current_setting('default_table_access_method')
+		WHEN 'heap' THEN 'FILE_COPY' ELSE 'WAL_LOG' END`).Scan(&srv.strategy); err != nil {
+		return nil, fmt.Errorf("read the table access method: %w", err)
+	}
+	if srv.using, err = useTemplate(ctx, base, srv.template); err != nil {
+		return nil, err
+	}
+	return srv, nil
+}
+
+const (
+	templatePrefix = "keikun_template_"
+	// buildLock is held while a template is looked for, built or dropped.
+	buildLock = `hashtextextended('kei-kun testdb template', 0)`
+	// nameLock is a template's own, shared by the processes using it.
+	nameLock = `hashtextextended($1, 0)`
+)
+
+// useTemplate returns a session that keeps the template database name from being dropped, having
+// created it unless another process has. It is migrated under another name and renamed when complete,
+// so a template that exists is whole and nothing connects to it: Postgres copies no database in use.
+func useTemplate(ctx context.Context, base, name string) (_ *pgx.Conn, err error) {
 	conn, err := pgx.Connect(ctx, base)
 	if err != nil {
-		return "", fmt.Errorf("connect: %w", err)
+		return nil, fmt.Errorf("connect: %w", err)
 	}
-	// Closing the session releases the lock; an error closing it changes nothing here.
-	defer func() { _ = conn.Close(ctx) }()
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('kei-kun testdb template', 0))`); err != nil {
-		return "", fmt.Errorf("lock: %w", err)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, conn.Close(ctx)) // which releases its locks
+		}
+	}()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(`+buildLock+`)`); err != nil {
+		return nil, fmt.Errorf("lock templates: %w", err)
+	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock_shared(`+nameLock+`)`, name); err != nil {
+		return nil, fmt.Errorf("lock template: %w", err)
 	}
 	var have bool
 	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&have); err != nil {
-		return "", fmt.Errorf("look up template: %w", err)
+		return nil, fmt.Errorf("look up template: %w", err)
 	}
-	if have {
-		return name, nil
-	}
-	for _, q := range []string{"DROP DATABASE IF EXISTS " + building + " WITH (FORCE)", "CREATE DATABASE " + building} {
-		if _, err := conn.Exec(ctx, q); err != nil {
-			return "", fmt.Errorf("create template: %w", err)
+	if !have {
+		if err := dropUnused(ctx, conn, name); err != nil {
+			return nil, err
+		}
+		if err := buildTemplate(ctx, conn, base, name); err != nil {
+			return nil, err
 		}
 	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock(`+buildLock+`)`); err != nil {
+		return nil, fmt.Errorf("unlock templates: %w", err)
+	}
+	return conn, nil
+}
+
+// dropUnused drops the templates no process uses, of other migrations than name's or left half built.
+// conn holds buildLock.
+func dropUnused(ctx context.Context, conn *pgx.Conn, name string) error {
+	rows, err := conn.Query(ctx, `SELECT datname::text FROM pg_database WHERE starts_with(datname, $1) AND datname <> $2`, templatePrefix, name)
+	if err != nil {
+		return fmt.Errorf("list templates: %w", err)
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("list templates: %w", err)
+	}
+	for _, other := range others {
+		var unused bool
+		if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+nameLock+`)`, other).Scan(&unused); err != nil {
+			return fmt.Errorf("lock template %s: %w", other, err)
+		}
+		if !unused {
+			continue
+		}
+		if _, err := conn.Exec(ctx, "DROP DATABASE "+pgx.Identifier{other}.Sanitize()+" WITH (FORCE)"); err != nil {
+			return fmt.Errorf("drop template %s: %w", other, err)
+		}
+		if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock(`+nameLock+`)`, other); err != nil {
+			return fmt.Errorf("unlock template %s: %w", other, err)
+		}
+	}
+	return nil
+}
+
+// buildTemplate creates and migrates the template name. conn holds buildLock.
+func buildTemplate(ctx context.Context, conn *pgx.Conn, base, name string) error {
+	building := name + "_building"
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+building); err != nil {
+		return fmt.Errorf("create template: %w", err)
+	}
 	if err := migrate(ctx, base, building); err != nil {
-		return "", err
+		return err
 	}
 	if _, err := conn.Exec(ctx, "ALTER DATABASE "+building+" RENAME TO "+name); err != nil {
-		return "", fmt.Errorf("finish template: %w", err)
+		return fmt.Errorf("finish template: %w", err)
 	}
-	return name, nil
+	return nil
 }
 
 // migrate applies every migration to database and leaves no connection to it.
@@ -242,16 +330,6 @@ func withDatabase(base, name string) (string, error) {
 	return u.String(), nil
 }
 
-// adminExec runs one statement on a connection of its own to base.
-func adminExec(ctx context.Context, base, query string) error {
-	conn, err := pgx.Connect(ctx, base)
-	if err != nil {
-		return fmt.Errorf("connect: %w", err)
-	}
-	_, err = conn.Exec(ctx, query)
-	return errors.Join(err, conn.Close(ctx))
-}
-
 // extensionsLock is the advisory lock key under which ensureExtensions creates what is missing:
 // CREATE EXTENSION IF NOT EXISTS from parallel tests can still collide on the catalog.
 const extensionsLock = `hashtextextended('kei-kun testdb extensions', 0)`
@@ -283,12 +361,12 @@ func ensureExtensions(ctx context.Context, conn *pgx.Conn) error {
 	return nil
 }
 
-// dropDatabase drops a test's database. FORCE: the test may leave a connection of its own open.
-func dropDatabase(tb testing.TB, base, name string) {
+// drop drops a test's database. FORCE: the test may leave a connection of its own open.
+func (s *server) drop(tb testing.TB, name string) {
 	tb.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
 	defer cancel()
-	if err := adminExec(ctx, base, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+	if _, err := s.admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
 		tb.Errorf("drop database %s: %v", name, err)
 	}
 }

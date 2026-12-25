@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs the test suite against a throwaway Postgres container, then removes it.
+# CI and `make test-db` both run this, so their servers are the same.
 # Usage: scripts/test-db.sh [go test args...]   (default: -race ./...)
 set -euo pipefail
 
@@ -33,6 +34,10 @@ for i in $(seq 1 60); do
 	fi
 	sleep 0.5
 done
+
+# A login hashes the password 4096 times, which under -race is a fifth of the suite's CPU: every
+# test opens a pool. The password stays, some tests get it wrong.
+docker exec "$name" psql -qU postgres -c 'SET scram_iterations = 1' -c "ALTER USER postgres PASSWORD '$password'"
 
 export KEIKUN_TEST_DATABASE_URL="postgres://postgres:${password}@127.0.0.1:${port}/postgres?sslmode=disable"
 export KEIKUN_TEST_DB_REQUIRED=1
