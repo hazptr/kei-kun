@@ -1,23 +1,7 @@
-import {
-  type FormEvent,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useId,
-  useRef,
-  useState,
-} from "react";
-import { t } from "@/app/strings";
-import { Counter, Labelled, Problem } from "@/components/form";
+import { type ComponentProps, useCallback, useId, useRef, useState } from "react";
+import { Counter, Labelled } from "@/components/form";
+import { DialogButtons, FormDialog } from "@/components/form-dialog";
 import { type Offers, PostText } from "@/components/post-text/post-text";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 
 // The dialogs of staff's actions on a filing and its member.
 
@@ -29,59 +13,25 @@ export function useDialog() {
   return { open, trigger, show: () => setOpen(true), close };
 }
 
-/** A dialog that sends one request: it stays open while that runs and when it fails. */
+/** A FormDialog of one destructive action, `submit` its button. */
 export function ActionDialog({
-  title,
   submit,
   ready = true,
-  pending,
-  error,
-  trigger,
   onSubmit,
-  onClose,
-  children,
-}: {
-  readonly title: string;
+  ...dialog
+}: Pick<
+  ComponentProps<typeof FormDialog>,
+  "title" | "pending" | "error" | "trigger" | "onSubmit" | "onClose" | "children"
+> & {
   readonly submit: string;
   readonly ready?: boolean;
-  readonly pending: boolean;
-  readonly error: unknown;
-  readonly trigger: RefObject<HTMLButtonElement | null>;
-  readonly onSubmit: () => void;
-  readonly onClose: () => void;
-  readonly children?: ReactNode;
 }) {
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready && !pending) {
-      onSubmit();
-    }
-  };
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
-      <AlertDialogContent
-        aria-describedby={undefined}
-        className="sm:max-w-md"
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
-      >
-        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
-          <AlertDialogTitle className="break-words">{title}</AlertDialogTitle>
-          {children}
-          {error !== null && <Problem error={error} />}
-          <AlertDialogFooter>
-            <AlertDialogCancel type="button" disabled={pending}>
-              {t("github.cancel")}
-            </AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!ready || pending}>
-              {submit}
-            </Button>
-          </AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
+    <FormDialog
+      {...dialog}
+      onSubmit={() => ready && onSubmit()}
+      footer={<DialogButtons submit={submit} ready={ready} pending={dialog.pending} destructive />}
+    />
   );
 }
 

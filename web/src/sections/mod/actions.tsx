@@ -12,15 +12,7 @@ import {
   TriangleAlert,
   Undo2,
 } from "lucide-react";
-import {
-  type ComponentType,
-  type FormEvent,
-  type ReactNode,
-  type RefObject,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentType, type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ActionBan,
@@ -66,15 +58,9 @@ import { PersonName, useNames } from "@/app/people";
 import type { MemberPanelProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
-import { ChangedBy, Check, ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
+import { ChangedBy, Check, ConflictNotice, Counter, Labelled } from "@/components/form";
+import { DialogButtons, FormDialog } from "@/components/form-dialog";
 import { PostText } from "@/components/post-text/post-text";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -662,71 +648,44 @@ function TextDialog({
   const text = value.trim();
   const count = [...text].length;
   const ready = allowed && (optional || count > 0) && count <= MaxReason && !pending;
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      onSubmit(text);
-    }
-  };
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
-      <AlertDialogContent
-        aria-describedby={undefined}
-        className="sm:max-w-md"
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          const first = focus === undefined ? null : document.getElementById(focus);
-          (first ?? field.current)?.focus();
-        }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
+    <FormDialog
+      title={title}
+      about={about}
+      focus={focus ?? id}
+      pending={pending}
+      error={error}
+      trigger={trigger}
+      onSubmit={() => ready && onSubmit(text)}
+      onClose={onClose}
+      footer={
+        <DialogButtons submit={submit} ready={ready} pending={pending} destructive={destructive} />
+      }
+    >
+      {lead}
+      <Labelled
+        id={id}
+        label={label}
+        aside={
+          <span className="flex items-baseline gap-2">
+            {saved && <SavedReasonsButton field={field} />}
+            <Counter id={`${id}-aside`} count={count} max={MaxReason} />
+          </span>
+        }
+        errors={undefined}
       >
-        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <AlertDialogTitle>{title}</AlertDialogTitle>
-            {about}
-          </div>
-          {lead}
-          <Labelled
-            id={id}
-            label={label}
-            aside={
-              <span className="flex items-baseline gap-2">
-                {saved && <SavedReasonsButton field={field} />}
-                <Counter id={`${id}-aside`} count={count} max={MaxReason} />
-              </span>
-            }
-            errors={undefined}
-          >
-            <PostText
-              id={id}
-              offers={caseReasonOffers}
-              ref={field}
-              aria-describedby={`${id}-aside`}
-              aria-invalid={count > MaxReason}
-              value={value}
-              onChange={onChange}
-              className="max-h-[40vh] min-h-24"
-            />
-          </Labelled>
-          {children}
-          {error !== null && <Problem error={error} />}
-          <AlertDialogFooter>
-            <AlertDialogCancel type="button" disabled={pending}>
-              {t("mod.cancel")}
-            </AlertDialogCancel>
-            <Button
-              type="submit"
-              variant={destructive ? "destructive" : "default"}
-              disabled={!ready}
-            >
-              {submit}
-            </Button>
-          </AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
+        <PostText
+          id={id}
+          offers={caseReasonOffers}
+          ref={field}
+          aria-describedby={`${id}-aside`}
+          aria-invalid={count > MaxReason}
+          value={value}
+          onChange={onChange}
+          className="max-h-[40vh] min-h-24"
+        />
+      </Labelled>
+      {children}
+    </FormDialog>
   );
 }

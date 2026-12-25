@@ -1,13 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  type FormEvent,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   type Channel,
   type ChannelAction,
@@ -30,16 +22,11 @@ import { fullTime } from "@/app/list";
 import { MemberPicker, nameOf, useNames } from "@/app/people";
 import { pollEvery } from "@/app/query";
 import { t } from "@/app/strings";
-import { ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
+import { ConflictNotice, Counter, Labelled } from "@/components/form";
+import { DialogButtons, FormDialog } from "@/components/form-dialog";
 import { ChannelIcon } from "@/components/picker";
 import { PostText } from "@/components/post-text/post-text";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -113,20 +100,20 @@ export function SlowmodeDialog({ channel, gone, trigger, onClose }: ChannelDialo
     },
   });
   return (
-    <Dialog
+    <FormDialog
       title={t("mod.slowmode")}
-      channel={channel}
+      about={<About channel={channel} />}
       pending={form.saving}
+      error={form.problem}
       trigger={trigger}
       onClose={onClose}
       onSubmit={() => form.edited && form.submit()}
       footer={
-        <>
-          <Cancel pending={form.saving} />
-          <Button type="submit" disabled={!form.ready || !form.edited || form.value.delay === ""}>
-            {t("mod.save")}
-          </Button>
-        </>
+        <DialogButtons
+          submit={t("mod.save")}
+          ready={form.ready && form.edited && form.value.delay !== ""}
+          pending={form.saving}
+        />
       }
     >
       <ConflictNotice conflict={form.conflict} onReload={form.reload} />
@@ -145,8 +132,7 @@ export function SlowmodeDialog({ channel, gone, trigger, onClose }: ChannelDialo
           onChange={(e) => form.change({ delay: e.target.value })}
         />
       </Labelled>
-      {form.problem !== null && <Problem error={form.problem} />}
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -250,34 +236,28 @@ export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
   const ready = termsFit(fields) && !change.isPending;
   // As it was opened: the lock appears in the channel while the request runs.
   const [title] = useState(() => t(hasLock(channel) ? "mod.lockAgain" : "mod.lock"));
-  const frame = { title, channel, pending: change.isPending, trigger, onClose };
+  const about = <About channel={channel} />;
+  const frame = { title, about, pending: change.isPending, trigger, onClose };
   if (change.data !== undefined) {
     return (
-      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
         <LockResult action={change.data} onEnd={reload} />
-      </Dialog>
+      </FormDialog>
     );
   }
   return (
-    <Dialog
+    <FormDialog
       {...frame}
+      error={change.error}
       onSubmit={() => ready && change.mutate(termsOf(fields))}
-      footer={
-        <>
-          <Cancel pending={change.isPending} />
-          <Button type="submit" disabled={!ready}>
-            {title}
-          </Button>
-        </>
-      }
+      footer={<DialogButtons submit={title} ready={ready} pending={change.isPending} />}
     >
       <LockFields
         fields={fields}
         disabled={change.isPending}
         onChange={(c) => setFields((f) => ({ ...f, ...c }))}
       />
-      {change.isError && <Problem error={change.error} />}
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -289,29 +269,22 @@ interface UnlockDialogProps extends Omit<ChannelDialogProps, "channel" | "gone">
 /** Unlocks a channel. */
 export function UnlockDialog({ channel, trigger, onClose }: UnlockDialogProps) {
   const { change, reload } = useLocking<Unlock>(unlockPath(channel.id), onClose);
-  const frame = { title: t("mod.unlock"), channel, pending: change.isPending, trigger, onClose };
+  const about = <About channel={channel} />;
+  const frame = { title: t("mod.unlock"), about, pending: change.isPending, trigger, onClose };
   if (change.data !== undefined) {
     return (
-      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
         <LockResult action={change.data} onEnd={reload} />
-      </Dialog>
+      </FormDialog>
     );
   }
   return (
-    <Dialog
+    <FormDialog
       {...frame}
-      onSubmit={() => !change.isPending && change.mutate({})}
-      footer={
-        <>
-          <Cancel pending={change.isPending} />
-          <Button type="submit" disabled={change.isPending}>
-            {t("mod.unlock")}
-          </Button>
-        </>
-      }
-    >
-      {change.isError && <Problem error={change.error} />}
-    </Dialog>
+      error={change.error}
+      onSubmit={() => change.mutate({})}
+      footer={<DialogButtons submit={t("mod.unlock")} ready pending={change.isPending} />}
+    />
   );
 }
 
@@ -396,20 +369,23 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
     onSettled: reload,
   });
   const pending = preview.isPending || purge.isPending;
-  const frame = { title: t("mod.purge"), channel, pending, trigger, onClose };
+  const about = <About channel={channel} />;
+  const frame = { title: t("mod.purge"), about, pending, trigger, onClose };
 
   if (purge.data !== undefined) {
     return (
-      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
         <PurgeResult action={purge.data} onEnd={reload} />
-      </Dialog>
+      </FormDialog>
     );
   }
   if (preview.data !== undefined) {
     const { token } = preview.data;
     return (
-      <Dialog
+      <FormDialog
         {...frame}
+        error={purge.error}
+        onSubmit={() => !purge.isError && purge.mutate(token)}
         footer={
           <>
             <BackButton
@@ -420,30 +396,21 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
               }}
             />
             {/* Used once, whatever came of it: the next Delete takes a new preview. */}
-            <DeleteButton
-              key={token}
-              disabled={pending || purge.isError}
-              onClick={() => purge.mutate(token)}
-            />
+            <DeleteButton key={token} disabled={pending || purge.isError} />
           </>
         }
       >
         <Preview preview={preview.data} fields={preview.variables} />
-        {purge.isError && <Problem error={purge.error} />}
-      </Dialog>
+      </FormDialog>
     );
   }
   return (
-    <Dialog
+    <FormDialog
       {...frame}
-      onSubmit={() => complete(fields) && !pending && preview.mutate(fields)}
+      error={preview.error}
+      onSubmit={() => complete(fields) && preview.mutate(fields)}
       footer={
-        <>
-          <Cancel pending={pending} />
-          <Button type="submit" disabled={pending || !complete(fields)}>
-            {t("mod.preview")}
-          </Button>
-        </>
+        <DialogButtons submit={t("mod.preview")} ready={complete(fields)} pending={pending} />
       }
     >
       <PurgeForm
@@ -451,18 +418,18 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
         disabled={pending}
         onChange={(c) => setFields((f) => ({ ...f, ...c }))}
       />
-      {preview.isError && <Problem error={preview.error} />}
-    </Dialog>
+    </FormDialog>
   );
 }
 
-interface ButtonProps {
+/** Back, which takes the focus from Preview: a second Enter goes back rather than deletes. */
+function BackButton({
+  disabled,
+  onClick,
+}: {
   readonly disabled: boolean;
   readonly onClick: () => void;
-}
-
-/** Back, which takes the focus from Preview: a second Enter goes back rather than deletes. */
-function BackButton({ disabled, onClick }: ButtonProps) {
+}) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => button.current?.focus(), []);
   return (
@@ -476,14 +443,14 @@ function BackButton({ disabled, onClick }: ButtonProps) {
 export const armMs = 600;
 
 /** Delete, where Preview was: off at first, so a double click on Preview can't press it. */
-function DeleteButton({ disabled, onClick }: ButtonProps) {
+function DeleteButton({ disabled }: { readonly disabled: boolean }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setArmed(true), armMs);
     return () => clearTimeout(timer);
   }, []);
   return (
-    <Button type="button" variant="destructive" disabled={disabled || !armed} onClick={onClick}>
+    <Button type="submit" variant="destructive" disabled={disabled || !armed}>
       {t("mod.delete")}
     </Button>
   );
@@ -664,65 +631,17 @@ function Aside({ id, text }: { readonly id: string; readonly text: string }) {
   );
 }
 
-export function Cancel({ pending }: { readonly pending: boolean }) {
+/** The channel a dialog is about. */
+function About({ channel }: { readonly channel: Pick<Channel, "name" | "type"> }) {
   return (
-    <AlertDialogCancel type="button" disabled={pending}>
-      {t("mod.cancel")}
-    </AlertDialogCancel>
+    <span className="flex min-w-0 items-center gap-1.5 text-sm">
+      <ChannelIcon type={channel.type} />
+      <span className="truncate">{channel.name}</span>
+    </span>
   );
 }
 
-interface DialogProps {
-  readonly title: string;
-  /** What it is about; absent for the whole server. */
-  readonly channel?: Pick<Channel, "name" | "type">;
-  readonly pending: boolean;
-  readonly trigger: RefObject<HTMLButtonElement | null>;
-  readonly onClose: () => void;
-  readonly onSubmit?: () => void;
-  readonly footer: ReactNode;
-  readonly children: ReactNode;
-}
-
-/** A dialog about a channel, or the whole server. It stays open while a request runs and when it fails. */
-export function Dialog({
-  title,
-  channel,
-  pending,
-  trigger,
-  onClose,
-  onSubmit,
-  footer,
-  children,
-}: DialogProps) {
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    onSubmit?.();
-  };
-  return (
-    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
-      <AlertDialogContent
-        aria-describedby={undefined}
-        className="sm:max-w-md"
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
-      >
-        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <AlertDialogTitle>{title}</AlertDialogTitle>
-            {channel !== undefined && (
-              <span className="flex min-w-0 items-center gap-1.5 text-sm">
-                <ChannelIcon type={channel.type} />
-                <span className="truncate">{channel.name}</span>
-              </span>
-            )}
-          </div>
-          {children}
-          <AlertDialogFooter>{footer}</AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
+/** Closes a dialog that shows what became of its request. */
+function Close() {
+  return <AlertDialogCancel type="button">{t("mod.close")}</AlertDialogCancel>;
 }

@@ -287,7 +287,8 @@ the query's running fetch first, so a `GET` sent before the change can't put the
 `latest()` keeps a newer version already in the cache.
 
 **A page of one record** is built from `src/app/record.tsx`: the frame with the way back, loading and Not found (`RecordState`),
-and, for records with `updatedAt`, deletion and the list's switch.
+and, for records with `updatedAt`, deletion and the list's switch. **A form in a dialog** is a `FormDialog`
+(`src/components/form-dialog.tsx`): it stays open while it sends and when it is refused, and gives the focus back.
 
 **The page shows the data it has**: test `query.data !== undefined` first, then `isPending`, and only
 then the error. An error that comes first unmounts the form with everything typed in it. Don't give a

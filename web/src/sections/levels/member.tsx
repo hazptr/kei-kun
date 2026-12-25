@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
-import { type FormEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import {
   MaxXPReason,
   type MemberLevels,
@@ -20,14 +20,8 @@ import type { MemberPanelProps } from "@/app/sections";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { fieldErrors } from "@/components/field-errors";
-import { ChangedBy, ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ChangedBy, ConflictNotice, Counter, Labelled } from "@/components/form";
+import { DialogButtons, FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -255,120 +249,103 @@ function AdjustDialog({
     count <= MaxXPReason &&
     !save.isPending &&
     form.conflict === null;
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      save.mutate({
-        op,
-        amount: n,
-        reason: why,
-        once,
-        ...(op === XPSet && { base: newest(form.base) }),
-      });
-    }
-  };
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <AlertDialogContent
-        aria-describedby={undefined}
-        className="sm:max-w-md"
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          document.getElementById(`${id}-amount`)?.focus();
-        }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
+    <FormDialog
+      title={t("levels.adjust")}
+      about={<PersonName id={userId} person={named[userId]} />}
+      focus={`${id}-amount`}
+      pending={save.isPending}
+      // One of a field, or a conflict, shows there.
+      error={known || isConflict(save.error) ? null : save.error}
+      trigger={trigger}
+      onSubmit={() =>
+        ready &&
+        save.mutate({
+          op,
+          amount: n,
+          reason: why,
+          once,
+          ...(op === XPSet && { base: newest(form.base) }),
+        })
+      }
+      onClose={onClose}
+      footer={
+        <DialogButtons
+          submit={t(`levels.op.${op}` as MessageId)}
+          ready={ready}
+          pending={save.isPending}
+        />
+      }
+    >
+      <Labelled id={`${id}-op`} group label={t("levels.op")} errors={undefined}>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          aria-labelledby={`${id}-op-label`}
+          value={op}
+          onValueChange={(v) => v !== "" && change({ op: v })}
+        >
+          {xpOps.map((o) => (
+            <ToggleGroupItem key={o} value={o}>
+              {t(`levels.op.${o}` as MessageId)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Labelled>
+      <Labelled
+        id={`${id}-amount`}
+        label={t("levels.xp")}
+        aside={
+          <span id={`${id}-amount-aside`} className="text-muted-foreground text-xs tabular-nums">
+            {levels.xp.toLocaleString()}
+          </span>
+        }
+        errors={errors.amount}
       >
-        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <AlertDialogTitle>{t("levels.adjust")}</AlertDialogTitle>
-            <PersonName id={userId} person={named[userId]} />
-          </div>
-          <Labelled id={`${id}-op`} group label={t("levels.op")} errors={undefined}>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              spacing={0}
-              aria-labelledby={`${id}-op-label`}
-              value={op}
-              onValueChange={(v) => v !== "" && change({ op: v })}
-            >
-              {xpOps.map((o) => (
-                <ToggleGroupItem key={o} value={o}>
-                  {t(`levels.op.${o}` as MessageId)}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </Labelled>
-          <Labelled
-            id={`${id}-amount`}
-            label={t("levels.xp")}
-            aside={
-              <span
-                id={`${id}-amount-aside`}
-                className="text-muted-foreground text-xs tabular-nums"
-              >
-                {levels.xp.toLocaleString()}
+        <Input
+          id={`${id}-amount`}
+          inputMode="numeric"
+          autoComplete="off"
+          className="w-40 tabular-nums"
+          aria-describedby={`${id}-amount-aside ${id}-amount-problem`}
+          aria-invalid={(amount !== "" && n === undefined) || errors.amount !== undefined}
+          value={amount}
+          onChange={(e) => change({ amount: e.target.value })}
+        />
+      </Labelled>
+      <Labelled
+        id={`${id}-reason`}
+        label={t("levels.reason")}
+        aside={<Counter id={`${id}-reason-aside`} count={count} max={MaxXPReason} />}
+        errors={errors.reason}
+      >
+        <Textarea
+          id={`${id}-reason`}
+          aria-describedby={`${id}-reason-aside ${id}-reason-problem`}
+          aria-invalid={count > MaxXPReason || errors.reason !== undefined}
+          value={reason}
+          onChange={(e) => change({ reason: e.target.value })}
+          className="max-h-[40vh] min-h-20"
+        />
+      </Labelled>
+      <ConflictNotice
+        conflict={form.conflict}
+        action={t("state.reload")}
+        onReload={form.reload}
+        detail={(now) => {
+          const c = now.changes?.[0];
+          return c === undefined ? null : (
+            <>
+              <span className="tabular-nums">
+                {t("levels.changed", { old: c.oldXp, new: c.newXp })}
               </span>
-            }
-            errors={errors.amount}
-          >
-            <Input
-              id={`${id}-amount`}
-              inputMode="numeric"
-              autoComplete="off"
-              className="w-40 tabular-nums"
-              aria-describedby={`${id}-amount-aside ${id}-amount-problem`}
-              aria-invalid={(amount !== "" && n === undefined) || errors.amount !== undefined}
-              value={amount}
-              onChange={(e) => change({ amount: e.target.value })}
-            />
-          </Labelled>
-          <Labelled
-            id={`${id}-reason`}
-            label={t("levels.reason")}
-            aside={<Counter id={`${id}-reason-aside`} count={count} max={MaxXPReason} />}
-            errors={errors.reason}
-          >
-            <Textarea
-              id={`${id}-reason`}
-              aria-describedby={`${id}-reason-aside ${id}-reason-problem`}
-              aria-invalid={count > MaxXPReason || errors.reason !== undefined}
-              value={reason}
-              onChange={(e) => change({ reason: e.target.value })}
-              className="max-h-[40vh] min-h-20"
-            />
-          </Labelled>
-          <ConflictNotice
-            conflict={form.conflict}
-            action={t("state.reload")}
-            onReload={form.reload}
-            detail={(now) => {
-              const c = now.changes?.[0];
-              return c === undefined ? null : (
-                <>
-                  <span className="tabular-nums">
-                    {t("levels.changed", { old: c.oldXp, new: c.newXp })}
-                  </span>
-                  <ChangedBy by={c.actor} people={now.people} at={c.at} />
-                </>
-              );
-            }}
-          />
-          {save.isError && !known && !isConflict(save.error) && <Problem error={save.error} />}
-          <AlertDialogFooter>
-            <AlertDialogCancel type="button" disabled={save.isPending}>
-              {t("levels.cancel")}
-            </AlertDialogCancel>
-            <Button type="submit" disabled={!ready}>
-              {t(`levels.op.${op}` as MessageId)}
-            </Button>
-          </AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
+              <ChangedBy by={c.actor} people={now.people} at={c.at} />
+            </>
+          );
+        }}
+      />
+    </FormDialog>
   );
 }

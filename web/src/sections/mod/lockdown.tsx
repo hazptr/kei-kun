@@ -19,9 +19,10 @@ import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
+import { DialogButtons, FormDialog } from "@/components/form-dialog";
 import { ChannelIcon } from "@/components/picker";
 import { Button } from "@/components/ui/button";
-import { Cancel, Dialog, LockFields, noTerms, termsFit, termsOf } from "./channel-dialogs";
+import { LockFields, noTerms, termsFit, termsOf } from "./channel-dialogs";
 import {
   activeChannelsKey,
   capLockdown,
@@ -127,19 +128,15 @@ function LockdownDialog({
   const ready =
     data !== undefined && termsFit(fields) && !start.isPending && !(changed && preview.isFetching);
   return (
-    <Dialog
+    <FormDialog
       title={t("mod.lockdown")}
       pending={start.isPending}
+      error={changed ? null : start.error}
       trigger={trigger}
       onClose={onClose}
       onSubmit={() => ready && start.mutate(data.version)}
       footer={
-        <>
-          <Cancel pending={start.isPending} />
-          <Button type="submit" variant="destructive" disabled={!ready}>
-            {t("mod.lock")}
-          </Button>
-        </>
+        <DialogButtons submit={t("mod.lock")} ready={ready} pending={start.isPending} destructive />
       }
     >
       {data !== undefined ? (
@@ -170,14 +167,12 @@ function LockdownDialog({
         disabled={start.isPending}
         onChange={(c) => setFields((f) => ({ ...f, ...c }))}
       />
-      {changed ? (
+      {changed && (
         <p role="alert" className="text-sm">
           {t("mod.lockdown.changed")}
         </p>
-      ) : (
-        start.isError && <Problem error={start.error} />
       )}
-    </Dialog>
+    </FormDialog>
   );
 }
 

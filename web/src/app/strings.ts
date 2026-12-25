@@ -483,7 +483,6 @@ const messages = {
   "mod.savedReasons": "Saved reasons",
   "mod.text": "Text",
   "mod.save": "Save",
-  "mod.cancel": "Cancel",
   "mod.dmState": "DM: {state}",
   "mod.caseNotRecorded": "Done. Case not recorded.",
   "mod.dmNotRecorded": "DM result not recorded",
