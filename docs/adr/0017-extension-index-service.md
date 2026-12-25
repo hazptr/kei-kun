@@ -108,13 +108,11 @@ hints keep failing silently whenever announcements aren't set up.
 ## Decision
 
 A2, B3, C1, D3. The maintainer chose A2 (2026-12-13): features depend only on core and shared
-services, never on each other, data included. That rule is stated generally in §1 and recorded as
-an amendment to ADR 0003. The details below are what the code is checked against. The product
+services, never on each other, data included. That rule is stated generally in §1 and in
+ADR 0003 §4. The details below are what the code is checked against. The product
 questions were decided with their defaults on 2026-12-13 (§10).
 
-### 1. The dependency rule (amendment to ADR 0003 §4)
-
-Recorded here, applied to ADR 0003 as an amendment in slice 1:
+### 1. The dependency rule (ADR 0003 §4)
 
 > **Features depend only on core, the infrastructure (`host`, `settings`, `db`, `logpost`, …) and
 > shared services, never on each other, data included.** A feature doesn't import another (depguard
@@ -541,7 +539,7 @@ The maintainer accepted the proposed defaults:
 - The extension list is configured in one place, Settings → Extensions. `/ext`, hints and
   announcements each use it without the others. A server can have hints without announcements, and
   announcements are an opt-in with a channel.
-- The dependency rule is written down (ADR 0003 amendment, §1), with audit rows 2–4 as its known,
+- The dependency rule is written down (ADR 0003 §4), with audit rows 2–4 as its known,
   tracked exceptions.
 - `extrepos` is gone. `extindex` (shared), `extannounce` and `extlookup` (features) replace it, and
   most files move without change. In slice 2, `core.Health` gains `Fix` and the settings pages gain a
@@ -550,7 +548,7 @@ The maintainer accepted the proposed defaults:
   list, memory table), `extrepos.md` (split into `extensions.md` and `extannounce.md`, with `/ext`
   in `extensions.md`'s lookup section or its own page), `github.md` (catalog source, the health lines),
   `configuration.md` (both groups, the moved keys), `development.md` (the architecture-check
-  question) and ADR 0003 (the §1 amendment) change in slice 1; `dashboard.md` (the banner, the fix
+  question) and ADR 0003 (§4) change in slice 1; `dashboard.md` (the banner, the fix
   link) in slice 2.
 - **Follow-ups**: the archived `extrepos` settings rows (and the CLI hint) are deleted by a
   migration one release after this one ships. Audit rows 2–4 each get an ADR or a slice.

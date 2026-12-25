@@ -336,8 +336,7 @@ Every feature or fix starts with an architecture check against [architecture.md]
    tables)?
 4. Does this module read anything another feature owns (its tables, outbox, settings or in-memory
    state, or the feature itself handed in by `main`)? Features depend only on core, the
-   infrastructure and shared services ([ADR 0003](adr/0003-module-architecture.md) amendment of
-   2026-12-13); data two features need belongs to a shared service such as `extindex`.
+   infrastructure and shared services ([ADR 0003](adr/0003-module-architecture.md) §4); data two features need belongs to a shared service such as `extindex`.
 
 If it fits, build it. If it would be cleaner with an architecture change (a new shared abstraction, a
 boundary move, a schema reshaping, a change to the `Module` interface), **stop**: don't work around it
@@ -595,7 +594,7 @@ staff answers don't go through it. Test a press with `postheretest`.
 
 A `Reporter` returns a `core.Health`: what is wrong, its figures and its queues. The host adds its own
 measurements and the state; `/status`, the dashboard and the health file render it
-([ADR 0003](adr/0003-module-architecture.md), 2026-12-22).
+([ADR 0003](adr/0003-module-architecture.md) §1).
 
 ```go
 func (m *Module) Health(ctx context.Context) core.Health {

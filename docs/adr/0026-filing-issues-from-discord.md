@@ -524,9 +524,9 @@ Section `github` (*GitHub*), viewed with `dashboard.use`:
 Audit summaries name the login and targets, never the token:
 `connect GitHub account @login: owner/name`.
 
-## Amendments to accepted ADRs
+## Other ADRs
 
-The dated entries in ADRs [0003](0003-module-architecture.md), [0004](0004-settings-in-database.md),
+This touches ADRs [0003](0003-module-architecture.md), [0004](0004-settings-in-database.md),
 [0006](0006-dashboard-web-foundation.md), [0011](0011-github-issues-and-references.md),
 [0018](0018-access-control.md), [0019](0019-dashboard-first.md) and [0020](0020-module-modes.md).
 

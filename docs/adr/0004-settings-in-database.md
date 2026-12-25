@@ -563,7 +563,7 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   built); tests compare `Error()` or use `reflect.DeepEqual`. Labels, help, section titles and
   choice labels stay English strings in the spec; their IDs derive from the spec
   (`<group>.<key>.label`, `.help`, `<group>.<key>.<value>`), which ADR 0007 decides. **Durations
-  take `d` and `w`**: package `duration` (a leaf; ADR 0003 amendment): `duration.Parse` is Go's
+  take `d` and `w`**: package `duration` (a leaf): `duration.Parse` is Go's
   syntax (a text without `d` or `w` goes to `time.ParseDuration` itself) plus `d` (24h) and `w`
   (7d) in any combination, a fraction of either exact to the nanosecond per hour; it reads
   decoded values, `ParseText` and the env seeds. `duration.Format` writes whole units, largest

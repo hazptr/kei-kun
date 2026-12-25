@@ -26,7 +26,7 @@ Constraints from earlier decisions:
   data-modifying CTEs, `ON CONFLICT … WHERE`, `FOR UPDATE SKIP LOCKED`, advisory locks and JSONB.
 - **Transactions are the caller's** (ADR 0003): services take a `db.DBTX` (pool or `pgx.Tx`) per call
   and never begin one; `db.InTx` runs a function in one.
-- **Table ownership** (ADR 0003, amended): a table belongs to the package named on its migration's
+- **Table ownership** (ADR 0003 §4): a table belongs to the package named on its migration's
   `-- owner:` line, and `TestTableOwners` fails if another package's SQL names it.
 - **No global installs**: tools are pinned and built by `make` (golangci-lint runs with `go run
   …@version`), and CI runs the same targets.

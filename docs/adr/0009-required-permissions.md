@@ -70,7 +70,7 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   Threads (slice 5b); the union and `setup.md` change then.
 - **`internal/permissions`**, a shared package holding a module, as `logpost` does: `InviteURL`,
   `AppIDFromToken`, and the module `Check`, named `permissions` after its package. Display names,
-  effective permissions and the hierarchy are `core`'s (ADR 0003 amendment `perms-invite`).
+  effective permissions and the hierarchy are `core`'s (ADR 0003 §1).
 - **Invite link**: `https://discord.com/oauth2/authorize?client_id=…&scope=bot+applications.commands&permissions=…&guild_id=…&disable_guild_select=true`.
   It grants the set on first invite; afterwards, if the bot's role lacks a permission, edit the bot's
   role. Whether re-authorising updates the managed role is unverified; it is tested

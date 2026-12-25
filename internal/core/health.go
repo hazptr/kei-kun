@@ -32,7 +32,7 @@ func (s State) String() string {
 	}
 }
 
-// Health is what a Reporter says about itself (ADR 0003, 2026-12-22). It has no state of its own:
+// Health is what a Reporter says about itself (ADR 0003 §1). It has no state of its own:
 // the host takes the worst of Problems. Text is raw: the readers escape it.
 type Health struct {
 	// Problems are what is wrong; nil when OK. Add and AddAll append.

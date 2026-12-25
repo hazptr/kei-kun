@@ -116,7 +116,7 @@ resizing by hand when a file is over 256 KiB.
 
 A1, B1, C1, D2, E1, F2, G2. A new feature module `emoji` (`internal/emoji`), default Off.
 
-### 1. Message commands in core (ADR 0003 amendment)
+### 1. Message commands in core (ADR 0003 §1)
 
 Additive; `Command` and `Commander` are unchanged.
 
@@ -428,7 +428,7 @@ not the bot's fault; the Emoji page shows it as a notice.
 
 - Staff add emoji from a message, a link, an upload or a 7TV search, in Discord or on the
   dashboard, with the same checks, mod-log line and audit reason.
-- New: `core.MessageCommander` and `core.MessageCommand` (ADR 0003 amendment), type-aware command
+- New: `core.MessageCommander` and `core.MessageCommand` (ADR 0003 §1), type-aware command
   path checks and the slash/message name-clash refusal in the host, `cmdsync` for message commands;
   `internal/outbound` (`modlog` and `extindex` moved onto it); `restlimit.NoRetry`; module `emoji`
   (default Off), group `emoji`, capability `emoji.add`, the Emoji page; rows in `architecture.md`

@@ -1,7 +1,7 @@
 // Package core is the contract between feature modules and the host that runs them
 // (ADR 0003): the Module interface and its optional capabilities, the types they use, and
 // settings sources. Beyond the contract it holds only the access declarations, the permission and
-// hierarchy checks, and field errors (ADR 0003 amendments).
+// hierarchy checks, and field errors (ADR 0003 §1).
 //
 // A module implements Name and any of the capabilities below, and asserts each one at
 // compile time, because a capability whose method signature slips is silently skipped:

@@ -450,22 +450,6 @@ All three connect once (`db.Connect`, 5 s) and never migrate.
 | `unbind` while the bot runs | it keeps serving the old server until restarted; the CLI says `applies on restart`. |
 | Database restored from a dump | the dump's binding with it. |
 
-## Amendment to ADR 0003
-
-Recorded here, applied to ADR 0003 as an amendment by slice 3c.
-
-- **The guild comes from the binding, not the environment** (§1 Settings, §5). `main` reads the stored
-  binding, or waits for it in setup mode, before building anything that takes the guild.
-  `host.Config.GuildID` stays and stays fixed for the host's life.
-- **Two hosts in sequence** (§5): unbound, a setup host (`GuildID` 0) runs the guard, `healthcheck`
-  and the setup dashboard until bound, then shuts down; the full host follows on the same client.
-  `Register` refuses `Listener`, `Commander`, `Interactive` and `Trigger` on a host whose `GuildID` is
-  0. Shutdown handles exactly one live host.
-- **Two client listeners** (§2, "the host as the client's only listener"): `binding.Guard`, added
-  first, records guild lifecycle events of every guild without blocking; then the host.
-- **One module on two hosts**: `binding.Guard` is registered on the setup host and then the full host,
-  never both at once; its state outlives each job.
-
 ## Amendment to ADR 0004
 
 Recorded here, applied to ADR 0004 as an amendment by slice 3a.
@@ -624,7 +608,7 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
   mode (replacing 3a's exit); the cmdsync wording; `kei-kun invite` unbound prints the setup link
   and `not bound` on stderr (§7; 3a exits 1 `not bound (bot not added yet)`); `GUILD_ID` dropped
   from `.env.example`, `configuration.md`, `setup.md` and `README.md`'s quick start (3a keeps it for
-  the first start). ADR 0003's and 0009's amendments applied. *Done*:
+  the first start). ADR 0009's amendment applied. *Done*:
   the setup-sequence, `connect` and failure tests in `cmd/kei-kun`; `logging.md`, `antispam.md`,
   `operations.md` (restore the database before starting an existing deployment: without `GUILD_ID`,
   an empty or wrong database leaves its server); a run on a test application: setup mode, an add
