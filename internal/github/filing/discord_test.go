@@ -1,7 +1,6 @@
 package filing
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -242,9 +242,17 @@ func (e *env) submit(user snowflake.ID, form, title string) shown {
 	return e.press(user, e.fill(user, m.modal, false, title, "It broke "+title).buttons["Submit"])
 }
 
-// unhurried lifts the handlers' 2 seconds, which presses queueing for the lock exceed on a busy host.
-func (e *env) unhurried() {
-	e.s.bound = context.WithCancel
+// TestHandlerBound: the service made for the bot gives a handler's statements db.HandlerTimeout, which
+// newEnv lifts.
+func TestHandlerBound(t *testing.T) {
+	t.Parallel()
+	before := time.Now()
+	ctx, cancel := New(Deps{}).bound(t.Context())
+	defer cancel()
+	at, ok := ctx.Deadline()
+	if lasts := at.Sub(before); !ok || lasts < db.HandlerTimeout || at.After(time.Now().Add(db.HandlerTimeout)) {
+		t.Errorf("ends after %v, %t", lasts, ok)
+	}
 }
 
 // work runs the send job once.

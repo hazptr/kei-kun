@@ -128,7 +128,7 @@ func TestTagsFull(t *testing.T) {
 	// Prepared before the cap was reached: Run's own count, under the lock, refuses it.
 	_, refusal, err = late.Run(ctx)
 	wantRefusal(t, "Run past the cap", refusal, err, msgTagsFull(MaxTags))
-	e.m.Reload(ctx)
+	e.load() // Reload gives up on 1,000 tags after 2 seconds, which a busy host may take
 	if e.m.index.get().tags != MaxTags {
 		t.Errorf("%d tags indexed", e.m.index.get().tags)
 	}

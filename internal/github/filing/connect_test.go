@@ -447,6 +447,18 @@ func TestRevokedByHand(t *testing.T) {
 	}
 }
 
+// asked closes done when something first asks when it ends, as whatever waits does.
+type asked struct {
+	context.Context //nolint:containedctx // a context itself
+	once            sync.Once
+	done            chan struct{}
+}
+
+func (a *asked) Done() <-chan struct{} {
+	a.once.Do(func() { close(a.done) })
+	return a.Context.Done()
+}
+
 // TestLookAndConnect: what a check found with the old token isn't stored for the new one. The client
 // takes turns, so a connect that didn't wait would end between two of the check's many requests.
 func TestLookAndConnect(t *testing.T) {
@@ -458,7 +470,7 @@ func TestLookAndConnect(t *testing.T) {
 		e.gh.repos = append(e.gh.repos, &ghRepo{id: int64(100 + i), name: names[i+1]})
 	}
 	e.connect(tokenA, names...)
-	probed, release := make(chan struct{}), make(chan struct{})
+	probed, waiting, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	e.gh.edit(func() {
 		e.gh.tokens[tokenA].refuses = true
@@ -473,10 +485,10 @@ func TestLookAndConnect(t *testing.T) {
 	<-probed
 	go func() {
 		pasted := secrets.NewValue(tokenB)
-		_, err := e.s.connect(t.Context(), adminID, &pasted, names[:1], botAccount)
+		_, err := e.s.connect(&asked{Context: t.Context(), done: waiting}, adminID, &pasted, names[:1], botAccount)
 		connected <- err
 	}()
-	time.Sleep(20 * time.Millisecond) // long enough for a connect that doesn't wait to be next
+	<-waiting
 	close(release)
 	for _, done := range []chan error{tested, connected} {
 		if err := <-done; err != nil {

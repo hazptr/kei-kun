@@ -75,6 +75,8 @@ type Module struct {
 	sendBudget func(ctx context.Context) (context.Context, context.CancelFunc)
 	// callCtx is one message's context: the run's sending context bounded by sendTimeout.
 	callCtx func(ctx context.Context) (context.Context, context.CancelFunc)
+	// bound is a press's context: its own bounded by db.HandlerTimeout.
+	bound func(ctx context.Context) (context.Context, context.CancelFunc)
 	// purged is the last purge; expiredAt the cursor an expiry was last logged at; both read and
 	// written by the job only.
 	purged    time.Time
@@ -112,7 +114,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 ) *Module {
 	return &Module{
 		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, locales: locales, would: would, now: now,
-		kept: newKeptPosts(),
+		kept: newKeptPosts(), bound: db.Bound,
 		handoffCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, handoffBudget)
 		},

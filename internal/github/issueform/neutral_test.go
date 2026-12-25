@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -167,8 +168,18 @@ func TestFlat(t *testing.T) {
 	}
 }
 
+// cpuTime is what the process has used so far: unlike the clock it stands still while other processes run.
+func cpuTime(tb testing.TB) time.Duration {
+	tb.Helper()
+	var u syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		tb.Fatal(err)
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
+}
+
 // TestHostileSize: the longest answers take no more than a moment, whatever they are made of.
-func TestHostileSize(t *testing.T) { //nolint:paralleltest // it measures time, and would slow TestHostileText, which does too
+func TestHostileSize(t *testing.T) { //nolint:paralleltest // it measures the whole process, and would slow TestHostileText, which measures time
 	f, err := Parse(form(strings.Repeat(element("textarea", "label: Steps"), MaxElements)))
 	if err != nil {
 		t.Fatal(err)
@@ -183,9 +194,9 @@ func TestHostileSize(t *testing.T) { //nolint:paralleltest // it measures time, 
 		for i := range answers {
 			answers[i].Text = text
 		}
-		start := time.Now()
+		start := cpuTime(t)
 		_, _ = f.Write(Report{Title: "a", Answers: answers}) // some are too long with their gaps
-		took := time.Since(start)
+		took := cpuTime(t) - start
 		t.Logf("%q %s", unit, took)
 		if took > 10*time.Second {
 			t.Errorf("%q took %s", unit, took)

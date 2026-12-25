@@ -9,7 +9,6 @@ import (
 	"github.com/disgoorg/disgo/handler"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
@@ -104,7 +103,7 @@ func (m *Module) listMessage(e *handler.ComponentEvent, ask listAsk) (discord.Me
 		Embeds: []discord.Embed{}, Components: []discord.LayoutComponent{},
 		AllowedMentions: &discord.AllowedMentions{}, Flags: discord.MessageFlagEphemeral,
 	}
-	ctx, cancel := db.Bound(e.Ctx)
+	ctx, cancel := m.bound(e.Ctx)
 	defer cancel()
 	kept, repo, ok, err := m.listed(ctx, ask.post)
 	if err != nil {

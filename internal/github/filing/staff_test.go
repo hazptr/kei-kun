@@ -456,7 +456,6 @@ func TestBlockRace(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	e.unhurried()
 	id := e.write(alice, "Broken", "x").buttons["Submit"]
 	var wg sync.WaitGroup
 	wg.Go(func() { e.press(alice, id) })

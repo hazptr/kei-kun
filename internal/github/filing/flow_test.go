@@ -202,7 +202,6 @@ func (s shown) modal2(e *env, user snowflake.ID) *discord.ModalCreate {
 func TestDoubleSubmit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.unhurried()
 	e.ready()
 	id := e.write(alice, "Broken", "It broke").buttons["Submit"]
 	texts := make([]shown, 8)
@@ -233,7 +232,6 @@ func TestDoubleSubmit(t *testing.T) {
 func TestConcurrentLimit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.unhurried()
 	e.ready()
 	const before = maxWaiting - 3
 	e.sql(`INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels, assignees,
@@ -564,7 +562,6 @@ func TestFormChanged(t *testing.T) {
 func TestLongIssue(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.unhurried() // checking 56,000 characters takes the race detector seconds on a busy host
 	form := "name: Long\nbody:\n"
 	for i := range 20 {
 		form += fmt.Sprintf("  - type: textarea\n    attributes: {label: Part %d}\n", i)

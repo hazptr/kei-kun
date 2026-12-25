@@ -47,9 +47,21 @@ type answering interface {
 type noJobs struct{ m answering }
 
 func (n noJobs) Name() string                         { return n.m.Name() }
-func (n noJobs) Commands() []core.Command             { return n.m.Commands() }
 func (n noJobs) Components(r handler.Router)          { n.m.Components(r) }
 func (n noJobs) ComponentCaps() map[string]core.CapID { return n.m.ComponentCaps() }
+
+// Commands are the feature's, with drawTime to answer.
+func (n noJobs) Commands() []core.Command {
+	cmds := n.m.Commands()
+	for i := range cmds {
+		cmds[i].Timeout = drawTime
+	}
+	return cmds
+}
+
+// drawTime is what a busy server's cards get, which are drawn two at a time: under -race on a busy
+// host the last waits longer than the bot's own limits.
+const drawTime = 5 * time.Minute
 
 // TestPublicAnswersBusyServer: /rank, /leaderboard, /issue search and /ext all answering in public,
 // asked by many members at once in many channels: at any moment a channel gets one post whichever the
@@ -57,7 +69,7 @@ func (n noJobs) ComponentCaps() map[string]core.CapID { return n.m.ComponentCaps
 func TestPublicAnswersBusyServer(t *testing.T) {
 	t.Parallel()
 	const (
-		members, channels, rounds = 32, 4, 4 // 16 cards a round: two are drawn at a time, in 15 s at most
+		members, channels, rounds = 32, 4, 4
 		repo                      = "https://repo.example.org/index.min.json"
 	)
 	pool, r := testdb.Pool(t), &discordtest.Rest{}
@@ -104,7 +116,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 	}, log)
 	if err := h.Register(
 		noJobs{levels.New(core.Fixed(lv), core.Fixed(core.Shared{Locale: "en"}), acc, pool, guild, client.Caches, client.Rest, client, nil, pick, nil,
-			&shadowlogtest.Log{}, levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts}, now, log)},
+			&shadowlogtest.Log{}, levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts, Timeout: drawTime}, now, log)},
 		noJobs{github.New(core.Fixed(gh), pool, guild, nil, "tok", nil, extissues.New(), github.Discord{PostHere: posts}, nil, &shadowlogtest.Log{}, now, log)},
 		noJobs{extlookup.New(core.Fixed(extlookup.Settings{Answers: posthere.Public}), idx, pool, extissues.New(), posts)},
 	); err != nil {

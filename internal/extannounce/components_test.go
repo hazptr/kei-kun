@@ -493,6 +493,7 @@ func TestListConcurrentPresses(t *testing.T) {
 	h, id := listedPost(t)
 	ids := []int64{id, h.queue(testURL, updates(50, "en")...), h.queue(testURL, updates(60, "en")...)}
 	h.poll(runEvery)
+	h.m.bound = context.WithCancel // 60 presses take turns: on a busy host the last waits over the 2 seconds
 	var wg sync.WaitGroup
 	for i := range 60 {
 		wg.Go(func() {

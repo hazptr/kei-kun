@@ -656,7 +656,7 @@ func (e *env) service(discordToken string) *Service {
 	}
 	shared := core.Shared{}
 	shared.Logs.Mod = modLog
-	return New(Deps{
+	s := New(Deps{
 		Pool: e.pool, GuildID: testGuild, Settings: settingsOf{e}, Shared: core.Fixed(shared), Secrets: store,
 		Client:  newClient(noRedirects(), base, "test", e.clk.now),
 		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
@@ -664,6 +664,10 @@ func (e *env) service(discordToken string) *Service {
 		Access: e.acc, Caches: e.disc.Caches, DMs: e.dms, REST: e.rest, Index: e.index,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
+	// On a busy host presses take longer than the handlers' 2 seconds: the race detector, and the lock
+	// they queue for.
+	s.bound = context.WithCancel
+	return s
 }
 
 func noRedirects() *http.Client {

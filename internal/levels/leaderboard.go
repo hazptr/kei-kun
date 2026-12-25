@@ -487,7 +487,7 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 	if err := e.DeferUpdateMessage(); err != nil {
 		return fmt.Errorf("defer /leaderboard page: %w", err)
 	}
-	if err := editCard(e.Ctx, e.UpdateInteractionResponse, e.Message.Content, func(ctx context.Context) (discord.MessageUpdate, error) {
+	if err := m.editCard(e.Ctx, e.UpdateInteractionResponse, e.Message.Content, func(ctx context.Context) (discord.MessageUpdate, error) {
 		v, err := m.boardView(ctx, c.invoker, &c)
 		if errors.Is(err, errBoardEmpty) {
 			empty := p.Text(msgLbEmpty())
@@ -518,7 +518,7 @@ func (m *Module) leaderboardMember(data discord.SelectMenuInteractionData, e *ha
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /leaderboard member: %w", err)
 	}
-	if err := editCard(e.Ctx, e.UpdateInteractionResponse, discord.UserMention(id), func(ctx context.Context) (discord.MessageUpdate, error) {
+	if err := m.editCard(e.Ctx, e.UpdateInteractionResponse, discord.UserMention(id), func(ctx context.Context) (discord.MessageUpdate, error) {
 		who := m.findMember(ctx, id)
 		v, err := m.readRank(ctx, &who)
 		if err != nil {

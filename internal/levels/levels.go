@@ -13,6 +13,7 @@
 package levels
 
 import (
+	"cmp"
 	"context"
 	"iter"
 	"log/slog"
@@ -136,13 +137,15 @@ type Module struct {
 	// of both in the channel (rank.go, leaderboard.go). cards draws them, people names their members; previews is
 	// held by the one dashboard preview drawn at a time, uploading while a background is read
 	// (cardsection.go).
-	rankDB    rankDB
-	board     leaderboardDB
-	postHere  *posthere.Poster
-	cards     *cards
-	people    namer
-	previews  *semaphore.Weighted
-	uploading atomic.Bool
+	rankDB   rankDB
+	board    leaderboardDB
+	postHere *posthere.Poster
+	// cardTimeout bounds making and sending one card.
+	cardTimeout time.Duration
+	cards       *cards
+	people      namer
+	previews    *semaphore.Weighted
+	uploading   atomic.Bool
 
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
@@ -252,11 +255,13 @@ type deps struct {
 	global   actionq.GlobalLimit
 	would    shadowLog
 	postHere *posthere.Service
-	now      func() time.Time
-	log      *slog.Logger
-	seed     uint64 // the awards' random source
-	maxHeld  int    // the buffer's bound
-	pageSize int    // reconcile's page
+	// cardTimeout is CardDeps.Timeout.
+	cardTimeout time.Duration
+	now         func() time.Time
+	log         *slog.Logger
+	seed        uint64 // the awards' random source
+	maxHeld     int    // the buffer's bound
+	pageSize    int    // reconcile's page
 }
 
 // CardDeps is what the rank and leaderboard cards need besides.
@@ -268,6 +273,8 @@ type CardDeps struct {
 	Version string
 	// PostHere posts a member's private card in the channel when they ask for it.
 	PostHere *posthere.Service
+	// Timeout replaces cardTimeout when set: a test that draws many at once under -race needs longer.
+	Timeout time.Duration
 }
 
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
@@ -288,7 +295,7 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, postHere: cd.PostHere, caches: caches,
+		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, postHere: cd.PostHere, cardTimeout: cd.Timeout, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, would: would, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
@@ -306,8 +313,8 @@ func newModule(d deps) *Module {
 		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 		rankDB: d.rank, board: d.board, postHere: d.postHere.Poster("levels", "/post", posthere.Options{}),
-		cards:    &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
-		wouldLog: d.would, people: d.people, previews: semaphore.NewWeighted(1),
+		cards:       &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
+		cardTimeout: cmp.Or(d.cardTimeout, cardTimeout), wouldLog: d.would, people: d.people, previews: semaphore.NewWeighted(1),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)

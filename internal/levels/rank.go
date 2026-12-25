@@ -247,7 +247,7 @@ func (m *Module) answerCard(e *handler.CommandEvent, answers posthere.Answers, w
 		return fmt.Errorf("defer %s: %w", what, err)
 	}
 	// Past here a failure is in the channel too, as the host's error in place of the card.
-	if err := editCard(e.Ctx, e.UpdateInteractionResponse, "", func(ctx context.Context) (discord.MessageUpdate, error) {
+	if err := m.editCard(e.Ctx, e.UpdateInteractionResponse, "", func(ctx context.Context) (discord.MessageUpdate, error) {
 		mu, err := build(ctx, p)
 		if err == nil && !public {
 			m.addPostHere(&mu, e.ApplicationCommandInteraction)
@@ -262,12 +262,12 @@ func (m *Module) answerCard(e *handler.CommandEvent, answers posthere.Answers, w
 // updater edits an interaction's deferred answer (an event's UpdateInteractionResponse).
 type updater func(mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 
-// editCard makes the card within cardTimeout and puts it, under content, in the deferred answer in
+// editCard makes the card within m.cardTimeout and puts it, under content, in the deferred answer in
 // place of what it showed. It pings nobody unless build allows a mention.
-func editCard(ctx context.Context, update updater, content string,
+func (m *Module) editCard(ctx context.Context, update updater, content string,
 	build func(ctx context.Context) (discord.MessageUpdate, error),
 ) error {
-	ctx, cancel := context.WithTimeout(ctx, cardTimeout)
+	ctx, cancel := context.WithTimeout(ctx, m.cardTimeout)
 	defer cancel()
 	mu, err := build(ctx)
 	if err != nil {
