@@ -114,30 +114,36 @@ func newFeatureBuild(ctx context.Context, set botSettings, runs map[string]modes
 	return b
 }
 
+// built is what main has of a feature module in its mode.
+type built struct {
+	module core.Module
+	step   core.Trigger    // its step of the message chain; nil: none
+	page   webapi.Provider // its dashboard section; nil: none
+}
+
 // feature is name, a feature module, in its mode: Off, its stand-in (whatever its settings'
 // problems); On or Shadow with problems, its stand-in Down; otherwise build's module, built on the
 // bot's Discord access or, in Shadow, the write-refusing one, then EnterShadow in Shadow and
 // Resume when its last run was Off, Down or absent. A failed Resume gives the stand-in Down.
-// built reports whether the module runs (its chain step and pages may be used).
-func (b *featureBuild) feature(name string, problems []core.FieldError, build func(out discordOut) core.Module,
-) (m core.Module, built bool) {
+// Its step and page are the module itself where it implements them; a stand-in has neither.
+func (b *featureBuild) feature(name string, problems []core.FieldError, build func(out discordOut) core.Module) built {
 	mode := b.running[name]
 	switch {
 	case mode == core.ModeOff:
-		return standIn(name, core.ModeOff, nil), false
+		return built{module: standIn(name, core.ModeOff, nil)}
 	case len(problems) > 0:
-		return standIn(name, mode, b.text.problems(core.StateDown, problems)), false
+		return built{module: standIn(name, mode, b.text.problems(core.StateDown, problems))}
 	}
 	out := b.out
 	if mode == core.ModeShadow {
 		out = b.refusing(name, orEmpty(b.set.shared.src))
 	}
-	m = build(out)
+	m := build(out)
 	if mode == core.ModeShadow {
 		s, ok := m.(core.Shadowable)
 		if !ok {
 			b.err = errors.Join(b.err, fmt.Errorf("module %s: shadow mode, but it has none", name))
-			return standIn(name, mode, nil), false
+			return built{module: standIn(name, mode, nil)}
 		}
 		s.EnterShadow()
 	}
@@ -145,11 +151,14 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 		if err := r.Resume(b.ctx); err != nil {
 			b.log.ErrorContext(b.ctx, "resume failed, module down", slog.String("module", name), slog.Any("err", err))
 			b.resumed[name] = true
-			return standIn(name, mode, []core.Problem{settings.NotStarted()}), false
+			return built{module: standIn(name, mode, []core.Problem{settings.NotStarted()})}
 		}
 	}
 	b.built[name] = true
-	return m, true
+	f := built{module: m}
+	f.step, _ = m.(core.Trigger)
+	f.page, _ = m.(webapi.Provider)
+	return f
 }
 
 // refusing is name's Discord access without writes, but for posts to the mod log shared names.
@@ -166,16 +175,17 @@ type offFeature interface {
 	EnterOff(ctx context.Context)
 }
 
-// offPages is the dashboard section of name, a feature module that is Off: build's module on Discord
-// access that refuses every write, the mod log's too, and nothing of it but the section. None while
-// it isn't Off, or while its settings have problems: fixing those comes first.
-func (b *featureBuild) offPages(name string, problems []core.FieldError, build func(out discordOut) offFeature) []webapi.Provider {
-	if b.running[name] != core.ModeOff || len(problems) > 0 {
-		return nil
+// featureOrOffPage is feature for a module whose dashboard section is there while it is Off: the stand-in
+// then has the page of build's module on Discord access that refuses every write, the mod log's too, and
+// nothing else of it. None while its settings have problems: fixing those comes first.
+func (b *featureBuild) featureOrOffPage(name string, problems []core.FieldError, build func(out discordOut) offFeature) built {
+	f := b.feature(name, problems, func(out discordOut) core.Module { return build(out) })
+	if b.running[name] == core.ModeOff && len(problems) == 0 {
+		m := build(b.refusing(name, core.Fixed(core.Shared{})))
+		m.EnterOff(b.ctx)
+		f.page = m
 	}
-	m := build(b.refusing(name, core.Fixed(core.Shared{})))
-	m.EnterOff(b.ctx)
-	return []webapi.Provider{m}
+	return f
 }
 
 func (b *featureBuild) lastRun(name string) (modes.Run, bool) {

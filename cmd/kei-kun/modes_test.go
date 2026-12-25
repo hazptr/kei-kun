@@ -149,7 +149,7 @@ func TestFeatureModes(t *testing.T) {
 			var made core.Module
 			var resume *resumeFeature
 			calls := 0
-			m, ok := b.feature("antispam", tt.problems, func(out discordOut) core.Module {
+			f := b.feature("antispam", tt.problems, func(out discordOut) core.Module {
 				calls++
 				f := fakeFeature{name: "antispam", out: out}
 				switch tt.kind {
@@ -163,8 +163,9 @@ func TestFeatureModes(t *testing.T) {
 				}
 				return made
 			})
-			if ok != tt.wantBuilt || b.built["antispam"] != tt.wantBuilt {
-				t.Errorf("built %v (recorded %v), want %v", ok, b.built["antispam"], tt.wantBuilt)
+			m := f.module
+			if b.built["antispam"] != tt.wantBuilt {
+				t.Errorf("built %v, want %v", b.built["antispam"], tt.wantBuilt)
 			}
 			if (b.err != nil) != tt.wantErr {
 				t.Errorf("err %v, want one: %v", b.err, tt.wantErr)
@@ -619,7 +620,7 @@ type offFake struct {
 
 func (f *offFake) EnterOff(ctx context.Context) { f.ended = ctx }
 
-// TestOffPages: featureBuild.offPages builds a feature's section only while the feature is Off with
+// TestOffPages: featureBuild.featureOrOffPage builds a feature's section only while the feature is Off with
 // valid settings (ADR 0032 §7), on Discord access that refuses every write, a post to the mod log
 // too, and calls EnterOff with the bot's context.
 func TestOffPages(t *testing.T) {
@@ -648,9 +649,12 @@ func TestOffPages(t *testing.T) {
 			}
 			f := &offFake{}
 			var out discordOut
-			pages := b.offPages("tags", tt.problems, func(o discordOut) offFeature { out = o; return f })
-			if got := len(pages) == 1 && pages[0] == webapi.Provider(f) && f.ended == t.Context(); got != tt.want {
-				t.Fatalf("pages %v, EnterOff %v; want a section: %v", pages, f.ended, tt.want)
+			got := b.featureOrOffPage("tags", tt.problems, func(o discordOut) offFeature { out = o; return f })
+			if ok := got.page == webapi.Provider(f) && f.ended == t.Context(); ok != tt.want {
+				t.Fatalf("page %v, EnterOff %v; want a section: %v", got.page, f.ended, tt.want)
+			}
+			if !isStandIn(got.module) || got.step != nil {
+				t.Errorf("module %T, step %v; want the stand-in alone", got.module, got.step)
 			}
 			if !tt.want {
 				if out.rest != nil {

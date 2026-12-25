@@ -274,53 +274,6 @@ func newIndex(cfg Config, guild snowflake.ID, set botSettings, text fieldText, p
 	return extindex.New(set.extensions.src, text.problems(core.StateDown, set.extensions.problems), pool, guild, f, time.Now, log)
 }
 
-// repoModules builds the modules that follow repositories, in this order: the extension index
-// (newIndex, a shared service registered as a module), extannounce, extlookup and github, each
-// feature module in its mode (fb), and returns github's chain step (references and hints), nil when
-// it isn't built, and its dashboard section. github reads the index as its catalog, extannounce and
-// extlookup through their own interfaces. github publishes the open issues by extension to d.issues,
-// where extlookup reads them: empty while github isn't built. github asks acc for dismissals and
-// its scopes.
-func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []core.Trigger, pages []webapi.Provider) {
-	set, pool, guild, client, log, idx, issues := d.set, d.pool, d.guild, d.client, d.log, d.idx, d.issues
-	mods = append(mods, idx)
-	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
-		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, d.shadow.For(extannounce.Name), time.Now, log)
-	})
-	lookup, _ := fb.feature(extlookup.Name, set.extlookup.problems, func(discordOut) core.Module {
-		return extlookup.New(set.extlookup.src, idx, pool, issues, d.postHere)
-	})
-	mods = append(mods, ann, lookup)
-	var gh *github.Module
-	ghMod, ghBuilt := fb.feature("github", set.github.problems, func(out discordOut) core.Module {
-		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: client.Caches, Global: d.global, Self: botSelf{client}, PostHere: d.postHere}
-		gh = github.New(set.github.src, pool, guild, gc, d.cfg.GitHubToken, idx, issues, dc, filingService(fb, d, out),
-			d.shadow.For("github"), time.Now, log)
-		return gh
-	})
-	if ghBuilt {
-		step, pages = []core.Trigger{gh}, []webapi.Provider{gh}
-	}
-	return append(mods, ghMod), step, pages
-}
-
-// filingService is the github module's filing half (ADR 0026), its token sealed under a key derived
-// from the bot's own; an empty one fails the build.
-func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Service {
-	store, err := secrets.New(d.guild, d.cfg.Token)
-	if err != nil {
-		fb.err = errors.Join(fb.err, err)
-	}
-	return filing.New(filing.Deps{
-		Pool: d.pool, GuildID: d.guild, Settings: d.set.filing.src, Problems: fb.text.problems(core.StateDegraded, d.set.filing.problems),
-		Shared: orEmpty(d.set.shared.src), Secrets: store, Client: filing.NewClient(version, time.Now),
-		Avatars: filing.NewAvatarClient(), IndexToken: d.cfg.GitHubToken, Posts: out.posts, Locales: d.pick, People: d.ppl,
-		Access: d.acc, Caches: d.client.Caches, DMs: d.cs, REST: out.rest,
-		Index: github.NewSimilar(d.set.github.src, d.issues, d.guild, d.cfg.GitHubToken), Now: time.Now, Log: d.log.With(slog.String("module", "github")),
-	})
-}
-
 // copyDownload bounds one try at downloading an attachment to copy, and copyRetryWait is the pause
 // before its one retry.
 const (
@@ -335,100 +288,6 @@ const postDownload = 10 * time.Second
 func newPostHere(client *bot.Client, pick *i18n.Locales, log *slog.Logger) *posthere.Service {
 	files := cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: postDownload})
 	return posthere.New(posthere.Deps{REST: client.Rest, Files: files, Locales: pick, Now: time.Now, Log: log})
-}
-
-// tagsModule builds the tags module in its mode with its chain step and dashboard section, or
-// its stand-in, with the section alone while Off. acc answers tags.manage for the members a
-// restricted tag's roles don't open. The tags are what auto responses answer with, none when the
-// module isn't built.
-func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, shadow *shadowlog.Service, postHere *posthere.Service, log *slog.Logger,
-) (core.Module, []core.Trigger, []webapi.Provider, tagtext.Source) {
-	build := func(out discordOut) *tags.Module {
-		return tags.New(tags.Deps{
-			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
-			Locales: pick, People: ppl, Global: global, PostHere: postHere, Would: shadow.For("tags"), Now: time.Now, Log: log,
-			Taken: set.savedCommandNames(), TakenFix: core.FixSetting("mod", mod.KeySavedCommands),
-		})
-	}
-	var t *tags.Module
-	m, built := fb.feature("tags", set.tags.problems, func(out discordOut) core.Module { t = build(out); return t })
-	if !built {
-		return m, nil, fb.offPages("tags", set.tags.problems, func(out discordOut) offFeature { return build(out) }), tagtext.Off{}
-	}
-	src := t.Source()
-	return t, []core.Trigger{t}, []webapi.Provider{t}, src
-}
-
-// autorespModule builds the auto responses module in its mode with its chain step and dashboard
-// section, or its stand-in, with the section alone while Off, over the tags' texts. It has no
-// settings group of its own.
-func autorespModule(fb *featureBuild, d featureDeps, texts tagtext.Source) (core.Module, []core.Trigger, []webapi.Provider) {
-	build := func(out discordOut) *autoresp.Module {
-		return autoresp.New(autoresp.Deps{
-			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
-			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global,
-			Would: d.shadow.For(autoresp.Name), Now: time.Now, Log: d.log,
-		})
-	}
-	var a *autoresp.Module
-	m, built := fb.feature(autoresp.Name, nil, func(out discordOut) core.Module { a = build(out); return a })
-	if !built {
-		return m, nil, fb.offPages(autoresp.Name, nil, func(out discordOut) offFeature { return build(out) })
-	}
-	return a, []core.Trigger{a}, []webapi.Provider{a}
-}
-
-// stickyModule builds the sticky messages module in its mode with its dashboard section, or its
-// stand-in, with the section alone while Off. It has no settings group of its own.
-func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provider) {
-	build := func(out discordOut) *sticky.Module {
-		return sticky.New(sticky.Deps{
-			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
-			People: d.ppl, Global: d.global, Would: d.shadow.For(sticky.Name), Now: time.Now, Log: d.log,
-		})
-	}
-	var s *sticky.Module
-	m, built := fb.feature(sticky.Name, nil, func(out discordOut) core.Module { s = build(out); return s })
-	if !built {
-		return m, fb.offPages(sticky.Name, nil, func(out discordOut) offFeature { return build(out) })
-	}
-	return s, []webapi.Provider{s}
-}
-
-// welcomeModule builds the welcome module in its mode over the tags' texts, or its stand-in.
-func welcomeModule(fb *featureBuild, d featureDeps, texts tagtext.Source) core.Module {
-	m, _ := fb.feature(welcome.Name, d.set.welcome.problems, func(out discordOut) core.Module {
-		return welcome.New(welcome.Deps{
-			Settings: d.set.welcome.src, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client},
-			Tags: texts, Global: d.global, Would: d.shadow.For(welcome.Name), Now: time.Now, Log: d.log,
-		})
-	})
-	return m
-}
-
-// levelsModule builds the levels module in its mode and returns it as its chain step too, which
-// sees every message anti-spam lets through (ADR 0015 §1), and as its dashboard section; its
-// stand-in with the section alone when Off, its stand-in alone when its group or shared (the mod log
-// its drop notices go to) is invalid. acc answers levels.no_xp; global pauses its announcements and
-// role changes; ppl names the members on its cards.
-func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, shadow *shadowlog.Service, postHere *posthere.Service, log *slog.Logger,
-) (core.Module, []core.Trigger, []webapi.Provider) {
-	problems := slices.Concat(set.shared.problems, set.levels.problems)
-	build := func(out discordOut) *levels.Module {
-		return levels.New(levels.Deps{
-			Settings: set.levels.src, Shared: set.shared.src, Access: acc, Pool: pool, GuildID: guild, Caches: client.Caches,
-			REST: out.rest, Self: botSelf{client}, Posts: out.posts, Locales: pick, Global: global, Would: shadow.For("levels"),
-			People: ppl, PostHere: postHere, HTTP: levels.NewHTTPClient(), Version: version, Now: time.Now, Log: log,
-		})
-	}
-	var lv *levels.Module
-	m, built := fb.feature("levels", problems, func(out discordOut) core.Module { lv = build(out); return lv })
-	if !built {
-		return m, nil, fb.offPages("levels", problems, func(out discordOut) offFeature { return build(out) })
-	}
-	return lv, []core.Trigger{lv}, []webapi.Provider{lv}
 }
 
 // botSelf is the bot's own user ID from the client, and nothing else of it: a feature module gets
@@ -473,7 +332,7 @@ func newPosts(client *bot.Client, global actionq.GlobalLimit, logs func() []snow
 // settings (its own group or shared) invalid in the database, isn't built: a stand-in keeps its
 // static declarations (settings.StandIn), Down with the problems unless Off, and it is left out of
 // the chain and the dashboard; of tags, autoresp, sticky and levels Off, the dashboard section is there
-// (featureBuild.offPages). A Shadow module is built on the write-refusing REST client and
+// (featureBuild.featureOrOffPage). A Shadow module is built on the write-refusing REST client and
 // poster, EnterShadow is called, and the host registers no command or component of it; a module
 // whose last run (ops.runs) was Off, Down or absent is Resumed first. ctx, which ends
 // with the bot, is for Resume and EnterOff.
@@ -516,7 +375,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: noRetry, log: log,
-		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), postHere: newPostHere(client, pick, log),
+		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -537,7 +396,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
-		// webapi.Provider. A stand-in's is listed only while Off, where it has one (offPages).
+		// webapi.Provider. A stand-in's is listed only while Off, where it has one (featureOrOffPage).
 		sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, profile.Description, log)
 		if err != nil {
 			return builtHost{}, err
@@ -593,6 +452,7 @@ type featureDeps struct {
 	global actionq.GlobalLimit
 	images *imagetext.Service
 	idx    *extindex.Service
+	bans   *banlock.Locks // mod's and anti-spam's
 	shadow *shadowlog.Service
 	// postHere is the one cooldown and the one poster of every feature's Post here buttons. Its REST
 	// client isn't Shadow's: only a press reaches it, and a module in Shadow registers no button.
@@ -603,20 +463,90 @@ type featureDeps struct {
 	log       *slog.Logger
 }
 
-// featureModules builds the feature modules in their modes through fb (or their stand-ins), in
-// the order they register, and hands the image reader its takers; chain is their message steps and the
-// image reader's in chain order, takers who may want an image's text in the order they get it, pages
-// their dashboard sections in navigation order (a stand-in has none of these, but for the sections of
-// what is prepared while Off).
+// featureModules builds the feature modules in their modes through fb and hands the image reader its takers:
+// mods in the order they register, chain their message steps and the image reader's, takers who may want an
+// image's text in the order they get it, pages their dashboard sections in navigation order (ADR 0013 §2).
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, takers []imagetext.Taker, pages []webapi.Provider) {
-	// Built before modlog, which asks it who posts what is done outside the bot; registered further down.
-	bans := banlock.New() // mod's and anti-spam's
-	modMod, modStep, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
-		mod.Section{People: d.ppl, Read: d.read}, d.global, bans, d.log)
-	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2).
-	var ml *modlog.Module
-	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
-		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
+	moderation := modModule(fb, d)
+	logging := modlogModule(fb, d, nativeCases(moderation))
+	spam := antispamModule(fb, d)
+	tag := tagsModule(fb, d)
+	texts := tagTexts(tag)
+	auto := autorespModule(fb, d, texts)
+	stick := stickyModule(fb, d)
+	greet := welcomeModule(fb, d, texts)
+	announce := extannounceModule(fb, d)
+	lookup := extlookupModule(fb, d)
+	gh := githubModule(fb, d)
+	level := levelsModule(fb, d)
+	emo := emojiModule(fb, d)
+	report := reportsModule(fb, d)
+
+	for _, f := range []built{
+		logging, spam, tag, auto, stick, greet,
+		{module: d.idx}, // a shared service, ahead of its consumers (ADR 0017 §3)
+		announce, lookup, gh, level, moderation, emo, report,
+	} {
+		mods = append(mods, f.module)
+	}
+	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
+	for _, f := range []built{
+		spam,
+		moderation,       // saved commands, before the tags, which leave their names to them (ADR 0034)
+		tag,              // prefix calls, before references (ADR 0016)
+		auto,             // skips what tags claimed (ADR 0023)
+		gh,               // references and hints, after every step that answers messages (ADR 0011 §6, §9)
+		{step: d.images}, // after those that read a message's text (ADR 0028 §3)
+		level,            // the last (ADR 0015 §1)
+	} {
+		if f.step != nil {
+			chain = append(chain, f.step)
+		}
+	}
+	for _, f := range []built{logging, moderation, tag, auto, stick, gh, level, emo} {
+		if f.page != nil {
+			pages = append(pages, f.page)
+		}
+	}
+	// An image's text goes to the rules, then to the hints.
+	for _, f := range []built{auto, gh} {
+		if t, ok := f.step.(imagetext.Taker); ok {
+			takers = append(takers, t)
+		}
+	}
+	d.images.SetTakers(takers...)
+	return mods, chain, takers, pages
+}
+
+// modModule is the mod module. It opens cases and posts to the mod log, so it needs shared too.
+func modModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature("mod", slices.Concat(d.set.shared.problems, d.set.mod.problems), func(out discordOut) core.Module {
+		return mod.New(mod.Deps{
+			Settings: d.set.mod.src, GuildID: d.guild, DB: d.pool, Cases: d.cs, REST: out.rest, Access: d.acc, Caches: d.client.Caches,
+			Self: botSelf{d.client}, Locales: d.pick, Posts: out.posts, Shared: d.set.shared.src, LogChannels: d.set.logChannels(),
+			Global: d.global, BanLocks: d.bans, Section: mod.Section{People: d.ppl, Read: d.read}, Now: time.Now, Log: d.log,
+			Prefix: d.set.tagPrefix(), PrefixFix: core.FixSetting("tags", tags.KeyPrefix),
+		})
+	})
+}
+
+// noNativeCases is core.NativeCases while the mod module isn't built.
+type noNativeCases struct{}
+
+func (noNativeCases) Active() bool { return false }
+
+// nativeCases is whether moderation, the mod module, opens the cases of what is done outside the bot.
+func nativeCases(moderation built) core.NativeCases {
+	if n, ok := moderation.module.(core.NativeCases); ok {
+		return n
+	}
+	return noNativeCases{}
+}
+
+// modlogModule is the modlog module; native says who posts what is done outside the bot.
+func modlogModule(fb *featureBuild, d featureDeps, native core.NativeCases) built {
+	return fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
+		return modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
 			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs, Locales: d.pick}, modlog.CopyConfig{
 				DB: d.pool, Dashboard: d.cfg.Dashboard.BaseURL,
 				OnSince: func(ctx context.Context) (time.Time, error) {
@@ -624,92 +554,146 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 				},
 				Fetch: cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: copyDownload, RetryWait: copyRetryWait}),
 			}, d.log)
-		return ml
 	})
-	mods = append(mods, mlMod)
-	if mlBuilt {
-		pages = append(pages, ml)
-	}
-	var as *antispam.Module
-	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
-		as = antispam.New(antispam.Deps{
+}
+
+// antispamModule is the anti-spam module. Its dashboard section is a type of its own (antispam.Page),
+// there in every mode.
+func antispamModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
+		return antispam.New(antispam.Deps{
 			GuildID: d.guild, Settings: d.set.antispam.src, Shared: d.set.shared.src, LogChannels: d.set.logChannels(), Locales: d.pick,
-			Access: d.acc, DB: d.pool, Cases: d.cs, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, BanLocks: bans,
+			Access: d.acc, DB: d.pool, Cases: d.cs, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, BanLocks: d.bans,
 			Posts: out.posts, Would: d.shadow.For("antispam"), Global: d.global, Now: time.Now, Log: d.log,
 		})
-		return as
 	})
-	mods = append(mods, asMod)
-	if asBuilt {
-		chain = append(chain, as)
-	}
-	// Saved commands, before the tags, which leave their names to them (ADR 0034).
-	chain = append(chain, modStep...)
-	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
-	tagsMod, tagsStep, tagsPages, texts := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.shadow, d.postHere, d.log)
-	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
-	// Auto responses skip what tags claimed (ADR 0023).
-	arMod, arStep, arPages := autorespModule(fb, d, texts)
-	mods, chain = append(mods, arMod), append(chain, arStep...)
-	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
-	stMod, stPages := stickyModule(fb, d)
-	mods = append(mods, stMod, welcomeModule(fb, d, texts))
-	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
-	repoMods, refs, ghPages := repoModules(fb, d)
-	mods, chain = append(mods, repoMods...), append(chain, refs...)
-	// The image reader's step, after those that read a message's text (ADR 0028 §3).
-	chain = append(chain, d.images)
-	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.shadow, d.postHere, d.log) // the chain's last step (ADR 0015 §1)
-	mods, chain = append(mods, lvMod), append(chain, lvStep...)
-	emMod, emPages := emojiModule(fb, d)
-	mods, pages = append(mods, modMod, emMod, reportsModule(fb, d)), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
-	// An image's text goes to the rules, then to the hints.
-	takers = imageTakers(arStep, refs)
-	d.images.SetTakers(takers...)
-	return mods, chain, takers, pages
 }
 
-// imageTakers are those of steps, in order, that may want the text in a message's image; a module that
-// isn't built has no step.
-func imageTakers(steps ...[]core.Trigger) []imagetext.Taker {
-	var out []imagetext.Taker
-	for _, s := range slices.Concat(steps...) {
-		if t, ok := s.(imagetext.Taker); ok {
-			out = append(out, t)
-		}
-	}
-	return out
+// tagsModule is the tags module. The access service answers tags.manage for the members a restricted
+// tag's roles don't open.
+func tagsModule(fb *featureBuild, d featureDeps) built {
+	return fb.featureOrOffPage("tags", d.set.tags.problems, func(out discordOut) offFeature {
+		return tags.New(tags.Deps{
+			Settings: d.set.tags.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches,
+			Locales: d.pick, People: d.ppl, Global: d.global, PostHere: d.postHere, Would: d.shadow.For("tags"), Now: time.Now, Log: d.log,
+			Taken: d.set.savedCommandNames(), TakenFix: core.FixSetting("mod", mod.KeySavedCommands),
+		})
+	})
 }
 
-// emojiModule is the emoji module in its mode and its dashboard section, or its stand-in while
-// Off or shared (its mod-log channel and language) or its own group (the sources) is invalid. It has no Shadow: its Discord
-// calls go through the no-retry client (d.emojiREST), its mod-log line through the poster.
-func emojiModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provider) {
-	var e *emoji.Module
-	m, built := fb.feature(emoji.Name, slices.Concat(d.set.shared.problems, d.set.emoji.problems), func(out discordOut) core.Module {
-		e = emoji.New(emoji.Deps{
+// tagTexts are the texts of tag, the tags module, which other features answer with; none when it isn't built.
+func tagTexts(tag built) tagtext.Source {
+	if t, ok := tag.module.(*tags.Module); ok {
+		return t.Source()
+	}
+	return tagtext.Off{}
+}
+
+// autorespModule is the auto responses module over the tags' texts. It has no settings group of its own.
+func autorespModule(fb *featureBuild, d featureDeps, texts tagtext.Source) built {
+	return fb.featureOrOffPage(autoresp.Name, nil, func(out discordOut) offFeature {
+		return autoresp.New(autoresp.Deps{
+			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
+			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global,
+			Would: d.shadow.For(autoresp.Name), Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// stickyModule is the sticky messages module. It has no settings group of its own.
+func stickyModule(fb *featureBuild, d featureDeps) built {
+	return fb.featureOrOffPage(sticky.Name, nil, func(out discordOut) offFeature {
+		return sticky.New(sticky.Deps{
+			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
+			People: d.ppl, Global: d.global, Would: d.shadow.For(sticky.Name), Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// welcomeModule is the welcome module over the tags' texts.
+func welcomeModule(fb *featureBuild, d featureDeps, texts tagtext.Source) built {
+	return fb.feature(welcome.Name, d.set.welcome.problems, func(out discordOut) core.Module {
+		return welcome.New(welcome.Deps{
+			Settings: d.set.welcome.src, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client},
+			Tags: texts, Global: d.global, Would: d.shadow.For(welcome.Name), Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// extannounceModule is the extension announcements module.
+func extannounceModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(extannounce.Name, d.set.extannounce.problems, func(out discordOut) core.Module {
+		return extannounce.New(d.set.extannounce.src, d.pool, d.guild, d.idx, out.rest, d.client.Caches, d.pick,
+			d.shadow.For(extannounce.Name), time.Now, d.log)
+	})
+}
+
+// extlookupModule is the extension lookup module. It reads the open issues github publishes to d.issues:
+// none while that isn't built.
+func extlookupModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(extlookup.Name, d.set.extlookup.problems, func(discordOut) core.Module {
+		return extlookup.New(d.set.extlookup.src, d.idx, d.pool, d.issues, d.postHere)
+	})
+}
+
+// githubModule is the github module with its filing half. It reads the extension index as its catalog and
+// publishes the open issues by extension to d.issues.
+func githubModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature("github", d.set.github.problems, func(out discordOut) core.Module {
+		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
+		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
+		return github.New(d.set.github.src, d.pool, d.guild, gc, d.cfg.GitHubToken, d.idx, d.issues, dc, filingService(fb, d, out),
+			d.shadow.For("github"), time.Now, d.log)
+	})
+}
+
+// filingService is the github module's filing half (ADR 0026), its token sealed under a key derived
+// from the bot's own; an empty one fails the build.
+func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Service {
+	store, err := secrets.New(d.guild, d.cfg.Token)
+	if err != nil {
+		fb.err = errors.Join(fb.err, err)
+	}
+	return filing.New(filing.Deps{
+		Pool: d.pool, GuildID: d.guild, Settings: d.set.filing.src, Problems: fb.text.problems(core.StateDegraded, d.set.filing.problems),
+		Shared: orEmpty(d.set.shared.src), Secrets: store, Client: filing.NewClient(version, time.Now),
+		Avatars: filing.NewAvatarClient(), IndexToken: d.cfg.GitHubToken, Posts: out.posts, Locales: d.pick, People: d.ppl,
+		Access: d.acc, Caches: d.client.Caches, DMs: d.cs, REST: out.rest,
+		Index: github.NewSimilar(d.set.github.src, d.issues, d.guild, d.cfg.GitHubToken), Now: time.Now, Log: d.log.With(slog.String("module", "github")),
+	})
+}
+
+// levelsModule is the levels module. Its drop notices go to the mod log, so it needs shared too.
+func levelsModule(fb *featureBuild, d featureDeps) built {
+	return fb.featureOrOffPage("levels", slices.Concat(d.set.shared.problems, d.set.levels.problems), func(out discordOut) offFeature {
+		return levels.New(levels.Deps{
+			Settings: d.set.levels.src, Shared: d.set.shared.src, Access: d.acc, Pool: d.pool, GuildID: d.guild, Caches: d.client.Caches,
+			REST: out.rest, Self: botSelf{d.client}, Posts: out.posts, Locales: d.pick, Global: d.global, Would: d.shadow.For("levels"),
+			People: d.ppl, PostHere: d.postHere, HTTP: levels.NewHTTPClient(), Version: version, Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// emojiModule is the emoji module. It needs shared for the mod log's channel and the language. It has no
+// Shadow: its Discord calls go through the no-retry client (d.emojiREST), its mod-log line through the poster.
+func emojiModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(emoji.Name, slices.Concat(d.set.shared.problems, d.set.emoji.problems), func(out discordOut) core.Module {
+		return emoji.New(emoji.Deps{
 			GuildID: d.guild, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
 			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, HTTP: emoji.NewHTTPClient(),
 			Version: version, Now: time.Now, Log: d.log,
 		})
-		return e
 	})
-	if !built {
-		return m, nil
-	}
-	return e, []webapi.Provider{e}
 }
 
-// reportsModule is the reports module in its mode, or its stand-in while Off or its group is invalid. It
-// has no Shadow and no page of its own.
-func reportsModule(fb *featureBuild, d featureDeps) core.Module {
-	m, _ := fb.feature(reports.Name, d.set.reports.problems, func(out discordOut) core.Module {
+// reportsModule is the reports module. It has no Shadow and no page of its own.
+func reportsModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(reports.Name, d.set.reports.problems, func(out discordOut) core.Module {
 		return reports.New(reports.Deps{
 			GuildID: d.guild, Settings: d.set.reports.src, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client},
 			Locales: d.pick, Dashboard: d.cfg.Dashboard.BaseURL, Now: time.Now, Log: d.log,
 		})
 	})
-	return m
 }
 
 // newBotProfile is the bot profile's service over the shared group (its defaults while that is
@@ -794,32 +778,6 @@ type staticModule struct {
 
 // declares reports whether m declares a capability or a scope, so the Access page has a card for it.
 func (m *staticModule) declares() bool { return len(m.st.Capabilities)+len(m.st.Scopes) > 0 }
-
-// noNativeCases is core.NativeCases while the mod module isn't built.
-type noNativeCases struct{}
-
-func (noNativeCases) Active() bool { return false }
-
-// modModule is the mod module in its mode, its chain step, its dashboard section and whether it opens native cases, or
-// its stand-in while Off or its own group or shared is invalid (it opens cases and posts to the mod log).
-func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
-	acc *access.Service, guild snowflake.ID, pick *i18n.Locales, sec mod.Section, global actionq.GlobalLimit,
-	bans *banlock.Locks, log *slog.Logger,
-) (core.Module, []core.Trigger, []webapi.Provider, core.NativeCases) {
-	var m *mod.Module
-	sm, built := fb.feature("mod", slices.Concat(set.shared.problems, set.mod.problems), func(out discordOut) core.Module {
-		m = mod.New(mod.Deps{
-			Settings: set.mod.src, GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
-			Locales: pick, Posts: out.posts, Shared: set.shared.src, LogChannels: set.logChannels(), Global: global, BanLocks: bans, Section: sec, Now: time.Now, Log: log,
-			Prefix: set.tagPrefix(), PrefixFix: core.FixSetting("tags", tags.KeyPrefix),
-		})
-		return m
-	})
-	if !built {
-		return sm, nil, nil, noNativeCases{}
-	}
-	return m, []core.Trigger{m}, []webapi.Provider{m}, m
-}
 
 // staticModules are the static declarations of the shadow log and status (core services with a
 // capability) and the feature modules, in the catalog's order: the catalog's, the modules group's keys, and what a

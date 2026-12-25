@@ -370,7 +370,8 @@ func TestAutorespTagThroughHost(t *testing.T) {
 	set.modes = allModes(core.ModeOff)
 	client := discordtest.Client(&discordtest.Rest{})
 	fb := testFeatureBuild(t, set, client, nil)
-	if _, _, _, src := tagsModule(fb, discordtest.GuildID, set, nil, client, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler)); src != (tagtext.Off{}) {
+	d := featureDeps{guild: discordtest.GuildID, set: set, client: client, log: slog.New(slog.DiscardHandler)}
+	if src := tagTexts(tagsModule(fb, d)); src != (tagtext.Off{}) {
 		t.Errorf("tags Off: source %#v", src)
 	}
 }

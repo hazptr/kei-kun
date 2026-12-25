@@ -344,7 +344,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Job | How | Example |
 |---|---|---|
 | Construct | `New` takes one struct with named fields. It starts nothing and copies no setting. | [`Deps`](../internal/autoresp/autoresp.go), [`New`](../internal/autoresp/autoresp.go) |
-| Build in a mode | One function in `main`. `featureBuild.feature` gives it a stand-in while Off and refusing clients in Shadow. | [`autorespModule`](../cmd/kei-kun/main.go), [`feature`](../cmd/kei-kun/modes.go) |
+| Build in a mode | One function in `main`, over `featureDeps`. `featureBuild.feature` gives it a stand-in while Off and refusing clients in Shadow, and finds its chain step and its page by type. `featureOrOffPage` keeps the page while Off. | [`welcomeModule`](../cmd/kei-kun/main.go), [`stickyModule`](../cmd/kei-kun/main.go), [`feature`](../cmd/kei-kun/modes.go), [`featureOrOffPage`](../cmd/kei-kun/modes.go) |
 | Reach Discord | A small interface of the module's own, with only the calls it makes. | [`discordREST`](../internal/sticky/sticky.go) |
 | Answer a command | `Command.Caps` names each path's capability. One that only reads a few rows answers at once, on one `db.Bound`. | [`Commands`](../internal/extlookup/lookup.go), [`slashExt`](../internal/extlookup/lookup.go) |
 | Answer a slow command | Defer first, then draw or call Discord. | [`answerCard`](../internal/levels/rank.go) |
@@ -382,7 +382,10 @@ database one checked write is enough.
 - its mode: a field in `settings.Modules`, `modeFields` and `DefaultModules` (`internal/settings/modules.go`), and its texts in
   `locales/en/modules.json`. Nothing fails without the field, but the module can never be turned on;
 - its entry in `staticModules` with `feature: true`, and `shadow: true` if it has a Shadow; its permissions in
-  `requiredPermissions`; its build function in `featureModules` (all in `cmd/kei-kun`);
+  `requiredPermissions` (all in `cmd/kei-kun`);
+- its build function in `cmd/kei-kun/main.go`, called in `featureModules`, and its place in the lists there: the
+  registration, and the message chain and the navigation if it has a step or a page. A missing step fails the start, a
+  missing page `TestFeaturesGolden`, whose golden gets the feature's rows (`GOLDEN_UPDATE=1`);
 - its texts in `locales/en`;
 - `privacy.go` in `privacyParts`, and `DeleteMember` in `memberdata.go` if it stores anything about people;
 - its tests: the seam test ([Testing](#testing)) and the health golden;

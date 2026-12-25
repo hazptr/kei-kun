@@ -70,7 +70,7 @@ func TestBuildHostGlobal(t *testing.T) {
 	}
 }
 
-// repoDeps are repoModules' dependencies.
+// repoDeps are the dependencies of the modules that follow repositories.
 func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Client, issues *extissues.Service) featureDeps {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
@@ -92,24 +92,16 @@ func TestRepoModulesIssues(t *testing.T) {
 	cfg.GitHubToken = "tok"
 	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
 	issues := extissues.New()
-	find := func(mods []core.Module) (*extlookup.Module, *github.Module) {
-		var e *extlookup.Module
-		var g *github.Module
-		for _, m := range mods {
-			switch m := m.(type) {
-			case *extlookup.Module:
-				e = m
-			case *github.Module:
-				g = m
-			}
-		}
-		return e, g
-	}
 	set := defaultSettings()
-	mods, step, pages := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues))
-	e, g := find(mods)
-	if e == nil || g == nil || len(step) != 1 || len(pages) != 1 {
-		t.Fatalf("modules %v, step %v", mods, step)
+	build := func() (lookup, gh built) {
+		fb, d := testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues)
+		return extlookupModule(fb, d), githubModule(fb, d)
+	}
+	lookup, gh := build()
+	e, isLookup := lookup.module.(*extlookup.Module)
+	g, isGitHub := gh.module.(*github.Module)
+	if !isLookup || !isGitHub || gh.step == nil || gh.page == nil {
+		t.Fatalf("extlookup %+v, github %+v", lookup, gh)
 	}
 	if e.IssueFinder() != extlookup.IssueFinder(issues) {
 		t.Errorf("issue finder %#v, want the shared service", e.IssueFinder())
@@ -136,9 +128,9 @@ func TestRepoModulesIssues(t *testing.T) {
 		t.Errorf("catalog job: %v", err)
 	}
 	set.github = group[github.Settings]{problems: []core.FieldError{core.ErrText("github.repositories", "invalid")}}
-	mods, step, pages = repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues))
-	if e, g = find(mods); e == nil || g != nil || step != nil || pages != nil {
-		t.Fatalf("with github invalid: modules %v, step %v", mods, step)
+	lookup, gh = build()
+	if e, isLookup = lookup.module.(*extlookup.Module); !isLookup || !isStandIn(gh.module) || gh.step != nil || gh.page != nil {
+		t.Fatalf("with github invalid: extlookup %+v, github %+v", lookup, gh)
 	}
 	if e.IssueFinder() != extlookup.IssueFinder(issues) {
 		t.Errorf("with github invalid: issue finder %#v, want the shared service", e.IssueFinder())
@@ -154,12 +146,22 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
 	set.extlookup = group[extlookup.Settings]{problems: []core.FieldError{core.ErrText("extlookup.answers", "x")}}
-	mods, _, _ := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, extissues.New()))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
+		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods := built.host.Modules()
+	at := slices.IndexFunc(mods, func(m core.Module) bool { return m.Name() == "extensions" })
+	if at < 0 || at+3 >= len(mods) {
+		t.Fatalf("extensions at %d of %d modules", at, len(mods))
+	}
+	mods = mods[at : at+4]
 	names := make([]string, len(mods))
 	for i, m := range mods {
 		names[i] = m.Name()

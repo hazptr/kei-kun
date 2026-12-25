@@ -64,14 +64,14 @@ func TestRepoModulesSelf(t *testing.T) {
 		client.Caches.AddChannel(c)
 	}
 	set := everyChannel()
-	_, step, _ := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, testdb.Pool(t), client, extissues.New()))
-	if len(step) != 1 {
-		t.Fatalf("step %v, want github's", step)
+	gh := githubModule(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, testdb.Pool(t), client, extissues.New()))
+	if gh.step == nil {
+		t.Fatal("github has no step")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	post := func(ch snowflake.ID) error {
-		_, err := step[0].OnMessage(ctx, &core.Message{Event: discordtest.GuildMessage(client, discord.Message{
+		_, err := gh.step.OnMessage(ctx, &core.Message{Event: discordtest.GuildMessage(client, discord.Message{
 			ID: ch, ChannelID: ch, Content: "#1", Author: discord.User{ID: ch}, Member: &discord.Member{},
 		})})
 		return err
