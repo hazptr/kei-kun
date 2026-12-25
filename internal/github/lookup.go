@@ -168,8 +168,9 @@ func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID
 }
 
 // liveEligible reports whether a number lr's index doesn't hold goes to GitHub (§5), the
-// repository's rows being in use: the number is above the highest held or the index is partial (the backfill capped, or not finished: it lists newest updated first, so
-// older numbers come last). In a complete index a number up to the highest is absent.
+// repository's rows being in use: the number is above the highest held, or the index is partial (the
+// backfill capped, or not finished: it lists newest updated first, so older numbers come last). In a
+// complete index a number up to the highest is absent.
 func liveEligible(lr *lookupRow, number int) bool {
 	r := &lr.row
 	return number > lr.highest || r.Capped || r.backfilling()

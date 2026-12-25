@@ -242,10 +242,9 @@ func toStored(it *Item, labels []string) (storedItem, bool) {
 
 func noNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// upsertItems stores items of repo, GitHub ID repoID, as
-// listed: nothing when the stored row's ID is another; an item equal to the stored one, or
-// older, writes nothing. openChanged reports whether it wrote an issue that is open or was:
-// the catalog map lists open issues (ADR 0011 §8).
+// upsertItems stores items of repo, GitHub ID repoID, as listed: nothing when the stored row's ID is
+// another; an item equal to the stored one, or older, writes nothing. openChanged reports whether it
+// wrote an issue that is open or was: the catalog map lists open issues (ADR 0011 §8).
 func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, repoID int64, items []storedItem) (
 	openChanged bool, err error,
 ) {

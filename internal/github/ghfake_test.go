@@ -56,6 +56,8 @@ type ghFake struct {
 	moved  map[string]int64 // lower-case old name → ID, answering 301
 	fail   map[string]int   // path → status answered instead
 	reqs   []*url.URL
+	// unchanged counts the lists answered 304: asked for with the ETag they still have.
+	unchanged int
 	// queries counts the GraphQL queries.
 	queries int
 	// hook, when set, runs first for every request outside the lock; true: the request was
@@ -361,6 +363,7 @@ func (g *ghFake) list(w http.ResponseWriter, r *http.Request, repo *ghRepo) {
 	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
+		g.unchanged++
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

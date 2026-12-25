@@ -224,6 +224,46 @@ func TestPageClosed(t *testing.T) {
 	}
 }
 
+// TestRoutes: what each route is, needs and may take.
+func TestRoutes(t *testing.T) {
+	t.Parallel()
+	sec, err := webapi.Collect(provider{newEnv(t).s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(sec.Endpoints))
+	for i := range sec.Endpoints {
+		e := &sec.Endpoints[i]
+		got[i] = fmt.Sprintf("%s %s: %s, %s, %s", e.Method, e.Path, e.Kind, e.Cap, e.Timeout)
+		if e.BodyLimit != 0 || e.Files || e.Multipart {
+			t.Errorf("%s: other options than its time limit", got[i])
+		}
+	}
+	want := []string{
+		"GET /account: read, settings.view, 0s",
+		"GET /forms: read, settings.view, 0s",
+		"POST /account/check: query, github.connect, 2m0s",
+		"POST /account: change, github.connect, 2m0s",
+		"POST /account/targets: change, github.connect, 2m0s",
+		"POST /account/test: change, github.connect, 2m0s",
+		"POST /account/disconnect: change, github.connect, 0s",
+		"POST /account/revocation/dismiss: change, github.connect, 0s",
+		"POST /forms/refresh: change, settings.filing, 2m0s",
+		"POST /button: change, settings.filing, 0s",
+		"GET /filings: read, github.filing, 0s",
+		"GET /filings/{number}: read, github.filing, 0s",
+		"POST /filings/{number}/retry: change, github.filing, 0s",
+		"POST /filings/{number}/close: change, github.filing, 2m0s",
+		"POST /filings/{number}/remove: change, github.filing, 2m0s",
+		"GET /blocks: read, github.filing, 0s",
+		"POST /blocks: change, github.filing, 0s",
+		"DELETE /blocks/{user}: change, github.filing, 0s",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // TestRouteRequests: what each route asks of GitHub.
 func TestRouteRequests(t *testing.T) {
 	t.Parallel()

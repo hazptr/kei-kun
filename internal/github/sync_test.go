@@ -888,18 +888,26 @@ func TestSyncRequests(t *testing.T) {
 		name string
 		wait time.Duration
 		want []string
+		// unchanged is how many of them GitHub answers 304, which its limit doesn't count.
+		unchanged int
 	}{
-		{"check and backfill", 0, []string{"/repos/example-org/app", list(newest), list("direction=desc&page=2&per_page=2&sort=updated&state=all")}},
-		{"poll and open resync", syncEvery, []string{list(since), list("per_page=2&state=open"), list("page=2&per_page=2&state=open")}},
-		{"nothing due", syncEvery, nil},
-		{"poll", pollEvery, []string{list(since)}},
-		{"daily check", checkEvery, []string{"/repos/example-org/app", list(since)}},
+		{"check and backfill", 0, []string{"/repos/example-org/app", list(newest), list("direction=desc&page=2&per_page=2&sort=updated&state=all")}, 0},
+		{"poll and open resync", syncEvery, []string{list(since), list("per_page=2&state=open"), list("page=2&per_page=2&state=open")}, 0},
+		{"nothing due", syncEvery, nil, 0},
+		{"poll", pollEvery, []string{list(since)}, 1},
+		{"daily check", checkEvery, []string{"/repos/example-org/app", list(since)}, 1},
 	} {
 		n := len(h.gh.requests())
+		h.gh.edit(appID, func(*ghRepo) { h.gh.unchanged = 0 })
 		h.run(tt.wait)
 		if got := h.requestsSince(n); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
+		h.gh.edit(appID, func(*ghRepo) {
+			if h.gh.unchanged != tt.unchanged {
+				t.Errorf("%s: %d answered 304, want %d", tt.name, h.gh.unchanged, tt.unchanged)
+			}
+		})
 	}
 }
 

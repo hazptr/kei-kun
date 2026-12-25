@@ -1966,17 +1966,17 @@ type UpsertItemsParams struct {
 	RepoID  int64
 }
 
-// Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id:
-// a writer that read the row before its ID changed (a live
-// lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
-// writes nothing, so the boundary item each incremental page repeats costs no row version; an
-// item older than the stored one writes nothing either, so a slower writer (a live lookup, a
-// resync page) can't undo a newer update. Equal timestamps still write, for a form-field re-parse.
-// open_changed counts the written issues (not pull requests) that are open or were: what the
-// catalog map lists (ADR 0011 §8). old reads the rows as they were before the insert (every
-// part of the statement sees one snapshot). A row another writer commits after that snapshot
-// and before the insert (a live lookup and a sync page on one item) is missing from old, so a
-// close over it can go uncounted; the catalog's 10-minute rebuild picks it up.
+// Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id: a
+// writer that read the row before its ID changed (a live lookup in flight across a recreated
+// repository) writes nothing. An item equal to the stored one writes nothing, so the boundary item
+// each incremental page repeats costs no row version; an item older than the stored one writes
+// nothing either, so a slower writer (a live lookup, a resync page) can't undo a newer update.
+// Equal timestamps still write, for a form-field re-parse. open_changed counts the written issues
+// (not pull requests) that are open or were: what the catalog map lists (ADR 0011 §8). old reads
+// the rows as they were before the insert (every part of the statement sees one snapshot). A row
+// another writer commits after that snapshot and before the insert (a live lookup and a sync page
+// on one item) is missing from old, so a close over it can go uncounted; the catalog's 10-minute
+// rebuild picks it up.
 func (q *Queries) UpsertItems(ctx context.Context, db DBTX, arg UpsertItemsParams) (int32, error) {
 	row := db.QueryRow(ctx, upsertItems,
 		arg.GuildID,

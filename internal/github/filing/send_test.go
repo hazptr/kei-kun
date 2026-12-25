@@ -668,6 +668,25 @@ func TestRepositoryFails(t *testing.T) {
 	}
 }
 
+// TestConnectForgetsSilence: a repository GitHub didn't answer for doesn't make an issue wait once an account
+// is connected again.
+func TestConnectForgetsSilence(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.gh.edit(func() { e.gh.status["/repos/Example/App"] = http.StatusUnavailableForLegalReasons })
+	e.submit(alice, "bug", "First")
+	e.work()
+	if got := e.submit(alice, "bug", "Second").text; got != "Waiting: GitHub isn't answering." {
+		t.Errorf("while it doesn't answer: %q", got)
+	}
+	e.gh.edit(func() { clear(e.gh.status) })
+	e.connect(tokenB, "example/app")
+	if got := e.submit(alice, "bug", "Third").text; got != "Sending." {
+		t.Errorf("connected again: %q", got)
+	}
+}
+
 // TestSubmittedWhileHeld: an issue submitted while the queue waits says so at once, and nothing
 // edits the card to the same.
 func TestSubmittedWhileHeld(t *testing.T) {

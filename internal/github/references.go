@@ -87,8 +87,9 @@ type guildCache interface {
 	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
 }
 
-// Discord is what the module needs of Discord for its replies: who may do what, the REST API, the gateway caches and the global rate limit, which pauses the replies
-// while its reset is pending (the client's restlimit.Limiter; nil never pauses).
+// Discord is what the module needs of Discord for its replies: who may do what, the REST API, the
+// gateway caches and the global rate limit, which pauses the replies while its reset is pending (the
+// client's restlimit.Limiter; nil never pauses).
 type Discord struct {
 	Access accessChecker
 	REST   discordREST
