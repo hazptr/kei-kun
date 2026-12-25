@@ -358,6 +358,27 @@ func TestJobWrites(t *testing.T) {
 	}
 }
 
+// TestJobRhythm: a wake-up between two writes doesn't move the next.
+func TestJobRhythm(t *testing.T) {
+	t.Parallel()
+	pool := downPool(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := newService(t, pool, time.Now)
+		done, start := make(chan error, 1), time.Now()
+		go func() { done <- s.writeJob(t.Context()) }()
+		time.Sleep(writeEvery / 2)
+		s.wake.Signal() // with nothing to write
+		synctest.Wait()
+		if len(s.wake) != 0 {
+			t.Error("not woken")
+		}
+		s.For("tags").Record(t.Context(), Entry{Kind: KindTag})
+		if err := <-done; err == nil || time.Since(start) != writeEvery {
+			t.Errorf("written after %s (%v), want %s", time.Since(start), err, writeEvery)
+		}
+	})
+}
+
 // TestConcurrent: entries recorded from many goroutines while others write and read the health are all
 // stored once.
 func TestConcurrent(t *testing.T) {

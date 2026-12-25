@@ -44,3 +44,41 @@ func Every(name string, interval func() time.Duration,
 		}
 	}}
 }
+
+// Wake is a signal for a job that waits, as in Loop. Several sent before the job takes it are one.
+type Wake chan struct{}
+
+// NewWake returns a Wake without a signal.
+func NewWake() Wake { return make(Wake, 1) }
+
+// Signal ends the job's wait, or its next one. It never blocks.
+func (w Wake) Signal() {
+	select {
+	case w <- struct{}{}:
+	default: // one is waiting already
+	}
+}
+
+// Loop runs step now, and again after the wait it returned or at w's signal; at once when the wait is at
+// most zero. A signal during a step isn't lost. It ends with nil when ctx does, whatever step returned then,
+// and with an error of step otherwise. A Job calls it in its Run, where the state of one run is kept.
+func Loop(ctx context.Context, w Wake, step func(ctx context.Context) (time.Duration, error)) error {
+	for ctx.Err() == nil {
+		wait, err := step(ctx)
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // a stop, not a failure
+		}
+		if err != nil {
+			return err
+		}
+		if wait <= 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-w:
+		case <-time.After(wait):
+		}
+	}
+	return nil
+}

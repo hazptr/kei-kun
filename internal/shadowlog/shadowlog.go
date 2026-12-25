@@ -99,7 +99,7 @@ type Deps struct {
 type Service struct {
 	d    Deps
 	log  *slog.Logger
-	wake chan struct{}
+	wake core.Wake
 	// writing holds one token: whoever writes the waiting entries.
 	writing chan struct{}
 
@@ -130,7 +130,7 @@ var (
 // New returns the service.
 func New(d Deps) *Service {
 	return &Service{
-		d: d, log: d.Log.With(slog.String("module", Name)), wake: make(chan struct{}, 1), writing: make(chan struct{}, 1),
+		d: d, log: d.Log.With(slog.String("module", Name)), wake: core.NewWake(), writing: make(chan struct{}, 1),
 		share: map[string]int{}, dropped: map[string]int64{}, del: deletions{gone: map[int64]struct{}{}}, delChannels: deletions{gone: map[int64]struct{}{}},
 	}
 }
@@ -210,10 +210,7 @@ func (s *Service) add(ctx context.Context, w *row) {
 	s.share[w.Module]++
 	s.waiting = append(s.waiting, *w)
 	if len(s.waiting) >= wakeAt {
-		select {
-		case s.wake <- struct{}{}:
-		default:
-		}
+		s.wake.Signal()
 	}
 }
 
@@ -225,8 +222,8 @@ func (s *Service) Jobs() []core.Job {
 	}
 }
 
-// writeJob writes what waits every writeEvery, sooner when woken. A failed write is returned, so the
-// host tries again with backoff; the entries wait.
+// writeJob writes what waits every writeEvery, sooner when woken, which doesn't move the next: no
+// core.Loop. A failed write is returned, so the host tries again with backoff; the entries wait.
 func (s *Service) writeJob(ctx context.Context) error {
 	t := time.NewTicker(writeEvery)
 	defer t.Stop()

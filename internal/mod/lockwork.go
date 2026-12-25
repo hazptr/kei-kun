@@ -35,39 +35,22 @@ const (
 	maxLocks = 500
 )
 
-// lockLoop feeds the queue: at start, at a signal and every lookEvery.
+// lockLoop feeds the queue: at start, at a signal and every lookEvery. Each run first doubts what the one
+// before may have sent.
 func (m *Module) lockLoop(ctx context.Context) error {
 	doubted := false
-	for ctx.Err() == nil {
-		wait := lookEvery
-		var err error
+	return core.Loop(ctx, m.locking.woken, func(ctx context.Context) (time.Duration, error) {
 		switch {
 		case !m.knowsServer():
-			wait = identityWait
+			return identityWait, nil
 		case !doubted:
-			err = doubtLocks(ctx, m.db, m.guild, m.now().Add(unsureFor))
-			doubted, wait = err == nil, 0
+			err := doubtLocks(ctx, m.db, m.guild, m.now().Add(unsureFor))
+			doubted = err == nil
+			return 0, err
 		default:
-			err = m.feedLocks(ctx)
+			return lookEvery, m.feedLocks(ctx)
 		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // a stop, not a failure
-			}
-			return err
-		}
-		if wait == 0 {
-			continue
-		}
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-		case <-m.locking.woken:
-		case <-t.C:
-		}
-		t.Stop()
-	}
-	return nil
+	})
 }
 
 // knowsServer reports whether the bot knows itself and the server's roles, there from READY on: a

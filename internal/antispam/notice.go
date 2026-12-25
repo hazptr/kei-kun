@@ -113,7 +113,7 @@ type noticeOutcome struct {
 // noticeState is the notice's applied state and the job's bookkeeping. mu guards it; it is
 // never held across I/O.
 type noticeState struct {
-	wake chan struct{} // 1-buffered: unverify wakes the job
+	wake core.Wake // unverify wakes the job
 
 	mu  sync.Mutex
 	row noticeRow // the row in memory, once loaded
@@ -144,7 +144,7 @@ type noticeState struct {
 }
 
 func newNoticeState() *noticeState {
-	return &noticeState{wake: make(chan struct{}, 1), out: noticeOutcome{status: noticePending}}
+	return &noticeState{wake: core.NewWake(), out: noticeOutcome{status: noticePending}}
 }
 
 // noticeRoutes is the notice item's Item.Routes (ADR 0021 §3): its own route, so its failures
@@ -153,7 +153,8 @@ func newNoticeState() *noticeState {
 //nolint:gochecknoglobals // shared by every item, never written
 var noticeRoutes = []actionq.Route{routeNotice}
 
-// noticeJob is the job comparing the wanted state every noticeTick and on a wake.
+// noticeJob is the job comparing the wanted state every noticeTick and on a wake, which doesn't move the
+// ticks: no core.Loop.
 func (s *Module) noticeJob() core.Job {
 	return core.Job{Name: "notice", Run: func(ctx context.Context) error {
 		t := time.NewTicker(noticeTick)
@@ -312,10 +313,7 @@ func (s *Module) unverifyNotice() {
 	n.settled, n.verified, n.retryAt = false, false, time.Time{}
 	n.gen++
 	n.mu.Unlock()
-	select {
-	case n.wake <- struct{}{}:
-	default:
-	}
+	n.wake.Signal()
 }
 
 // Listen implements core.Listener: deletes naming the notice, and a new session, unverify it.

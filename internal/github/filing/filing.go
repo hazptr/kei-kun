@@ -186,10 +186,10 @@ type Service struct {
 	// reading one while the forms are read.
 	changing chan struct{}
 	reading  chan struct{}
-	wake     chan struct{}
+	wake     core.Wake                                                   // the job's
 	bound    func(context.Context) (context.Context, context.CancelFunc) // db.Bound; tests of a queue on the lock have none
 	// submitted wakes the send job.
-	submitted chan struct{}
+	submitted core.Wake
 	// readForms asks the job for the forms now, whenever they were read last.
 	readForms atomic.Bool
 
@@ -222,8 +222,8 @@ type readFailure struct {
 // New returns the service.
 func New(d Deps) *Service {
 	s := &Service{
-		Deps: d, bound: db.Bound, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
-		submitted: make(chan struct{}, 1), reads: map[int64]readFailure{}, silent: map[int64]readFailure{}, cards: map[int64]*card{},
+		Deps: d, bound: db.Bound, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: core.NewWake(),
+		submitted: core.NewWake(), reads: map[int64]readFailure{}, silent: map[int64]readFailure{}, cards: map[int64]*card{},
 	}
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s
@@ -237,12 +237,7 @@ func (s *Service) EnterShadow() { s.inShadow = true }
 func (s *Service) Job() core.Job { return core.Job{Name: "filing", Run: s.run} }
 
 // kick wakes the job.
-func (s *Service) kick() {
-	select {
-	case s.wake <- struct{}{}:
-	default: // awake already
-	}
-}
+func (s *Service) kick() { s.wake.Signal() }
 
 // hold takes turn, one of the service's one-token channels, and returns what gives it back.
 func hold(ctx context.Context, turn chan struct{}) (release func(), err error) {
@@ -270,24 +265,10 @@ func (s *Service) run(ctx context.Context) error {
 		return err
 	}
 	var due schedule
-	for {
+	return core.Loop(ctx, s.wake, func(ctx context.Context) (time.Duration, error) {
 		next, err := s.step(ctx, &due)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // the end of the run is no failure
-		}
-		if err != nil {
-			return err // the database's: the host starts the job again
-		}
-		t := time.NewTimer(max(next.Sub(s.Now()), time.Second))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return nil
-		case <-s.wake:
-			t.Stop()
-		case <-t.C:
-		}
-	}
+		return max(next.Sub(s.Now()), time.Second), err
+	})
 }
 
 // step does what is due and returns when to come back. An error is the database's.

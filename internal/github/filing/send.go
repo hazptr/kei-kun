@@ -57,34 +57,15 @@ type sender struct {
 func (s *Service) SendJob() core.Job { return core.Job{Name: "filing-send", Run: s.runSend} }
 
 func (s *Service) runSend(ctx context.Context) error {
-	st := sender{posted: map[time.Duration]time.Time{}}
-	for {
+	st := sender{posted: map[time.Duration]time.Time{}} // a new one after an error too, which looks for what was being sent
+	return core.Loop(ctx, s.submitted, func(ctx context.Context) (time.Duration, error) {
 		next, err := s.sendStep(ctx, &st)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // the end of the run is no failure
-		}
-		if err != nil {
-			return err // the database's: the host starts the job again, which looks for what was being sent
-		}
-		t := time.NewTimer(max(next.Sub(s.Now()), 0))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return nil
-		case <-s.submitted:
-			t.Stop()
-		case <-t.C:
-		}
-	}
+		return next.Sub(s.Now()), err
+	})
 }
 
 // kickSend wakes the send job.
-func (s *Service) kickSend() {
-	select {
-	case s.submitted <- struct{}{}:
-	default: // awake already
-	}
-}
+func (s *Service) kickSend() { s.submitted.Signal() }
 
 // sendStep does what is due, at most one look and one issue, and returns when to come back. An error
 // is the database's.

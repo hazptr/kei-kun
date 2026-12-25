@@ -353,6 +353,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Write to Discord | An `actionq` queue with limits by count and bytes, run as a job and drained at shutdown. | [`queueConfig`](../internal/sticky/item.go), [`enqueue`](../internal/sticky/item.go), [`Drain`](../internal/sticky/sticky.go) |
 | Post to the mod log | `logpost`, never REST. | [`Enqueue`](../internal/logpost/logpost.go) |
 | Work on a schedule | `core.Every`. | [`Every`](../internal/core/job.go), [`Jobs`](../internal/autoresp/autoresp.go) |
+| Work when something is due | `core.Loop` in the job's `Run`: the step returns its wait, and a `core.Wake` ends one early. | [`Loop`](../internal/core/job.go), [`unbanLoop`](../internal/mod/expiry.go) |
 | Say what Shadow would do | Record it in the shadow log; a chain step then returns `core.Pass`. | [`wouldLocked`](../internal/sticky/sticky.go) |
 | Change a record | Clean the input and collect every refusal; then one transaction checks the limits and the version, and writes. | [`clean`](../internal/autoresp/rules.go), [`create`](../internal/autoresp/rules.go), [`change`](../internal/autoresp/rules.go) |
 | Keep a copy in memory | One writer. Reload after the commit, on a context the browser can't cancel. | [`write`](../internal/autoresp/autoresp.go), [`load`](../internal/autoresp/autoresp.go) |

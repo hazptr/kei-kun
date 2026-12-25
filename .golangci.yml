@@ -118,6 +118,7 @@ linters:
         - .Errorf(
         - core.Err # the Err… constructors build a FieldError, nothing to wrap
         - core.TextError(
+        - core.Loop( # returns the error of the caller's own step
         - errors.New(
         - errors.Unwrap(
         - errors.Join(

@@ -185,8 +185,8 @@ Checked in review, except where noted:
   - run database statements, reads and writes, on a context from `db.Bound(ctx)`: one deadline of
     `db.HandlerTimeout` (2 s) for all of one handler call's statements together;
   - hand work off without blocking: `logpost.Enqueue`/`EnqueueEdit`, `actionq.Queue.Enqueue`
-    (anti-spam's actions), a non-blocking send on a 1-buffered wake channel (`cmdsync`,
-    `binding.Guard`).
+    (anti-spam's actions), a `core.Wake`'s `Signal`, or a non-blocking send on a 1-buffered
+    channel (`cmdsync`, `binding.Guard`).
 
   It may not call Discord REST (any method whose last parameter is `...rest.RequestOpt`), make an
   outbound HTTP request, sleep, wait on a channel, semaphore or lock held across I/O, or wait for

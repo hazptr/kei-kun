@@ -134,7 +134,7 @@ type Module struct {
 	logs    func() []snowflake.ID // Deps.LogChannels
 	global  actionq.GlobalLimit   // nil: never waits for it
 	locks   *banlock.Locks
-	woken   chan struct{} // holds one token: the unban loop should look again
+	woken   core.Wake // the unban loop should look again
 	section Section
 	once    *onceStore // the dashboard's actions about a person, by their dialog's ID
 	now     func() time.Time
@@ -239,7 +239,7 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", "mod"))
 	return &Module{
 		settings: d.Settings, guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
-		locales: d.Locales, posts: d.Posts, shared: d.Shared, logs: d.LogChannels, global: d.Global, locks: d.BanLocks, woken: make(chan struct{}, 1),
+		locales: d.Locales, posts: d.Posts, shared: d.Shared, logs: d.LogChannels, global: d.Global, locks: d.BanLocks, woken: core.NewWake(),
 		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(),
 		savedQueue: actionq.New(savedConfig(d.Global), d.Now, log), savedSize: memsize.New().Of, prefix: d.Prefix, prefixFix: d.PrefixFix,

@@ -1399,3 +1399,27 @@ func TestNoticeRowWriteFails(t *testing.T) {
 		}
 	})
 }
+
+// TestNoticeRhythm: a wake-up between two ticks has the job compare at once and doesn't move the next tick.
+func TestNoticeRhythm(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newNoticeEnv(t, noticeOpts{})
+		e.advance(noticeTick / 2)
+		n := len(e.rest.Calls())
+		e.m.unverifyNotice()
+		synctest.Wait()
+		if got := e.methods(n); len(got) != 1 {
+			t.Fatalf("woken: %q, want one read", got)
+		}
+		e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
+		e.advance(noticeTick/2 - time.Nanosecond)
+		if n := len(e.writes()); n != 1 {
+			t.Errorf("%d writes before the tick, want the post alone", n)
+		}
+		e.advance(time.Nanosecond)
+		if n := len(e.writes()); n != 2 {
+			t.Errorf("%d writes at the tick, want the edit too", n)
+		}
+	})
+}

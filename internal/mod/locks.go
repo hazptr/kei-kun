@@ -390,20 +390,15 @@ type lockDesk struct {
 	mu      sync.Mutex
 	busy    map[snowflake.ID]bool // the channels queued or at work
 	waiting map[int64]chan channelAction
-	woken   chan struct{} // holds one token
+	woken   core.Wake
 }
 
 func newLockDesk() *lockDesk {
-	return &lockDesk{busy: map[snowflake.ID]bool{}, waiting: map[int64]chan channelAction{}, woken: make(chan struct{}, 1)}
+	return &lockDesk{busy: map[snowflake.ID]bool{}, waiting: map[int64]chan channelAction{}, woken: core.NewWake()}
 }
 
 // signal wakes the feeder.
-func (d *lockDesk) signal() {
-	select {
-	case d.woken <- struct{}{}:
-	default: // one is waiting already
-	}
-}
+func (d *lockDesk) signal() { d.woken.Signal() }
 
 // await is where the result of the action id comes, until forget.
 func (d *lockDesk) await(id int64) <-chan channelAction {

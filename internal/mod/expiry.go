@@ -39,26 +39,7 @@ const (
 // unbanLoop ends temporary bans. Due bans of a downtime, or of a time with the module Off, end at
 // once.
 func (m *Module) unbanLoop(ctx context.Context) error {
-	for ctx.Err() == nil {
-		wait, err := m.unbanStep(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil //nolint:nilerr // a stop, not a failure
-			}
-			return err
-		}
-		if wait <= 0 {
-			continue
-		}
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-		case <-m.woken:
-		case <-t.C:
-		}
-		t.Stop()
-	}
-	return nil
+	return core.Loop(ctx, m.woken, m.unbanStep)
 }
 
 // unbanStep looks at one row, if one is due, and returns how long to wait for the next step.
@@ -222,12 +203,7 @@ func caseText(number int) (known, text string) {
 }
 
 // signal wakes the loop: a row's wake_at may have come closer.
-func (m *Module) signal() {
-	select {
-	case m.woken <- struct{}{}:
-	default: // one is waiting already
-	}
-}
+func (m *Module) signal() { m.woken.Signal() }
 
 // wake has the loop look at user's pending row at once; without it the row's own time comes.
 func (m *Module) wake(ctx context.Context, user snowflake.ID) {
