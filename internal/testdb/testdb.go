@@ -43,8 +43,8 @@ const (
 )
 
 const (
-	// setupTimeout bounds creating and dropping one test's database or schema.
-	setupTimeout = 30 * time.Second
+	// setupTimeout bounds creating and dropping one test's database or schema, on a busy machine too.
+	setupTimeout = 3 * time.Minute
 	// templateTimeout bounds the wait for the template: every migration, on a busy machine, in
 	// this process or another.
 	templateTimeout = 5 * time.Minute
