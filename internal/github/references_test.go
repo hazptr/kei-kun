@@ -97,7 +97,10 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	}
 	h.client.Caches.AddChannel(th)
 	dc := Discord{Access: testAccess(t), REST: h.rest, Caches: h.client.Caches}
-	h.m = New(sh.set, sh.pool, testGuild, sh.c, "tok", nil, extissues.New(), dc, nil, &h.would, sh.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(Deps{
+		Settings: sh.set, Pool: sh.pool, GuildID: testGuild, Client: sh.c, Token: "tok", Issues: extissues.New(), Discord: dc,
+		Would: &h.would, Now: sh.clk.now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+	})
 	return h
 }
 
@@ -579,7 +582,11 @@ func TestReferencesOff(t *testing.T) {
 			t.Errorf("%s: queued %+v", name, got)
 		}
 	}
-	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{Caches: h.client.Caches}, nil, &shadowlogtest.Log{}, h.clk.now, slog.New(slog.DiscardHandler))
+	noToken := New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Issues: extissues.New(),
+		Discord: Discord{Caches: h.client.Caches}, Would: &shadowlogtest.Log{}, Now: h.clk.now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
 	if v, err := noToken.OnMessage(h.ctx, &core.Message{Event: discordtest.GuildMessage(h.client, msg)}); v != core.Pass || err != nil {
 		t.Errorf("no token: %v, %v", v, err)
@@ -793,8 +800,11 @@ func TestReferencesHungDatabase(t *testing.T) {
 		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOff}}
 		s.References, s.ReferenceChannels = true, []snowflake.ID{refsA}
 		c := discordtest.Client(&discordtest.Rest{})
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
-			nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
+		m := New(Deps{
+			Settings: core.Fixed(s), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+			Discord: Discord{Access: testAccess(t), Caches: c.Caches}, Would: &shadowlogtest.Log{}, Now: time.Now,
+			Log: slog.New(slog.DiscardHandler),
+		})
 		m.stepDB = hungDB{}
 		msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
 		start := time.Now()

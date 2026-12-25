@@ -106,15 +106,25 @@ var (
 	_ core.Permissioned = (*Module)(nil)
 )
 
-// New returns the module for guild. idx is the extension index; r sends posts and chans finds
-// channels (the client's REST API and caches); locales picks an answer's language; would
-// keeps what Shadow would post; now is the clock.
-func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, idx index, r poster,
-	chans channelCache, locales answerLocales, would shadowLog, now func() time.Time, log *slog.Logger,
-) *Module {
+// Deps are what the module works with.
+type Deps struct {
+	Settings core.Source[Settings]
+	Pool     *pgxpool.Pool
+	GuildID  snowflake.ID
+	Index    index
+	REST     poster // sends the posts
+	Caches   channelCache
+	Locales  answerLocales // picks an answer's language
+	Would    shadowLog     // keeps what Shadow would post
+	Now      func() time.Time
+	Log      *slog.Logger
+}
+
+// New returns the module.
+func New(d Deps) *Module {
 	return &Module{
-		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, locales: locales, would: would, now: now,
-		kept: newKeptPosts(), bound: db.Bound,
+		settings: d.Settings, pool: d.Pool, guild: d.GuildID, idx: d.Index, rest: d.REST, chans: d.Caches, locales: d.Locales,
+		would: d.Would, now: d.Now, kept: newKeptPosts(), bound: db.Bound,
 		handoffCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, handoffBudget)
 		},
@@ -124,7 +134,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 		callCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, sendTimeout)
 		},
-		log: log.With(slog.String("module", Name)),
+		log: d.Log.With(slog.String("module", Name)),
 	}
 }
 

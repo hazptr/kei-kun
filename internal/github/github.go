@@ -154,28 +154,40 @@ var (
 // answers of /issue search do. Fixed whatever the settings.
 const Permissions = posthere.Permissions | discord.PermissionReadMessageHistory
 
-// New returns the module for guild. client is GitHub's API (NewClient with token); token is
-// the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
-// lists the extensions hints match (§8; extindex.Service), and issues is where their open
-// issues are published, for the hints and for other features. dc is Discord, for
-// the references' replies. fil is the filing half (ADR 0026), nil in tests without it. would keeps
-// what Shadow and the trials would send. now is the clock.
-func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	catalog Catalog, issues *extissues.Service, dc Discord, fil *filing.Service, would shadowLog, now func() time.Time, log *slog.Logger,
-) *Module {
-	log = log.With(slog.String("module", "github"))
+// Deps are what the module works with.
+type Deps struct {
+	Settings core.Source[Settings]
+	Pool     *pgxpool.Pool
+	GuildID  snowflake.ID
+	Client   *Client // GitHub's API (NewClient with Token)
+	// Token is the GitHub token, "" when none is configured: the module then requests nothing (§3).
+	Token string
+	// Catalog lists the extensions hints match (§8; extindex.Service).
+	Catalog Catalog
+	// Issues is where the extensions' open issues are published, for the hints and for other features.
+	Issues  *extissues.Service
+	Discord Discord         // for the references' replies
+	Filing  *filing.Service // the filing half (ADR 0026), nil in tests without it
+	Would   shadowLog       // keeps what Shadow and the trials would send
+	Now     func() time.Time
+	Log     *slog.Logger
+}
+
+// New returns the module.
+func New(d Deps) *Module {
+	log := d.Log.With(slog.String("module", "github"))
 	m := &Module{
-		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, would: would, now: now,
-		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
-		postHere: dc.PostHere.Poster("github", "/post", posthere.Options{}),
-		limits:   newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
+		settings: d.Settings, pool: d.Pool, guild: d.GuildID, client: d.Client, token: d.Token, catalogSrc: d.Catalog, issues: d.Issues,
+		would: d.Would, now: d.Now, log: log, discord: d.Discord, queue: actionq.New(replyConfig(d.Discord.Global), d.Now, log), size: memsize.New().Of,
+		postHere: d.Discord.PostHere.Poster("github", "/post", posthere.Options{}),
+		limits:   newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: d.Pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
 		catalogBudget: catalogBudget,
 		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
-		live: newLookups(), queryFails: map[string]int{}, fixFailed: map[snowflake.ID]time.Time{}, filing: fil,
+		live: newLookups(), queryFails: map[string]int{}, fixFailed: map[snowflake.ID]time.Time{}, filing: d.Filing,
 	}
 	m.resolve = m.Lookup
 	return m

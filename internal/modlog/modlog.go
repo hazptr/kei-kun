@@ -87,18 +87,30 @@ var (
 // for who acted and why. Its posts and transcripts need logpost's.
 const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditLog
 
-// New returns the module. native says who posts what is done outside the bot; now is the clock; pages is what the dashboard section reads through;
-// copies is what the attachment copies run on.
-func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	c caches, self identity, native core.NativeCases, now func() time.Time, pages Pages, copies CopyConfig, log *slog.Logger,
-) *Module {
+// Deps are what the module works with.
+type Deps struct {
+	Settings core.Source[Settings]
+	Shared   core.Source[core.Shared]
+	DB       db.DBTX
+	Posts    poster
+	Caches   caches
+	Self     identity
+	Native   core.NativeCases // says who posts what is done outside the bot
+	Pages    Pages            // what the dashboard section reads through
+	Copies   CopyConfig       // what the attachment copies run on
+	Now      func() time.Time
+	Log      *slog.Logger
+}
+
+// New returns the module.
+func New(d Deps) *Module {
 	s := &Module{
-		settings: settings, shared: shared, db: q, posts: posts, caches: c,
+		settings: d.Settings, shared: d.Shared, db: d.DB, posts: d.Posts, caches: d.Caches,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
-		self: self, native: native, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
-		log: log.With(slog.String("module", Name)),
+		self: d.Self, native: d.Native, now: d.Now, pause: pauseBetweenBatches, batch: purgeBatch, pages: d.Pages,
+		log: d.Log.With(slog.String("module", Name)),
 	}
-	s.copies = newCopier(s, copies)
+	s.copies = newCopier(s, d.Copies)
 	return s
 }
 

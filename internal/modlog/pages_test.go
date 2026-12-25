@@ -72,8 +72,11 @@ func pagesModule(tb testing.TB, pool *pgxpool.Pool, set Settings, n namer) *Modu
 		q = pool
 		read = func(ctx context.Context, fn func(db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	}
-	return New(core.Fixed(baseConfig().Channels.in(set)), baseConfig().Channels.shared(), q, logpost.New(r, clock, log),
-		c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID, Read: read, People: n}, CopyConfig{}, log)
+	return New(Deps{
+		Settings: core.Fixed(baseConfig().Channels.in(set)), Shared: baseConfig().Channels.shared(), DB: q,
+		Posts: logpost.New(r, clock, log), Caches: c.Caches, Self: c, Native: nativeCases(false), Now: clock,
+		Pages: Pages{GuildID: guildID, Read: read, People: n}, Log: log,
+	})
 }
 
 // serve sends GET path?query to m's section and returns the recorder, and the error a typed
@@ -611,8 +614,11 @@ func TestChannels(t *testing.T) {
 		addChannel(t, c, js)
 	}
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(baseConfig().Channels.in(Settings{IgnoredChannels: []snowflake.ID{ignoredCh}})), baseConfig().Channels.shared(),
-		discardDB{}, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID}, CopyConfig{}, log)
+	m := New(Deps{
+		Settings: core.Fixed(baseConfig().Channels.in(Settings{IgnoredChannels: []snowflake.ID{ignoredCh}})),
+		Shared:   baseConfig().Channels.shared(), DB: discardDB{}, Posts: logpost.New(r, clock, log), Caches: c.Caches, Self: c,
+		Native: nativeCases(false), Now: clock, Pages: Pages{GuildID: guildID}, Log: log,
+	})
 	w, err := serve(t, m, PathChannels, "")
 	if err != nil {
 		t.Fatal(err)

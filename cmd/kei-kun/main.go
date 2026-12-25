@@ -546,14 +546,19 @@ func nativeCases(moderation built) core.NativeCases {
 // modlogModule is the modlog module; native says who posts what is done outside the bot.
 func modlogModule(fb *featureBuild, d featureDeps, native core.NativeCases) built {
 	return fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
-		return modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
-			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs, Locales: d.pick}, modlog.CopyConfig{
+		return modlog.New(modlog.Deps{
+			Settings: d.set.modlog.src, Shared: d.set.shared.src, DB: d.pool, Posts: out.posts, Caches: d.client.Caches,
+			Self: botSelf{d.client}, Native: native, Now: time.Now,
+			Pages: modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs, Locales: d.pick},
+			Copies: modlog.CopyConfig{
 				DB: d.pool, Dashboard: d.cfg.Dashboard.BaseURL,
 				OnSince: func(ctx context.Context) (time.Time, error) {
 					return d.set.registry.Since(ctx, "modlog", modlog.KeyAttachmentCopies)
 				},
 				Fetch: cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: copyDownload, RetryWait: copyRetryWait}),
-			}, d.log)
+			},
+			Log: d.log,
+		})
 	})
 }
 
@@ -623,8 +628,10 @@ func welcomeModule(fb *featureBuild, d featureDeps, texts tagtext.Source) built 
 // extannounceModule is the extension announcements module.
 func extannounceModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(extannounce.Name, d.set.extannounce.problems, func(out discordOut) core.Module {
-		return extannounce.New(d.set.extannounce.src, d.pool, d.guild, d.idx, out.rest, d.client.Caches, d.pick,
-			d.shadow.For(extannounce.Name), time.Now, d.log)
+		return extannounce.New(extannounce.Deps{
+			Settings: d.set.extannounce.src, Pool: d.pool, GuildID: d.guild, Index: d.idx, REST: out.rest, Caches: d.client.Caches,
+			Locales: d.pick, Would: d.shadow.For(extannounce.Name), Now: time.Now, Log: d.log,
+		})
 	})
 }
 
@@ -642,8 +649,11 @@ func githubModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature("github", d.set.github.problems, func(out discordOut) core.Module {
 		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
 		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
-		return github.New(d.set.github.src, d.pool, d.guild, gc, d.cfg.GitHubToken, d.idx, d.issues, dc, filingService(fb, d, out),
-			d.shadow.For("github"), time.Now, d.log)
+		return github.New(github.Deps{
+			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: gc, Token: d.cfg.GitHubToken, Catalog: d.idx,
+			Issues: d.issues, Discord: dc, Filing: filingService(fb, d, out), Would: d.shadow.For("github"), Now: time.Now,
+			Log: d.log,
+		})
 	})
 }
 

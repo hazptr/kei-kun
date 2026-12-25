@@ -149,7 +149,10 @@ func TestScaleIssueSearch(t *testing.T) {
 	for i := range scaleRepos {
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Alias: fmt.Sprintf("r%d", i), Match: MatchOn})
 	}
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: core.Fixed(s), Pool: pool, GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+		Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+	})
 	queries := []struct{ name, query, repo, state string }{
 		{"one letter", "a", "", ""},
 		{"one letter, all", "e", "r9", "all"},
@@ -261,8 +264,10 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Match: MatchOn})
 	}
 	exts, cut := boundExts(scaleCatalog())
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, time.Now,
-		slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: core.Fixed(s), Pool: pool, GuildID: testGuild, Token: "tok", Catalog: &fakeCatalog{exts: exts, cut: cut},
+		Issues: extissues.New(), Would: &shadowlogtest.Log{}, Now: time.Now, Log: slog.New(slog.DiscardHandler),
+	})
 	before := heapAfterGC()
 	start := time.Now()
 	if err := m.catalogRun(t.Context()); err != nil {
@@ -362,8 +367,10 @@ func TestScaleCatalogFixed(t *testing.T) { //nolint:paralleltest // measures the
 	s.Hints, s.HintFixedDays = HintsOn, 0
 	set := &liveSettings{}
 	set.set(s)
-	m := New(set, pool, testGuild, nil, "tok", cat, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, func() time.Time { return now },
-		slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: set, Pool: pool, GuildID: testGuild, Token: "tok", Catalog: cat, Issues: extissues.New(),
+		Would: &shadowlogtest.Log{}, Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler),
+	})
 	build := func(days int) (uint64, time.Duration) {
 		s.HintFixedDays = days
 		set.set(s)

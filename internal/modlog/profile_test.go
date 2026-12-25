@@ -211,8 +211,11 @@ func profileModule(tb testing.TB, pool *pgxpool.Pool, cs caseFinder, n namer) (*
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(baseConfig().Channels.in(DefaultSettings())), baseConfig().Channels.shared(), pool,
-		logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{GuildID: guildID, Read: readOn(pool), People: n, Cases: cs}, CopyConfig{DB: pool}, log)
+	m := New(Deps{
+		Settings: core.Fixed(baseConfig().Channels.in(DefaultSettings())), Shared: baseConfig().Channels.shared(), DB: pool,
+		Posts: logpost.New(r, clock, log), Caches: c.Caches, Self: c, Native: nativeCases(false), Now: clock,
+		Pages: Pages{GuildID: guildID, Read: readOn(pool), People: n, Cases: cs}, Copies: CopyConfig{DB: pool}, Log: log,
+	})
 	return m, c
 }
 

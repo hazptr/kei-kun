@@ -114,11 +114,15 @@ func newCopyHarness(tb testing.TB) *copyHarness {
 	addChannels(tb, c)
 	at := clock()
 	pages := Pages{GuildID: guildID, Read: readOn(pool), People: &fakeNamer{}, Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}}
-	m := New(set, cfg.Channels.shared(), pool, posts, c.Caches, c, nativeCases(false), func() time.Time { return at },
-		pages, CopyConfig{
+	m := New(Deps{
+		Settings: set, Shared: cfg.Channels.shared(), DB: pool, Posts: posts, Caches: c.Caches, Self: c,
+		Native: nativeCases(false), Now: func() time.Time { return at }, Pages: pages,
+		Copies: CopyConfig{
 			DB: pool, Fetch: cdn, Dashboard: "https://bot.example",
 			OnSince: func(context.Context) (time.Time, error) { return time.Time{}, nil },
-		}, log)
+		},
+		Log: log,
+	})
 	m.copies.free = func(context.Context) (int64, error) { return 100 << 30, nil }
 	m.copies.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	m.pause = func(ctx context.Context) error { return ctx.Err() }
@@ -678,8 +682,11 @@ func TestCreateOneStatement(t *testing.T) {
 	set := DefaultSettings()
 	set.AttachmentCopies = true
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(set), baseConfig().Channels.shared(), q, logpost.New(r, clock, log), c.Caches, c, nativeCases(false),
-		clock, Pages{}, CopyConfig{Dashboard: "https://bot.example"}, log)
+	m := New(Deps{
+		Settings: core.Fixed(set), Shared: baseConfig().Channels.shared(), DB: q, Posts: logpost.New(r, clock, log),
+		Caches: c.Caches, Self: c, Native: nativeCases(false), Now: clock, Copies: CopyConfig{Dashboard: "https://bot.example"},
+		Log: log,
+	})
 	msg := message(1, chanA, "x")
 	for i := range 10 {
 		msg.Attachments = append(msg.Attachments, discord.Attachment{ID: snowflake.ID(i + 1), URL: "x"})

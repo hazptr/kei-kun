@@ -80,9 +80,11 @@ func TestReferencesExpireWhilePaused(t *testing.T) {
 		rest := &discordtest.Rest{}
 		c := discordtest.Client(rest)
 		g := &bubbleGlobal{until: time.Now().Add(10 * time.Minute)} // set before the workers read it
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(),
-			Discord{Access: testAccess(t), REST: rest, Caches: c.Caches, Global: g}, nil, &shadowlogtest.Log{}, time.Now,
-			slog.New(slog.DiscardHandler))
+		m := New(Deps{
+			Settings: core.Fixed(s), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+			Discord: Discord{Access: testAccess(t), REST: rest, Caches: c.Caches, Global: g}, Would: &shadowlogtest.Log{},
+			Now: time.Now, Log: slog.New(slog.DiscardHandler),
+		})
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { _ = m.queue.Job().Run(ctx); close(done) }()

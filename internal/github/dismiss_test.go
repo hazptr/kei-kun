@@ -413,8 +413,11 @@ func TestDismissSlowDatabase(t *testing.T) {
 				s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
 				r := &discordtest.Rest{}
 				c := discordtest.Client(r)
-				m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
-					nil, &shadowlogtest.Log{}, time.Now, slog.New(slog.DiscardHandler))
+				m := New(Deps{
+					Settings: core.Fixed(s), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+					Discord: Discord{Access: testAccess(t), REST: r, Caches: c.Caches}, Would: &shadowlogtest.Log{}, Now: time.Now,
+					Log: slog.New(slog.DiscardHandler),
+				})
 				m.stepDB = pool
 				id := dismissID(member, hintThread)
 				start := time.Now()

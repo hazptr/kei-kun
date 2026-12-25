@@ -167,8 +167,11 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 				posts := logpost.New(r, clock, log)
 				addChannels(t, c)
 				cfg := baseConfig()
-				m := New(core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
-					cfg.Channels.shared(), fast, posts, c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+				m := New(Deps{
+					Settings: core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
+					Shared:   cfg.Channels.shared(), DB: fast, Posts: posts, Caches: c.Caches, Self: c, Native: nativeCases(false),
+					Now: clock, Log: log,
+				})
 				d := newDispatcher(t, guildID, m, posts, log)
 				start := time.Now()
 				d.OnEvent(tc.ev(c))
@@ -194,8 +197,11 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 				posts := logpost.New(r, clock, log)
 				addChannels(t, c)
 				cfg := baseConfig()
-				m := New(core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
-					cfg.Channels.shared(), hung, posts, c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+				m := New(Deps{
+					Settings: core.Fixed(cfg.Channels.in(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL})),
+					Shared:   cfg.Channels.shared(), DB: hung, Posts: posts, Caches: c.Caches, Self: c, Native: nativeCases(false),
+					Now: clock, Log: log,
+				})
 				d := newDispatcher(t, guildID, m, posts, log)
 				ev := tc.ev(c)
 

@@ -122,11 +122,15 @@ func TestSimilarExtension(t *testing.T) {
 		return s
 	}
 	set.set(conf(MatchOn))
-	m := New(set, pool, testGuild, nil, "tok", &fakeCatalog{exts: []extmatch.Extension{
-		{Pkg: "example.scans", Names: []string{"Example Scans"}},
-		{Pkg: "example.reader", Names: []string{"Other Reader"}},
-		{Pkg: "example.third", Names: []string{"Third Site"}},
-	}}, issues, Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: set, Pool: pool, GuildID: testGuild, Token: "tok",
+		Catalog: &fakeCatalog{exts: []extmatch.Extension{
+			{Pkg: "example.scans", Names: []string{"Example Scans"}},
+			{Pkg: "example.reader", Names: []string{"Other Reader"}},
+			{Pkg: "example.third", Names: []string{"Third Site"}},
+		}},
+		Issues: issues, Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+	})
 	s := NewSimilar(set, issues, testGuild, "tok")
 	const title = "chapters don't load"
 	scans := "### Extension\n\nExample Scans\n\n### Steps\n\nOther Reader works"

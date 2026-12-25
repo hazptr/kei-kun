@@ -158,14 +158,20 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(h.ix, nil, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, log)
+	h.m = New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
+		Would: &h.would, Now: h.clock.now, Log: log,
+	})
 }
 
 // invalidIndex builds the index as main does while the extensions group is invalid.
 func (h *harness) invalidIndex() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(nil, []core.Problem{core.NoStatus()}, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, &h.would, h.clock.now, log)
+	h.m = New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
+		Would: &h.would, Now: h.clock.now, Log: log,
+	})
 }
 
 // step moves the clock by d, then runs the index's poll and the module's run once each, as

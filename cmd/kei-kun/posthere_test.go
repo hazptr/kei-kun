@@ -120,7 +120,10 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 			Caches: client.Caches, REST: client.Rest, Self: client, Locales: pick, Would: &shadowlogtest.Log{}, People: ppl,
 			HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts, CardTimeout: drawTime, Now: now, Log: log,
 		})},
-		noJobs{github.New(core.Fixed(gh), pool, guild, nil, "tok", nil, extissues.New(), github.Discord{PostHere: posts}, nil, &shadowlogtest.Log{}, now, log)},
+		noJobs{github.New(github.Deps{
+			Settings: core.Fixed(gh), Pool: pool, GuildID: guild, Token: "tok", Issues: extissues.New(),
+			Discord: github.Discord{PostHere: posts}, Would: &shadowlogtest.Log{}, Now: now, Log: log,
+		})},
 		noJobs{extlookup.New(core.Fixed(extlookup.Settings{Answers: posthere.Public}), idx, pool, extissues.New(), posts)},
 	); err != nil {
 		t.Fatal(err)

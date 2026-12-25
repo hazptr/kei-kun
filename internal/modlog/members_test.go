@@ -384,8 +384,10 @@ func TestAuditBeforeReady(t *testing.T) {
 	c := discordtest.Client(r)
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, clock, log)
-	m := New(core.Fixed(baseConfig().Channels.in(Settings{CacheTTL: time.Hour})), baseConfig().Channels.shared(), testdb.Pool(t), posts,
-		c.Caches, noSelf{}, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+	m := New(Deps{
+		Settings: core.Fixed(baseConfig().Channels.in(Settings{CacheTTL: time.Hour})), Shared: baseConfig().Channels.shared(),
+		DB: testdb.Pool(t), Posts: posts, Caches: c.Caches, Self: noSelf{}, Native: nativeCases(false), Now: clock, Log: log,
+	})
 	target := authorID
 	entry := discord.AuditLogEntry{ID: snowflake.New(sentAt(100)), ActionType: discord.AuditLogEventMemberKick, TargetID: &target}
 	if err := m.onAudit(t.Context(), discordtest.AuditLogEntry(c, guildID, entry)); err != nil {

@@ -80,8 +80,11 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	e.set.set(searchSettings())
 	e.rest = &discordtest.Rest{}
 	e.client = discordtest.Client(e.rest)
-	e.m = New(e.set, e.pool, testGuild, nil, token, nil, extissues.New(), Discord{PostHere: postheretest.New(t, e.client, nil, e.clk.now)}, nil,
-		&shadowlogtest.Log{}, e.clk.now, slog.New(slog.DiscardHandler))
+	e.m = New(Deps{
+		Settings: e.set, Pool: e.pool, GuildID: testGuild, Token: token, Issues: extissues.New(),
+		Discord: Discord{PostHere: postheretest.New(t, e.client, nil, e.clk.now)}, Would: &shadowlogtest.Log{}, Now: e.clk.now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
 		Access: hostAccess(t), Members: e.client.Caches,
@@ -303,7 +306,10 @@ func (e *searchEnv) seedApp() {
 
 func TestSearchCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: core.Fixed(searchSettings()), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+		Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+	})
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "issue" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {

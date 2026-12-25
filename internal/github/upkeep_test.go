@@ -427,7 +427,10 @@ func TestLookupRefused(t *testing.T) {
 	if _, ok, err := h.m.Lookup(h.ctx, "example-org/other", 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("rows not in use: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}
-	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, h.clk.now, h.m.log)
+	noToken := New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Issues: extissues.New(), Would: &shadowlogtest.Log{},
+		Now: h.clk.now, Log: h.m.log,
+	})
 	if _, ok, err := noToken.Lookup(h.ctx, appRepo, 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("no token: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}

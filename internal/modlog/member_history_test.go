@@ -336,7 +336,10 @@ func purger(tb testing.TB, pool db.DBTX, batch int32, pause func(context.Context
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	log := slog.New(slog.DiscardHandler)
-	m := New(core.Fixed(DefaultSettings()), core.Fixed(core.Shared{}), pool, logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{}, log)
+	m := New(Deps{
+		Settings: core.Fixed(DefaultSettings()), Shared: core.Fixed(core.Shared{}), DB: pool, Posts: logpost.New(r, clock, log),
+		Caches: c.Caches, Self: c, Native: nativeCases(false), Now: clock, Log: log,
+	})
 	m.batch, m.pause = batch, pause
 	return m
 }
@@ -411,8 +414,11 @@ func TestPurgeJobMemberEvents(t *testing.T) {
 	logs := &logRecorder{notify: make(chan slog.Record, 10)}
 	log := slog.New(logs)
 	ttl := 30 * 24 * time.Hour
-	m := New(core.Fixed(Settings{CacheTTL: time.Hour, LogTTL: 24 * time.Hour, MemberEventsTTL: ttl}), core.Fixed(core.Shared{}), pool,
-		logpost.New(r, clock, log), c.Caches, c, nativeCases(false), clock, Pages{}, CopyConfig{DB: pool}, log)
+	m := New(Deps{
+		Settings: core.Fixed(Settings{CacheTTL: time.Hour, LogTTL: 24 * time.Hour, MemberEventsTTL: ttl}),
+		Shared:   core.Fixed(core.Shared{}), DB: pool, Posts: logpost.New(r, clock, log), Caches: c.Caches, Self: c,
+		Native: nativeCases(false), Now: clock, Copies: CopyConfig{DB: pool}, Log: log,
+	})
 	seedMemberEvents(t, pool, 4, clock().Add(-ttl-time.Hour))
 	seedMemberEvents(t, pool, 2, clock().Add(-ttl+time.Hour))
 

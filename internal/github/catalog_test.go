@@ -298,7 +298,10 @@ func TestOpenIssuesNotOK(t *testing.T) {
 		t.Errorf("match off = %q", got)
 	}
 
-	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, extissues.New(), Discord{}, nil, &shadowlogtest.Log{}, h.clk.now, h.m.log)
+	noToken := New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Catalog: h.cat, Issues: extissues.New(),
+		Would: &shadowlogtest.Log{}, Now: h.clk.now, Log: h.m.log,
+	})
 	if jobs := noToken.Jobs(); len(jobs) != 0 { // nothing builds or publishes
 		t.Errorf("jobs without a token = %v", jobs)
 	}

@@ -116,7 +116,10 @@ func (h *hintsHarness) build() {
 	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
 	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
-	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, nil, &h.would, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(Deps{
+		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Token: "tok", Catalog: h.cat, Issues: extissues.New(),
+		Discord: dc, Would: &h.would, Now: h.clk.now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+	})
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
 
@@ -1157,8 +1160,11 @@ func memoryModule(tb testing.TB, hints HintMode) (*Module, *bot.Client, *shadowl
 	}
 	c.Caches.AddChannel(th)
 	would := &shadowlogtest.Log{}
-	m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(tb), Caches: c.Caches},
-		nil, would, time.Now, slog.New(slog.DiscardHandler))
+	m := New(Deps{
+		Settings: core.Fixed(s), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
+		Discord: Discord{Access: testAccess(tb), Caches: c.Caches}, Would: would, Now: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
 	snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")
 	m.issues.Publish(snap)
