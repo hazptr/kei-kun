@@ -60,8 +60,8 @@ type CopyConfig struct {
 
 // fetcher downloads one file (cdnfetch.Fetcher).
 type fetcher interface {
-	Fetch(ctx context.Context, rawURL string, maxSize int64, dst cdnfetch.Sink) error
-	FetchOnce(ctx context.Context, rawURL string, maxSize int64, dst cdnfetch.Sink) error
+	Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error)
+	FetchOnce(ctx context.Context, rawURL string, maxSize int64) ([]byte, error)
 }
 
 // copyJob is one file to copy.
@@ -305,13 +305,12 @@ func (c *copier) copyFile(ctx context.Context, j copyJob) error {
 
 // download fetches j and stores it. A failed download is recorded as one, and returned.
 func (c *copier) download(ctx context.Context, j copyJob, maxSize int64) error {
-	var b cdnfetch.Buffer
-	b.Grow(int(min(j.size, maxSize))) // Discord's size is the file's, so the buffer needn't grow by doubling
-	if c.fetchWebP(ctx, j, &b) {
+	b := c.fetchWebP(ctx, j)
+	if b != nil {
 		j.meta.Filename = strings.TrimSuffix(j.meta.Filename, path.Ext(j.meta.Filename)) + ".webp"
 	} else {
-		b.Buffer.Reset()
-		if err := c.cfg.Fetch.Fetch(ctx, j.url, maxSize, &b); err != nil {
+		var err error
+		if b, err = c.cfg.Fetch.Fetch(ctx, j.url, maxSize); err != nil {
 			switch {
 			case ctx.Err() != nil:
 				return fmt.Errorf("download: %w", err)
@@ -323,20 +322,27 @@ func (c *copier) download(ctx context.Context, j copyJob, maxSize int64) error {
 			return errors.Join(err, insertCopy(ctx, c.db, j.meta, CopyFailed, j.size))
 		}
 	}
-	if err := store(ctx, c.cfg.DB, j.meta, b.Bytes()); err != nil {
+	if err := store(ctx, c.cfg.DB, j.meta, b); err != nil {
 		return err
 	}
 	return c.trim(ctx)
 }
 
-// fetchWebP fetches a still PNG as WebP into b, and reports whether that is what to keep: not when it isn't
-// smaller than the file, the picture was scaled down, or the proxy doesn't answer with a WebP.
-func (c *copier) fetchWebP(ctx context.Context, j copyJob, b *cdnfetch.Buffer) bool {
-	if j.webp == "" || j.size < 2 || c.cfg.Fetch.FetchOnce(ctx, j.webp, j.size-1, b) != nil {
-		return false
+// fetchWebP is a still PNG as WebP, nil when the file itself is to keep: the WebP isn't smaller, the
+// picture was scaled down, or the proxy doesn't answer with a WebP.
+func (c *copier) fetchWebP(ctx context.Context, j copyJob) []byte {
+	if j.webp == "" || j.size < 2 {
+		return nil
 	}
-	img, err := webp.DecodeConfig(bytes.NewReader(b.Bytes()))
-	return err == nil && img.Width == j.width && img.Height == j.height
+	b, err := c.cfg.Fetch.FetchOnce(ctx, j.webp, j.size-1)
+	if err != nil {
+		return nil
+	}
+	img, err := webp.DecodeConfig(bytes.NewReader(b))
+	if err != nil || img.Width != j.width || img.Height != j.height {
+		return nil
+	}
+	return b
 }
 
 // room waits while the database's disk has less than diskFloor free: a full one loses messages. It ends

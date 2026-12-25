@@ -63,8 +63,8 @@ func (f *Files) Hang(started chan<- struct{}) {
 	f.wait = started
 }
 
-// Fetch writes the file at url to dst (cdnfetch.Fetcher).
-func (f *Files) Fetch(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
+// Fetch is the file at url (cdnfetch.Fetcher).
+func (f *Files) Fetch(ctx context.Context, url string, maxSize int64) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.wait != nil {
@@ -74,16 +74,15 @@ func (f *Files) Fetch(ctx context.Context, url string, maxSize int64, dst cdnfet
 	body, ok := f.held[url]
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err() //nolint:wrapcheck // a fake passing on the context's error
+		return nil, ctx.Err() //nolint:wrapcheck // a fake passing on the context's error
 	case f.fail != nil:
-		return f.fail
+		return nil, f.fail
 	case !ok:
-		return cdnfetch.ErrGone
+		return nil, cdnfetch.ErrGone
 	case int64(len(body)) > maxSize:
-		return cdnfetch.ErrTooLarge
+		return nil, cdnfetch.ErrTooLarge
 	}
-	_, err := dst.Write([]byte(body))
-	return err //nolint:wrapcheck // the buffer's own
+	return []byte(body), nil
 }
 
 // New is the service over c's REST with the shipped texts, its files files (nil: none) and its

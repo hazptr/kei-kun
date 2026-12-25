@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -37,7 +36,7 @@ type fakeCDN struct {
 	during func(url string) // called while a file downloads
 }
 
-func (f *fakeCDN) Fetch(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
+func (f *fakeCDN) Fetch(ctx context.Context, url string, maxSize int64) ([]byte, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, url)
 	body, ok := f.bodies[url]
@@ -48,20 +47,19 @@ func (f *fakeCDN) Fetch(ctx context.Context, url string, maxSize int64, dst cdnf
 	}
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return nil, ctx.Err()
 	case err != nil:
-		return err
+		return nil, err
 	case !ok:
-		return cdnfetch.ErrGone
+		return nil, cdnfetch.ErrGone
 	case int64(len(body)) > maxSize:
-		return cdnfetch.ErrTooLarge
+		return nil, cdnfetch.ErrTooLarge
 	}
-	_, err = dst.Write(body)
-	return err
+	return body, nil
 }
 
-func (f *fakeCDN) FetchOnce(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
-	return f.Fetch(ctx, url, maxSize, dst)
+func (f *fakeCDN) FetchOnce(ctx context.Context, url string, maxSize int64) ([]byte, error) {
+	return f.Fetch(ctx, url, maxSize)
 }
 
 func (f *fakeCDN) requests() int {
@@ -599,18 +597,17 @@ func TestEvictionOrder(t *testing.T) {
 // slowCDN holds every download until released.
 type slowCDN struct{ release chan struct{} }
 
-func (s slowCDN) Fetch(ctx context.Context, _ string, _ int64, dst cdnfetch.Sink) error {
+func (s slowCDN) Fetch(ctx context.Context, _ string, _ int64) ([]byte, error) {
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	case <-s.release:
 	}
-	_, err := io.Copy(dst, bytes.NewReader(pngBytes(1)))
-	return err
+	return pngBytes(1), nil
 }
 
-func (s slowCDN) FetchOnce(ctx context.Context, url string, maxSize int64, dst cdnfetch.Sink) error {
-	return s.Fetch(ctx, url, maxSize, dst)
+func (s slowCDN) FetchOnce(ctx context.Context, url string, maxSize int64) ([]byte, error) {
+	return s.Fetch(ctx, url, maxSize)
 }
 
 // TestRaid: the same file from 500 accounts in a minute, with the CDN hanging, then 1,000 more. Every

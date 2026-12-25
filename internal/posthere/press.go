@@ -1,6 +1,7 @@
 package posthere
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -232,16 +233,16 @@ func (p *Poster) answer(ctx context.Context, m *discord.Message, button string, 
 	room := int64(maxFiles)
 	for i := range m.Attachments {
 		a := &m.Attachments[i]
-		var b cdnfetch.Buffer
-		if err := p.s.files.Fetch(ctx, a.URL, room, &b); err != nil {
+		b, err := p.s.files.Fetch(ctx, a.URL, room)
+		if err != nil {
 			return discord.MessageCreate{}, fmt.Errorf("copy file %d: %w", a.ID, err)
 		}
-		room -= int64(b.Len())
+		room -= int64(len(b))
 		alt := ""
 		if a.Description != nil {
 			alt = *a.Description
 		}
-		mc.Files = append(mc.Files, discord.NewFile(a.Filename, alt, &b.Buffer))
+		mc.Files = append(mc.Files, discord.NewFile(a.Filename, alt, bytes.NewReader(b)))
 	}
 	return mc, nil
 }

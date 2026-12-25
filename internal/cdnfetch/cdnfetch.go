@@ -64,12 +64,6 @@ type fetchError struct {
 func (e *fetchError) Error() string   { return e.kind.Error() }
 func (e *fetchError) Unwrap() []error { return []error{e.kind, e.cause} }
 
-// sinkError is the destination's own write failure: the disk, not the download.
-type sinkError struct{ err error }
-
-func (e *sinkError) Error() string { return e.err.Error() }
-func (e *sinkError) Unwrap() error { return e.err }
-
 // checkURL checks a URL from Discord's payload anyway (ADR 0013 §16): https, host exactly
 // cdn.discordapp.com or media.discordapp.net, no port, no user info.
 func checkURL(raw string) (*url.URL, error) {
@@ -108,22 +102,7 @@ type doer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// Buffer receives a download in memory.
-type Buffer struct{ bytes.Buffer }
-
-// Reset implements Sink.
-func (b *Buffer) Reset() error {
-	b.Buffer.Reset()
-	return nil
-}
-
-// Sink receives a download (Buffer). Reset empties it for the retry.
-type Sink interface {
-	io.Writer
-	Reset() error
-}
-
-// Fetcher downloads attachment files into a sink, streaming with a size cap.
+// Fetcher downloads attachment files into memory with a size cap.
 type Fetcher struct {
 	client    doer
 	userAgent string
@@ -149,35 +128,32 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Fetch downloads rawURL into dst, at most maxSize bytes. A transient failure (a timeout, a
-// connection reset or cut, 429, 5xx) is retried once after Options.RetryWait, dst reset first.
+// Fetch downloads rawURL, at most maxSize bytes. A transient failure (a timeout, a
+// connection reset or cut, 429, 5xx) is retried once after Options.RetryWait.
 // ErrGone is a 404, ErrTooLarge a file over maxSize; other failures match an
 // Err… value or are an *StatusError. When ctx ends, the error wraps ctx's.
-func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxSize int64, dst Sink) error {
+func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error) {
 	u, err := checkURL(rawURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	err = f.attempt(ctx, u, maxSize, dst)
+	b, err := f.attempt(ctx, u, maxSize)
 	if f.opts.RetryWait <= 0 || !transient(err) || ctx.Err() != nil {
-		return err
+		return b, err
 	}
 	if err := f.wait(ctx, f.opts.RetryWait); err != nil {
-		return err
+		return nil, err
 	}
-	if err := dst.Reset(); err != nil {
-		return fmt.Errorf("reset download: %w", err)
-	}
-	return f.attempt(ctx, u, maxSize, dst)
+	return f.attempt(ctx, u, maxSize)
 }
 
 // FetchOnce is Fetch without the retry.
-func (f *Fetcher) FetchOnce(ctx context.Context, rawURL string, maxSize int64, dst Sink) error {
+func (f *Fetcher) FetchOnce(ctx context.Context, rawURL string, maxSize int64) ([]byte, error) {
 	u, err := checkURL(rawURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return f.attempt(ctx, u, maxSize, dst)
+	return f.attempt(ctx, u, maxSize)
 }
 
 // transient reports whether a failed attempt is worth the one retry.
@@ -189,70 +165,58 @@ func transient(err error) bool {
 	return ok && ae.transient
 }
 
-func (f *Fetcher) attempt(ctx context.Context, u *url.URL, maxSize int64, dst Sink) error {
+func (f *Fetcher) attempt(ctx context.Context, u *url.URL, maxSize int64) ([]byte, error) {
 	actx, cancel := context.WithTimeoutCause(ctx, f.opts.Timeout, ErrTimeout)
 	defer cancel()
-	err := f.get(actx, u, maxSize, dst)
+	b, err := f.get(actx, u, maxSize)
 	// The contexts come first: a deadline closing the connection can look like any other failure.
 	switch {
 	case err == nil:
-		return nil
+		return b, nil
 	case ctx.Err() != nil:
-		return fmt.Errorf("download: %w", context.Cause(ctx))
+		return nil, fmt.Errorf("download: %w", context.Cause(ctx))
 	case errors.Is(context.Cause(actx), ErrTimeout):
-		return &fetchError{kind: ErrTimeout, cause: err, transient: true}
+		return nil, &fetchError{kind: ErrTimeout, cause: err, transient: true}
 	}
-	return err
+	return nil, err
 }
 
-func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64, dst Sink) error {
+func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
-		return ErrURL
+		return nil, ErrURL
 	}
 	req.Header.Set("User-Agent", f.userAgent)
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return classify(err)
+		return nil, classify(err)
 	}
 	defer func() { _ = resp.Body.Close() }() // read-only
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return ErrGone
+		return nil, ErrGone
 	case resp.StatusCode != http.StatusOK:
-		return &StatusError{Code: resp.StatusCode}
+		return nil, &StatusError{Code: resp.StatusCode}
 	case resp.ContentLength > maxSize:
-		return ErrTooLarge
+		return nil, ErrTooLarge
 	}
 	for _, enc := range resp.Header.Values("Content-Encoding") {
 		if enc != "" && enc != "identity" {
-			return ErrEncoding
+			return nil, ErrEncoding
 		}
 	}
 	// At most one byte past the cap is read: enough to know the body is too long.
-	n, err := io.Copy(sinkWriter{dst}, io.LimitReader(resp.Body, maxSize+1))
+	var b bytes.Buffer
+	b.Grow(int(max(0, resp.ContentLength)) + bytes.MinRead) // the whole file at once: growing by doubling holds it twice
+	n, err := b.ReadFrom(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
-		if se, ok := errors.AsType[*sinkError](err); ok {
-			return fmt.Errorf("download: %w", se.err)
-		}
 		// Past a 200 any read failure is the connection's: a reset, a cut, an HTTP/2 stream error.
-		return &fetchError{kind: ErrConnect, cause: err, transient: true}
+		return nil, &fetchError{kind: ErrConnect, cause: err, transient: true}
 	}
 	if n > maxSize {
-		return ErrTooLarge
+		return nil, ErrTooLarge
 	}
-	return nil
-}
-
-// sinkWriter tags the sink's errors, so a full disk isn't taken for the connection.
-type sinkWriter struct{ w io.Writer }
-
-func (s sinkWriter) Write(p []byte) (int, error) {
-	n, err := s.w.Write(p)
-	if err != nil {
-		return n, &sinkError{err}
-	}
-	return n, nil
+	return b.Bytes(), nil
 }
 
 // classify turns a client or body read error into one with a fixed text.

@@ -17,7 +17,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -59,18 +58,17 @@ type fakeCDN struct {
 	err   error
 }
 
-func (f *fakeCDN) Fetch(ctx context.Context, rawURL string, maxSize int64, dst cdnfetch.Sink) error {
+func (f *fakeCDN) Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error) {
 	if err := pause(ctx, f.takes); err != nil {
-		return err
+		return nil, err
 	}
 	if f.err != nil {
-		return f.err
+		return nil, f.err
 	}
 	if maxSize != 8<<20 {
-		return errors.New("wrong size cap")
+		return nil, errors.New("wrong size cap")
 	}
-	_, err := dst.Write([]byte(rawURL))
-	return err
+	return []byte(rawURL), nil
 }
 
 func pause(ctx context.Context, d time.Duration) error {

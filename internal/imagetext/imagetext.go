@@ -85,7 +85,7 @@ type reader interface {
 
 // fetcher downloads an image (cdnfetch.Fetcher).
 type fetcher interface {
-	Fetch(ctx context.Context, rawURL string, maxSize int64, dst cdnfetch.Sink) error
+	Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error)
 }
 
 // Deps are what the service uses.
@@ -270,8 +270,8 @@ func (s *Service) process(ctx context.Context, img *image) (text Text, took time
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin-age, ErrLate)
 	defer cancel()
-	var file cdnfetch.Buffer
-	if err = s.fetch.Fetch(ctx, img.url, MaxBytes, &file); err != nil {
+	file, err := s.fetch.Fetch(ctx, img.url, MaxBytes)
+	if err != nil {
 		return Text{}, 0, ended(ctx, fmt.Errorf("download image: %w", err))
 	}
 	select {
@@ -281,7 +281,7 @@ func (s *Service) process(ctx context.Context, img *image) (text Text, took time
 	}
 	defer func() { <-s.turn }()
 	start := s.now()
-	text, err = s.read(ctx, file.Bytes())
+	text, err = s.read(ctx, file)
 	took = s.now().Sub(start)
 	err = ended(ctx, err)
 	if err != nil {

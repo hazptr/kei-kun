@@ -111,7 +111,8 @@ func (f *fakeDialer) fetch(t *testing.T, waits *int) error {
 	t.Helper()
 	fetch := New(newClient(f.hooks()), "test", testOptions())
 	fetch.wait = func(context.Context, time.Duration) error { *waits++; return nil }
-	return fetch.Fetch(t.Context(), cdnURL, 100, &memSink{})
+	_, err := fetch.Fetch(t.Context(), cdnURL, 100)
+	return err
 }
 
 // TestDialerRefuses resolves the CDN host to each refused range of ADR 0013 §16 through a
@@ -220,7 +221,7 @@ func TestProductionClientRefuses(t *testing.T) {
 			f := New(c, "test", testOptions())
 			var waits int
 			f.wait = func(context.Context, time.Duration) error { waits++; return nil }
-			err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+			_, err := f.Fetch(t.Context(), cdnURL, 100)
 			if !errors.Is(err, ErrAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
 				t.Errorf("error = %v after %d waits, want ErrAddress unretried", err, waits)
 			}
@@ -349,26 +350,6 @@ func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Contex
 	return f, &waits
 }
 
-// memSink is an Sink in memory, counting resets.
-type memSink struct {
-	bytes.Buffer
-	resets int
-	fail   error
-}
-
-func (m *memSink) Write(p []byte) (int, error) {
-	if m.fail != nil {
-		return 0, m.fail
-	}
-	return m.Buffer.Write(p)
-}
-
-func (m *memSink) Reset() error {
-	m.resets++
-	m.Buffer.Reset()
-	return nil
-}
-
 const cdnURL = "https://cdn.discordapp.com/attachments/1/2/a.png"
 
 func TestFetchStreams(t *testing.T) {
@@ -379,16 +360,41 @@ func TestFetchStreams(t *testing.T) {
 		got = r.Header.Clone()
 		_, _ = w.Write(body)
 	})
-	var sink memSink
-	if err := f.Fetch(t.Context(), cdnURL, int64(len(body)), &sink); err != nil {
+	b, err := f.Fetch(t.Context(), cdnURL, int64(len(body)))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(sink.Bytes(), body) || sink.resets != 0 || len(*waits) != 0 {
-		t.Errorf("got %d bytes, %d resets, waits %v", sink.Len(), sink.resets, *waits)
+	if !bytes.Equal(b, body) || len(*waits) != 0 {
+		t.Errorf("got %d bytes, waits %v", len(b), *waits)
 	}
 	if got.Get("User-Agent") != "kei-kun/test" || got.Get("Accept-Encoding") != "" {
 		t.Errorf("request headers %v", got)
 	}
+}
+
+// countingClient counts the bytes read of the bodies its client gets.
+type countingClient struct {
+	doer
+	read atomic.Int64
+}
+
+func (c *countingClient) Do(req *http.Request) (*http.Response, error) {
+	resp, err := c.doer.Do(req)
+	if err == nil {
+		resp.Body = countedBody{resp.Body, &c.read}
+	}
+	return resp, err
+}
+
+type countedBody struct {
+	io.ReadCloser
+	read *atomic.Int64
+}
+
+func (b countedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	return n, err
 }
 
 func TestFetchSizeCap(t *testing.T) {
@@ -399,7 +405,7 @@ func TestFetchSizeCap(t *testing.T) {
 		n       int
 		chunked bool
 		want    error
-		maxRead int // the most bytes the sink may see
+		maxRead int // the most bytes of the body that may be read
 	}{
 		{"at the cap", maxSize, false, nil, maxSize},
 		{"at the cap, chunked", maxSize, true, nil, maxSize},
@@ -422,13 +428,14 @@ func TestFetchSizeCap(t *testing.T) {
 					}
 				}
 			})
-			var sink memSink
-			err := f.Fetch(t.Context(), cdnURL, maxSize, &sink)
-			if !errors.Is(err, tt.want) || (tt.want == nil && err != nil) {
-				t.Errorf("error = %v, want %v", err, tt.want)
+			client := &countingClient{doer: f.client}
+			f.client = client
+			b, err := f.Fetch(t.Context(), cdnURL, maxSize)
+			if !errors.Is(err, tt.want) || (tt.want == nil && (err != nil || len(b) != tt.n)) {
+				t.Errorf("%d bytes, error = %v, want %v", len(b), err, tt.want)
 			}
-			if sink.Len() > tt.maxRead {
-				t.Errorf("sink got %d bytes, want at most %d", sink.Len(), tt.maxRead)
+			if n := client.read.Load(); n > int64(tt.maxRead) {
+				t.Errorf("read %d bytes, want at most %d", n, tt.maxRead)
 			}
 		})
 	}
@@ -444,7 +451,7 @@ func TestFetchRedirectRefused(t *testing.T) {
 		}
 		http.Redirect(w, r, "https://media.discordapp.net/next", http.StatusFound)
 	})
-	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+	_, err := f.Fetch(t.Context(), cdnURL, 100)
 	if !errors.Is(err, ErrRedirect) || followed.Load() {
 		t.Errorf("error = %v, followed %v; want ErrRedirect, not followed", err, followed.Load())
 	}
@@ -475,8 +482,7 @@ func TestFetchStatus(t *testing.T) {
 				w.WriteHeader(code)
 				_, _ = io.WriteString(w, "attempt "+strconv.Itoa(i))
 			})
-			var sink memSink
-			err := f.Fetch(t.Context(), cdnURL, 100, &sink)
+			b, err := f.Fetch(t.Context(), cdnURL, 100)
 			var se *StatusError
 			switch {
 			case tt.status != 0:
@@ -490,8 +496,8 @@ func TestFetchStatus(t *testing.T) {
 			case err != nil:
 				t.Errorf("error = %v", err)
 			default:
-				if sink.String() != "attempt 1" || sink.resets != 1 {
-					t.Errorf("sink %q after %d resets, want the retry's body alone", sink.String(), sink.resets)
+				if string(b) != "attempt 1" {
+					t.Errorf("got %q, want the retry's body alone", b)
 				}
 			}
 			if got := n.Load(); got != tt.requests {
@@ -513,7 +519,7 @@ func TestFetchNoRetry(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	f.opts.RetryWait = 0
-	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+	_, err := f.Fetch(t.Context(), cdnURL, 100)
 	if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != 503 || n.Load() != 1 || len(*waits) != 0 {
 		t.Errorf("error = %v after %d requests and waits %v, want one 503", err, n.Load(), *waits)
 	}
@@ -525,7 +531,7 @@ func TestFetchEncodingRefused(t *testing.T) {
 		w.Header()["Content-Encoding"] = []string{"identity", "gzip"}
 		_, _ = w.Write([]byte{0x1f, 0x8b})
 	})
-	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrEncoding) {
+	if _, err := f.Fetch(t.Context(), cdnURL, 100); !errors.Is(err, ErrEncoding) {
 		t.Errorf("error = %v, want ErrEncoding", err)
 	}
 }
@@ -557,9 +563,8 @@ func testCutBody(t *testing.T, h2 bool) {
 		}
 		_, _ = w.Write([]byte("whole"))
 	})
-	var sink memSink
-	if err := f.Fetch(t.Context(), cdnURL, 100, &sink); err != nil || sink.String() != "whole" || len(*waits) != 1 {
-		t.Errorf("error %v, sink %q, waits %v", err, sink.String(), *waits)
+	if b, err := f.Fetch(t.Context(), cdnURL, 100); err != nil || string(b) != "whole" || len(*waits) != 1 {
+		t.Errorf("error %v, got %q, waits %v", err, b, *waits)
 	}
 }
 
@@ -581,7 +586,7 @@ func TestFetchTimeout(t *testing.T) {
 			n.Add(1)
 			hangUp(r)
 		})
-		err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+		_, err := f.Fetch(t.Context(), cdnURL, 100)
 		if !errors.Is(err, ErrTimeout) || err.Error() != ErrTimeout.Error() {
 			t.Errorf("error = %v, want ErrTimeout", err)
 		}
@@ -654,23 +659,9 @@ func TestFetchCallerCancel(t *testing.T) {
 		cancel()
 		hangUp(r)
 	})
-	err := f.Fetch(ctx, cdnURL, 100, &memSink{})
+	_, err := f.Fetch(ctx, cdnURL, 100)
 	if !errors.Is(err, context.Canceled) || n.Load() != 1 || len(*waits) != 0 {
 		t.Errorf("error %v, %d requests, waits %v; want the cancel, no retry", err, n.Load(), *waits)
-	}
-}
-
-func TestFetchSinkFailure(t *testing.T) {
-	t.Parallel()
-	var n atomic.Int32
-	f, _ := cdnServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		n.Add(1)
-		_, _ = w.Write([]byte("data"))
-	})
-	disk := errors.New("disk full")
-	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{fail: disk})
-	if !errors.Is(err, disk) || n.Load() != 1 {
-		t.Errorf("error %v after %d requests, want the sink's error and no retry", err, n.Load())
 	}
 }
 
@@ -679,7 +670,7 @@ func TestFetchURLChecked(t *testing.T) {
 	var n atomic.Int32
 	f, _ := cdnServer(t, func(http.ResponseWriter, *http.Request) { n.Add(1) })
 	for _, u := range []string{"http://cdn.discordapp.com/a", "https://evil.example/a", "https://cdn.discordapp.com:444/a"} {
-		if err := f.Fetch(t.Context(), u, 100, &memSink{}); !errors.Is(err, ErrURL) {
+		if _, err := f.Fetch(t.Context(), u, 100); !errors.Is(err, ErrURL) {
 			t.Errorf("%s: error = %v, want ErrURL", u, err)
 		}
 	}
@@ -701,7 +692,7 @@ func TestFetchUntrusted(t *testing.T) {
 	}
 	f := New(newClient(fd.hooks()), "test", testOptions())
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
-	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrConnect) {
+	if _, err := f.Fetch(t.Context(), cdnURL, 100); !errors.Is(err, ErrConnect) {
 		t.Errorf("error = %v, want ErrConnect", err)
 	}
 }
@@ -713,7 +704,7 @@ func TestFetchAddressRefused(t *testing.T) {
 	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("64:ff9b::7f00:1")}}
 	f := New(newClient(fd.hooks()), "test", testOptions())
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
-	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+	_, err := f.Fetch(t.Context(), cdnURL, 100)
 	if !errors.Is(err, ErrAddress) || err.Error() != ErrAddress.Error() || len(fd.calls()) != 0 {
 		t.Errorf("error = %v, dialled %v; want ErrAddress, nothing dialled", err, fd.calls())
 	}

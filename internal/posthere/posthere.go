@@ -17,7 +17,6 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -51,7 +50,7 @@ type creator interface {
 
 // fetcher downloads an answer's file from Discord's CDN (cdnfetch.Fetcher).
 type fetcher interface {
-	Fetch(ctx context.Context, rawURL string, maxSize int64, dst cdnfetch.Sink) error
+	Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error)
 }
 
 // locales pick the printer of each text (i18n.Locales): the button and refusals are the member's,
