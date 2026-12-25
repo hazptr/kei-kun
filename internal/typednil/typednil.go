@@ -1,7 +1,7 @@
 // Package typednil is ADR 0014 G20: a go/analysis pass that fails where a typed nil error could
 // be built, a nil concrete error pointer held in an interface. errors.As matches one and the next
 // field read panics, and so do its Error method, disgo's helpers and the standard library's walk
-// (the G15 amendment).
+// (ADR 0014 G15).
 //
 // A concrete error pointer is a pointer type, ours or a library's (*rest.Error, *url.Error,
 // *net.OpError), whose method set implements error. Outside test files the pass reports:

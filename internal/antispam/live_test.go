@@ -25,7 +25,7 @@ const (
 // limit and how it refills.
 const liveBans = 3
 
-// TestLiveBanBucketHeaders records the ban route's rate-limit headers (ADR 0014 §8, slice 4a):
+// TestLiveBanBucketHeaders records the ban route's rate-limit headers (ADR 0014 §8):
 // Discord doesn't document the ban bucket, and the queue's ban cap and the raid estimates plan
 // with one ban a second. It also records the member route's headers and its answer for a user
 // not in the server, a 404 with code 10007 (ADR 0014 G2: memberFetchTimeout is revisited from

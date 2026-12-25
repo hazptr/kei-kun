@@ -31,7 +31,7 @@ import (
 // raid's messages matter.
 
 // TestActionPauseConfig: anti-spam pauses a route after 5 transient failures in a row within a
-// minute, for 5 s doubling to a minute, and its actions never expire (decision 5's default).
+// minute, for 5 s doubling to a minute, and its actions never expire (ADR 0014 G3a).
 func TestActionPauseConfig(t *testing.T) {
 	t.Parallel()
 	cfg := actionConfig(actionQueueBytes, nil, nil)
@@ -172,7 +172,7 @@ func tried(r *fakeREST) map[snowflake.ID]bool {
 	return out
 }
 
-// TestOutageHour: bans failing with a 5xx for an hour (ADR 0014 G3's full outage, through the
+// TestOutageHour: bans failing with a 5xx for an hour (a full outage, ADR 0014 G3, through the
 // host and chain). At most 8 bans fail at the onset; the rest are held with their claims, a
 // raider's further honeypot messages batched behind their held ban with no new action; no ban is
 // tried until the probe at 5 s, then probes at 5, 15, 35, 75 s and every minute (at most 63 in
@@ -289,7 +289,7 @@ func TestOutageHour(t *testing.T) {
 }
 
 // TestShutdownMidPause: SIGTERM with 400 bans held on an open ban route and 50 deletes queued
-// behind them (ADR 0014 G3's hard case). Drain drops the 400 at once (reason shutdown, claims
+// behind them (ADR 0014 G3). Drain drops the 400 at once (reason shutdown, claims
 // released, the G5b notice listing them), runs the deletes and returns, well within its 9 s,
 // "routes paused (ban); 400 actions dropped". With the route probing instead, the probe runs and,
 // once it succeeds, so does the rest.

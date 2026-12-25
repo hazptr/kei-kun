@@ -491,8 +491,8 @@ func sum(m map[string]int64) int64 {
 	return n
 }
 
-// TestRaidBytes: the design raid at the measured shapes, bans at one a second (ADR 0014 G9c's
-// hard cases).
+// TestRaidBytes: the design raid at the measured shapes, bans at one a second (ADR 0014
+// G9c).
 func TestRaidBytes(t *testing.T) {
 	t.Parallel()
 	const kib = 1 << 10
@@ -673,7 +673,7 @@ func TestWorstItems(t *testing.T) {
 	run := dupRun{token: 1, reason: dupReason(25, time.Hour)}
 	d := pendingDelete{guildID: guildID, who: who, msg: msg, reason: honeypotReason, honeypot: true, what: "worst"}
 	if deleteRefsCharge != 1568 {
-		t.Errorf("deleteRefsCharge = %d, the ADR's 1568 (two 784 B pendingDelete structs, G2's sender flags included)", deleteRefsCharge)
+		t.Errorf("deleteRefsCharge = %d, want 1568 (two 784 B pendingDelete structs, the sender flags of ADR 0014 G2 included)", deleteRefsCharge)
 	}
 	const low = actionQueueBytes / 2 // actionq keeps half the bytes from low-priority items
 	items := map[string]int64{

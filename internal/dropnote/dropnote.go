@@ -1,5 +1,5 @@
 // Package dropnote collects drops of protected work into periods, so that a module can tell
-// staff once per period whom and what it dropped (ADR 0014, the G5 and G17 amendment). A period
+// staff once per period whom and what it dropped (ADR 0014 G5, G17). A period
 // opens at the first drop and closes a minute after the last, or 10 minutes after it opened,
 // never sooner than 10 minutes after the previous report nor before an optional hold; Close
 // ends it at once, for shutdown. Subjects are deduplicated and bounded, counts are kept per

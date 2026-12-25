@@ -125,13 +125,13 @@ func chainStats(t *testing.T, hst *host.Host) core.HostStats {
 }
 
 // TestRaidStalledFetch: a raid through user-installed apps, half by cached members and half by
-// owners no longer in the server, while Discord holds every member fetch for 30 s (ADR 0014 G2's
-// hard case, with G3's pause). The chain decides every message at once; the uncached owners'
+// owners no longer in the server, while Discord holds every member fetch for 30 s (ADR 0014 G2,
+// with G3's pause). The chain decides every message at once; the uncached owners'
 // fetches give up after memberFetchTimeout each, at most maxBanActions at once, releasing their
 // claims, until 5 in a row pause the member route: at most 8 give-ups before the pause, 11 in
 // all with the probes. Once paused, the owners still queued are held with their claims (their
 // repeats batched behind them and held too, not fetched again), and the cached raiders' bans run
-// on every ban slot at the bucket's rate, at least 0.8 a second against G2's 0.53. Once the
+// on every ban slot at the bucket's rate, at least 0.8 a second against 0.53 without the pause. Once the
 // fetches answer (10007), the next probe closes the route and every owner still queued is
 // banned, each member's calls in order.
 func TestRaidStalledFetch(t *testing.T) {

@@ -433,7 +433,7 @@ func TestEventMaxCoversTheCorpus(t *testing.T) {
 }
 
 // BenchmarkEstimate is the estimate of the raid reply, 166 KiB of heap and 174 KiB estimated
-// at implementation (ADR 0014 G9: under 100 µs); TestScaleEstimateSpeed holds it there.
+// at implementation (ADR 0014 G9); TestScaleEstimateSpeed holds it under 100 µs.
 func BenchmarkEstimate(b *testing.B) {
 	size := host.Sizer()
 	ev := raidReplyShape().build(b)

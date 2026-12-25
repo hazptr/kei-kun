@@ -1,8 +1,8 @@
 // The tests drive a real disgo client and disgo's own limiter, wrapped in a Limiter, inside a
 // synctest bubble, so every wait (ours, disgo's bucket and global waits, the contexts' deadlines)
 // runs on the bubble's clock: no test depends on how fast a request completes. The fake API is
-// an in-memory http.RoundTripper (rest.WithHTTPClient), not an httptest server as ADR 0014's
-// slice 5a Done list says: a socket isn't durably blocking, so time in a bubble would never
+// an in-memory http.RoundTripper (rest.WithHTTPClient), not an httptest server:
+// a socket isn't durably blocking, so time in a bubble would never
 // advance past one. disgo's limiter is built outside the bubble because its cleanup goroutine
 // never stops, which would keep the bubble from ending; its interval is longer than any test.
 package restlimit

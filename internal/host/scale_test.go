@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// Scale tests of the shard byte bound (ADR 0014 G9 Done), under `make test-scale`: the hard
+// Scale tests of the shard byte bound (ADR 0014 G9), under `make test-scale`: the hard
 // cases on a simulated clock (a synctest bubble), with the default limits, the real estimate
 // and handlers that sleep their simulated duration. Events are decoded copies of the corpus
 // shapes, so the heap they hold is real.

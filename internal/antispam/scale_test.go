@@ -75,8 +75,8 @@ func TestScaleNormalize(t *testing.T) { //nolint:paralleltest // times and measu
 }
 
 // TestScaleBoundsMemory measures the detector at its bound, with 11-key posts of U+FDFA text and
-// with one-key posts by a million distinct users, and recent at its bound, against ADR 0014
-// G9b's memory rows (~22 MiB and ~6 MiB).
+// with one-key posts by a million distinct users, and recent at its bound, against their
+// rows of architecture.md's memory budget, ~22 MiB and ~6 MiB (ADR 0014 G9b).
 func TestScaleBoundsMemory(t *testing.T) { //nolint:paralleltest // measures the heap, which other tests would skew
 	testdb.Scale(t)
 	atts := make([]AttachmentInfo, 10)

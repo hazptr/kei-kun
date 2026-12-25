@@ -215,8 +215,7 @@ against Discord without risking a ban: that they carry `Retry-After` and may lac
 wait other than `Retry-After`'s, or a missing header, is worth reporting.
 
 disgo retries a route 429 without a bucket header at once, up to 10 attempts. Repeated `route rate
-limit without bucket` warnings mean a route keeps doing that; frequent ones are worth reporting
-(ADR 0014 G14).
+limit without bucket` warnings mean a route keeps doing that; frequent ones are worth reporting.
 
 ## Lost gateway
 
