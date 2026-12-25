@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
@@ -36,7 +37,8 @@ const (
 	savedBytes   = 1 << 20
 	// savedTimeout bounds one call: the reads and the action. What follows has the bookkeeping's time.
 	savedTimeout = 15 * time.Second
-	// savedMaxAge expires a call queued this long: the conversation has moved on.
+	// savedMaxAge expires a call queued this long, and refuses a message this old (Discord sends the
+	// ones missed after a lost connection): the conversation has moved on.
 	savedMaxAge = time.Minute
 	// savedSlack is how much earlier than a new timeout's end a running one may end and still count as
 	// the same: a call repeated, or two staff at once.
@@ -101,9 +103,13 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	c := &savedCall{saved: *t, actor: actor, channel: msg.Event.ChannelID, message: dm.ID}
 	c.target, c.notUser, c.refusal = savedTarget(dm, args, t.Command != ActionKick)
+	if m.now().Sub(dm.ID.Time()) >= savedMaxAge {
+		c.refusal = msgSavedTooOld()
+	}
 	item := actionq.Item{
 		Key: c.target, Name: "saved command", Routes: savedRoutes(t.Command), Size: m.savedSize(c),
-		Run: func(ctx context.Context) error { return m.runSaved(ctx, c) },
+		Run:  func(ctx context.Context) error { return m.runSaved(ctx, c) },
+		Drop: func() int { m.savedNotDone(ctx, c); return 1 },
 	}
 	if refused(c.refusal) { // only an answer
 		item.Key, item.Routes = dm.Author.ID, nil
@@ -341,6 +347,17 @@ func (m *Module) answerSaved(ctx context.Context, c *savedCall, res savedResult)
 	if err != nil {
 		m.log.LogAttrs(ctx, slog.LevelWarn, "saved command not answered", append(attrs, slog.Any("err", err))...)
 	}
+}
+
+// savedNotDone says in c's channel that c, dropped from the queue, was not done. It waits in the log
+// posts' queue, since a drop makes no Discord call.
+func (m *Module) savedNotDone(ctx context.Context, c *savedCall) {
+	if refused(c.refusal) { // it was only an answer
+		return
+	}
+	name, target := discordfmt.Inline(c.saved.Name), discord.UserMention(c.target)
+	text := m.locales.ForServer().Text(msgSavedNotDone(name, target))
+	m.posts.Enqueue(context.WithoutCancel(ctx), c.channel, logpost.Post{Content: text})
 }
 
 // savedText is the answer's text, in the server's language: res, and once the action is carried out

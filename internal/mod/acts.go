@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 )
@@ -115,7 +117,13 @@ func (m *Module) prepareKick(a Actor, t Target, o Options, rules targetRules) (P
 		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
 			err := m.rest.RemoveMember(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx))
 			actionq.Observe(ctx, routeKick, err)
-			if err != nil {
+			if err = m.confirm(ctx, cmdKick, t.ID, err, func(ctx context.Context) (bool, error) {
+				_, readErr := m.memberNow(ctx, t.ID)
+				if discorderr.UnknownMember(readErr) {
+					return true, nil
+				}
+				return false, readErr
+			}); err != nil {
 				return fmt.Errorf("kick %d: %w", t.ID, err)
 			}
 			return nil
@@ -147,7 +155,7 @@ func (m *Module) PrepareBan(_ context.Context, a Actor, t Target, o Options) (Pr
 			})
 		}
 		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
-			if err := m.rest.AddBan(m.guild, t.ID, span, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
+			if err := m.ban(ctx, cmdBan, t.ID, span, audit); err != nil {
 				return fmt.Errorf("ban %d: %w", t.ID, err)
 			}
 			return nil
@@ -307,17 +315,76 @@ func (m *Module) timeout(ctx context.Context, target snowflake.ID, until *time.T
 	_, err := m.rest.UpdateMember(m.guild, target, discord.MemberUpdate{CommunicationDisabledUntil: omit.New(until)},
 		rest.WithReason(audit), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeTimeout, err)
-	if err != nil {
+	if err = m.confirm(ctx, cmdTimeout, target, err, func(ctx context.Context) (bool, error) {
+		mem, readErr := m.memberNow(ctx, target)
+		if readErr != nil {
+			return false, readErr
+		}
+		now := mem.CommunicationDisabledUntil
+		if until == nil {
+			return now == nil || !now.After(m.now()), nil
+		}
+		return now != nil && now.Sub(*until).Abs() < time.Second, nil // Discord may round it
+	}); err != nil {
 		return fmt.Errorf("timeout of %d: %w", target, err)
 	}
 	return nil
+}
+
+// confirm is err, Discord's answer to action on user, or nil when that wasn't clear (a lost connection, a
+// 5xx) and landed, which reads back what action changes, finds it done: it then gets its case like any
+// other. It is read once, on a deadline of its own, as action may have spent ctx.
+func (m *Module) confirm(ctx context.Context, action string, user snowflake.ID, err error,
+	landed func(ctx context.Context) (bool, error),
+) error {
+	if err == nil || discorderr.Classify(err).Definite() {
+		return err
+	}
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
+	done, readErr := landed(ctx)
+	attrs := []any{slog.String("action", action), slog.Uint64("user", uint64(user)), slog.Any("err", err)}
+	switch {
+	case readErr != nil: // it may stand, without a case
+		m.log.ErrorContext(ctx, "member action not confirmed", append(attrs, slog.Any("read_err", readErr))...)
+		return err
+	case !done:
+		return err
+	}
+	m.log.WarnContext(ctx, "member action done, its answer lost", attrs...)
+	return nil
+}
+
+// memberNow is user as Discord has them.
+func (m *Module) memberNow(ctx context.Context, user snowflake.ID) (*discord.Member, error) {
+	mem, err := m.rest.GetMember(m.guild, user, rest.WithCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("member %d: %w", user, err)
+	}
+	return mem, nil
+}
+
+// ban bans target for action, deleting span of their messages. The caller holds their ban lock and found no
+// ban, so one that is there with the audit reason is this one.
+func (m *Module) ban(ctx context.Context, action string, target snowflake.ID, span time.Duration, audit string) error {
+	err := m.rest.AddBan(m.guild, target, span, rest.WithReason(audit), rest.WithCtx(ctx))
+	return m.confirm(ctx, action, target, err, func(ctx context.Context) (bool, error) {
+		b, err := m.rest.GetBan(m.guild, target, rest.WithCtx(ctx))
+		switch {
+		case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownBan:
+			return false, nil
+		case err != nil:
+			return false, fmt.Errorf("ban of %d: %w", target, err)
+		}
+		return b.Reason != nil && slices.Equal(strings.Fields(*b.Reason), strings.Fields(audit)), nil
+	})
 }
 
 // softban bans the member, deleting span of their messages, and lifts the ban on its own
 // deadline. If the lift fails, or Discord gives it no clear answer, what is certain is the ban: the
 // action done is a ban, out.LiftErr why, and the failure is logged.
 func (m *Module) softban(ctx context.Context, target snowflake.ID, span time.Duration, audit string, out *Outcome) error {
-	if err := m.rest.AddBan(m.guild, target, span, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
+	if err := m.ban(ctx, cmdSoftban, target, span, audit); err != nil {
 		return fmt.Errorf("softban %d: ban: %w", target, err)
 	}
 	// The ban stands, so lifting it outlives ctx, which the ban may have spent.

@@ -51,7 +51,7 @@ const classBan actionq.Class = "ban"
 // The action queue's routes (ADR 0014 G3): each groups the Discord calls that fail together, and
 // every call is observed under its route (actionq.Observe).
 const (
-	routeBan      actionq.Route = "ban"      // AddBan, DeleteBan
+	routeBan      actionq.Route = "ban"      // AddBan, DeleteBan, GetBan
 	routeTimeout  actionq.Route = "timeout"  // UpdateMember
 	routeMessages actionq.Route = "messages" // DeleteMessage, BulkDeleteMessages
 	routeMember   actionq.Route = "member"   // GetMember

@@ -31,7 +31,7 @@ func TestSavedWarn(t *testing.T) {
 	want := discord.MessageCreate{
 		Content:          mention(memberID) + " Warned.\nNo *spam* in <#1215000000000000071>",
 		AllowedMentions:  &discord.AllowedMentions{Users: []snowflake.ID{memberID}},
-		MessageReference: &discord.MessageReference{MessageID: ptr(callID)},
+		MessageReference: &discord.MessageReference{MessageID: ptr(callID())},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("answer %+v\nwant %+v", got, want)

@@ -208,14 +208,16 @@ The answer replies to the message, in the server's language; the message stays.
 | Not again | `Already warned <time>.`, `Already timed out until <time>.`, `Already kicked <time>.` |
 | No member, text that doesn't start with one, or a kick as a reply | `No member given.` |
 | Two members | `One member only.` |
+| The message is over a minute old (the bot was disconnected) | `Message too old. Nothing done.` |
 | Refused or failed | as for the slash command: `Not a member.`, `Role not below yours.`, `Role not below the bot's.`, `No answer from Discord. Check before trying again.` |
 | Discord couldn't be read | `Discord unavailable. Nothing done.` |
 | The member's cases couldn't be read | `Database unavailable. Nothing done.` |
 
 Nothing in the reason pings.
 
-- **The queue**: 2 workers, 100 calls, one member's one after the other. A call waiting over a minute is dropped, without an
-  answer; the queue *Saved commands* counts it in health. None is tried twice. After several kicks in a row without a
+- **The queue**: 2 workers, 100 calls, one member's one after the other. A call that finds the
+  queue full or waits over a minute isn't done, and the channel gets `Not done, too busy: <name> for @member.`; the queue
+  *Saved commands* counts it in health. None is tried twice. After several kicks in a row without a
   clear answer from Discord, kicks pause; warnings and timeouts of other members go on.
 - **Where the bot can't write** the command is still carried out, without an answer; the mod log has it.
 - **Moderation Off**: nothing happens, and a tag of that name [doesn't answer](tags.md#using-a-tag).
@@ -282,7 +284,9 @@ reason.
   Logged at warn. A kick's, ban's or softban's DM was already sent then, and the answer adds `DM
   already sent.`
 - **Discord gives no clear answer** (a timeout, a lost connection, a server error): the action may have
-  happened. No case, no post; the answer is `No answer from Discord. Check before trying again.`, with
+  happened. For a ban, softban, kick or timeout the bot reads the member or their ban once: is the action there
+  (the ban with the bot's reason, the timeout with its end, the member gone), it goes on as if answered, with case,
+  post and a softban's lift. Else, or when that isn't answered either (logged at error), no case, no post; the answer is `No answer from Discord. Check before trying again.`, with
   `DM already sent.` if it was. A `/softban` whose ban got none may leave the member banned, as nothing
   is lifted: `No answer from Discord. Check for a ban before trying again.` Logged at warn.
 - **The softban's lift fails**: the member stays banned; the case is a `ban`, the lift's failure is

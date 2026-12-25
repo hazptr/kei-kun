@@ -36,6 +36,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/botprofile"
 	"github.com/hazptr/kei-kun/internal/cases"
@@ -597,8 +598,9 @@ type featureDeps struct {
 // what is prepared while Off).
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, takers []imagetext.Taker, pages []webapi.Provider) {
 	// Built before modlog, which asks it who posts what is done outside the bot; registered further down.
+	bans := banlock.New() // mod's and anti-spam's
 	modMod, modStep, modPages, native := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
-		mod.Section{People: d.ppl, Read: d.read}, d.global, d.log)
+		mod.Section{People: d.ppl, Read: d.read}, d.global, bans, d.log)
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2).
 	var ml *modlog.Module
 	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
@@ -619,7 +621,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
 		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.set.logChannels(), d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
-			botSelf{d.client}, out.posts, d.shadow.For("antispam"), d.global, time.Now, d.log)
+			botSelf{d.client}, bans, out.posts, d.shadow.For("antispam"), d.global, time.Now, d.log)
 		return as
 	})
 	mods = append(mods, asMod)
@@ -775,13 +777,13 @@ func (noNativeCases) Active() bool { return false }
 // its stand-in while Off or its own group or shared is invalid (it opens cases and posts to the mod log).
 func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
 	acc *access.Service, guild snowflake.ID, pick *i18n.Locales, sec mod.Section, global actionq.GlobalLimit,
-	log *slog.Logger,
+	bans *banlock.Locks, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider, core.NativeCases) {
 	var m *mod.Module
 	sm, built := fb.feature("mod", slices.Concat(set.shared.problems, set.mod.problems), func(out discordOut) core.Module {
 		m = mod.New(mod.Deps{
 			Settings: set.mod.src, GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
-			Locales: pick, Posts: out.posts, Shared: set.shared.src, LogChannels: set.logChannels(), Global: global, Section: sec, Now: time.Now, Log: log,
+			Locales: pick, Posts: out.posts, Shared: set.shared.src, LogChannels: set.logChannels(), Global: global, BanLocks: bans, Section: sec, Now: time.Now, Log: log,
 			Prefix: set.tagPrefix(), PrefixFix: core.FixSetting("tags", tags.KeyPrefix),
 		})
 		return m

@@ -32,8 +32,10 @@ const (
 	helper2ID  = snowflake.ID(1215000000000000061)
 	kickRole   = snowflake.ID(1215000000000000042) // may use /kick alone
 	chatID     = snowflake.ID(1215000000000000070) // where the calls are
-	callID     = snowflake.ID(1215000000000000080) // the calls' message ID
 )
+
+// callID is the calls' message ID, sent at testNow.
+func callID() snowflake.ID { return snowflake.New(testNow()) }
 
 // savedREST is Discord with the members' timeouts and kicks kept: what UpdateMember sets, GetMember
 // returns, and whom RemoveMember kicked is gone until they are back.
@@ -138,7 +140,7 @@ func memberOf(id snowflake.ID, roles ...snowflake.ID) discord.Member {
 
 // savedMsg is content by m; replyTo makes it a reply to that message, a zero one to a message gone.
 func savedMsg(m discord.Member, content string, replyTo ...discord.Message) discord.Message {
-	msg := discord.Message{ID: callID, ChannelID: chatID, Content: content, Author: m.User, Member: &m}
+	msg := discord.Message{ID: callID(), ChannelID: chatID, Content: content, Author: m.User, Member: &m}
 	if len(replyTo) > 0 {
 		msg.Type = discord.MessageTypeReply
 		msg.MessageReference = &discord.MessageReference{MessageID: ptr(snowflake.ID(5))}
@@ -235,7 +237,7 @@ func TestSavedTimeout(t *testing.T) {
 	want := discord.MessageCreate{
 		Content:          mention(memberID) + " Timed out until " + discordfmt.Full(until) + ".\nSee <#1215000000000000071>, @everyone",
 		AllowedMentions:  &discord.AllowedMentions{Users: []snowflake.ID{memberID}},
-		MessageReference: &discord.MessageReference{MessageID: ptr(callID)},
+		MessageReference: &discord.MessageReference{MessageID: ptr(callID())},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("answer %+v\nwant %+v", got, want)
@@ -364,7 +366,9 @@ func TestSavedModeratorTimedOut(t *testing.T) {
 			e := newSavedEnv(t, envOpts{now: time.Now})
 			e.rest.SetMember(memberOf(memberID, role))
 			e.discord.setUntil(memberID, ptr(time.Now().Add(5*time.Minute)))
-			got := e.call(t, savedMsg(memberOf(helperID, helperRole), "!"+name+" "+mention(memberID)))
+			msg := savedMsg(memberOf(helperID, helperRole), "!"+name+" "+mention(memberID))
+			msg.ID = snowflake.New(time.Now())
+			got := e.call(t, msg)
 			if want := "No mod actions on this member."; got.Content != want {
 				t.Errorf("answer %q, want %q", got.Content, want)
 			}
@@ -677,7 +681,7 @@ func TestSavedAnswerOwnTime(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	started := e.rest.Block(discordtest.MethodUpdateMember)
 	done := make(chan error, 1)
-	c := &savedCall{saved: savedDefaults()[0], actor: Actor{Member: core.Member{UserID: helperID}}, channel: chatID, message: callID, target: memberID}
+	c := &savedCall{saved: savedDefaults()[0], actor: Actor{Member: core.Member{UserID: helperID}}, channel: chatID, message: callID(), target: memberID}
 	go func() { done <- e.mod.runSaved(ctx, c) }()
 	<-started
 	cancel()
@@ -690,8 +694,28 @@ func TestSavedAnswerOwnTime(t *testing.T) {
 	}
 }
 
-// TestSavedQueueBounds: what the full queue drops and what waits too long isn't done or answered,
-// but counted.
+// TestSavedOldMessage: a call sent a minute ago or longer, replayed after a lost connection, is
+// answered but not done.
+func TestSavedOldMessage(t *testing.T) {
+	t.Parallel()
+	e := newSavedEnv(t, envOpts{})
+	msg := savedMsg(memberOf(helperID, helperRole), "!calm "+mention(memberID))
+	msg.ID = snowflake.New(testNow().Add(-savedMaxAge))
+	if got := e.call(t, msg); got.Content != "Message too old. Nothing done." {
+		t.Errorf("answer %q", got.Content)
+	}
+	if got := e.timeouts(); len(got) != 0 {
+		t.Errorf("timeouts %+v", got)
+	}
+	msg.ID = snowflake.New(testNow().Add(time.Second - savedMaxAge))
+	e.call(t, msg)
+	if got := e.timeouts(); len(got) != 1 {
+		t.Errorf("%d timeouts for a message still new, want 1", len(got))
+	}
+}
+
+// TestSavedQueueBounds: what the full queue drops and what waits too long isn't done, but counted,
+// and the channel is told.
 func TestSavedQueueBounds(t *testing.T) {
 	t.Parallel()
 	var past atomic.Int64
@@ -715,6 +739,14 @@ func TestSavedQueueBounds(t *testing.T) {
 	}
 	if len(e.rest.Calls()) != 0 {
 		t.Errorf("calls %+v", e.rest.Methods())
+	}
+	e.posts.Flush(t.Context())
+	said := e.answers()
+	if len(said) != savedItems+2 {
+		t.Fatalf("%d calls said not done, want %d", len(said), savedItems+2)
+	}
+	if m := said[0].Message; m.Content != "Not done, too busy: calm for "+mention(memberID)+"." || len(m.AllowedMentions.Users) != 0 {
+		t.Errorf("said %q pinging %+v", m.Content, m.AllowedMentions)
 	}
 }
 

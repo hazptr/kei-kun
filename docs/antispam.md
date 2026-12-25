@@ -69,7 +69,7 @@ honeypot, unless the thread was unarchived before the message arrived.
 | Step | Live | Shadow |
 |---|---|---|
 | 1 | Ban the author, deleting `honeypot_delete_messages` of their history. Audit-log reason: `Honeypot: message in honeypot channel`. | nothing |
-| 2 | `softban` only: lift the ban straight away (reason `Honeypot: softban, ban lifted`). | nothing |
+| 2 | `softban` only: lift the ban straight away (reason `Honeypot: softban, ban lifted`). A user banned already keeps that ban: nothing is done but deleting the message. | nothing |
 | 2a | Message posted through a user-installed app: delete it (same reason), since the ban's deleted history covers only the member's own messages. | nothing |
 | 3 | If the ban succeeded: open a case (action `ban`/`softban`, source `antispam`, moderator = the bot, `extra.honeypot_message_id`). If a softban's unban failed, the member stays banned and the case says `ban`. | nothing |
 | 4 | Record the hit in `honeypot_hits` (content, attachments with name, size, type and links, action, shadow flag, error text, case ID; for an app's message the app and a failed delete, in columns of their own). The action is `ban` when a softban's unban failed, as in the case. | same, with `shadow = true` |
@@ -84,6 +84,7 @@ characters even after a reason edit) and an *Attachments* field with each file n
 | Live, success | `Honeypot: banned` / `Honeypot: softbanned` | red |
 | Live, ban failed (nothing done) | `Honeypot: ban failed` / `Honeypot: softban failed`, with an *Error* field | red |
 | Live, softban's unban failed (member still banned) | `Honeypot: banned, unban failed`, with an *Error* field `lift ban: …` | red |
+| Live, softban of a user banned already (nothing done to the ban) | `Honeypot: softban skipped`, with an *Error* field `already banned` | red |
 | Shadow | `Honeypot: ban skipped (Shadow)` / `Honeypot: softban skipped (Shadow)` | grey |
 
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
@@ -99,7 +100,7 @@ its files, the action and the case. The action has a badge:
 |---|---|
 | Ban, Softban | done; a softban whose ban couldn't be lifted reads Ban, with the error |
 | Shadow | a trial: nothing was done |
-| Failed | the ban was refused or got no answer, with the error |
+| Failed | the ban was refused or got no answer, or a softban's user was banned already, with the error |
 
 - The message is a stranger's: shown as plain text, links not clickable, a long one behind **More**.
 - **Via app: …** names the user-installed app that posted the message for the member; a failed delete of

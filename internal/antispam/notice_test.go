@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -214,7 +215,7 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	logs, would := &logRecorder{}, &shadowlogtest.Log{}
 	m := New(guildID, live, shared, func() []snowflake.ID { return o.logs },
 		i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
-		nopCases{}, r, c.Caches, c, nopPoster{}, would, nil, time.Now, slog.New(logs))
+		nopCases{}, r, c.Caches, c, banlock.New(), nopPoster{}, would, nil, time.Now, slog.New(logs))
 	m.notices = store
 	if o.shadow {
 		m.EnterShadow()

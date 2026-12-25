@@ -79,7 +79,7 @@ func (m *Module) readBan(ctx context.Context, user snowflake.ID, marker string) 
 // pending row settled. If either fails, or the lock isn't free before ctx ends, fn doesn't run.
 func (m *Module) withBan(ctx context.Context, user snowflake.ID, fn func(standing) (Outcome, core.Msg, error),
 ) (Outcome, core.Msg, error) {
-	unlock, err := m.locks.lock(ctx, user)
+	unlock, err := m.locks.Lock(ctx, user)
 	if err != nil {
 		return Outcome{}, core.Msg{}, fmt.Errorf("%w: %w", errDiscordUnavailable, err)
 	}

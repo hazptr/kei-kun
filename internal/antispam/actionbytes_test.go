@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -141,6 +142,10 @@ func (f *fakeREST) AddBan(_, userID snowflake.ID, _ time.Duration, opts ...rest.
 	return nil
 }
 
+func (*fakeREST) GetBan(snowflake.ID, snowflake.ID, ...rest.RequestOpt) (*discord.Ban, error) {
+	return nil, discordtest.ErrUnknownBan
+}
+
 func (*fakeREST) DeleteBan(snowflake.ID, snowflake.ID, ...rest.RequestOpt) error { return nil }
 
 func (f *fakeREST) UpdateMember(_, userID snowflake.ID, _ discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error) {
@@ -247,7 +252,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
 	// No printer: these tests never start the notice's job.
-	m := New(guildID, settings, core.Fixed(core.Shared{}), noLogs, i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c,
+	m := New(guildID, settings, core.Fixed(core.Shared{}), noLogs, i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, banlock.New(),
 		nopPoster{}, &shadowlogtest.Log{}, nil, now, slog.New(logs))
 	if size != nil {
 		m.size = size

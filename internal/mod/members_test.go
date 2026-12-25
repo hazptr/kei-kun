@@ -660,6 +660,7 @@ func TestMemberActionFails(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.rest.Fail(tt.method, tt.err)
+			e.rest.SetMember(discord.Member{User: discord.User{ID: memberID}, GuildID: discordtest.GuildID}) // still there
 			if tt.cmd == "unban" {
 				e.rest.SetBanned(memberID)
 			}
@@ -678,6 +679,63 @@ func TestMemberActionFails(t *testing.T) {
 			}
 			if tt.cmd == "timeout" && len(e.dms(memberID)) != 0 {
 				t.Errorf("timeout DM sent after a failed timeout: %+v", e.dms(memberID))
+			}
+		})
+	}
+}
+
+// TestMemberActionAnswerLost: an action Discord carried out without a clear answer is read back and gets its
+// case and post like any other, a softban its lift too. One of someone else's isn't taken for it.
+func TestMemberActionAnswerLost(t *testing.T) {
+	t.Parallel()
+	lost := errors.New("connection reset")
+	timedOut := func(until time.Time) func(r *discordtest.Rest) {
+		return func(r *discordtest.Rest) {
+			r.SetMember(discord.Member{User: discord.User{ID: memberID}, GuildID: discordtest.GuildID, CommunicationDisabledUntil: &until})
+		}
+	}
+	const unknown = "No answer from Discord. Check before trying again."
+	for _, tt := range []struct {
+		name, cmd, method string
+		made              func(r *discordtest.Rest) // what Discord did
+		want              string
+		banned            bool
+	}{
+		{"ban", "ban", discordtest.MethodAddBan, func(r *discordtest.Rest) { r.SetBan(memberID, "By someone: spam") }, "Case 1: ban, DM sent.", true},
+		{"softban", "softban", discordtest.MethodAddBan, func(r *discordtest.Rest) { r.SetBan(memberID, "By someone: spam") }, "Case 1: softban, DM sent.", false},
+		{"another's ban", "ban", discordtest.MethodAddBan, func(r *discordtest.Rest) { r.SetBan(memberID, "by hand") }, unknown + " DM already sent.", true},
+		{"kick", "kick", discordtest.MethodRemoveMember, func(*discordtest.Rest) {}, "Case 1: kick, DM sent.", false},
+		{"timeout", "timeout", discordtest.MethodUpdateMember, timedOut(testNow().Add(time.Hour)), "Case 1: timeout, DM sent.", false},
+		{"another timeout", "timeout", discordtest.MethodUpdateMember, timedOut(testNow().Add(2 * time.Hour)), unknown, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var e testEnv
+			land := func(r *discordtest.Rest) {
+				tt.made(r)
+				r.Fail(tt.method, lost)
+			}
+			if tt.method == discordtest.MethodAddBan { // the ban is read before it
+				e = newEnvWith(t, envOpts{rest: onCall(tt.method, before, land)})
+			} else {
+				e = newEnv(t)
+				land(e.rest)
+			}
+			a := validArgs(tt.cmd)
+			ev, got := actionCmd(e.client, a, staffID, staffRole)
+			e.host.OnEvent(ev)
+			if msg := answerOf(t, e, got); msg != tt.want {
+				t.Errorf("answer = %q, want %q", msg, tt.want)
+			}
+			want, posts := 0, len(e.modLogPosts(t))
+			if strings.HasPrefix(tt.want, "Case 1") {
+				want = 1
+			}
+			if n := e.countCases(t); n != want || posts != want {
+				t.Errorf("%d cases, %d posts, want %d of each", n, posts, want)
+			}
+			if _, banned := e.rest.Banned(memberID); banned != tt.banned {
+				t.Errorf("banned = %v", banned)
 			}
 		})
 	}

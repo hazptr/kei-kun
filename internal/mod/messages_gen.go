@@ -1824,6 +1824,15 @@ func msgSavedNoMember() core.Msg {
 	}
 }
 
+// msgSavedNotDone: "Not done, too busy: {name} for {member}."
+func msgSavedNotDone(name, member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_not_done",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "member", Value: member}},
+		Pattern: "Not done, too busy: {name} for {member}.",
+	}
+}
+
 // msgSavedOneMember: "One member only."
 func msgSavedOneMember() core.Msg {
 	return core.Msg{
@@ -1837,6 +1846,14 @@ func msgSavedReasonNotFound() core.Msg {
 	return core.Msg{
 		ID:      "mod.saved_reason_not_found",
 		Pattern: "Saved reason not found.",
+	}
+}
+
+// msgSavedTooOld: "Message too old. Nothing done."
+func msgSavedTooOld() core.Msg {
+	return core.Msg{
+		ID:      "mod.saved_too_old",
+		Pattern: "Message too old. Nothing done.",
 	}
 }
 

@@ -134,6 +134,7 @@ func scenarios() []scenario {
 			{name: cmd + " refused", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeLackPermissionsToPerformAction)},
 			{name: cmd + " unknown user", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeUnknownUser)},
 			{name: cmd + " no answer", cmd: act(cmd, nil), setup: func(_ *testing.T, e testEnv) {
+				e.rest.SetMember(discord.Member{User: discord.User{ID: memberID}, GuildID: discordtest.GuildID}) // still there
 				e.rest.Fail(call[cmd], errors.New("connection reset"))
 			}},
 			{name: cmd + " no case", cmd: act(cmd, nil), opts: envOpts{wrap: noCreate}},

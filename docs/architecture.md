@@ -131,6 +131,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | Package | What it does |
 |---|---|
 | `access` | Decides who may do what ([access.md](access.md)). |
+| `banlock` | Holds a user's ban lock for `mod` and `antispam`. |
 | `binding` | Stores the one server the bot serves and leaves all others ([Server binding](#server-binding)). |
 | `botprofile` | Keeps the bot's status, activity and description as the settings say. |
 | `cases` | Numbers and stores moderation cases, posts them and sends members their DMs ([cases.md](cases.md)). |
@@ -449,7 +450,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `github`: mentions being told | 10,000 rows | 10 MiB |
 | `github`: issue forms, and a response of the filing client | 10 repositories × 50 forms; one form parsed at a time; 16 MiB a response | 25 MiB |
 | `github`: filings waiting to be told on their card | 200 | 1 MiB |
-| `mod`: ban locks | one per ban in progress | 100 KiB |
+| `banlock`: ban locks | one per ban in progress | 100 KiB |
 | `mod`: the saved commands' queue | 100 items, 1 MiB | 1.2 MiB |
 | `mod`: the queue of purges and lock work | 64 items, 1 MiB | 1.2 MiB |
 | `mod`: actions taken outside the bot | a page of 100 audit log entries | 1 MiB |

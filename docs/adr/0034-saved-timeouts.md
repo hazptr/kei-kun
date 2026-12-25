@@ -49,7 +49,8 @@ staff is in [commands.md](../commands.md#saved-commands).
 - **The step comes after anti-spam and before tags.** It reads only memory, claims the call and queues it. A member who may
   not use it gets no answer, as with a restricted tag.
 - **The queue is its own** ([ADR 0014](0014-action-queue.md)), since a purge can hold the other for minutes, and works on one
-  call about a member at a time. No action is ever tried twice.
+  call about a member at a time. No action is ever tried twice. A call it drops (the queue is full, or the call waited over a
+  minute) is said to be not done in its channel. A message over a minute old, replayed after a lost connection, is only answered.
 - **The action goes through the slash command's own code**, with the caller as the moderator. So the case, the DM and the
   refusals are the same.
 

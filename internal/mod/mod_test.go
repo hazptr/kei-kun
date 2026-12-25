@@ -21,6 +21,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -203,7 +204,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	deps := Deps{
 		Prefix: o.prefix, PrefixFix: core.FixSetting("tags", "prefix"),
 		Settings: o.own, GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
-		Posts: posts, Shared: shared, LogChannels: o.logs, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
+		Posts: posts, Shared: shared, LogChannels: o.logs, Global: o.global, BanLocks: banlock.New(), Section: sec, Now: o.now, Log: modLogger,
 	}
 	m := New(deps)
 	if o.wait != 0 {

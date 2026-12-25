@@ -689,7 +689,9 @@ func TestWaitsForBanLock(t *testing.T) {
 		t.Errorf("softban: %+v", a)
 	}
 	e.wantState(t, "banned pending tempban:open")
-	if n := len(e.mod.locks.users); n != 0 {
-		t.Errorf("%d locks left", n)
+	if unlock, ok := e.mod.locks.TryLock(memberID); !ok {
+		t.Error("lock kept")
+	} else {
+		unlock()
 	}
 }

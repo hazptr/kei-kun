@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -39,6 +40,7 @@ func TestHoneypot(t *testing.T) {
 		shadow    bool
 		action    Action
 		noAlert   bool
+		banned    bool             // by a moderator, before
 		fail      map[string]error // REST method → error
 		reject    string           // table that rejects inserts
 		wantCalls []string
@@ -59,7 +61,7 @@ func TestHoneypot(t *testing.T) {
 		},
 		{
 			name: "softban", action: ActionSoftban,
-			wantCalls: []string{"AddBan", "DeleteBan", "CreateMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "DeleteBan", "CreateMessage"},
 			wantTitle: "Honeypot: softbanned", wantColor: colorRed, wantCase: true,
 		},
 		{
@@ -69,15 +71,26 @@ func TestHoneypot(t *testing.T) {
 		},
 		{
 			name: "softban: ban fails, no unban", action: ActionSoftban, fail: map[string]error{"AddBan": errBan},
-			wantCalls: []string{"AddBan", "CreateMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "CreateMessage"},
 			wantTitle: "Honeypot: softban failed", wantColor: colorRed, wantError: errBan.Error(), wantErrs: 1,
 		},
 		{
 			// The member stays banned: the case records the ban, and the alert says the unban failed.
 			name: "softban: unban fails", action: ActionSoftban, fail: map[string]error{"DeleteBan": errBan},
-			wantCalls: []string{"AddBan", "DeleteBan", "CreateMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "DeleteBan", "CreateMessage"},
 			wantTitle: "Honeypot: banned, unban failed", wantColor: colorRed, wantError: "lift ban: " + errBan.Error(),
 			wantCase: true, wantCaseAction: ActionBan, wantErrs: 1,
+		},
+		{
+			// Someone banned them while the action waited: the unban would lift that ban.
+			name: "softban: banned already", action: ActionSoftban, banned: true,
+			wantCalls: []string{"GetBan", "DeleteMessage", "CreateMessage"},
+			wantTitle: "Honeypot: softban skipped", wantColor: colorRed, wantError: "already banned",
+		},
+		{
+			name: "softban: ban not read", action: ActionSoftban, fail: map[string]error{"GetBan": errBan},
+			wantCalls: []string{"GetBan", "CreateMessage"},
+			wantTitle: "Honeypot: softban failed", wantColor: colorRed, wantError: "read ban of 1215000000000000020: " + errBan.Error(), wantErrs: 1,
 		},
 		{
 			name: "shadow ban", shadow: true, action: ActionBan,
@@ -124,9 +137,15 @@ func TestHoneypot(t *testing.T) {
 			if tt.reject != "" {
 				h.rejectWrites(t, tt.reject)
 			}
+			if tt.banned {
+				h.rest.SetBan(userID, "by a moderator")
+			}
 			m := message(1, honeypotCh, spamText)
 
 			h.send(m)
+			if reason, ok := h.rest.Banned(userID); tt.banned && (!ok || reason != "by a moderator") {
+				t.Errorf("ban lifted or changed: %v, %q", ok, reason)
+			}
 
 			checkHoneypotCalls(t, h, tt.wantCalls, tt.action)
 			if n := h.logs.errors(); n != tt.wantErrs {
@@ -166,7 +185,7 @@ func TestHoneypot(t *testing.T) {
 
 			// The notice's counter: due after a ban that was recorded, never in Shadow or after a
 			// failed one.
-			due := !tt.shadow && tt.fail["AddBan"] == nil && tt.reject != "honeypot_hits"
+			due := !tt.shadow && !tt.banned && tt.fail["AddBan"] == nil && tt.fail["GetBan"] == nil && tt.reject != "honeypot_hits"
 			h.svc.m.notice.mu.Lock()
 			if got := h.svc.m.notice.countDue; got.IsZero() == due {
 				t.Errorf("count due at %v, want one %v", got, due)
@@ -189,6 +208,30 @@ func TestHoneypot(t *testing.T) {
 			}
 			checkAlert(t, h, want, caseTitle, "", &discord.AllowedMentions{})
 		})
+	}
+}
+
+// TestSoftbanHoldsBanLock: no other ban or unban of the bot's lands between a softban's calls.
+func TestSoftbanHoldsBanLock(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig()
+	cfg.HoneypotAction = ActionSoftban
+	locks := banlock.New()
+	h := newHarness(t, cfg, func(m *Module) { m.bans = locks })
+	waiting, open := h.gates.hold(discordtest.MethodDeleteBan)
+	defer open()
+	h.svc.host.OnEvent(discordtest.GuildMessage(h.client, message(1, honeypotCh, spamText)))
+	<-waiting
+	if unlock, ok := locks.TryLock(userID); ok {
+		unlock()
+		t.Error("ban lock free while the softban runs")
+	}
+	open()
+	h.svc.flush()
+	if unlock, ok := locks.TryLock(userID); !ok {
+		t.Error("ban lock kept")
+	} else {
+		unlock()
 	}
 }
 
@@ -414,7 +457,7 @@ func TestHoneypotRepeats(t *testing.T) {
 	}{
 		{
 			name: "after a softban", action: ActionSoftban,
-			wantCalls: []string{"AddBan", "DeleteBan", "CreateMessage", "DeleteMessage"},
+			wantCalls: []string{"GetBan", "AddBan", "DeleteBan", "CreateMessage", "DeleteMessage"},
 		},
 		{
 			name: "after a refused ban", action: ActionBan,

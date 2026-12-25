@@ -97,7 +97,7 @@ func (m *Module) unbanStep(ctx context.Context) (time.Duration, error) {
 func (m *Module) look(parent context.Context, found unban) error {
 	ctx, cancel := context.WithTimeout(parent, lookTimeout)
 	defer cancel()
-	unlock, ok := m.locks.tryLock(found.target)
+	unlock, ok := m.locks.TryLock(found.target)
 	if !ok {
 		return delayUnban(ctx, m.db, found, m.now().Add(busyDelay))
 	}

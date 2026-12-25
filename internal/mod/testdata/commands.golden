@@ -97,6 +97,7 @@ answer {"content":"Timeout failed: unknown user.","allowed_mentions":{"parse":nu
 == timeout no answer
 response 5 {"flags":64}
 UpdateMember guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" update={"communication_disabled_until":"2026-12-12T11:00:00Z"}
+GetMember guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check before trying again.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == timeout no case
@@ -171,8 +172,11 @@ answer {"content":"Timeout removal failed: unknown user.","allowed_mentions":{"p
 == untimeout no answer
 response 5 {"flags":64}
 UpdateMember guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" update={"communication_disabled_until":null}
+GetMember guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
-answer {"content":"No answer from Discord. Check before trying again.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: timeout removed","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: timeout removed.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 untimeout target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
 == untimeout no case
 response 5 {"flags":64}
 UpdateMember guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" update={"communication_disabled_until":null}
@@ -231,6 +235,7 @@ response 5 {"flags":64}
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Kick · Some \\*server\\*","description":"spam","color":15105570}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 RemoveMember guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
+GetMember guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check before trying again. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == kick no case
@@ -322,6 +327,7 @@ GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Ban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check before trying again. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == ban no case
@@ -533,6 +539,7 @@ GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check for a ban before trying again. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == softban no case

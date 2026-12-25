@@ -170,7 +170,7 @@ func TestSavedCommandsThroughHost(t *testing.T) {
 					member.RoleIDs = []snowflake.ID{role}
 				}
 				s.h.OnEvent(discordtest.GuildMessage(s.client, discord.Message{
-					ID: snowflake.New(time.Date(2026, 12, 1, 12, 0, i, 0, time.UTC)), ChannelID: shadowChat, Content: m.content,
+					ID: snowflake.New(time.Now().Add(time.Duration(i) * time.Millisecond)), ChannelID: shadowChat, Content: m.content,
 					Author: discord.User{ID: shadowMember, Username: "someone"}, Member: member,
 				}))
 				if m.want != "" {

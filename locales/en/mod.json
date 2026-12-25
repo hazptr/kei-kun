@@ -231,6 +231,15 @@
   "@saved_no_database": {
     "description": "Answer to a saved warning or kick: the member's cases couldn't be read, so it wasn't tried."
   },
+  "saved_too_old": "Message too old. Nothing done.",
+  "@saved_too_old": {
+    "description": "Answer to a saved command: the message was sent over a minute before the bot saw it (it was offline or disconnected), so it wasn't tried."
+  },
+  "saved_not_done": "Not done, too busy: {name} for {member}.",
+  "@saved_not_done": {
+    "description": "Posted in the channel of a saved command that wasn't carried out: too many calls were waiting. The command's name, and the member it was for (a mention that pings nobody).",
+    "placeholders": { "name": { "type": "String" }, "member": { "type": "String" } }
+  },
   "saved_no_member": "No member given.",
   "@saved_no_member": {
     "description": "Refusal of a saved command: the message names no member after the name, and is no reply to one's message (or the command is a kick, which takes no reply)."

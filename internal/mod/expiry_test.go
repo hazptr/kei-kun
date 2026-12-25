@@ -302,8 +302,10 @@ func TestStops(t *testing.T) {
 					if got := e.crashing(n, func() { tt.op(t, e) }); !slices.Equal(got, all[:n+1]) {
 						t.Fatalf("reached %q, want %q", got, all[:n+1])
 					}
-					if len(e.mod.locks.users) != 0 {
+					if unlock, ok := e.mod.locks.TryLock(memberID); !ok {
 						t.Error("a stop holds the ban lock")
+					} else {
+						unlock()
 					}
 					e = e.restarted()
 					for range 4 { // the first look, and both ends

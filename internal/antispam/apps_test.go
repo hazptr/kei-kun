@@ -191,7 +191,7 @@ func TestUserInstalledApps(t *testing.T) {
 		},
 		{
 			name: "not a member, softban", by: userID, owners: userInstalled(), action: ActionSoftban,
-			wantCalls: []string{"GetMember", "AddBan", "DeleteBan", "DeleteMessage", "CreateMessage"},
+			wantCalls: []string{"GetMember", "GetBan", "AddBan", "DeleteBan", "DeleteMessage", "CreateMessage"},
 		},
 		{
 			name: "cached by the time it runs", by: clicker, owners: userInstalled(), later: member(plainRole),

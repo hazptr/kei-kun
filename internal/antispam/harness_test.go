@@ -20,6 +20,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -182,7 +183,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	live := &liveSettings{v: settings}
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
 	m := New(guildID, live, core.Fixed(shared), noLogs, i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
-		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, posts, would, nil, tc.now, log)
+		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, banlock.New(), posts, would, nil, tc.now, log)
 	if cfg.Shadow {
 		m.EnterShadow()
 	}
@@ -540,8 +541,19 @@ func (g *gatedRest) UpdateMember(guildID, userID snowflake.ID, mu discord.Member
 	return g.Rest.UpdateMember(guildID, userID, mu, opts...)
 }
 
+func (g *gatedRest) GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error) {
+	g.count(routeBan)
+	if err := g.wait(discordtest.MethodGetBan, opts); err != nil {
+		return nil, err
+	}
+	return g.Rest.GetBan(guildID, userID, opts...)
+}
+
 func (g *gatedRest) DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {
 	g.count(routeBan)
+	if err := g.wait(discordtest.MethodDeleteBan, opts); err != nil {
+		return err
+	}
 	return g.Rest.DeleteBan(guildID, userID, opts...)
 }
 

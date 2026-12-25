@@ -36,6 +36,7 @@ import (
 type discordREST interface {
 	AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error
 	DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
+	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
 	UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error)
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 	BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error
@@ -65,6 +66,11 @@ type guildCache interface {
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
 type identity interface {
 	ID() snowflake.ID
+}
+
+// banLocker keeps the bot's other bans and unbans of a user out until unlock (banlock.Locks).
+type banLocker interface {
+	Lock(ctx context.Context, user snowflake.ID) (unlock func(), err error)
 }
 
 // caseService opens moderation cases and posts them, with their alert, to the mod log
@@ -98,6 +104,7 @@ type Module struct {
 	rest     discordREST
 	caches   guildCache
 	self     identity
+	bans     banLocker
 	posts    poster
 	would    shadowLog
 	now      func() time.Time
@@ -151,14 +158,14 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionManageMess
 // global rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
 func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared],
 	logs func() []snowflake.ID, locales serverLocale, acc scopeChecker, q db.DBTX, cs caseService,
-	r discordREST, caches guildCache, self identity, posts poster,
+	r discordREST, caches guildCache, self identity, bans banLocker, posts poster,
 	would shadowLog, global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	s := &Module{
 		guildID: guildID, settings: settings, shared: shared, logs: logs, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
-		cases: cs, rest: r, caches: caches, self: self, posts: posts, would: would,
+		cases: cs, rest: r, caches: caches, self: self, bans: bans, posts: posts, would: would,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(),
 	}
@@ -541,11 +548,13 @@ func hitAttachments(atts []discord.Attachment) []hitAttachment {
 
 // honeypotOutcome is what a live honeypot action did.
 type honeypotOutcome struct {
-	noCase    bool  // the ban went through, but its case couldn't be stored
-	caseID    int64 // 0 if no case was opened
-	banErr    error // the ban failed: nothing was done
+	caseID int64 // 0 if no case was opened
+	noCase bool  // the ban went through, but its case couldn't be stored
+	banErr error // the ban failed: nothing was done
+	// already: softban: the user was banned before, so nothing was done to the ban.
+	already   bool
 	unbanErr  error // softban: the member was banned, but the ban couldn't be lifted
-	deleteErr error // the app message couldn't be deleted
+	deleteErr error // the message left over (deleteLeftover) couldn't be deleted
 }
 
 // maxErrorText is how much of a hit's failure the alert and the dashboard show: an embed field's limit.
@@ -554,12 +563,17 @@ const maxErrorText = 1024
 // liftFailed starts the error of a hit whose ban went through and couldn't be lifted.
 const liftFailed = "lift ban: "
 
+// alreadyBanned is the error of a softban's hit whose user was banned already.
+const alreadyBanned = "already banned"
+
 // caseNotStored is an alert's line for an action whose case couldn't be stored.
 const caseNotStored = "case not stored"
 
 // errText is the failure as the hit and the alert show it; "" on success.
 func (o honeypotOutcome) errText() string {
 	switch {
+	case o.already:
+		return alreadyBanned
 	case o.banErr != nil:
 		return o.banErr.Error()
 	case o.unbanErr != nil:
@@ -610,7 +624,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		if out.unbanErr != nil {
 			hit.Action = string(ActionBan) // as the case: the member stays banned
 		}
-		errs = append(errs, actErr, s.deleteAppMessage(ctx, who, m, act, reason, &out))
+		errs = append(errs, actErr, s.deleteLeftover(ctx, who, m, act, reason, &out))
 		hit.DeleteError = out.deleteErrText(m.ID)
 	} else {
 		s.recordSkipped(ctx, shadowlog.Kind(act), who, &m, shadowlog.Detail{Deletes: cfg.HoneypotDeleteSpan > 0 || who.App != 0})
@@ -620,7 +634,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	defer cancel()
 	if hitErr := recordHoneypotHit(bctx, s.db, hit); hitErr != nil {
 		errs = append(errs, hitErr)
-	} else if !s.shadow && out.banErr == nil {
+	} else if !s.shadow && out.newBan() {
 		s.noticeBanned()
 	}
 
@@ -648,8 +662,11 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	return release, errors.Join(errs...)
 }
 
+// newBan reports whether the member is banned now and wasn't before.
+func (o honeypotOutcome) newBan() bool { return o.banErr == nil && !o.already }
+
 // alertErrText is the alert's Error field: errText, then a case that couldn't be stored and a failed
-// delete of an app's message.
+// delete of the message.
 func (o honeypotOutcome) alertErrText(messageID snowflake.ID) string {
 	caseText := ""
 	if o.noCase {
@@ -675,6 +692,8 @@ func honeypotTitle(act Action, shadow bool, out honeypotOutcome) string {
 	switch {
 	case shadow:
 		return "Honeypot: " + string(act) + " skipped (Shadow)"
+	case out.already:
+		return "Honeypot: " + string(act) + " skipped"
 	case out.banErr != nil:
 		return "Honeypot: " + string(act) + " failed"
 	case out.unbanErr != nil:
@@ -693,14 +712,30 @@ func withApp(e discord.Embed, who sender) discord.Embed {
 	return e.AddField("Via app", fmt.Sprintf("<@%d>", who.App), false)
 }
 
-// honeypotAct bans (or softbans) the user and opens a case once the ban is in place. If a
+// honeypotAct bans (or softbans) the user and opens a case once the ban is in place, under the user's ban
+// lock. A softban leaves a user banned already alone: its unban would lift a ban that isn't its own. If a
 // softban's unban fails, the member stays banned, so the case records a ban. It returns what
 // happened and the errors met.
 func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID, messageID snowflake.ID, act Action,
 	reason string,
 ) (honeypotOutcome, error) {
 	var out honeypotOutcome
-	err := s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx))
+	unlock, err := s.bans.Lock(ctx, userID)
+	if err != nil {
+		out.banErr = err
+		return out, fmt.Errorf("honeypot %s: %w", act, err)
+	}
+	defer unlock()
+	if act == ActionSoftban {
+		if out.already, err = s.banned(ctx, guildID, userID); err != nil {
+			out.banErr = err
+			return out, fmt.Errorf("honeypot softban: %w", err)
+		}
+		if out.already {
+			return out, nil
+		}
+	}
+	err = s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeBan, err)
 	if err != nil {
 		out.banErr = err
@@ -727,6 +762,19 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 		out.caseID = c.ID
 	}
 	return out, errors.Join(errs...)
+}
+
+// banned reports whether the user is banned now.
+func (s *Module) banned(ctx context.Context, guildID, userID snowflake.ID) (bool, error) {
+	_, err := s.rest.GetBan(guildID, userID, rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeBan, err)
+	switch {
+	case err == nil:
+		return true, nil
+	case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownBan:
+		return false, nil
+	}
+	return false, fmt.Errorf("read ban of %d: %w", userID, err)
 }
 
 // honeypotReason is the audit-log and case reason of a honeypot action.
@@ -880,19 +928,20 @@ func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID snowflake
 	return out
 }
 
-// deleteAppMessage deletes a honeypot message an app posted for who: the ban's deleted history
-// covers only the user's own messages. A failure is kept in out for the alert and returned.
-func (s *Module) deleteAppMessage(ctx context.Context, who sender, m discord.Message, act Action, reason string,
+// deleteLeftover deletes a honeypot message the ban didn't: one an app posted for who, as the ban's deleted
+// history covers only the user's own messages, or one of a user banned already (gone already is as
+// good). A failure is kept in out for the alert and returned.
+func (s *Module) deleteLeftover(ctx context.Context, who sender, m discord.Message, act Action, reason string,
 	out *honeypotOutcome,
 ) error {
-	if who.App == 0 {
+	if who.App == 0 && !out.already {
 		return nil
 	}
 	err := s.rest.DeleteMessage(m.ChannelID, m.ID, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeMessages, err)
-	if err != nil {
+	if err != nil && (!out.already || !unknownMessage(err)) {
 		out.deleteErr = err
-		return fmt.Errorf("honeypot %s of %d: delete app message %d: %w", act, who.User.ID, m.ID, err)
+		return fmt.Errorf("honeypot %s of %d: delete message %d: %w", act, who.User.ID, m.ID, err)
 	}
 	return nil
 }
