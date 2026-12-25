@@ -26,7 +26,6 @@ import { type DiffPart, diffWords } from "./diff";
 import { LogFiles } from "./files";
 import {
   displayText,
-  filterSearch,
   type Group,
   groupEntries,
   hasMatch,
@@ -36,7 +35,6 @@ import {
   messageFilters,
   messagesRoute,
   type Names,
-  noFilters,
   runKeys,
 } from "./model";
 
@@ -184,7 +182,7 @@ interface EntryProps {
 }
 
 const EntryView = memo(function EntryView({ entry: e, names, search }: EntryProps) {
-  const filters = messageFilters(new URLSearchParams(search));
+  const filters = messageFilters.read(new URLSearchParams(search));
   const edited = e.kind === KindEdited;
   const actions = (
     <>
@@ -200,7 +198,7 @@ const EntryView = memo(function EntryView({ entry: e, names, search }: EntryProp
           <Link
             to={{
               pathname: messagesRoute,
-              search: filterSearch({ ...noFilters, message: e.messageId }).toString(),
+              search: messageFilters.search({ message: e.messageId }).toString(),
             }}
           >
             <History aria-hidden />
@@ -252,7 +250,7 @@ function ChannelChip({
     <Link
       to={{
         pathname: messagesRoute,
-        search: filterSearch({ ...filters, channels: [id], message: "" }).toString(),
+        search: messageFilters.search({ ...filters, channel: [id], message: "" }).toString(),
       }}
       aria-label={t("messages.filterBy", { name })}
       className="inline-flex h-8 max-w-64 items-center gap-1 rounded bg-muted px-2 text-xs hover:bg-accent sm:h-5 sm:px-1.5"

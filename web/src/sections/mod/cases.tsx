@@ -1,42 +1,36 @@
-import { Search, XIcon } from "lucide-react";
-import { type FormEvent, memo, type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { memo, type ReactNode, useId } from "react";
+import { Link } from "react-router";
 import { type CaseRow, type Cases, CodeQueryShort, MaxFilterIDs } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useNow } from "@/app/clock";
-import { linkClass } from "@/app/link";
-import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
-import { useList } from "@/app/list-data";
 import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+  type ApplyFilters,
+  badRange,
+  DayFilters,
+  dayChips,
+  MemberFilter,
+  Notice,
+  ToggleFilter,
+  useListFilters,
+} from "@/app/filters";
+import { linkClass } from "@/app/link";
+import { FilterBar, ListState, When } from "@/app/list";
+import { useList } from "@/app/list-data";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
+import { SearchBox } from "@/app/search";
 import { relativeTime, t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
   actionLabels,
-  badRange,
   type CaseFilters,
   caseFilters,
   caseList,
   casesQuery,
   endLabels,
-  filterSearch,
   labelOf,
-  maxQuery,
-  noFilters,
   shortQuery,
   sourceLabels,
 } from "./model";
@@ -52,62 +46,14 @@ export interface CaseLinkState {
 
 /** /m/mod/cases: the search, the filters and their chips, and the cases. */
 export function CasesPage() {
-  const [params, setParams] = useSearchParams();
-  const filters = useMemo(() => caseFilters(params), [params]);
+  const { filters, apply, chips } = useListFilters(caseFilters);
   const isMobile = useIsMobile();
-  const path = casesQuery(filters);
   const rangeBad = badRange(filters);
   const short = shortQuery(filters);
   const listed = !rangeBad && !short;
-  const list = useList<CaseRow, Cases>({ ...caseList(path), enabled: listed });
-  const pagePeople = usePagePeople(list.pages);
-  // Chips the page doesn't name are looked up once it has answered.
-  const names = useNames(
-    [...filters.members, ...filters.moderators],
-    pagePeople,
-    !listed || list.pages !== undefined,
-  );
-  const people = useMemo<People>(() => ({ ...names, ...pagePeople }), [names, pagePeople]);
-  const apply = (next: CaseFilters, replace = false) => setParams(filterSearch(next), { replace });
-  const search = `?${filterSearch(filters).toString()}`;
-
-  const chips: Chip[] = [];
-  const setChips = (
-    key: "members" | "moderators" | "actions" | "sources",
-    name: string,
-    label: (v: string) => string,
-  ) => {
-    for (const v of filters[key]) {
-      chips.push({
-        key: `${key}-${v}`,
-        name,
-        value: label(v),
-        onRemove: () => apply({ ...filters, [key]: filters[key].filter((x) => x !== v) }),
-      });
-    }
-  };
-  setChips("members", t("mod.member"), (v) => nameOf(people, v));
-  setChips("moderators", t("mod.moderator"), (v) => nameOf(people, v));
-  setChips("actions", t("mod.action"), (v) => labelOf(actionLabels, v));
-  setChips("sources", t("mod.source"), (v) => labelOf(sourceLabels, v));
-  if (filters.active) {
-    chips.push({
-      key: "active",
-      name: t("mod.action.timeout"),
-      value: t("mod.active"),
-      onRemove: () => apply({ ...filters, active: false }),
-    });
-  }
-  for (const key of ["from", "to"] as const) {
-    if (filters[key] !== "") {
-      chips.push({
-        key,
-        name: t(key === "from" ? "list.from" : "list.to"),
-        value: dayLabel(filters[key]),
-        onRemove: () => apply({ ...filters, [key]: "" }),
-      });
-    }
-  }
+  const list = useList<CaseRow, Cases>({ ...caseList(casesQuery(filters)), enabled: listed });
+  const people = useListPeople(list.pages, [...filters.member, ...filters.moderator], listed);
+  const search = `?${caseFilters.search(filters).toString()}`;
 
   let body: ReactNode;
   if (rangeBad) {
@@ -136,11 +82,23 @@ export function CasesPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4">
         <FilterBar
-          chips={chips}
-          onClear={() => apply({ ...noFilters, q: filters.q })}
+          chips={chips({
+            member: ["mod.member", (v) => nameOf(people, v)],
+            moderator: ["mod.moderator", (v) => nameOf(people, v)],
+            action: ["mod.action", (v) => labelOf(actionLabels, v)],
+            source: ["mod.source", (v) => labelOf(sourceLabels, v)],
+            active: ["mod.action.timeout", () => t("mod.active")],
+            ...dayChips,
+          })}
+          onClear={() => apply({ ...caseFilters.none, q: filters.q })}
           form={<FilterForm filters={filters} people={people} onChange={apply} />}
         >
-          <SearchBox value={filters.q} onSearch={(q) => apply({ ...filters, q })} />
+          <SearchBox
+            label={t("mod.search")}
+            value={filters.q}
+            onSearch={(q) => apply({ q })}
+            onEnter
+          />
         </FilterBar>
         {body}
       </div>
@@ -148,84 +106,10 @@ export function CasesPage() {
   );
 }
 
-function Notice({ text }: { readonly text: string }) {
-  return (
-    <Alert>
-      <AlertTitle>{text}</AlertTitle>
-    </Alert>
-  );
-}
-
-/** The reason search: sent on Enter, cleared by its button. */
-function SearchBox({
-  value,
-  onSearch,
-}: {
-  readonly value: string;
-  readonly onSearch: (q: string) => void;
-}) {
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  const input = useRef<HTMLInputElement>(null);
-  if (value !== seen) {
-    // The URL changed elsewhere (back, a link): show it.
-    setSeen(value);
-    setText(value);
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = text.trim();
-    if (q !== value) {
-      onSearch(q);
-    }
-  };
-  return (
-    <search className="relative w-full sm:w-72">
-      <form onSubmit={submit}>
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          ref={input}
-          type="search"
-          aria-label={t("mod.search")}
-          placeholder={t("mod.search")}
-          autoComplete="off"
-          maxLength={maxQuery}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="pr-9 pl-8 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {text !== "" && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("list.clearSearch")}
-            className="absolute top-1/2 right-1 size-8 -translate-y-1/2 sm:right-1.5 sm:size-6"
-            onClick={() => {
-              setText("");
-              // The button goes once the text is empty: focus stays in the field.
-              input.current?.focus();
-              if (value !== "") {
-                onSearch("");
-              }
-            }}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        )}
-      </form>
-    </search>
-  );
-}
-
 interface FilterFormProps {
   readonly filters: CaseFilters;
   readonly people: People;
-  /** `replace`: a date settled, replacing the history entry instead of adding one. */
-  readonly onChange: (f: CaseFilters, replace?: boolean) => void;
+  readonly onChange: ApplyFilters<CaseFilters>;
 }
 
 /** The filter fields: each change goes to the URL at once. */
@@ -233,99 +117,47 @@ function FilterForm({ filters, people, onChange }: FilterFormProps) {
   const id = useId();
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <div className="flex flex-col gap-1.5 md:col-span-2">
-        <span id={`${id}-member-l`} className="font-medium text-sm">
-          {t("mod.member")}
-        </span>
-        <MemberPicker
-          id={`${id}-member`}
-          labelId={`${id}-member-l`}
-          value={filters.members}
-          people={people}
-          max={MaxFilterIDs}
-          onChange={(members) => onChange({ ...filters, members })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5 md:col-span-2">
-        <span id={`${id}-mod-l`} className="font-medium text-sm">
-          {t("mod.moderator")}
-        </span>
-        <MemberPicker
-          id={`${id}-mod`}
-          labelId={`${id}-mod-l`}
-          value={filters.moderators}
-          people={people}
-          max={MaxFilterIDs}
-          onChange={(moderators) => onChange({ ...filters, moderators })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5 md:col-span-2 lg:col-span-4">
-        <span id={`${id}-action-l`} className="font-medium text-sm">
-          {t("mod.action")}
-        </span>
-        <ToggleGroup
-          type="multiple"
-          variant="outline"
-          size="sm"
-          aria-labelledby={`${id}-action-l`}
-          value={[...filters.actions]}
-          onValueChange={(actions) => onChange({ ...filters, actions })}
-          className="flex-wrap justify-start"
-        >
-          {Object.keys(actionLabels).map((a) => (
-            <ToggleGroupItem key={a} value={a}>
-              {labelOf(actionLabels, a)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-      <div className="flex flex-col gap-1.5 md:col-span-2">
-        <span id={`${id}-source-l`} className="font-medium text-sm">
-          {t("mod.source")}
-        </span>
-        <ToggleGroup
-          type="multiple"
-          variant="outline"
-          size="sm"
-          aria-labelledby={`${id}-source-l`}
-          value={[...filters.sources]}
-          onValueChange={(sources) => onChange({ ...filters, sources })}
-          className="flex-wrap justify-start"
-        >
-          {Object.keys(sourceLabels).map((s) => (
-            <ToggleGroupItem key={s} value={s}>
-              {labelOf(sourceLabels, s)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
+      <MemberFilter
+        label={t("mod.member")}
+        value={filters.member}
+        people={people}
+        max={MaxFilterIDs}
+        onChange={(member) => onChange({ member })}
+        className="md:col-span-2"
+      />
+      <MemberFilter
+        label={t("mod.moderator")}
+        value={filters.moderator}
+        people={people}
+        max={MaxFilterIDs}
+        onChange={(moderator) => onChange({ moderator })}
+        className="md:col-span-2"
+      />
+      <ToggleFilter
+        label={t("mod.action")}
+        labels={actionLabels}
+        value={filters.action}
+        onChange={(action) => onChange({ action })}
+        className="md:col-span-2 lg:col-span-4"
+      />
+      <ToggleFilter
+        label={t("mod.source")}
+        labels={sourceLabels}
+        value={filters.source}
+        onChange={(source) => onChange({ source })}
+        className="md:col-span-2"
+      />
       <div className="flex items-end gap-3 pb-1.5 md:col-span-2">
         <Switch
           id={`${id}-active`}
           checked={filters.active}
-          onCheckedChange={(active) => onChange({ ...filters, active })}
+          onCheckedChange={(active) => onChange({ active })}
         />
         <label htmlFor={`${id}-active`} className="font-medium text-sm">
           {t("mod.active")}
         </label>
       </div>
-      <Field label={t("list.from")} htmlFor={`${id}-from`}>
-        <DayInput
-          id={`${id}-from`}
-          value={filters.from}
-          max={filters.to}
-          onCommit={(from) => onChange({ ...filters, from }, true)}
-        />
-      </Field>
-      <Field label={t("list.to")} htmlFor={`${id}-to`}>
-        <DayInput
-          id={`${id}-to`}
-          value={filters.to}
-          min={filters.from}
-          invalid={badRange(filters)}
-          onCommit={(to) => onChange({ ...filters, to }, true)}
-        />
-      </Field>
+      <DayFilters filters={filters} onChange={onChange} />
     </div>
   );
 }

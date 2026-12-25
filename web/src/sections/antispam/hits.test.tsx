@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sections } from "@/app/sections";
 import { renderApp } from "@/test/app";
 import { ana, bo, file, hit, hits, hitsApi, hitsUrl } from "./fixtures";
-import { filterSearch, filtersOf, hitList, noFilters } from "./model";
+import { hitFilters, hitList } from "./model";
 import { section } from "./routes";
 
 const page = "/m/antispam/hits";
@@ -98,7 +98,7 @@ describe("the hits", () => {
 
   it("filter by member, case and dates, in the URL", async () => {
     const all = `member=${ana}&case=42&from=2026-12-01&to=2026-12-11`;
-    const asked = hitList(filtersOf(new URLSearchParams(all))).path;
+    const asked = hitList(hitFilters.read(new URLSearchParams(all))).path;
     const { api, calls } = hitsApi({
       [asked]: hits([hit()]),
       [hitsUrl]: hits([hit()]),
@@ -161,22 +161,22 @@ describe("the member page", () => {
 describe("the filters", () => {
   it("leave out what isn't valid", () => {
     const bad = "member=x&case=0&from=2026-02-30&to=1&shadow=true";
-    expect(filtersOf(new URLSearchParams(bad))).toEqual(noFilters);
-    expect(filtersOf(new URLSearchParams("case=2147483648")).case).toBe("");
+    expect(hitFilters.read(new URLSearchParams(bad))).toEqual(hitFilters.none);
+    expect(hitFilters.read(new URLSearchParams("case=2147483648")).case).toBe("");
   });
 
   it("take the last day there is", () => {
     const q = new URLSearchParams(
-      hitList({ ...noFilters, from: "9999-12-31", to: "9999-12-31" }).path.split("?")[1],
+      hitList({ from: "9999-12-31", to: "9999-12-31" }).path.split("?")[1],
     );
     expect(q.get("to")).toBe("9999-12-31T23:59:59.999Z");
     expect((q.get("from") ?? "") < (q.get("to") ?? "")).toBe(true);
   });
 
   it("ask through the end of To", () => {
-    const f = { ...noFilters, from: "2026-12-01", to: "2026-12-01" };
+    const f = { from: "2026-12-01", to: "2026-12-01" };
     const q = new URLSearchParams(hitList(f).path.split("?")[1]);
     expect(Date.parse(q.get("to") ?? "") - Date.parse(q.get("from") ?? "")).toBe(86_400_000);
-    expect(filterSearch(f).toString()).toBe("from=2026-12-01&to=2026-12-01");
+    expect(hitFilters.search(f).toString()).toBe("from=2026-12-01&to=2026-12-01");
   });
 });

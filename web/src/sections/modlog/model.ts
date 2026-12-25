@@ -16,9 +16,11 @@ import {
 } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import type { Page } from "@/api/gen/webapi";
+import { days, type FiltersOf, listFilters, many, one, text } from "@/app/filters";
 import { newer } from "@/app/form-base";
-import { dayStart, isId, validDay } from "@/app/list";
+import { dayStart, isId } from "@/app/list";
 import type { ListSource } from "@/app/list-data";
+import { maxQuery } from "@/app/search";
 
 // The Messages page's model (ADR 0013 §6, §14): its filters as the URL holds them and as the API
 // takes them, the chat layout's grouping and mentions named.
@@ -65,109 +67,22 @@ export function profilePath(id: string): string {
   return `${base}${PathPerson.replace("{id}", id)}`;
 }
 
-export type Kind = "" | typeof KindDeleted | typeof KindEdited;
+export type Kind = typeof KindDeleted | typeof KindEdited;
 
-/** The filters as they are in the page's URL. */
-export interface MessageFilters {
-  readonly q: string;
-  readonly kind: Kind;
-  readonly authors: readonly string[]; // user IDs
-  readonly channels: readonly string[]; // channel IDs: a channel includes its threads
-  readonly from: string; // YYYY-MM-DD, a local day
-  readonly to: string; // YYYY-MM-DD, through the end of that day
-  readonly message: string; // one message's rows
-}
+/** What the list can be filtered by; a channel includes its threads, `message` is one message's rows. */
+export const messageFilters = listFilters({
+  q: text((v) => v.trim().slice(0, maxQuery)),
+  kind: one((v): v is Kind => v === KindDeleted || v === KindEdited),
+  author: many(isId, MaxFilterIDs),
+  channel: many(isId, MaxFilterIDs),
+  ...days,
+  message: one(isId),
+});
+export type MessageFilters = FiltersOf<typeof messageFilters>;
 
-export const noFilters: MessageFilters = {
-  q: "",
-  kind: "",
-  authors: [],
-  channels: [],
-  from: "",
-  to: "",
-  message: "",
-};
-
-function ids(params: URLSearchParams, name: string): string[] {
-  return [...new Set(params.getAll(name).filter(isId))].slice(0, MaxFilterIDs);
-}
-
-/** The filters in `params`; values that aren't valid are left out. */
-export function messageFilters(params: URLSearchParams): MessageFilters {
-  const one = (name: string, ok: (v: string) => boolean) => {
-    const v = params.get(name) ?? "";
-    return ok(v) ? v : "";
-  };
-  const kind = params.get("kind");
-  return {
-    q: (params.get("q") ?? "").trim().slice(0, 100),
-    kind: kind === KindDeleted || kind === KindEdited ? kind : "",
-    authors: ids(params, "author"),
-    channels: ids(params, "channel"),
-    from: one("from", validDay),
-    to: one("to", validDay),
-    message: one("message", isId),
-  };
-}
-
-/** The URL's search for the filters. */
-export function filterSearch(f: MessageFilters): URLSearchParams {
-  const q = new URLSearchParams();
-  if (f.q !== "") {
-    q.set("q", f.q);
-  }
-  if (f.kind !== "") {
-    q.set("kind", f.kind);
-  }
-  for (const a of f.authors) {
-    q.append("author", a);
-  }
-  for (const c of f.channels) {
-    q.append("channel", c);
-  }
-  if (f.from !== "") {
-    q.set("from", f.from);
-  }
-  if (f.to !== "") {
-    q.set("to", f.to);
-  }
-  if (f.message !== "") {
-    q.set("message", f.message);
-  }
-  return q;
-}
-
-/** GET /messages' path for the filters: "To" includes its whole day. */
-export function messagesQuery(f: MessageFilters): string {
-  const q = new URLSearchParams();
-  for (const a of f.authors) {
-    q.append("author", a);
-  }
-  for (const c of f.channels) {
-    q.append("channel", c);
-  }
-  if (f.kind !== "") {
-    q.set("kind", f.kind);
-  }
-  if (f.from !== "") {
-    q.set("from", dayStart(f.from));
-  }
-  if (f.to !== "") {
-    q.set("to", dayStart(f.to, 1));
-  }
-  if (f.q !== "") {
-    q.set("q", f.q);
-  }
-  if (f.message !== "") {
-    q.set("message", f.message);
-  }
-  const s = q.toString();
-  return s === "" ? messagesPath : `${messagesPath}?${s}`;
-}
-
-/** Whether From is after To: no day is in the range. */
-export function badRange(f: MessageFilters): boolean {
-  return f.from !== "" && f.to !== "" && f.from > f.to;
+/** GET /messages' path for the filters, at most `limit` a page. */
+export function messagesQuery(f: Partial<MessageFilters>, limit?: number): string {
+  return messageFilters.request(messagesPath, f, limit);
 }
 
 const dayMs = 86_400_000;

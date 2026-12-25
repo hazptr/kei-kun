@@ -1,37 +1,31 @@
 import { ExternalLink } from "lucide-react";
-import { memo, type ReactNode, useId, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { memo, type ReactNode, useMemo, useState } from "react";
+import { Link } from "react-router";
 import type { Detail, Entries, Feature, Row } from "@/api/gen/shadowlog";
 import { useFeaturePages } from "@/app/features";
+import {
+  type ApplyFilters,
+  badRange,
+  DayFilters,
+  dayChips,
+  MemberFilter,
+  Notice,
+  person,
+  SelectFilter,
+  useListFilters,
+} from "@/app/filters";
 import { linkClass } from "@/app/link";
-import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
+import { FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import { MessageText, Tag } from "@/app/message";
 import { linkable } from "@/app/message-model";
-import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
 import type { FeatureTabProps } from "@/app/sections";
-import { type MessageId, t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import {
-  badRange,
-  type EntryFilters,
-  entryList,
-  filterSearch,
-  filtersOf,
-  noFilters,
-} from "./model";
+import { type EntryFilters, entryFilters, entryList, ownFilters } from "./model";
 
 // What features would have done while in Shadow (ADR 0031): filters in the URL, a table from md up
 // and cards on phones. What members wrote is shown as text.
@@ -82,56 +76,34 @@ export function FeatureEntries({ feature }: FeatureTabProps) {
 
 /** The entries the address asks for; `of` keeps them to one feature. */
 function EntryList({ of }: { readonly of?: string }) {
-  const [params, setParams] = useSearchParams();
+  const { filters, apply, chips } = useListFilters(of === undefined ? entryFilters : ownFilters);
   const isMobile = useIsMobile();
-  const filters = useMemo(() => {
-    const asked = filtersOf(params);
-    return of === undefined ? asked : { ...asked, module: of };
-  }, [params, of]);
   const listed = !badRange(filters);
-  const list = useList<Row, Entries>({ ...entryList(filters), enabled: listed });
-  const pagePeople = usePagePeople(list.pages);
-  const members = filters.member === "" ? [] : [filters.member];
-  const chipNames = useNames(members, pagePeople, !listed || list.pages !== undefined);
-  const people = useMemo<People>(() => ({ ...chipNames, ...pagePeople }), [chipNames, pagePeople]);
+  const list = useList<Row, Entries>({
+    ...entryList(of === undefined ? filters : { ...filters, module: of }),
+    enabled: listed,
+  });
+  const people = useListPeople(list.pages, person.write(filters.member), listed);
   const names = useEntryNames(list.pages, people);
-  const apply = (next: Partial<EntryFilters>, replace = false) =>
-    setParams(filterSearch({ ...filters, ...next, ...(of !== undefined && { module: "" }) }), {
-      replace,
-    });
-
-  const chips: Chip[] = [];
-  const chip = (key: keyof EntryFilters, name: MessageId, value: (v: string) => string) => {
-    if (filters[key] !== "") {
-      chips.push({
-        key,
-        name: t(name),
-        value: value(filters[key]),
-        onRemove: () => apply({ [key]: "" }),
-      });
-    }
-  };
-  if (of === undefined) {
-    chip("module", "shadowlog.feature", (v) => names.features.get(v)?.label ?? v);
-  }
-  chip("member", "shadowlog.member", (v) => nameOf(people, v));
-  chip("from", "list.from", (v) => dayLabel(v));
-  chip("to", "list.to", (v) => dayLabel(v));
 
   const Rows = isMobile ? EntryCards : EntryTable;
   return (
     <>
       <FilterBar
-        chips={chips}
-        onClear={() => apply(noFilters)}
+        chips={chips({
+          ...(of === undefined && {
+            module: ["shadowlog.feature", (v: string) => names.features.get(v)?.label ?? v],
+          }),
+          member: ["shadowlog.member", (v) => nameOf(people, v)],
+          ...dayChips,
+        })}
+        onClear={() => apply(entryFilters.none)}
         form={<Filters filters={filters} names={names} one={of !== undefined} onChange={apply} />}
       />
       {listed ? (
         <ListState list={list}>{(items) => <Rows items={items} names={names} />}</ListState>
       ) : (
-        <Alert>
-          <AlertTitle>{t("list.badRange")}</AlertTitle>
-        </Alert>
+        <Notice text={t("list.badRange")} />
       )}
     </>
   );
@@ -142,65 +114,29 @@ interface FiltersProps {
   readonly names: Names;
   /** The page is one feature's: there is none to pick. */
   readonly one: boolean;
-  /** `replace`: a date settled, replacing the history entry instead of adding one. */
-  readonly onChange: (f: Partial<EntryFilters>, replace?: boolean) => void;
+  readonly onChange: ApplyFilters<EntryFilters>;
 }
 
 function Filters({ filters, names, one, onChange }: FiltersProps) {
-  const id = useId();
-  const { module } = filters;
   return (
     <div className={cn("grid grid-cols-1 gap-4", one ? "md:grid-cols-3" : "md:grid-cols-4")}>
       {!one && (
-        <Field label={t("shadowlog.feature")} htmlFor={`${id}-module`}>
-          <NativeSelect
-            id={`${id}-module`}
-            className="w-full"
-            value={module}
-            onChange={(e) => onChange({ module: e.target.value })}
-          >
-            <NativeSelectOption value="">{t("shadowlog.all")}</NativeSelectOption>
-            {module !== "" && !names.features.has(module) && (
-              <NativeSelectOption value={module}>{module}</NativeSelectOption>
-            )}
-            {[...names.features.values()].map((f) => (
-              <NativeSelectOption key={f.name} value={f.name}>
-                {f.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        <SelectFilter
+          label={t("shadowlog.feature")}
+          all={t("shadowlog.all")}
+          options={[...names.features.values()].map((f) => ({ value: f.name, label: f.label }))}
+          value={filters.module}
+          onChange={(module) => onChange({ module })}
+        />
       )}
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${id}-member-l`} className="font-medium text-sm">
-          {t("shadowlog.member")}
-        </span>
-        <MemberPicker
-          id={`${id}-member`}
-          labelId={`${id}-member-l`}
-          value={filters.member === "" ? [] : [filters.member]}
-          people={names.people}
-          max={1}
-          onChange={([member = ""]) => onChange({ member })}
-        />
-      </div>
-      <Field label={t("list.from")} htmlFor={`${id}-from`}>
-        <DayInput
-          id={`${id}-from`}
-          value={filters.from}
-          max={filters.to}
-          onCommit={(from) => onChange({ from }, true)}
-        />
-      </Field>
-      <Field label={t("list.to")} htmlFor={`${id}-to`}>
-        <DayInput
-          id={`${id}-to`}
-          value={filters.to}
-          min={filters.from}
-          invalid={badRange(filters)}
-          onCommit={(to) => onChange({ to }, true)}
-        />
-      </Field>
+      <MemberFilter
+        label={t("shadowlog.member")}
+        value={person.write(filters.member)}
+        people={names.people}
+        max={1}
+        onChange={([member = ""]) => onChange({ member })}
+      />
+      <DayFilters filters={filters} onChange={onChange} />
     </div>
   );
 }

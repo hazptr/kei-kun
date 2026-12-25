@@ -2,6 +2,7 @@ import { Search, XIcon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { t } from "./strings";
 
 // A list's search, kept in the page's URL as ?q=.
@@ -12,10 +13,15 @@ export const maxQuery = 100;
 /** How long typing in the search pauses before the list is asked. */
 export const searchDelayMs = 300;
 
-/** The search in the page's URL: trimmed, "" when longer than maxQuery. */
-export function searchOf(params: URLSearchParams): string {
-  const q = (params.get("q") ?? "").trim();
+/** A search as it is asked: trimmed, "" when longer than maxQuery. */
+export function searchText(v: string): string {
+  const q = v.trim();
   return [...q].length <= maxQuery ? q : "";
+}
+
+/** The search in the page's URL. */
+export function searchOf(params: URLSearchParams): string {
+  return searchText(params.get("q") ?? "");
 }
 
 /** The URL's search for `q`. */
@@ -29,16 +35,22 @@ export function searchParams(q: string): URLSearchParams {
 
 /**
  * The search: what is typed settles for searchDelayMs before it goes to the URL (replacing the
- * history entry); Enter sends it at once, the clear button empties it.
+ * history entry); Enter sends it at once, the clear button empties it. With `onEnter` only Enter
+ * sends it, for a search that reads much of the database.
  */
 export function SearchBox({
   label,
   value,
   onSearch,
+  onEnter = false,
+  className,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onSearch: (q: string, replace: boolean) => void;
+  readonly onEnter?: boolean;
+  /** The box's width, where it isn't the usual one. */
+  readonly className?: string;
 }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
@@ -52,12 +64,12 @@ export function SearchBox({
   search.current = onSearch;
   useEffect(() => {
     const q = text.trim();
-    if (q === value) {
+    if (onEnter || q === value) {
       return;
     }
     const timer = setTimeout(() => search.current(q, true), searchDelayMs);
     return () => clearTimeout(timer);
-  }, [text, value]);
+  }, [text, value, onEnter]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const q = text.trim();
@@ -66,7 +78,7 @@ export function SearchBox({
     }
   };
   return (
-    <search className="relative w-full sm:w-72">
+    <search className={cn("relative w-full sm:w-72", className)}>
       <form onSubmit={submit}>
         <Search
           aria-hidden
@@ -75,6 +87,7 @@ export function SearchBox({
         <Input
           ref={input}
           type="search"
+          enterKeyHint="search"
           aria-label={label}
           placeholder={label}
           autoComplete="off"

@@ -15,7 +15,7 @@ import {
   StageFiled,
   StageWaiting,
 } from "@/api/gen/filing";
-import { isId } from "@/app/list";
+import { type FiltersOf, listFilters, one, person, text } from "@/app/filters";
 import type { ListSource } from "@/app/list-data";
 import type { MessageId } from "@/app/strings";
 import { base } from "./model";
@@ -71,43 +71,22 @@ export const commentLabels: Readonly<Record<Exclude<CommentState, "">, MessageId
   failed: "github.comment.failed",
 };
 
-/** The list's filters; "" for none. */
-export interface FilingFilters {
-  readonly state: Stage | "";
-  readonly member: string;
-  readonly form: string;
-}
-
-export const noFilters: FilingFilters = { state: "", member: "", form: "" };
-
-export function filtersOf(params: URLSearchParams): FilingFilters {
-  const member = params.get("member") ?? "";
-  return {
-    state: states.find((s) => s === params.get("state")) ?? "",
-    member: isId(member) ? member : "",
-    form: params.get("form") ?? "",
-  };
-}
-
-/** The filters as a query, the same in the page's URL and in the request. */
-export function filterSearch(f: FilingFilters): URLSearchParams {
-  return new URLSearchParams(Object.entries(f).filter(([, v]) => v !== ""));
-}
+/** What the list can be filtered by. */
+export const filingFilters = listFilters({
+  state: one((v): v is Stage => states.some((s) => s === v)),
+  member: person,
+  form: text((v) => v),
+});
+export type FilingFilters = FiltersOf<typeof filingFilters>;
 
 /** The app's path of the list, filtered. */
 export function issuesPath(f: Partial<FilingFilters> = {}): string {
-  const s = filterSearch({ ...noFilters, ...f }).toString();
-  return s === "" ? "/m/github/issues" : `/m/github/issues?${s}`;
+  return filingFilters.link("/m/github/issues", f);
 }
 
 /** The list of filings `f` leaves, at most `limit` a page. */
-export function filingList(f: FilingFilters, limit?: number): ListSource<Entry, Filings> {
-  const q = filterSearch(f);
-  if (limit !== undefined) {
-    q.set("limit", String(limit));
-  }
-  const s = q.toString();
-  const path = s === "" ? filingsPath : `${filingsPath}?${s}`;
+export function filingList(f: Partial<FilingFilters>, limit?: number): ListSource<Entry, Filings> {
+  const path = filingFilters.request(filingsPath, f, limit);
   return { key: [...filingsKey, path], path, id: (x) => x.number };
 }
 

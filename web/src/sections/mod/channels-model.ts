@@ -35,6 +35,7 @@ import {
   StatePartial,
   StateRunning,
 } from "@/api/gen/mod";
+import { type FiltersOf, listFilters, many, text } from "@/app/filters";
 import { fullTime, isId } from "@/app/list";
 import { type MessageId, t } from "@/app/strings";
 import type { Offers } from "@/components/post-text/post-text";
@@ -289,55 +290,18 @@ export function channelTree(all: readonly Channel[], q: string): ChannelGroup[] 
   ].filter((g) => g.channels.length > 0);
 }
 
-/** The page's search and the history's filters, as they are in the URL. */
-export interface ChannelFilters {
-  readonly q: string;
-  readonly channels: readonly string[];
-  readonly moderators: readonly string[];
-  readonly actions: readonly string[];
-}
-
-/** The filters in `params`; values that aren't valid are left out. */
-export function channelFilters(params: URLSearchParams): ChannelFilters {
-  const ids = (name: string) =>
-    [...new Set(params.getAll(name).filter(isId))].slice(0, MaxFilterIDs);
-  return {
-    q: (params.get("q") ?? "").trim(),
-    channels: ids("channel"),
-    moderators: ids("moderator"),
-    actions: [
-      ...new Set(params.getAll("action").filter((v) => Object.hasOwn(channelActionLabels, v))),
-    ],
-  };
-}
-
-/** The URL's search for the filters. */
-export function channelSearch(f: ChannelFilters): URLSearchParams {
-  const p = historyParams(f);
-  if (f.q !== "") {
-    p.set("q", f.q);
-  }
-  return p;
-}
-
-function historyParams(f: ChannelFilters): URLSearchParams {
-  const p = new URLSearchParams();
-  for (const [name, values] of [
-    ["channel", f.channels],
-    ["moderator", f.moderators],
-    ["action", f.actions],
-  ] as const) {
-    for (const v of values) {
-      p.append(name, v);
-    }
-  }
-  return p;
-}
+/** The page's search, and what the history can be filtered by. */
+export const channelFilters = listFilters({
+  channel: many(isId, MaxFilterIDs),
+  moderator: many(isId, MaxFilterIDs),
+  action: many((v) => Object.hasOwn(channelActionLabels, v)),
+  q: text((v) => v.trim()),
+});
+export type ChannelFilters = FiltersOf<typeof channelFilters>;
 
 /** GET /channel-actions's path and query for the filters. */
 export function historyQuery(f: ChannelFilters): string {
-  const s = historyParams(f).toString();
-  return `${apiBase}${PathChannelActions}${s === "" ? "" : `?${s}`}`;
+  return channelFilters.request(`${apiBase}${PathChannelActions}`, { ...f, q: "" });
 }
 
 /** The local day of a time, YYYY-MM-DD. */

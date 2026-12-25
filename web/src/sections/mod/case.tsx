@@ -113,7 +113,7 @@ function CaseDetail({ c }: { readonly c: Case }) {
           )}
           <Button asChild variant="outline" size="sm">
             <Link
-              to={casesPath({ members: [c.targetId] })}
+              to={casesPath({ member: [c.targetId] })}
               aria-label={t("mod.filterMember", { name: nameOf(people, c.targetId) })}
             >
               <ListFilter aria-hidden />

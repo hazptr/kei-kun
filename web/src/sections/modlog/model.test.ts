@@ -4,12 +4,10 @@ import { personAvatarUrl } from "@/app/avatar";
 import { dayStart, isId } from "@/app/list";
 import {
   displayText,
-  filterSearch,
   groupEntries,
   messageFilters,
   messageList,
   messagesQuery,
-  noFilters,
   runKeys,
   textRangeTooLong,
 } from "./model";
@@ -37,7 +35,7 @@ function entry(over: Partial<MessageEntry> = {}): MessageEntry {
 
 describe("filters", () => {
   it("reads the URL, dropping what isn't valid", () => {
-    const f = messageFilters(
+    const f = messageFilters.read(
       new URLSearchParams(
         "q=+nitro+&kind=edited&author=1188000000000000101&author=bad&author=1188000000000000101" +
           "&channel=1200000000000000010&from=2026-12-01&to=2026-13-01&message=12x",
@@ -46,13 +44,13 @@ describe("filters", () => {
     expect(f).toEqual({
       q: "nitro",
       kind: "edited",
-      authors: ["1188000000000000101"],
-      channels: ["1200000000000000010"],
+      author: ["1188000000000000101"],
+      channel: ["1200000000000000010"],
       from: "2026-12-01",
       to: "",
       message: "",
     });
-    expect(messageFilters(new URLSearchParams("kind=all")).kind).toBe("");
+    expect(messageFilters.read(new URLSearchParams("kind=all")).kind).toBe("");
   });
 
   it("takes IDs that fit a BIGINT only", () => {
@@ -61,7 +59,9 @@ describe("filters", () => {
     expect(isId("0")).toBe(false);
     expect(isId("0123")).toBe(false);
     expect(isId("12a")).toBe(false);
-    expect(messageFilters(new URLSearchParams("author=99999999999999999999")).authors).toEqual([]);
+    expect(messageFilters.read(new URLSearchParams("author=99999999999999999999")).author).toEqual(
+      [],
+    );
   });
 
   it("keeps at most 25 authors", () => {
@@ -69,32 +69,32 @@ describe("filters", () => {
     for (let i = 0; i < 30; i++) {
       params.append("author", `11880000000000001${String(i).padStart(2, "0")}`);
     }
-    expect(messageFilters(params).authors).toHaveLength(25);
+    expect(messageFilters.read(params).author).toHaveLength(25);
   });
 
   it("round-trips through the URL", () => {
     const f = {
-      ...noFilters,
+      ...messageFilters.none,
       q: "free nitro",
       kind: "deleted" as const,
-      authors: ["1188000000000000101", "1188000000000000202"],
-      channels: ["1200000000000000010"],
+      author: ["1188000000000000101", "1188000000000000202"],
+      channel: ["1200000000000000010"],
       from: "2026-12-01",
       to: "2026-12-11",
       message: "",
     };
-    expect(messageFilters(filterSearch(f))).toEqual(f);
-    expect(filterSearch(noFilters).toString()).toBe("");
+    expect(messageFilters.read(messageFilters.search(f))).toEqual(f);
+    expect(messageFilters.search(messageFilters.none).toString()).toBe("");
   });
 
   it("builds the API query: repeated IDs, days as times, To through its day", () => {
-    expect(messagesQuery(noFilters)).toBe("/api/m/modlog/messages");
+    expect(messagesQuery(messageFilters.none)).toBe("/api/m/modlog/messages");
     const path = messagesQuery({
-      ...noFilters,
+      ...messageFilters.none,
       q: "a&b",
       kind: "edited",
-      authors: ["1188000000000000101", "1188000000000000202"],
-      channels: ["1200000000000000010"],
+      author: ["1188000000000000101", "1188000000000000202"],
+      channel: ["1200000000000000010"],
       from: "2026-12-01",
       to: "2026-12-11",
     });
@@ -108,21 +108,21 @@ describe("filters", () => {
     expect(q.get("from")).toBe(dayStart("2026-12-01"));
     expect(q.get("to")).toBe(dayStart("2026-12-12"));
     expect(
-      new URLSearchParams(messagesQuery({ ...noFilters, message: "13" }).split("?")[1]).get(
-        "message",
-      ),
+      new URLSearchParams(
+        messagesQuery({ ...messageFilters.none, message: "13" }).split("?")[1],
+      ).get("message"),
     ).toBe("13");
   });
 
   it("holds a text search to 31 days", () => {
     const now = Date.parse(dayStart("2026-12-13")) + 3_600_000;
-    const search = { ...noFilters, q: "nitro" };
+    const search = { ...messageFilters.none, q: "nitro" };
     expect(textRangeTooLong(search, now)).toBe(false); // the default week
     expect(textRangeTooLong({ ...search, from: "2026-11-13" }, now)).toBe(false);
     expect(textRangeTooLong({ ...search, from: "2026-11-12" }, now)).toBe(true);
     expect(textRangeTooLong({ ...search, from: "2026-10-01", to: "2026-10-31" }, now)).toBe(false);
     expect(textRangeTooLong({ ...search, from: "2026-10-01", to: "2026-11-01" }, now)).toBe(true);
-    expect(textRangeTooLong({ ...noFilters, from: "2026-01-01" }, now)).toBe(false); // no text
+    expect(textRangeTooLong({ ...messageFilters.none, from: "2026-01-01" }, now)).toBe(false); // no text
   });
 });
 

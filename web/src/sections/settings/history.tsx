@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import type {
   Group,
   History,
@@ -9,80 +9,41 @@ import type {
   SettingValue,
 } from "@/api/gen/settingsapi";
 import { settingsTab, useSettingsPage } from "@/app/features";
+import {
+  type ApplyFilters,
+  badRange,
+  DayFilters,
+  dayChips,
+  days,
+  type FiltersOf,
+  listFilters,
+  MemberFilter,
+  Notice,
+  one,
+  person,
+  SelectFilter,
+  useListFilters,
+} from "@/app/filters";
 import { newer } from "@/app/form-base";
 import { linkClass } from "@/app/link";
-import {
-  type Chip,
-  DayInput,
-  dayLabel,
-  dayStart,
-  Field,
-  FilterBar,
-  isId,
-  ListState,
-  validDay,
-  When,
-} from "@/app/list";
+import { FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
-import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { fieldsOf, historyPath, modulesGroup, restorePage, viaLabel } from "./model";
 import { useGroups } from "./queries";
 
 // The audit page's Settings tab (ADR 0013 §10): every group's revisions with what each changed.
 
-/** The filters as they are in the page's URL. */
-interface Filters {
-  readonly group: string;
-  readonly member: string; // a user ID
-  readonly from: string; // YYYY-MM-DD, a local day
-  readonly to: string; // YYYY-MM-DD, through the end of that day
-}
-
-const noFilters: Filters = { group: "", member: "", from: "", to: "" };
-
-/** The filters in `params`; values that aren't valid are left out. */
-function filtersOf(params: URLSearchParams): Filters {
-  const valid = (name: string, ok: (v: string) => boolean) => {
-    const v = params.get(name) ?? "";
-    return ok(v) ? v : "";
-  };
-  return {
-    group: valid("group", (v) => /^[a-z0-9-]{1,64}$/.test(v)),
-    member: valid("member", isId),
-    from: valid("from", validDay),
-    to: valid("to", validDay),
-  };
-}
-
-function withoutEmpty(values: Readonly<Record<string, string>>): URLSearchParams {
-  return new URLSearchParams(Object.entries(values).filter(([, v]) => v !== ""));
-}
-
-/** The request for the filters: "To" includes its whole day. */
-function query(f: Filters): string {
-  const q = withoutEmpty({
-    group: f.group,
-    user: f.member,
-    from: f.from === "" ? "" : dayStart(f.from),
-    to: f.to === "" ? "" : dayStart(f.to, 1),
-  }).toString();
-  return q === "" ? historyPath : `${historyPath}?${q}`;
-}
+const historyFilters = listFilters(
+  { group: one((v) => /^[a-z0-9-]{1,64}$/.test(v)), member: person, ...days },
+  { member: "user" },
+);
+type Filters = FiltersOf<typeof historyFilters>;
 
 const idOf = (e: HistoryEntry) => `${e.group} ${e.revision}`;
 
@@ -98,18 +59,17 @@ const noGroups: readonly Group[] = [];
 
 /** The tab: filters, chips and the revisions. */
 export function SettingsHistory() {
-  const [params, setParams] = useSearchParams();
-  const filters = filtersOf(params);
+  const { filters, apply, chips } = useListFilters(historyFilters);
   const { data: index, refetch } = useGroups();
   const groups = index?.groups ?? noGroups;
-  const path = query(filters);
-  const badRange = filters.from !== "" && filters.to !== "" && filters.from > filters.to;
+  const path = historyFilters.request(historyPath, filters);
+  const rangeBad = badRange(filters);
   const list = useList<HistoryEntry, History>({
     key: ["settings", "history", path],
     path,
     id: idOf,
     newer: before,
-    enabled: !badRange,
+    enabled: !rangeBad,
   });
   // The groups are asked for less often than the list: Restore depends on the revision in use.
   const ahead = list.items
@@ -121,50 +81,21 @@ export function SettingsHistory() {
       void refetch();
     }
   }, [ahead, refetch]);
-  const pagePeople = usePagePeople(list.pages);
-  const asked = useMemo(() => (filters.member === "" ? [] : [filters.member]), [filters.member]);
-  const people: People = {
-    ...useNames(asked, pagePeople, list.pages !== undefined),
-    ...pagePeople,
-  };
-  const apply = (next: Filters, replace = false) =>
-    setParams(withoutEmpty({ ...next }), { replace });
+  const people = useListPeople(list.pages, person.write(filters.member));
   const titleOf = (name: string) => groups.find((g) => g.name === name)?.title ?? name;
-  const chip = (key: keyof Filters, name: string, value: (v: string) => string): Chip[] =>
-    filters[key] === ""
-      ? []
-      : [
-          {
-            key,
-            name,
-            value: value(filters[key]),
-            onRemove: () => apply({ ...filters, [key]: "" }),
-          },
-        ];
   return (
     <div className="flex flex-col gap-4">
       <FilterBar
-        chips={[
-          ...chip("group", t("settings.group"), titleOf),
-          ...chip("member", t("settings.member"), (v) => nameOf(people, v)),
-          ...chip("from", t("list.from"), dayLabel),
-          ...chip("to", t("list.to"), dayLabel),
-        ]}
-        onClear={() => apply(noFilters)}
-        form={
-          <FilterForm
-            filters={filters}
-            groups={groups}
-            people={people}
-            badRange={badRange}
-            onChange={apply}
-          />
-        }
+        chips={chips({
+          group: ["settings.group", titleOf],
+          member: ["settings.member", (v) => nameOf(people, v)],
+          ...dayChips,
+        })}
+        onClear={() => apply(historyFilters.none)}
+        form={<FilterForm filters={filters} groups={groups} people={people} onChange={apply} />}
       />
-      {badRange ? (
-        <Alert>
-          <AlertTitle>{t("list.badRange")}</AlertTitle>
-        </Alert>
+      {rangeBad ? (
+        <Notice text={t("list.badRange")} />
       ) : (
         <ListState list={list}>
           {(items) => (
@@ -189,63 +120,27 @@ interface FilterFormProps {
   readonly filters: Filters;
   readonly groups: readonly Group[];
   readonly people: People;
-  readonly badRange: boolean;
-  /** `replace`: a date settled, replacing the history entry instead of adding one. */
-  readonly onChange: (f: Filters, replace?: boolean) => void;
+  readonly onChange: ApplyFilters<Filters>;
 }
 
-function FilterForm({ filters, groups, people, badRange, onChange }: FilterFormProps) {
-  const id = useId();
+function FilterForm({ filters, groups, people, onChange }: FilterFormProps) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-start">
-      <Field label={t("settings.group")} htmlFor={`${id}-group`}>
-        <NativeSelect
-          id={`${id}-group`}
-          className="w-full"
-          value={filters.group}
-          onChange={(e) => onChange({ ...filters, group: e.target.value })}
-        >
-          <NativeSelectOption value="">{t("settings.allGroups")}</NativeSelectOption>
-          {filters.group !== "" && !groups.some((g) => g.name === filters.group) && (
-            <NativeSelectOption value={filters.group}>{filters.group}</NativeSelectOption>
-          )}
-          {groups.map((g) => (
-            <NativeSelectOption key={g.name} value={g.name}>
-              {g.title}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${id}-member-l`} className="font-medium text-sm">
-          {t("settings.member")}
-        </span>
-        <MemberPicker
-          id={`${id}-member`}
-          labelId={`${id}-member-l`}
-          value={filters.member === "" ? [] : [filters.member]}
-          people={people}
-          max={1}
-          onChange={([member = ""]) => onChange({ ...filters, member })}
-        />
-      </div>
-      <Field label={t("list.from")} htmlFor={`${id}-from`}>
-        <DayInput
-          id={`${id}-from`}
-          value={filters.from}
-          max={filters.to}
-          onCommit={(from) => onChange({ ...filters, from }, true)}
-        />
-      </Field>
-      <Field label={t("list.to")} htmlFor={`${id}-to`}>
-        <DayInput
-          id={`${id}-to`}
-          value={filters.to}
-          min={filters.from}
-          invalid={badRange}
-          onCommit={(to) => onChange({ ...filters, to }, true)}
-        />
-      </Field>
+      <SelectFilter
+        label={t("settings.group")}
+        all={t("settings.allGroups")}
+        options={groups.map((g) => ({ value: g.name, label: g.title }))}
+        value={filters.group}
+        onChange={(group) => onChange({ group })}
+      />
+      <MemberFilter
+        label={t("settings.member")}
+        value={person.write(filters.member)}
+        people={people}
+        max={1}
+        onChange={([member = ""]) => onChange({ member })}
+      />
+      <DayFilters filters={filters} onChange={onChange} />
     </div>
   );
 }

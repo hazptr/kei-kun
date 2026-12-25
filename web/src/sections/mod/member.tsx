@@ -7,7 +7,7 @@ import type { MemberPanelProps } from "@/app/sections";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { ActionBadge, CaseLink } from "./cases";
-import { caseList, casesPath, casesQuery, noFilters } from "./model";
+import { caseList, casesPath, casesQuery } from "./model";
 import { ReasonText } from "./reason";
 
 // The Moderation section's panel on the member page (ADR 0013 §8): the person's latest cases.
@@ -17,7 +17,7 @@ const panelCases = 10;
 
 /** The person's latest cases, newest first, and All cases (the list filtered by them). */
 export function MemberCases({ userId }: MemberPanelProps) {
-  const path = `${casesQuery({ ...noFilters, members: [userId] })}&limit=${panelCases}`;
+  const path = casesQuery({ member: [userId] }, panelCases);
   const list = useList<CaseRow, Cases>(caseList(path));
   usePagePeople(list.pages);
   return (
@@ -50,7 +50,7 @@ export function MemberCases({ userId }: MemberPanelProps) {
         )}
       </ListState>
       <Button variant="outline" size="sm" asChild className="self-start">
-        <Link to={casesPath({ members: [userId] })}>{t("member.allCases")}</Link>
+        <Link to={casesPath({ member: [userId] })}>{t("member.allCases")}</Link>
       </Button>
     </div>
   );

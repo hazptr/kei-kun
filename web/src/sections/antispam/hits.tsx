@@ -1,69 +1,51 @@
-import { memo, useId, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { memo, useState } from "react";
+import { Link } from "react-router";
 import type { Hit, Hits } from "@/api/gen/antispam";
 import type { Person } from "@/api/gen/people";
+import {
+  type ApplyFilters,
+  badRange,
+  DayFilters,
+  dayChips,
+  MemberFilter,
+  Notice,
+  person,
+  useListFilters,
+} from "@/app/filters";
 import { linkClass } from "@/app/link";
-import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
+import { FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import { Files, MessageText } from "@/app/message";
-import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
 import { useSession } from "@/app/session";
-import { type MessageId, t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { badRange, filterSearch, filtersOf, type HitFilters, hitList, noFilters } from "./model";
+import { type HitFilters, hitFilters, hitList } from "./model";
 
 // Who posted in the honeypot and what the bot did (ADR 0013 §12): filters in the URL, a table from
 // md up and cards on phones. What members wrote is shown as text.
 
 /** /m/antispam/hits. */
 export function HitsPage() {
-  const [params, setParams] = useSearchParams();
+  const { filters, apply, chips } = useListFilters(hitFilters);
   const isMobile = useIsMobile();
   const { me } = useSession();
-  const filters = useMemo(() => filtersOf(params), [params]);
   const listed = !badRange(filters);
   const list = useList<Hit, Hits>({ ...hitList(filters), enabled: listed });
-  const pagePeople = usePagePeople(list.pages);
-  const members = filters.member === "" ? [] : [filters.member];
-  const names = useNames(members, pagePeople, !listed || list.pages !== undefined);
-  const people = useMemo<People>(() => ({ ...names, ...pagePeople }), [names, pagePeople]);
-  const apply = (next: Partial<HitFilters>, replace = false) =>
-    setParams(filterSearch({ ...filters, ...next }), { replace });
-
-  const chips: Chip[] = [];
-  const chip = (key: keyof HitFilters, name: MessageId, value: (v: string) => string) => {
-    if (filters[key] !== "") {
-      chips.push({
-        key,
-        name: t(name),
-        value: value(filters[key]),
-        onRemove: () => apply({ [key]: "" }),
-      });
-    }
-  };
-  chip("member", "antispam.member", (v) => nameOf(people, v));
-  chip("case", "antispam.case", (v) => t("mod.number", { number: v }));
-  chip("from", "list.from", (v) => dayLabel(v));
-  chip("to", "list.to", (v) => dayLabel(v));
-
+  const people = useListPeople(list.pages, person.write(filters.member), listed);
   const linked = me.sections.some((s) => s.name === "mod" && me.caps.includes(s.cap));
   const Rows = isMobile ? HitCards : HitTable;
   return (
     <div className="flex flex-col gap-4">
       <FilterBar
-        chips={chips}
-        onClear={() => apply(noFilters)}
+        chips={chips({
+          member: ["antispam.member", (v) => nameOf(people, v)],
+          case: ["antispam.case", (number) => t("mod.number", { number })],
+          ...dayChips,
+        })}
+        onClear={() => apply(hitFilters.none)}
         form={<Filters filters={filters} people={people} onChange={apply} />}
       />
       {listed ? (
@@ -71,9 +53,7 @@ export function HitsPage() {
           {(items) => <Rows items={items} people={people} linked={linked} />}
         </ListState>
       ) : (
-        <Alert>
-          <AlertTitle>{t("list.badRange")}</AlertTitle>
-        </Alert>
+        <Notice text={t("list.badRange")} />
       )}
     </div>
   );
@@ -86,42 +66,19 @@ function Filters({
 }: {
   readonly filters: HitFilters;
   readonly people: People;
-  /** `replace`: a date settled, replacing the history entry instead of adding one. */
-  readonly onChange: (f: Partial<HitFilters>, replace?: boolean) => void;
+  readonly onChange: ApplyFilters<HitFilters>;
 }) {
-  const id = useId();
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-      <div className="flex min-w-0 flex-col gap-1.5 md:col-span-2">
-        <span id={`${id}-member-l`} className="font-medium text-sm">
-          {t("antispam.member")}
-        </span>
-        <MemberPicker
-          id={`${id}-member`}
-          labelId={`${id}-member-l`}
-          value={filters.member === "" ? [] : [filters.member]}
-          people={people}
-          max={1}
-          onChange={([member = ""]) => onChange({ member })}
-        />
-      </div>
-      <Field label={t("list.from")} htmlFor={`${id}-from`}>
-        <DayInput
-          id={`${id}-from`}
-          value={filters.from}
-          max={filters.to}
-          onCommit={(from) => onChange({ from }, true)}
-        />
-      </Field>
-      <Field label={t("list.to")} htmlFor={`${id}-to`}>
-        <DayInput
-          id={`${id}-to`}
-          value={filters.to}
-          min={filters.from}
-          invalid={badRange(filters)}
-          onCommit={(to) => onChange({ to }, true)}
-        />
-      </Field>
+      <MemberFilter
+        label={t("antispam.member")}
+        value={person.write(filters.member)}
+        people={people}
+        max={1}
+        onChange={([member = ""]) => onChange({ member })}
+        className="md:col-span-2"
+      />
+      <DayFilters filters={filters} onChange={onChange} />
     </div>
   );
 }

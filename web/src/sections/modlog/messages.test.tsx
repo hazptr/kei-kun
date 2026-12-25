@@ -1,16 +1,24 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
-import type { Channels, FileCopy, MessageEntry, MessageFile, Messages } from "@/api/gen/modlog";
+import {
+  type Channels,
+  type FileCopy,
+  MaxFilterIDs,
+  type MessageEntry,
+  type MessageFile,
+  type Messages,
+} from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
-import { messagesQuery, noFilters } from "./model";
+import { messagesQuery } from "./model";
 import { section } from "./routes";
 
 const sora = "1188000000000000101";
 const mint = "1188000000000000202";
 const general = "1200000000000000010";
 const dev = "1200000000000000020";
+const area = "1200000000000000030";
 const thread = "1200000000000000099";
 const list = "/api/m/modlog/messages";
 const channelsPath = "/api/m/modlog/channels";
@@ -54,7 +62,8 @@ function page(items: MessageEntry[], next = "", over: Partial<Messages> = {}): M
 const channels: Channels = {
   channels: [
     { id: general, name: "general", type: 0, position: 0, parentId: null },
-    { id: dev, name: "dev", type: 0, position: 1, parentId: null },
+    { id: area, name: "Projects", type: 4, position: 0, parentId: null },
+    { id: dev, name: "dev", type: 0, position: 1, parentId: area },
   ],
 };
 
@@ -202,7 +211,7 @@ describe("messages page", () => {
   it("names the range from the page: the retention when under a week, none with To", async () => {
     const { api } = listApi({
       [list]: page([entry()], "", { from: new Date(2026, 11, 12, 18, 0).toISOString() }),
-      [messagesQuery({ ...noFilters, to: "2026-12-10" })]: page([entry()]),
+      [messagesQuery({ to: "2026-12-10" })]: page([entry()]),
     });
     const { router } = open(api);
     await screen.findByText("Last 24 hours");
@@ -214,7 +223,7 @@ describe("messages page", () => {
   it("marks the search's matches, opening a long text to show one", async () => {
     const long = `${"filler line\n".repeat(20)}the Nitro link`;
     const { api } = listApi({
-      [messagesQuery({ ...noFilters, q: "nitro" })]: page([
+      [messagesQuery({ q: "nitro" })]: page([
         entry({ id: 2, content: "free NITRO here" }),
         entry({ id: 1, content: long }),
       ]),
@@ -237,7 +246,7 @@ describe("messages page", () => {
           jump: `https://discord.com/channels/1/${general}/1300000000000000001`,
         }),
       ]),
-      [messagesQuery({ ...noFilters, message: "1300000000000000001" })]: page([]),
+      [messagesQuery({ message: "1300000000000000001" })]: page([]),
     });
     const { user, router } = open(api);
     const article = await screen.findByRole("article");
@@ -527,19 +536,17 @@ describe("messages page", () => {
 
   it("puts filters in the URL and the request, as chips", async () => {
     const filtered = messagesQuery({
-      ...noFilters,
       kind: "deleted",
-      authors: [sora],
-      channels: [general],
+      author: [sora],
+      channel: [general],
       from: "2026-12-01",
     });
     const { api, calls } = listApi({
       [list]: page([entry()]),
       "*": page([entry()]),
       [filtered]: page([entry()]),
-      [messagesQuery({ ...noFilters, kind: "deleted", channels: [general], from: "2026-12-01" })]:
-        page([]),
-      [messagesQuery({ ...noFilters, kind: "deleted" })]: page([]),
+      [messagesQuery({ kind: "deleted", channel: [general], from: "2026-12-01" })]: page([]),
+      [messagesQuery({ kind: "deleted" })]: page([]),
     });
     const { user, router } = open(api, `/m/modlog/messages?author=${sora}`);
     await screen.findByRole("article");
@@ -575,8 +582,8 @@ describe("messages page", () => {
     const { api, calls } = listApi({
       [list]: page([]),
       "/api/members?q=mi": members,
-      [messagesQuery({ ...noFilters, authors: [mint] })]: page([], "", { people: {} }),
-      [messagesQuery({ ...noFilters, authors: [mint], channels: [dev] })]: page([]),
+      [messagesQuery({ author: [mint] })]: page([], "", { people: {} }),
+      [messagesQuery({ author: [mint], channel: [dev] })]: page([]),
     });
     const { user, router } = open(api);
     await screen.findByText("No results.");
@@ -593,17 +600,47 @@ describe("messages page", () => {
     await user.keyboard("{Escape}");
     // Named from the pick, though the page named nobody.
     expect(screen.getByRole("button", { name: "Remove Author: mint_tea" })).toBeDefined();
-    await user.click(screen.getByRole("checkbox", { name: "#dev" }));
+    const channel = screen.getByRole("group", { name: "Channel" });
+    await user.click(within(channel).getByRole("button", { name: "Add channel" }));
+    const projects = screen.getByRole("group", { name: "Projects" });
+    await user.click(within(projects).getByRole("option", { name: "dev" }));
     await waitFor(() =>
       expect(router.state.location.search).toBe(`?author=${mint}&channel=${dev}`),
     );
     expect(calls()).toContain("/api/members?q=mi");
   });
 
+  it("leaves the address alone when a channel over the limit is picked", async () => {
+    const q = new URLSearchParams({ message: "5" });
+    for (let i = 0; i < MaxFilterIDs; i++) {
+      q.append("channel", `${1300 + i}`);
+    }
+    const { api, calls } = listApi({ "*": page([]) });
+    const { user, router } = open(api, `/m/modlog/messages?${q}`);
+    await screen.findByText("No results.");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const channel = screen.getByRole("group", { name: "Channel" });
+    await user.click(within(channel).getByRole("button", { name: "Add channel" }));
+    const { key } = router.state.location;
+    const before = calls().length;
+    await user.click(screen.getByRole("option", { name: "dev" }));
+    expect(router.state.location.key).toBe(key);
+    expect(router.state.location.search).toBe(`?${q}`);
+    expect(calls()).toHaveLength(before);
+    // One removed makes room.
+    await user.keyboard("{Escape}");
+    await user.click(within(channel).getByRole("button", { name: "Remove 1300" }));
+    await user.click(within(channel).getByRole("button", { name: "Add channel" }));
+    await user.click(screen.getByRole("option", { name: "dev" }));
+    await waitFor(() =>
+      expect(new URLSearchParams(router.state.location.search).getAll("channel")).toContain(dev),
+    );
+  });
+
   it("sends the text search on Enter and holds it to 31 days", async () => {
     const { api, calls } = listApi({
       [list]: page([]),
-      [messagesQuery({ ...noFilters, q: "nitro" })]: page([entry({ content: "free nitro" })]),
+      [messagesQuery({ q: "nitro" })]: page([entry({ content: "free nitro" })]),
     });
     const { user, router } = open(api);
     await screen.findByText("No results.");
@@ -621,7 +658,7 @@ describe("messages page", () => {
   it("keeps focus in the search field when Clear search removes itself", async () => {
     const { api } = listApi({
       [list]: page([]),
-      [messagesQuery({ ...noFilters, q: "nitro" })]: page([]),
+      [messagesQuery({ q: "nitro" })]: page([]),
     });
     const { user, router } = open(api, "/m/modlog/messages?q=nitro");
     await screen.findByText("No results.");
@@ -633,7 +670,7 @@ describe("messages page", () => {
   });
 
   it("explains a range too long and a search too broad in one line each", async () => {
-    const tooLong = messagesQuery({ ...noFilters, from: "2026-01-01" });
+    const tooLong = messagesQuery({ from: "2026-01-01" });
     const { api } = listApi({
       [tooLong]: apiError(400, "range_too_long", "Date range too long: at most 30 days."),
       [list]: apiError(422, "too_broad", "Too broad. Narrow the search."),
@@ -654,7 +691,7 @@ describe("messages page", () => {
   });
 
   it("opens the section at its page, keeping the filters", async () => {
-    const { api } = listApi({ [messagesQuery({ ...noFilters, kind: "edited" })]: page([]) });
+    const { api } = listApi({ [messagesQuery({ kind: "edited" })]: page([]) });
     const { router } = open(api, "/m/modlog?kind=edited");
     await screen.findByText("No results.");
     expect(router.state.location.pathname).toBe("/m/modlog/messages");

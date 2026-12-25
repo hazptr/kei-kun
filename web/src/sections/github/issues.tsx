@@ -1,32 +1,28 @@
-import { memo, useId, useMemo } from "react";
-import { Link, useSearchParams } from "react-router";
+import { memo } from "react";
+import { Link } from "react-router";
 import type { Entry, Filings } from "@/api/gen/filing";
 import type { Person } from "@/api/gen/people";
-import { linkClass } from "@/app/link";
-import { type Chip, Field, FilterBar, ListState, When } from "@/app/list";
-import { useList } from "@/app/list-data";
 import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+  type ApplyFilters,
+  MemberFilter,
+  person,
+  SelectFilter,
+  useListFilters,
+} from "@/app/filters";
+import { linkClass } from "@/app/link";
+import { FilterBar, ListState, When } from "@/app/list";
+import { useList } from "@/app/list-data";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
 import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
   type FilingFilters,
+  filingFilters,
   filingList,
-  filterSearch,
-  filtersOf,
   issuesPath,
-  noFilters,
   stateLabels,
   states,
 } from "./filings-model";
@@ -41,40 +37,20 @@ export interface FilingLinkState {
 
 /** /m/github/issues. */
 export function IssuesPage() {
-  const [params, setParams] = useSearchParams();
+  const { filters, apply, chips } = useListFilters(filingFilters);
   const isMobile = useIsMobile();
-  const filters = useMemo(() => filtersOf(params), [params]);
   const list = useList<Entry, Filings>(filingList(filters));
-  const pagePeople = usePagePeople(list.pages);
-  const members = filters.member === "" ? [] : [filters.member];
-  const names = useNames(members, pagePeople, list.pages !== undefined);
-  const people = useMemo<People>(() => ({ ...names, ...pagePeople }), [names, pagePeople]);
+  const people = useListPeople(list.pages, person.write(filters.member));
   const forms = list.pages?.[0]?.forms ?? [];
-  const apply = (next: Partial<FilingFilters>) => setParams(filterSearch({ ...filters, ...next }));
-
-  const chips: Chip[] = [];
-  if (filters.member !== "") {
-    chips.push({
-      key: "member",
-      name: t("github.member"),
-      value: nameOf(people, filters.member),
-      onRemove: () => apply({ member: "" }),
-    });
-  }
-  if (filters.form !== "") {
-    chips.push({
-      key: "form",
-      name: t("github.form"),
-      value: filters.form,
-      onRemove: () => apply({ form: "" }),
-    });
-  }
   const Rows = isMobile ? FilingCards : FilingTable;
   return (
     <div className="flex flex-col gap-4">
       <FilterBar
-        chips={chips}
-        onClear={() => apply({ ...noFilters, state: filters.state })}
+        chips={chips({
+          member: ["github.member", (v) => nameOf(people, v)],
+          form: ["github.form"],
+        })}
+        onClear={() => apply({ ...filingFilters.none, state: filters.state })}
         form={<Filters filters={filters} forms={forms} people={people} onChange={apply} />}
       >
         <ToggleGroup
@@ -92,7 +68,9 @@ export function IssuesPage() {
         </ToggleGroup>
       </FilterBar>
       <ListState list={list}>
-        {(items) => <Rows items={items} people={people} search={params.toString()} />}
+        {(items) => (
+          <Rows items={items} people={people} search={filingFilters.search(filters).toString()} />
+        )}
       </ListState>
     </div>
   );
@@ -107,42 +85,24 @@ function Filters({
   readonly filters: FilingFilters;
   readonly forms: readonly string[];
   readonly people: People;
-  readonly onChange: (f: Partial<FilingFilters>) => void;
+  readonly onChange: ApplyFilters<FilingFilters>;
 }) {
-  const id = useId();
-  // One from the URL that no filing has stays chosen.
-  const offered =
-    filters.form === "" || forms.includes(filters.form) ? forms : [filters.form, ...forms];
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${id}-member-l`} className="font-medium text-sm">
-          {t("github.member")}
-        </span>
-        <MemberPicker
-          id={`${id}-member`}
-          labelId={`${id}-member-l`}
-          value={filters.member === "" ? [] : [filters.member]}
-          people={people}
-          max={1}
-          onChange={([member = ""]) => onChange({ member })}
-        />
-      </div>
-      <Field label={t("github.form")} htmlFor={`${id}-form`}>
-        <NativeSelect
-          id={`${id}-form`}
-          className="w-full"
-          value={filters.form}
-          onChange={(e) => onChange({ form: e.target.value })}
-        >
-          <NativeSelectOption value="">{t("github.allForms")}</NativeSelectOption>
-          {offered.map((f) => (
-            <NativeSelectOption key={f} value={f}>
-              {f}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
+      <MemberFilter
+        label={t("github.member")}
+        value={person.write(filters.member)}
+        people={people}
+        max={1}
+        onChange={([member = ""]) => onChange({ member })}
+      />
+      <SelectFilter
+        label={t("github.form")}
+        all={t("github.allForms")}
+        options={forms.map((f) => ({ value: f, label: f }))}
+        value={filters.form}
+        onChange={(form) => onChange({ form })}
+      />
     </div>
   );
 }

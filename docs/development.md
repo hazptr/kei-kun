@@ -226,6 +226,9 @@ return <ListState list={list}>{(items) => <CaseTable items={items} people={peopl
   order, or whose `id` is text, also gives `newer`. `read` turns an answer that isn't a page into one.
 - **`useSortedList`** is for an order of its own: one changed by hand and seldom, or one whose rows move
   (the leaderboard). Every page loaded is polled; where rows move, one may be in two pages: show it once.
+- **Filters** are said once, with `listFilters` (`src/app/filters.tsx`): the address, the request and the chips come from it
+  through `useListFilters`, and the common fields are there too. An address keeps its meaning: a new list goes into
+  `filters.test.tsx`. A search that reads much of the database gets `onEnter` on its `SearchBox`.
 - `latest` on `ListState` leaves out Load more: a panel of the latest rows, with `limit` in its path.
 - `useNewest` is the first page alone, of the same query: a header beside the list.
 - Key every row by its ID, and what groups rows by something that stays when a row comes in at either end
@@ -358,6 +361,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Declare what it keeps about people | `core.Privacy` with every table. | [`Privacy`](../internal/sticky/privacy.go) |
 | Delete a member's data | `DeleteMember` in the package, called from `main`. | [`Delete`](../cmd/kei-kun/memberdata.go) |
 | Show a list on the web | `useSortedList` or `useList`. | [`useSortedList`](../web/src/sections/autoresp/list.tsx) |
+| Filter a list on the web | `listFilters` and `useListFilters`. | [`hitFilters`](../web/src/sections/antispam/model.ts) |
 | Edit a record on the web | `useRecordForm`, for a new one too. | [`useRecordForm`](../web/src/sections/autoresp/rule.tsx) |
 | Edit something else on the web | `useFormBase`. | [`useFormBase`](../web/src/sections/levels/cards.tsx) |
 

@@ -13,7 +13,7 @@ import {
 import { CodeConflict, CodeTimedOut } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { channelsPath } from "./channels-model";
-import { caseKey, casesQuery, noFilters } from "./model";
+import { caseKey, casesQuery } from "./model";
 import { section } from "./routes";
 
 const ana = "1188000000000000472";
@@ -53,7 +53,7 @@ const saved: readonly SavedReason[] = [
 ];
 const casePage = "/m/mod/cases/42";
 const caseApi = "/api/m/mod/cases/42";
-const panel = `${casesQuery({ ...noFilters, members: [ana] })}&limit=10`;
+const panel = `${casesQuery({ member: [ana] })}&limit=10`;
 const noCases: Cases = { items: [], next: "", people: {} };
 
 /** The app on `path`, answering each change with the next of `answers`. */

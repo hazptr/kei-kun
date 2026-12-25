@@ -6,7 +6,7 @@ import type { Case, CaseRow, Cases } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { channelsPath } from "./channels-model";
-import { casesQuery, noFilters } from "./model";
+import { casesQuery } from "./model";
 import { section } from "./routes";
 
 const ana = "1188000000000000472";
@@ -213,22 +213,21 @@ describe("case list", () => {
 
   it("reads the filters from the URL into the request and shows them as named chips", async () => {
     const f = {
-      ...noFilters,
-      members: [ana],
-      moderators: [mod],
-      actions: ["ban", "kick"],
-      sources: ["antispam"],
+      member: [ana],
+      moderator: [mod],
+      action: ["ban", "kick"],
+      source: ["antispam"],
       active: true,
       from: "2026-12-01",
       to: "2026-12-02",
       q: "spam",
     };
     const path = casesQuery(f);
-    const rest = casesQuery({ ...f, members: [], actions: ["kick"], from: "", to: "" });
+    const rest = casesQuery({ ...f, member: [], action: ["kick"], from: "", to: "" });
     const { api, calls } = listApi({
       [path]: cases([row()]),
       [rest]: cases([]),
-      [casesQuery({ ...f, members: [], actions: [], from: "", to: "" })]: cases([]),
+      [casesQuery({ ...f, member: [], action: [], from: "", to: "" })]: cases([]),
     });
     const { user, router } = render(
       api,

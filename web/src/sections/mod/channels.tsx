@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Lock, LockOpen, type LucideIcon, Timer, Trash2 } from "lucide-react";
 import { type ComponentType, memo, type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import {
   ActionLock,
   ActionLockdown,
@@ -19,26 +19,25 @@ import {
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
-import { type Chip, FilterBar, ListState, When } from "@/app/list";
-import { useList } from "@/app/list-data";
 import {
-  MemberPicker,
-  memberPath,
-  nameOf,
-  type People,
-  PersonName,
-  useNames,
-  usePagePeople,
-} from "@/app/people";
+  type ApplyFilters,
+  ChannelFilter,
+  type FilterChips,
+  MemberFilter,
+  ToggleFilter,
+  useListFilters,
+} from "@/app/filters";
+import { FilterBar, ListState, When } from "@/app/list";
+import { useList } from "@/app/list-data";
+import { memberPath, nameOf, type People, PersonName, useListPeople } from "@/app/people";
 import { pollEvery, pollMs, slowPollMs } from "@/app/query";
 import { SearchBox } from "@/app/search";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
-import { ChannelIcon, channelsKind, ListPicker, listStatus } from "@/components/picker";
+import { ChannelIcon, channelsKind, listStatus, type PickerKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
@@ -54,7 +53,6 @@ import {
   capMessages,
   channelActionLabels,
   channelFilters,
-  channelSearch,
   channelsKey,
   channelsPath,
   channelTree,
@@ -83,8 +81,7 @@ const moving = (c: Channel) => c.lock !== null && c.lock.state !== LockActive;
 /** /m/mod/channels: the search, the channels and the history. */
 export function ChannelsPage() {
   const api = useApi();
-  const [params, setParams] = useSearchParams();
-  const filters = useMemo(() => channelFilters(params), [params]);
+  const { filters, apply, chips } = useListFilters(channelFilters);
   const query = useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
@@ -94,8 +91,6 @@ export function ChannelsPage() {
     ),
   });
   const channels = query.data?.channels ?? noChannels;
-  const apply = (next: ChannelFilters, replace = false) =>
-    setParams(channelSearch(next), { replace });
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-4">
@@ -106,7 +101,7 @@ export function ChannelsPage() {
         <SearchBox
           label={t("mod.searchChannels")}
           value={filters.q}
-          onSearch={(q, replace) => apply({ ...filters, q }, replace)}
+          onSearch={(q, replace) => apply({ q }, replace)}
         />
         {query.data !== undefined ? (
           <ChannelList channels={channels} q={filters.q} />
@@ -116,7 +111,13 @@ export function ChannelsPage() {
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         )}
       </section>
-      <History filters={filters} channels={channels} status={listStatus(query)} onChange={apply} />
+      <History
+        filters={filters}
+        chips={chips}
+        channels={channels}
+        status={listStatus(query)}
+        onChange={apply}
+      />
     </div>
   );
 }
@@ -316,14 +317,16 @@ export function LockBadge({ lock }: { readonly lock: ChannelLock }) {
 /** What staff did to channels, newest first. */
 function History({
   filters,
+  chips,
   channels,
   status,
   onChange,
 }: {
   readonly filters: ChannelFilters;
+  readonly chips: FilterChips<ChannelFilters>;
   readonly channels: readonly Channel[];
   readonly status: "pending" | "error" | "success";
-  readonly onChange: (f: ChannelFilters) => void;
+  readonly onChange: ApplyFilters<ChannelFilters>;
 }) {
   const isMobile = useIsMobile();
   const canRead = useSession().me.caps.includes(capMessages);
@@ -333,11 +336,7 @@ function History({
     path,
     id: (a) => Number(a.id),
   });
-  const pagePeople = usePagePeople(list.pages);
-  const people: People = {
-    ...useNames(filters.moderators, pagePeople, list.pages !== undefined),
-    ...pagePeople,
-  };
+  const people = useListPeople(list.pages, filters.moderator);
   const kind = useMemo(
     () =>
       channelsKind(
@@ -347,20 +346,6 @@ function History({
       ),
     [channels, status],
   );
-  const chips: Chip[] = (
-    [
-      ["channels", t("mod.channel"), kind.nameOf],
-      ["moderators", t("mod.moderator"), (v: string) => nameOf(people, v)],
-      ["actions", t("mod.action"), (v: string) => labelOf(channelActionLabels, v)],
-    ] as const
-  ).flatMap(([key, name, label]) =>
-    filters[key].map((v) => ({
-      key: `${key}-${v}`,
-      name,
-      value: label(v),
-      onRemove: () => onChange({ ...filters, [key]: filters[key].filter((x) => x !== v) }),
-    })),
-  );
   const Rows = isMobile ? HistoryCards : HistoryTable;
   const id = useId();
   return (
@@ -369,8 +354,12 @@ function History({
         {t("mod.history")}
       </h2>
       <FilterBar
-        chips={chips}
-        onClear={() => onChange({ ...filters, channels: [], moderators: [], actions: [] })}
+        chips={chips({
+          channel: ["mod.channel", kind.nameOf],
+          moderator: ["mod.moderator", (v) => nameOf(people, v)],
+          action: ["mod.action", (v) => labelOf(channelActionLabels, v)],
+        })}
+        onClear={() => onChange({ ...channelFilters.none, q: filters.q })}
         form={<HistoryFilters filters={filters} kind={kind} people={people} onChange={onChange} />}
       />
       <ListState list={list}>
@@ -387,61 +376,32 @@ function HistoryFilters({
   onChange,
 }: {
   readonly filters: ChannelFilters;
-  readonly kind: ReturnType<typeof channelsKind>;
+  readonly kind: PickerKind;
   readonly people: People;
-  readonly onChange: (f: ChannelFilters) => void;
+  readonly onChange: ApplyFilters<ChannelFilters>;
 }) {
-  const id = useId();
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${id}-channel-l`} className="font-medium text-sm">
-          {t("mod.channel")}
-        </span>
-        <ListPicker
-          {...kind}
-          id={`${id}-channel`}
-          labelId={`${id}-channel-l`}
-          label={t("mod.channel")}
-          invalid={false}
-          describedBy={undefined}
-          value={filters.channels}
-          onChange={(ids) => onChange({ ...filters, channels: ids.slice(0, MaxFilterIDs) })}
-        />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${id}-mod-l`} className="font-medium text-sm">
-          {t("mod.moderator")}
-        </span>
-        <MemberPicker
-          id={`${id}-mod`}
-          labelId={`${id}-mod-l`}
-          value={filters.moderators}
-          people={people}
-          max={MaxFilterIDs}
-          onChange={(moderators) => onChange({ ...filters, moderators })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span id={`${id}-action-l`} className="font-medium text-sm">
-          {t("mod.action")}
-        </span>
-        <ToggleGroup
-          type="multiple"
-          variant="outline"
-          size="sm"
-          aria-labelledby={`${id}-action-l`}
-          value={[...filters.actions]}
-          onValueChange={(chosen) => onChange({ ...filters, actions: chosen })}
-          className="flex-wrap justify-start"
-        >
-          {Object.keys(channelActionLabels).map((a) => (
-            <ToggleGroupItem key={a} value={a}>
-              {labelOf(channelActionLabels, a)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
+      <ChannelFilter
+        label={t("mod.channel")}
+        kind={kind}
+        value={filters.channel}
+        max={MaxFilterIDs}
+        onChange={(channel) => onChange({ channel })}
+      />
+      <MemberFilter
+        label={t("mod.moderator")}
+        value={filters.moderator}
+        people={people}
+        max={MaxFilterIDs}
+        onChange={(moderator) => onChange({ moderator })}
+      />
+      <ToggleFilter
+        label={t("mod.action")}
+        labels={channelActionLabels}
+        value={filters.action}
+        onChange={(action) => onChange({ action })}
+      />
     </div>
   );
 }

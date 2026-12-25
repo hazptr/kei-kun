@@ -20,6 +20,7 @@ import {
   FixStatusWithdrawn,
   PathFixes,
 } from "@/api/gen/github";
+import { listFilters, one } from "@/app/filters";
 import type { MessageId } from "@/app/strings";
 
 // The Fixes page's request and labels (ADR 0027 §6).
@@ -56,14 +57,8 @@ function isStatus(v: string): v is FixStatus {
 
 export const statuses = Object.keys(statusLabels).filter(isStatus);
 
-/** The status the page's address filters by; undefined for all. */
-export function statusOf(params: URLSearchParams): FixStatus | undefined {
-  const v = params.get("status") ?? "";
-  return isStatus(v) ? v : undefined;
-}
+/** What the list can be filtered by. */
+export const fixFilters = listFilters({ status: one(isStatus) });
 
-/** GET /fixes's path and query. */
-export function fixesPath(status: FixStatus | undefined): string {
-  const path = `/api/m/github${PathFixes}`;
-  return status === undefined ? path : `${path}?status=${status}`;
-}
+/** GET /fixes. */
+export const fixesPath = `/api/m/github${PathFixes}`;

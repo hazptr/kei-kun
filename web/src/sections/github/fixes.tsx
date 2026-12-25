@@ -1,5 +1,4 @@
 import { memo, useId } from "react";
-import { useSearchParams } from "react-router";
 import {
   type Fix,
   type FixChannel,
@@ -10,22 +9,28 @@ import {
   FixStatusRemoved,
 } from "@/api/gen/github";
 import type { Page } from "@/api/gen/webapi";
-import { type Chip, FilterBar, ListState, When } from "@/app/list";
+import { useListFilters } from "@/app/filters";
+import { FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { fixesKey, fixesPath, resultLabels, statuses, statusLabels, statusOf } from "./fixes-model";
+import {
+  fixesKey,
+  fixesPath,
+  fixFilters,
+  resultLabels,
+  statuses,
+  statusLabels,
+} from "./fixes-model";
 
 /** /m/github/fixes: the closed issues channels asked about, and what they were told (ADR 0027 §6). */
 export function FixesPage() {
-  const [params, setParams] = useSearchParams();
+  const { filters, apply, chips } = useListFilters(fixFilters);
   const isMobile = useIsMobile();
-  const status = statusOf(params);
-  const filter = (next: FixStatus | undefined) => setParams(next ? { status: next } : {});
-  const path = fixesPath(status);
+  const path = fixFilters.request(fixesPath, filters);
   const list = useList<Fix, Page<Fix>>({
     key: [...fixesKey, path],
     path,
@@ -35,24 +40,13 @@ export function FixesPage() {
       return x === y ? a.id > b.id : x > y;
     },
   });
-  const chips: Chip[] =
-    status === undefined
-      ? []
-      : [
-          {
-            key: "status",
-            name: t("github.fixState"),
-            value: t(statusLabels[status]),
-            onRemove: () => filter(undefined),
-          },
-        ];
   const Rows = isMobile ? FixCards : FixTable;
   return (
     <div className="flex flex-col gap-4">
       <FilterBar
-        chips={chips}
-        onClear={() => filter(undefined)}
-        form={<StatusFilter status={status} onChange={filter} />}
+        chips={chips({ status: ["github.fixState", (v) => t(statusLabels[v as FixStatus])] })}
+        onClear={() => apply(fixFilters.none)}
+        form={<StatusFilter status={filters.status} onChange={(status) => apply({ status })} />}
       />
       <ListState list={list}>{(items) => <Rows items={items} />}</ListState>
     </div>
@@ -63,8 +57,8 @@ function StatusFilter({
   status,
   onChange,
 }: {
-  readonly status: FixStatus | undefined;
-  readonly onChange: (s: FixStatus | undefined) => void;
+  readonly status: FixStatus | "";
+  readonly onChange: (s: FixStatus | "") => void;
 }) {
   const id = useId();
   return (
@@ -77,8 +71,8 @@ function StatusFilter({
         variant="outline"
         aria-labelledby={id}
         className="flex-wrap"
-        value={status ?? ""}
-        onValueChange={(v) => onChange(statuses.find((s) => s === v))}
+        value={status}
+        onValueChange={(v) => onChange(statuses.find((s) => s === v) ?? "")}
       >
         {statuses.map((s) => (
           <ToggleGroupItem key={s} value={s}>

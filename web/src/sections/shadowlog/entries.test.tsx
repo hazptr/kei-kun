@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/test/app";
 import { ana, bo, entries, entriesApi, entriesUrl, everything, help, row } from "./fixtures";
-import { entryList, filterSearch, filtersOf, noFilters } from "./model";
+import { entryFilters, entryList } from "./model";
 import { section } from "./routes";
 
 const page = "/m/shadowlog";
@@ -91,7 +91,7 @@ describe("the shadow log", () => {
 
   it("filters by feature, member and dates, in the URL", async () => {
     const all = `module=tags&member=${ana}&from=2026-12-01&to=2026-12-11`;
-    const asked = entryList(filtersOf(new URLSearchParams(all))).path;
+    const asked = entryList(entryFilters.read(new URLSearchParams(all))).path;
     const { api, calls } = entriesApi({
       [asked]: entries([row()]),
       [`${entriesUrl}?module=tags&member=${ana}`]: entries([row()]),
@@ -136,10 +136,10 @@ describe("the shadow log", () => {
 
 describe("the filters in the URL", () => {
   it("leaves out what isn't valid", () => {
-    expect(filtersOf(new URLSearchParams("module=../x&member=x&from=2026-13-01&to=x"))).toEqual(
-      noFilters,
-    );
+    expect(
+      entryFilters.read(new URLSearchParams("module=../x&member=x&from=2026-13-01&to=x")),
+    ).toEqual(entryFilters.none);
     const f = { module: "tags", member: ana, from: "", to: "2026-12-11" };
-    expect(filtersOf(filterSearch(f))).toEqual(f);
+    expect(entryFilters.read(entryFilters.search(f))).toEqual(f);
   });
 });

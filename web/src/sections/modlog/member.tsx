@@ -23,12 +23,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MessageLog } from "./log";
 import {
-  filterSearch,
+  messageFilters,
   messageList,
   messagesQuery,
   messagesRoute,
   type Names,
-  noFilters,
   profileList,
 } from "./model";
 import { useChannels } from "./page";
@@ -222,8 +221,8 @@ const panelMessages = 10;
 
 /** The person's latest deleted and edited messages (the list's default range), and All messages. */
 export function MemberMessages({ userId }: MemberPanelProps) {
-  const filters = { ...noFilters, authors: [userId] };
-  const list = useList(messageList(`${messagesQuery(filters)}&limit=${panelMessages}`));
+  const filters = { author: [userId] };
+  const list = useList(messageList(messagesQuery(filters, panelMessages)));
   const channels = useChannels();
   const people = usePagePeople(list.pages);
   const names = useMemo(
@@ -234,7 +233,7 @@ export function MemberMessages({ userId }: MemberPanelProps) {
     }),
     [people, list.pages, channels.data],
   );
-  const search = filterSearch(filters).toString();
+  const search = messageFilters.search(filters).toString();
   return (
     <div className="flex flex-col gap-3">
       <ListState list={list} latest>

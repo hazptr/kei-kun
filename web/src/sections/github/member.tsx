@@ -7,7 +7,7 @@ import type { MemberPanelProps } from "@/app/sections";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { BlockControl } from "./block";
-import { filingList, issuesPath, noFilters } from "./filings-model";
+import { filingList, issuesPath } from "./filings-model";
 import { FilingBadges, FilingLink } from "./issues";
 
 /** How many of the member's filings the panel shows. */
@@ -16,7 +16,7 @@ const panelFilings = 10;
 /** The member page's GitHub issues: the member's latest filings, and whether they may file. */
 export function MemberFilings({ userId }: MemberPanelProps) {
   const list = useList<Entry, Filings>({
-    ...filingList({ ...noFilters, member: userId }, panelFilings),
+    ...filingList({ member: userId }, panelFilings),
     every: sessionPollMs,
   });
   return (

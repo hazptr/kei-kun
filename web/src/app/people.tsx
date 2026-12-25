@@ -115,6 +115,20 @@ export function usePagePeople(pages: readonly { readonly people: People }[] | un
   return people;
 }
 
+/**
+ * The people a list's pages name, and those of `chips`, its people filters. The chips the pages don't
+ * name are looked up once the list has answered, or when it isn't `listed`.
+ */
+export function useListPeople(
+  pages: readonly { readonly people: People }[] | undefined,
+  chips: readonly string[],
+  listed = true,
+): People {
+  const known = usePagePeople(pages);
+  const names = useNames(chips, known, !listed || pages !== undefined);
+  return useMemo(() => ({ ...names, ...known }), [names, known]);
+}
+
 /** A person's name, else their ID. */
 export function nameOf(people: People, id: string): string {
   const name = people[id]?.name ?? "";

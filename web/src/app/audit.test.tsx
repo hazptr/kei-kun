@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntry, BindingEntry, Me } from "@/api/gen/dashboard";
 import type { Page } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp, settled } from "@/test/app";
-import { auditFilters, auditQuery } from "./audit";
+import { auditFilters } from "./audit";
 import { dayLabel } from "./list";
 
 function entry(over: Partial<AuditEntry> = {}): AuditEntry {
@@ -90,7 +90,7 @@ describe("audit page", () => {
       from: "2026-12-01",
       to: "2026-12-02",
     };
-    const path = auditQuery(f);
+    const path = auditFilters.request("/api/audit", f);
     const { api, calls } = listApi({
       [path]: page([entry()]),
       "/api/audit?section=mod&failed=true": page([]),
@@ -119,21 +119,23 @@ describe("audit page", () => {
 
   it("drops filter values that aren't valid", () => {
     expect(
-      auditFilters(
+      auditFilters.read(
         new URLSearchParams("member=abc&section=Mod&failed=yes&from=12/01&to=2026-12-02"),
       ),
     ).toEqual({ member: "", section: "", failed: false, from: "", to: "2026-12-02" });
-    expect(auditQuery(auditFilters(new URLSearchParams("member=x")))).toBe("/api/audit");
+    expect(
+      auditFilters.request("/api/audit", auditFilters.read(new URLSearchParams("member=x"))),
+    ).toBe("/api/audit");
   });
 
   it("drops days that aren't on the calendar", () => {
     for (const day of ["2026-13-45", "2026-02-30", "2026-00-10", "2026-04-31"]) {
-      expect(auditFilters(new URLSearchParams(`from=${day}&to=${day}`))).toMatchObject({
+      expect(auditFilters.read(new URLSearchParams(`from=${day}&to=${day}`))).toMatchObject({
         from: "",
         to: "",
       });
     }
-    expect(auditFilters(new URLSearchParams("from=2028-02-29"))).toMatchObject({
+    expect(auditFilters.read(new URLSearchParams("from=2028-02-29"))).toMatchObject({
       from: "2028-02-29",
     });
   });

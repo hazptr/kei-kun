@@ -408,7 +408,6 @@ const messages = {
   "messages.editedAt": "Edited: {time}",
   "messages.removed": "removed",
   "messages.added": "added",
-  "messages.searchChannels": "Search channels",
   "messages.filterBy": "Filter by {name}",
   "antispam.hits": "Honeypot hits",
   "antispam.memberHits": "Honeypot hits",

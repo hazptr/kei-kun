@@ -8,7 +8,7 @@ import type { MemberPanelProps } from "@/app/sections";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { HitApp, HitBadges, HitCase, HitError, HitMessage } from "./hits";
-import { hitList, hitsPath, noFilters } from "./model";
+import { hitList, hitsPath } from "./model";
 
 /** How many of the member's hits the panel shows. */
 const panelHits = 5;
@@ -16,7 +16,7 @@ const panelHits = 5;
 /** The member page's honeypot hits: the member's latest, whole. */
 export function MemberHits({ userId, hasSection }: MemberPanelProps) {
   const list = useList<Hit, Hits>({
-    ...hitList({ ...noFilters, member: userId }, panelHits),
+    ...hitList({ member: userId }, panelHits),
     every: sessionPollMs,
   });
   const people = usePagePeople(list.pages);

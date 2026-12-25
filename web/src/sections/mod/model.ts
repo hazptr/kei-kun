@@ -12,8 +12,10 @@ import {
   PathCaseReason,
   PathCases,
 } from "@/api/gen/mod";
-import { dayStart, isId, validDay } from "@/app/list";
+import { days, type FiltersOf, flag, listFilters, many, text } from "@/app/filters";
+import { dayStart, isId } from "@/app/list";
 import type { ListSource } from "@/app/list-data";
+import { searchText } from "@/app/search";
 import { type MessageId, t } from "@/app/strings";
 import type { Offers } from "@/components/post-text/post-text";
 
@@ -103,104 +105,27 @@ export function labelOf(labels: Readonly<Record<string, MessageId>>, value: stri
   return id === undefined ? value : t(id);
 }
 
-/** The list's filters as they are in the URL. */
-export interface CaseFilters {
-  readonly members: readonly string[]; // user IDs
-  readonly moderators: readonly string[];
-  readonly actions: readonly string[];
-  readonly sources: readonly string[];
-  readonly active: boolean;
-  readonly from: string; // YYYY-MM-DD, a local day
-  readonly to: string; // YYYY-MM-DD, through the end of that day
-  readonly q: string;
-}
-
-export const noFilters: CaseFilters = {
-  members: [],
-  moderators: [],
-  actions: [],
-  sources: [],
-  active: false,
-  from: "",
-  to: "",
-  q: "",
-};
-
-/** At most how many characters `q` may have (webapi.MaxText). */
-export const maxQuery = 100;
+/** What the list can be filtered by. */
+export const caseFilters = listFilters({
+  member: many(isId, MaxFilterIDs),
+  moderator: many(isId, MaxFilterIDs),
+  action: many((v) => Object.hasOwn(actionLabels, v)),
+  source: many((v) => Object.hasOwn(sourceLabels, v)),
+  active: flag,
+  ...days,
+  q: text(searchText),
+});
+export type CaseFilters = FiltersOf<typeof caseFilters>;
 
 /** The days a short search may span with no member (cases.MaxShortTextRange). */
 const shortRangeDays = 90;
-
-/** The filters in `params`; values that aren't valid are left out, repeats dropped, at most
- * MaxFilterIDs people of each kind. */
-export function caseFilters(params: URLSearchParams): CaseFilters {
-  const set = (name: string, ok: (v: string) => boolean) => [
-    ...new Set(params.getAll(name).filter(ok)),
-  ];
-  const ids = (name: string) => set(name, isId).slice(0, MaxFilterIDs);
-  const day = (name: string) => {
-    const v = params.get(name) ?? "";
-    return validDay(v) ? v : "";
-  };
-  const q = (params.get("q") ?? "").trim();
-  return {
-    members: ids("member"),
-    moderators: ids("moderator"),
-    actions: set("action", (v) => Object.hasOwn(actionLabels, v)),
-    sources: set("source", (v) => Object.hasOwn(sourceLabels, v)),
-    active: params.get("active") === "true",
-    from: day("from"),
-    to: day("to"),
-    q: [...q].length <= maxQuery ? q : "",
-  };
-}
-
-/** The filters as query parameters, each day written by `day` (`end`: the To day). */
-function toParams(f: CaseFilters, day: (d: string, end: boolean) => string): URLSearchParams {
-  const p = new URLSearchParams();
-  const sets: [string, readonly string[]][] = [
-    ["member", f.members],
-    ["moderator", f.moderators],
-    ["action", f.actions],
-    ["source", f.sources],
-  ];
-  for (const [name, values] of sets) {
-    for (const v of values) {
-      p.append(name, v);
-    }
-  }
-  if (f.active) {
-    p.set("active", "true");
-  }
-  if (f.from !== "") {
-    p.set("from", day(f.from, false));
-  }
-  if (f.to !== "") {
-    p.set("to", day(f.to, true));
-  }
-  if (f.q !== "") {
-    p.set("q", f.q);
-  }
-  return p;
-}
-
-/** The URL's search for the filters. */
-export function filterSearch(f: CaseFilters): URLSearchParams {
-  return toParams(f, (d) => d);
-}
-
-/** Whether From is after To: no day is in the range. */
-export function badRange(f: CaseFilters): boolean {
-  return f.from !== "" && f.to !== "" && f.from > f.to;
-}
 
 /**
  * Whether the search is short and can't be answered (the server's query_short): no run of 3
  * letters or digits, no member, and not both From and To at most 90 days apart.
  */
 export function shortQuery(f: CaseFilters): boolean {
-  if (f.q === "" || /[\p{L}\p{Nd}]{3}/u.test(f.q) || f.members.length > 0) {
+  if (f.q === "" || /[\p{L}\p{Nd}]{3}/u.test(f.q) || f.member.length > 0) {
     return false;
   }
   if (f.from === "" || f.to === "") {
@@ -215,10 +140,9 @@ export function caseList(path: string): ListSource<CaseRow, Cases> {
   return { key: ["mod", "cases", path], path, id: (c) => c.number };
 }
 
-/** GET /cases's path and query for the filters: "To" includes its whole day. */
-export function casesQuery(f: CaseFilters): string {
-  const s = toParams(f, (d, end) => dayStart(d, end ? 1 : 0)).toString();
-  return s === "" ? `${apiBase}${PathCases}` : `${apiBase}${PathCases}?${s}`;
+/** GET /cases's path and query for the filters, at most `limit` a page. */
+export function casesQuery(f: Partial<CaseFilters>, limit?: number): string {
+  return caseFilters.request(`${apiBase}${PathCases}`, f, limit);
 }
 
 /** What every list of what is active is under: the Active page's and the member page's. */
@@ -269,6 +193,5 @@ export function caseNumber(s: string | undefined): number | undefined {
 
 /** The app's path of the case list, filtered. */
 export function casesPath(f: Partial<CaseFilters> = {}): string {
-  const s = filterSearch({ ...noFilters, ...f }).toString();
-  return s === "" ? "/m/mod/cases" : `/m/mod/cases?${s}`;
+  return caseFilters.link("/m/mod/cases", f);
 }

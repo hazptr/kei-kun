@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useId, useState } from "react";
-import { Navigate, NavLink, Outlet, useSearchParams } from "react-router";
+import { Navigate, NavLink, Outlet } from "react-router";
 import {
   type Audit,
   type AuditEntry,
@@ -13,23 +13,26 @@ import {
   PathBinding,
 } from "@/api/gen/dashboard";
 import type { Page } from "@/api/gen/webapi";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
-  DayInput,
-  dayLabel,
-  dayStart,
-  Field,
-  FilterBar,
-  isId,
-  ListState,
-  validDay,
-  When,
-} from "./list";
+  type ApplyFilters,
+  badRange,
+  DayFilters,
+  dayChips,
+  days,
+  type FiltersOf,
+  flag,
+  listFilters,
+  Notice,
+  one,
+  person,
+  SelectFilter,
+  useListFilters,
+} from "./filters";
+import { Field, FilterBar, isId, ListState, When } from "./list";
 import { useList } from "./list-data";
 import { memberPath, nameOf, type People, PersonName, usePagePeople } from "./people";
 import { SectionsContext, visibleSections } from "./sections";
@@ -94,79 +97,12 @@ function Tab({ to, end, children }: { to: string; end?: boolean; children: React
   );
 }
 
-/** The dashboard tab's filters as they are in the page's URL. */
-export interface AuditFilters {
-  readonly member: string; // a user ID
-  readonly section: string;
-  readonly failed: boolean;
-  readonly from: string; // YYYY-MM-DD, a local day
-  readonly to: string; // YYYY-MM-DD, through the end of that day
-}
-
-/** The filters in `params`; values that aren't valid are left out. */
-export function auditFilters(params: URLSearchParams): AuditFilters {
-  const valid = (name: string, ok: (v: string) => boolean) => {
-    const v = params.get(name) ?? "";
-    return ok(v) ? v : "";
-  };
-  return {
-    member: valid("member", isId),
-    section: valid("section", (v) => /^[a-z0-9-]{1,64}$/.test(v)),
-    failed: params.get("failed") === "true",
-    from: valid("from", validDay),
-    to: valid("to", validDay),
-  };
-}
-
-/** Whether From is after To: no day is in the range. */
-export function badRange(f: AuditFilters): boolean {
-  return f.from !== "" && f.to !== "" && f.from > f.to;
-}
-
-/** GET /api/audit's query for the filters: "To" includes its whole day. */
-export function auditQuery(f: AuditFilters): string {
-  const q = new URLSearchParams();
-  if (f.member !== "") {
-    q.set("user", f.member);
-  }
-  if (f.section !== "") {
-    q.set("section", f.section);
-  }
-  if (f.failed) {
-    q.set("failed", "true");
-  }
-  if (f.from !== "") {
-    q.set("from", dayStart(f.from));
-  }
-  if (f.to !== "") {
-    q.set("to", dayStart(f.to, 1));
-  }
-  const s = q.toString();
-  return s === "" ? PathAudit : `${PathAudit}?${s}`;
-}
-
-/** The URL's search for the filters. */
-function filterSearch(f: AuditFilters): URLSearchParams {
-  const q = new URLSearchParams();
-  if (f.member !== "") {
-    q.set("member", f.member);
-  }
-  if (f.section !== "") {
-    q.set("section", f.section);
-  }
-  if (f.failed) {
-    q.set("failed", "true");
-  }
-  if (f.from !== "") {
-    q.set("from", f.from);
-  }
-  if (f.to !== "") {
-    q.set("to", f.to);
-  }
-  return q;
-}
-
-const noFilters: AuditFilters = { member: "", section: "", failed: false, from: "", to: "" };
+/** The dashboard tab's filters. */
+export const auditFilters = listFilters(
+  { member: person, section: one((v) => /^[a-z0-9-]{1,64}$/.test(v)), failed: flag, ...days },
+  { member: "user" },
+);
+type AuditFilters = FiltersOf<typeof auditFilters>;
 
 /** The dashboard tab; without dashboard.audit, the first tab the viewer has. */
 export function DashboardAudit() {
@@ -181,10 +117,9 @@ export function DashboardAudit() {
 
 /** The audit trail: filters, chips and rows. */
 function AuditTrail() {
-  const [params, setParams] = useSearchParams();
-  const filters = auditFilters(params);
+  const { filters, apply, chips } = useListFilters(auditFilters);
   const isMobile = useIsMobile();
-  const path = auditQuery(filters);
+  const path = auditFilters.request(PathAudit, filters);
   const rangeBad = badRange(filters);
   const list = useList<AuditEntry, Audit>({
     key: ["audit", path],
@@ -193,38 +128,20 @@ function AuditTrail() {
     enabled: !rangeBad,
   });
   const people = usePagePeople(list.pages);
-  const apply = (next: AuditFilters, replace = false) => setParams(filterSearch(next), { replace });
-  const chips: { name: string; value: string; key: keyof AuditFilters }[] = [];
-  if (filters.member !== "") {
-    chips.push({ name: t("audit.member"), value: nameOf(people, filters.member), key: "member" });
-  }
-  if (filters.section !== "") {
-    chips.push({ name: t("audit.section"), value: filters.section, key: "section" });
-  }
-  if (filters.failed) {
-    chips.push({ name: t("audit.status"), value: t("audit.failed"), key: "failed" });
-  }
-  if (filters.from !== "") {
-    chips.push({ name: t("list.from"), value: dayLabel(filters.from), key: "from" });
-  }
-  if (filters.to !== "") {
-    chips.push({ name: t("list.to"), value: dayLabel(filters.to), key: "to" });
-  }
-  const form = <FilterForm key={filters.member} filters={filters} onChange={apply} />;
   return (
     <div className="flex flex-col gap-4">
       <FilterBar
-        chips={chips.map((c) => ({
-          ...c,
-          onRemove: () => apply({ ...filters, [c.key]: noFilters[c.key] }),
-        }))}
-        onClear={() => apply(noFilters)}
-        form={form}
+        chips={chips({
+          member: ["audit.member", (v) => nameOf(people, v)],
+          section: ["audit.section"],
+          failed: ["audit.status", () => t("audit.failed")],
+          ...dayChips,
+        })}
+        onClear={() => apply(auditFilters.none)}
+        form={<FilterForm key={filters.member} filters={filters} onChange={apply} />}
       />
       {rangeBad ? (
-        <Alert>
-          <AlertTitle>{t("list.badRange")}</AlertTitle>
-        </Alert>
+        <Notice text={t("list.badRange")} />
       ) : (
         <ListState list={list}>
           {(items) =>
@@ -242,8 +159,7 @@ function AuditTrail() {
 
 interface FilterFormProps {
   readonly filters: AuditFilters;
-  /** `replace`: a date settled, replacing the history entry instead of adding one. */
-  readonly onChange: (f: AuditFilters, replace?: boolean) => void;
+  readonly onChange: ApplyFilters<AuditFilters>;
 }
 
 /** The filter fields: each change goes to the URL at once (the member ID on Enter or blur). */
@@ -257,7 +173,7 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
   const commitMember = () => {
     const v = member.trim();
     if (v === "" || isId(v)) {
-      onChange({ ...filters, member: v });
+      onChange({ member: v });
     }
   };
   return (
@@ -278,46 +194,19 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           }}
         />
       </Field>
-      <Field label={t("audit.section")} htmlFor={`${id}-section`}>
-        <NativeSelect
-          id={`${id}-section`}
-          className="w-full"
-          value={filters.section}
-          onChange={(e) => onChange({ ...filters, section: e.target.value })}
-        >
-          <NativeSelectOption value="">{t("audit.allSections")}</NativeSelectOption>
-          {filters.section !== "" && !listed.some((s) => s.name === filters.section) && (
-            <NativeSelectOption value={filters.section}>{filters.section}</NativeSelectOption>
-          )}
-          {listed.map((s) => (
-            <NativeSelectOption key={s.name} value={s.name}>
-              {s.title}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-      <Field label={t("list.from")} htmlFor={`${id}-from`}>
-        <DayInput
-          id={`${id}-from`}
-          value={filters.from}
-          max={filters.to}
-          onCommit={(from) => onChange({ ...filters, from }, true)}
-        />
-      </Field>
-      <Field label={t("list.to")} htmlFor={`${id}-to`}>
-        <DayInput
-          id={`${id}-to`}
-          value={filters.to}
-          min={filters.from}
-          invalid={badRange(filters)}
-          onCommit={(to) => onChange({ ...filters, to }, true)}
-        />
-      </Field>
+      <SelectFilter
+        label={t("audit.section")}
+        all={t("audit.allSections")}
+        options={listed.map((s) => ({ value: s.name, label: s.title }))}
+        value={filters.section}
+        onChange={(section) => onChange({ section })}
+      />
+      <DayFilters filters={filters} onChange={onChange} />
       <div className="flex h-9 items-center gap-3">
         <Switch
           id={`${id}-failed`}
           checked={filters.failed}
-          onCheckedChange={(failed) => onChange({ ...filters, failed })}
+          onCheckedChange={(failed) => onChange({ failed })}
         />
         <label htmlFor={`${id}-failed`} className="font-medium text-sm">
           {t("audit.failed")}

@@ -5,14 +5,9 @@ import type { Me, Members } from "@/api/gen/dashboard";
 import type { CaseRow, Cases } from "@/api/gen/mod";
 import type { MemberEvent, MessageEntry, Messages, Profile } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
-import {
-  bansPath,
-  casesQuery,
-  noFilters as noCaseFilters,
-  timeoutsPath,
-} from "@/sections/mod/model";
+import { bansPath, casesQuery, timeoutsPath } from "@/sections/mod/model";
 import { section as modSection } from "@/sections/mod/routes";
-import { messagesQuery, noFilters as noMessageFilters } from "@/sections/modlog/model";
+import { messagesQuery } from "@/sections/modlog/model";
 import { section as modlogSection } from "@/sections/modlog/routes";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import type { Section } from "./sections";
@@ -111,8 +106,8 @@ function messageEntry(): MessageEntry {
 }
 
 const profilePath = `/api/m/modlog/people/${ana}`;
-const casesPath = `${casesQuery({ ...noCaseFilters, members: [ana] })}&limit=10`;
-const messagesPath = `${messagesQuery({ ...noMessageFilters, authors: [ana] })}&limit=10`;
+const casesPath = `${casesQuery({ member: [ana] })}&limit=10`;
+const messagesPath = `${messagesQuery({ author: [ana] })}&limit=10`;
 
 const cases: Cases = { items: [caseRow()], next: "", people: {} };
 const messages: Messages = {
