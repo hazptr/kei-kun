@@ -214,14 +214,17 @@ func (q *Queries) CountOpen(ctx context.Context, db DBTX, guildID int64) (CountO
 }
 
 const countOutcomes = `-- name: CountOutcomes :one
-SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
-FROM github_filings
-WHERE guild_id = $1 AND finished_at > $2::timestamptz
+SELECT count(*) FILTER (WHERE f.status = 'failed') AS failed,
+       count(*) FILTER (WHERE f.dropped <> '{}' AND t.role = ANY($2::text[])) AS unlabelled
+FROM github_filings f
+LEFT JOIN github_filing_targets t ON t.guild_id = f.guild_id AND t.repo_id = f.repo_id
+WHERE f.guild_id = $1 AND f.finished_at > $3::timestamptz
 `
 
 type CountOutcomesParams struct {
-	GuildID int64
-	Since   time.Time
+	GuildID  int64
+	NoLabels []string
+	Since    time.Time
 }
 
 type CountOutcomesRow struct {
@@ -229,9 +232,10 @@ type CountOutcomesRow struct {
 	Unlabelled int64
 }
 
-// Of what ended since then: how many failed, and how many are without a label of their form.
+// Of what ended since then: how many failed, and how many are without a label of their form where the account's role
+// is one of no_labels now.
 func (q *Queries) CountOutcomes(ctx context.Context, db DBTX, arg CountOutcomesParams) (CountOutcomesRow, error) {
-	row := db.QueryRow(ctx, countOutcomes, arg.GuildID, arg.Since)
+	row := db.QueryRow(ctx, countOutcomes, arg.GuildID, arg.NoLabels, arg.Since)
 	var i CountOutcomesRow
 	err := row.Scan(&i.Failed, &i.Unlabelled)
 	return i, err

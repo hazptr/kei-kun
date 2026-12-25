@@ -229,10 +229,13 @@ FROM github_filings
 WHERE guild_id = $1 AND finished_at IS NULL;
 
 -- name: CountOutcomes :one
--- Of what ended since then: how many failed, and how many are without a label of their form.
-SELECT count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE dropped <> '{}') AS unlabelled
-FROM github_filings
-WHERE guild_id = $1 AND finished_at > sqlc.arg(since)::timestamptz;
+-- Of what ended since then: how many failed, and how many are without a label of their form where the account's role
+-- is one of no_labels now.
+SELECT count(*) FILTER (WHERE f.status = 'failed') AS failed,
+       count(*) FILTER (WHERE f.dropped <> '{}' AND t.role = ANY(sqlc.arg(no_labels)::text[])) AS unlabelled
+FROM github_filings f
+LEFT JOIN github_filing_targets t ON t.guild_id = f.guild_id AND t.repo_id = f.repo_id
+WHERE f.guild_id = $1 AND f.finished_at > sqlc.arg(since)::timestamptz;
 
 -- name: PublishedSince :many
 -- When requests that did or may have created an issue were made since then, newest first.

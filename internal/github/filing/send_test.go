@@ -802,17 +802,41 @@ func TestCardLost(t *testing.T) {
 	}
 }
 
-// TestDroppedLabels: labels GitHub leaves out are noted for health.
+// TestDroppedLabels: labels GitHub leaves out are in health while the account's role is too low to set
+// them, and gone from it once the role is enough; dropped under such a role they never are.
 func TestDroppedLabels(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	e.gh.repos[0].files["bug.yml"] = "labels: [Bug, new]\n" + simpleForm
-	e.ready()
-	e.gh.edit(func() { e.gh.unlabels = true })
-	e.file(alice, "Broken")
-	e.work()
-	if got := e.problems(); len(got) != 1 || !strings.Contains(got[0], "1 issue without labels in the last day") {
-		t.Errorf("problems %q", got)
+	for _, role := range []string{"pull", "triage"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.gh.repos[0].files["bug.yml"] = "labels: [Bug, new]\n" + simpleForm
+			e.gh.repos[0].role = role
+			e.ready()
+			e.gh.edit(func() { e.gh.unlabels = true })
+			e.file(alice, "Broken")
+			e.work()
+			var dropped int
+			if err := e.pool.QueryRow(t.Context(), `SELECT cardinality(dropped) FROM github_filings`).Scan(&dropped); err != nil || dropped == 0 {
+				t.Fatalf("%d labels dropped, %v", dropped, err)
+			}
+			got := e.problems()
+			if role == "triage" {
+				if len(got) != 0 {
+					t.Errorf("problems %q", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.Contains(got[0], "1 issue without labels in the last day") {
+				t.Errorf("problems %q", got)
+			}
+			e.gh.edit(func() { e.gh.repos[0].role = "triage" })
+			e.clk.add(checkEvery)
+			e.step()
+			if got := e.problems(); len(got) != 0 {
+				t.Errorf("problems with Triage %q", got)
+			}
+		})
 	}
 }
 

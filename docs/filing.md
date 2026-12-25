@@ -90,8 +90,8 @@ doesn't answer.
 
 **Health** is in the `github` row: *Filing account*, *Account token expires*, *Filing
 repositories* (available of all) and the queue *Issues*. Each problem leads to GitHub → Filing.
-Degraded by an issue that waits for over an hour (not while the mode is Off), by issues that failed or lost a label in the last 24
-hours, by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
+Degraded by an issue that waits for over an hour (not while the mode is Off), by issues that failed in the last 24
+hours, by those that lost a label then in a repository where the account's role is still below Triage, by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
 unavailable repository, a form that is switched on but can't be offered, and three checks of the
 account, reads of a repository or reads of its forms in a row that failed; a repository is named. Connecting starts those counts over. The row's `No GitHub token` is about `GITHUB_TOKEN` and the index alone.
 

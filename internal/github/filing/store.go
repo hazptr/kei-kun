@@ -250,9 +250,12 @@ func countOpen(ctx context.Context, q db.DBTX, guild snowflake.ID) (open, error)
 	return open{count: int(r.Count), oldest: r.Oldest, unclear: int(r.Unclear)}, nil
 }
 
-// countOutcomes counts the filings since then that failed, and those without a label of their form.
+// countOutcomes counts the filings since then that failed, and those without a label of their form in a
+// repository where the account's role still sets none.
 func countOutcomes(ctx context.Context, q db.DBTX, guild snowflake.ID, since time.Time) (failed, unlabelled int, err error) {
-	r, err := queries.New().CountOutcomes(ctx, q, queries.CountOutcomesParams{GuildID: db.ID64(guild), Since: since})
+	r, err := queries.New().CountOutcomes(ctx, q, queries.CountOutcomesParams{
+		GuildID: db.ID64(guild), Since: since, NoLabels: []string{string(RoleRead), string(RoleNone)},
+	})
 	if err != nil {
 		return 0, 0, fmt.Errorf("count failed filings: %w", err)
 	}

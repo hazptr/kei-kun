@@ -86,6 +86,7 @@ func TestHealth(t *testing.T) {
 
 	filing := newEnv(t)
 	filing.gh.repos[0].files["bug.yml"] = "labels: [Bug]\n" + simpleForm
+	filing.gh.repos[0].role = "pull"
 	filing.ready()
 	filing.gh.edit(func() { filing.gh.plan, filing.gh.unlabels = []string{"!422", ""}, true })
 	for _, title := range []string{"Refused", "Unlabelled", "Held"} {
