@@ -1,11 +1,9 @@
 package levels
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"image"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -13,11 +11,10 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/card"
-	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/people"
-	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // TestRewardHeld: the reward role of the highest level the member holds, the higher role of two at
@@ -77,8 +74,8 @@ func TestLeaderboardNames(t *testing.T) {
 	if rows[0].Medal != 1 || rows[1].Medal != 2 || rows[2].Medal != 3 || rows[3].Medal != 0 {
 		t.Errorf("medals %d %d %d %d, want 1 2 3 0", rows[0].Medal, rows[1].Medal, rows[2].Medal, rows[3].Medal)
 	}
-	if got := h.cdn.asked(); len(got) != 1 || got[0] != "https://cdn.discordapp.com/avatars/1/aa.png?size=64" {
-		t.Errorf("fetched %q", got)
+	if got := h.avatars.asked(); len(got) != 1 || got[0] != fmt.Sprintf("avatars/1/aa@%d", card.BoardAvatarPx) {
+		t.Errorf("asked for %q", got)
 	}
 }
 
@@ -168,15 +165,15 @@ func TestCardLook(t *testing.T) {
 		_, _, themes := h.draw.take()
 		return themes[0]
 	}
-	if th := draw(); th.Background != card.BackgroundGlow || th.Accent != rgbOf(defaultAccent) {
+	if th := draw(); th.Background != card.BackgroundGlow || th.Accent != rgbOf(cardlook.Default().Accent) {
 		t.Errorf("default theme %+v", th)
 	}
 	img, err := card.NormalizeBackground(t.Context(), plainPNG(300))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = h.cards.saveImage(t.Context(), img)
-	_ = h.cards.saveLook(t.Context(), 0, 0x0102ff, card.BackgroundCustom)
+	_ = h.cards.SaveImage(t.Context(), img)
+	_ = h.cards.Save(t.Context(), 0, 0x0102ff, card.BackgroundCustom)
 	th := draw()
 	if th.Background != card.BackgroundCustom || th.CustomID != 1 || th.Accent.R != 1 || th.Accent.G != 2 || th.Accent.B != 0xff {
 		t.Errorf("custom theme %+v", th)
@@ -191,21 +188,18 @@ func TestCardLook(t *testing.T) {
 func TestCardLookRemoved(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, enabled(), newClock().now, maxHeld)
-	_ = h.cards.saveImage(t.Context(), plainPNG(300))
-	_ = h.cards.saveLook(t.Context(), 0, 1, card.BackgroundCustom)
-	h.cdn.serve = func(*http.Request) (*http.Response, error) { // between the look and the drawing
-		_, _ = h.cards.removeImage(t.Context())
-		return pngAnswer(plainPNG(64)), nil
-	}
+	_ = h.cards.SaveImage(t.Context(), plainPNG(300))
+	_ = h.cards.Save(t.Context(), 0, 1, card.BackgroundCustom)
+	h.avatars.onGet = func() { _, _ = h.cards.RemoveImage(t.Context()) } // between the look and the drawing
 	v := RankView{Member: member1, Name: "n", Avatar: "avatars/1/aa"}
 	if _, err := h.m.cards.rank(t.Context(), i18ntest.Catalog(t).Printer(), &v); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, themes := h.draw.take(); len(themes) != 1 || themes[0].Background != defaultBackground {
+	if _, _, themes := h.draw.take(); len(themes) != 1 || themes[0].Background != cardlook.Default().Background {
 		t.Errorf("drawn in %+v", themes)
 	}
-	h.draw.fail(errNoCardImage)
-	if _, err := h.m.cards.rank(t.Context(), i18ntest.Catalog(t).Printer(), &v); !errors.Is(err, errNoCardImage) {
+	h.draw.fail(cardlook.ErrNoImage)
+	if _, err := h.m.cards.rank(t.Context(), i18ntest.Catalog(t).Printer(), &v); !errors.Is(err, cardlook.ErrNoImage) {
 		t.Errorf("without an image throughout: %v", err)
 	}
 }
@@ -232,73 +226,6 @@ func TestCardsReal(t *testing.T) {
 		if err != nil || format != "png" || cfg.Width != 840 {
 			t.Errorf("%s: %s of %d×%d, %v", f.Name, format, cfg.Width, cfg.Height, err)
 		}
-	}
-}
-
-// TestCardsPostgres: the look over Postgres: the defaults without a row, custom refused without an
-// image, a save on an outdated look refused, saves and uploads kept apart, every image a new revision, and removing the image in use
-// going back to the default background. Another server's row doesn't show.
-func TestCardsPostgres(t *testing.T) {
-	t.Parallel()
-	pool := testdb.Pool(t)
-	c, other := pgCards{pool: pool, guild: discordtest.GuildID}, pgCards{pool: pool, guild: otherGuild}
-	ctx := t.Context()
-	want := func(name string, l cardLook) {
-		t.Helper()
-		if got, err := c.look(ctx); err != nil || got != l {
-			t.Errorf("%s: %+v, %v; want %+v", name, got, err, l)
-		}
-	}
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	want("no row", defaultLook())
-	if err := c.saveLook(ctx, 0, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
-		t.Errorf("custom without a row: %v", err)
-	}
-	must(c.saveLook(ctx, 0, 0xffffff, card.BackgroundWaves))
-	want("saved", cardLook{accent: 0xffffff, background: card.BackgroundWaves, version: 1})
-	for _, bg := range []card.Background{card.BackgroundRings, card.BackgroundCustom} {
-		if err := c.saveLook(ctx, 0, 1, bg); !errors.Is(err, errStaleLook) {
-			t.Errorf("%s on an outdated look: %v", bg, err)
-		}
-	}
-	if err := c.saveLook(ctx, 1, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
-		t.Errorf("custom without an image: %v", err)
-	}
-	if _, err := c.image(ctx); !errors.Is(err, errNoCardImage) {
-		t.Errorf("no image: %v", err)
-	}
-	if removed, err := c.removeImage(ctx); err != nil || removed {
-		t.Errorf("removed %v, %v without an image", removed, err)
-	}
-	must(c.saveImage(ctx, []byte("one")))
-	want("uploaded", cardLook{accent: 0xffffff, background: card.BackgroundWaves, hasImage: true, imageRev: 1, version: 1})
-	if err := c.saveLook(ctx, 0, 1, card.BackgroundCustom); !errors.Is(err, errStaleLook) {
-		t.Errorf("the image on an outdated look: %v", err)
-	}
-	must(c.saveLook(ctx, 1, 0, card.BackgroundCustom))
-	must(c.saveImage(ctx, []byte("two")))
-	want("custom", cardLook{background: card.BackgroundCustom, hasImage: true, imageRev: 2, version: 2})
-	if b, err := c.image(ctx); err != nil || !bytes.Equal(b, []byte("two")) {
-		t.Errorf("image %q, %v", b, err)
-	}
-	if l, err := other.look(ctx); err != nil || l != defaultLook() {
-		t.Errorf("another server: %+v, %v", l, err)
-	}
-	if removed, err := c.removeImage(ctx); err != nil || !removed {
-		t.Errorf("removed %v, %v", removed, err)
-	}
-	want("removed", cardLook{background: defaultBackground, imageRev: 3, version: 2})
-	must(other.saveImage(ctx, []byte("first")))
-	if l, err := other.look(ctx); err != nil || l != (cardLook{accent: defaultAccent, background: defaultBackground, hasImage: true, imageRev: 1}) {
-		t.Errorf("an image first: %+v, %v", l, err)
-	}
-	if _, err := pool.Exec(ctx, `UPDATE level_cards SET background = 'custom' WHERE guild_id = $1`, db.ID64(discordtest.GuildID)); err == nil {
-		t.Error("custom stored without an image")
 	}
 }
 

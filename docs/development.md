@@ -947,7 +947,7 @@ Changed migrations get a new template, and building it drops the ones no test pr
 `testdb.URL(t)` gives a bare connection URL with its own empty schema when a test needs to run
 migrations itself. Tests of `internal/db` are in the external package `db_test`, because `testdb`
 imports `db`. `TestTableOwners` there checks that each package's SQL (its `queries.sql` and any
-hand-written SQL in its Go files) only names tables its migrations own (`-- owner:` lines).
+hand-written SQL in its Go files) only names tables its migrations own (`-- owner:` lines) or that moved to it (`movedTables`).
 
 **Discord side effects** (bans, posts) are tested with `internal/discordtest`: `discordtest.Rest`
 records every REST call (method, IDs, audit log reason, whether a deadline was set and whether

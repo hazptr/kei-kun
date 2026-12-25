@@ -84,6 +84,14 @@ func tablesNamed(s string, known map[string]string) []string {
 	return out
 }
 
+// movedTables are the tables whose code moved to another package since, by their owner now: the
+// migrations on main keep the owner line they have.
+func movedTables() map[string]string {
+	return map[string]string{
+		"level_cards": "cardlook", // from levels, for every feature that draws cards
+	}
+}
+
 // migrationViolations returns the tables a migration of owner names that another package owns,
 // apart from foreign keys (REFERENCES). A quoted word ('tags') is a value, not a table.
 func migrationViolations(owner, body string, known map[string]string) []string {
@@ -209,9 +217,16 @@ func TestTableOwners(t *testing.T) {
 	t.Parallel()
 	migs, owners := readMigrations(t)
 	for _, m := range migs {
-		if v := migrationViolations(m.owner, m.body, owners); len(v) > 0 {
+		v := slices.DeleteFunc(migrationViolations(m.owner, m.body, owners), func(table string) bool { return movedTables()[table] == m.owner })
+		if len(v) > 0 {
 			t.Errorf("%s (owner %s) uses tables of other owners: %v", m.file, m.owner, v)
 		}
+	}
+	for table, pkg := range movedTables() {
+		if _, ok := owners[table]; !ok {
+			t.Errorf("no migration creates the moved table %s", table)
+		}
+		owners[table] = pkg
 	}
 	used, files := sqlTables(t, "../../internal", owners)
 	cmdUsed, _ := sqlTables(t, "../../cmd", owners)
@@ -228,7 +243,7 @@ func TestTableOwners(t *testing.T) {
 	// The scan must see the query files that exist, or it would pass vacuously.
 	for pkg, table := range map[string]string{
 		"modlog": "message_cache", "antispam": "honeypot_hits", "cases": "cases", "dashboard": "dashboard_sessions",
-		"binding": "binding_log", "extindex": "extindex_packages", "extannounce": "extannounce_posts",
+		"binding": "binding_log", "extindex": "extindex_packages", "extannounce": "extannounce_posts", "cardlook": "level_cards",
 	} {
 		if !files[pkg][table] {
 			t.Errorf("found no query of %s on %s in its queries.sql; is the scan broken?", pkg, table)

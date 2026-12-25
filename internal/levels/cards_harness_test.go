@@ -3,11 +3,10 @@ package levels
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
-	"io"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/people"
 )
@@ -73,62 +73,62 @@ func (f *fakeDrawer) take() (ranks []card.Rank, boards []card.Board, themes []ca
 	return ranks, boards, themes
 }
 
-// fakeCards is cardsDB in memory.
-type fakeCards struct {
+// fakeLook is lookStore in memory.
+type fakeLook struct {
 	mu  sync.Mutex
-	l   cardLook
+	l   cardlook.Look
 	img []byte
 }
 
-func newFakeCards() *fakeCards { return &fakeCards{l: defaultLook()} }
+func newFakeLook() *fakeLook { return &fakeLook{l: cardlook.Default()} }
 
-func (f *fakeCards) look(context.Context) (cardLook, error) {
+func (f *fakeLook) Look(context.Context) (cardlook.Look, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.l, nil
 }
 
-func (f *fakeCards) image(context.Context) ([]byte, error) {
+func (f *fakeLook) Image(context.Context) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.img == nil {
-		return nil, errNoCardImage
+		return nil, cardlook.ErrNoImage
 	}
 	return f.img, nil
 }
 
-func (f *fakeCards) saveLook(_ context.Context, base int64, accent int, bg card.Background) error {
+func (f *fakeLook) Save(_ context.Context, base int64, accent int, bg card.Background) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if base != f.l.version {
-		return errStaleLook
+	if base != f.l.Version {
+		return cardlook.ErrStale
 	}
 	if bg == card.BackgroundCustom && f.img == nil {
-		return errNoCardImage
+		return cardlook.ErrNoImage
 	}
-	f.l.accent, f.l.background = accent, bg
-	f.l.version++
+	f.l.Accent, f.l.Background = accent, bg
+	f.l.Version++
 	return nil
 }
 
-func (f *fakeCards) saveImage(_ context.Context, b []byte) error {
+func (f *fakeLook) SaveImage(_ context.Context, b []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.img, f.l.hasImage = b, true
-	f.l.imageRev++
+	f.img, f.l.HasImage = b, true
+	f.l.ImageRev++
 	return nil
 }
 
-func (f *fakeCards) removeImage(context.Context) (bool, error) {
+func (f *fakeLook) RemoveImage(context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.img == nil {
 		return false, nil
 	}
-	f.img, f.l.hasImage = nil, false
-	f.l.imageRev++
-	if f.l.background == card.BackgroundCustom {
-		f.l.background = defaultBackground
+	f.img, f.l.HasImage = nil, false
+	f.l.ImageRev++
+	if f.l.Background == card.BackgroundCustom {
+		f.l.Background = cardlook.Default().Background
 	}
 	return true, nil
 }
@@ -171,36 +171,40 @@ func (f *fakePeople) MatchIDs(q string) []snowflake.ID {
 	return out
 }
 
-// fakeCDN answers avatar requests: with serve when set, else a plain avatar.
-type fakeCDN struct {
+// fakeAvatars gives every member with an avatar a blank one.
+type fakeAvatars struct {
 	mu    sync.Mutex
-	urls  []string
-	serve func(r *http.Request) (*http.Response, error)
+	asks  []string // "path@px"
+	onGet func()   // when set, called first
 }
 
-func (f *fakeCDN) Do(r *http.Request) (*http.Response, error) {
-	f.mu.Lock()
-	f.urls = append(f.urls, r.URL.String())
-	serve := f.serve
-	f.mu.Unlock()
-	if serve != nil {
-		return serve(r)
+func (f *fakeAvatars) Get(_ context.Context, paths []string, px int) []*image.RGBA {
+	if f.onGet != nil {
+		f.onGet()
 	}
-	return pngAnswer(plainPNG(64)), nil
-}
-
-// asked returns the URLs asked for since the last call.
-func (f *fakeCDN) asked() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := f.urls
-	f.urls = nil
+	out := make([]*image.RGBA, len(paths))
+	for i, p := range paths {
+		if p != "" {
+			f.asks = append(f.asks, fmt.Sprintf("%s@%d", p, px))
+			out[i] = image.NewRGBA(image.Rect(0, 0, px, px))
+		}
+	}
 	return out
 }
 
-func pngAnswer(b []byte) *http.Response {
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b))}
+// asked returns the avatars asked for since the last call.
+func (f *fakeAvatars) asked() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.asks
+	f.asks = nil
+	return out
 }
+
+// rgbOf is accent as a theme has it.
+func rgbOf(accent int) color.RGBA { return cardlook.Look{Accent: accent}.Theme(nil).Accent }
 
 // plainPNG is a one-colour square of side px.
 func plainPNG(px int) []byte {

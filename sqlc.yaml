@@ -33,6 +33,13 @@ sql:
         out: internal/antispam/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
+    queries: internal/cardlook/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/cardlook/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
     queries: internal/cases/queries.sql
     gen:
       go:

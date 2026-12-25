@@ -767,9 +767,9 @@ type harness struct {
 	set     *liveSettings
 	global  *fakeGlobal
 	draw    *fakeDrawer
-	cards   *fakeCards
+	cards   *fakeLook
 	people  *fakePeople
-	cdn     *fakeCDN
+	avatars *fakeAvatars
 	listing fakeListing
 }
 
@@ -840,8 +840,8 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	t.Helper()
 	h := &harness{
 		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s},
-		global: &fakeGlobal{}, draw: &fakeDrawer{}, cards: newFakeCards(),
-		people: &fakePeople{known: map[snowflake.ID]people.Person{}}, cdn: &fakeCDN{},
+		global: &fakeGlobal{}, draw: &fakeDrawer{}, cards: newFakeLook(),
+		people: &fakePeople{known: map[snowflake.ID]people.Person{}}, avatars: &fakeAvatars{},
 	}
 	h.roles = newFakeRoles(h.db)
 	h.rest = &discordtest.Rest{}
@@ -859,10 +859,10 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
 			GuildID: discordtest.GuildID, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
-			Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
+			Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: h.cards,
 			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
 		},
-		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, cards: h.cards, styles: h.db, draw: h.draw, imports: noImports{},
+		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, styles: h.db, imports: noImports{},
 		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h

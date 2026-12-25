@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -279,8 +281,9 @@ func TestRankAnswers(t *testing.T) {
 	if mc.rank.Name != "Some *One* 101" || mc.rank.Avatar == nil || mc.rank.Medal != 2 {
 		t.Errorf("card %+v: want the name, the avatar and the second place's medal", mc.rank)
 	}
-	if urls := h.cdn.asked(); len(urls) != 1 || urls[0] != fmt.Sprintf("https://cdn.discordapp.com/avatars/%d/a1b2c3.png?size=256", member1) {
-		t.Errorf("fetched %q, want the avatar once over two cards", urls)
+	want := fmt.Sprintf("avatars/%d/a1b2c3@%d", member1, card.AvatarPx)
+	if asked := h.avatars.asked(); len(asked) == 0 || slices.ContainsFunc(asked, func(a string) bool { return a != want }) {
+		t.Errorf("asked for %q, want %q alone", asked, want)
 	}
 
 	// The invoker by default; one with only unsaved XP shows it, not ranked.

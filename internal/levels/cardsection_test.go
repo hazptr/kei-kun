@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/people"
@@ -94,11 +95,11 @@ func TestCardImage(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"hasImage":true,"imageRev":1`) || summary != "level cards: background uploaded" {
 		t.Fatalf("upload: %d %s, audited %q", code, body, summary)
 	}
-	kept, _ := h.cards.image(t.Context())
+	kept, _ := h.cards.Image(t.Context())
 	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(kept)); err != nil || cfg.Width != 840 {
 		t.Errorf("kept %d×%d, %v; want a JPEG 840 wide", cfg.Width, cfg.Height, err)
 	}
-	if err := h.cards.saveLook(t.Context(), 0, 1, card.BackgroundCustom); err != nil {
+	if err := h.cards.Save(t.Context(), 0, 1, card.BackgroundCustom); err != nil {
 		t.Fatal(err)
 	}
 
@@ -131,7 +132,7 @@ func TestCardImage(t *testing.T) {
 		t.Errorf("during another upload: %d %s", code, body)
 	}
 	h.m.uploading.Store(false)
-	if l, _ := h.cards.look(t.Context()); l.imageRev != 1 || l.background != card.BackgroundCustom {
+	if l, _ := h.cards.Look(t.Context()); l.ImageRev != 1 || l.Background != card.BackgroundCustom {
 		t.Errorf("a refused upload changed the look: %+v", l)
 	}
 
@@ -180,7 +181,7 @@ func TestCardPreview(t *testing.T) {
 			t.Errorf("row %d: progress %v", i, p)
 		}
 	}
-	if l, _ := h.cards.look(t.Context()); l != defaultLook() {
+	if l, _ := h.cards.Look(t.Context()); l != cardlook.Default() {
 		t.Errorf("a preview changed the look: %+v", l)
 	}
 
@@ -234,7 +235,7 @@ func TestCardPreviewWaits(t *testing.T) {
 	if err := fails(t.Context()); !errors.Is(err, db.ErrReadTimeout) {
 		t.Errorf("a slow query: %v", err)
 	}
-	h.draw.fail(errNoCardImage)
+	h.draw.fail(cardlook.ErrNoImage)
 	if rec, _ := h.serve(t, c); refusedField(t, rec).Field != "background" {
 		t.Errorf("the image removed meanwhile: %d %s", rec.Code, rec.Body)
 	}

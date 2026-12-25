@@ -544,41 +544,12 @@ written, its role sync only logged and its mod-log post not sent.
 
 ## Cards
 
-`/rank` and `/leaderboard` answer with PNG images the bot draws itself (`cards.go`,
-`internal/card`), 840 pixels wide for the ~400 Discord gives an image on a phone,
-where the smallest text is 12 pixels. They are dark cards that read on both of Discord's themes,
-in shades of one accent color, which is lightened or darkened where it wouldn't be legible. The
-leaderboard gives the first three places a larger row in gold, silver and bronze, and marks the row
-of the member who ran the command.
+`/rank` and `/leaderboard` answer with [cards](cards.md), images the bot draws itself (`cards.go`), in the look set on the
+[Cards page](#dashboard) and, on a rank card, what its member [picked](#style) instead. The leaderboard gives the first
+three places a larger row in gold, silver and bronze, and marks the row of the member who ran the command.
 
-- **Description**: every image carries its facts as text (the attachment's description, read by
-  screen readers), in the language of the image.
-- **Names**: Latin, Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese, Korean, Thai, Lao, the main
-  Indic scripts, Burmese, Khmer, Georgian and Armenian, emoji in colour, maths letters and common
-  symbols are drawn with embedded fonts, right to left where the script is. Han characters have
-  their Japanese forms. A character no font has is drawn in its plain form (a circled letter as the
-  letter) or left out; a name of which nothing is left is drawn as the username. Stacked accents
-  are cut to three, and a name too long for its place ends in `…`.
-- **Avatars** come from `cdn.discordapp.com` (443, no redirects) as PNGs, the first frame of an
-  animated one: at most 512 KiB and 512 px each, 8 at once, kept decoded for an hour within 8 MiB.
-  A card waits 1.5 s for all of its avatars; one that is missing, fails or is late is drawn as the
-  name's first letter on a colour of the member's own, and one that failed isn't asked for again
-  for a minute. Cards needing the same avatar at once share one download. A member without an avatar gets the letter too.
-- **Limits**: two cards are drawn at once, the others wait; the whole answer has 15 s, after which
-  it says it failed. Measured on a desktop processor (Ryzen 7 5800XT): 9 ms and 1.6 MB allocated for
-  a rank card (with badges 1.5 ms more), 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
-  make it 500). A rank card on a background not drawn lately takes 12 to 25 ms more (Plain 1); nine to eleven are kept (with and without
-  [badges](#badges) counts as two), 11 MiB at most with the leaderboard's.
-- **Contrast**: a built-in background is darkened, softly, wherever it is brighter than the texts allow, whatever the color:
-  names, badges and the small grey texts have at least 4.5:1 on every pixel, the large level and the badges' icons 3:1 (WCAG AA), which a test holds. On an
-  uploaded image a rank card has a dark panel for the same.
-- **The look** is the server's, set on the dashboard's [Cards page](#dashboard), and on a rank card what its member
-  [picked](#style) instead. An uploaded
-  background is decoded within its limits, cut to the cards' shape, darkened under the text when
-  drawn, and stored as a new JPEG: nothing else of the file is kept.
-
-The fonts (Inter, Noto and Twemoji, 8.4 MiB) are in the binary, with their licences and sources in
-`internal/card/fonts`; `scripts/card-fonts.py` builds them.
+Every image carries its facts as text (the attachment's description, read by screen readers), in the language of the image.
+The whole answer has 15 s, after which it says it failed.
 
 Level-up announcements stay text ([ADR 0015](adr/0015-levels.md) §16): one line
 per member in one message per channel, which an image each would drown out.
@@ -711,8 +682,6 @@ new_xp, reason, at)`, every XP change staff or an import make (`via` `command`, 
 or `import`; nothing writes `cli` yet), indexed by `(guild_id, user_id, id DESC)`. Migration
 `00054_levels_change_request.sql` adds its `request`, the interaction or dialog that asked, unique
 per actor (NULL for the import). Changes are kept.
-Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
-version)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
 Migration `00066_levels_imports.sql` adds `levels_imports (guild_id, imported_at, inserted, changed, marked_at,
 synced_at)`, the last import and whether members who left were marked, and all roles synced, since (by
 a sync that began after it).
@@ -729,5 +698,4 @@ Embed Links and Attach Files too, for posted cards ([Post here](commands.md#post
 ## Memory
 
 What levels keeps in memory, and the limits, are in the [memory budget](architecture.md#memory-budget). With a few
-thousand members the XP not yet saved is about 0.2 MiB. The cards' fonts are read when first needed: about 2 MiB for
-Latin and Cyrillic, 22 MiB with all of them.
+thousand members the XP not yet saved is about 0.2 MiB.

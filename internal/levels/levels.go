@@ -28,7 +28,6 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
-	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -256,9 +255,11 @@ type Deps struct {
 	Global actionq.GlobalLimit
 	Would  shadowLog // keeps what Shadow and the trials would do
 	People namer     // names the members on the cards
-	// HTTP fetches their avatars (NewHTTPClient), Version going in its User-Agent.
-	HTTP    httpDoer
-	Version string
+	// Draw, Avatars and Look make the cards. Shared with every other feature that draws, so main hands
+	// all of them the same ones.
+	Draw    cardDrawer
+	Avatars avatarSource
+	Look    lookStore
 	// PostHere posts a member's private card in the channel when they ask for it.
 	PostHere *posthere.Service
 	// CardTimeout replaces cardTimeout when set: a test that draws many at once under -race needs longer.
@@ -278,9 +279,7 @@ type deps struct {
 	board    leaderboardDB
 	imports  importDB
 	changes  changeDB
-	cards    cardsDB
 	styles   styleDB
-	draw     cardDrawer
 	seed     uint64 // the awards' random source
 	maxHeld  int    // the buffer's bound
 	pageSize int    // reconcile's page
@@ -292,9 +291,9 @@ func New(d Deps) *Module {
 	return newModule(deps{
 		Deps: d, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
-		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
+		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild},
 		styles: pgStyles{pool: pool, guild: guild},
-		draw:   card.NewRenderer(), seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
+		seed:   rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
 
@@ -310,7 +309,7 @@ func newModule(d deps) *Module {
 		roles: d.roles, self: d.Self, roleCache: d.Caches, roleList: d.Caches, imports: d.imports, changes: d.changes, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.Global), d.Now, log),
 		rankDB: d.rank, board: d.board, postHere: d.PostHere.Poster("levels", "/post", posthere.Options{}),
-		cards:       &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.HTTP, d.Version, d.Now, log)},
+		cards:       &cards{draw: d.Draw, look: d.Look, avatars: d.Avatars},
 		cardTimeout: cmp.Or(d.CardTimeout, cardTimeout), wouldLog: d.Would, people: d.People, previews: semaphore.NewWeighted(1),
 		styles: d.styles, styleTurns: newStyleTurns(),
 	}

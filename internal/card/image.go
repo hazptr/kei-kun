@@ -16,7 +16,7 @@ import (
 
 // Limits of the images read from outside, checked on the header before anything is decoded.
 const (
-	// maxAvatarSide bounds an avatar: Discord serves the size asked for, its default avatars at
+	// maxAvatarSide bounds an avatar or emoji: Discord serves the size asked for, its default avatars at
 	// 256.
 	maxAvatarSide = 512
 	// MaxBackgroundPixels bounds an uploaded background: 16 MiB decoded, at most ~64 MiB while a
@@ -39,6 +39,25 @@ var (
 // DecodeAvatar decodes a PNG avatar (an animated one's first frame) and scales it to a square of
 // px pixels, giving up when ctx ends.
 func DecodeAvatar(ctx context.Context, b []byte, px int) (*image.RGBA, error) {
+	img, err := decodeSmall(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return cover(img, px, px), nil
+}
+
+// DecodeEmoji decodes a PNG emoji (an animated one's first frame) and scales it to fit a square of px
+// pixels, in its middle and transparent around it, giving up when ctx ends.
+func DecodeEmoji(ctx context.Context, b []byte, px int) (*image.RGBA, error) {
+	img, err := decodeSmall(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return fit(img, px), nil
+}
+
+// decodeSmall decodes a PNG of at most maxAvatarSide a side.
+func decodeSmall(ctx context.Context, b []byte) (image.Image, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrImageFormat, err)
@@ -46,11 +65,7 @@ func DecodeAvatar(ctx context.Context, b []byte, px int) (*image.RGBA, error) {
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxAvatarSide || cfg.Height > maxAvatarSide {
 		return nil, ErrImageSize
 	}
-	img, err := decode(ctx, png.Decode, b)
-	if err != nil {
-		return nil, err
-	}
-	return cover(img, px, px), nil
+	return decode(ctx, png.Decode, b)
 }
 
 // NormalizeBackground reads an uploaded PNG or JPEG and returns the image kept: scaled to what the
@@ -156,5 +171,16 @@ func cover(src image.Image, w, h int) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(out, out.Rect, image.NewUniform(ink()), image.Point{}, draw.Src)
 	xdraw.CatmullRom.Scale(out, out.Rect, src, image.Rect(x, y, x+cw, y+ch), draw.Over, nil)
+	return out
+}
+
+// fit scales all of src into the middle of a transparent square of px pixels.
+func fit(src image.Image, px int) *image.RGBA {
+	b := src.Bounds()
+	side := max(b.Dx(), b.Dy())
+	w, h := max(b.Dx()*px/side, 1), max(b.Dy()*px/side, 1)
+	x, y := (px-w)/2, (px-h)/2
+	out := image.NewRGBA(image.Rect(0, 0, px, px))
+	xdraw.CatmullRom.Scale(out, image.Rect(x, y, x+w, y+h), src, b, draw.Src, nil)
 	return out
 }

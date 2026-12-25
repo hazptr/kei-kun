@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -173,14 +174,14 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
 			GuildID: guild, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts,
-			Locales: fixedLocales(i18ntest.Catalog(t).Printer()), Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
+			Locales: fixedLocales(i18ntest.Catalog(t).Printer()), Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: cardlook.New(pool, guild),
 			PostHere: postheretest.New(t, h.client, &h.files, clk.now), Now: clk.now, Log: slog.New(h.logs),
 		},
 		db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, imports: pgImport{pool: pool, guild: guild},
 		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
-		changes: pgChanges{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
+		changes: pgChanges{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		styles: pgStyles{pool: pool, guild: guild},
-		draw:   h.draw, seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
+		seed:   1, maxHeld: maxHeld, pageSize: reconcilePage,
 	})
 	return h
 }

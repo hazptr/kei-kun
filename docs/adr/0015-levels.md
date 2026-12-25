@@ -152,7 +152,7 @@ The XP shown includes what isn't saved yet; the rank is the saved one, so it is 
 ### 15. Memory
 
 At the bound, the buffer takes some 5 MiB and a batch 3. A failed and a new batch exist together only at shutdown, so all of
-it stays under 12 MiB, which a test holds. The cards' memory is in [levels.md](../levels.md#memory).
+it stays under 12 MiB, which a test holds. The cards' memory is in [cards.md](../cards.md#limits).
 
 ### 16. Announcements
 
@@ -168,6 +168,7 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [levels.md](.
 ### 17. Cards
 
 `/rank` and `/leaderboard` answer with images. There is no text version beside them, but every fact is in the alt text.
+The drawing, the avatars and the look are shared packages, one of each for the whole bot ([cards.md](../cards.md)).
 
 - **Drawn in Go**, without a browser or cgo. `go-text/typesetting` shapes the text, since nothing smaller handles Arabic and
   the Indic scripts. It stays at v0.3.3: the next two versions break joined Arabic letters, which `TestArabicJoined` guards.

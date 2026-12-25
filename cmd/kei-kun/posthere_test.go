@@ -111,6 +111,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 	ex.Repositories = []extindex.Repository{{URL: repo, Link: extindex.LinkAPK}}
 	idx := extindex.New(core.Fixed(ex), nil, pool, guild, nil, now, log)
 
+	cards := newCardParts(guild, pool, log)
 	h := host.New(host.Config{
 		GuildID: guild, Locales: pick, Intents: gateway.IntentGuilds, Inline: true, Access: acc, Members: client.Caches,
 	}, log)
@@ -118,7 +119,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 		noJobs{levels.New(levels.Deps{
 			Settings: core.Fixed(lv), Shared: core.Fixed(core.Shared{Locale: "en"}), Access: acc, Pool: pool, GuildID: guild,
 			Caches: client.Caches, REST: client.Rest, Self: client, Locales: pick, Would: &shadowlogtest.Log{}, People: ppl,
-			HTTP: levels.NewHTTPClient(), Version: "test", PostHere: posts, CardTimeout: drawTime, Now: now, Log: log,
+			Draw: cards.draw, Avatars: cards.avatars, Look: cards.look, PostHere: posts, CardTimeout: drawTime, Now: now, Log: log,
 		})},
 		noJobs{github.New(github.Deps{
 			Settings: core.Fixed(gh), Pool: pool, GuildID: guild, Token: "tok", Issues: extissues.New(),

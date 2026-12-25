@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -102,12 +103,12 @@ func (s style) at(level int) style {
 
 // over is the server's look with what a member at level picked in its place. A color of their own
 // leaves the server's background, an uploaded image too.
-func (s style) over(look cardLook, level int) cardLook {
+func (s style) over(look cardlook.Look, level int) cardlook.Look {
 	if o, ok := optionAt(styleBackgrounds(), s.background, level); ok && o.name != "" {
-		look.background = card.Background(o.name)
+		look.Background = card.Background(o.name)
 	}
 	if o, ok := optionAt(styleColors(), s.color, level); ok && o.name != "" {
-		look.accent = o.color
+		look.Accent = o.color
 	}
 	return look
 }

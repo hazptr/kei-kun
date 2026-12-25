@@ -1,13 +1,18 @@
-package levels
+package avatars
 
 import (
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,8 +23,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/card"
 )
 
-func newTestAvatars(cdn *fakeCDN, now func() time.Time) *avatars {
-	return newAvatars(cdn, "test", now, slog.New(slog.DiscardHandler))
+func newTest(cdn *fakeCDN, now func() time.Time) *Fetcher {
+	return New(cdn, "test", now, slog.New(slog.DiscardHandler))
 }
 
 // TestAvatarsKept: an avatar is fetched once at each size and kept until it expires; a failed one
@@ -27,8 +32,8 @@ func newTestAvatars(cdn *fakeCDN, now func() time.Time) *avatars {
 func TestAvatarsKept(t *testing.T) {
 	t.Parallel()
 	clk, cdn := newClock(), &fakeCDN{}
-	a := newTestAvatars(cdn, clk.now)
-	get := func(path string, px int) bool { return a.get(t.Context(), []string{path}, px)[0] != nil }
+	a := newTest(cdn, clk.now)
+	get := func(path string, px int) bool { return a.Get(t.Context(), []string{path}, px)[0] != nil }
 	for range 2 {
 		if !get("avatars/1/aa", card.AvatarPx) {
 			t.Fatal("no avatar")
@@ -61,14 +66,38 @@ func TestAvatarsKept(t *testing.T) {
 	}
 }
 
+// TestAsked: the smallest size the CDN has for what is drawn is asked for. An avatar fills its square; an
+// emoji is whole in it, with nothing around it.
+func TestAsked(t *testing.T) {
+	t.Parallel()
+	cdn := &fakeCDN{serve: func(*http.Request) (*http.Response, error) { return pngAnswer(widePNG()), nil }}
+	a := newTest(cdn, newClock().now)
+	corner := func(path string, px int) uint8 { return a.Get(t.Context(), []string{path}, px)[0].Pix[3] }
+	if corner("guilds/1/users/2/avatars/a_1", card.AvatarPx) != 0xff {
+		t.Error("an avatar doesn't fill its square")
+	}
+	if corner("emojis/77", 64) != 0 {
+		t.Error("an emoji is cropped")
+	}
+	want := []string{
+		"https://cdn.discordapp.com/guilds/1/users/2/avatars/a_1.png?size=256", "https://cdn.discordapp.com/emojis/77.png?size=64",
+	}
+	if got := cdn.asked(); !slices.Equal(got, want) {
+		t.Errorf("asked for %q, want %q", got, want)
+	}
+}
+
+// widePNG is a one-colour picture twice as wide as high.
+func widePNG() []byte { return onePNG(64, 32) }
+
 // TestAvatarsRefused: a path that is no avatar's is never asked for; a status other than 200, a
 // body too large, and what isn't a small PNG are no avatar.
 func TestAvatarsRefused(t *testing.T) {
 	t.Parallel()
 	cdn := &fakeCDN{}
-	a := newTestAvatars(cdn, newClock().now)
-	for _, p := range []string{"", "avatars/1/../../x", "avatars/x/aa", "emojis/1", "avatars/1/a?b", "/avatars/1/aa", "guilds/1/avatars/aa"} {
-		if a.get(t.Context(), []string{p}, 64)[0] != nil || len(cdn.asked()) != 0 {
+	a := newTest(cdn, newClock().now)
+	for _, p := range []string{"", "avatars/1/../../x", "avatars/x/aa", "emojis/", "emojis/x", "emojis/1/2", "avatars/1/a?b", "/avatars/1/aa", "guilds/1/avatars/aa"} {
+		if a.Get(t.Context(), []string{p}, 64)[0] != nil || len(cdn.asked()) != 0 {
 			t.Errorf("%q asked for", p)
 		}
 	}
@@ -85,7 +114,7 @@ func TestAvatarsRefused(t *testing.T) {
 		func() *http.Response { b := plainPNG(64); return pngAnswer(b[:len(b)/2]) },
 	} {
 		cdn.serve = func(*http.Request) (*http.Response, error) { return answer(), nil }
-		if a.get(t.Context(), []string{fmt.Sprintf("guilds/1/users/2/avatars/a%d", i)}, 64)[0] != nil {
+		if a.Get(t.Context(), []string{fmt.Sprintf("guilds/1/users/2/avatars/a%d", i)}, 64)[0] != nil {
 			t.Errorf("answer %d gave an avatar", i)
 		}
 		if len(cdn.asked()) != 1 {
@@ -121,14 +150,14 @@ func TestAvatarsWait(t *testing.T) {
 				return pngAnswer(plainPNG(16)), nil
 			}
 		}}
-		a := newTestAvatars(cdn, time.Now)
+		a := newTest(cdn, time.Now)
 		paths := make([]string, 0, 12)
 		for i := range 11 {
 			paths = append(paths, fmt.Sprintf("avatars/%d/aa", i))
 		}
 		paths = append(paths, "avatars/11/slow")
 		start := time.Now()
-		got := a.get(t.Context(), paths, 64)
+		got := a.Get(t.Context(), paths, 64)
 		if d := time.Since(start); d != avatarWait {
 			t.Errorf("waited %v, want %v", d, avatarWait)
 		}
@@ -143,7 +172,7 @@ func TestAvatarsWait(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(time.Millisecond, cancel)
-		if a.get(ctx, []string{"avatars/20/slow"}, 64)[0] != nil {
+		if a.Get(ctx, []string{"avatars/20/slow"}, 64)[0] != nil {
 			t.Error("an avatar of a card given up")
 		}
 		if _, ok := a.load(avatarKey{"avatars/20/slow", 64}); ok {
@@ -160,7 +189,7 @@ func TestAvatarsShared(t *testing.T) {
 		cdn := &fakeCDN{serve: func(r *http.Request) (*http.Response, error) {
 			return slowly(r, 400*time.Millisecond)
 		}}
-		a := newTestAvatars(cdn, time.Now)
+		a := newTest(cdn, time.Now)
 		paths := make([]string, 10)
 		for i := range paths {
 			paths[i] = fmt.Sprintf("avatars/%d/aa", i)
@@ -168,7 +197,7 @@ func TestAvatarsShared(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 6 {
 			wg.Go(func() {
-				for i, img := range a.get(t.Context(), paths, 64) {
+				for i, img := range a.Get(t.Context(), paths, 64) {
 					if img == nil {
 						t.Errorf("avatar %d missing", i)
 					}
@@ -181,10 +210,10 @@ func TestAvatarsShared(t *testing.T) {
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())
-		wg.Go(func() { a.get(ctx, []string{"avatars/20/aa"}, 64) })
+		wg.Go(func() { a.Get(ctx, []string{"avatars/20/aa"}, 64) })
 		synctest.Wait()
 		wg.Go(func() {
-			if a.get(t.Context(), []string{"avatars/20/aa"}, 64)[0] == nil {
+			if a.Get(t.Context(), []string{"avatars/20/aa"}, 64)[0] == nil {
 				t.Error("missing after the card fetching it was given up")
 			}
 		})
@@ -212,7 +241,7 @@ func TestAvatarsQueued(t *testing.T) {
 			}
 			return slowly(r, avatarWait-100*time.Millisecond)
 		}
-		a := newTestAvatars(cdn, time.Now)
+		a := newTest(cdn, time.Now)
 		kept := func(path string) bool {
 			_, ok := a.load(avatarKey{path, 64})
 			return ok
@@ -222,10 +251,10 @@ func TestAvatarsQueued(t *testing.T) {
 			slow[i] = fmt.Sprintf("avatars/%d/slow", i)
 		}
 		var wg sync.WaitGroup
-		wg.Go(func() { a.get(t.Context(), slow, 64) })
+		wg.Go(func() { a.Get(t.Context(), slow, 64) })
 		synctest.Wait()
 		time.Sleep(200 * time.Millisecond) // the slots come free with 200 ms left
-		if a.get(t.Context(), []string{"avatars/20/aa"}, 64)[0] != nil {
+		if a.Get(t.Context(), []string{"avatars/20/aa"}, 64)[0] != nil {
 			t.Error("an avatar in no time")
 		}
 		wg.Wait()
@@ -235,7 +264,7 @@ func TestAvatarsQueued(t *testing.T) {
 		if !kept(slow[0]) {
 			t.Error("a slow avatar isn't left alone")
 		}
-		wg.Go(func() { a.get(t.Context(), []string{"avatars/20/aa"}, 64) })
+		wg.Go(func() { a.Get(t.Context(), []string{"avatars/20/aa"}, 64) })
 		wg.Wait()
 		if img, _ := a.load(avatarKey{"avatars/20/aa", 64}); img == nil {
 			t.Error("not fetched by the next card")
@@ -256,10 +285,10 @@ func slowly(r *http.Request, d time.Duration) (*http.Response, error) {
 // TestAvatarsBound: the kept avatars stay within maxAvatarCache, the ones unused longest dropped.
 func TestAvatarsBound(t *testing.T) {
 	t.Parallel()
-	a := newTestAvatars(&fakeCDN{}, newClock().now)
+	a := newTest(&fakeCDN{}, newClock().now)
 	first := avatarKey{"avatars/0/aa", card.AvatarPx}
 	for i := range 200 {
-		a.get(t.Context(), []string{first.path, fmt.Sprintf("avatars/%d/aa", i)}, card.AvatarPx)
+		a.Get(t.Context(), []string{first.path, fmt.Sprintf("avatars/%d/aa", i)}, card.AvatarPx)
 		if a.bytes > maxAvatarCache {
 			t.Fatalf("%d bytes kept", a.bytes)
 		}
@@ -271,4 +300,66 @@ func TestAvatarsBound(t *testing.T) {
 	if _, ok := a.load(first); !ok {
 		t.Error("the one always used was dropped")
 	}
+}
+
+// clock is a manual clock.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)} }
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// fakeCDN answers avatar requests: with serve when set, else a plain avatar.
+type fakeCDN struct {
+	mu    sync.Mutex
+	urls  []string
+	serve func(r *http.Request) (*http.Response, error)
+}
+
+func (f *fakeCDN) Do(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.urls = append(f.urls, r.URL.String())
+	serve := f.serve
+	f.mu.Unlock()
+	if serve != nil {
+		return serve(r)
+	}
+	return pngAnswer(plainPNG(64)), nil
+}
+
+// asked returns the URLs asked for since the last call.
+func (f *fakeCDN) asked() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.urls
+	f.urls = nil
+	return out
+}
+
+func pngAnswer(b []byte) *http.Response {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b))}
+}
+
+// plainPNG is a one-colour square of side px.
+func plainPNG(px int) []byte { return onePNG(px, px) }
+
+func onePNG(w, h int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Rect, image.NewUniform(color.RGBA{R: 200, G: 80, B: 40, A: 255}), image.Point{}, draw.Src)
+	var b bytes.Buffer
+	_ = png.Encode(&b, img) // into memory
+	return b.Bytes()
 }

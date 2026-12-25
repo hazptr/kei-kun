@@ -1,4 +1,8 @@
-package levels
+// Package avatars fetches members' avatars and custom emoji for the cards (docs/cards.md): from Discord's
+// CDN through one outbound client, small PNGs only, a few at a time, each card waiting avatarWait at
+// most; what isn't there by then is left to the card, which draws a letter or a name instead. A shared
+// package: main builds one Fetcher for every feature that draws, so its bounds hold for all of them.
+package avatars
 
 import (
 	"container/list"
@@ -11,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,13 +26,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
-// The cards' avatars (ADR 0015 §17): fetched from Discord's CDN through one
-// outbound client, small PNGs only, a few at a time, each card waiting avatarWait at most; what
-// isn't there by then is drawn as an initial.
-
 const (
 	// avatarHost is the one host fetched from.
 	avatarHost = "cdn.discordapp.com"
+	// emojiPath begins an emoji's path.
+	emojiPath = "emojis/"
 	// avatarWait is how long one card waits for all its avatars.
 	avatarWait = 1500 * time.Millisecond
 	// maxAvatarBytes caps one avatar's file: a 256-pixel PNG is under 200 KiB.
@@ -46,7 +49,7 @@ const (
 	noAvatarSize = 256
 )
 
-// NewHTTPClient is the module's outbound client, for avatars: Discord's CDN on port 443, the
+// NewHTTPClient is the fetcher's outbound client: Discord's CDN on port 443, the
 // default filter, the host resolved first, no redirects.
 func NewHTTPClient() *http.Client {
 	return outbound.NewClient(outbound.Options{
@@ -54,13 +57,13 @@ func NewHTTPClient() *http.Client {
 	})
 }
 
-// httpDoer is the HTTP client avatars are fetched through: NewHTTPClient's in production.
-type httpDoer interface {
+// doer is the HTTP client pictures are fetched through: NewHTTPClient's in production.
+type doer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// avatarKey is an avatar at a size: its path on the CDN (people.Person's) and the side in pixels
-// it is drawn from.
+// avatarKey is an avatar or emoji at a size: its path on the CDN and the side in pixels it is drawn
+// from.
 type avatarKey struct {
 	path string
 	px   int
@@ -80,17 +83,14 @@ func (k *keptAvatar) size() int64 {
 	return int64(len(k.img.Pix))
 }
 
-// avatars fetches avatars and keeps them. Create it with newAvatars; it is safe for concurrent
-// use.
-type avatars struct {
-	client    httpDoer
+// Fetcher fetches avatars and emoji and keeps them. Create it with New; it is safe for concurrent use.
+type Fetcher struct {
+	client    doer
 	userAgent string
 	now       func() time.Time
 	log       *slog.Logger
 	path      *regexp.Regexp
 	slots     *semaphore.Weighted
-	// withTimeout starts a card's wait (context.WithTimeout), so tests end it themselves.
-	withTimeout func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	mu    sync.Mutex
 	kept  map[avatarKey]*list.Element // of *keptAvatar
@@ -100,20 +100,22 @@ type avatars struct {
 	coming map[avatarKey]chan struct{}
 }
 
-func newAvatars(client httpDoer, version string, now func() time.Time, log *slog.Logger) *avatars {
-	return &avatars{
-		client: client, userAgent: "kei-kun/" + version, now: now, log: log,
-		path:  regexp.MustCompile(`^(avatars/\d+|guilds/\d+/users/\d+/avatars)/[A-Za-z0-9_]+$`),
-		slots: semaphore.NewWeighted(maxAvatarFetches), withTimeout: context.WithTimeout,
-		kept: map[avatarKey]*list.Element{}, used: list.New(), coming: map[avatarKey]chan struct{}{},
+// New returns a fetcher over client (NewHTTPClient), version going in its User-Agent.
+func New(client doer, version string, now func() time.Time, log *slog.Logger) *Fetcher {
+	return &Fetcher{
+		client: client, userAgent: "kei-kun/" + version, now: now, log: log.With(slog.String("module", "avatars")),
+		path:  regexp.MustCompile(`^((avatars/\d+|guilds/\d+/users/\d+/avatars)/[A-Za-z0-9_]+|` + emojiPath + `\d+)$`),
+		slots: semaphore.NewWeighted(maxAvatarFetches),
+		kept:  map[avatarKey]*list.Element{}, used: list.New(), coming: map[avatarKey]chan struct{}{},
 	}
 }
 
-// get returns the avatars at paths as squares of px pixels, in order; nil for "" (no avatar of
-// their own), and for one that failed or didn't come within avatarWait.
-func (a *avatars) get(ctx context.Context, paths []string, px int) []*image.RGBA {
+// Get returns the pictures at paths as squares of px pixels, in order: avatars (people.Person's path)
+// cropped to one, custom emoji ("emojis/<id>") whole in it, on nothing. nil for "" (no avatar of their
+// own), and for one that failed or didn't come within avatarWait.
+func (f *Fetcher) Get(ctx context.Context, paths []string, px int) []*image.RGBA {
 	out := make([]*image.RGBA, len(paths))
-	ctx, cancel := a.withTimeout(ctx, avatarWait)
+	ctx, cancel := context.WithTimeout(ctx, avatarWait)
 	defer cancel()
 	var wg sync.WaitGroup
 	for i, p := range paths {
@@ -121,11 +123,11 @@ func (a *avatars) get(ctx context.Context, paths []string, px int) []*image.RGBA
 			continue
 		}
 		k := avatarKey{path: p, px: px}
-		if img, ok := a.load(k); ok {
+		if img, ok := f.load(k); ok {
 			out[i] = img
 			continue
 		}
-		wg.Go(func() { out[i] = a.fetch(ctx, k) })
+		wg.Go(func() { out[i] = f.fetch(ctx, k) })
 	}
 	wg.Wait() // each ends by ctx's deadline
 	return out
@@ -134,10 +136,10 @@ func (a *avatars) get(ctx context.Context, paths []string, px int) []*image.RGBA
 // fetch downloads and keeps k's avatar, or waits for the card already doing so; nil when it can't,
 // which is kept for avatarRetry too, so a slow or missing one doesn't hold up the next card. One
 // that ran out of time waiting its turn says nothing about the avatar and isn't kept.
-func (a *avatars) fetch(ctx context.Context, k avatarKey) *image.RGBA {
+func (f *Fetcher) fetch(ctx context.Context, k avatarKey) *image.RGBA {
 	waited := false
 	for {
-		img, ok, coming := a.claim(k)
+		img, ok, coming := f.claim(k)
 		if ok {
 			return img
 		}
@@ -151,63 +153,63 @@ func (a *avatars) fetch(ctx context.Context, k avatarKey) *image.RGBA {
 			return nil
 		}
 	}
-	defer a.unclaim(k)
-	if !a.slots.TryAcquire(1) {
+	defer f.unclaim(k)
+	if !f.slots.TryAcquire(1) {
 		waited = true
-		if a.slots.Acquire(ctx, 1) != nil { // ctx's end
+		if f.slots.Acquire(ctx, 1) != nil { // ctx's end
 			return nil
 		}
 	}
-	defer a.slots.Release(1)
-	img, err := a.download(ctx, k)
+	defer f.slots.Release(1)
+	img, err := f.download(ctx, k)
 	switch {
 	case err == nil:
-		a.keep(&keptAvatar{key: k, img: img, until: a.now().Add(avatarKept)})
+		f.keep(&keptAvatar{key: k, img: img, until: f.now().Add(avatarKept)})
 	case errors.Is(err, context.Canceled): // the card itself was given up
 	case waited && errors.Is(err, context.DeadlineExceeded):
 	default:
-		a.log.WarnContext(ctx, "fetch avatar", slog.String("path", k.path), slog.Any("err", err))
-		a.keep(&keptAvatar{key: k, until: a.now().Add(avatarRetry)})
+		f.log.WarnContext(ctx, "fetch avatar", slog.String("path", k.path), slog.Any("err", err))
+		f.keep(&keptAvatar{key: k, until: f.now().Add(avatarRetry)})
 	}
 	return img
 }
 
 // claim returns k's kept avatar as load does; without one, the end of the fetch under way, or nil
 // when there is none: the caller then fetches it, and calls unclaim after keeping it.
-func (a *avatars) claim(k avatarKey) (img *image.RGBA, ok bool, coming <-chan struct{}) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if img, ok := a.loadLocked(k); ok {
+func (f *Fetcher) claim(k avatarKey) (img *image.RGBA, ok bool, coming <-chan struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if img, ok := f.loadLocked(k); ok {
 		return img, true, nil
 	}
-	if c, ok := a.coming[k]; ok {
+	if c, ok := f.coming[k]; ok {
 		return nil, false, c
 	}
-	a.coming[k] = make(chan struct{})
+	f.coming[k] = make(chan struct{})
 	return nil, false, nil
 }
 
 // unclaim ends the fetch of k, letting the cards waiting for it go on.
-func (a *avatars) unclaim(k avatarKey) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	close(a.coming[k])
-	delete(a.coming, k)
+func (f *Fetcher) unclaim(k avatarKey) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	close(f.coming[k])
+	delete(f.coming, k)
 }
 
 // download fetches and decodes one avatar; the caller holds a slot. The CDN serves an animated
 // one's first frame as a PNG.
-func (a *avatars) download(ctx context.Context, k avatarKey) (*image.RGBA, error) {
-	if !a.path.MatchString(k.path) {
-		return nil, errors.New("not an avatar's path")
+func (f *Fetcher) download(ctx context.Context, k avatarKey) (*image.RGBA, error) {
+	if !f.path.MatchString(k.path) {
+		return nil, errors.New("not an avatar's or emoji's path")
 	}
 	u := url.URL{Scheme: "https", Host: avatarHost, Path: "/" + k.path + ".png", RawQuery: "size=" + strconv.Itoa(servedSize(k.px))}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("avatar request: %w", err)
 	}
-	req.Header.Set("User-Agent", a.userAgent)
-	resp, err := a.client.Do(req)
+	req.Header.Set("User-Agent", f.userAgent)
+	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("get avatar: %w", err)
 	}
@@ -219,7 +221,11 @@ func (a *avatars) download(ctx context.Context, k avatarKey) (*image.RGBA, error
 	if err != nil {
 		return nil, fmt.Errorf("read avatar: %w", err)
 	}
-	img, err := card.DecodeAvatar(ctx, b, k.px)
+	decode := card.DecodeAvatar
+	if strings.HasPrefix(k.path, emojiPath) {
+		decode = card.DecodeEmoji
+	}
+	img, err := decode(ctx, b, k.px)
 	if err != nil {
 		return nil, fmt.Errorf("decode avatar: %w", err)
 	}
@@ -236,48 +242,48 @@ func servedSize(px int) int {
 }
 
 // load returns k's kept avatar (nil: it failed lately) if there is one that hasn't expired.
-func (a *avatars) load(k avatarKey) (*image.RGBA, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.loadLocked(k)
+func (f *Fetcher) load(k avatarKey) (*image.RGBA, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.loadLocked(k)
 }
 
-// loadLocked is load; a.mu is held.
-func (a *avatars) loadLocked(k avatarKey) (*image.RGBA, bool) {
-	e, ok := a.kept[k]
+// loadLocked is load; f.mu is held.
+func (f *Fetcher) loadLocked(k avatarKey) (*image.RGBA, bool) {
+	e, ok := f.kept[k]
 	if !ok {
 		return nil, false
 	}
 	kept := entryOf(e)
-	if !a.now().Before(kept.until) {
-		a.drop(e)
+	if !f.now().Before(kept.until) {
+		f.drop(e)
 		return nil, false
 	}
-	a.used.MoveToFront(e)
+	f.used.MoveToFront(e)
 	return kept.img, true
 }
 
 // keep stores an avatar in place of an earlier one and drops the ones unused longest until all
 // fit maxAvatarCache.
-func (a *avatars) keep(k *keptAvatar) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if e, ok := a.kept[k.key]; ok {
-		a.drop(e)
+func (f *Fetcher) keep(k *keptAvatar) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if e, ok := f.kept[k.key]; ok {
+		f.drop(e)
 	}
-	a.kept[k.key] = a.used.PushFront(k)
-	a.bytes += k.size()
-	for a.bytes > maxAvatarCache {
-		a.drop(a.used.Back())
+	f.kept[k.key] = f.used.PushFront(k)
+	f.bytes += k.size()
+	for f.bytes > maxAvatarCache {
+		f.drop(f.used.Back())
 	}
 }
 
-// drop removes an entry; a.mu is held.
-func (a *avatars) drop(e *list.Element) {
+// drop removes an entry; f.mu is held.
+func (f *Fetcher) drop(e *list.Element) {
 	k := entryOf(e)
-	a.used.Remove(e)
-	delete(a.kept, k.key)
-	a.bytes -= k.size()
+	f.used.Remove(e)
+	delete(f.kept, k.key)
+	f.bytes -= k.size()
 }
 
 func entryOf(e *list.Element) *keptAvatar {

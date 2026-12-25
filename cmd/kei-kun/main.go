@@ -36,9 +36,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/avatars"
 	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/botprofile"
+	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
@@ -290,6 +293,21 @@ func newPostHere(client *bot.Client, pick *i18n.Locales, log *slog.Logger) *post
 	return posthere.New(posthere.Deps{REST: client.Rest, Files: files, Locales: pick, Now: time.Now, Log: log})
 }
 
+// cardParts is what cards are made with, one of each for every feature that draws, whatever their modes:
+// the fonts are read once, two cards are drawn at a time, and there is one cache of avatars. Nothing is
+// read or fetched before the first card.
+type cardParts struct {
+	draw    *card.Renderer
+	avatars *avatars.Fetcher
+	look    *cardlook.Store
+}
+
+func newCardParts(guild snowflake.ID, pool *pgxpool.Pool, log *slog.Logger) cardParts {
+	return cardParts{
+		draw: card.NewRenderer(), avatars: avatars.New(avatars.NewHTTPClient(), version, time.Now, log), look: cardlook.New(pool, guild),
+	}
+}
+
 // botSelf is the bot's own user ID from the client, and nothing else of it: a feature module gets
 // its Discord writes only through discordOut, so the client's REST client, which Shadow's wrapper
 // guards, can't be reached through its identity.
@@ -374,7 +392,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
-		read: read, pick: pick, global: global, emojiREST: noRetry, members: guard, log: log,
+		read: read, pick: pick, global: global, emojiREST: noRetry, members: guard, cards: newCardParts(guild, pool, log), log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
@@ -457,6 +475,7 @@ type featureDeps struct {
 	// postHere is the one cooldown and the one poster of every feature's Post here buttons. Its REST
 	// client isn't Shadow's: only a press reaches it, and a module in Shadow registers no button.
 	postHere *posthere.Service
+	cards    cardParts
 	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
@@ -681,7 +700,7 @@ func levelsModule(fb *featureBuild, d featureDeps) built {
 		return levels.New(levels.Deps{
 			Settings: d.set.levels.src, Shared: d.set.shared.src, Access: d.acc, Pool: d.pool, GuildID: d.guild, Caches: d.client.Caches, Members: d.members,
 			REST: out.rest, Self: botSelf{d.client}, Posts: out.posts, Locales: d.pick, Global: d.global, Would: d.shadow.For("levels"),
-			People: d.ppl, PostHere: d.postHere, HTTP: levels.NewHTTPClient(), Version: version, Now: time.Now, Log: d.log,
+			People: d.ppl, PostHere: d.postHere, Draw: d.cards.draw, Avatars: d.cards.avatars, Look: d.cards.look, Now: time.Now, Log: d.log,
 		})
 	})
 }

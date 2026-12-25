@@ -131,9 +131,12 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | Package | What it does |
 |---|---|
 | `access` | Decides who may do what ([access.md](access.md)). |
+| `avatars` | Fetches members' avatars and custom emoji for the cards ([cards.md](cards.md#avatars-and-emoji)). |
 | `banlock` | Holds a user's ban lock for `mod` and `antispam`. |
 | `binding` | Stores the one server the bot serves and leaves all others ([Server binding](#server-binding)). |
 | `botprofile` | Keeps the bot's status, activity and description as the settings say. |
+| `card` | Draws the cards, two at a time ([cards.md](cards.md)). |
+| `cardlook` | Stores how the server's cards look ([cards.md](cards.md)). |
 | `cases` | Numbers and stores moderation cases, posts them and sends members their DMs ([cases.md](cases.md)). |
 | `extindex` | Polls the extension repositories and keeps their packages and changes ([extensions.md](extensions.md)). |
 | `extissues` | Holds the open and recently fixed issues of each extension, published by `github`. |
@@ -159,7 +162,6 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `addrfilter` | Refuses connections to private and reserved IP addresses. |
 | `answer` | Answers an interaction with a message only its user sees. |
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
-| `card` | Draws the cards: pictures with a member's name, avatar and texts on a background ([cards.md](cards.md)). |
 | `carl` | Reads Carl-bot's exports, for the imports. |
 | `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |
 | `db` | The connection pool, the migrations, transactions, and the time limits for reads and handlers. |
@@ -334,7 +336,7 @@ reference: each names its owner and says what its tables are for.
   it, then gives up.
 - **Every table has one owner.** A migration starts with `-- owner: <package>` and creates only that package's tables.
   Queries live in the owning package; other packages ask it. `TestTableOwners` fails when a package's SQL names a table
-  it doesn't own.
+  it doesn't own. A table whose code moved to another package is listed there (`movedTables`).
 - **Queries are generated** with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)): how to write one is in
   [development.md](development.md#writing-a-query).
 - **Derived values aren't stored.** A member's level comes from their XP, for example.
@@ -482,9 +484,9 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `levels`: notices of lost XP | 10,000 subjects each | 1 MiB |
 | `levels`: the announcement queue | 200 items, 256 KiB; 1000 channels | 0.5 MiB |
 | `levels`: the role queue | 1000 items, 1 MiB | 1.2 MiB |
-| `levels`: the cards' avatars | 8 MiB of pixels, for an hour | 8 MiB |
-| `levels`: the cards' fonts and backgrounds | 27 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
-| `levels`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
+| `avatars`: the cards' avatars and emoji | 8 MiB of pixels, for an hour | 8 MiB |
+| `card`: fonts and backgrounds | 27 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
+| `card`, `avatars`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
 | `levels`: a card background being decoded | one, 4 MiB and 4 megapixels | 120 MiB, measured, usually under a second |
 | `imagetext`: the image being read, and those waiting | one of 8 MiB; 20 waiting | 24 MiB |
 | `shadowlog`: entries waiting to be written | 500 for each of 7 features | 15 MiB |

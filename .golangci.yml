@@ -124,6 +124,7 @@ linters:
         - webapi.BadParam(
         - webapi.Refusals).Answer(
         - core.Loop( # returns the error of the caller's own step
+        - cardlook.Draw( # as does this, of its reading and drawing
         - errors.New(
         - errors.Unwrap(
         - errors.Join(
@@ -349,6 +350,15 @@ linters:
             - $gostd
             - github.com/hazptr/kei-kun/internal/addrfilter
             - github.com/hazptr/kei-kun/internal/outbound
+        # The card drawing is pure and shared by every feature that draws: no Discord, database or network.
+        card-leaf:
+          list-mode: strict
+          files: ["**/internal/card/**"]
+          allow:
+            - $gostd
+            - github.com/go-text/typesetting
+            - golang.org/x/image
+            - golang.org/x/text/unicode
         # The image reader's client is a shared service (ADR 0028 §1): features hand it images, it
         # never imports a feature.
         imagetext-no-features:

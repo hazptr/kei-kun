@@ -1,6 +1,7 @@
-// Package card draws the level cards (ADR 0015 §17): a member's rank card
-// and a leaderboard page, as PNG images. It is pure drawing: texts come rendered, avatars and the
-// background decoded; no Discord, database, network or clock.
+// Package card draws the bot's cards as PNG images (docs/cards.md): a member's rank card and a
+// leaderboard page. It is pure drawing: texts come rendered, avatars and the background decoded; no
+// Discord, database, network or clock. A shared package: main builds one Renderer and hands it to every
+// feature that draws, so the fonts are read once and Concurrent holds for all of them together.
 //
 // Layout is in card units, 420 to a card's width: a phone shows an image about 400 pixels wide,
 // so a unit is about a pixel there and 12 is the smallest text. Scale pixels are drawn per unit.

@@ -136,7 +136,8 @@ cancel them, discard what is queued and name what still runs; tell each `DropObs
   - `tags` leaves the names of the saved commands alone;
   - anti-spam, among others, learns which channels are log channels;
   - the dashboard's member search finds people who left by the names `modlog` recorded.
-- **A table belongs to the package on the `-- owner:` line of its migration.** Only that package's SQL names it; a test reads
+- **A table belongs to the package on the `-- owner:` line of its migration**, or to the one its code moved to since, which
+  the test lists. Only that package's SQL names it; a test reads
   every query and SQL string. A foreign key may point at another owner's table. SQL built by concatenation is out of its
   reach.
 - **The caller owns the transaction.** Shared services take a `db.DBTX`, a pool or a transaction, for each call and never

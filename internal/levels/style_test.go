@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -107,17 +108,17 @@ func TestStyleLadder(t *testing.T) {
 // server's look, an uploaded image included.
 func TestStyleOver(t *testing.T) {
 	t.Parallel()
-	server := cardLook{accent: 0x123456, background: card.BackgroundCustom, hasImage: true, imageRev: 3, version: 2}
-	with := func(bg card.Background, accent int) cardLook {
+	server := cardlook.Look{Accent: 0x123456, Background: card.BackgroundCustom, HasImage: true, ImageRev: 3, Version: 2}
+	with := func(bg card.Background, accent int) cardlook.Look {
 		l := server
-		l.background, l.accent = bg, accent
+		l.Background, l.Accent = bg, accent
 		return l
 	}
 	for _, c := range []struct {
 		name  string
 		style style
 		level int
-		want  cardLook
+		want  cardlook.Look
 	}{
 		{"nothing picked", style{}, 50, server},
 		{"a color on the server's image", style{color: "red"}, 0, with(card.BackgroundCustom, 0xff5a67)},
@@ -184,7 +185,7 @@ func TestStylePicker(t *testing.T) {
 	}
 
 	h.cards.mu.Lock()
-	h.cards.l.background = card.BackgroundRings
+	h.cards.l.Background = card.BackgroundRings
 	h.cards.mu.Unlock()
 	drawn := func(target snowflake.ID) card.Theme {
 		t.Helper()
@@ -202,13 +203,13 @@ func TestStylePicker(t *testing.T) {
 	if th := drawn(member1); th.Background != card.BackgroundAurora || th.Accent != rgbOf(0xb5e33b) {
 		t.Errorf("their card drawn in %+v, want Aurora and Lime", th)
 	}
-	if th := drawn(member2); th.Background != card.BackgroundRings || th.Accent != rgbOf(defaultAccent) {
+	if th := drawn(member2); th.Background != card.BackgroundRings || th.Accent != rgbOf(cardlook.Default().Accent) {
 		t.Errorf("a card without picks drawn in %+v, want the server's look of now", th)
 	}
 	if _, err := h.m.cards.board(t.Context(), i18ntest.Catalog(t).Printer(), &LeaderboardView{Invoker: member1}); err != nil {
 		t.Fatal(err)
 	}
-	if th := theme(); th.Background != card.BackgroundRings || th.Accent != rgbOf(defaultAccent) {
+	if th := theme(); th.Background != card.BackgroundRings || th.Accent != rgbOf(cardlook.Default().Accent) {
 		t.Errorf("the leaderboard drawn in %+v, want the server's look", th)
 	}
 

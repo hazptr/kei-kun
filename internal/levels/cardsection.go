@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -44,13 +45,13 @@ func (m *Module) getCards(r *http.Request) (Cards, error) {
 }
 
 func (m *Module) cardsView(ctx context.Context) (Cards, error) {
-	look, err := m.cards.db.look(ctx)
+	look, err := m.cards.look.Look(ctx)
 	if err != nil {
-		return Cards{}, err
+		return Cards{}, fmt.Errorf("cards page: %w", err)
 	}
 	return Cards{
-		Accent: hexColor(look.accent), Background: CardBackground(look.background), Version: look.version,
-		HasImage: look.hasImage, ImageRev: look.imageRev,
+		Accent: hexColor(look.Accent), Background: CardBackground(look.Background), Version: look.Version,
+		HasImage: look.HasImage, ImageRev: look.ImageRev,
 	}, nil
 }
 
@@ -76,17 +77,17 @@ func (m *Module) saveCards(r *http.Request, req SaveCards) (Cards, error) {
 	if err != nil {
 		return Cards{}, err
 	}
-	switch err = m.cards.db.saveLook(r.Context(), req.BaseVersion, accent, bg); {
-	case errors.Is(err, errStaleLook):
+	switch err = m.cards.look.Save(r.Context(), req.BaseVersion, accent, bg); {
+	case errors.Is(err, cardlook.ErrStale):
 		now, viewErr := m.cardsView(r.Context())
 		if viewErr != nil {
 			return Cards{}, viewErr
 		}
 		return Cards{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgCardsStale(), Data: now}
-	case errors.Is(err, errNoCardImage):
+	case errors.Is(err, cardlook.ErrNoImage):
 		return Cards{}, m.fieldRefused(r, "background", msgCardsNoImage())
 	case err != nil:
-		return Cards{}, err
+		return Cards{}, fmt.Errorf("cards page: %w", err)
 	}
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(msgAuditCards(hexColor(accent), string(bg))))
 	return m.cardsView(r.Context())
@@ -127,8 +128,8 @@ func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
 	case err != nil:
 		return Cards{}, fmt.Errorf("card image: %w", err)
 	}
-	if err := m.cards.db.saveImage(r.Context(), b); err != nil {
-		return Cards{}, err
+	if err := m.cards.look.SaveImage(r.Context(), b); err != nil {
+		return Cards{}, fmt.Errorf("cards page: %w", err)
 	}
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(msgAuditCardsImage()))
 	return m.cardsView(r.Context())
@@ -136,9 +137,9 @@ func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
 
 // removeCardImage answers DELETE /cards/image; 404 without one.
 func (m *Module) removeCardImage(r *http.Request) (Cards, error) {
-	removed, err := m.cards.db.removeImage(r.Context())
+	removed, err := m.cards.look.RemoveImage(r.Context())
 	if err != nil {
-		return Cards{}, err
+		return Cards{}, fmt.Errorf("cards page: %w", err)
 	}
 	if !removed {
 		return Cards{}, webapi.NotFound()
@@ -181,14 +182,14 @@ func (m *Module) cardPreview(r *http.Request) ([]byte, error) {
 		return nil, webapi.BadParam("card")
 	}
 	ctx := r.Context()
-	look, err := m.cards.db.look(ctx)
+	look, err := m.cards.look.Look(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cards page: %w", err)
 	}
-	if bg == card.BackgroundCustom && !look.hasImage {
+	if bg == card.BackgroundCustom && !look.HasImage {
 		return nil, m.fieldRefused(r, "background", msgCardsNoImage())
 	}
-	look.accent, look.background = accent, bg
+	look.Accent, look.Background = accent, bg
 	if err = m.previews.Acquire(ctx, 1); err != nil {
 		return nil, fmt.Errorf("wait to preview: %w", err)
 	}
@@ -197,11 +198,11 @@ func (m *Module) cardPreview(r *http.Request) ([]byte, error) {
 	who := m.findMember(ctx, webapi.ViewerOf(r).UserID)
 	var b []byte
 	if kind == CardRank {
-		b, err = m.cards.rankImage(ctx, p, &look, sampleRank(p, &who, accent))
+		b, err = m.cards.rankImage(ctx, p, look, sampleRank(p, &who, accent))
 	} else {
-		b, err = m.cards.boardImage(ctx, p, &look, sampleBoard(p, &who))
+		b, err = m.cards.boardImage(ctx, p, look, sampleBoard(p, &who))
 	}
-	if errors.Is(err, errNoCardImage) { // removed meanwhile
+	if errors.Is(err, cardlook.ErrNoImage) { // removed meanwhile
 		return nil, m.fieldRefused(r, "background", msgCardsNoImage())
 	}
 	return b, err

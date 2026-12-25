@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the level cards' fonts: internal/card/fonts/ (docs/levels.md#cards).
+"""Builds the cards' fonts: internal/card/fonts/ (docs/cards.md).
 
 Usage: card-fonts.py <download directory> <output directory>
 

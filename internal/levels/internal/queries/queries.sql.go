@@ -161,45 +161,6 @@ func (q *Queries) BoardExtras(ctx context.Context, db DBTX, arg BoardExtrasParam
 	return items, nil
 }
 
-const cardImage = `-- name: CardImage :one
-SELECT image FROM level_cards WHERE guild_id = $1 AND image IS NOT NULL
-`
-
-// The cards' uploaded background; no row without one.
-func (q *Queries) CardImage(ctx context.Context, db DBTX, guildID int64) ([]byte, error) {
-	row := db.QueryRow(ctx, cardImage, guildID)
-	var image []byte
-	err := row.Scan(&image)
-	return image, err
-}
-
-const cardLook = `-- name: CardLook :one
-SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev, version
-FROM level_cards WHERE guild_id = $1
-`
-
-type CardLookRow struct {
-	Accent     int32
-	Background string
-	HasImage   bool
-	ImageRev   int64
-	Version    int64
-}
-
-// The cards' look, without the image.
-func (q *Queries) CardLook(ctx context.Context, db DBTX, guildID int64) (CardLookRow, error) {
-	row := db.QueryRow(ctx, cardLook, guildID)
-	var i CardLookRow
-	err := row.Scan(
-		&i.Accent,
-		&i.Background,
-		&i.HasImage,
-		&i.ImageRev,
-		&i.Version,
-	)
-	return i, err
-}
-
 const changeByRequest = `-- name: ChangeByRequest :one
 SELECT user_id, old_xp, new_xp, reason FROM xp_changes
 WHERE guild_id = $1::bigint AND actor_id = $2::bigint AND request = $3::text
@@ -1263,27 +1224,6 @@ func (q *Queries) Rejoin(ctx context.Context, db DBTX, arg RejoinParams) (int64,
 	return queued, err
 }
 
-const removeCardImage = `-- name: RemoveCardImage :execrows
-UPDATE level_cards
-SET image = NULL, image_rev = image_rev + 1,
-    background = CASE WHEN background = 'custom' THEN $2::text ELSE background END
-WHERE guild_id = $1 AND image IS NOT NULL
-`
-
-type RemoveCardImageParams struct {
-	GuildID int64
-	Builtin string
-}
-
-// Drops the uploaded background, cards using it going to builtin; 0 rows without one.
-func (q *Queries) RemoveCardImage(ctx context.Context, db DBTX, arg RemoveCardImageParams) (int64, error) {
-	result, err := db.Exec(ctx, removeCardImage, arg.GuildID, arg.Builtin)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const resyncCandidates = `-- name: ResyncCandidates :many
 SELECT x.user_id
 FROM xp x
@@ -1395,81 +1335,6 @@ func (q *Queries) Rewards(ctx context.Context, db DBTX, guildID int64) ([]Reward
 		return nil, err
 	}
 	return items, nil
-}
-
-const saveCardImage = `-- name: SaveCardImage :exec
-INSERT INTO level_cards AS c (guild_id, accent, background, image, image_rev) VALUES ($1, $2, $3, $4, 1)
-ON CONFLICT (guild_id) DO UPDATE
-SET image = EXCLUDED.image, image_rev = c.image_rev + 1
-`
-
-type SaveCardImageParams struct {
-	GuildID    int64
-	Accent     int32
-	Background string
-	Image      []byte
-}
-
-// The uploaded background, in place of an earlier one; accent and background are a new row's.
-func (q *Queries) SaveCardImage(ctx context.Context, db DBTX, arg SaveCardImageParams) error {
-	_, err := db.Exec(ctx, saveCardImage,
-		arg.GuildID,
-		arg.Accent,
-		arg.Background,
-		arg.Image,
-	)
-	return err
-}
-
-const saveCardLook = `-- name: SaveCardLook :execrows
-INSERT INTO level_cards AS c (guild_id, accent, background, version)
-VALUES ($1, $2, $3, 1)
-ON CONFLICT (guild_id) DO UPDATE
-SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1
-WHERE c.version = $4::bigint
-`
-
-type SaveCardLookParams struct {
-	GuildID    int64
-	Accent     int32
-	Background string
-	Base       int64
-}
-
-// The cards' accent and a built-in background; an uploaded image stays. 0 rows when the look isn't
-// at version base any more.
-func (q *Queries) SaveCardLook(ctx context.Context, db DBTX, arg SaveCardLookParams) (int64, error) {
-	result, err := db.Exec(ctx, saveCardLook,
-		arg.GuildID,
-		arg.Accent,
-		arg.Background,
-		arg.Base,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const saveCustomCardLook = `-- name: SaveCustomCardLook :execrows
-UPDATE level_cards SET accent = $1, background = 'custom', version = version + 1
-WHERE guild_id = $2 AND image IS NOT NULL AND version = $3::bigint
-`
-
-type SaveCustomCardLookParams struct {
-	Accent  int32
-	GuildID int64
-	Base    int64
-}
-
-// The cards' accent on the uploaded image: 0 rows without one, or when the look isn't at version
-// base any more.
-func (q *Queries) SaveCustomCardLook(ctx context.Context, db DBTX, arg SaveCustomCardLookParams) (int64, error) {
-	result, err := db.Exec(ctx, saveCustomCardLook, arg.Accent, arg.GuildID, arg.Base)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const setXP = `-- name: SetXP :exec

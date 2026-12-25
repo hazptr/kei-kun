@@ -3,37 +3,27 @@ package levels
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/cardlook"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
-	"github.com/hazptr/kei-kun/internal/levels/internal/queries"
 	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // The rank and leaderboard cards (ADR 0015 §17): the views of rank.go and
-// leaderboard.go in words, drawn by internal/card in the server's look (level_cards), with the
+// leaderboard.go in words, drawn by internal/card in the server's look (cardlook), with the
 // same facts as the image's alt text.
 
-const (
-	// defaultAccent and defaultBackground are the look of a server that hasn't chosen one.
-	defaultAccent     = 0x6d7cff
-	defaultBackground = card.BackgroundGlow
-	// maxAlt is Discord's limit on an attachment's description, in characters.
-	maxAlt = 1024
-)
+// maxAlt is Discord's limit on an attachment's description, in characters.
+const maxAlt = 1024
 
 // cardDrawer draws the cards (card.Renderer).
 type cardDrawer interface {
@@ -48,174 +38,31 @@ type namer interface {
 	MatchIDs(q string) []snowflake.ID
 }
 
-// cardLook is how the server's cards look, as stored.
-type cardLook struct {
-	accent     int // 0xRRGGBB
-	background card.Background
-	// hasImage: an image was uploaded; imageRev counts its changes.
-	hasImage bool
-	imageRev int64
-	// version counts the saves of accent and background, 0 before the first.
-	version int64
+// avatarSource fetches the members' avatars (avatars.Fetcher).
+type avatarSource interface {
+	Get(ctx context.Context, paths []string, px int) []*image.RGBA
 }
 
-func defaultLook() cardLook { return cardLook{accent: defaultAccent, background: defaultBackground} }
-
-// errNoCardImage is the uploaded background asked for when there is none.
-var errNoCardImage = errors.New("no card image")
-
-// errStaleLook is a save on a look that isn't the stored one any more.
-var errStaleLook = errors.New("card look saved since")
-
-// cardsDB is where the cards' look is kept.
-type cardsDB interface {
-	// look is the server's look, defaultLook when it never chose.
-	look(ctx context.Context) (cardLook, error)
-	// image is the uploaded background's JPEG; errNoCardImage without one.
-	image(ctx context.Context) ([]byte, error)
-	// saveLook sets the accent and the background, base being the look's version they were chosen
-	// on: errStaleLook when it was saved since, errNoCardImage for custom without an image.
-	saveLook(ctx context.Context, base int64, accent int, bg card.Background) error
-	// saveImage keeps b as the uploaded background.
-	saveImage(ctx context.Context, b []byte) error
-	// removeImage drops it, cards using it going to the default background; false without one.
-	removeImage(ctx context.Context) (bool, error)
-}
-
-// pgCards is cardsDB over the pool, for guild.
-type pgCards struct {
-	pool  *pgxpool.Pool
-	guild snowflake.ID
-}
-
-func (p pgCards) look(ctx context.Context) (cardLook, error) {
-	var r queries.CardLookRow
-	err := db.Read(ctx, p.pool, func(q db.DBTX) error {
-		var err error
-		r, err = queries.New().CardLook(ctx, q, db.ID64(p.guild))
-		return err //nolint:wrapcheck // wrapped below
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return defaultLook(), nil
-	}
-	if err != nil {
-		return cardLook{}, fmt.Errorf("read card look: %w", err)
-	}
-	return cardLook{
-		accent: int(r.Accent), background: card.Background(r.Background), hasImage: r.HasImage, imageRev: r.ImageRev, version: r.Version,
-	}, nil
-}
-
-func (p pgCards) image(ctx context.Context) ([]byte, error) {
-	var b []byte
-	err := db.Read(ctx, p.pool, func(q db.DBTX) error {
-		var err error
-		b, err = queries.New().CardImage(ctx, q, db.ID64(p.guild))
-		return err //nolint:wrapcheck // wrapped below
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, errNoCardImage
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read card image: %w", err)
-	}
-	return b, nil
-}
-
-func (p pgCards) saveLook(ctx context.Context, base int64, accent int, bg card.Background) error {
-	var n int64
-	var err error
-	if bg == card.BackgroundCustom {
-		n, err = queries.New().SaveCustomCardLook(ctx, p.pool, queries.SaveCustomCardLookParams{
-			GuildID: db.ID64(p.guild), Accent: int32(accent), Base: base, //nolint:gosec // 0 to 0xffffff
-		})
-	} else {
-		n, err = queries.New().SaveCardLook(ctx, p.pool, queries.SaveCardLookParams{
-			GuildID: db.ID64(p.guild), Accent: int32(accent), Background: string(bg), Base: base, //nolint:gosec // 0 to 0xffffff
-		})
-	}
-	if err != nil {
-		return fmt.Errorf("save card look: %w", err)
-	}
-	if n > 0 {
-		return nil
-	}
-	now, err := p.look(ctx)
-	if err != nil {
-		return err
-	}
-	if now.version == base { // so it was the image that was missing
-		return errNoCardImage
-	}
-	return errStaleLook
-}
-
-func (p pgCards) saveImage(ctx context.Context, b []byte) error {
-	if err := queries.New().SaveCardImage(ctx, p.pool, queries.SaveCardImageParams{
-		GuildID: db.ID64(p.guild), Accent: defaultAccent, Background: string(defaultBackground), Image: b,
-	}); err != nil {
-		return fmt.Errorf("save card image: %w", err)
-	}
-	return nil
-}
-
-func (p pgCards) removeImage(ctx context.Context) (bool, error) {
-	n, err := queries.New().RemoveCardImage(ctx, p.pool, queries.RemoveCardImageParams{
-		GuildID: db.ID64(p.guild), Builtin: string(defaultBackground),
-	})
-	if err != nil {
-		return false, fmt.Errorf("remove card image: %w", err)
-	}
-	return n > 0, nil
+// lookStore keeps the server's look (cardlook.Store).
+type lookStore interface {
+	Look(ctx context.Context) (cardlook.Look, error)
+	Image(ctx context.Context) ([]byte, error)
+	Save(ctx context.Context, base int64, accent int, bg card.Background) error
+	SaveImage(ctx context.Context, b []byte) error
+	RemoveImage(ctx context.Context) (bool, error)
 }
 
 // cards turns the views into images.
 type cards struct {
 	draw    cardDrawer
-	db      cardsDB
-	avatars *avatars
-}
-
-// theme is look as the drawer takes it.
-func (c *cards) theme(look *cardLook) card.Theme {
-	return card.Theme{
-		Accent: rgbOf(look.accent), Background: look.background, CustomID: look.imageRev,
-		Custom: func(ctx context.Context) (image.Image, error) {
-			b, err := c.db.image(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return card.DecodeBackground(ctx, b)
-		},
-	}
-}
-
-func rgbOf(v int) color.RGBA {
-	return color.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff} //nolint:gosec // the colour's bytes
-}
-
-// inLook draws in the server's look: once more in the one stored then when the background was
-// removed between reading the look and drawing.
-func (c *cards) inLook(ctx context.Context, draw func(look *cardLook) ([]byte, error)) ([]byte, error) {
-	look, err := c.db.look(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b, err := draw(&look)
-	if !errors.Is(err, errNoCardImage) {
-		return b, err
-	}
-	if look, err = c.db.look(ctx); err != nil {
-		return nil, err
-	}
-	return draw(&look)
+	look    lookStore
+	avatars avatarSource
 }
 
 // rank draws v in the look the member picked, over the server's.
 func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discord.File, error) {
-	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) {
-		own := v.Style.over(*look, v.Level)
-		return c.rankImage(ctx, p, &own, v)
+	b, err := cardlook.Draw(ctx, c.look.Look, func(l cardlook.Look) ([]byte, error) {
+		return c.rankImage(ctx, p, v.Style.over(l, v.Level), v)
 	})
 	if err != nil {
 		return nil, err
@@ -225,7 +72,7 @@ func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discor
 
 // board draws v in the server's look.
 func (c *cards) board(ctx context.Context, p *i18n.Printer, v *LeaderboardView) (*discord.File, error) {
-	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) { return c.boardImage(ctx, p, look, v) })
+	b, err := cardlook.Draw(ctx, c.look.Look, func(l cardlook.Look) ([]byte, error) { return c.boardImage(ctx, p, l, v) })
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +133,7 @@ func medal(rank int) int {
 }
 
 // rankImage draws v in look.
-func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look *cardLook, v *RankView) ([]byte, error) {
+func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look cardlook.Look, v *RankView) ([]byte, error) {
 	t := textsOf(v)
 	r := &card.Rank{
 		Person: person(v.Name, v.Username, v.Member), Medal: medal(v.Rank), Level: p.Text(t.level),
@@ -302,8 +149,8 @@ func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look *cardLook, 
 	for _, bd := range badgesOf(v) {
 		r.Badges = append(r.Badges, card.Badge{Icon: bd.icon, Words: p.Text(bd.words), Number: p.Text(bd.number)})
 	}
-	r.Avatar = c.avatars.get(ctx, []string{v.Avatar}, card.AvatarPx)[0]
-	b, err := c.draw.Rank(ctx, c.theme(look), r)
+	r.Avatar = c.avatars.Get(ctx, []string{v.Avatar}, card.AvatarPx)[0]
+	b, err := c.draw.Rank(ctx, look.Theme(c.look.Image), r)
 	if err != nil {
 		return nil, fmt.Errorf("rank card: %w", err)
 	}
@@ -343,7 +190,7 @@ func boardTitle(v *LeaderboardView) core.Msg {
 }
 
 // boardImage draws v in look.
-func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look *cardLook, v *LeaderboardView) ([]byte, error) {
+func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look cardlook.Look, v *LeaderboardView) ([]byte, error) {
 	b := &card.Board{
 		Title: p.Text(boardTitle(v)), LevelHead: p.Text(msgLbLevel()), XPHead: p.Text(msgLbXp()),
 		Rows: make([]card.Row, len(v.Rows)),
@@ -358,10 +205,10 @@ func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look *cardLook,
 			Progress: progress(r.Level, r.Total-Cum(r.Level), Need(r.Level)), Self: r.Member == v.Invoker,
 		}
 	}
-	for i, img := range c.avatars.get(ctx, paths, card.BoardAvatarPx) {
+	for i, img := range c.avatars.Get(ctx, paths, card.BoardAvatarPx) {
 		b.Rows[i].Avatar = img
 	}
-	out, err := c.draw.Board(ctx, c.theme(look), b)
+	out, err := c.draw.Board(ctx, look.Theme(c.look.Image), b)
 	if err != nil {
 		return nil, fmt.Errorf("leaderboard card: %w", err)
 	}

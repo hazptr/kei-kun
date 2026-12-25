@@ -704,6 +704,43 @@ func TestDecodeAvatar(t *testing.T) {
 	}
 }
 
+// TestDecodeEmoji: all of an emoji is in the middle of its square, whatever its shape, and what is around it
+// or transparent in it stays so.
+func TestDecodeEmoji(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		w, h int
+		want image.Rectangle // what is covered
+	}{
+		{128, 128, image.Rect(0, 0, 40, 40)},
+		{16, 16, image.Rect(0, 0, 40, 40)},
+		{128, 64, image.Rect(0, 10, 40, 30)},
+		{32, 128, image.Rect(15, 0, 25, 40)},
+		{512, 1, image.Rect(0, 19, 40, 20)},
+	} {
+		img, err := DecodeEmoji(t.Context(), encoded(t, c.w, c.h, false), 40)
+		if err != nil || img.Rect != image.Rect(0, 0, 40, 40) {
+			t.Fatalf("%d×%d: %v, %v", c.w, c.h, img, err)
+		}
+		for i := range 40 * 40 {
+			p := image.Pt(i%40, i/40)
+			if a := img.RGBAAt(p.X, p.Y).A; a != 0xff && p.In(c.want) || a != 0 && !p.In(c.want) {
+				t.Fatalf("%d×%d: alpha %d at %v, want %v covered", c.w, c.h, a, p, c.want)
+			}
+		}
+	}
+	var empty bytes.Buffer
+	if err := png.Encode(&empty, image.NewNRGBA(image.Rect(0, 0, 20, 20))); err != nil {
+		t.Fatal(err)
+	}
+	if img, err := DecodeEmoji(t.Context(), empty.Bytes(), 40); err != nil || slices.Max(img.Pix) != 0 {
+		t.Errorf("a transparent emoji isn't: %v", err)
+	}
+	if _, err := DecodeEmoji(t.Context(), encoded(t, 513, 10, false), 40); !errors.Is(err, ErrImageSize) {
+		t.Errorf("too large: %v", err)
+	}
+}
+
 // TestNormalizeBackground: a PNG or JPEG within the limits comes out as a JPEG of the largest
 // card's size, which DecodeBackground reads; the refusals are told apart by their error.
 func TestNormalizeBackground(t *testing.T) {
