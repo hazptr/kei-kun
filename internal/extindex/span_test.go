@@ -3,10 +3,7 @@ package extindex
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -216,80 +213,6 @@ func TestListedAt(t *testing.T) {
 	serve(v2Body("Repo", tpkg{id: "beta", name: "Beta", code: 1}, tpkg{id: "delta", name: "Gamma", code: 4}))
 	if l := listing("org.example.delta"); !l.Added.After(added.Added) {
 		t.Errorf("under a new package name = %+v, want a new one", l)
-	}
-}
-
-// TestTopAtMigration: what is stored gets its time from version_at and its span from the change set of
-// that poll, when it is still logged; a seeded or rolled back package gets none, nor one listed again as it
-// was. A package's own time is that of the set that added it or gave it its package name.
-func TestTopAtMigration(t *testing.T) {
-	t.Parallel()
-	files, err := filepath.Glob("../db/migrations/*_extindex_top_at.sql")
-	if err != nil || len(files) != 1 {
-		t.Fatalf("migration files = %v, %v", files, err)
-	}
-	src, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, down, ok := strings.Cut(string(src), "-- +goose Down")
-	if !ok {
-		t.Fatal("no Down")
-	}
-	h := newHarness(t)
-	h.serve(testURL, v2Body("Repo", pkgAlpha5(), tpkg{id: "beta", name: "Beta", code: 2}, tpkg{id: "delta", name: "Delta", code: 2}, tpkg{id: "gamma", name: "Gamma", code: 2},
-		tpkg{id: "epsilon", name: "Epsilon", code: 2}))
-	h.poll(0)
-	h.exec(down)
-	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.alpha'`, at)
-	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.beta'`, at.Add(-time.Hour))
-	h.exec(`UPDATE extindex_packages SET version_at = $1, top_code = 9 WHERE pkg = 'org.example.gamma'`, at)
-	h.exec(`UPDATE extindex_packages SET version_at = $1 WHERE pkg = 'org.example.epsilon'`, at)
-	for _, c := range []struct {
-		after time.Duration
-		diff  string
-	}{
-		{-5 * time.Hour, `{"changes": [{"kind": "added", "new": {"pkg": "org.example.alpha"}}, {"kind": "removed", "old": {"pkg": "org.example.beta"}}]}`},
-		{-4 * time.Hour, `{"changes": [{"kind": "renamed", "old": {"pkg": "org.example.old"}, "new": {"pkg": "org.example.beta"}},
-			{"kind": "renamed", "seen": true, "old": {"pkg": "org.example.old"}, "new": {"pkg": "org.example.gamma"}}]}`},
-		{2 * time.Second, `{"changes": [{"kind": "updated", "new": {"pkg": "org.example.alpha"}}, {"kind": "readded", "seen": true, "new": {"pkg": "org.example.epsilon"}}]}`},
-		{time.Hour, `{"changes": null}`},
-	} {
-		h.exec(`INSERT INTO extindex_changes (guild_id, url, created_at, since, diff) VALUES ($1, $2, $3, $4, $5::text::jsonb)`,
-			testGuild, testURL, at.Add(c.after), at.Add(c.after-5*time.Minute), c.diff)
-	}
-	h.exec(`UPDATE extindex_feeds SET seeded_at = now() - interval '60 days'`)
-	h.exec(up)
-	var week time.Time // before the change log's first
-	if err = h.m.pool.QueryRow(h.ctx, `SELECT first_at FROM extindex_packages WHERE pkg = 'org.example.delta'`).Scan(&week); err != nil {
-		t.Fatal(err)
-	}
-	if ago := time.Since(week); ago < 7*24*time.Hour || ago > 7*24*time.Hour+time.Hour {
-		t.Errorf("read 60 days ago: first_at %v ago, want 7 days", ago)
-	}
-	got, err := h.m.Listed(h.ctx, h.m.pool, []string{"org.example.alpha", "org.example.beta", "org.example.gamma", "org.example.delta", "org.example.epsilon"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for pkg, want := range map[string][3]time.Time{
-		"org.example.alpha": {at, at.Add(2*time.Second - 5*time.Minute), at.Add(-5 * time.Hour)},
-		"org.example.beta":  {at.Add(-time.Hour), {}, at.Add(-4 * time.Hour)},
-		"org.example.gamma": {2: week}, "org.example.delta": {2: week}, "org.example.epsilon": {2: week},
-	} {
-		if l := got[pkg]; len(l) != 1 || !l[0].At.Equal(want[0]) || !l[0].Since.Equal(want[1]) || !l[0].Added.Equal(want[2]) {
-			t.Errorf("%s = %+v, want %v", pkg, l, want)
-		}
-	}
-
-	// A repository read since: nothing is known from before.
-	h.exec(down)
-	h.exec(`UPDATE extindex_feeds SET seeded_at = now() - interval '2 days'`)
-	h.exec(up)
-	var fresh bool
-	if err = h.m.pool.QueryRow(h.ctx, `SELECT p.first_at = f.seeded_at FROM extindex_packages p JOIN extindex_feeds f USING (guild_id, url)
-		WHERE p.pkg = 'org.example.delta'`).Scan(&fresh); err != nil || !fresh {
-		t.Errorf("read 2 days ago: first_at = seeded_at is %v, %v", fresh, err)
 	}
 }
 

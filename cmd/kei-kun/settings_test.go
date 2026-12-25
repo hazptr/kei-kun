@@ -234,6 +234,44 @@ func setStored(t *testing.T, pool *pgxpool.Pool, grp, doc string) {
 	}
 }
 
+func runSQL(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatalf("%.80s: %v", sql, err)
+	}
+}
+
+// put stores docs, group to JSON document ("" none), as guild's first versions.
+func put(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, docs map[string]string) {
+	t.Helper()
+	for grp, doc := range docs {
+		if doc == "" {
+			continue
+		}
+		runSQL(t, pool, `WITH g AS (INSERT INTO guild_settings (guild_id, grp, value, version, updated_by) VALUES ($1, $2, $3, 1, 42))
+			INSERT INTO guild_settings_audit (guild_id, grp, version, value, actor_id, via) VALUES ($1, $2, 1, $3, 42, 'dashboard')`,
+			int64(guild), grp, doc)
+	}
+}
+
+// upgraded stores doc as the next version of guild's group, as a migration does.
+func upgraded(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, grp, doc string) {
+	t.Helper()
+	runSQL(t, pool, `WITH g AS (UPDATE guild_settings SET value = $3, version = version + 1, updated_by = NULL
+			WHERE guild_id = $1 AND grp = $2 RETURNING guild_id, grp, version, value)
+		INSERT INTO guild_settings_audit (guild_id, grp, version, value, via) SELECT guild_id, grp, version, value, 'upgrade' FROM g`,
+		int64(guild), grp, doc)
+}
+
+func countOf(t *testing.T, pool *pgxpool.Pool, sql string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(t.Context(), sql).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // health starts h, returns each module's state with its field names, and stops it.
 func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.Health, []string) {
 	t.Helper()

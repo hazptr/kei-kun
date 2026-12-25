@@ -5,8 +5,6 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -420,39 +418,6 @@ func TestImportCarlDate(t *testing.T) {
 		tg, _ := e.tag(id)
 		if a, _ := e.m.Source().Answer(id, tagtext.Caller{}); a.Content != want || tg.Review != (name == "u") {
 			t.Errorf("%s: %q, review %v", name, a.Content, tg.Review)
-		}
-	}
-}
-
-// TestPlaceholdersMigration: a stored tag with a later placeholder as text is flagged for review
-// (so it keeps its output), an edit clears that, and other tags stay.
-func TestPlaceholdersMigration(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	flagged := []int64{
-		e.create("a", "x {date}"), e.create("b", "{args_url}"), e.create("c", "{args:me}"), e.create("d", "{args_url:}"),
-		e.create("e", "{random:a|b}"), e.createBody("f", Body{Embed: &Embed{Title: "{date}"}}),
-	}
-	kept := []int64{
-		e.create("g", "{user} {args} {random:a,b} {random:a\n|b} date {dates}"),
-		e.createBody("h", Body{Embed: &Embed{Title: "{args}", Description: "|", Color: 1}}),
-	}
-	files, err := filepath.Glob("../db/migrations/*_tag_placeholders.sql")
-	if err != nil || len(files) != 1 {
-		t.Fatal(files, err)
-	}
-	src, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, _ := strings.Cut(string(src), "-- +goose Down")
-	if _, err := e.pool.Exec(t.Context(), up); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range slices.Concat(flagged, kept) {
-		tg, _ := e.tag(id)
-		if want := slices.Contains(flagged, id); tg.Review != want || (len(tg.ReviewNotes) == 1) != want {
-			t.Errorf("%s: review %v %q", tg.Name, tg.Review, tg.ReviewNotes)
 		}
 	}
 }

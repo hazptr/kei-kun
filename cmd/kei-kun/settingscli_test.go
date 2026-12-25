@@ -447,3 +447,27 @@ func TestCLIFixesInvalidGroup(t *testing.T) {
 		t.Errorf("show after the fix:\n%s", out)
 	}
 }
+
+// TestCLIMovedSettings: the CLI knows the moved settings where they are now, refuses the ones that are
+// gone and names the upgrade in the history.
+func TestCLIMovedSettings(t *testing.T) {
+	t.Parallel()
+	pool, get := cliDB(t)
+	put(t, pool, testGuild, map[string]string{"tags": `{"shadow": true}`, "extannounce": `{}`, "shared": `{}`, "modlog": `{}`})
+	upgraded(t, pool, testGuild, "tags", `{}`)
+	upgraded(t, pool, testGuild, "modlog", `{"log_messages": "1"}`)
+	for _, args := range [][]string{{"tags", "shadow", "false"}, {"extannounce", "enabled", "true"}, {"shared", "log_messages", "5"}} {
+		if code, out, errOut := cli(t, get, append([]string{"set"}, args...)...); code == 0 || !strings.Contains(out+errOut, args[1]) {
+			t.Errorf("set %v = %d, %q, %q", args, code, out, errOut)
+		}
+	}
+	if code, out, errOut := cli(t, get, "show", "modlog"); code != 0 || !strings.Contains(out, "revision 2, upgrade at ") || !hasRow(out, "log_messages", "1", "channel") {
+		t.Errorf("show = %d, %s%s", code, out, errOut)
+	}
+	if code, out, errOut := cli(t, get, "history", "tags"); code != 0 || !strings.Contains(out, "revision 2, upgrade at ") || !strings.Contains(out, "shadow") {
+		t.Errorf("history = %d, %s%s", code, out, errOut)
+	}
+	if code, out, errOut := cli(t, get, "set", "modlog", "log_members", "6"); code != 0 {
+		t.Errorf("set modlog = %d, %s%s", code, out, errOut)
+	}
+}

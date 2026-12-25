@@ -35,53 +35,6 @@ volume, a mistyped `DATABASE_URL`) finds no binding, runs in setup mode and leav
 (`joined_before_check`). Restore the database first ([Restore](#restore)); after a correct restore,
 adding the bot again brings it back.
 
-**Upgrading levels settings.** Migration `00060` replaces `levels.shadow` with `levels.reward_roles`;
-`levels.announce` alone governs the announcements. `shadow` off becomes `reward_roles` on, announcements as
-they were. `shadow` on, or never set, becomes `reward_roles` off and `announce` off, also in a module in
-Shadow, which then logs no announcements until `announce` is set. An image from before it finds no
-`shadow` in the database and reads its default, on: a rollback makes role changes and announcements
-silent, and XP counts on. What that image saves as `shadow` is ignored after the next upgrade, which finds
-`reward_roles` and `announce` as they were stored.
-
-**Upgrading to one switch per feature.** Migration `00063` removes `tags.shadow` and `extannounce.enabled`: a
-feature's mode is its only switch. Nothing that was silent starts posting. Tags On with *Prefix: silent* on (its
-default) and Extension announcements On with *Enabled* off (its default) become Shadow, and the mod log's start post
-names the change. There `/tag` and `/tags` stop too, until the mode is On again. The channels of the message, member
-and member update logs move from the `shared` group to Logging with their values. A revision from before the upgrade restores
-everything but what moved or went. An unreadable
-channel value, which kept Anti-spam and Moderation down too, now stops only Logging. To go back, see
-[Rolling back](#rolling-back).
-
-**Upgrading to saved commands.** Migration `00067` turns *Saved timeouts* into *Saved commands*, each one a timeout as it was, as
-a revision of its own. Changing the list now takes the warn and kick capabilities too. To go back, see [Rolling back](#rolling-back).
-
-**Upgrading to lists on a feature's page.** Migration `00068` makes *Can file* the list of who files issues with *Who can file* on
-Selected members ([filing.md](filing.md#who-and-how-much)), as revisions of the filing and access settings:
-
-- *Everyone* with a group in *Filing only for* becomes Selected members, with that list.
-- *Trusted members* becomes Selected members. *Can file* takes the groups of the *Trusted members* list, which is now *No filing
-  limits for*. With a group in *Filing only for* too, *Can file* takes what both lists name, groups or roles; with nothing in
-  both, filing is Off.
-
-Nobody files who couldn't before. With both lists used, some may lose it, so check *Can file* after the upgrade: who was on them by
-two different roles, and, with more than 25 single roles in both, who has only those past the first 25. Restoring a revision of the
-filing settings from before the upgrade with *Everyone* opens filing to everyone, also where *Filing only for* narrowed it.
-To go back, see [Rolling back](#rolling-back).
-
-**Upgrading to attachment copies.** Versions before migration `00065` stored `modlog.attachment_copies` as on
-by default and copied nothing. The upgrade turns it off, as a revision of its own, so members' files are kept
-only once an administrator turns *Attachment copies* on ([what that keeps](logging.md#attachment-copies)).
-
-**Upgrading to files in the database.** Migration `00069` keeps the [attachment copies](#attachment-copies) in Postgres. Those
-in the old directory aren't taken over: their rows become `failed`. To do:
-
-- Add `--exclude-table-data=attachment_files` to the [backup](#backups), or every dump holds the files.
-- Take `MODLOG_ATTACHMENT_DIR`, its mount and its volume out of your own `compose.yaml` or `.env`.
-  Delete the directory, or the volume: `docker volume rm <project>_attachments`.
-- The disk of the `pgdata` volume needs the room of `attachment_budget`.
-- PNGs removed with *Remove file* before the upgrade can be copied again when someone posts them: they are now kept [as
-  WebP](logging.md#attachment-copies), which has another SHA-256.
-
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text
@@ -245,55 +198,8 @@ restarting it. By hand: `docker compose restart kei-kun`.
 
 ### Rolling back
 
-**To a version from before a migration below**, take back what it doesn't have, with the bot stopped:
-
-- Without `00068` it reads *Can file* another way: on *Selected members* only who is in *No filing limits for* too files, and when
-  *Can file* has single roles alone, everyone in *No filing limits for*.
-- Without `00067` it has no [saved timeouts](commands.md#saved-commands): nobody is timed out by one, and a tag of the same name
-  answers again.
-- Without `00063` it would start healthy but silent: no answers to prefix commands, no extension announcements, no message or
-  member logs.
-
-In a checkout that has the migrations, with the old version as `KEIKUN_VERSION` in `.env`. This is for a version from before all
-of them; else leave the names the old version has out of the loop, and their numbers out of the list: for one that has `00066`
-that is `for m in 00069_attachment_files 00068_who_can_file 00067_saved_commands; do` and `IN (67, 68, 69)`.
-
-```sh
-docker compose stop kei-kun &&
-  for m in 00069_attachment_files 00068_who_can_file 00067_saved_commands 00066_levels_imports 00063_one_switch; do
-    sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
-  done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id IN (63, 64, 65, 66, 67, 68, 69);' >> rollback.sql &&
-  docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
-  docker compose up -d
-```
-
-It is one transaction, and running it twice changes nothing more. A later upgrade migrates again what was taken back.
-
-- `00069`: the attachment copies are deleted.
-- `00068`: *Selected members* becomes *Trusted members*, with the groups of *Can file* on both of the older version's lists: the same
-  members file, but past the limits. The list *No filing limits for* had is in the history of Access. Filing turns Off when *Can
-  file* has no group, or when the access settings or a list in them can't be read. The older version knows no role in a list of members and leaves those roles out, on every
-  feature: put the members it should still cover in a group first. *Everyone* stays.
-- `00067`: the saved timeouts are back; saved warnings and kicks go, and come back by restoring, after that upgrade, the revision
-  before the rollback. Not taken back, timeouts saved in the older version aren't taken over by the upgrade.
-- `00066` starts with no import remembered.
-- `00063` moves the log channels back and turns the old switches on where the mode is On; what the upgrade put in Shadow stays in
-  Shadow. `00064` and `00065` stand being run twice, but `00065` turns *Attachment copies* off again: switch it back on afterwards
-  if you want it.
-
-A migration after them needs its name at the front of the loop and its number in the list: left out, the later upgrade fails
-(`missing (out-of-order) migrations`) and the bot doesn't start.
-
-Before going back to an older version, end a [lockdown](channels.md#lockdown): a version from before lockdowns doesn't know one.
-A version from before the [shadow log](shadowlog.md) doesn't trim it either: the members' texts in it stay until a version that does
-runs again.
-With GitHub references answered in all channels, also pick at least one reference channel: a version from
-before that setting (`reference_scope`) refuses the group without one, and the whole GitHub module is down
-until it has one.
-With several [tag prefixes](tags.md#settings) (`! ?`), also leave one: a version that knows only one refuses the space
-(`prefix: must not contain " "`, or `prefix: must be at most 5 characters`), and the whole tags module is down (no `/tag`, no Tags page, no tag in an auto response) until
-`prefix` holds one and the bot restarted (`kei-kun settings set tags prefix '!'`). The tags themselves are untouched.
+Migrations only go forward by themselves. To go back to an older version, stop the bot, restore the dump from before the upgrade
+([Restore](#restore)) and start the older version (`KEIKUN_VERSION` in `.env`). What happened since the dump is lost.
 
 ## Backups
 

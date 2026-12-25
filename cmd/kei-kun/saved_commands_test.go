@@ -1,20 +1,34 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // TestTagPrefix: the prefixes saved commands use, whatever else Tags' settings hold.
@@ -231,5 +245,142 @@ func TestSettingCaps(t *testing.T) {
 	}
 	if taken == 0 {
 		t.Error("no setting takes one")
+	}
+}
+
+// modAPI is the dashboard's settings section over what pool stores, and the group mod.
+func modAPI(t *testing.T, pool *pgxpool.Pool) (*settingsapi.API, *settings.Group) {
+	t.Helper()
+	set := registeredSettings(t, pool, core.ModeOn)
+	cat, err := accessCatalog(i18ntest.Catalog(t), discordtest.GuildID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := access.New(cat, core.Fixed(access.Settings{}), nil, slog.New(slog.DiscardHandler))
+	api, err := settingsSection(discordtest.GuildID, set, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches(), acc, noPeople{}, nil,
+		func(context.Context) (string, error) { return "", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api, set.groups[slices.IndexFunc(set.groups, func(g *settings.Group) bool { return g.Name() == "mod" })]
+}
+
+// callMod sends a request about the group mod to api as a viewer with caps; a refusal is the error.
+func callMod(t *testing.T, api *settingsapi.API, caps []core.CapID, method, path, revision, body string) ([]byte, *webapi.Error) {
+	t.Helper()
+	s, err := webapi.Collect(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(s.Endpoints, func(e webapi.Endpoint) bool { return e.Method == method && e.Path == path })
+	caps = slices.Sorted(slices.Values(caps))
+	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), webapi.Viewer{UserID: 502, Name: "staff", Caps: caps}), method, "/x", strings.NewReader(body))
+	r.SetPathValue("group", "mod")
+	r.SetPathValue("revision", revision)
+	rec := httptest.NewRecorder()
+	if err := s.Endpoints[i].Serve(rec, r); err != nil {
+		var refused *webapi.Error
+		if !errors.As(err, &refused) {
+			t.Fatal(err)
+		}
+		return nil, refused
+	}
+	return rec.Body.Bytes(), nil
+}
+
+// TestSavedCommandsCapabilities: a change of the saved commands takes all five capabilities, a reset and
+// a restore too, whatever it changes: a warning to a kick, or a warning's reason. The refusal names the first one
+// missing.
+func TestSavedCommandsCapabilities(t *testing.T) {
+	t.Parallel()
+	const (
+		stored = `{"name": "spam", "command": "warn", "duration": "0", "reason": "x", "roles": []}`
+		kick   = `{"name": "spam", "command": "kick", "duration": "0", "reason": "x", "roles": []}`
+		reason = `{"name": "spam", "command": "warn", "duration": "0", "reason": "y", "roles": []}`
+	)
+	all := []core.CapID{settingsapi.CapGroup("mod"), settingsapi.CapProtected, mod.CapWarn, mod.CapTimeout, mod.CapKick}
+	pool := testdb.Pool(t)
+	put(t, pool, discordtest.GuildID, map[string]string{"mod": `{"saved_commands": [` + stored + `]}`})
+	api, group := modAPI(t, pool)
+	version := group.Snapshot().Version
+	changes := map[string]string{
+		"warn to kick": fmt.Sprintf(`{"baseVersion": %d, "values": {"saved_commands": [%s]}}`, version, kick),
+		"a reason":     fmt.Sprintf(`{"baseVersion": %d, "values": {"saved_commands": [%s]}}`, version, reason),
+		"reset":        fmt.Sprintf(`{"baseVersion": %d, "reset": ["saved_commands"]}`, version),
+		"restore":      fmt.Sprintf(`{"baseVersion": %d, "values": {"native_cases": false}, "reset": ["saved_commands"]}`, version),
+	}
+	for i, missing := range all {
+		caps := slices.Concat(all[:i], all[i+1:], []core.CapID{settingsapi.CapView})
+		for what, body := range changes {
+			_, err := callMod(t, api, caps, http.MethodPatch, settingsapi.PathGroup, "", body)
+			var data webapi.MissingCapability
+			if err != nil {
+				data, _ = err.Data.(webapi.MissingCapability)
+			}
+			if err == nil || err.Status != http.StatusForbidden || data.Capability != string(missing) {
+				t.Errorf("%s without %s: %v", what, missing, err)
+			}
+		}
+	}
+	if got := group.Snapshot().Version; got != version {
+		t.Fatalf("version %d, want %d still", got, version)
+	}
+	if _, err := callMod(t, api, append(all, settingsapi.CapView), http.MethodPatch, settingsapi.PathGroup, "", changes["warn to kick"]); err != nil {
+		t.Errorf("with all five: %v", err)
+	}
+	// Staff keep the group's other settings.
+	body := fmt.Sprintf(`{"baseVersion": %d, "values": {"native_cases": false}}`, group.Snapshot().Version)
+	if _, err := callMod(t, api, []core.CapID{settingsapi.CapView, settingsapi.CapGroup("mod")}, http.MethodPatch, settingsapi.PathGroup, "", body); err != nil {
+		t.Errorf("another setting: %v", err)
+	}
+}
+
+// TestSavedCommandsRestore: a revision from before an upgrade moved the list leaves a moved list as it is and names the
+// old key as gone; on a server without one the list follows its default, empty.
+func TestSavedCommandsRestore(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, before, after string
+		lost                []string
+	}{
+		{
+			"moved", `{"native_cases": false, "saved_timeouts": [{"name": "calm", "duration": "1h", "reason": "", "roles": []}]}`,
+			`{"native_cases": false, "saved_commands": [{"name": "calm", "command": "timeout", "duration": "1h", "reason": "", "roles": []}]}`,
+			[]string{"saved_commands", "saved_timeouts"},
+		},
+		{"never saved", `{"native_cases": false}`, `{"native_cases": false}`, []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pool := testdb.Pool(t)
+			put(t, pool, discordtest.GuildID, map[string]string{"mod": tt.before})
+			upgraded(t, pool, discordtest.GuildID, "mod", tt.after)
+			api, _ := modAPI(t, pool)
+			body, refused := callMod(t, api, []core.CapID{settingsapi.CapView}, http.MethodGet, settingsapi.PathRevision, "1", "")
+			if refused != nil {
+				t.Fatal(refused)
+			}
+			var got settingsapi.Revision
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			_, held := got.Values["saved_commands"]
+			if !slices.Equal(got.Lost, tt.lost) || held || string(got.Values["native_cases"]) != "false" {
+				t.Errorf("revision %+v, want lost %q", got, tt.lost)
+			}
+		})
+	}
+}
+
+// TestCLISavedCommands: the CLI knows the setting by its new name only.
+func TestCLISavedCommands(t *testing.T) {
+	t.Parallel()
+	pool, get := cliDB(t)
+	load(t, pool)
+	if code, out, errOut := cli(t, get, "set", "mod", "saved_timeouts", "name=calm duration=1h"); code == 0 || !strings.Contains(out+errOut, "saved_timeouts") {
+		t.Errorf("set saved_timeouts = %d, %q, %q", code, out, errOut)
+	}
+	if code, out, errOut := cli(t, get, "set", "mod", "saved_commands", "name=spam command=warn duration=0 reason='No spam' roles=''"); code != 0 {
+		t.Errorf("set saved_commands = %d, %q, %q", code, out, errOut)
 	}
 }

@@ -103,10 +103,7 @@ around them dropped; `{random:…}` needs at least two choices.
   everywhere, `[text](link)` included.
 - **Needs review**: a tag flagged for review reads only `{user}`, `{mention}`, `{channel}`, `{args}` and
   `{avatar}`, and sends the others as written, until someone saves an edit. That keeps the meaning of
-  an [import](#import) written for another bot. Tags stored before the other placeholders existed were
-  flagged once if they held one.
-- **Rolling back**: a tag an older version saves with a later placeholder as text fills it in after the
-  next upgrade; after `goose down` and up again, a tag that used one sends it as text until edited.
+  an [import](#import) written for another bot.
 
 ### Dates
 
@@ -292,9 +289,8 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
 
 - `prefix` (`!`), labelled *Prefixes*: one or several, separated by spaces (`! ?`): at most 5, of at most
   5 characters each. A save drops extra spaces and repeats. Empty turns the prefix form off. `?`, `??`,
-  `? cf` and `?` before a word that is no tag are no calls. [Rolling back](operations.md#rolling-back)
-  with several needs a change first. They start [saved commands](commands.md#saved-commands) too, also while Tags is Off;
-  empty turns those off as well.
+  `? cf` and `?` before a word that is no tag are no calls. They start
+  [saved commands](commands.md#saved-commands) too, also while Tags is Off; empty turns those off as well.
 - `cooldown` (`5s`): from 0 to 10 minutes.
 - `reply_ping` (on), labelled *Ping members*: a prefix command pings the members it [mentions](#using-a-tag), and one sent as a reply the author
   of the message it replies to, unless that is a bot, a webhook or the caller.
