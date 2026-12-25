@@ -582,6 +582,37 @@ A package that reads, keeps or sends away members' data has a `privacy.go` with 
 - `TestPrivacyCoversSchema` fails for a new table until it is declared or listed as holding nothing about people.
   `TestPrivacyPage` pins the whole text: after a change, set `textChanged` in `internal/privacy` to the day.
 
+### Adding a dashboard section
+
+A section is a `webapi.Provider`: a name, a title, the capability that views it (`Cap`; `webapi.CapUse` when every staff member may),
+and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the providers in the order of the navigation.
+
+**Routes.**
+
+- Each is registered with `webapi.Get`, `Query`, `Post`, `Patch`, `Delete` or `Raw` on `r.Need(cap)`, the capability it needs
+  besides the section's. A route without one fails the start. What depends on the row asks `Viewer.Can`.
+- A handler returns a value, sent as JSON, or an error. A `*webapi.Error` is shown as it is; anything else is a logged
+  `500`. An empty list is `[]`, never `null`. Unknown fields in a body are refused.
+- A handler that changes something calls `webapi.SetAuditSummary` with one line for its audit row.
+- `Raw` is for files and streams, with its own body limit and time limit (`RawOpts`). Its writer supports `Flush`. A panic after part of an answer is
+  out drops the connection, so a client never takes half an answer for a whole one.
+- The types go in the package's `api.go`, listed in `tygo.yaml`. `make generate` writes them for the web app to
+  `web/src/api/gen/`. Their comments are the reference for the API.
+
+**Lists** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3) answer a `webapi.Page`, newest first.
+
+- They page by key, never by offset: `webapi.Cursor` makes `next` from the last row, `webapi.DecodeCursor` reads it back.
+- `webapi.Limit` reads the page size (50, at most 100), `webapi.Text` a search text, and `webapi.Params` refuses any other parameter.
+- Names come from the `people` resolver, in a `people` map beside the items.
+- Queries run inside `db.Read`: a read-only transaction with 2 s for a statement. One that runs out of time is `422`
+  `too_broad`.
+
+**Pages** are a folder `web/src/sections/<name>/` whose `routes.ts` exports `section`: its name, its `routes`, and for a feature its
+`tabs`. It can also add panels to the member page (`memberPanels`) and a tab to the Audit page (`auditTab`). Every
+field is described at the type `Section` in `web/src/app/sections.ts`. Pages call the API through `useApi()` inside TanStack Query.
+
+Handlers are tested directly, with `httptest.NewRequestWithContext` and `webapi.WithViewer` for the signed-in member.
+
 ### Answers a member may post
 
 A command whose private answer others may see offers *Post here* ([ADR 0033](adr/0033-post-here.md)): take `main`'s
