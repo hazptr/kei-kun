@@ -123,6 +123,32 @@ func TestAvatarsRefused(t *testing.T) {
 	}
 }
 
+// TestFileLimit: a picture's file may have maxAvatarBytes and not one more, whether or not the CDN says
+// how many it has.
+func TestFileLimit(t *testing.T) {
+	t.Parallel()
+	cdn := &fakeCDN{}
+	a := newTest(cdn, newClock().now)
+	file := make([]byte, maxAvatarBytes+1)
+	copy(file, plainPNG(64)) // a decoder stops where the picture ends
+	for i, c := range []struct {
+		size  int
+		known bool
+		want  bool
+	}{{maxAvatarBytes, true, true}, {maxAvatarBytes, false, true}, {maxAvatarBytes + 1, true, false}, {maxAvatarBytes + 1, false, false}} {
+		cdn.serve = func(*http.Request) (*http.Response, error) {
+			resp := pngAnswer(file[:c.size])
+			if !c.known {
+				resp.ContentLength = -1
+			}
+			return resp, nil
+		}
+		if got := a.Get(t.Context(), []string{fmt.Sprintf("avatars/%d/aa", i)}, 64)[0] != nil; got != c.want {
+			t.Errorf("%d bytes, length known %v: picture %v, want %v", c.size, c.known, got, c.want)
+		}
+	}
+}
+
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { return len(p), nil }

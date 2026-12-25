@@ -26,7 +26,7 @@ wouldn't be legible.
   names, badges and the small grey texts have at least 4.5:1 on every pixel, the large level and the badges' icons 3:1 (WCAG AA), which a test holds. On an
   uploaded image a rank card has a dark panel for the same.
 - **The look** is the server's: an accent color, and a built-in background or an uploaded image. It is set on Levels'
-  [Cards page](levels.md#dashboard) and stays readable while Levels is Off. An uploaded
+  [Cards page](levels.md#dashboard), while Levels is Off too. An uploaded
   background is decoded within its limits, cut to the cards' shape, darkened under the text when
   drawn, and stored as a new JPEG: nothing else of the file is kept.
 

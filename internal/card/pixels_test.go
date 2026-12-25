@@ -15,7 +15,8 @@ import (
 
 // TestPixels: the cards come out the same to the pixel, so a change to the shared drawing code never
 // shows on them unseen. After a change that should show, look at the samples (CARD_SAMPLES) and take
-// over the sums. Of the pixels, not the files, which change with Go's compression.
+// over the sums. Of the pixels, not the files, which change with Go's compression. The sums are for the
+// default GOAMD64: from v3 on the compiler fuses multiply and add, which rounds differently too.
 func TestPixels(t *testing.T) {
 	t.Parallel()
 	if runtime.GOARCH != "amd64" {

@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -84,12 +85,28 @@ func tablesNamed(s string, known map[string]string) []string {
 	return out
 }
 
-// movedTables are the tables whose code moved to another package since, by their owner now: the
-// migrations on main keep the owner line they have.
-func movedTables() map[string]string {
-	return map[string]string{
-		"level_cards": "cardlook", // from levels, for every feature that draws cards
+// move is a table's change of owner: up to the migration numbered last it belongs to the package that
+// created it, then to owner.
+type move struct{ owner, last string }
+
+// movedTables are the tables whose code moved to another package since: the migrations on main keep the
+// owner line they have.
+func movedTables() map[string]move {
+	return map[string]move{
+		"level_cards": {owner: "cardlook", last: "00081"}, // from levels, for every feature that draws cards
 	}
+}
+
+// ownersAt are the tables' owners for the migration in file, created being who created them.
+func ownersAt(file string, created map[string]string) map[string]string {
+	number, _, _ := strings.Cut(filepath.Base(file), "_")
+	owners := maps.Clone(created)
+	for table, m := range movedTables() {
+		if number > m.last {
+			owners[table] = m.owner
+		}
+	}
+	return owners
 }
 
 // migrationViolations returns the tables a migration of owner names that another package owns,
@@ -217,16 +234,15 @@ func TestTableOwners(t *testing.T) {
 	t.Parallel()
 	migs, owners := readMigrations(t)
 	for _, m := range migs {
-		v := slices.DeleteFunc(migrationViolations(m.owner, m.body, owners), func(table string) bool { return movedTables()[table] == m.owner })
-		if len(v) > 0 {
+		if v := migrationViolations(m.owner, m.body, ownersAt(m.file, owners)); len(v) > 0 {
 			t.Errorf("%s (owner %s) uses tables of other owners: %v", m.file, m.owner, v)
 		}
 	}
-	for table, pkg := range movedTables() {
+	for table, m := range movedTables() {
 		if _, ok := owners[table]; !ok {
 			t.Errorf("no migration creates the moved table %s", table)
 		}
-		owners[table] = pkg
+		owners[table] = m.owner
 	}
 	used, files := sqlTables(t, "../../internal", owners)
 	cmdUsed, _ := sqlTables(t, "../../cmd", owners)
@@ -247,6 +263,28 @@ func TestTableOwners(t *testing.T) {
 	} {
 		if !files[pkg][table] {
 			t.Errorf("found no query of %s on %s in its queries.sql; is the scan broken?", pkg, table)
+		}
+	}
+}
+
+// TestMovedTable: a moved table's old owner may change it up to the last migration before the move, only
+// the new one after it.
+func TestMovedTable(t *testing.T) {
+	t.Parallel()
+	created := map[string]string{"level_cards": "levels"}
+	for _, c := range []struct {
+		file, owner string
+		ok          bool
+	}{
+		{"migrations/00081_a.sql", "levels", true},
+		{"migrations/00081_a.sql", "cardlook", false},
+		{"migrations/00082_a.sql", "levels", false},
+		{"migrations/00082_a.sql", "cardlook", true},
+		{"migrations/00082_a.sql", "tags", false},
+	} {
+		v := migrationViolations(c.owner, "ALTER TABLE level_cards ADD COLUMN x INT;", ownersAt(c.file, created))
+		if (len(v) == 0) != c.ok {
+			t.Errorf("%s of %s: %v, want allowed %v", c.file, c.owner, v, c.ok)
 		}
 	}
 }
