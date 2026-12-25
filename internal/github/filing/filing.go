@@ -23,7 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"

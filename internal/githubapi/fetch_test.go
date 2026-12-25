@@ -1,4 +1,4 @@
-package github
+package githubapi
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // clock is a settable test clock.
@@ -75,7 +75,7 @@ func newFake(tb testing.TB, h fakeHandler) *fake {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	f.c = newClient(hc, base, "tok", "test", f.clk.now)
+	f.c = NewClientAt(hc, base, "tok", "test", f.clk.now)
 	return f
 }
 
@@ -921,7 +921,7 @@ func (lateDoer) Do(r *http.Request) (*http.Response, error) {
 
 func TestTimeoutBeforeNilError(t *testing.T) {
 	t.Parallel()
-	c := newClient(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now)
+	c := NewClientAt(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now)
 	c.syncTimeout = 50 * time.Millisecond
 	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", ""); !errors.Is(err, ErrTimeout) {
 		t.Errorf("err = %v, want ErrTimeout: a body finished after the limit doesn't count", err)
@@ -951,7 +951,7 @@ func TestOtherResource(t *testing.T) {
 func TestShorterWaitKeepsLonger(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	c := newClient(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now)
+	c := NewClientAt(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now)
 	now := clk.now()
 	if until, ok := c.limited(http.Header{"Retry-After": {"600"}}); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("first wait = %v, %v", until, ok)
@@ -961,7 +961,7 @@ func TestShorterWaitKeepsLonger(t *testing.T) {
 	}
 	clk.add(2 * time.Minute)
 	var rl *RateLimitError
-	if err := c.allowed(Sync, coreResource); !errors.As(err, &rl) {
+	if err := c.allowed(Sync, CoreResource); !errors.As(err, &rl) {
 		t.Errorf("after the shorter wait: %v", err)
 	}
 }
@@ -1061,7 +1061,7 @@ func TestTokenNotInErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newClient(ghhttp.NewClient(nil), base, token, "test", newClock().now)
+	c := NewClientAt(ghhttp.NewClient(nil), base, token, "test", newClock().now)
 	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "")
 	if !errors.Is(err, ErrConnect) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 		t.Errorf("connection refused: err = %v", err)

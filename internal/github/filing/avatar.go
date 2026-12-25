@@ -8,7 +8,7 @@ import (
 	"slices"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 

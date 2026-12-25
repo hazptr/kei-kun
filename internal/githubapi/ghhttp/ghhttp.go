@@ -1,4 +1,4 @@
-// Package ghhttp is what the module's two GitHub clients share (ADR 0011 §4, ADR 0026 §1): the
+// Package ghhttp is what the bot's two GitHub clients share (ADR 0039 §1, ADR 0026 §1): the
 // API's host and version, the transport, the common headers, what a repository's name may be and
 // how GitHub asks a client to wait. The clients share no state: each has its own transport, queue and limits.
 package ghhttp

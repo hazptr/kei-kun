@@ -431,6 +431,15 @@ linters:
             - github.com/hazptr/kei-kun/internal/discorderr
             - github.com/hazptr/kei-kun/internal/failtext
             - github.com/hazptr/kei-kun/internal/restlimit
+        # GitHub's API client is shared code (ADR 0039 §1): it knows no feature, no settings and no
+        # database. A strict list, so a new import is a decision.
+        githubapi-no-features:
+          list-mode: strict
+          files: ["**/internal/githubapi/**"]
+          allow:
+            - $gostd
+            - github.com/hazptr/kei-kun/internal/githubapi
+            - github.com/hazptr/kei-kun/internal/httpbody
         # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict
@@ -438,7 +447,7 @@ linters:
           allow:
             - $gostd
             - golang.org/x/text
-        # The response body reader is a leaf (ADR 0011 §4): extindex and github both use it.
+        # The response body reader is a leaf (ADR 0011 §4): extindex and the GitHub clients use it.
         httpbody-leaf:
           list-mode: strict
           files: ["**/internal/httpbody/**"]

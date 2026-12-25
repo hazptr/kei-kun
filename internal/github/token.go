@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // tokenOK reports whether the sync job may request this run (ADR 0011 §3): the token isn't
@@ -23,7 +25,7 @@ func (m *Module) tokenOK(ctx context.Context) bool {
 		return false
 	}
 	err := m.client.RateLimit(ctx)
-	var rl *RateLimitError
+	var rl *githubapi.RateLimitError
 	switch {
 	case err == nil:
 		m.mu.Lock()
@@ -35,7 +37,7 @@ func (m *Module) tokenOK(ctx context.Context) bool {
 		m.setProbe(rl.Until)
 	case ctx.Err() != nil:
 		// Stopping: the next start probes at once.
-	case errors.Is(err, ErrTokenRejected):
+	case errors.Is(err, githubapi.ErrTokenRejected):
 		m.setProbe(m.now().Add(probeEvery))
 	default:
 		m.log.WarnContext(ctx, "token probe failed", slog.Any("err", err))

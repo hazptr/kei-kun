@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
@@ -317,7 +318,7 @@ func TestFixRows(t *testing.T) {
 func TestFixManyClosed(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
-	const first, n = 20, maxClosings + 1
+	const first, n = 20, githubapi.MaxClosings + 1
 	many := make([]ghItem, 0, n)
 	for i := range n {
 		many = append(many, ghItem{number: first + i, title: "Closed", state: "closed", reason: "completed", closer: "pr", updated: h.clk.now()})
@@ -336,8 +337,8 @@ func TestFixManyClosed(t *testing.T) {
 		return out
 	}
 	h.fixes(0)
-	if got := rows(); got != maxClosings {
-		t.Errorf("%d rows after one run, want %d", got, maxClosings)
+	if got := rows(); got != githubapi.MaxClosings {
+		t.Errorf("%d rows after one run, want %d", got, githubapi.MaxClosings)
 	}
 	h.fixes(syncEvery)
 	if got := rows(); got != n {
@@ -350,16 +351,16 @@ func TestClosingFix(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	for name, tt := range map[string]struct {
-		g    Closing
+		g    githubapi.Closing
 		want fixState
 	}{
-		"a change":            {Closing{Completed: true, Change: true, At: at}, fixWaiting},
-		"by hand":             {Closing{Completed: true, At: at}, fixClosed},
-		"missing":             {Closing{Missing: true}, fixClosed},
-		"reopened since":      {Closing{Change: true, At: at}, ""},
-		"another closing":     {Closing{Completed: true, Change: true, At: at.Add(2 * closingSlack)}, ""},
-		"without a time":      {Closing{Completed: true, Change: true}, fixWaiting},
-		"open, without event": {Closing{}, ""},
+		"a change":            {githubapi.Closing{Completed: true, Change: true, At: at}, fixWaiting},
+		"by hand":             {githubapi.Closing{Completed: true, At: at}, fixClosed},
+		"missing":             {githubapi.Closing{Missing: true}, fixClosed},
+		"reopened since":      {githubapi.Closing{Change: true, At: at}, ""},
+		"another closing":     {githubapi.Closing{Completed: true, Change: true, At: at.Add(2 * closingSlack)}, ""},
+		"without a time":      {githubapi.Closing{Completed: true, Change: true}, fixWaiting},
+		"open, without event": {githubapi.Closing{}, ""},
 	} {
 		c := closing{closed: at}
 		if f, ok := c.fix(tt.g, at); f.state != tt.want || ok != (tt.want != "") {
@@ -374,8 +375,8 @@ func TestFixQueryWaits(t *testing.T) {
 	h := newFixHarness(t)
 	ended, cancel := context.WithCancel(h.ctx)
 	cancel()
-	h.m.closingsFailed(h.ctx, h.ctx, appRepo, &RateLimitError{})
-	h.m.closingsFailed(h.ctx, h.ctx, appRepo, ErrQueued)
+	h.m.closingsFailed(h.ctx, h.ctx, appRepo, &githubapi.RateLimitError{})
+	h.m.closingsFailed(h.ctx, h.ctx, appRepo, githubapi.ErrQueued)
 	h.m.closingsFailed(h.ctx, ended, appRepo, context.Canceled)
 	if len(h.m.queryFails) != 0 {
 		t.Errorf("%v failures counted", h.m.queryFails)

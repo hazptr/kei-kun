@@ -14,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -37,7 +38,7 @@ type syncHarness struct {
 	t    *testing.T
 	m    *Module
 	gh   *ghFake
-	c    *Client
+	c    *githubapi.Client
 	clk  *clock
 	set  *liveSettings
 	cat  *fakeCatalog
@@ -719,7 +720,7 @@ func TestReposHealth(t *testing.T) {
 		name   string
 		row    repoRow
 		polled time.Time
-		rate   *Rate
+		rate   *githubapi.Rate
 		state  core.State
 		detail string
 		group  string
@@ -772,7 +773,7 @@ func TestReposHealth(t *testing.T) {
 			"rate limit",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0)},
 			time.Time{},
-			&Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: never",
+			&githubapi.Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "ok. Issues and PRs: 3, Last sync: never",
 		},
 	}
 	for _, tt := range tests {
@@ -1041,7 +1042,7 @@ func TestSyncRefusedCursor(t *testing.T) {
 		r := h.row(appRepo)
 		// Refused on page 1 twice, nothing ever listed: a failure with its backoff, the backfill
 		// kept (not capped), its marker kept for the next try.
-		if r.Capped || !r.Restarted || r.Since != nil || r.Failures != 1 || r.LastError != ErrNext.Error() ||
+		if r.Capped || !r.Restarted || r.Since != nil || r.Failures != 1 || r.LastError != githubapi.ErrNext.Error() ||
 			r.NextAt == nil || h.items(appRepo) != 0 {
 			t.Errorf("row = %+v, %d items", r, h.items(appRepo))
 		}
@@ -1140,7 +1141,7 @@ func TestSyncPageTooLarge(t *testing.T) {
 		h := newSyncHarness(t)
 		h.gh.put(appID, ghItem{number: 1, title: "A", body: big + big, updated: at(1)})
 		h.run(0)
-		if r := h.row(appRepo); r.Failures != 1 || r.LastError != ErrTooLarge.Error() {
+		if r := h.row(appRepo); r.Failures != 1 || r.LastError != githubapi.ErrTooLarge.Error() {
 			t.Errorf("row = %+v", r)
 		}
 	})
@@ -1149,7 +1150,7 @@ func TestSyncPageTooLarge(t *testing.T) {
 func TestStoredDedupes(t *testing.T) {
 	t.Parallel()
 	m := &Module{}
-	got := m.stored([]Item{
+	got := m.stored([]githubapi.Item{
 		{Number: 1, Title: "old", Updated: at(1)},
 		{Number: 2, Title: "b", Updated: at(1)},
 		{Number: 1, Title: "new", Updated: at(2)},

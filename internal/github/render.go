@@ -12,7 +12,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // Limits of a reply: Discord's, in UTF-16 code units, and the ADR's (§6, §7, §9).
@@ -47,7 +48,7 @@ const (
 // Ref is an item a reply shows and the repository (owner/name) it is in.
 type Ref struct {
 	Repo string
-	Item Item
+	Item githubapi.Item
 }
 
 // ReferenceReply is the reply to a message with references (§6): one compact embed per
@@ -78,7 +79,7 @@ func ItemReply(ref Ref, image bool) discord.MessageCreate {
 
 // SearchReply is /issue search's answer for free text (§7): the first 10 items of repo, one line
 // each, under the total count of matches, pinging nobody.
-func SearchReply(repo string, items []Item, total int) discord.MessageCreate {
+func SearchReply(repo string, items []githubapi.Item, total int) discord.MessageCreate {
 	return message(newRenderer(core.Msg.English).list(repo, items, total))
 }
 
@@ -151,7 +152,7 @@ func (r *renderer) itemEmbed(ref *Ref) discord.Embed {
 
 // details is a reference's description: the state, up to 5 labels, the author and the comment
 // count.
-func (r *renderer) details(it *Item) string {
+func (r *renderer) details(it *githubapi.Item) string {
 	parts := []string{r.text(msgState(state(it)))}
 	if len(it.Labels) > 0 {
 		labels := make([]string, 0, maxLabels)
@@ -169,7 +170,7 @@ func (r *renderer) details(it *Item) string {
 
 // list is the search answer's embed: the total as title, then a line per item, at most 10:
 // `[#123](url) · Open · <title>`.
-func (r *renderer) list(repo string, items []Item, total int) discord.Embed {
+func (r *renderer) list(repo string, items []githubapi.Item, total int) discord.Embed {
 	items = items[:min(len(items), maxListItems)]
 	return discord.Embed{
 		Author:      author(repo),
@@ -182,7 +183,7 @@ func (r *renderer) list(repo string, items []Item, total int) discord.Embed {
 // listLines are the search list's lines within one description whatever the catalog's words:
 // each line gets an equal share of the room left, its title cut to 80 runes and then to what its
 // share leaves; a line whose number and state alone take its share ends the list there.
-func (r *renderer) listLines(items []Item) []string {
+func (r *renderer) listLines(items []githubapi.Item) []string {
 	sep := r.text(msgSep())
 	lines := make([]string, 0, len(items))
 	left := maxDescription
@@ -312,7 +313,7 @@ func (r *renderer) linked(text, u string) string {
 // state is the item's state select key: open or draft while open (draft for pull requests
 // only), merged, not planned or closed once closed. GitHub has no other state; anything but
 // open reads as closed.
-func state(it *Item) string {
+func state(it *githubapi.Item) string {
 	switch {
 	case it.State == stateOpen && it.IsPR && it.Draft:
 		return stateDraft
@@ -329,7 +330,7 @@ func state(it *Item) string {
 
 // color is the item's embed colour, after GitHub's: green open, grey draft, purple merged or
 // completed, grey not planned or duplicate, red a pull request closed unmerged.
-func color(it *Item) int {
+func color(it *githubapi.Item) int {
 	switch st := state(it); {
 	case st == stateOpen:
 		return discordfmt.ColorGreen

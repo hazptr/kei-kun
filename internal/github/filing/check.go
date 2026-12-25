@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/secrets"
 )
 

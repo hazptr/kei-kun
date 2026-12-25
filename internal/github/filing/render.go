@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // offer is a form a member can fill in.

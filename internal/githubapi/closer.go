@@ -1,4 +1,4 @@
-package github
+package githubapi
 
 import (
 	"context"
@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // What closed an issue (ADR 0027 §1). GitHub's REST API doesn't say it for a pull request, so this
 // is the client's one GraphQL query, read-only.
 
-// maxClosings is how many issues one query asks about.
-const maxClosings = 20
+// MaxClosings is how many issues one query asks about.
+const MaxClosings = 20
 
 // Closing is how an issue was closed, as GitHub's last closed event has it.
 type Closing struct {
@@ -41,12 +41,12 @@ const (
 		`...on ClosedEvent{createdAt closer{__typename ...on PullRequest{merged}}}}}}`
 )
 
-// Closings asks GitHub what closed each of numbers, at most maxClosings, of the repository repo
+// Closings asks GitHub what closed each of numbers, at most MaxClosings, of the repository repo
 // (owner/name) with GitHub ID repoID: an answer about another repository is ErrDecode. A Sync
 // request on the graphql rate limit, with its reserve.
 func (c *Client) Closings(ctx context.Context, repo string, repoID int64, numbers []int) (map[int]Closing, error) {
 	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || repoID <= 0 || len(numbers) > maxClosings {
+	if !ok || repoID <= 0 || len(numbers) > MaxClosings {
 		return nil, ErrURL
 	}
 	var q strings.Builder

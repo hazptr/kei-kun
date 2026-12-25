@@ -7,6 +7,8 @@ import (
 	"math"
 	"sync"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // The live lookup's limits (ADR 0011 §5).
@@ -43,7 +45,7 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 		return Ref{}, false, nil
 	}
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, m.client.liveTimeout)
+	ctx, cancel := context.WithTimeout(ctx, m.lookupTimeout)
 	defer cancel()
 	lr, ok, err := lookupRepo(ctx, m.pool, m.guild, repo)
 	if err != nil || !ok || !lr.row.inUse() {
@@ -129,7 +131,7 @@ func (m *Module) mayFetch(key refKey) bool {
 	if m.live.isAbsent(key, now) {
 		return false
 	}
-	if m.client.allowed(Live, coreResource) != nil {
+	if m.client.Allowed(githubapi.Live) != nil {
 		m.live.gaveUp()
 		return false
 	}
@@ -140,15 +142,15 @@ func (m *Module) mayFetch(key refKey) bool {
 // (true), a 301, 404 or 410 cached as absent, a 401 rejects the token, anything else is given
 // up, unless the caller's own context (parent) ended. The error is the database's.
 func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID int64, key refKey) (bool, error) {
-	it, err := m.client.Issue(ctx, Live, repoID, key.number)
-	var se *StatusError
-	var me *MovedError
+	it, err := m.client.Issue(ctx, githubapi.Live, repoID, key.number)
+	var se *githubapi.StatusError
+	var me *githubapi.MovedError
 	switch {
 	case err == nil:
 	case errors.As(err, &me), errors.As(err, &se) && (se.Code == 404 || se.Code == 410):
 		m.live.absent(key, m.now())
 		return false, nil
-	case errors.Is(err, ErrTokenRejected):
+	case errors.Is(err, githubapi.ErrTokenRejected):
 		m.reject(ctx)
 		return false, nil
 	default:
@@ -157,7 +159,7 @@ func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID
 		}
 		return false, nil
 	}
-	changed, err := upsertItems(ctx, m.pool, m.guild, key.repo, repoID, m.stored([]Item{it}, conf.Labels()))
+	changed, err := upsertItems(ctx, m.pool, m.guild, key.repo, repoID, m.stored([]githubapi.Item{it}, conf.Labels()))
 	if err != nil {
 		return false, err
 	}

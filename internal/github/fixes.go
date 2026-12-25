@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // The fixes job (ADR 0027 §1): which closed issues are out, and telling the channels that wait.
@@ -143,7 +144,7 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 		f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: FixStatusNotPlanned, decided: now}
 		switch c.reason {
 		case "completed":
-			if len(ask[c.repo]) < maxClosings {
+			if len(ask[c.repo]) < githubapi.MaxClosings {
 				ask[c.repo] = append(ask[c.repo], c)
 			}
 			continue
@@ -214,7 +215,7 @@ func (m *Module) askClosings(ctx, budget context.Context, row *repoRow, closed [
 // closingsFailed notes a failed query: a rejected token stops every request, and a wait for the
 // rate limit or for the request in flight is no failure.
 func (m *Module) closingsFailed(ctx, budget context.Context, repo string, err error) {
-	if errors.Is(err, ErrTokenRejected) {
+	if errors.Is(err, githubapi.ErrTokenRejected) {
 		m.reject(ctx)
 		return
 	}
@@ -233,7 +234,7 @@ func (m *Module) closingsFailed(ctx, budget context.Context, repo string, err er
 
 // fix is the row of c, closed as completed, given what GitHub says closed it; false when GitHub and
 // the index don't mean the same closing (the index catches up first).
-func (c *closing) fix(g Closing, now time.Time) (fix, bool) {
+func (c *closing) fix(g githubapi.Closing, now time.Time) (fix, bool) {
 	f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: FixStatusByHand, decided: now}
 	if g.Missing {
 		return f, true

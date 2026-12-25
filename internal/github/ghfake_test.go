@@ -17,8 +17,29 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
+
+// clock is a settable test clock.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)} }
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
 
 // ghItem is an issue or pull request of the fake GitHub.
 type ghItem struct {
@@ -66,7 +87,7 @@ type ghFake struct {
 	srv  *httptest.Server
 }
 
-func newGHFake(tb testing.TB) (*ghFake, *Client, *clock) {
+func newGHFake(tb testing.TB) (*ghFake, *githubapi.Client, *clock) {
 	tb.Helper()
 	g := &ghFake{repos: map[int64]*ghRepo{}, byName: map[string]int64{}, moved: map[string]int64{}, fail: map[string]int{}}
 	g.srv = httptest.NewTLSServer(http.HandlerFunc(g.serve))
@@ -80,7 +101,7 @@ func newGHFake(tb testing.TB) (*ghFake, *Client, *clock) {
 		tb.Fatal(err)
 	}
 	clk := newClock()
-	return g, newClient(hc, base, "tok", "test", clk.now), clk
+	return g, githubapi.NewClientAt(hc, base, "tok", "test", clk.now), clk
 }
 
 // add creates a repository.

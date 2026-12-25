@@ -1,7 +1,7 @@
-// Package github links the server to its public GitHub repositories (ADR 0011): an index of their
-// issues and pull requests kept by polling, references to them in messages, a local issue search
-// and support hints. fetch.go is its client for GitHub's REST API.
-package github
+// Package githubapi is the client for GitHub's API with the deployment's GITHUB_TOKEN, shared by the
+// features that read GitHub (ADR 0039). It knows no feature, no settings and no database. Sections
+// without an ADR's number are ADR 0011's.
+package githubapi
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/httpbody"
 )
 
@@ -29,15 +29,15 @@ const (
 	// syncTimeout covers a sync request: the wait for the request in flight, the headers and the
 	// whole body.
 	syncTimeout = 30 * time.Second
-	// liveTimeout is syncTimeout for a live lookup (§5): a member is waiting on the reply.
-	liveTimeout = 5 * time.Second
+	// LiveTimeout is syncTimeout for a live lookup (§5): a member is waiting on the reply.
+	LiveTimeout = 5 * time.Second
 	// syncReserve and liveReserve are the remaining requests below which each kind stops until
 	// the limit resets (§4).
 	syncReserve = 500
 	liveReserve = 100
-	// coreResource is the rate-limit resource of every REST endpoint the client calls,
+	// CoreResource is the rate-limit resource of every REST endpoint the client calls,
 	// graphResource the query's (closer.go).
-	coreResource  = "core"
+	CoreResource  = "core"
 	graphResource = "graphql"
 	// maxNext refuses longer rel="next" links: they are stored as the backfill cursor.
 	maxNext = 2 << 10
@@ -151,7 +151,7 @@ type Item struct {
 	Merged      bool
 	Draft       bool
 	Author      string
-	URL         string // as itemURL builds it; not GitHub's
+	URL         string // the caller's to fill in; not GitHub's
 	Labels      []string
 	Comments    int
 	Created     time.Time
@@ -210,7 +210,7 @@ type Page struct {
 	Next string
 }
 
-// Client is GitHub's REST API for the module: one request at a time, rate limits tracked from
+// Client is GitHub's API with one token: one request at a time, rate limits tracked from
 // every response, conditional requests, the stored-ID redirect and the paging check (§4).
 type Client struct {
 	client    ghhttp.Doer
@@ -219,7 +219,7 @@ type Client struct {
 	userAgent string
 	now       func() time.Time
 	gate      gate
-	// syncTimeout and liveTimeout are the constants of the same names; tests shorten them.
+	// syncTimeout and liveTimeout are the constants of these names; tests shorten them.
 	syncTimeout, liveTimeout time.Duration
 
 	mu      sync.Mutex
@@ -230,14 +230,14 @@ type Client struct {
 // NewClient returns a Client sending token as kei-kun/version; now reads resets and
 // retry-after.
 func NewClient(token, version string, now func() time.Time) *Client {
-	return newClient(ghhttp.NewClient(nil), &url.URL{Scheme: "https", Host: ghhttp.Host}, token, version, now)
+	return NewClientAt(ghhttp.NewClient(nil), &url.URL{Scheme: "https", Host: ghhttp.Host}, token, version, now)
 }
 
-// newClient is NewClient with its HTTP client and base URL: tests pass an httptest server's.
-func newClient(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time) *Client {
+// NewClientAt is NewClient with its HTTP client and base URL: tests pass an httptest server's.
+func NewClientAt(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time) *Client {
 	return &Client{
 		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now,
-		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: liveTimeout,
+		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: LiveTimeout,
 	}
 }
 
@@ -351,7 +351,7 @@ func (r *request) resource() string {
 	if r.query != nil {
 		return graphResource
 	}
-	return coreResource
+	return CoreResource
 }
 
 // response is what a request returns besides its decoded body.
@@ -667,7 +667,7 @@ func (c *Client) record(h http.Header) {
 	}
 	resource := h.Get("X-RateLimit-Resource")
 	if resource == "" {
-		resource = coreResource
+		resource = CoreResource
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -689,6 +689,10 @@ func (c *Client) limited(h http.Header) (time.Time, bool) {
 	}
 	return c.blocked, true
 }
+
+// Allowed returns the error a REST request of kind would now fail with before it is sent; nil: it
+// would be sent.
+func (c *Client) Allowed(kind Kind) error { return c.allowed(kind, CoreResource) }
 
 // allowed refuses a request, before it is sent, while a wait GitHub asked for runs or what
 // remains of resource's limit is below kind's reserve until its reset (§4). The probe has no

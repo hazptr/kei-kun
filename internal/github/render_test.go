@@ -17,7 +17,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
+	"github.com/hazptr/kei-kun/internal/githubapi"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // Discord's limits on a message's embeds, in UTF-16 code units.
@@ -31,44 +32,44 @@ const (
 
 var created = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // a fixture
 
-func issue(number int, title string) Item {
-	return Item{
+func issue(number int, title string) githubapi.Item {
+	return githubapi.Item{
 		Number: number, Title: title, State: "open", Author: "octo",
 		URL: "https://github.com/example-org/app/issues/" + strconv.Itoa(number), Labels: []string{"bug", "help wanted"},
 		Comments: 3, Created: created,
 	}
 }
 
-func pull(number int, title string) Item {
+func pull(number int, title string) githubapi.Item {
 	it := issue(number, title)
 	it.IsPR = true
 	it.URL = "https://github.com/example-org/app/pull/" + strconv.Itoa(number)
 	return it
 }
 
-func with(it Item, f func(*Item)) Item { f(&it); return it }
+func with(it githubapi.Item, f func(*githubapi.Item)) githubapi.Item { f(&it); return it }
 
 func TestItemReplyStates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
-		item  Item
+		item  githubapi.Item
 		state string
 		color int
 	}{
 		{"issue open", issue(1, "T"), "Open", discordfmt.ColorGreen},
-		{"issue reopened", with(issue(1, "T"), func(it *Item) { it.StateReason = "reopened" }), "Open", discordfmt.ColorGreen},
-		{"issue closed completed", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "completed" }), "Closed", discordfmt.ColorPurple},
-		{"issue closed without reason", with(issue(1, "T"), func(it *Item) { it.State = "closed" }), "Closed", discordfmt.ColorPurple},
-		{"issue closed not planned", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed as not planned", discordfmt.ColorGrey},
-		{"issue closed duplicate", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "duplicate" }), "Closed", discordfmt.ColorGrey},
+		{"issue reopened", with(issue(1, "T"), func(it *githubapi.Item) { it.StateReason = "reopened" }), "Open", discordfmt.ColorGreen},
+		{"issue closed completed", with(issue(1, "T"), func(it *githubapi.Item) { it.State, it.StateReason = "closed", "completed" }), "Closed", discordfmt.ColorPurple},
+		{"issue closed without reason", with(issue(1, "T"), func(it *githubapi.Item) { it.State = "closed" }), "Closed", discordfmt.ColorPurple},
+		{"issue closed not planned", with(issue(1, "T"), func(it *githubapi.Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed as not planned", discordfmt.ColorGrey},
+		{"issue closed duplicate", with(issue(1, "T"), func(it *githubapi.Item) { it.State, it.StateReason = "closed", "duplicate" }), "Closed", discordfmt.ColorGrey},
 		{"pull request open", pull(1, "T"), "Open", discordfmt.ColorGreen},
-		{"pull request draft", with(pull(1, "T"), func(it *Item) { it.Draft = true }), "Draft", discordfmt.ColorGrey},
-		{"pull request merged", with(pull(1, "T"), func(it *Item) { it.State, it.Merged = "closed", true }), "Merged", discordfmt.ColorPurple},
-		{"pull request closed", with(pull(1, "T"), func(it *Item) { it.State = "closed" }), "Closed", discordfmt.ColorRed},
-		{"draft closed", with(pull(1, "T"), func(it *Item) { it.State, it.Draft = "closed", true }), "Closed", discordfmt.ColorRed},
-		{"pull request not planned reads closed", with(pull(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed", discordfmt.ColorRed},
-		{"unknown state reads closed", with(issue(1, "T"), func(it *Item) { it.State = "weird" }), "Closed", discordfmt.ColorPurple},
+		{"pull request draft", with(pull(1, "T"), func(it *githubapi.Item) { it.Draft = true }), "Draft", discordfmt.ColorGrey},
+		{"pull request merged", with(pull(1, "T"), func(it *githubapi.Item) { it.State, it.Merged = "closed", true }), "Merged", discordfmt.ColorPurple},
+		{"pull request closed", with(pull(1, "T"), func(it *githubapi.Item) { it.State = "closed" }), "Closed", discordfmt.ColorRed},
+		{"draft closed", with(pull(1, "T"), func(it *githubapi.Item) { it.State, it.Draft = "closed", true }), "Closed", discordfmt.ColorRed},
+		{"pull request not planned reads closed", with(pull(1, "T"), func(it *githubapi.Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed", discordfmt.ColorRed},
+		{"unknown state reads closed", with(issue(1, "T"), func(it *githubapi.Item) { it.State = "weird" }), "Closed", discordfmt.ColorPurple},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,7 +109,7 @@ func TestItemEmbed(t *testing.T) {
 		t.Error("a search answer isn't a reply")
 	}
 
-	bare := with(issue(7, "T"), func(it *Item) {
+	bare := with(issue(7, "T"), func(it *githubapi.Item) {
 		it.Labels, it.Author, it.Comments, it.URL, it.Created = nil, "", 1, "", time.Time{}
 	})
 	e = ItemReply(Ref{Repo: "example-org/app", Item: bare}, true).Embeds[0]
@@ -119,7 +120,7 @@ func TestItemEmbed(t *testing.T) {
 		t.Errorf("no URL, no date: URL %q, timestamp %v", e.URL, e.Timestamp)
 	}
 
-	many := with(issue(8, "T"), func(it *Item) {
+	many := with(issue(8, "T"), func(it *githubapi.Item) {
 		it.Labels, it.Comments = []string{"a", "b", "c", "d", "e", "f", "g"}, 12345
 	})
 	if got := ItemReply(Ref{Repo: "r/r", Item: many}, true).Embeds[0].Description; got != "Open · a, b, c, d, e · by octo · 12,345 comments" {
@@ -133,12 +134,12 @@ var mention = regexp.MustCompile(`<(@[!&]?|#|a?:\w+:|t:)\d+(:\w)?>`)
 func TestEscaping(t *testing.T) {
 	t.Parallel()
 	hostile := "**bold** <@123> <@!123> <@&456> <#789> <:e:1> <t:1:R> @everyone @here [x](https://evil.example) `c` ||s|| ~~s~~ _i_ > q"
-	it := with(issue(1, hostile), func(it *Item) {
+	it := with(issue(1, hostile), func(it *githubapi.Item) {
 		it.Labels = []string{hostile, "@everyone", "<@&456>"}
 		it.Author = "<@123>@here"
 	})
 	r := ItemReply(Ref{Repo: "example-org/app", Item: it}, true)
-	l := SearchReply("example-org/app", []Item{it}, 1)
+	l := SearchReply("example-org/app", []githubapi.Item{it}, 1)
 	h := HintReply(1, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}, Extensions: []string{hostile, "x " + hostile}}}, true)
 	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Title, h.Embeds[0].Description} {
 		if m := mention.FindString(s); m != "" {
@@ -167,7 +168,7 @@ func TestCardImage(t *testing.T) {
 	t.Parallel()
 	updated := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	key := strconv.FormatInt(updated.Unix(), 10)
-	at := func(it Item) Item { it.Updated = updated; return it }
+	at := func(it githubapi.Item) githubapi.Item { it.Updated = updated; return it }
 	for _, tt := range []struct {
 		name string
 		ref  Ref
@@ -225,7 +226,7 @@ func TestNoPing(t *testing.T) {
 	msgs := map[string]discord.MessageCreate{
 		"reference": ReferenceReply(replyTo, refs, true),
 		"item":      ItemReply(refs[0], true),
-		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
+		"search":    SearchReply("example-org/app", []githubapi.Item{refs[0].Item}, 1),
 		"hint":      HintReply(replyTo, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: "@here"}, Extensions: []string{"@here"}}}, true),
 	}
 	for name, m := range msgs {
@@ -264,10 +265,10 @@ func TestReferenceReplyCap(t *testing.T) {
 
 func TestSearchReply(t *testing.T) {
 	t.Parallel()
-	items := []Item{
+	items := []githubapi.Item{
 		issue(12, "Example Scans: chapters missing"),
-		with(pull(13, "Fix Example Scans"), func(it *Item) { it.State, it.Merged = "closed", true }),
-		with(issue(14, "No link"), func(it *Item) { it.URL = "javascript:alert(1)" }),
+		with(pull(13, "Fix Example Scans"), func(it *githubapi.Item) { it.State, it.Merged = "closed", true }),
+		with(issue(14, "No link"), func(it *githubapi.Item) { it.URL = "javascript:alert(1)" }),
 	}
 	e := SearchReply("example-org/app", items, 42).Embeds[0]
 	want := "[#12](https://github.com/example-org/app/issues/12) · Open · Example Scans: chapters missing\n" +
@@ -280,7 +281,7 @@ func TestSearchReply(t *testing.T) {
 		t.Errorf("title %q, author %q", e.Title, e.Author.Name)
 	}
 	for _, tt := range []struct {
-		items []Item
+		items []githubapi.Item
 		total int
 		title string
 	}{
@@ -293,7 +294,7 @@ func TestSearchReply(t *testing.T) {
 			t.Errorf("%d items, total %d: title %q, want %q", len(tt.items), tt.total, got, tt.title)
 		}
 	}
-	eleven := make([]Item, 11)
+	eleven := make([]githubapi.Item, 11)
 	for i := range eleven {
 		eleven[i] = issue(i+1, "T")
 	}
@@ -551,13 +552,13 @@ func TestWorstCase(t *testing.T) {
 		for i := range labels {
 			labels[i] = long(maxLabel)
 		}
-		item := Item{
+		item := githubapi.Item{
 			Number: math.MaxInt32, Title: long(256), State: "closed", StateReason: "not_planned",
 			Author: long(maxLogin), URL: url, Labels: labels, Comments: math.MaxInt32, Created: created,
 		}
 		refs := []Ref{{repo, item}, {repo, item}, {repo, item}}
 		ref := ReferenceReply(1, refs, true)
-		items := make([]Item, maxListItems)
+		items := make([]githubapi.Item, maxListItems)
 		for i := range items {
 			items[i] = item
 		}
@@ -600,9 +601,9 @@ func TestWorstCase(t *testing.T) {
 func TestListBudget(t *testing.T) {
 	t.Parallel()
 	url := ghhttp.Web + strings.Repeat("a", maxURL-len(ghhttp.Web))
-	items := make([]Item, maxListItems)
+	items := make([]githubapi.Item, maxListItems)
 	for i := range items {
-		items[i] = Item{Number: math.MaxInt32, Title: strings.Repeat("*", 256), State: "open", URL: url}
+		items[i] = githubapi.Item{Number: math.MaxInt32, Title: strings.Repeat("*", 256), State: "open", URL: url}
 	}
 	for _, tt := range []struct {
 		state     string
@@ -638,12 +639,12 @@ func TestListBudget(t *testing.T) {
 func TestTextRule(t *testing.T) {
 	t.Parallel()
 	title := "Broken\n# Heading\r\n- [#9](https://evil.example) · Open · forged\t\u202Egnp.exe\u200b family 👨\u200d👩\u200d👧 see https://evil.example/x or http://a.example"
-	it := with(issue(1, title), func(it *Item) {
+	it := with(issue(1, title), func(it *githubapi.Item) {
 		it.Labels = []string{"bug\n# x", "\u202Eright"}
 		it.Author = "octo\ncat"
 	})
 	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}, true).Embeds[0]
-	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
+	list := SearchReply("example-org/app", []githubapi.Item{it, it}, 2).Embeds[0]
 	hint := HintReply(1, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}, Extensions: []string{title, "x " + title}}}, false).Embeds[0]
 	if n := strings.Count(list.Description, "\n"); n != 1 {
 		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)

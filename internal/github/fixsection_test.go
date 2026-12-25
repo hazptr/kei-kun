@@ -18,8 +18,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }
-
 // getFixes answers GET /fixes?query; the status of a refusal.
 func (h *fixHarness) getFixes(query string) (webapi.Page[Fix], int) {
 	h.t.Helper()

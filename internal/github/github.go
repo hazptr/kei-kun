@@ -1,9 +1,13 @@
+// Package github links the server to its public GitHub repositories (ADR 0011): an index of their
+// issues and pull requests kept by polling, references to them in messages, a local issue search
+// and support hints.
 package github
 
 import (
 	"context"
 	"log/slog"
 	"maps"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/posthere"
@@ -32,13 +37,26 @@ type shadowLog interface {
 	Record(ctx context.Context, e shadowlog.Entry)
 }
 
+// apiClient is what the module asks GitHub's API (githubapi.Client). Its errors have fixed texts, which
+// last_error and health show.
+type apiClient interface {
+	Repo(ctx context.Context, repo string, repoID int64) (githubapi.Repo, error)
+	IssuesURL(repoID int64, q url.Values) string
+	Issues(ctx context.Context, rawURL, etag string) (githubapi.Page, error)
+	Issue(ctx context.Context, kind githubapi.Kind, repoID int64, number int) (githubapi.Item, error)
+	Closings(ctx context.Context, repo string, repoID int64, numbers []int) (map[int]githubapi.Closing, error)
+	Rate(resource string) (githubapi.Rate, bool)
+	Allowed(kind githubapi.Kind) error
+	RateLimit(ctx context.Context) error
+}
+
 // Module is the GitHub module (ADR 0011): the index of issues and pull requests, what answers from
 // it, and filing issues (package filing).
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
 	guild    snowflake.ID
-	client   *Client
+	client   apiClient
 	// token is GITHUB_TOKEN (or GITHUB_TOKEN_FILE's content); "" none. Never logged.
 	token string
 	// catalogSrc is the extension catalog (§8); nil: no catalog job.
@@ -56,6 +74,8 @@ type Module struct {
 	maxConfirms int
 	// catalogBudget is the constant of the same name; tests shrink it.
 	catalogBudget time.Duration
+	// lookupTimeout is a live lookup's whole time, githubapi.LiveTimeout; tests shrink it.
+	lookupTimeout time.Duration
 
 	// start rotates the round robin; purged is the last hint purge; resyncs are the open resyncs
 	// in progress by repository; confirms counts this run's confirmations. The sync job's only.
@@ -158,7 +178,7 @@ type Deps struct {
 	Settings core.Source[Settings]
 	Pool     *pgxpool.Pool
 	GuildID  snowflake.ID
-	Client   *Client // GitHub's API (NewClient with Token)
+	Client   apiClient // GitHub's API with Token (githubapi.Client)
 	// Token is the GitHub token, "" when none is configured: the module then requests nothing (§3).
 	Token string
 	// Catalog lists the extensions hints match (§8; extindex.Service).
@@ -184,8 +204,8 @@ func New(d Deps) *Module {
 			return context.WithTimeout(ctx, runBudget)
 		},
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
-		catalogBudget: catalogBudget,
-		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
+		catalogBudget: catalogBudget, lookupTimeout: githubapi.LiveTimeout,
+		polls: map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
 		live: newLookups(), queryFails: map[string]int{}, fixFailed: map[snowflake.ID]time.Time{}, filing: d.Filing,
 	}
 	m.resolve = m.Lookup
@@ -336,7 +356,7 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	rejected := m.rejected
 	in.resyncs = maps.Clone(m.resyncFails)
 	m.mu.Unlock()
-	if r, ok := m.client.Rate(coreResource); ok {
+	if r, ok := m.client.Rate(githubapi.CoreResource); ok {
 		in.rate = &r
 	}
 	now := m.now()
@@ -417,7 +437,7 @@ type indexState struct {
 	counts  map[string]int
 	polled  map[string]time.Time
 	resyncs map[string]resyncFail
-	rate    *Rate // nil: not known yet
+	rate    *githubapi.Rate // nil: not known yet
 }
 
 // reposHealth adds the index to h: the items of all repositories, the oldest of their last syncs, the

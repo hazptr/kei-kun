@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // resyncRun is an open resync in progress (ADR 0011 §5.4). It lives in memory across runs, not
@@ -149,10 +150,10 @@ func (m *Module) resyncPage(ctx, budget context.Context, t target, run *resyncRu
 // with the resync kept; a 404, 410 or unfollowed 301 is the repository's (its state, or a
 // check); anything else is the resync's failure, with its own backoff, and it starts over.
 func (m *Module) resyncListFailed(ctx, budget context.Context, r *repoRow, err error, checked map[string]bool) (bool, error) {
-	var se *StatusError
-	var me *MovedError
+	var se *githubapi.StatusError
+	var me *githubapi.MovedError
 	switch {
-	case stopped(budget, err) || errors.Is(err, ErrTokenRejected):
+	case stopped(budget, err) || errors.Is(err, githubapi.ErrTokenRejected):
 		return false, m.failed(ctx, budget, r, err, m.now())
 	case errors.As(err, &se) && (se.Code == 404 || se.Code == 410), errors.As(err, &me):
 		delete(m.resyncs, r.Repo)
@@ -216,8 +217,8 @@ const (
 // confirmOutcome classifies a confirmation's err; verified reports whether this run's issues
 // list already showed the repository is there.
 func confirmOutcome(budget context.Context, err error, verified bool) confirmResult {
-	var se *StatusError
-	var me *MovedError
+	var se *githubapi.StatusError
+	var me *githubapi.MovedError
 	gone := errors.As(err, &se) && (se.Code == 404 || se.Code == 410)
 	switch {
 	case err == nil:
@@ -226,9 +227,9 @@ func confirmOutcome(budget context.Context, err error, verified bool) confirmRes
 		return confirmVerify
 	case gone, errors.As(err, &me):
 		return confirmDelete
-	case stopped(budget, err), errors.Is(err, ErrTokenRejected):
+	case stopped(budget, err), errors.Is(err, githubapi.ErrTokenRejected):
 		return confirmStop
-	case errors.Is(err, ErrConnect), errors.Is(err, ErrTimeout), errors.Is(err, ErrURL):
+	case errors.Is(err, githubapi.ErrConnect), errors.Is(err, githubapi.ErrTimeout), errors.Is(err, githubapi.ErrURL):
 		return confirmBackoff
 	}
 	return confirmSkip
@@ -243,13 +244,13 @@ func (m *Module) confirm(ctx, budget context.Context, t target, run *resyncRun, 
 	r := t.row
 	n := run.confirm[0]
 	m.confirms++
-	it, err := m.client.Issue(budget, Sync, r.RepoID, n)
+	it, err := m.client.Issue(budget, githubapi.Sync, r.RepoID, n)
 	now := m.now()
 	outcome := confirmOutcome(budget, err, run.verified == m.runs)
 	switch outcome {
 	case confirmUpsert:
 		before := *r
-		items := m.stored([]Item{it}, (&Repository{FormFields: run.fields}).Labels())
+		items := m.stored([]githubapi.Item{it}, (&Repository{FormFields: run.fields}).Labels())
 		if ok, serr := m.store(ctx, r, &before, items, false, now); !ok {
 			if serr != nil {
 				return false, serr
@@ -295,10 +296,10 @@ func (m *Module) confirm(ctx, budget context.Context, t target, run *resyncRun, 
 func (m *Module) verify(ctx, budget context.Context, r *repoRow, run *resyncRun, checked map[string]bool) (bool, error) {
 	u := m.client.IssuesURL(r.RepoID, url.Values{"state": {"open"}, "per_page": {"1"}})
 	if _, err := m.client.Issues(budget, u, ""); err != nil {
-		var se *StatusError
-		var me *MovedError
+		var se *githubapi.StatusError
+		var me *githubapi.MovedError
 		switch {
-		case stopped(budget, err) || errors.Is(err, ErrTokenRejected):
+		case stopped(budget, err) || errors.Is(err, githubapi.ErrTokenRejected):
 			return false, m.failed(ctx, budget, r, err, m.now())
 		case errors.As(err, &se) && (se.Code == 404 || se.Code == 410), errors.As(err, &me):
 			return m.listFailed(ctx, budget, r, err, m.now(), checked)

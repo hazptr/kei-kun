@@ -719,7 +719,7 @@ func TestLookupBudget(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
 	h.synced()
-	h.c.liveTimeout = 50 * time.Millisecond
+	h.m.lookupTimeout = 50 * time.Millisecond
 	release := make(chan struct{})
 	inFlight := make(chan struct{})
 	var once sync.Once
@@ -956,7 +956,7 @@ func TestLookupContexts(t *testing.T) {
 	if got := h.m.live.givenUpCount(); got != 0 {
 		t.Errorf("a cancelled caller counted as given up: %d", got)
 	}
-	h.c.liveTimeout = time.Nanosecond
+	h.m.lookupTimeout = time.Nanosecond
 	if _, ok, err := h.m.Lookup(h.ctx, appRepo, 9); ok || err != nil {
 		t.Errorf("timed-out lookup = %v, %v", ok, err)
 	}

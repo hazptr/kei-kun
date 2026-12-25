@@ -55,6 +55,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/gwwatch"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
@@ -668,7 +669,7 @@ func extlookupModule(fb *featureBuild, d featureDeps) built {
 // publishes the open issues by extension to d.issues.
 func githubModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature("github", d.set.github.problems, func(out discordOut) core.Module {
-		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
+		gc := githubapi.NewClient(d.cfg.GitHubToken, version, time.Now)
 		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Members: d.members, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
 		return github.New(github.Deps{
 			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: gc, Token: d.cfg.GitHubToken, Catalog: d.idx,

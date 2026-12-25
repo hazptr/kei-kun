@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // /issue search (ADR 0011 §7). Command and option names are also the interaction paths and data
@@ -213,7 +214,7 @@ func (m *Module) itemChoices(ctx context.Context, s *Settings, data discord.Auto
 	if !ok {
 		return []discord.AutocompleteChoice{}, nil
 	}
-	var items []Item
+	var items []githubapi.Item
 	var repoID int64
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
@@ -244,7 +245,7 @@ func (m *Module) itemChoices(ctx context.Context, s *Settings, data discord.Auto
 // itemChoice is it as a choice: its number, state and title (the text rule, no markdown: Discord
 // shows a choice's name as typed) in at most 100 units, value `<repo_id>#<number>` (at most 30
 // characters: 19 digits, "#" and 10).
-func itemChoice(repoID int64, it *Item) discord.AutocompleteChoice {
+func itemChoice(repoID int64, it *githubapi.Item) discord.AutocompleteChoice {
 	head := msgChoice(msgNumber(it.Number).English(), msgState(state(it)).English(), "").English()
 	title := discordfmt.Cut(discordfmt.Plain(it.Title), maxChoiceName-discordfmt.Units(head), func(s string) string { return s })
 	name := msgChoice(msgNumber(it.Number).English(), msgState(state(it)).English(), title).English()
@@ -327,9 +328,9 @@ func findRow(rows []repoRow, repo string) *repoRow {
 // second result is the total of matches, else 0.
 func find(ctx context.Context, q db.DBTX, guild snowflake.ID, r *repoRow, query string, states []string, limit int,
 	count bool,
-) ([]Item, int, error) {
+) ([]githubapi.Item, int, error) {
 	name := displayName(r.Repo, r.FullName)
-	var items []Item
+	var items []githubapi.Item
 	p := matchParams{guild: db.ID64(guild), repo: r.Repo, states: states, limit: clamp32(limit), count: count}
 	if n, ok := parseNumber(query); ok {
 		ref, held, err := getRef(ctx, q, guild, r, n)
@@ -412,9 +413,9 @@ func recentMatches(ctx context.Context, q db.DBTX, p *matchParams) ([]queries.Se
 	return rows, total, err //nolint:wrapcheck // wrapped by find
 }
 
-// storedItemOf is a stored row as an Item of the repository named name.
-func storedItemOf(name string, r *queries.SearchItemsRow) Item {
-	it := Item{
+// storedItemOf is a stored row as an item of the repository named name.
+func storedItemOf(name string, r *queries.SearchItemsRow) githubapi.Item {
+	it := githubapi.Item{
 		Number: int(r.Number), Title: r.Title, State: r.State, StateReason: r.StateReason, IsPR: r.IsPr,
 		Merged: r.Merged, Draft: r.Draft, Author: r.Author, URL: itemURL(name, int(r.Number), r.IsPr),
 		Labels: r.Labels, Comments: int(r.Comments), Created: r.CreatedAt, Updated: r.UpdatedAt,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
@@ -85,7 +86,7 @@ func fixedHealth(t *testing.T) (on, trial, bad core.Health) {
 // repositoriesHealth is the health of a repository in each state.
 func repositoriesHealth(now time.Time) core.Health {
 	next := now.Add(time.Hour)
-	in := &indexState{rate: &Rate{Limit: 5000, Remaining: 4210, Reset: next}, resyncs: map[string]resyncFail{
+	in := &indexState{rate: &githubapi.Rate{Limit: 5000, Remaining: 4210, Reset: next}, resyncs: map[string]resyncFail{
 		"example-org/check": {n: 3, reason: "HTTP 503", next: next, since: now.Add(-25 * time.Hour)},
 	}}
 	var confs []Repository

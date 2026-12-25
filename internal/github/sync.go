@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // The index's schedule (ADR 0011 §5, §11).
@@ -207,8 +208,8 @@ func (m *Module) check(ctx, budget context.Context, r *repoRow, checked map[stri
 	got, err := m.client.Repo(budget, r.Repo, r.RepoID)
 	now := m.now()
 	if err != nil {
-		var se *StatusError
-		var me *MovedError
+		var se *githubapi.StatusError
+		var me *githubapi.MovedError
 		switch {
 		case errors.As(err, &se) && se.Code == 404:
 			return false, m.checked(ctx, r, stateNotFound, now, checked)
@@ -350,10 +351,10 @@ func (m *Module) backfill(ctx, budget context.Context, t target, checked map[str
 // repository failing: a rel="next" link the client refused, or a 400 or 422 to a stored cursor,
 // or a 404 to one after this run's check found the repository.
 func refusedCursor(err error, r *repoRow, checked map[string]bool) bool {
-	if errors.Is(err, ErrNext) {
+	if errors.Is(err, githubapi.ErrNext) {
 		return true
 	}
-	var se *StatusError
+	var se *githubapi.StatusError
 	if r.Cursor == "" || !errors.As(err, &se) {
 		return false
 	}
@@ -423,7 +424,7 @@ func (m *Module) poll(ctx, budget context.Context, t target, checked map[string]
 // since. A full page ending on since without a next link ends the poll. The page's ETag is kept
 // only for a first page that is also the last with since unchanged: any other ETag would let a
 // later 304 hide pages after the first.
-func advance(r *repoRow, page *Page, since time.Time, first bool, size int) (more bool, next string) {
+func advance(r *repoRow, page *githubapi.Page, since time.Time, first bool, size int) (more bool, next string) {
 	n := len(page.Items)
 	full := n >= size
 	switch {
@@ -448,12 +449,12 @@ func advance(r *repoRow, page *Page, since time.Time, first bool, size int) (mor
 // list requests one issues page at u, conditional on etag. A page over 16 MiB is asked for again
 // with per_page halved, down to minPerPage, before it counts as a failure. size is the per_page
 // of the page returned.
-func (m *Module) list(ctx, budget context.Context, r *repoRow, u, etag string) (Page, int, error) {
+func (m *Module) list(ctx, budget context.Context, r *repoRow, u, etag string) (githubapi.Page, int, error) {
 	size := perPageOf(u, m.perPage)
 	for {
 		page, err := m.client.Issues(budget, u, etag)
-		if !errors.Is(err, ErrTooLarge) || size <= m.minPerPage {
-			return page, size, err
+		if !errors.Is(err, githubapi.ErrTooLarge) || size <= m.minPerPage {
+			return page, size, err //nolint:wrapcheck // its fixed text is what last_error and health show
 		}
 		size = max(size/2, m.minPerPage)
 		m.log.InfoContext(ctx, "page too large", slog.String("repo", r.Repo), slog.Int("per_page", size))
@@ -500,7 +501,7 @@ func (m *Module) listQuery(direction string, since *time.Time) url.Values {
 
 // stored are page items as stored, form fields parsed with labels, one per number (the latest
 // updated, a page listing one twice); items the table can't hold are left out.
-func (m *Module) stored(items []Item, labels []string) []storedItem {
+func (m *Module) stored(items []githubapi.Item, labels []string) []storedItem {
 	out := make([]storedItem, 0, len(items))
 	at := make(map[int]int, len(items))
 	for i := range items {
@@ -612,8 +613,8 @@ func dataError(err error) (string, bool) {
 func (m *Module) listFailed(ctx, budget context.Context, r *repoRow, err error, now time.Time,
 	checked map[string]bool,
 ) (bool, error) {
-	var se *StatusError
-	var me *MovedError
+	var se *githubapi.StatusError
+	var me *githubapi.MovedError
 	switch {
 	case errors.As(err, &se) && se.Code == 410:
 		m.setState(ctx, r, stateIssuesDisabled, now)
@@ -643,7 +644,7 @@ func (m *Module) setState(ctx context.Context, r *repoRow, state repoState, now 
 // rate limit or a timeout behind a live lookup is no failure of the repository: errStop. Nor is
 // a 401: the token is rejected, which stops every sync (§3).
 func (m *Module) failed(ctx, budget context.Context, r *repoRow, err error, now time.Time) error {
-	if errors.Is(err, ErrTokenRejected) {
+	if errors.Is(err, githubapi.ErrTokenRejected) {
 		m.reject(ctx)
 		return errStop
 	}
@@ -657,8 +658,8 @@ func (m *Module) failed(ctx, budget context.Context, r *repoRow, err error, now 
 // or the job's context ran out, GitHub's rate limit or a reserve holds requests, or a request
 // timed out waiting behind a live lookup.
 func stopped(budget context.Context, err error) bool {
-	var rl *RateLimitError
-	return budget.Err() != nil || errors.As(err, &rl) || errors.Is(err, ErrQueued)
+	var rl *githubapi.RateLimitError
+	return budget.Err() != nil || errors.As(err, &rl) || errors.Is(err, githubapi.ErrQueued)
 }
 
 // record stores a failure of r with reason and its backoff.

@@ -15,8 +15,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
+	"github.com/hazptr/kei-kun/internal/githubapi"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // repoState is a repository's state as the check and the issues list found it (ADR 0011 §5).
@@ -217,7 +218,7 @@ type storedItem struct {
 // toStored is it as stored: its form field parsed from the body with labels (the body itself is
 // dropped), NULs removed (Postgres refuses them in text), counts and the state kept in the
 // columns' range. false for an item the table can't hold: a number outside 1 to 2³¹−1.
-func toStored(it *Item, labels []string) (storedItem, bool) {
+func toStored(it *githubapi.Item, labels []string) (storedItem, bool) {
 	if it.Number < 1 || it.Number > math.MaxInt32 {
 		return storedItem{}, false
 	}
