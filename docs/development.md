@@ -358,6 +358,9 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Change a record | Clean the input and collect every refusal; then one transaction checks the limits and the version, and writes. | [`clean`](../internal/autoresp/rules.go), [`create`](../internal/autoresp/rules.go), [`change`](../internal/autoresp/rules.go) |
 | Keep a copy in memory | One writer. Reload after the commit, on a context the browser can't cancel. | [`write`](../internal/autoresp/autoresp.go), [`load`](../internal/autoresp/autoresp.go) |
 | Serve a page | Typed routes under `r.Need`. The errors turn into a status in one place. | [`API`](../internal/autoresp/section.go), [`answer`](../internal/autoresp/section.go) |
+| Read a request | `webapi`'s readers: `Params`, `Once`, `Limit`, `Text`, `ID`, `IDs`, `Range` for the query, `PathID` and `PathNumber` for the path, `Changer` for who makes a change. | [`parseCaseFilter`](../internal/mod/section.go), [`changer`](../internal/tags/section.go) |
+| Take an upload | `webapi.Raw`, the form read by `webapi.ReadForm`, `ReadPart` and `ReadFlag`. The handler returns its error like a typed one. | [`importTags`](../internal/tags/io.go), [`read`](../internal/tags/io.go) |
+| Allow a slow route | `r.Need(cap).Within(limit)`. | [`API`](../internal/emoji/section.go) |
 | Declare access | Capabilities and scopes as static lists. | [`Capabilities`](../internal/sticky/access.go) |
 | Report health | A `core.Health` with problems, figures and queues. | [`Health`](../internal/autoresp/autoresp.go) |
 | Declare what it keeps about people | `core.Privacy` with every table. | [`Privacy`](../internal/sticky/privacy.go) |
@@ -468,7 +471,9 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
 - A handler returns a value, sent as JSON, or an error. A `*webapi.Error` is shown as it is; anything else is a logged
   `500`. An empty list is `[]`, never `null`. Unknown fields in a body are refused.
 - A handler that changes something calls `webapi.SetAuditSummary` with one line for its audit row.
-- `Raw` is for files and streams, with its own body limit and time limit (`RawOpts`). Its writer supports `Flush`. A panic after part of an answer is
+- A request has 15 s; `r.Need(cap).Within(limit)` gives routes another limit.
+- `Raw` is for files, uploads and streams, with its own body limit and time limit (`RawOpts`). It writes its own answer, or
+  returns an error before it wrote anything, which is answered like any other route's. Its writer supports `Flush`. A panic after part of an answer is
   out drops the connection, so a client never takes half an answer for a whole one.
 - The types go in the package's `api.go`, listed in `tygo.yaml`. `make generate` writes them for the web app to
   `web/src/api/gen/`. Their comments are the reference for the API.
@@ -476,7 +481,8 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
 **Lists** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3) answer a `webapi.Page`, newest first.
 
 - They page by key, never by offset: `webapi.Cursor` makes `next` from the last row, `webapi.DecodeCursor` reads it back.
-- `webapi.Limit` reads the page size (50, at most 100), `webapi.Text` a search text, and `webapi.Params` refuses any other parameter.
+- `webapi.Limit` reads the page size (50, at most 100), `webapi.Text` a search text, `webapi.ID` and `webapi.IDs` IDs, and
+  `webapi.Range` a `from` and a `to`. `webapi.Params` refuses any other parameter, `webapi.Once` one given twice.
 - Names come from the `people` resolver, in a `people` map beside the items.
 - Queries run inside `db.Read`: a read-only transaction with 2 s for a statement. One that runs out of time is `422`
   `too_broad`.
@@ -829,8 +835,9 @@ own namespace (`msgRangeTooLong(days)` in `modlog.json`). A code a feature defin
 wire contract: a message may be reworded or get another ID.
 
 ```go
-return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound} // Not found.
-return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam("from")}
+return webapi.NotFound() // Not found.
+return webapi.BadParam("from")
+return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgEditStale()}
 ```
 
 A section's test writes an envelope with a printer, `webapi.WriteError(w,

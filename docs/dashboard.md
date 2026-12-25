@@ -487,9 +487,9 @@ filter when its time and its order in the log differ.
 | Limit | Default | Per route |
 |---|---|---|
 | Request body | 64 KB (`413` `too_large`) | `RawOpts.BodyLimit` |
-| Request context | 15 s (`503` `timeout` when a handler returns the deadline) | `RawOpts.Timeout` |
-| Reading the request | 15 s (`http.Server` `ReadTimeout`; headers 5 s, at most 16 KB) | `RawOpts.Timeout` |
-| Writing the response | 30 s (`http.Server` `WriteTimeout`) | `RawOpts.Timeout` plus 5 s |
+| Request context | 15 s (`503` `timeout` when a handler returns the deadline, or a shutdown ended its work) | `Router.Within`, `RawOpts.Timeout` |
+| Reading the request | 15 s (`http.Server` `ReadTimeout`; headers 5 s, at most 16 KB) | the same |
+| Writing the response | 30 s (`http.Server` `WriteTimeout`) | the same, plus 5 s |
 | Shutdown | 5 s for requests in flight, then their connections close | none |
 | Requests per signed-in member | 240 reads and 30 changes a minute ([rate limits](#sessions-and-access)) | `RawOpts.Files`: 600 file downloads a minute instead of reads |
 
