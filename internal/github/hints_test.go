@@ -965,14 +965,14 @@ func TestHintsThreadQueuedTwice(t *testing.T) {
 }
 
 // TestHintsTrial: trial posts and stores nothing, takes the in-memory limits, logs each
-// would-be hint and shows the last 5 in health, newest first.
+// would-be hint and counts them in health.
 func TestHintsTrial(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	s := h.set.Current()
 	s.Hints = HintsTrial
 	h.set.set(s)
-	if f := healthFigure(h.m, "Would hint"); f != "None yet" {
+	if f := healthFigure(h.m, "Would hint"); f != "0" {
 		t.Errorf("Would hint = %q", f)
 	}
 	h.post(hintMsg(1, hintThread, 1215000000000000801, "Example Scans is broken"))
@@ -996,16 +996,8 @@ func TestHintsTrial(t *testing.T) {
 		len(got[0].Detail.Links) != 3 || got[0].Detail.Links[0].Text != "example-org/app#5" {
 		t.Errorf("shadow log %+v", got)
 	}
-	want := fmt.Sprintf("example-org/app#3 <https://discord.com/channels/%d/9001>; "+
-		"example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/%d/9011>", testGuild, testGuild)
-	if got := healthFigure(h.m, "Would hint"); got != want {
-		t.Errorf("Would hint = %q, want %q", got, want)
-	}
-	for i := range 6 {
-		h.post(hintMsg(snowflake.ID(10+i), hintThread, snowflake.ID(1215000000000000810+i), "Fourth Source"))
-	}
-	if got := strings.Count(healthFigure(h.m, "Would hint"), "https://"); got != maxTrialShown {
-		t.Errorf("%d would-be hints shown, want %d", got, maxTrialShown)
+	if got := healthFigure(h.m, "Would hint"); got != "2" {
+		t.Errorf("Would hint = %q, want 2", got)
 	}
 	if got := healthFigure(h.m, "Sent"); got != "0" {
 		t.Errorf("Hints sent = %q", got)

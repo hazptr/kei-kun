@@ -98,6 +98,13 @@ func (h *syncHarness) row(repo string) repoRow {
 	return repoRow{}
 }
 
+// ref is item number of repo as replies show it.
+func (h *syncHarness) ref(repo string, number int) (Ref, bool, error) {
+	h.t.Helper()
+	r := h.row(repo)
+	return getRef(h.ctx, h.m.pool, testGuild, &r, number)
+}
+
 func (h *syncHarness) count(sql string, args ...any) int {
 	h.t.Helper()
 	var n int
@@ -427,8 +434,8 @@ func TestSyncNotFound(t *testing.T) {
 	}
 	since := *r.StateSince
 	// Kept, not used.
-	if _, ok, err := h.m.storedRef(h.ctx, appRepo, 1); err != nil || ok {
-		t.Errorf("storedRef in not_found = %v, %v", ok, err)
+	if _, ok, err := h.ref(appRepo, 1); err != nil || ok {
+		t.Errorf("ref in not_found = %v, %v", ok, err)
 	}
 	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "example-org/app: Not found. Check the name" {
 		t.Errorf("health = %+v", got)
@@ -465,7 +472,7 @@ func TestSyncIssuesDisabled(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 	since := *r.StateSince
-	if _, ok, _ := h.m.storedRef(h.ctx, appRepo, 1); ok {
+	if _, ok, _ := h.ref(appRepo, 1); ok {
 		t.Errorf("rows used while issues are disabled")
 	}
 	// Nothing until the hourly check, then the check and one list, which keep the state.
@@ -516,7 +523,7 @@ func TestSyncRecoveryResumesFromSince(t *testing.T) {
 	if r := h.row(appRepo); r.State != stateOK || !r.Since.Equal(at(8)) || h.items(appRepo) != 8 {
 		t.Errorf("after recovery: %+v, %d items", r, h.items(appRepo))
 	}
-	if _, ok, _ := h.m.storedRef(h.ctx, appRepo, 1); !ok {
+	if _, ok, _ := h.ref(appRepo, 1); !ok {
 		t.Errorf("rows not used after recovery")
 	}
 }
@@ -526,7 +533,7 @@ func TestSyncRenamed(t *testing.T) {
 	h := newSyncHarness(t)
 	h.gh.put(appID, ghItem{number: 1, title: "Issue", updated: at(1)}, ghItem{number: 2, title: "PR", pr: true, updated: at(2)})
 	h.run(0)
-	ref, ok, err := h.m.storedRef(h.ctx, appRepo, 2)
+	ref, ok, err := h.ref(appRepo, 2)
 	if err != nil || !ok || ref.Repo != "example-org/app" || ref.Item.URL != "https://github.com/example-org/app/pull/2" {
 		t.Errorf("ref before the rename = %+v, %v, %v", ref, ok, err)
 	}
@@ -555,7 +562,7 @@ func TestSyncRenamed(t *testing.T) {
 		number int
 		url    string
 	}{{1, "https://github.com/Example-Org/App-Two/issues/1"}, {2, "https://github.com/Example-Org/App-Two/pull/2"}} {
-		ref, ok, err := h.m.storedRef(h.ctx, appRepo, tt.number)
+		ref, ok, err := h.ref(appRepo, tt.number)
 		if err != nil || !ok || ref.Repo != "Example-Org/App-Two" || ref.Item.URL != tt.url {
 			t.Errorf("ref #%d = %+v, %v, %v", tt.number, ref, ok, err)
 		}
@@ -629,7 +636,7 @@ func TestSyncRemovedRepository(t *testing.T) {
 	if n := h.count(`SELECT count(*) FROM github_hint_threads`); n != 0 {
 		t.Errorf("%d hint rows kept", n)
 	}
-	if ref, ok, err := h.m.storedRef(h.ctx, "example-org/extensions", 1); err != nil || !ok || ref.Item.Title != "Ext" {
+	if ref, ok, err := h.ref("example-org/extensions", 1); err != nil || !ok || ref.Item.Title != "Ext" {
 		t.Errorf("the other repository's item = %+v, %v, %v", ref, ok, err)
 	}
 }
@@ -847,6 +854,55 @@ func TestSyncCursorAcrossRestart(t *testing.T) {
 	}
 }
 
+// A cursor an older version stored by name still ends in a complete index.
+func TestSyncCursorByName(t *testing.T) {
+	t.Parallel()
+	h := newSyncHarness(t)
+	h.gh.put(appID, seven()...)
+	h.stopAfter(2)
+	h.run(0)
+	if _, err := h.m.pool.Exec(h.ctx, `UPDATE github_repos SET backfill_cursor = replace(backfill_cursor, '/repositories/5/', '/repos/example-org/app/')`); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	if r := h.row(appRepo); !strings.Contains(r.Cursor, "/repos/example-org/app/issues?") {
+		t.Fatalf("cursor = %q", r.Cursor)
+	}
+	h.run(syncEvery)
+	if r := h.row(appRepo); r.Cursor != "" || r.Capped || r.Restarted || r.Failures != 0 || !r.Since.Equal(at(7)) || h.items(appRepo) != 7 {
+		t.Errorf("row = %+v, %d items", r, h.items(appRepo))
+	}
+}
+
+// TestSyncRequests: every request of a repository's first runs, and none in a run with nothing due.
+func TestSyncRequests(t *testing.T) {
+	t.Parallel()
+	h := newSyncHarness(t)
+	h.gh.put(appID, seven()[:3]...)
+	list := func(q string) string { return "/repositories/5/issues?" + q }
+	const (
+		newest = "direction=desc&per_page=2&sort=updated&state=all"
+		since  = "direction=asc&per_page=2&since=2026-11-01T00%3A03%3A00Z&sort=updated&state=all"
+	)
+	for _, tt := range []struct {
+		name string
+		wait time.Duration
+		want []string
+	}{
+		{"check and backfill", 0, []string{"/repos/example-org/app", list(newest), list("direction=desc&page=2&per_page=2&sort=updated&state=all")}},
+		{"poll and open resync", syncEvery, []string{list(since), list("per_page=2&state=open"), list("page=2&per_page=2&state=open")}},
+		{"nothing due", syncEvery, nil},
+		{"poll", pollEvery, []string{list(since)}},
+		{"daily check", checkEvery, []string{"/repos/example-org/app", list(since)}},
+	} {
+		n := len(h.gh.requests())
+		h.run(tt.wait)
+		if got := h.requestsSince(n); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestSyncExactlyMaxPages(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
@@ -1032,7 +1088,7 @@ func TestSyncMovedHidesRows(t *testing.T) {
 	if r := h.row(appRepo); r.State != stateMoved || r.RepoID != appID || h.items(appRepo) != 7 {
 		t.Fatalf("row = %+v, %d items", r, h.items(appRepo))
 	}
-	if _, ok, _ := h.m.storedRef(h.ctx, appRepo, 1); ok {
+	if _, ok, _ := h.ref(appRepo, 1); ok {
 		t.Errorf("rows used while moved")
 	}
 	h.run(keepFor - time.Minute)

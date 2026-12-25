@@ -168,12 +168,13 @@ func (s *Settings) fixedDays() int {
 	return s.HintFixedDays
 }
 
-// referencesIn reports whether references are answered in ch, a thread's parent being parent (0
-// for none): anywhere with reference_scope all, else in reference_channels and the threads under
-// them. The one rule for the replies and health.
-func (s *Settings) referencesIn(ch, parent snowflake.ID) bool {
-	return s.ReferenceScope == ReferencesAll || slices.Contains(s.ReferenceChannels, ch) ||
-		(parent != 0 && slices.Contains(s.ReferenceChannels, parent))
+// repository is the record of the repository with key repo; false when it isn't configured.
+func (s *Settings) repository(repo string) (Repository, bool) {
+	i := slices.IndexFunc(s.Repositories, func(r Repository) bool { return r.Repo == repo })
+	if i < 0 {
+		return Repository{}, false
+	}
+	return s.Repositories[i], true
 }
 
 // DefaultSettings are the defaults: no repositories, so nothing is requested.

@@ -20,7 +20,7 @@ import (
 )
 
 // /issue search (ADR 0011 §7). Command and option names are also the interaction paths and data
-// keys; descriptions and choice names are localised with the module's i18n slice.
+// keys.
 const (
 	cmdIssue       = "issue"
 	cmdIssueDesc   = "GitHub issues and pull requests"
@@ -107,7 +107,7 @@ func (m *Module) slashSearch(data discord.SlashCommandInteractionData, e *handle
 	if !m.searching(&s) {
 		return respond(e, ephemeralText(msgOff()), "answer /issue search off")
 	}
-	conf, ok := pickRepo(configured(&s), data.String(optRepo))
+	conf, ok := pickRepo(s.Repositories, data.String(optRepo))
 	if !ok {
 		return respond(e, ephemeralText(msgUnknownRepo()), "refuse /issue search")
 	}
@@ -145,7 +145,7 @@ func (m *Module) answer(ctx context.Context, q db.DBTX, s *Settings, conf Reposi
 	if err != nil {
 		return discord.MessageCreate{}, false, err
 	}
-	ref, held, err := chosen(ctx, q, m.guild, configured(s), rows, query)
+	ref, held, err := chosen(ctx, q, m.guild, s, rows, query)
 	if err != nil {
 		return discord.MessageCreate{}, false, err
 	}
@@ -153,7 +153,7 @@ func (m *Module) answer(ctx context.Context, q db.DBTX, s *Settings, conf Reposi
 		return ItemReply(ref, s.EmbedImage), true, nil
 	}
 	row := findRow(rows, conf.Repo)
-	if row == nil || !inUse(row) {
+	if row == nil || !row.inUse() {
 		return SearchReply(displayName(conf.Repo, ""), nil, 0), false, nil
 	}
 	items, total, err := find(ctx, q, m.guild, row, query, states, maxListItems, true)
@@ -166,28 +166,19 @@ func (m *Module) answer(ctx context.Context, q db.DBTX, s *Settings, conf Reposi
 // chosen is the item a choice's value (repo_id#n) names, when its repository is configured, its
 // rows are in use and the index holds it. A removed repository's row lives until the next sync
 // run, so the configured keys decide.
-func chosen(ctx context.Context, q db.DBTX, guild snowflake.ID, confs []Repository, rows []repoRow, query string,
+func chosen(ctx context.Context, q db.DBTX, guild snowflake.ID, s *Settings, rows []repoRow, query string,
 ) (Ref, bool, error) {
 	id, n, ok := parseChoice(query)
 	if !ok {
 		return Ref{}, false, nil
 	}
 	for i := range rows {
-		if r := &rows[i]; r.RepoID == id && inUse(r) && isConfigured(confs, r.Repo) {
-			return getRef(ctx, q, guild, r.Repo, n)
+		r := &rows[i]
+		if _, ok := s.repository(r.Repo); ok && r.RepoID == id && r.inUse() {
+			return getRef(ctx, q, guild, r, n)
 		}
 	}
 	return Ref{}, false, nil
-}
-
-// isConfigured reports whether repo is one of confs' keys.
-func isConfigured(confs []Repository, repo string) bool {
-	for _, c := range confs {
-		if c.Repo == repo {
-			return true
-		}
-	}
-	return false
 }
 
 // autocomplete offers repositories for repo and items for query, up to 25 each; none while
@@ -199,7 +190,7 @@ func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
 		var err error
 		switch e.Data.Focused().Name {
 		case optRepo:
-			choices = repoChoices(configured(&s), e.Data.String(optRepo))
+			choices = repoChoices(s.Repositories, e.Data.String(optRepo))
 		case optQuery:
 			choices, err = m.itemChoices(e.Ctx, &s, e.Data)
 		}
@@ -217,7 +208,7 @@ func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
 // `#123 · Open · <title>`, value `<repo_id>#<number>`.
 func (m *Module) itemChoices(ctx context.Context, s *Settings, data discord.AutocompleteInteractionData,
 ) ([]discord.AutocompleteChoice, error) {
-	conf, ok := pickRepo(configured(s), data.String(optRepo))
+	conf, ok := pickRepo(s.Repositories, data.String(optRepo))
 	if !ok {
 		return []discord.AutocompleteChoice{}, nil
 	}
@@ -231,7 +222,7 @@ func (m *Module) itemChoices(ctx context.Context, s *Settings, data discord.Auto
 			return err
 		}
 		row := findRow(rows, conf.Repo)
-		if row == nil || !inUse(row) {
+		if row == nil || !row.inUse() {
 			return nil
 		}
 		repoID = row.RepoID
@@ -318,9 +309,6 @@ func searchStates(opt string) []string {
 	}
 }
 
-// inUse reports whether r's rows are read: checked (an ID stored) and in ok or renamed (§5).
-func inUse(r *repoRow) bool { return r.RepoID != 0 && !r.State.failing() }
-
 // findRow is repo's row in rows, nil when it has none yet.
 func findRow(rows []repoRow, repo string) *repoRow {
 	for i := range rows {
@@ -343,7 +331,7 @@ func find(ctx context.Context, q db.DBTX, guild snowflake.ID, r *repoRow, query 
 	var items []Item
 	p := matchParams{guild: db.ID64(guild), repo: r.Repo, states: states, limit: clamp32(limit), count: count}
 	if n, ok := parseNumber(query); ok {
-		ref, held, err := getRef(ctx, q, guild, r.Repo, n)
+		ref, held, err := getRef(ctx, q, guild, r, n)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -366,7 +354,7 @@ func find(ctx context.Context, q db.DBTX, guild snowflake.ID, r *repoRow, query 
 		return nil, 0, fmt.Errorf("search %s: %w", r.Repo, err)
 	}
 	for i := range rows {
-		items = append(items, searchItem(name, &rows[i]))
+		items = append(items, storedItemOf(name, &rows[i]))
 	}
 	if p.skip != 0 && count {
 		total++
@@ -423,8 +411,8 @@ func recentMatches(ctx context.Context, q db.DBTX, p *matchParams) ([]queries.Se
 	return rows, total, err //nolint:wrapcheck // wrapped by find
 }
 
-// searchItem is a search row as an Item of the repository named name.
-func searchItem(name string, r *queries.SearchItemsRow) Item {
+// storedItemOf is a stored row as an Item of the repository named name.
+func storedItemOf(name string, r *queries.SearchItemsRow) Item {
 	it := Item{
 		Number: int(r.Number), Title: r.Title, State: r.State, StateReason: r.StateReason, IsPR: r.IsPr,
 		Merged: r.Merged, Draft: r.Draft, Author: r.Author, URL: itemURL(name, int(r.Number), r.IsPr),
@@ -475,8 +463,7 @@ func respond(e *handler.CommandEvent, mc discord.MessageCreate, what string) err
 	return nil
 }
 
-// ephemeralText is an ephemeral answer of one message's text, in English until the module's
-// i18n slice.
+// ephemeralText is an ephemeral answer of one message's text, in English.
 func ephemeralText(msg core.Msg) discord.MessageCreate {
 	return discord.MessageCreate{
 		Content: msg.English(), Flags: discord.MessageFlagEphemeral, AllowedMentions: &discord.AllowedMentions{},

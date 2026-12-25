@@ -395,7 +395,7 @@ func TestFixedHintTrial(t *testing.T) {
 		got[0].Detail.Links[0].URL != "https://github.com/example-org/app/issues/3" {
 		t.Errorf("shadow log = %+v", got)
 	}
-	if got := healthFigure(h.m, "Would hint"); !strings.HasPrefix(got, name+" <") {
+	if got := healthFigure(h.m, "Would hint"); got != "1" {
 		t.Errorf("Would hint = %q", got)
 	}
 }

@@ -37,7 +37,7 @@ silent github.hints
   From images: 0
   Dismissed: 0
 [Shadow] ok
-  Would hint: example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/42/9003>
+  Would hint: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == fixed replies: ok
@@ -102,7 +102,7 @@ silent github.hints
   From images: 0
   Dismissed: 0
 [Shadow] ok
-  Would hint: example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/42/9003>
+  Would hint: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == no hints, no extension issues: degraded

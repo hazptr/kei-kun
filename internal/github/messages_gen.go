@@ -322,14 +322,6 @@ func msgHealthNone() core.Msg {
 	}
 }
 
-// msgHealthNoneYet: "None yet"
-func msgHealthNoneYet() core.Msg {
-	return core.Msg{
-		ID:      "github.health.none_yet",
-		Pattern: "None yet",
-	}
-}
-
 // msgHealthRate: "Calls left"
 func msgHealthRate() core.Msg {
 	return core.Msg{

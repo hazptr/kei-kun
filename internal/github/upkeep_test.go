@@ -527,7 +527,7 @@ func TestNegativeCacheBound(t *testing.T) {
 	t.Parallel()
 	l := newLookups()
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	key := func(n int) negKey { return negKey{repo: appRepo, number: n} }
+	key := func(n int) refKey { return refKey{repo: appRepo, number: n} }
 	for i := range negSize {
 		l.absent(key(i), now)
 	}
@@ -585,7 +585,7 @@ func TestSyncTokenRejected(t *testing.T) {
 	if ref, ok, err := h.m.Lookup(h.ctx, appRepo, 3); !ok || err != nil || ref.Item.Number != 3 {
 		t.Errorf("indexed item = %+v, %v, %v", ref, ok, err)
 	}
-	if ref, ok, err := h.m.storedRef(h.ctx, appRepo, 7); !ok || err != nil || ref.Item.Number != 7 {
+	if ref, ok, err := h.ref(appRepo, 7); !ok || err != nil || ref.Item.Number != 7 {
 		t.Errorf("stored item = %+v, %v, %v", ref, ok, err)
 	}
 	// The run 2 minutes in found no probe due; the one 12 hours in sent it, refused.

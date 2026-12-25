@@ -12,6 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 )
 
 // Limits of a reply: Discord's, in UTF-16 code units, and the ADR's (§6, §7, §9).
@@ -31,11 +32,8 @@ const (
 	maxAuthor      = 256                // units of an embed's author line: Discord's limit
 )
 
-// githubURL is the prefix of every link a reply makes; cardURL that of an embed's card image.
-const (
-	githubURL = "https://github.com/"
-	cardURL   = "https://opengraph.githubassets.com/"
-)
+// cardURL is the prefix of an embed's card image.
+const cardURL = "https://opengraph.githubassets.com/"
 
 // State select keys of the catalog's state message.
 const (
@@ -359,7 +357,7 @@ func color(it *Item) int {
 // link is u when a reply may link to it, else "": an https URL on github.com, at most maxURL
 // bytes, of letters, digits and "-._/" only (discordfmt.SafeLink). GitHub's html_url always is
 // one.
-func link(u string) string { return discordfmt.SafeLink(u, githubURL, maxURL) }
+func link(u string) string { return discordfmt.SafeLink(u, ghhttp.Web, maxURL) }
 
 // card is the item's GitHub card image, the one GitHub's own link preview shows:
 // `https://opengraph.githubassets.com/<key>/<owner>/<name>/issues/<n>` (`/pull/<n>` for a pull
@@ -371,7 +369,7 @@ func card(ref *Ref) *discord.EmbedResource {
 		return nil
 	}
 	key := strconv.FormatInt(ref.Item.Updated.Unix(), 10)
-	return &discord.EmbedResource{URL: cardURL + key + "/" + strings.TrimPrefix(u, githubURL)}
+	return &discord.EmbedResource{URL: cardURL + key + "/" + strings.TrimPrefix(u, ghhttp.Web)}
 }
 
 // author is an embed's author line: the repository, through the text rule and cut to

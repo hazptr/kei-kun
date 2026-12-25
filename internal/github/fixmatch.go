@@ -180,7 +180,7 @@ func (v *setView) decide(f *fix, passed bool) {
 	switch {
 	case len(f.packages) > 0: // taken back: its packages are known, and any newer version of them has the change
 		if pkgs := v.returned(f); len(pkgs) > 0 {
-			f.publish(reasonOut, pkgs, v.set.At)
+			f.publish(FixStatusOut, pkgs, v.set.At)
 			return
 		}
 		about = f.pkgs()
@@ -194,7 +194,7 @@ func (v *setView) decide(f *fix, passed bool) {
 	case len(pkgs) > 0:
 		f.publish(reason, pkgs, v.set.At)
 	case slices.ContainsFunc(about, func(p string) bool { return v.several[p] }):
-		f.reason = reasonSeveral
+		f.reason = FixStatusSeveral
 	}
 }
 
@@ -208,7 +208,7 @@ func (f *fix) pkgs() []string {
 }
 
 // publish ties f to the set logged at at.
-func (f *fix) publish(reason fixReason, pkgs []fixPackage, at time.Time) {
+func (f *fix) publish(reason FixStatus, pkgs []fixPackage, at time.Time) {
 	f.state, f.reason, f.packages, f.published = fixPublished, reason, pkgs, at
 }
 
@@ -226,7 +226,7 @@ func (v *setView) returned(f *fix) []fixPackage {
 }
 
 // tie is what the set did to pkgs: published some of them, or else removed them all.
-func (v *setView) tie(pkgs []string) (fixReason, []fixPackage) {
+func (v *setView) tie(pkgs []string) (FixStatus, []fixPackage) {
 	var out, gone []fixPackage
 	for _, p := range pkgs {
 		if o, ok := v.out[p]; ok {
@@ -238,9 +238,9 @@ func (v *setView) tie(pkgs []string) (fixReason, []fixPackage) {
 	}
 	switch {
 	case len(out) > 0:
-		return reasonOut, out
+		return FixStatusOut, out
 	case len(gone) > 0 && len(gone) == len(pkgs):
-		return reasonRemoved, gone
+		return FixStatusRemoved, gone
 	}
 	return "", nil
 }
@@ -252,8 +252,8 @@ func stillThere(f *fix, listed map[string][]extindex.Listing) []fixPackage {
 	for i := range f.packages {
 		p := &f.packages[i]
 		in := listed[p.Pkg]
-		if f.reason == reasonRemoved && len(in) == 0 ||
-			f.reason == reasonOut && len(in) == 1 && in[0].URL == p.URL && in[0].Code >= p.Code {
+		if f.reason == FixStatusRemoved && len(in) == 0 ||
+			f.reason == FixStatusOut && len(in) == 1 && in[0].URL == p.URL && in[0].Code >= p.Code {
 			out = append(out, *p)
 		}
 	}

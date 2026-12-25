@@ -146,11 +146,8 @@ func TestHeadersAndDecode(t *testing.T) {
 		w.Header().Set("ETag", `W/"abc"`)
 		_, _ = w.Write(gzipped(t, strings.NewReader(itemsJSON)))
 	})
-	u, err := f.c.IssuesURL("example-org/extensions", url.Values{"state": {"all"}, "per_page": {"100"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := f.c.Issues(t.Context(), u, "", 0)
+	u := f.c.IssuesURL(5, url.Values{"state": {"all"}, "per_page": {"100"}})
+	p, err := f.c.Issues(t.Context(), u, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +165,7 @@ func TestHeadersAndDecode(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
 	}
-	if r.URL.Path != "/repos/example-org/extensions/issues" || r.URL.RawQuery != "per_page=100&state=all" {
+	if r.URL.Path != "/repositories/5/issues" || r.URL.RawQuery != "per_page=100&state=all" {
 		t.Errorf("requested %s", r.URL)
 	}
 	if p.ETag != `W/"abc"` || p.NotModified || p.Next != "" || len(p.Items) != 3 {
@@ -198,54 +195,59 @@ func TestConditional(t *testing.T) {
 		w.Header().Set("ETag", `"v1"`)
 		_, _ = io.WriteString(w, "[]")
 	})
-	p, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+	p, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 	if err != nil || p.NotModified || p.ETag != `"v1"` || len(p.Items) != 0 {
 		t.Fatalf("first = %+v, %v", p, err)
 	}
-	p, err = f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), p.ETag, 0)
+	p, err = f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), p.ETag)
 	if err != nil || !p.NotModified || p.ETag != `"v1"` {
 		t.Fatalf("conditional = %+v, %v", p, err)
 	}
 	if got := f.request(t, 1).Header.Get("If-None-Match"); got != `"v1"` {
 		t.Errorf("If-None-Match = %q", got)
 	}
-	_, err = f.c.Issues(t.Context(), f.url("/repos/o/n/issues?bad=1"), "", 0)
+	_, err = f.c.Issues(t.Context(), f.url("/repos/o/n/issues?bad=1"), "")
 	var se *StatusError
 	if !errors.As(err, &se) || se.Code != http.StatusNotModified {
 		t.Errorf("304 to an unconditional request: %v", err)
 	}
 }
 
+// TestRedirects: only a repository's own request follows a 301, and only to its stored ID.
 func TestRedirects(t *testing.T) {
 	t.Parallel()
-	const want = "/repositories/42/issues?state=all"
+	const want = "/repositories/42"
 	tests := []struct {
-		name      string
-		location  func(srv string) string
-		status    int
-		repoID    int64
-		second    bool // the target answers 301 again
-		wantHits  int32
-		wantMoved int64 // RepoID of the MovedError; -1 for none
-		wantCode  int   // StatusError code; 0 for none
+		name     string
+		location func(srv string) string
+		status   int
+		repoID   int64
+		second   bool // the target answers 301 again
+		wantHits int32
+		moved    bool
+		wantCode int // StatusError code; 0 for none
 	}{
-		{"to the stored id", func(s string) string { return s + want }, 301, 42, false, 2, -1, 0},
-		{"relative to the stored id", func(string) string { return want }, 301, 42, false, 2, -1, 0},
-		{"before an id is stored", func(s string) string { return s + want }, 301, 0, false, 1, 42, 0},
-		{"to another id", func(s string) string { return s + "/repositories/43/issues?state=all" }, 301, 42, false, 1, 43, 0},
-		{"to another host", func(string) string { return "https://example.com" + want }, 301, 42, false, 1, 0, 0},
-		{"to another port", func(s string) string { return otherPort(s) + want }, 301, 42, false, 1, 0, 0},
-		{"to another path", func(s string) string { return s + "/repos/x/y/issues?state=all" }, 301, 42, false, 1, 0, 0},
-		{"to another rest", func(s string) string { return s + "/repositories/42/pulls?state=all" }, 301, 42, false, 1, 42, 0},
-		{"to another query", func(s string) string { return s + "/repositories/42/issues?state=open" }, 301, 42, false, 1, 42, 0},
-		{"without the query", func(s string) string { return s + "/repositories/42/issues" }, 301, 42, false, 1, 42, 0},
-		{"to an escaped slash", func(s string) string { return s + "/repositories/42%2Fissues?state=all" }, 301, 42, false, 1, 0, 0},
-		{"to an escaped letter", func(s string) string { return s + "/repositories/42/%69ssues?state=all" }, 301, 42, false, 1, 0, 0},
-		{"with a fragment", func(s string) string { return s + want + "#frag" }, 301, 42, false, 1, 0, 0},
-		{"to a leading-zero id", func(s string) string { return s + "/repositories/042/issues?state=all" }, 301, 42, false, 1, 0, 0},
-		{"a second 301", func(s string) string { return s + want }, 301, 42, true, 2, 42, 0},
-		{"302 not followed", func(s string) string { return s + want }, 302, 42, false, 1, -1, 302},
-		{"307 not followed", func(s string) string { return s + want }, 307, 42, false, 1, -1, 307},
+		{"to the stored id", func(s string) string { return s + want }, 301, 42, false, 2, false, 0},
+		{"relative to the stored id", func(string) string { return want }, 301, 42, false, 2, false, 0},
+		{"before an id is stored", func(s string) string { return s + want }, 301, 0, false, 1, true, 0},
+		{"nowhere", func(string) string { return "" }, 301, 42, false, 1, true, 0},
+		{"nowhere, before an id is stored", func(string) string { return "" }, 301, 0, false, 1, true, 0},
+		{"to another id", func(s string) string { return s + "/repositories/43" }, 301, 42, false, 1, true, 0},
+		{"to a longer id", func(s string) string { return s + "/repositories/421" }, 301, 42, false, 1, true, 0},
+		{"to another host", func(string) string { return "https://example.com" + want }, 301, 42, false, 1, true, 0},
+		{"to another port", func(s string) string { return otherPort(s) + want }, 301, 42, false, 1, true, 0},
+		{"to plain http", func(s string) string { return strings.Replace(s, "https:", "http:", 1) + want }, 301, 42, false, 1, true, 0},
+		{"with user info", func(s string) string { return strings.Replace(s, "https://", "https://u:p@", 1) + want }, 301, 42, false, 1, true, 0},
+		{"to another path", func(s string) string { return s + "/repos/x/y" }, 301, 42, false, 1, true, 0},
+		{"to another rest", func(s string) string { return s + want + "/issues" }, 301, 42, false, 1, true, 0},
+		{"to another query", func(s string) string { return s + want + "?state=open" }, 301, 42, false, 1, true, 0},
+		{"to an escaped slash", func(s string) string { return s + "/repositories%2F42" }, 301, 42, false, 1, true, 0},
+		{"to an escaped letter", func(s string) string { return s + "/%72epositories/42" }, 301, 42, false, 1, true, 0},
+		{"with a fragment", func(s string) string { return s + want + "#frag" }, 301, 42, false, 1, true, 0},
+		{"to a leading-zero id", func(s string) string { return s + "/repositories/042" }, 301, 42, false, 1, true, 0},
+		{"a second 301", func(s string) string { return s + want }, 301, 42, true, 2, true, 0},
+		{"302 not followed", func(s string) string { return s + want }, 302, 42, false, 1, false, 302},
+		{"307 not followed", func(s string) string { return s + want }, 307, 42, false, 1, false, 307},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -253,35 +255,35 @@ func TestRedirects(t *testing.T) {
 			f := newFake(t, func(_ *fake, w http.ResponseWriter, r *http.Request, base string) {
 				switch {
 				case strings.HasPrefix(r.URL.Path, "/repos/"):
-					w.Header().Set("Location", tt.location(base))
+					if loc := tt.location(base); loc != "" {
+						w.Header().Set("Location", loc)
+					}
 					w.WriteHeader(tt.status)
 				case tt.second:
 					w.Header().Set("Location", base+want)
 					w.WriteHeader(http.StatusMovedPermanently)
-				case r.Header.Get("If-None-Match") == `"v1"`:
-					w.WriteHeader(http.StatusNotModified)
 				default:
-					_, _ = io.WriteString(w, "[]")
+					_, _ = io.WriteString(w, `{"id": 42, "full_name": "o/renamed", "private": false}`)
 				}
 			})
-			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?state=all"), "", tt.repoID)
-			if got := f.hits.Load(); got != tt.wantHits {
-				t.Errorf("hits = %d, want %d", got, tt.wantHits)
+			got, err := f.c.Repo(t.Context(), "o/n", tt.repoID)
+			if hits := f.hits.Load(); hits != tt.wantHits {
+				t.Errorf("hits = %d, want %d", hits, tt.wantHits)
 			}
 			var me *MovedError
 			var se *StatusError
 			switch {
-			case tt.wantMoved >= 0:
-				if !errors.As(err, &me) || me.RepoID != tt.wantMoved {
-					t.Errorf("err = %v (%+v), want moved to %d", err, me, tt.wantMoved)
+			case tt.moved:
+				if !errors.As(err, &me) {
+					t.Errorf("err = %v, want moved", err)
 				}
 			case tt.wantCode != 0:
 				if !errors.As(err, &se) || se.Code != tt.wantCode {
 					t.Errorf("err = %v, want HTTP %d", err, tt.wantCode)
 				}
 			default:
-				if err != nil {
-					t.Fatal(err)
+				if err != nil || got.FullName != "o/renamed" {
+					t.Fatalf("Repo = %+v, %v", got, err)
 				}
 				r := f.request(t, 1)
 				if got := r.Header.Get("Authorization"); got != "Bearer tok" {
@@ -290,13 +292,29 @@ func TestRedirects(t *testing.T) {
 				if r.URL.String() != want {
 					t.Errorf("followed to %s", r.URL)
 				}
-				// The ETag goes along: the target is the same resource.
-				p, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?state=all"), `"v1"`, tt.repoID)
-				if err != nil || !p.NotModified || f.request(t, 3).Header.Get("If-None-Match") != `"v1"` {
-					t.Errorf("conditional through the redirect: %+v, %v", p, err)
-				}
 			}
 		})
+	}
+}
+
+// TestListRedirectRefused: a 301 to a list or an item is never followed, not even to its own repository.
+func TestListRedirectRefused(t *testing.T) {
+	t.Parallel()
+	for _, to := range []string{"/repositories/42", "/repositories/42/issues", "/repositories/42/issues/7", "/repositories/43/issues/7"} {
+		f := newFake(t, func(_ *fake, w http.ResponseWriter, _ *http.Request, base string) {
+			w.Header().Set("Location", base+to)
+			w.WriteHeader(http.StatusMovedPermanently)
+		})
+		var me *MovedError
+		if _, err := f.c.Issues(t.Context(), f.url("/repositories/42/issues"), ""); !errors.As(err, &me) {
+			t.Errorf("list to %s: %v", to, err)
+		}
+		if _, err := f.c.Issue(t.Context(), Live, 42, 7); !errors.As(err, &me) {
+			t.Errorf("item to %s: %v", to, err)
+		}
+		if n := f.hits.Load(); n != 2 {
+			t.Errorf("to %s: %d requests, want 2", to, n)
+		}
 	}
 }
 
@@ -311,41 +329,36 @@ func TestNextLink(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
-		path    string // requested
 		link    func(srv string) string
-		repoID  int64
 		want    bool // followed
 		wantErr bool
 	}{
-		{"none", "/repos/o/n/issues", func(string) string { return "" }, 42, false, false},
-		{"own path", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o/n/issues?page=2>; rel="next"` }, 42, true, false},
-		{"stored id path", "/repos/o/n/issues", func(s string) string {
+		{"none", func(string) string { return "" }, false, false},
+		{"own path", func(s string) string {
 			return "<" + s + `/repositories/42/issues?after=Y3Vy%3D&page=2>; rel="next", <` + s + `/repositories/42/issues?page=1>; rel="prev"`
-		}, 42, true, false},
-		{"prev first", "/repos/o/n/issues", func(s string) string {
+		}, true, false},
+		{"prev first", func(s string) string {
 			return "<" + s + `/x>; rel="prev", <` + s + `/repositories/42/issues?page=3>; rel="next"`
-		}, 42, true, false},
-		{"rel list", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o/n/issues?page=2>; rel="last next"` }, 42, true, false},
-		{"cursor on the id path", "/repositories/42/issues", func(s string) string { return "<" + s + `/repositories/42/issues?page=3>; rel="next"` }, 42, true, false},
-		{"another id", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repositories/43/issues?page=2>; rel="next"` }, 42, false, true},
-		{"id path without a stored id", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repositories/42/issues?page=2>; rel="next"` }, 0, false, true},
-		{"id path, another rest", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repositories/42/pulls?page=2>; rel="next"` }, 42, false, true},
-		{"another path", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o/other/issues?page=2>; rel="next"` }, 42, false, true},
-		{"another host", "/repos/o/n/issues", func(string) string { return `<https://example.com/repos/o/n/issues?page=2>; rel="next"` }, 42, false, true},
-		{"plain http", "/repos/o/n/issues", func(s string) string {
-			return "<" + strings.Replace(s, "https:", "http:", 1) + `/repos/o/n/issues?page=2>; rel="next"`
-		}, 42, false, true},
-		{"another port", "/repos/o/n/issues", func(s string) string { return "<" + otherPort(s) + `/repos/o/n/issues?page=2>; rel="next"` }, 42, false, true},
-		{"escaped slash in the name", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o%2Fn/issues?page=2>; rel="next"` }, 42, false, true},
-		{"escaped slash after the id", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repositories/42%2Fissues?page=2>; rel="next"` }, 42, false, true},
-		{"escaped letter", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o/n/%69ssues?page=2>; rel="next"` }, 42, false, true},
-		{"fragment", "/repos/o/n/issues", func(s string) string { return "<" + s + `/repos/o/n/issues?page=2#frag>; rel="next"` }, 42, false, true},
-		{"too long", "/repos/o/n/issues", func(s string) string {
-			return "<" + s + `/repos/o/n/issues?after=` + strings.Repeat("a", maxNext) + `>; rel="next"`
-		}, 42, false, true},
-		{"user info", "/repos/o/n/issues", func(s string) string {
-			return "<" + strings.Replace(s, "https://", "https://u:p@", 1) + `/repos/o/n/issues?page=2>; rel="next"`
-		}, 42, false, true},
+		}, true, false},
+		{"rel list", func(s string) string { return "<" + s + `/repositories/42/issues?page=2>; rel="last next"` }, true, false},
+		{"another id", func(s string) string { return "<" + s + `/repositories/43/issues?page=2>; rel="next"` }, false, true},
+		{"by name", func(s string) string { return "<" + s + `/repos/o/n/issues?page=2>; rel="next"` }, false, true},
+		{"another rest", func(s string) string { return "<" + s + `/repositories/42/pulls?page=2>; rel="next"` }, false, true},
+		{"another host", func(string) string { return `<https://example.com/repositories/42/issues?page=2>; rel="next"` }, false, true},
+		{"plain http", func(s string) string {
+			return "<" + strings.Replace(s, "https:", "http:", 1) + `/repositories/42/issues?page=2>; rel="next"`
+		}, false, true},
+		{"another port", func(s string) string { return "<" + otherPort(s) + `/repositories/42/issues?page=2>; rel="next"` }, false, true},
+		{"escaped slash before the id", func(s string) string { return "<" + s + `/repositories%2F42/issues?page=2>; rel="next"` }, false, true},
+		{"escaped slash after the id", func(s string) string { return "<" + s + `/repositories/42%2Fissues?page=2>; rel="next"` }, false, true},
+		{"escaped letter", func(s string) string { return "<" + s + `/repositories/42/%69ssues?page=2>; rel="next"` }, false, true},
+		{"fragment", func(s string) string { return "<" + s + `/repositories/42/issues?page=2#frag>; rel="next"` }, false, true},
+		{"too long", func(s string) string {
+			return "<" + s + `/repositories/42/issues?after=` + strings.Repeat("a", maxNext) + `>; rel="next"`
+		}, false, true},
+		{"user info", func(s string) string {
+			return "<" + strings.Replace(s, "https://", "https://u:p@", 1) + `/repositories/42/issues?page=2>; rel="next"`
+		}, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -357,7 +370,7 @@ func TestNextLink(t *testing.T) {
 				_, _ = io.WriteString(w, "[]")
 			})
 			link := tt.link(f.srv.URL)
-			p, err := f.c.Issues(t.Context(), f.url(tt.path), "", tt.repoID)
+			p, err := f.c.Issues(t.Context(), f.url("/repositories/42/issues"), "")
 			if tt.wantErr {
 				if !errors.Is(err, ErrNext) {
 					t.Errorf("err = %v, want ErrNext", err)
@@ -410,7 +423,7 @@ func TestRateLimitedResponses(t *testing.T) {
 				w.WriteHeader(tt.status)
 			})
 			now := f.clk.now()
-			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 			var rl *RateLimitError
 			var se *StatusError
 			if tt.wantWait == 0 {
@@ -422,15 +435,15 @@ func TestRateLimitedResponses(t *testing.T) {
 			}
 			// The window holds every following request, sync or live, without sending it.
 			hits := f.hits.Load()
-			_, serr := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "", 0)
-			_, lerr := f.c.Issue(t.Context(), Live, "o/n", 1, 0)
+			_, serr := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "")
+			_, lerr := f.c.Issue(t.Context(), Live, 42, 1)
 			perr := f.c.RateLimit(t.Context())
 			if tt.wantBlock {
 				if !errors.As(serr, &rl) || !errors.As(lerr, &rl) || !errors.As(perr, &rl) || f.hits.Load() != hits {
 					t.Errorf("in the window: sync %v, live %v, probe %v, sent %d", serr, lerr, perr, f.hits.Load()-hits)
 				}
 				f.clk.add(tt.wantWait)
-				_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "", 0)
+				_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "")
 				if tt.stillLow != errors.As(err, &rl) {
 					t.Errorf("after the window: %v", err)
 				}
@@ -453,8 +466,8 @@ func TestReserves(t *testing.T) {
 		_, _ = io.WriteString(w, "[]")
 	})
 	issues := f.url("/repos/o/n/issues")
-	syncReq := func() error { _, err := f.c.Issues(t.Context(), issues, "", 0); return err }
-	liveReq := func() error { _, err := f.c.Issue(t.Context(), Live, "o/n", 1, 0); return err }
+	syncReq := func() error { _, err := f.c.Issues(t.Context(), issues, ""); return err }
+	liveReq := func() error { _, err := f.c.Issue(t.Context(), Live, 42, 1); return err }
 
 	remaining.Store(500)
 	if err := syncReq(); err != nil {
@@ -501,7 +514,7 @@ func TestTokenRejected(t *testing.T) {
 	f := newFake(t, func(_ *fake, w http.ResponseWriter, _ *http.Request, _ string) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	if _, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0); !errors.Is(err, ErrTokenRejected) {
+	if _, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), ""); !errors.Is(err, ErrTokenRejected) {
 		t.Errorf("Issues: %v", err)
 	}
 	if _, err := f.c.Repo(t.Context(), "o/n", 0); !errors.Is(err, ErrTokenRejected) {
@@ -521,7 +534,7 @@ func TestStatuses(t *testing.T) {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			t.Parallel()
 			f := newFake(t, func(_ *fake, w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(code) })
-			_, err := f.c.Issue(t.Context(), Sync, "o/n", 1, 0)
+			_, err := f.c.Issue(t.Context(), Sync, 42, 1)
 			var se *StatusError
 			if !errors.As(err, &se) || se.Code != code || err.Error() != "HTTP "+strconv.Itoa(code) {
 				t.Errorf("err = %v", err)
@@ -548,8 +561,8 @@ func TestURLs(t *testing.T) {
 	t.Parallel()
 	f := newFake(t, func(_ *fake, w http.ResponseWriter, _ *http.Request, _ string) { _, _ = io.WriteString(w, "[]") })
 	for _, repo := range []string{"", "o", "o/", "/n", "o/n/x", "o/..", "o/."} {
-		if _, err := f.c.IssuesURL(repo, nil); !errors.Is(err, ErrURL) {
-			t.Errorf("IssuesURL(%q) = %v, want ErrURL", repo, err)
+		if _, err := f.c.Repo(t.Context(), repo, 0); !errors.Is(err, ErrURL) {
+			t.Errorf("Repo(%q) = %v, want ErrURL", repo, err)
 		}
 	}
 	for _, raw := range []string{
@@ -561,7 +574,7 @@ func TestURLs(t *testing.T) {
 		f.srv.URL + "/repos/o%2Fn/issues",
 		f.srv.URL + "/repos/o/n/issues#frag",
 	} {
-		if _, err := f.c.Issues(t.Context(), raw, "", 0); !errors.Is(err, ErrURL) {
+		if _, err := f.c.Issues(t.Context(), raw, ""); !errors.Is(err, ErrURL) {
 			t.Errorf("Issues(%q) = %v, want ErrURL", raw, err)
 		}
 	}
@@ -606,7 +619,7 @@ func TestBodies(t *testing.T) {
 				}
 				_, _ = w.Write(body)
 			})
-			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 			if !errors.Is(err, tt.want) || (tt.want != nil && err.Error() != tt.want.Error()) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
@@ -643,7 +656,7 @@ func TestTimeouts(t *testing.T) {
 	f.c.syncTimeout, f.c.liveTimeout = 10*time.Second, 50*time.Millisecond
 
 	// A live lookup past its limit.
-	if _, err := f.c.Issue(t.Context(), Live, "o/n", 1, 0); !errors.Is(err, ErrTimeout) {
+	if _, err := f.c.Issue(t.Context(), Live, 42, 1); !errors.Is(err, ErrTimeout) {
 		t.Errorf("live past its limit: %v, want ErrTimeout", err)
 	}
 
@@ -651,14 +664,14 @@ func TestTimeouts(t *testing.T) {
 	{
 		done := make(chan error, 1)
 		go func() {
-			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 			done <- err
 		}()
 		<-entered
-		if _, err := f.c.Issue(t.Context(), Live, "o/n", 2, 0); !errors.Is(err, ErrQueued) || errors.Is(err, ErrTimeout) {
+		if _, err := f.c.Issue(t.Context(), Live, 42, 2); !errors.Is(err, ErrQueued) || errors.Is(err, ErrTimeout) {
 			t.Errorf("err = %v, want ErrQueued: the 5 s includes the wait", err)
 		}
-		if f.sent("/repos/o/n/issues/2") != 0 {
+		if f.sent("/repositories/42/issues/2") != 0 {
 			t.Error("the timed-out live lookup was sent")
 		}
 		close(release)
@@ -670,7 +683,7 @@ func TestTimeouts(t *testing.T) {
 	// The caller's own context ending is its error, not the request's limit.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := f.c.Issues(ctx, f.url("/repos/o/n/issues"), "", 0)
+	_, err := f.c.Issues(ctx, f.url("/repos/o/n/issues"), "")
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrTimeout) {
 		t.Errorf("cancelled caller: %v, want context.Canceled", err)
 	}
@@ -710,17 +723,17 @@ func TestOneAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 3)
 	wg.Go(func() {
-		_, err := f.c.Issues(t.Context(), f.url("/repos/o/first/issues"), "", 0)
+		_, err := f.c.Issues(t.Context(), f.url("/repos/o/first/issues"), "")
 		errs <- err
 	})
 	<-entered
 	wg.Go(func() {
-		_, err := f.c.Issues(t.Context(), f.url("/repos/o/second/issues"), "", 0)
+		_, err := f.c.Issues(t.Context(), f.url("/repos/o/second/issues"), "")
 		errs <- err
 	})
 	<-queued
 	wg.Go(func() {
-		_, err := f.c.Issue(t.Context(), Live, "o/live", 1, 0)
+		_, err := f.c.Issue(t.Context(), Live, 42, 1)
 		errs <- err
 	})
 	<-queued
@@ -737,7 +750,7 @@ func TestOneAtATime(t *testing.T) {
 	if peak != 1 {
 		t.Errorf("%d requests in flight at once", peak)
 	}
-	want := "/repos/o/first/issues /repos/o/live/issues/1 /repos/o/second/issues"
+	want := "/repos/o/first/issues /repositories/42/issues/1 /repos/o/second/issues"
 	if got := strings.Join(order, " "); got != want {
 		t.Errorf("order = %s, want the live lookup ahead of the waiting sync request", got)
 	}
@@ -782,13 +795,13 @@ func TestSecondCheckAfterGate(t *testing.T) {
 	f.c.gate.queued = func() { queued <- struct{}{} }
 	done := make(chan error, 1)
 	go func() {
-		_, err := f.c.Issues(t.Context(), f.url("/repos/o/a/issues"), "", 0)
+		_, err := f.c.Issues(t.Context(), f.url("/repos/o/a/issues"), "")
 		done <- err
 	}()
 	<-entered
 	bdone := make(chan error, 1)
 	go func() {
-		_, err := f.c.Issues(t.Context(), f.url("/repos/o/b/issues"), "", 0)
+		_, err := f.c.Issues(t.Context(), f.url("/repos/o/b/issues"), "")
 		bdone <- err
 	}()
 	<-queued
@@ -806,10 +819,10 @@ func TestFollowedRedirectRechecksLimit(t *testing.T) {
 	t.Parallel()
 	f := newFake(t, func(f *fake, w http.ResponseWriter, _ *http.Request, base string) {
 		rateHeaders(w, 499, f.clk.now().Add(time.Hour))
-		w.Header().Set("Location", base+"/repositories/42/issues")
+		w.Header().Set("Location", base+"/repositories/42")
 		w.WriteHeader(http.StatusMovedPermanently)
 	})
-	_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 42)
+	_, err := f.c.Repo(t.Context(), "o/n", 42)
 	var rl *RateLimitError
 	if !errors.As(err, &rl) || f.hits.Load() != 1 {
 		t.Errorf("err = %v, sent %d: the redirect must not be followed below the reserve", err, f.hits.Load())
@@ -910,7 +923,7 @@ func TestTimeoutBeforeNilError(t *testing.T) {
 	t.Parallel()
 	c := newClient(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now)
 	c.syncTimeout = 50 * time.Millisecond
-	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", "", 0); !errors.Is(err, ErrTimeout) {
+	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", ""); !errors.Is(err, ErrTimeout) {
 		t.Errorf("err = %v, want ErrTimeout: a body finished after the limit doesn't count", err)
 	}
 }
@@ -923,7 +936,7 @@ func TestOtherResource(t *testing.T) {
 		_, _ = io.WriteString(w, "[]")
 	})
 	for range 2 {
-		if _, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0); err != nil {
+		if _, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), ""); err != nil {
 			t.Fatalf("a spent search limit held a core request: %v", err)
 		}
 	}
@@ -955,12 +968,13 @@ func TestShorterWaitKeepsLonger(t *testing.T) {
 
 func TestETagCap(t *testing.T) {
 	t.Parallel()
+	const maxETag = 1 << 10
 	tests := []struct {
 		etag string
 		want string
 	}{
-		{`"` + strings.Repeat("a", maxValidator-2) + `"`, `"` + strings.Repeat("a", maxValidator-2) + `"`},
-		{`"` + strings.Repeat("a", maxValidator-1) + `"`, ""},
+		{`"` + strings.Repeat("a", maxETag-2) + `"`, `"` + strings.Repeat("a", maxETag-2) + `"`},
+		{`"` + strings.Repeat("a", maxETag-1) + `"`, ""},
 		{"\"a\tb\"", ""},
 		{"\"é\"", ""},
 	}
@@ -969,7 +983,7 @@ func TestETagCap(t *testing.T) {
 			w.Header().Set("ETag", tt.etag)
 			_, _ = io.WriteString(w, "[]")
 		})
-		p, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+		p, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 		if err != nil || p.ETag != tt.want {
 			t.Errorf("ETag of %d bytes = %d bytes, %v", len(tt.etag), len(p.ETag), err)
 		}
@@ -1014,12 +1028,12 @@ func repoCall(c *Client, ctx context.Context) error { //nolint:revive // table h
 }
 
 func issueCall(c *Client, ctx context.Context) error { //nolint:revive // table hook: the client first reads better
-	_, err := c.Issue(ctx, Sync, "o/n", 5, 0)
+	_, err := c.Issue(ctx, Sync, 42, 5)
 	return err
 }
 
 func listCall(c *Client, ctx context.Context) error { //nolint:revive // table hook: the client first reads better
-	_, err := c.Issues(ctx, c.base.String()+"/repos/o/n/issues", "", 0)
+	_, err := c.Issues(ctx, c.base.String()+"/repos/o/n/issues", "")
 	return err
 }
 
@@ -1038,7 +1052,7 @@ func TestTokenNotInErrors(t *testing.T) {
 			_, _ = io.WriteString(w, "not json "+r.Header.Get("Authorization"))
 		})
 		f.c.token = token
-		_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "", 0)
+		_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 		if err == nil || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 			t.Errorf("HTTP %d: err = %v", code, err)
 		}
@@ -1048,13 +1062,13 @@ func TestTokenNotInErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newClient(ghhttp.NewClient(nil), base, token, "test", newClock().now)
-	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "", 0)
+	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "")
 	if !errors.Is(err, ErrConnect) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 		t.Errorf("connection refused: err = %v", err)
 	}
 }
 
-func TestIDIssuesURL(t *testing.T) {
+func TestIssuesURL(t *testing.T) {
 	t.Parallel()
 	f := newFake(t, func(_ *fake, w http.ResponseWriter, r *http.Request, base string) {
 		if r.URL.Query().Get("after") == "" {
@@ -1062,14 +1076,11 @@ func TestIDIssuesURL(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, "[]")
 	})
-	if _, err := f.c.IDIssuesURL(0, nil); !errors.Is(err, ErrURL) {
-		t.Errorf("IDIssuesURL(0) = %v, want ErrURL", err)
+	u := f.c.IssuesURL(5, url.Values{"per_page": {"100"}})
+	if u != f.url("/repositories/5/issues?per_page=100") {
+		t.Fatalf("IssuesURL = %q", u)
 	}
-	u, err := f.c.IDIssuesURL(5, url.Values{"per_page": {"100"}})
-	if err != nil || u != f.url("/repositories/5/issues?per_page=100") {
-		t.Fatalf("IDIssuesURL = %q, %v", u, err)
-	}
-	page, err := f.c.Issues(t.Context(), u, "", 5)
+	page, err := f.c.Issues(t.Context(), u, "")
 	if err != nil || page.Next != f.url("/repositories/5/issues?after=x") {
 		t.Errorf("Issues = %+v, %v", page, err)
 	}

@@ -5,6 +5,7 @@ package ghhttp
 
 import (
 	"crypto/tls"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -22,6 +23,12 @@ const (
 	// minLimitWait floors the wait for a limit with no requests remaining: a reset already past
 	// (clock skew, a stale header) must not turn into a request per run.
 	minLimitWait = time.Minute
+	// maxETag drops longer ETags: they are stored and sent back.
+	maxETag = 1 << 10
+	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
+	drainBody = 4 << 10
+	// Web is GitHub's site, the prefix of every page's link.
+	Web = "https://github.com/"
 )
 
 // repoPattern is a repository as owner/name in lower case: GitHub's login characters, not starting
@@ -33,6 +40,20 @@ var repoPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100
 func ValidRepo(s string) bool {
 	_, name, _ := strings.Cut(s, "/")
 	return repoPattern.MatchString(s) && strings.Trim(name, ".-") != "" && !strings.HasSuffix(name, ".git")
+}
+
+// RepoURL is the page of the repository called name.
+func RepoURL(name string) string { return Web + name }
+
+// IssueURL is the page of issue number of the repository called name; GitHub sends one of a pull
+// request on.
+func IssueURL(name string, number int) string {
+	return RepoURL(name) + "/issues/" + strconv.Itoa(number)
+}
+
+// Doer is the HTTP client requests go through: NewClient's in production.
+type Doer interface {
+	Do(req *http.Request) (*http.Response, error)
 }
 
 // NewClient returns the transport for a fixed host: no address filter (there is nothing
@@ -62,6 +83,20 @@ func SetHeaders(h http.Header, userAgent string) {
 	h.Set("X-GitHub-Api-Version", Version)
 	h.Set("User-Agent", userAgent)
 	h.Set("Accept-Encoding", "gzip")
+}
+
+// ETag is h's ETag as stored and sent back: "" when longer than maxETag or not all printable ASCII.
+func ETag(h http.Header) string {
+	tag := h.Get("ETag")
+	if len(tag) > maxETag || strings.ContainsFunc(tag, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
+		return ""
+	}
+	return tag
+}
+
+// Drain reads what is left of a short body, so the connection is reused.
+func Drain(body io.Reader) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, drainBody)) // best effort: only for reuse
 }
 
 // Limited reads a 403 or 429: GitHub's rate limit when it carries retry-after, or no requests

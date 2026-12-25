@@ -685,11 +685,7 @@
   },
   "health.would_hint": "Would hint",
   "@health.would_hint": {
-    "description": "Health figure in shadow mode: the last support hints the bot would have sent."
-  },
-  "health.none_yet": "None yet",
-  "@health.none_yet": {
-    "description": "Health figure's value: no support hint would have been sent so far."
+    "description": "Health figure in shadow mode: support hints the bot would have sent since it started."
   },
   "health.fixed": "Fix notices",
   "@health.fixed": {

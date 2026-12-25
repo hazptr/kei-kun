@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -42,11 +41,11 @@ func (s *Similar) indexed(ctx context.Context, q db.DBTX, id int64) (*repoRow, c
 	set := s.settings.Current()
 	for i := range rows {
 		r := &rows[i]
-		if r.RepoID != id || !isConfigured(configured(&set), r.Repo) {
+		if _, ok := set.repository(r.Repo); !ok || r.RepoID != id {
 			continue
 		}
 		switch {
-		case !inUse(r):
+		case !r.inUse():
 			return nil, msgUnsearchedFailing(), nil
 		case r.backfilling():
 			return nil, msgUnsearchedIndexing(), nil
@@ -81,11 +80,11 @@ func (s *Similar) Similar(ctx context.Context, q db.DBTX, l *filing.Look) (found
 // word may read as a name. None while the repository's issues aren't tied to extensions.
 func (s *Similar) sameExtension(repo string, l *filing.Look) (numbers []int32, named bool) {
 	set, snap := s.settings.Current(), s.issues.Current()
-	i := slices.IndexFunc(set.Repositories, func(c Repository) bool { return c.Repo == repo && c.Match == MatchOn })
-	if i < 0 {
+	conf, ok := set.repository(repo)
+	if !ok || conf.Match != MatchOn {
 		return nil, false
 	}
-	pkgs := snap.Find(formValue(l.Body, set.Repositories[i].Labels()))
+	pkgs := snap.Find(formValue(l.Body, conf.Labels()))
 	named = len(pkgs) > 0 && len(pkgs) <= maxHintExtensions
 	if !named {
 		if pkgs = snap.Find(l.Title); len(pkgs) > maxHintExtensions {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 )
 
@@ -72,8 +74,9 @@ func (r *repoRow) resetSync() {
 	r.FormFields, r.ResyncedAt = "", nil
 }
 
-// usesRows reports whether readers use r's rows: in ok and renamed only (ADR 0011 §5.1).
-func (r *repoRow) usesRows() bool { return r.State == stateOK || r.State == stateRenamed }
+// inUse reports whether readers use r's rows: checked (an ID stored) and in ok or renamed (ADR 0011
+// §5.1).
+func (r *repoRow) inUse() bool { return r.RepoID != 0 && !r.State.failing() }
 
 func listRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]repoRow, error) {
 	rows, err := queries.New().ListRepos(ctx, q, db.ID64(guild))
@@ -239,7 +242,7 @@ func toStored(it *Item, labels []string) (storedItem, bool) {
 
 func noNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// upsertItems stores items of repo, GitHub ID repoID (zero before the check stored one), as
+// upsertItems stores items of repo, GitHub ID repoID, as
 // listed: nothing when the stored row's ID is another; an item equal to the stored one, or
 // older, writes nothing. openChanged reports whether it wrote an issue that is open or was:
 // the catalog map lists open issues (ADR 0011 §8).
@@ -253,66 +256,34 @@ func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo s
 	if err != nil {
 		return false, fmt.Errorf("encode items: %w", err)
 	}
-	var id *int64
-	if repoID != 0 {
-		id = &repoID
-	}
-	n, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, RepoID: id, Items: raw})
+	n, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, RepoID: repoID, Items: raw})
 	if err != nil {
 		return false, fmt.Errorf("upsert items of %s: %w", repo, err)
 	}
 	return n > 0, nil
 }
 
-// openIssue is an open issue as the catalog job maps it.
-type openIssue struct {
-	Number    int
-	Title     string
-	FormValue string
-	Labels    []string
-	Updated   time.Time
-}
-
 // openIssuesAfter are at most limit open issues (not pull requests) of repo numbered above
 // after, by number.
-func openIssuesAfter(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, after, limit int) ([]openIssue, error) {
+func openIssuesAfter(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, after, limit int) ([]queries.OpenIssuesAfterRow, error) {
 	rows, err := queries.New().OpenIssuesAfter(ctx, q, queries.OpenIssuesAfterParams{
 		GuildID: db.ID64(guild), Repo: repo, After: clamp32(after), MaxRows: clamp32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list open issues of %s: %w", repo, err)
 	}
-	out := make([]openIssue, len(rows))
-	for i := range rows {
-		r := &rows[i]
-		out[i] = openIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Labels: r.Labels, Updated: r.UpdatedAt}
-	}
-	return out, nil
-}
-
-// fixedIssue is an issue closed as completed, as the catalog job maps it.
-type fixedIssue struct {
-	Number    int
-	Title     string
-	FormValue string
-	Labels    []string
-	Closed    time.Time
+	return rows, nil
 }
 
 // fixedIssues are repo's issues closed as completed after cutoff, the newest closing first, at most limit.
-func fixedIssues(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, cutoff time.Time, limit int) ([]fixedIssue, error) {
+func fixedIssues(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, cutoff time.Time, limit int) ([]queries.FixedIssuesRow, error) {
 	rows, err := queries.New().FixedIssues(ctx, q, queries.FixedIssuesParams{
 		GuildID: db.ID64(guild), Repo: repo, Cutoff: cutoff, MaxRows: clamp32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list fixed issues of %s: %w", repo, err)
 	}
-	out := make([]fixedIssue, len(rows))
-	for i := range rows {
-		r := &rows[i]
-		out[i] = fixedIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Labels: r.Labels, Closed: *r.ClosedAt}
-	}
-	return out, nil
+	return rows, nil
 }
 
 // deleteItem deletes item number of repo: an open resync's confirmation found it gone.
@@ -403,36 +374,22 @@ func countItems(ctx context.Context, q queries.DBTX, guild snowflake.ID) (map[st
 	return out, nil
 }
 
-// storedRef is item number of repo as replies show it, when the index holds it and the
-// repository's state uses its rows (ok, renamed): its repository and links named by the
-// stored full_name, so a renamed repository shows and links its current name. false when not held
-// or not used.
-func (m *Module) storedRef(ctx context.Context, repo string, number int) (Ref, bool, error) {
-	return getRef(ctx, m.pool, m.guild, repo, number)
-}
-
-// getRef is storedRef on q.
-func getRef(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, number int) (Ref, bool, error) {
+// getRef is item number of the repository of row r as replies show it: the repository and links
+// named by the stored full_name, so a renamed one shows and links its current name. false when the
+// index doesn't hold it or the repository's state doesn't use its rows (ok and renamed do).
+func getRef(ctx context.Context, q queries.DBTX, guild snowflake.ID, r *repoRow, number int) (Ref, bool, error) {
 	if number < 1 || number > math.MaxInt32 {
 		return Ref{}, false, nil
 	}
-	r, err := queries.New().GetItem(ctx, q, queries.GetItemParams{GuildID: db.ID64(guild), Repo: repo, Number: int32(number)})
+	row, err := queries.New().GetItem(ctx, q, queries.GetItemParams{GuildID: db.ID64(guild), Repo: r.Repo, Number: int32(number)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Ref{}, false, nil
 	}
 	if err != nil {
-		return Ref{}, false, fmt.Errorf("get %s#%d: %w", repo, number, err)
+		return Ref{}, false, fmt.Errorf("get %s#%d: %w", r.Repo, number, err)
 	}
-	name := displayName(repo, r.FullName)
-	it := Item{
-		Number: int(r.Number), Title: r.Title, State: r.State, StateReason: r.StateReason, IsPR: r.IsPr,
-		Merged: r.Merged, Draft: r.Draft, Author: r.Author, URL: itemURL(name, int(r.Number), r.IsPr),
-		Labels: r.Labels, Comments: int(r.Comments), Created: r.CreatedAt, Updated: r.UpdatedAt,
-	}
-	if r.ClosedAt != nil {
-		it.Closed = *r.ClosedAt
-	}
-	return Ref{Repo: name, Item: it}, true, nil
+	name, found := displayName(r.Repo, r.FullName), queries.SearchItemsRow(row)
+	return Ref{Repo: name, Item: storedItemOf(name, &found)}, true, nil
 }
 
 // displayName is how a repository is named and linked: GitHub's full_name once the check stored
@@ -447,11 +404,10 @@ func displayName(repo, fullName string) string {
 // itemURL is the link to an item (ADR 0011 §6): /pull/ for a pull request, /issues/ otherwise,
 // under the repository's name as displayName gives it.
 func itemURL(name string, number int, isPR bool) string {
-	kind := "/issues/"
 	if isPR {
-		kind = "/pull/"
+		return ghhttp.RepoURL(name) + "/pull/" + strconv.Itoa(number)
 	}
-	return githubURL + name + kind + fmt.Sprint(number)
+	return ghhttp.IssueURL(name, number)
 }
 
 func clamp32(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }

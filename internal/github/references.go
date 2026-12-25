@@ -36,8 +36,7 @@ const (
 	// replyTimeout bounds one reply: 3 live lookups of 5 s at most, then the send and its one
 	// retry without the reference.
 	replyTimeout = 30 * time.Second
-	// replyBookkeeping is the queue's Bookkeeping bound; replies have no bookkeeping of their
-	// own, so it only sets how early Close cuts running replies.
+	// replyBookkeeping is the queue's Bookkeeping bound: storing the hint just sent.
 	replyBookkeeping = 5 * time.Second
 	// replyBacklogDepth and replyBacklogAge make health Degraded.
 	replyBacklogDepth = 50
@@ -78,7 +77,7 @@ type discordREST interface {
 	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
-// guildCache answers the staff rule (core.MemberFromCache), who a member is, and what a channel is
+// guildCache answers what roles a member has (core.MemberFromCache), who a member is, and what a channel is
 // and a thread's parent (the client's caches).
 type guildCache interface {
 	core.MemberCache
@@ -88,8 +87,7 @@ type guildCache interface {
 	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
 }
 
-// Discord is what the module needs of Discord for its replies: the shared settings (the staff
-// rule), the REST API, the gateway caches and the global rate limit, which pauses the replies
+// Discord is what the module needs of Discord for its replies: who may do what, the REST API, the gateway caches and the global rate limit, which pauses the replies
 // while its reset is pending (the client's restlimit.Limiter; nil never pauses).
 type Discord struct {
 	Access accessChecker
@@ -146,14 +144,13 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 		!m.referenceChannel(s, e.ChannelID) {
 		return nil
 	}
-	confs := configured(s)
-	refs := findRefs(e.Message.Content, newRefRepos(confs, nil))
+	refs := findRefs(e.Message.Content, newRefRepos(s.Repositories, nil))
 	if len(refs) == 0 {
 		return nil
 	}
 	now := m.now()
-	staff := m.limitExempt(e.GuildID, author.ID, e.Message.Member)
-	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, staff, now, &m.replies) {
+	exempt := m.inScope(e.GuildID, author.ID, e.Message.Member, ScopeReferenceLimitExempt)
+	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, exempt, now) {
 		return nil
 	}
 	if s.ReferenceScope == ReferencesAll && !m.mayReply(e.ChannelID) {
@@ -163,8 +160,8 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 	if err != nil {
 		return err
 	}
-	refs = findRefs(e.Message.Content, newRefRepos(confs, func(repo string) bool { return inUse[repo] }))
-	refs, ok := m.limits.admit(e.ChannelID, author.ID, refs, staff, now, &m.replies)
+	refs = findRefs(e.Message.Content, newRefRepos(s.Repositories, func(repo string) bool { return inUse[repo] }))
+	refs, ok := m.limits.admit(e.ChannelID, author.ID, refs, exempt, now)
 	if !ok {
 		return nil
 	}
@@ -218,18 +215,14 @@ func (m *Module) referencing(s *Settings) bool {
 	return s.References && len(s.Repositories) > 0 && m.token != ""
 }
 
-// referenceChannel reports whether references are answered in ch (referencesIn), a thread's
-// parent from the channel cache: an uncached thread counts as an unlisted channel, with no
-// REST call (§6).
+// referenceChannel reports whether references are answered in ch (§6): anywhere with
+// reference_scope all, else in reference_channels and the threads under them.
 func (m *Module) referenceChannel(s *Settings, ch snowflake.ID) bool {
-	if s.referencesIn(ch, 0) {
+	if s.ReferenceScope == ReferencesAll {
 		return true
 	}
-	if m.discord.Caches == nil {
-		return false
-	}
-	th, ok := m.discord.Caches.GuildThread(ch)
-	return ok && th.ParentID() != nil && s.referencesIn(ch, *th.ParentID())
+	_, ok := m.under(s.ReferenceChannels, ch)
+	return ok
 }
 
 // mayReply reports whether the bot may reply in ch by the cached permissions, a thread's being its
@@ -269,14 +262,9 @@ func (m *Module) mayReply(ch snowflake.ID) bool {
 	return c.MemberPermissionsInChannel(at, me).Has(need)
 }
 
-// limitExempt reports whether the author is in github.reference_limit_exempt, from the caches; a
-// guild or role the cache lacks reads as in no scope, so the member limit applies.
-func (m *Module) limitExempt(guild, user snowflake.ID, member *discord.Member) bool {
-	return m.inScope(guild, user, member, ScopeReferenceLimitExempt)
-}
-
 // inScope reports whether the author is in scope, from the caches; a member the cache can't
-// resolve is in none, counted in scopeMisses.
+// resolve is in none (ADR 0018 §9: an exemption is never granted to a member the rule can't be
+// applied to), counted in scopeMisses.
 func (m *Module) inScope(guild, user snowflake.ID, member *discord.Member, scope core.ScopeID) bool {
 	mem, err := core.MemberFromCache(m.discord.Caches, guild, user, member)
 	if err != nil {
@@ -298,7 +286,7 @@ func (m *Module) reposInUse(ctx context.Context) (map[string]bool, error) {
 	}
 	out := make(map[string]bool, len(rows))
 	for i := range rows {
-		if rows[i].usesRows() {
+		if rows[i].inUse() {
 			out[rows[i].Repo] = true
 		}
 	}
@@ -322,7 +310,7 @@ func (m *Module) queueReply(ctx context.Context, j *refJob) {
 }
 
 // unsent gives back what the limits counted for j, whose reply went out to no one.
-func (m *Module) unsent(j *refJob) { m.limits.unsent(j.channel, j.refs, j.at, &m.replies) }
+func (m *Module) unsent(j *refJob) { m.limits.unsent(j.channel, j.refs, j.at) }
 
 // reply resolves j's references (the index, else the live lookup) and sends what resolved.
 // Nothing resolved, references turned off meanwhile, the channel paused, or the send failing
@@ -387,10 +375,14 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCr
 	case err == nil:
 		return sent, nil
 	case discorderr.MissingPermissions(err):
-		m.limits.pause(ch, m.now())
-		m.log.WarnContext(ctx, "replies paused: missing permissions", slog.Uint64("channel", uint64(ch)),
-			slog.Int("code", int(discorderr.Classify(err).Code)))
+		m.pauseReplies(ctx, ch, discorderr.Classify(err))
 		return nil, errPaused
 	}
 	return nil, fmt.Errorf("send reply in %d: %w", ch, err)
+}
+
+// pauseReplies pauses every reply in ch, where Discord refused the bot for permissions, for pauseFor.
+func (m *Module) pauseReplies(ctx context.Context, ch snowflake.ID, f discorderr.Failure) {
+	m.limits.pause(ch, m.now())
+	m.log.WarnContext(ctx, "replies paused: missing permissions", slog.Uint64("channel", uint64(ch)), slog.Int("code", int(f.Code)))
 }

@@ -190,18 +190,18 @@ func TestStillThere(t *testing.T) {
 	type l = []extindex.Listing
 	for _, tt := range []struct {
 		name   string
-		reason fixReason
+		reason FixStatus
 		listed map[string][]extindex.Listing
 		want   string
 	}{
-		{"both listed", reasonOut, listed(l{at(extRepo, 5)}, l{at(extRepo, 6)}), "a b"},
-		{"one gone", reasonOut, listed(l{at(extRepo, 5)}, nil), "a"},
-		{"one rolled back", reasonOut, listed(l{at(extRepo, 4)}, l{at(extRepo, 5)}), "b"},
-		{"both gone", reasonOut, listed(nil, nil), ""},
-		{"removed", reasonRemoved, listed(nil, nil), "a b"},
-		{"one listed by another repository too", reasonOut, listed(l{at(extRepo, 5), at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
-		{"one listed by another repository instead", reasonOut, listed(l{at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
-		{"one listed again", reasonRemoved, listed(l{at(extRepo, 5)}, nil), "b"},
+		{"both listed", FixStatusOut, listed(l{at(extRepo, 5)}, l{at(extRepo, 6)}), "a b"},
+		{"one gone", FixStatusOut, listed(l{at(extRepo, 5)}, nil), "a"},
+		{"one rolled back", FixStatusOut, listed(l{at(extRepo, 4)}, l{at(extRepo, 5)}), "b"},
+		{"both gone", FixStatusOut, listed(nil, nil), ""},
+		{"removed", FixStatusRemoved, listed(nil, nil), "a b"},
+		{"one listed by another repository too", FixStatusOut, listed(l{at(extRepo, 5), at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
+		{"one listed by another repository instead", FixStatusOut, listed(l{at(extRepo2, 5)}, l{at(extRepo, 5)}), "b"},
+		{"one listed again", FixStatusRemoved, listed(l{at(extRepo, 5)}, nil), "b"},
 	} {
 		f := fix{reason: tt.reason, packages: []fixPackage{a, b}}
 		var got []string

@@ -60,7 +60,7 @@ func TestReferencesGlobalPause(t *testing.T) {
 	if got := h.replies(refsB); !slices.EqualFunc(got, [][]string{{"#2"}}, slices.Equal) {
 		t.Errorf("fresh replies = %v, want #2", got)
 	}
-	if !h.m.replies.ready(refsA, h.clk.now()) {
+	if h.replyHeld(refsA) {
 		t.Error("the skipped reply kept its channel's slot")
 	}
 	if got := h.m.queue.Stats().Expired; got != 1 {
@@ -94,7 +94,7 @@ func TestReferencesExpireWhilePaused(t *testing.T) {
 			}
 		}()
 		now := time.Now()
-		refs, ok := m.limits.admit(refsA, member, []refKey{{appRepo, 1}}, false, now, &m.replies)
+		refs, ok := m.limits.admit(refsA, member, []refKey{{appRepo, 1}}, false, now)
 		if !ok {
 			t.Fatal("limits refused the reply")
 		}
@@ -186,7 +186,7 @@ func TestReferencesSendPause(t *testing.T) {
 	if st := h.m.queue.Stats(); st.Expired != 1 || st.Routes[routeSend].State != "closed" {
 		t.Errorf("stats = %+v, want the held reply expired and send closed", st)
 	}
-	if !h.m.replies.ready(refsB, h.clk.now()) {
+	if h.replyHeld(refsB) {
 		t.Error("the expired reply kept its channel's slot")
 	}
 }

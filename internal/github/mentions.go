@@ -43,17 +43,17 @@ func (m *Module) fixing(s *Settings) bool {
 // fixesRun reports whether the module has the fixes job at all.
 func (m *Module) fixesRun() bool { return m.token != "" && m.catalogSrc != nil }
 
-// fixedChannel reports whether ch is one of fixed_channels or a cached thread under one, with the
-// thread.
-func (m *Module) fixedChannel(s *Settings, ch snowflake.ID) (th *discord.GuildThread, ok bool) {
-	if slices.Contains(s.FixedChannels, ch) {
+// under reports whether ch is one of channels or a thread under one, with the thread. A thread the
+// cache lacks counts as an unlisted channel, with no REST call.
+func (m *Module) under(channels []snowflake.ID, ch snowflake.ID) (th *discord.GuildThread, ok bool) {
+	if slices.Contains(channels, ch) {
 		return nil, true
 	}
 	if m.discord.Caches == nil {
 		return nil, false
 	}
 	t, cached := m.discord.Caches.GuildThread(ch)
-	if !cached || t.ParentID() == nil || !slices.Contains(s.FixedChannels, *t.ParentID()) {
+	if !cached || t.ParentID() == nil || !slices.Contains(channels, *t.ParentID()) {
 		return nil, false
 	}
 	return &t, true
@@ -67,11 +67,11 @@ func (m *Module) onMentions(ctx context.Context, s *Settings, msg *core.Message)
 	if !m.fixing(s) || !memberText(&e.Message) {
 		return
 	}
-	th, ok := m.fixedChannel(s, e.ChannelID)
+	th, ok := m.under(s.FixedChannels, e.ChannelID)
 	if !ok {
 		return
 	}
-	refs := mentionedIssues(e.Message.Content, newRefRepos(configured(s), nil), m.formerNames())
+	refs := mentionedIssues(e.Message.Content, newRefRepos(s.Repositories, nil), m.formerNames())
 	now := m.now()
 	if refs = m.mentionLimits.admitMember(e.Message.Author.ID, refs, now); len(refs) == 0 {
 		return
@@ -161,14 +161,14 @@ func (m *Module) mayPing(guild, user snowflake.ID, member *discord.Member) bool 
 // wait for.
 func (m *Module) storeMentions(ctx context.Context, j *mentionJob) error {
 	s := m.settings.Current()
-	if _, ok := m.fixedChannel(&s, j.channel); !ok || !m.fixing(&s) {
+	if _, ok := m.under(s.FixedChannels, j.channel); !ok || !m.fixing(&s) {
 		return nil
 	}
 	var errs []error
 	for _, k := range j.refs {
 		_, ok, err := m.resolve(ctx, k.repo, k.number)
 		if ok && err == nil {
-			_, err = storeMention(ctx, m.pool, m.guild, j, k)
+			err = storeMention(ctx, m.pool, m.guild, j, k)
 		}
 		errs = append(errs, err)
 	}
@@ -178,7 +178,7 @@ func (m *Module) storeMentions(ctx context.Context, j *mentionJob) error {
 // hintedMentions stores the open issues of a hint sent in a thread under fixed_channels: the thread
 // waits for them, nobody is pinged. A fixed one's version is out, and the hint said so.
 func (m *Module) hintedMentions(ctx context.Context, s *Settings, j *hintJob, hint snowflake.ID, issues []hintIssue) error {
-	if _, ok := m.fixedChannel(s, j.channel); !ok || !m.fixing(s) {
+	if _, ok := m.under(s.FixedChannels, j.channel); !ok || !m.fixing(s) {
 		return nil
 	}
 	refs := make([]refKey, 0, len(issues))

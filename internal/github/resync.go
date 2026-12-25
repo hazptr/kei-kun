@@ -49,7 +49,7 @@ type resyncFail struct {
 func (m *Module) resyncDue(t target, now time.Time) bool {
 	r := t.row
 	switch {
-	case !r.usesRows() || r.backfilling() || now.Before(m.resyncNext(r.Repo)):
+	case !r.inUse() || r.backfilling() || now.Before(m.resyncNext(r.Repo)):
 		return false
 	case m.resyncs[r.Repo] != nil:
 		run := m.resyncs[r.Repo]
@@ -104,12 +104,7 @@ func (m *Module) resyncPage(ctx, budget context.Context, t target, run *resyncRu
 	before := *r
 	u := run.next
 	if u == "" {
-		var err error
-		q := url.Values{"state": {"open"}, "per_page": {strconv.Itoa(m.perPage)}}
-		if u, err = m.issuesURL(r, q); err != nil {
-			m.resyncFailed(ctx, r, err.Error(), false)
-			return false, nil
-		}
+		u = m.client.IssuesURL(r.RepoID, url.Values{"state": {"open"}, "per_page": {strconv.Itoa(m.perPage)}})
 	}
 	page, _, err := m.list(ctx, budget, r, u, "")
 	now := m.now()
@@ -248,7 +243,7 @@ func (m *Module) confirm(ctx, budget context.Context, t target, run *resyncRun, 
 	r := t.row
 	n := run.confirm[0]
 	m.confirms++
-	it, err := m.client.Issue(budget, Sync, r.Repo, n, r.RepoID)
+	it, err := m.client.Issue(budget, Sync, r.RepoID, n)
 	now := m.now()
 	outcome := confirmOutcome(budget, err, run.verified == m.runs)
 	switch outcome {
@@ -298,11 +293,8 @@ func (m *Module) confirm(ctx, budget context.Context, t target, run *resyncRun, 
 // shows the repository and its issues are there, so the item alone is gone (the confirmation is
 // asked again); a 404 asks for the check, a 410 is issues_disabled, and the rows stay.
 func (m *Module) verify(ctx, budget context.Context, r *repoRow, run *resyncRun, checked map[string]bool) (bool, error) {
-	u, err := m.issuesURL(r, url.Values{"state": {"open"}, "per_page": {"1"}})
-	if err == nil {
-		_, err = m.client.Issues(budget, u, "", r.RepoID)
-	}
-	if err != nil {
+	u := m.client.IssuesURL(r.RepoID, url.Values{"state": {"open"}, "per_page": {"1"}})
+	if _, err := m.client.Issues(budget, u, ""); err != nil {
 		var se *StatusError
 		var me *MovedError
 		switch {

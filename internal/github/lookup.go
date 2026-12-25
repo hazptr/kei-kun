@@ -37,7 +37,8 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 	if number < 1 || number > math.MaxInt32 || m.token == "" {
 		return Ref{}, false, nil
 	}
-	conf, ok := m.configuredRepo(repo)
+	s := m.settings.Current()
+	conf, ok := s.repository(repo)
 	if !ok {
 		return Ref{}, false, nil
 	}
@@ -45,17 +46,17 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 	ctx, cancel := context.WithTimeout(ctx, m.client.liveTimeout)
 	defer cancel()
 	lr, ok, err := lookupRepo(ctx, m.pool, m.guild, repo)
-	if err != nil || !ok || !lr.row.usesRows() {
+	if err != nil || !ok || !lr.row.inUse() {
 		return m.result(parent, ctx, Ref{}, false, err)
 	}
-	ref, ok, err := m.storedRef(ctx, repo, number)
+	ref, ok, err := getRef(ctx, m.pool, m.guild, &lr.row, number)
 	if err != nil || ok {
 		return m.result(parent, ctx, ref, ok, err)
 	}
 	if !liveEligible(&lr, number) || m.tokenRejected() {
 		return m.result(parent, ctx, Ref{}, false, nil)
 	}
-	key := negKey{repo: repo, number: number}
+	key := refKey{repo: repo, number: number}
 	done, leader := m.live.join(key)
 	if !leader {
 		return m.await(parent, ctx, done, &conf, &lr, key, true)
@@ -65,7 +66,7 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 }
 
 // lead is the lookup of key in flight: the one that requests it.
-func (m *Module) lead(parent, ctx context.Context, conf *Repository, lr *lookupRow, key negKey) (Ref, bool, error) {
+func (m *Module) lead(parent, ctx context.Context, conf *Repository, lr *lookupRow, key refKey) (Ref, bool, error) {
 	if m.tokenRejected() || !m.mayFetch(key) {
 		return Ref{}, false, nil
 	}
@@ -73,7 +74,7 @@ func (m *Module) lead(parent, ctx context.Context, conf *Repository, lr *lookupR
 	if !fetched || err != nil {
 		return m.result(parent, ctx, Ref{}, false, err)
 	}
-	ref, ok, err := m.storedRef(ctx, key.repo, key.number)
+	ref, ok, err := getRef(ctx, m.pool, m.guild, &lr.row, key.number)
 	return m.result(parent, ctx, ref, ok, err)
 }
 
@@ -81,7 +82,7 @@ func (m *Module) lead(parent, ctx context.Context, conf *Repository, lr *lookupR
 // index's. A leader that left neither a row nor a negative-cache entry (its caller gone, its
 // time up) is no answer: with retry, the waiter looks it up once more, as leader if none is in
 // flight; otherwise it gives up.
-func (m *Module) await(parent, ctx context.Context, done chan struct{}, conf *Repository, lr *lookupRow, key negKey,
+func (m *Module) await(parent, ctx context.Context, done chan struct{}, conf *Repository, lr *lookupRow, key refKey,
 	retry bool,
 ) (Ref, bool, error) {
 	select {
@@ -89,7 +90,7 @@ func (m *Module) await(parent, ctx context.Context, done chan struct{}, conf *Re
 	case <-ctx.Done():
 		return m.result(parent, ctx, Ref{}, false, ctx.Err())
 	}
-	ref, ok, err := m.storedRef(ctx, key.repo, key.number)
+	ref, ok, err := getRef(ctx, m.pool, m.guild, &lr.row, key.number)
 	if ok || err != nil || m.live.isAbsent(key, m.now()) {
 		return m.result(parent, ctx, ref, ok, err)
 	}
@@ -123,7 +124,7 @@ func (m *Module) result(parent, ctx context.Context, ref Ref, ok bool, err error
 // mayFetch reports whether key may go to GitHub now: not cached as absent, the client not
 // refusing live lookups (a wait GitHub asked for, the 100 reserve), and a slot under the
 // 30-a-minute limit, which it takes. A refusal by the client or the limit counts as given up.
-func (m *Module) mayFetch(key negKey) bool {
+func (m *Module) mayFetch(key refKey) bool {
 	now := m.now()
 	if m.live.isAbsent(key, now) {
 		return false
@@ -138,8 +139,8 @@ func (m *Module) mayFetch(key negKey) bool {
 // fetchLive requests key's item, the repository's GitHub ID repoID, once: a 200 is upserted
 // (true), a 301, 404 or 410 cached as absent, a 401 rejects the token, anything else is given
 // up, unless the caller's own context (parent) ended. The error is the database's.
-func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID int64, key negKey) (bool, error) {
-	it, err := m.client.Issue(ctx, Live, key.repo, key.number, repoID)
+func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID int64, key refKey) (bool, error) {
+	it, err := m.client.Issue(ctx, Live, repoID, key.number)
 	var se *StatusError
 	var me *MovedError
 	switch {
@@ -166,38 +167,17 @@ func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID
 	return true, nil
 }
 
-// configuredRepo is repo's settings record; false when repo isn't configured.
-func (m *Module) configuredRepo(repo string) (Repository, bool) {
-	s := m.settings.Current()
-	for _, r := range s.Repositories {
-		if r.Repo == repo {
-			return r, true
-		}
-	}
-	return Repository{}, false
-}
-
-// liveEligible reports whether a number lr's index doesn't hold goes to GitHub (§5): the
-// repository's rows are in use and its ID is known, and the number is above the highest held or
-// the index is partial (the backfill capped, or not finished: it lists newest updated first, so
+// liveEligible reports whether a number lr's index doesn't hold goes to GitHub (§5), the
+// repository's rows being in use: the number is above the highest held or the index is partial (the backfill capped, or not finished: it lists newest updated first, so
 // older numbers come last). In a complete index a number up to the highest is absent.
 func liveEligible(lr *lookupRow, number int) bool {
 	r := &lr.row
-	if !r.usesRows() || r.RepoID <= 0 {
-		return false
-	}
 	return number > lr.highest || r.Capped || r.backfilling()
-}
-
-// negKey is a negative cache entry's key.
-type negKey struct {
-	repo   string
-	number int
 }
 
 // negEntry is a number found absent, until when.
 type negEntry struct {
-	key   negKey
+	key   refKey
 	until time.Time
 }
 
@@ -206,23 +186,23 @@ type negEntry struct {
 type lookups struct {
 	mu      sync.Mutex
 	sent    []time.Time // the last liveLimit sends, oldest first
-	neg     map[negKey]*list.Element
+	neg     map[refKey]*list.Element
 	order   *list.List // of negEntry, most recently used first
 	givenUp int
 	// inflight are the lookups being sent, by key: a second lookup of one waits for it.
-	inflight map[negKey]chan struct{}
+	inflight map[refKey]chan struct{}
 	// joined, when set, is called after a lookup joins one in flight; tests use it to order
 	// lookups without sleeping.
 	joined func()
 }
 
 func newLookups() *lookups {
-	return &lookups{neg: map[negKey]*list.Element{}, order: list.New(), inflight: map[negKey]chan struct{}{}}
+	return &lookups{neg: map[refKey]*list.Element{}, order: list.New(), inflight: map[refKey]chan struct{}{}}
 }
 
 // isAbsent reports whether key is cached as absent at now, marking it recently used; an expired
 // entry is dropped.
-func (l *lookups) isAbsent(key negKey, now time.Time) bool {
+func (l *lookups) isAbsent(key refKey, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	el, ok := l.neg[key]
@@ -257,7 +237,7 @@ func (l *lookups) take(now time.Time) bool {
 
 // join enters a lookup of key: leader is true for the first, which must leave; the others wait
 // for done.
-func (l *lookups) join(key negKey) (done chan struct{}, leader bool) {
+func (l *lookups) join(key refKey) (done chan struct{}, leader bool) {
 	l.mu.Lock()
 	ch, ok := l.inflight[key]
 	if !ok {
@@ -273,7 +253,7 @@ func (l *lookups) join(key negKey) (done chan struct{}, leader bool) {
 }
 
 // leave ends the leader's lookup of key, waking those waiting on done.
-func (l *lookups) leave(key negKey, done chan struct{}) {
+func (l *lookups) leave(key refKey, done chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.inflight, key)
@@ -282,7 +262,7 @@ func (l *lookups) leave(key negKey, done chan struct{}) {
 
 // absent caches key as absent from now for negDuration, dropping the least recently used entry
 // past negSize.
-func (l *lookups) absent(key negKey, now time.Time) {
+func (l *lookups) absent(key refKey, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e := negEntry{key: key, until: now.Add(negDuration)}

@@ -25,32 +25,6 @@ const (
 	fixClosed    fixState = "closed" // nothing is said about it
 )
 
-// fixReason is what a row says; "" while it waits, but for one withdrawn or several, which wait on.
-type fixReason string
-
-const (
-	reasonOut        fixReason = "out"
-	reasonRemoved    fixReason = "removed"
-	reasonByHand     fixReason = "by_hand"
-	reasonNotPlanned fixReason = "not_planned"
-	reasonDuplicate  fixReason = "duplicate"
-	reasonNoVersion  fixReason = "no_version"
-	reasonWithdrawn  fixReason = "withdrawn"
-	reasonSeveral    fixReason = "several" // more than one repository lists the package
-)
-
-// tellResult is what came of telling a channel.
-type tellResult string
-
-const (
-	toldSent         tellResult = "sent"
-	toldTrial        tellResult = "trial"
-	toldGone         tellResult = "gone"
-	toldLocked       tellResult = "locked"
-	toldNoPermission tellResult = "no_permission"
-	toldFailed       tellResult = "failed"
-)
-
 // fixPackage is a package that decided a fix, as github_fixes.packages holds it.
 type fixPackage struct {
 	URL     string              `json:"url"`
@@ -66,7 +40,7 @@ type fix struct {
 	refKey
 	closed    time.Time
 	state     fixState
-	reason    fixReason
+	reason    FixStatus // "" while it waits, but for one withdrawn or several, which wait on
 	packages  []fixPackage
 	after     int64     // the last change set checked
 	passed    []string  // extension repositories with a publish after the closing
@@ -108,8 +82,8 @@ func decodePackages(raw []byte) ([]fixPackage, error) {
 	return out, nil
 }
 
-// storeMention stores j's mention of ref; false when the item isn't one to wait for.
-func storeMention(ctx context.Context, q queries.DBTX, guild snowflake.ID, j *mentionJob, ref refKey) (bool, error) {
+// storeMention stores j's mention of ref, unless the item isn't one to wait for.
+func storeMention(ctx context.Context, q queries.DBTX, guild snowflake.ID, j *mentionJob, ref refKey) error {
 	var asker *int64
 	if j.asker != 0 {
 		id := db.ID64(j.asker)
@@ -120,17 +94,17 @@ func storeMention(ctx context.Context, q queries.DBTX, guild snowflake.ID, j *me
 		MessageID: db.ID64(j.message), AskerID: asker, At: j.at, Cutoff: j.at.Add(-fixWindow),
 	})
 	if err != nil {
-		return false, fmt.Errorf("store mention of %s#%d: %w", ref.repo, ref.number, err)
+		return fmt.Errorf("store mention of %s#%d: %w", ref.repo, ref.number, err)
 	}
 	if n == 0 {
-		return false, nil
+		return nil
 	}
 	if err := queries.New().TrimAsks(ctx, q, queries.TrimAsksParams{
 		GuildID: db.ID64(guild), Repo: ref.repo, Number: clamp32(ref.number), ChannelID: db.ID64(j.channel), Keep: maxAsks,
 	}); err != nil {
-		return false, fmt.Errorf("trim mentions of %s#%d: %w", ref.repo, ref.number, err)
+		return fmt.Errorf("trim mentions of %s#%d: %w", ref.repo, ref.number, err)
 	}
-	return true, nil
+	return nil
 }
 
 // listAsks are the messages naming refs in ch, the newest first.
@@ -245,8 +219,8 @@ func liveFixes(ctx context.Context, q queries.DBTX, guild snowflake.ID, cutoff t
 			return nil, fmt.Errorf("fix %s#%d: %w", r.Repo, r.Number, err)
 		}
 		out[i] = fix{
-			refKey: refKey{r.Repo, int(r.Number)}, closed: r.ClosedAt, state: fixState(r.State), reason: fixReason(r.Reason),
-			packages: pkgs, after: r.AfterChange, passed: r.Passed, published: orZero(r.PublishedAt), decided: orZero(r.DecidedAt),
+			refKey: refKey{r.Repo, int(r.Number)}, closed: r.ClosedAt, state: fixState(r.State), reason: FixStatus(r.Reason),
+			packages: pkgs, after: r.AfterChange, passed: r.Passed, published: db.OrZero(r.PublishedAt), decided: db.OrZero(r.DecidedAt),
 			title: r.Title, form: r.FormValue, labels: r.Labels,
 		}
 	}
@@ -269,7 +243,7 @@ func newClosings(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos 
 	out := make([]closing, 0, len(rows))
 	for i := range rows {
 		r := &rows[i]
-		out = append(out, closing{refKey{r.Repo, int(r.Number)}, r.StateReason, r.Labels, orZero(r.ClosedAt)})
+		out = append(out, closing{refKey{r.Repo, int(r.Number)}, r.StateReason, r.Labels, db.OrZero(r.ClosedAt)})
 	}
 	return out, nil
 }
@@ -278,7 +252,7 @@ func newClosings(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos 
 func addFix(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *fix) error {
 	if err := queries.New().AddFix(ctx, q, queries.AddFixParams{
 		GuildID: db.ID64(guild), Repo: f.repo, Number: clamp32(f.number), ClosedAt: f.closed, State: string(f.state),
-		Reason: string(f.reason), AfterChange: f.after, DecidedAt: orNil(f.decided),
+		Reason: string(f.reason), AfterChange: f.after, DecidedAt: db.NullTime(f.decided),
 	}); err != nil {
 		return fmt.Errorf("store fix %s#%d: %w", f.repo, f.number, err)
 	}
@@ -294,7 +268,7 @@ func updateFix(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *fix) 
 	if err := queries.New().UpdateFix(ctx, q, queries.UpdateFixParams{
 		GuildID: db.ID64(guild), Repo: f.repo, Number: clamp32(f.number), ClosedAt: f.closed, State: string(f.state),
 		Reason: string(f.reason), Packages: raw, AfterChange: f.after, Passed: append([]string{}, f.passed...),
-		PublishedAt: orNil(f.published), DecidedAt: orNil(f.decided),
+		PublishedAt: db.NullTime(f.published), DecidedAt: db.NullTime(f.decided),
 	}); err != nil {
 		return fmt.Errorf("update fix %s#%d: %w", f.repo, f.number, err)
 	}
@@ -338,8 +312,8 @@ func dueMentions(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos 
 		}
 		out[i] = dueMention{
 			fix: fix{
-				refKey: refKey{r.Repo, int(r.Number)}, closed: r.ClosedAt, state: fixPublished, reason: fixReason(r.Reason),
-				packages: pkgs, after: r.AfterChange, passed: r.Passed, published: orZero(r.PublishedAt), decided: orZero(r.DecidedAt),
+				refKey: refKey{r.Repo, int(r.Number)}, closed: r.ClosedAt, state: fixPublished, reason: FixStatus(r.Reason),
+				packages: pkgs, after: r.AfterChange, passed: r.Passed, published: db.OrZero(r.PublishedAt), decided: db.OrZero(r.DecidedAt),
 				title: r.Title, labels: r.Labels,
 			},
 			repoName: displayName(r.Repo, r.FullName), channel: db.FromDB(r.ChannelID),
@@ -388,7 +362,7 @@ func markSending(ctx context.Context, q queries.DBTX, guild, ch snowflake.ID, no
 }
 
 // tellMentions records what came of telling ch about ms, and who of pinged it pinged.
-func tellMentions(ctx context.Context, q queries.DBTX, guild, ch snowflake.ID, ms []dueMention, result tellResult,
+func tellMentions(ctx context.Context, q queries.DBTX, guild, ch snowflake.ID, ms []dueMention, result FixResult,
 	pinged []snowflake.ID, now time.Time,
 ) error {
 	repos, numbers := refArrays(refsOf(ms))
@@ -422,7 +396,7 @@ type closedFix struct {
 	ref       refKey
 	repoName  string
 	title     string
-	reason    fixReason
+	reason    FixStatus // "" while it waits
 	packages  []fixPackage
 	closed    time.Time
 	published time.Time // zero while it waits
@@ -454,7 +428,7 @@ func fixPage(ctx context.Context, q queries.DBTX, guild snowflake.ID, status *st
 		}
 		out[i] = closedFix{
 			id: r.ID, ref: refKey{r.Repo, int(r.Number)}, repoName: displayName(r.Repo, r.FullName), title: r.Title,
-			reason: fixReason(r.Reason), packages: pkgs, closed: r.ClosedAt, published: orZero(r.PublishedAt),
+			reason: FixStatus(r.Reason), packages: pkgs, closed: r.ClosedAt, published: db.OrZero(r.PublishedAt),
 		}
 	}
 	return out, nil
@@ -467,19 +441,4 @@ func fixMentions(ctx context.Context, q queries.DBTX, guild snowflake.ID, ids []
 		return nil, fmt.Errorf("list fix mentions: %w", err)
 	}
 	return rows, nil
-}
-
-// orZero is *t, the zero time for nil; orNil the reverse.
-func orZero(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return *t
-}
-
-func orNil(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
 }

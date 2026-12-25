@@ -35,8 +35,6 @@ const (
 	// the limit resets (§4).
 	syncReserve = 500
 	liveReserve = 100
-	// maxValidator drops longer ETags: they are stored and sent back.
-	maxValidator = 1 << 10
 	// coreResource is the rate-limit resource of every REST endpoint the client calls,
 	// graphResource the query's (closer.go).
 	coreResource  = "core"
@@ -45,8 +43,6 @@ const (
 	maxNext = 2 << 10
 	// liveBurst is how many live lookups in a row may go ahead of a waiting sync request.
 	liveBurst = 5
-	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
-	drainBody = 4 << 10
 )
 
 // Kind is what a request is for, which sets its time limit, its rate-limit reserve and its
@@ -107,12 +103,8 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return "HTTP " + strconv.Itoa(e.Code) }
 
-// MovedError is a 301 that isn't followed (§4): no stored repo_id, a target other than the
-// stored /repositories/{id}, or a second 301. RepoID is the target's repository ID when it is
-// an API /repositories/{id} URL, else zero.
-type MovedError struct {
-	RepoID int64
-}
+// MovedError is a 301 that isn't followed (§4): all but a repository's own to its stored ID, once.
+type MovedError struct{}
 
 func (e *MovedError) Error() string { return "moved" }
 
@@ -159,7 +151,7 @@ type Item struct {
 	Merged      bool
 	Draft       bool
 	Author      string
-	URL         string
+	URL         string // as itemURL builds it; not GitHub's
 	Labels      []string
 	Comments    int
 	Created     time.Time
@@ -178,8 +170,7 @@ type wireItem struct {
 	User        struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	HTMLURL string `json:"html_url"`
-	Labels  []struct {
+	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	Comments    int        `json:"comments"`
@@ -194,7 +185,7 @@ type wireItem struct {
 func (w *wireItem) item() Item {
 	it := Item{
 		Number: w.Number, Title: w.Title, Body: w.Body, State: w.State, StateReason: w.StateReason,
-		IsPR: w.PullRequest != nil, Draft: w.Draft, Author: w.User.Login, URL: w.HTMLURL,
+		IsPR: w.PullRequest != nil, Draft: w.Draft, Author: w.User.Login,
 		Labels: make([]string, 0, len(w.Labels)), Comments: w.Comments, Created: w.CreatedAt,
 		Updated: w.UpdatedAt,
 	}
@@ -219,15 +210,10 @@ type Page struct {
 	Next string
 }
 
-// httpDoer is the HTTP client requests go through: newHTTPClient's in production.
-type httpDoer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 // Client is GitHub's REST API for the module: one request at a time, rate limits tracked from
 // every response, conditional requests, the stored-ID redirect and the paging check (§4).
 type Client struct {
-	client    httpDoer
+	client    ghhttp.Doer
 	base      *url.URL
 	token     string
 	userAgent string
@@ -248,7 +234,7 @@ func NewClient(token, version string, now func() time.Time) *Client {
 }
 
 // newClient is NewClient with its HTTP client and base URL: tests pass an httptest server's.
-func newClient(client httpDoer, base *url.URL, token, version string, now func() time.Time) *Client {
+func newClient(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time) *Client {
 	return &Client{
 		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now,
 		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: liveTimeout,
@@ -266,12 +252,15 @@ func (c *Client) Rate(resource string) (Rate, bool) {
 // Repo requests GET /repos/{repo} for the sync job's check; repoID is the stored ID, zero when
 // none.
 func (c *Client) Repo(ctx context.Context, repo string, repoID int64) (Repo, error) {
-	u, err := c.repoURL(repo, "", nil)
-	if err != nil {
-		return Repo{}, err
+	if !ghhttp.ValidRepo(repo) {
+		return Repo{}, ErrURL
+	}
+	req := request{kind: Sync, url: c.url("/repos/"+repo, nil)}
+	if repoID > 0 {
+		req.moved = c.url(idPath(repoID), nil)
 	}
 	var w wireRepo
-	_, err = c.do(ctx, request{kind: Sync, url: u, repoID: repoID}, func(r io.Reader) error {
+	_, err := c.do(ctx, req, func(r io.Reader) error {
 		if derr := decodeOne(r, &w); derr != nil {
 			return derr
 		}
@@ -286,36 +275,28 @@ func (c *Client) Repo(ctx context.Context, repo string, repoID int64) (Repo, err
 	return Repo{ID: w.ID, FullName: w.FullName, Private: *w.Private}, nil
 }
 
-// IssuesURL is the URL of repo's issues list with q as its query: the first page of a backfill,
-// an incremental poll or an open resync.
-func (c *Client) IssuesURL(repo string, q url.Values) (string, error) {
-	return c.repoURL(repo, "/issues", q)
+// IssuesURL is the URL of the issues list of the repository with GitHub ID repoID, with q as its
+// query: the first page of a backfill, an incremental poll or an open resync. By ID, so a name
+// taken over by another repository between checks can't feed it another repository's items (§4).
+func (c *Client) IssuesURL(repoID int64, q url.Values) string {
+	return c.url(idPath(repoID)+"/issues", q)
 }
 
-// IDIssuesURL is the URL of the issues list of the repository with GitHub ID repoID, with q as
-// its query: the sync job's first pages once the check stored the ID, so a name taken over by
-// another repository between checks can't feed it another repository's items (§4).
-func (c *Client) IDIssuesURL(repoID int64, q url.Values) (string, error) {
-	return c.idURL(repoID, "/issues", q)
-}
+// idPath is the API's path of the repository with GitHub ID repoID.
+func idPath(repoID int64) string { return "/repositories/" + strconv.FormatInt(repoID, 10) }
 
-// idURL is the API URL of path under /repositories/{repoID}, with q as its query.
-func (c *Client) idURL(repoID int64, path string, q url.Values) (string, error) {
-	if repoID <= 0 {
-		return "", ErrURL
-	}
+// url is the API's URL of path, which needs no escaping, with q as its query.
+func (c *Client) url(path string, q url.Values) string {
 	u := *c.base
-	u.Path = "/repositories/" + strconv.FormatInt(repoID, 10) + path
-	u.RawQuery = q.Encode()
-	return u.String(), nil
+	u.Path, u.RawQuery = path, q.Encode()
+	return u.String()
 }
 
 // Issues requests one page of an issues list: rawURL is IssuesURL's or a stored Next. etag,
-// when set, makes it conditional. repoID is the repository's stored ID, zero when none: it
-// decides the 301 and the paging check.
-func (c *Client) Issues(ctx context.Context, rawURL, etag string, repoID int64) (Page, error) {
+// when set, makes it conditional.
+func (c *Client) Issues(ctx context.Context, rawURL, etag string) (Page, error) {
 	var items []Item
-	resp, err := c.do(ctx, request{kind: Sync, url: rawURL, etag: etag, repoID: repoID}, func(r io.Reader) error {
+	resp, err := c.do(ctx, request{kind: Sync, url: rawURL, etag: etag}, func(r io.Reader) error {
 		var err error
 		items, err = decodeItems(r)
 		return err
@@ -326,25 +307,13 @@ func (c *Client) Issues(ctx context.Context, rawURL, etag string, repoID int64) 
 	return Page{NotModified: resp.notModified, Items: items, ETag: resp.etag, Next: resp.next}, nil
 }
 
-// Issue requests one item: a live lookup (Live) or an open resync's confirmation (Sync). Once
-// the repository's ID is stored (repoID above zero) it is GET /repositories/{id}/issues/{number},
-// like the sync job's lists (§4), so a repository that took the name can't answer for it; before,
-// GET /repos/{repo}/issues/{number}. A transferred item's 301 is never followed: its target is
-// another repository's item.
-func (c *Client) Issue(ctx context.Context, kind Kind, repo string, number int, repoID int64) (Item, error) {
-	path := "/issues/" + strconv.Itoa(number)
-	var u string
-	var err error
-	if repoID > 0 {
-		u, err = c.idURL(repoID, path, nil)
-	} else {
-		u, err = c.repoURL(repo, path, nil)
-	}
-	if err != nil {
-		return Item{}, err
-	}
+// Issue requests one item of the repository with GitHub ID repoID: a live lookup (Live) or an open
+// resync's confirmation (Sync). A transferred item's 301 is never followed: its target is another
+// repository's item.
+func (c *Client) Issue(ctx context.Context, kind Kind, repoID int64, number int) (Item, error) {
 	var w wireItem
-	if _, err := c.do(ctx, request{kind: kind, url: u, repoID: repoID}, func(r io.Reader) error {
+	u := c.url(idPath(repoID)+"/issues/"+strconv.Itoa(number), nil)
+	if _, err := c.do(ctx, request{kind: kind, url: u}, func(r io.Reader) error {
 		if err := decodeOne(r, &w); err != nil {
 			return err
 		}
@@ -362,42 +331,17 @@ func (c *Client) Issue(ctx context.Context, kind Kind, repo string, number int, 
 // but it waits out a wait GitHub asked for like any request. nil is a 200; ErrTokenRejected a
 // 401.
 func (c *Client) RateLimit(ctx context.Context) error {
-	u := c.base.JoinPath("/rate_limit").String()
-	_, err := c.do(ctx, request{kind: probe, url: u}, func(io.Reader) error { return nil })
+	_, err := c.do(ctx, request{kind: probe, url: c.url("/rate_limit", nil)}, func(io.Reader) error { return nil })
 	return err
-}
-
-// repoURL is the API URL of path under /repos/{repo}, with q as its query. repo is owner/name;
-// anything else is ErrURL.
-func (c *Client) repoURL(repo, path string, q url.Values) (string, error) {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || !repoPart(owner, "-") || !repoPart(name, "._-") || name == "." || name == ".." {
-		return "", ErrURL
-	}
-	u := *c.base
-	u.Path = "/repos/" + owner + "/" + name + path
-	u.RawQuery = q.Encode()
-	return u.String(), nil
-}
-
-// repoPart reports whether s is 1 to 100 ASCII letters, digits and the bytes of extra: an owner
-// or a repository name as the settings allow them (§2), so it needs no escaping in a path.
-func repoPart(s, extra string) bool {
-	if s == "" || len(s) > 100 {
-		return false
-	}
-	return !strings.ContainsFunc(s, func(r rune) bool {
-		alnum := 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
-		return !alnum && !strings.ContainsRune(extra, r)
-	})
 }
 
 // request is one API request.
 type request struct {
-	kind   Kind
-	url    string
-	etag   string
-	repoID int64
+	kind Kind
+	url  string
+	etag string
+	// moved is the one URL a 301 is followed to; "" none.
+	moved string
 	// query, when set, is a GraphQL query's body: the request is a POST of it.
 	query []byte
 }
@@ -464,11 +408,11 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 		return response{}, err
 	}
 	if resp.StatusCode == http.StatusMovedPermanently {
-		target, merr := c.redirect(resp, u, req.repoID)
-		drain(resp.Body)
+		target, lerr := resp.Location()
+		ghhttp.Drain(resp.Body)
 		_ = resp.Body.Close() // read-only
-		if merr != nil {
-			return response{}, merr
+		if lerr != nil || target.String() != req.moved {
+			return response{}, &MovedError{}
 		}
 		// The first response may have changed the limits too.
 		if aerr := c.allowed(req.kind, req.resource()); aerr != nil {
@@ -479,15 +423,10 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 		}
 	}
 	defer func() {
-		drain(resp.Body)
+		ghhttp.Drain(resp.Body)
 		_ = resp.Body.Close() // read-only
 	}()
 	return c.read(resp, u, req, decode)
-}
-
-// drain reads what is left of a short body, so the connection can be reused.
-func drain(body io.Reader) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(body, drainBody)) // best effort: only for reuse
 }
 
 // roundTrip sends r to u, a GET or its query's POST, with the API's headers and records the
@@ -521,7 +460,7 @@ func (c *Client) roundTrip(ctx context.Context, u *url.URL, r *request) (*http.R
 
 // read turns a response other than a followed 301 into the request's outcome.
 func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(io.Reader) error) (response, error) {
-	etag := validator(resp.Header.Get("ETag"))
+	etag := ghhttp.ETag(resp.Header)
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotModified:
@@ -535,7 +474,7 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 		return response{notModified: true, etag: etag}, nil
 	case http.StatusMovedPermanently:
 		// A second 301, after the one followed: at most one is followed (§4).
-		return response{}, &MovedError{RepoID: c.locationID(resp)}
+		return response{}, &MovedError{}
 	case http.StatusUnauthorized:
 		return response{}, ErrTokenRejected
 	case http.StatusForbidden, http.StatusTooManyRequests:
@@ -546,7 +485,7 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 	default:
 		return response{}, &StatusError{Code: resp.StatusCode}
 	}
-	next, err := c.next(resp.Header, u, req.repoID)
+	next, err := c.next(resp.Header, u)
 	if err != nil {
 		return response{}, err
 	}
@@ -648,78 +587,18 @@ func decodeItems(r io.Reader) ([]Item, error) {
 	return items, nil
 }
 
-// onHost reports whether u is on the API host (port included) over https, without user info.
-func (c *Client) onHost(u *url.URL) bool {
-	return u.Scheme == c.base.Scheme && u.Host == c.base.Host && u.User == nil
-}
-
-// plain reports whether u is on the API host with a path in its one canonical encoding and no
-// fragment: an escaped slash or letter (`o%2Fn`, `%69ssues`) would make the path checks compare
-// a path GitHub reads differently.
+// plain reports whether u is on the API host (port included) over https, without user info or a
+// fragment, its path in its one canonical encoding: an escaped slash or letter (`o%2Fn`, `%69ssues`)
+// would make the path check compare a path GitHub reads differently.
 func (c *Client) plain(u *url.URL) bool {
-	return c.onHost(u) && u.RawPath == "" && u.Fragment == "" && u.RawFragment == ""
-}
-
-// idPath is req's path with /repos/{owner}/{name} replaced by /repositories/{repoID}; false
-// when req isn't under /repos/{owner}/{name} or no ID is stored.
-func idPath(req *url.URL, repoID int64) (string, bool) {
-	rest, ok := reposRest(req.Path)
-	if !ok || repoID <= 0 {
-		return "", false
-	}
-	return "/repositories/" + strconv.FormatInt(repoID, 10) + rest, true
-}
-
-// redirect returns the target of a 301 when it may be followed (§4): the request's own path and
-// query with /repos/{owner}/{name} replaced by the API's /repositories/{repoID}, repoID the
-// stored ID. Anything else is a *MovedError.
-func (c *Client) redirect(resp *http.Response, req *url.URL, repoID int64) (*url.URL, error) {
-	loc, err := resp.Location()
-	if err != nil {
-		return nil, &MovedError{}
-	}
-	want, ok := idPath(req, repoID)
-	if !ok || !c.plain(loc) || loc.Path != want || loc.RawQuery != req.RawQuery {
-		return nil, &MovedError{RepoID: c.repositoryID(loc)}
-	}
-	return loc, nil
-}
-
-// locationID is the repository ID a 301's Location names, zero when it names none.
-func (c *Client) locationID(resp *http.Response) int64 {
-	loc, err := resp.Location()
-	if err != nil {
-		return 0
-	}
-	return c.repositoryID(loc)
-}
-
-// repositoryID is the {id} of a plain API URL /repositories/{id} or /repositories/{id}/…; zero
-// for any other URL.
-func (c *Client) repositoryID(u *url.URL) int64 {
-	if !c.plain(u) {
-		return 0
-	}
-	rest, ok := strings.CutPrefix(u.Path, "/repositories/")
-	if !ok {
-		return 0
-	}
-	digits, _, _ := strings.Cut(rest, "/")
-	if digits == "" || strings.Trim(digits, "0123456789") != "" || digits[0] == '0' {
-		return 0
-	}
-	id, err := strconv.ParseInt(digits, 10, 64)
-	if err != nil {
-		return 0
-	}
-	return id
+	return u.Scheme == c.base.Scheme && u.Host == c.base.Host && u.User == nil &&
+		u.RawPath == "" && u.Fragment == "" && u.RawFragment == ""
 }
 
 // next returns h's rel="next" URL when the paging check passes (§4): on the API host, at most
-// maxNext bytes, no fragment, its path in its canonical encoding and either the request's own or
-// /repositories/{repoID} followed by the rest of the request's path after /repos/{owner}/{name}.
-// "" when there is none; ErrNext when refused.
-func (c *Client) next(h http.Header, req *url.URL, repoID int64) (string, error) {
+// maxNext bytes, no fragment, its path the request's own in its canonical encoding. "" when there
+// is none; ErrNext when refused.
+func (c *Client) next(h http.Header, req *url.URL) (string, error) {
 	raw := linkNext(h)
 	if raw == "" {
 		return "", nil
@@ -728,37 +607,10 @@ func (c *Client) next(h http.Header, req *url.URL, repoID int64) (string, error)
 		return "", ErrNext
 	}
 	n, err := url.Parse(raw)
-	if err != nil || !c.plain(n) {
+	if err != nil || !c.plain(n) || n.Path != req.Path {
 		return "", ErrNext
 	}
-	if n.Path == req.Path {
-		return raw, nil
-	}
-	if want, ok := idPath(req, repoID); ok && n.Path == want {
-		return raw, nil
-	}
-	return "", ErrNext
-}
-
-// reposRest is what follows /repos/{owner}/{name} in path ("" or starting with a slash); false
-// when path isn't under /repos/{owner}/{name}.
-func reposRest(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, "/repos/")
-	if !ok {
-		return "", false
-	}
-	owner, rest, ok := strings.Cut(rest, "/")
-	if !ok || owner == "" {
-		return "", false
-	}
-	name, rest, found := strings.Cut(rest, "/")
-	if name == "" {
-		return "", false
-	}
-	if found {
-		rest = "/" + rest
-	}
-	return rest, true
+	return raw, nil
 }
 
 // linkNext is the target of the first link with rel "next" in h's Link lines; "" when none.
@@ -802,15 +654,6 @@ func relNext(params string) bool {
 		}
 	}
 	return false
-}
-
-// validator is an ETag as stored and sent back: "" when longer than maxValidator or not all
-// printable ASCII.
-func validator(s string) string {
-	if len(s) > maxValidator || strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
-		return ""
-	}
-	return s
 }
 
 // record keeps h's rate limit for its resource ("core" when it names none). A response without

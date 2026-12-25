@@ -1,6 +1,7 @@
 package github
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -8,65 +9,17 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// The channel reply limit of references (ADR 0011 §6).
+// The references' limits (§6) and the missing-permissions pause, all in memory: a restart forgets
+// them.
 const (
 	// showEvery is a channel's reply limit: one reply per channel per 10 s.
 	showEvery = 10 * time.Second
 	// maxLimited bounds the reply limit's map: past it, entries older than showEvery are dropped.
 	maxLimited = 1000
-)
-
-// replyLimit is a channel's reply limit (§6): one reply per channel per showEvery. A thread is
-// its own channel. In memory: a restart forgets it.
-type replyLimit struct {
-	mu   sync.Mutex
-	last map[snowflake.ID]time.Time
-}
-
-// allow reports whether ch may get a reply at now, and if so counts it.
-func (l *replyLimit) allow(ch snowflake.ID, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && now.Sub(t) < showEvery {
-		return false
-	}
-	if l.last == nil {
-		l.last = map[snowflake.ID]time.Time{}
-	}
-	if len(l.last) >= maxLimited {
-		for id, t := range l.last {
-			if now.Sub(t) >= showEvery {
-				delete(l.last, id)
-			}
-		}
-	}
-	l.last[ch] = now
-	return true
-}
-
-// ready reports whether ch may get a reply at now, counting nothing.
-func (l *replyLimit) ready(ch snowflake.ID, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	t, ok := l.last[ch]
-	return !ok || now.Sub(t) >= showEvery
-}
-
-// release gives back the reply counted for ch at at, unless a later one took its place: the
-// reply it allowed found nothing to show.
-func (l *replyLimit) release(ch snowflake.ID, at time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if t, ok := l.last[ch]; ok && t.Equal(at) {
-		delete(l.last, ch)
-	}
-}
-
-// The references' own limits (§6) and the missing-permissions pause, all in memory.
-const (
 	// refEvery is how often the same reference may be answered in the same channel.
 	refEvery = 10 * time.Minute
-	// memberRefs references per memberWindow per member, across channels; staff are exempt.
+	// memberRefs references per memberWindow per member, across channels, but for those in
+	// github.reference_limit_exempt.
 	memberRefs   = 10
 	memberWindow = 10 * time.Minute
 	// pauseFor is how long a channel gets no reply after Discord refused one for permissions.
@@ -85,36 +38,40 @@ type chanRef struct {
 	ref refKey
 }
 
-// refLimits are the references' limits: per reference and channel, per member, and the
-// channels paused for missing permissions. Together with the channel reply limit, which it
-// takes last, so a message refused by any limit counts against none.
+// refLimits are the references' limits: per reference and channel, per member and per channel (a
+// thread is its own), and the channels paused for missing permissions. A message refused by any limit
+// counts against none.
 type refLimits struct {
 	mu      sync.Mutex
 	refs    map[chanRef]time.Time        // when each was last answered
 	members map[snowflake.ID][]time.Time // each member's references in the window, oldest first
+	replied map[snowflake.ID]time.Time   // when each channel last got a reply
 	paused  map[snowflake.ID]time.Time   // until when
 }
 
 func newRefLimits() *refLimits {
-	return &refLimits{refs: map[chanRef]time.Time{}, members: map[snowflake.ID][]time.Time{}, paused: map[snowflake.ID]time.Time{}}
+	return &refLimits{
+		refs: map[chanRef]time.Time{}, members: map[snowflake.ID][]time.Time{},
+		replied: map[snowflake.ID]time.Time{}, paused: map[snowflake.ID]time.Time{},
+	}
 }
 
 // admit applies the limits to a message in ch by author with refs at now: the references not
-// answered in ch within refEvery, then, unless staff, cut to the room left under memberRefs. None
-// left, a paused channel or a channel over its reply limit (replies) admits nothing and counts
+// answered in ch within refEvery, then, unless exempt, cut to the room left under memberRefs. None
+// left, a paused channel or a channel over its reply limit admits nothing and counts
 // nothing. Admitted, the references, the member's count and the channel's reply are counted.
-func (l *refLimits) admit(ch, author snowflake.ID, refs []refKey, staff bool, now time.Time, replies *replyLimit,
-) ([]refKey, bool) {
+func (l *refLimits) admit(ch, author snowflake.ID, refs []refKey, exempt bool, now time.Time) ([]refKey, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	refs, times, ok := l.candidates(ch, author, refs, staff, now)
-	if !ok || !l.roomForRefs(len(refs), now) || !replies.allow(ch, now) {
+	refs, times, ok := l.candidates(ch, author, refs, exempt, now)
+	if !ok || !l.roomForRefs(len(refs), now) {
 		return nil, false
 	}
+	l.countReply(ch, now)
 	for _, r := range refs {
 		l.refs[chanRef{ch, r}] = now
 	}
-	if !staff {
+	if !exempt {
 		for range refs {
 			times = append(times, now)
 		}
@@ -125,28 +82,41 @@ func (l *refLimits) admit(ch, author snowflake.ID, refs []refKey, staff bool, no
 
 // mayAdmit reports whether admit could admit any of refs now, counting nothing: the step asks
 // before its database read, so a message the in-memory limits refuse costs no statement.
-func (l *refLimits) mayAdmit(ch, author snowflake.ID, refs []refKey, staff bool, now time.Time, replies *replyLimit) bool {
+func (l *refLimits) mayAdmit(ch, author snowflake.ID, refs []refKey, exempt bool, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, _, ok := l.candidates(ch, author, refs, staff, now)
-	return ok && replies.ready(ch, now)
+	_, _, ok := l.candidates(ch, author, refs, exempt, now)
+	return ok
 }
 
 // candidates are the references of refs admit would take in ch for author at now, and the
-// member's references in the window; false when none (or ch is paused). l.mu must be held.
-func (l *refLimits) candidates(ch, author snowflake.ID, refs []refKey, staff bool, now time.Time,
+// member's references in the window; false when none, ch is paused or over its reply limit. l.mu
+// must be held.
+func (l *refLimits) candidates(ch, author snowflake.ID, refs []refKey, exempt bool, now time.Time,
 ) ([]refKey, []time.Time, bool) {
 	if until, ok := l.paused[ch]; ok && now.Before(until) {
 		return nil, nil, false
 	}
+	if t, ok := l.replied[ch]; ok && now.Sub(t) < showEvery {
+		return nil, nil, false
+	}
 	refs = l.fresh(ch, refs, now)
 	var times []time.Time
-	if !staff {
+	if !exempt {
 		var room int
 		times, room = l.memberRoom(author, now)
 		refs = refs[:min(len(refs), room)]
 	}
 	return refs, times, len(refs) > 0
+}
+
+// countReply counts a reply in ch at now, dropping expired entries when the map is full. l.mu must
+// be held.
+func (l *refLimits) countReply(ch snowflake.ID, now time.Time) {
+	if len(l.replied) >= maxLimited {
+		maps.DeleteFunc(l.replied, func(_ snowflake.ID, t time.Time) bool { return now.Sub(t) >= showEvery })
+	}
+	l.replied[ch] = now
 }
 
 // admitMember is refs cut to the room author has left under memberRefs at now, and counted: the one
@@ -171,15 +141,17 @@ func (l *refLimits) admitMember(author snowflake.ID, refs []refKey, now time.Tim
 // unsent gives back what admit counted for refs in ch at at, unless a later message took its
 // place: the channel's reply and each reference's entry. The member's count stays: it bounds
 // the live lookups one member causes.
-func (l *refLimits) unsent(ch snowflake.ID, refs []refKey, at time.Time, replies *replyLimit) {
+func (l *refLimits) unsent(ch snowflake.ID, refs []refKey, at time.Time) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, r := range refs {
 		if t, ok := l.refs[chanRef{ch, r}]; ok && t.Equal(at) {
 			delete(l.refs, chanRef{ch, r})
 		}
 	}
-	l.mu.Unlock()
-	replies.release(ch, at)
+	if t, ok := l.replied[ch]; ok && t.Equal(at) {
+		delete(l.replied, ch)
+	}
 }
 
 // fresh are refs not answered in ch within refEvery before now. l.mu must be held.

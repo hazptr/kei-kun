@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/github/ghhttp"
 )
 
 // Discord's limits on a message's embeds, in UTF-16 code units.
@@ -426,7 +427,7 @@ func TestHintFixed(t *testing.T) {
 
 func TestLink(t *testing.T) {
 	t.Parallel()
-	long := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	long := ghhttp.Web + strings.Repeat("a", maxURL-len(ghhttp.Web))
 	tests := []struct {
 		url  string
 		want bool
@@ -530,7 +531,7 @@ func checkLimits(tb testing.TB, name string, m *discord.MessageCreate) sizes {
 // state word and the longest link a reply makes.
 func TestWorstCase(t *testing.T) {
 	t.Parallel()
-	url := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	url := ghhttp.Web + strings.Repeat("a", maxURL-len(ghhttp.Web))
 	tests := []struct {
 		fill string
 		over int
@@ -602,7 +603,7 @@ func TestWorstCase(t *testing.T) {
 // early rather than overflowing.
 func TestListBudget(t *testing.T) {
 	t.Parallel()
-	url := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	url := ghhttp.Web + strings.Repeat("a", maxURL-len(ghhttp.Web))
 	items := make([]Item, maxListItems)
 	for i := range items {
 		items[i] = Item{Number: math.MaxInt32, Title: strings.Repeat("*", 256), State: "open", URL: url}

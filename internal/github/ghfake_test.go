@@ -281,12 +281,15 @@ func (g *ghFake) resolve(w http.ResponseWriter, r *http.Request) (*ghRepo, strin
 		w.WriteHeader(http.StatusNotFound)
 		return nil, "", false
 	}
-	rest, ok := reposRest(r.URL.Path)
-	if !ok {
+	seg := strings.SplitN(r.URL.Path, "/", 5) // "", repos, owner, name, the rest
+	if len(seg) < 4 || seg[1] != "repos" {
 		w.WriteHeader(http.StatusNotFound)
 		return nil, "", false
 	}
-	name := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/"), rest))
+	name, rest := strings.ToLower(seg[2]+"/"+seg[3]), ""
+	if len(seg) == 5 {
+		rest = "/" + seg[4]
+	}
 	if id, ok := g.byName[name]; ok {
 		return g.repos[id], rest, true
 	}

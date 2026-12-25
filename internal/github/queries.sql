@@ -32,8 +32,8 @@ SET repo_id = $3, full_name = $4, state = $5, state_since = $6, checked_at = $7,
 WHERE guild_id = $1 AND repo = $2;
 
 -- name: UpsertItems :one
--- Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id
--- (NULL before the check stored one): a writer that read the row before its ID changed (a live
+-- Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id:
+-- a writer that read the row before its ID changed (a live
 -- lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
 -- writes nothing, so the boundary item each incremental page repeats costs no row version; an
 -- item older than the stored one writes nothing either, so a slower writer (a live lookup, a
@@ -59,7 +59,7 @@ FROM jsonb_to_recordset(sqlc.arg(items)::jsonb)
           updated_at timestamptz, closed_at timestamptz)
 WHERE EXISTS (SELECT 1 FROM github_repos r
               WHERE r.guild_id = sqlc.arg(guild_id) AND r.repo = sqlc.arg(repo)
-                AND r.repo_id IS NOT DISTINCT FROM sqlc.narg(repo_id)::bigint)
+                AND r.repo_id = sqlc.arg(repo_id)::bigint)
 ON CONFLICT (guild_id, repo, number) DO UPDATE SET
     is_pr = EXCLUDED.is_pr,
     title = EXCLUDED.title,
@@ -126,10 +126,9 @@ WHERE guild_id = $1
 GROUP BY repo;
 
 -- name: GetItem :one
--- One item of a repository whose state uses its rows, with the repository's full_name as the
--- check stored it (links and names are built from it, ADR 0011 §6).
-SELECT r.full_name, i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason, i.merged, i.draft,
-       i.author, i.labels, i.comments, i.created_at, i.updated_at, i.closed_at
+-- One item of a repository whose state uses its rows. The columns are SearchItems'.
+SELECT i.number, i.is_pr, i.title, i.state, i.state_reason, i.merged, i.draft, i.author, i.labels, i.comments,
+       i.created_at, i.updated_at, i.closed_at
 FROM github_items i
 JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
 WHERE i.guild_id = $1 AND i.repo = $2 AND i.number = $3
@@ -186,7 +185,7 @@ LIMIT sqlc.arg(max_rows);
 -- name: FixedIssues :many
 -- The issues (not pull requests) of repo closed as completed after cutoff, the newest closing first, at
 -- most max_rows. An issue is updated when it is closed: updated_at only lets the index narrow them.
-SELECT number, title, form_value, labels, closed_at
+SELECT number, title, form_value, labels, closed_at::timestamptz AS closed_at
 FROM github_items
 WHERE guild_id = $1 AND repo = $2 AND state = 'closed' AND state_reason = 'completed' AND NOT is_pr
   AND closed_at > sqlc.arg(cutoff)::timestamptz AND updated_at > sqlc.arg(cutoff)::timestamptz

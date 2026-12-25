@@ -142,7 +142,7 @@ func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, 
 		m.wouldFix.Add(1)
 		m.log.InfoContext(ctx, "would reply fixed", slog.Uint64("channel", uint64(ch)), slog.String("issues", refNames(refsOf(batch))))
 		m.would.Record(ctx, wouldFix(ch, batch, pinged))
-		return true, m.recordTold(ctx, ch, batch, toldTrial, nil)
+		return true, m.recordTold(ctx, ch, batch, FixResultTrial, nil)
 	}
 	if nonce == "" {
 		nonce = messageNonce(ch, batch)
@@ -157,7 +157,7 @@ func (m *Module) tellChannel(ctx context.Context, s *Settings, ch snowflake.ID, 
 	if result == "" {
 		return false, nil // it may have been sent: the same nonce finds out on the next run
 	}
-	if result == toldSent {
+	if result == FixResultSent {
 		m.fixedSent.Add(1)
 	} else {
 		pinged = nil
@@ -179,7 +179,7 @@ func wouldFix(ch snowflake.ID, ms []dueMention, pinged []snowflake.ID) shadowlog
 
 // recordTold stores what came of telling ch about ms, though ctx has ended: a message sent and not
 // recorded would be sent again.
-func (m *Module) recordTold(ctx context.Context, ch snowflake.ID, ms []dueMention, result tellResult, pinged []snowflake.ID) error {
+func (m *Module) recordTold(ctx context.Context, ch snowflake.ID, ms []dueMention, result FixResult, pinged []snowflake.ID) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	return tellMentions(ctx, m.pool, m.guild, ch, ms, result, pinged, m.now())
@@ -187,14 +187,14 @@ func (m *Module) recordTold(ctx context.Context, ch snowflake.ID, ms []dueMentio
 
 // place is why ch can't be told, "" when it can: it is under fixed_channels and not a locked thread. An
 // uncached one, as an archived thread is, is read from Discord. An error is one to try again.
-func (m *Module) place(ctx context.Context, s *Settings, ch snowflake.ID) (tellResult, error) {
-	th, ok := m.fixedChannel(s, ch)
+func (m *Module) place(ctx context.Context, s *Settings, ch snowflake.ID) (FixResult, error) {
+	th, ok := m.under(s.FixedChannels, ch)
 	if ok && th == nil {
 		return "", nil
 	}
 	if th == nil && m.discord.Caches != nil {
 		if _, cached := m.discord.Caches.Channel(ch); cached {
-			return toldGone, nil // moved, or no longer listed
+			return FixResultGone, nil // moved, or no longer listed
 		}
 	}
 	if th == nil {
@@ -211,55 +211,49 @@ func (m *Module) place(ctx context.Context, s *Settings, ch snowflake.ID) (tellR
 	}
 	switch {
 	case th == nil || th.ParentID() == nil || !slices.Contains(s.FixedChannels, *th.ParentID()):
-		return toldGone, nil
+		return FixResultGone, nil
 	case th.ThreadMetadata.Locked:
-		return toldLocked, nil
+		return FixResultLocked, nil
 	}
 	return "", nil
 }
 
 // readResult is what a failed read of ch means.
-func (m *Module) readResult(ctx context.Context, ch snowflake.ID, err error) (tellResult, error) {
+func (m *Module) readResult(ctx context.Context, ch snowflake.ID, err error) (FixResult, error) {
 	f := discorderr.Classify(err)
 	switch {
 	case f.Code == rest.JSONErrorCodeUnknownChannel:
-		return toldGone, nil
+		return FixResultGone, nil
 	case discorderr.MissingPermissions(err):
-		m.pauseFixed(ctx, ch, f)
-		return toldNoPermission, nil
+		m.pauseReplies(ctx, ch, f)
+		return FixResultNoPermission, nil
 	}
 	return "", fmt.Errorf("read channel %d: %w", ch, err)
 }
 
 // sendResult is what Discord's answer to a send in ch means; "" when the message may have been sent, or
 // can still be.
-func (m *Module) sendResult(ctx context.Context, ch snowflake.ID, err error) tellResult {
+func (m *Module) sendResult(ctx context.Context, ch snowflake.ID, err error) FixResult {
 	if err == nil {
-		return toldSent
+		return FixResultSent
 	}
 	f := discorderr.Classify(err)
 	switch {
 	case f.Code == rest.JSONErrorCodeUnknownChannel:
-		return toldGone
+		return FixResultGone
 	case discorderr.UnknownReference(err):
 		return "" // deleted since it was read: the next run replies to the one before it, if any
 	case f.Code == rest.JSONErrorCodeThreadLocked, f.Code == rest.JSONErrorCodeOperationOnArchivedThread:
-		return toldLocked
+		return FixResultLocked
 	case discorderr.MissingPermissions(err):
-		m.pauseFixed(ctx, ch, f)
-		return toldNoPermission
+		m.pauseReplies(ctx, ch, f)
+		return FixResultNoPermission
 	case f.Kind == discorderr.Refused:
 		m.log.WarnContext(ctx, "fixed reply refused", slog.Uint64("channel", uint64(ch)), slog.Any("err", err))
-		return toldFailed
+		return FixResultFailed
 	}
 	m.log.WarnContext(ctx, "fixed reply waits: send failed", slog.Uint64("channel", uint64(ch)), slog.Any("err", err))
 	return ""
-}
-
-// pauseFixed pauses ch, where Discord refused the bot for permissions, as for references.
-func (m *Module) pauseFixed(ctx context.Context, ch snowflake.ID, f discorderr.Failure) {
-	m.limits.pause(ch, m.now())
-	m.log.WarnContext(ctx, "replies paused: missing permissions", slog.Uint64("channel", uint64(ch)), slog.Int("code", int(f.Code)))
 }
 
 // nextMessage are the mentions of one channel for its next message, at most maxFixLines, and the nonce
@@ -313,9 +307,9 @@ func (m *Module) stillOut(ctx context.Context, ms []dueMention) ([]dueMention, e
 			continue
 		}
 		f := d.fix
-		f.state, f.reason, f.decided = fixWaiting, reasonWithdrawn, m.now()
+		f.state, f.reason, f.decided = fixWaiting, FixStatusWithdrawn, m.now()
 		if slices.ContainsFunc(f.packages, func(p fixPackage) bool { return len(listed[p.Pkg]) > 1 }) {
-			f.reason = reasonSeveral
+			f.reason = FixStatusSeveral
 		}
 		if err := updateFix(ctx, m.pool, m.guild, &f); err != nil {
 			return nil, err
@@ -391,7 +385,7 @@ func fixLines(ms []dueMention) []FixedLine {
 	out := make([]FixedLine, len(ms))
 	for i := range ms {
 		d := &ms[i]
-		out[i] = FixedLine{Repo: d.repoName, Number: d.number, Title: d.title, Removed: d.reason == reasonRemoved}
+		out[i] = FixedLine{Repo: d.repoName, Number: d.number, Title: d.title, Removed: d.reason == FixStatusRemoved}
 		for _, p := range d.packages {
 			out[i].Extensions = append(out[i].Extensions, FixedExtension{
 				Name: p.Name, Version: p.Version, New: p.Kind == extindex.Added || p.Kind == extindex.Readded,

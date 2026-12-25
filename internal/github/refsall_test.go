@@ -106,7 +106,7 @@ func TestReferencesAllChannels(t *testing.T) {
 		if got := len(h.replies(ch)) == 1; got != tt.want {
 			t.Errorf("%s: replied %v, want %v", tt.name, got, tt.want)
 		}
-		if held := !h.m.replies.ready(ch, h.clk.now()); held != tt.want {
+		if held := h.replyHeld(ch); held != tt.want {
 			t.Errorf("%s: the channel's limit taken: %v, want %v", tt.name, held, tt.want)
 		}
 	}
@@ -211,24 +211,25 @@ func TestReferencesSelectedClosedChannel(t *testing.T) {
 // TestReferencesAllKeepsList: the list stays in the settings with all, and counts again with selected.
 func TestReferencesAllKeepsList(t *testing.T) {
 	t.Parallel()
+	h := newRefsHarness(t)
 	s := DefaultSettings()
 	s.ReferenceChannels = []snowflake.ID{refsA}
 	tests := []struct {
-		scope      ReferenceScope
-		ch, parent snowflake.ID
-		want       bool
+		scope ReferenceScope
+		ch    snowflake.ID
+		want  bool
 	}{
-		{ReferencesSelected, refsA, 0, true},
-		{ReferencesSelected, refsThread, refsA, true},
-		{ReferencesSelected, refsB, 0, false},
-		{ReferencesSelected, refsThread, refsB, false},
-		{ReferencesAll, refsB, 0, true},
-		{ReferencesAll, refsThread, refsB, true},
+		{ReferencesSelected, refsA, true},
+		{ReferencesSelected, refsThread, true},
+		{ReferencesSelected, refsB, false},
+		{ReferencesSelected, uncachedThread, false},
+		{ReferencesAll, refsB, true},
+		{ReferencesAll, uncachedThread, true},
 	}
 	for _, tt := range tests {
 		s.ReferenceScope = tt.scope
-		if got := s.referencesIn(tt.ch, tt.parent); got != tt.want {
-			t.Errorf("%s: referencesIn(%d, %d) = %v, want %v", tt.scope, tt.ch, tt.parent, got, tt.want)
+		if got := h.m.referenceChannel(&s, tt.ch); got != tt.want {
+			t.Errorf("%s: referenceChannel(%d) = %v, want %v", tt.scope, tt.ch, got, tt.want)
 		}
 	}
 }
@@ -258,16 +259,16 @@ func TestReferencesAllNoReferenceCost(t *testing.T) { //nolint:paralleltest // c
 func TestRefLimitsBusyServer(t *testing.T) {
 	t.Parallel()
 	const perDay, peak = 100_000, 3
-	l, replies := newRefLimits(), &replyLimit{}
+	l := newRefLimits()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	refs := []refKey{{appRepo, 1}, {appRepo, 2}, {appRepo, 3}}
 	for i := range snowflake.ID(20_000) { // an hour and a half
-		if got, ok := l.admit(i+1, i+1, slices.Clone(refs), false, now, replies); !ok || len(got) != len(refs) {
+		if got, ok := l.admit(i+1, i+1, slices.Clone(refs), false, now); !ok || len(got) != len(refs) {
 			t.Fatalf("message %d: %v %v; %d references, %d members held", i, got, ok, len(l.refs), len(l.members))
 		}
 		now = now.Add(24 * time.Hour / perDay / peak)
 	}
-	if len(l.refs) > maxRefEntries || len(l.members) > maxMembers || len(replies.last) > maxLimited {
-		t.Errorf("%d references, %d members, %d channels held", len(l.refs), len(l.members), len(replies.last))
+	if len(l.refs) > maxRefEntries || len(l.members) > maxMembers || len(l.replied) > maxLimited {
+		t.Errorf("%d references, %d members, %d channels held", len(l.refs), len(l.members), len(l.replied))
 	}
 }

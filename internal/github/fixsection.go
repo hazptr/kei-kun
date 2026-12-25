@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -10,6 +9,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -17,9 +17,6 @@ import (
 const (
 	// capSettingsView views the Fixes page, as the settings pages.
 	capSettingsView core.CapID = "settings.view"
-	// discordMessageURL links a message: server, channel, message; discordChannelURL a channel.
-	discordMessageURL = "https://discord.com/channels/%d/%d/%d"
-	discordChannelURL = "https://discord.com/channels/%d/%d"
 	// maxFixChannels is the channels a fix lists on the page.
 	maxFixChannels = 20
 )
@@ -36,7 +33,7 @@ func fixFilter(r *http.Request) (*string, error) {
 		return nil, nil //nolint:nilnil // no filter
 	}
 	if len(vals) != 1 || !slices.Contains(statuses, FixStatus(vals[0])) {
-		return nil, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam("status")}
+		return nil, webapi.BadParam("status")
 	}
 	reason := vals[0]
 	if reason == string(FixStatusWaiting) {
@@ -100,9 +97,9 @@ func (m *Module) readFixes(ctx context.Context, q db.DBTX, sees func(discord.Gui
 		f := &page.Items[at[c.ID]]
 		f.Total = int(c.Total)
 		ch := db.FromDB(c.ChannelID)
-		wire := FixChannel{ID: ch, Jump: fmt.Sprintf(discordChannelURL, m.guild, ch), Result: FixResult(c.Result)}
+		wire := FixChannel{ID: ch, Jump: discordfmt.ChannelURL(m.guild, ch), Result: FixResult(c.Result)}
 		if c.MessageID != 0 {
-			wire.Jump = fmt.Sprintf(discordMessageURL, m.guild, ch, db.FromDB(c.MessageID))
+			wire.Jump = discord.MessageURL(m.guild, ch, db.FromDB(c.MessageID))
 		}
 		if cached, ok := m.discord.Caches.Channel(ch); ok && sees(cached) {
 			wire.Name = cached.Name()
@@ -116,7 +113,7 @@ func (m *Module) readFixes(ctx context.Context, q db.DBTX, sees func(discord.Gui
 func wireFix(f *closedFix) Fix {
 	out := Fix{
 		ID: f.id, Repo: f.repoName, Number: f.ref.number, Title: f.title, URL: link(itemURL(f.repoName, f.ref.number, false)),
-		Status: FixStatus(f.reason), Extensions: []FixExtension{}, ClosedAt: f.closed, Channels: []FixChannel{},
+		Status: f.reason, Extensions: []FixExtension{}, ClosedAt: f.closed, Channels: []FixChannel{},
 	}
 	if f.reason == "" {
 		out.Status = FixStatusWaiting

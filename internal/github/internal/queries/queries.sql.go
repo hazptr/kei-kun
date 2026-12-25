@@ -781,7 +781,7 @@ func (q *Queries) FixPage(ctx context.Context, db DBTX, arg FixPageParams) ([]Fi
 }
 
 const fixedIssues = `-- name: FixedIssues :many
-SELECT number, title, form_value, labels, closed_at
+SELECT number, title, form_value, labels, closed_at::timestamptz AS closed_at
 FROM github_items
 WHERE guild_id = $1 AND repo = $2 AND state = 'closed' AND state_reason = 'completed' AND NOT is_pr
   AND closed_at > $3::timestamptz AND updated_at > $3::timestamptz
@@ -801,7 +801,7 @@ type FixedIssuesRow struct {
 	Title     string
 	FormValue string
 	Labels    []string
-	ClosedAt  *time.Time
+	ClosedAt  time.Time
 }
 
 // The issues (not pull requests) of repo closed as completed after cutoff, the newest closing first, at
@@ -838,8 +838,8 @@ func (q *Queries) FixedIssues(ctx context.Context, db DBTX, arg FixedIssuesParam
 }
 
 const getItem = `-- name: GetItem :one
-SELECT r.full_name, i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason, i.merged, i.draft,
-       i.author, i.labels, i.comments, i.created_at, i.updated_at, i.closed_at
+SELECT i.number, i.is_pr, i.title, i.state, i.state_reason, i.merged, i.draft, i.author, i.labels, i.comments,
+       i.created_at, i.updated_at, i.closed_at
 FROM github_items i
 JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
 WHERE i.guild_id = $1 AND i.repo = $2 AND i.number = $3
@@ -853,11 +853,9 @@ type GetItemParams struct {
 }
 
 type GetItemRow struct {
-	FullName    string
 	Number      int32
 	IsPr        bool
 	Title       string
-	FormValue   string
 	State       string
 	StateReason string
 	Merged      bool
@@ -870,17 +868,14 @@ type GetItemRow struct {
 	ClosedAt    *time.Time
 }
 
-// One item of a repository whose state uses its rows, with the repository's full_name as the
-// check stored it (links and names are built from it, ADR 0011 §6).
+// One item of a repository whose state uses its rows. The columns are SearchItems'.
 func (q *Queries) GetItem(ctx context.Context, db DBTX, arg GetItemParams) (GetItemRow, error) {
 	row := db.QueryRow(ctx, getItem, arg.GuildID, arg.Repo, arg.Number)
 	var i GetItemRow
 	err := row.Scan(
-		&i.FullName,
 		&i.Number,
 		&i.IsPr,
 		&i.Title,
-		&i.FormValue,
 		&i.State,
 		&i.StateReason,
 		&i.Merged,
@@ -1933,7 +1928,7 @@ FROM jsonb_to_recordset($3::jsonb)
           updated_at timestamptz, closed_at timestamptz)
 WHERE EXISTS (SELECT 1 FROM github_repos r
               WHERE r.guild_id = $1 AND r.repo = $2
-                AND r.repo_id IS NOT DISTINCT FROM $4::bigint)
+                AND r.repo_id = $4::bigint)
 ON CONFLICT (guild_id, repo, number) DO UPDATE SET
     is_pr = EXCLUDED.is_pr,
     title = EXCLUDED.title,
@@ -1968,11 +1963,11 @@ type UpsertItemsParams struct {
 	GuildID int64
 	Repo    string
 	Items   []byte
-	RepoID  *int64
+	RepoID  int64
 }
 
-// Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id
-// (NULL before the check stored one): a writer that read the row before its ID changed (a live
+// Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id:
+// a writer that read the row before its ID changed (a live
 // lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
 // writes nothing, so the boundary item each incremental page repeats costs no row version; an
 // item older than the stored one writes nothing either, so a slower writer (a live lookup, a

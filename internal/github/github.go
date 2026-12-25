@@ -31,10 +31,8 @@ type shadowLog interface {
 	Record(ctx context.Context, e shadowlog.Entry)
 }
 
-// Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
-// and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
-// open issues by extension it publishes to extissues, references, and support hints
-// with their Dismiss button.
+// Module is the GitHub module (ADR 0011): the index of issues and pull requests, what answers from
+// it, and filing issues (package filing).
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -79,8 +77,6 @@ type Module struct {
 	rejected bool
 	probeAt  time.Time
 
-	replies replyLimit // each channel's reply limit (§6)
-
 	// catalog is the catalog job's last build, nil before the first; issues is where its
 	// snapshot is published and hints read it. openChanged is set by an item write that changed
 	// an open issue, and cleared by the job when it rebuilds.
@@ -88,15 +84,16 @@ type Module struct {
 	issues      *extissues.Service
 	openChanged atomic.Bool
 
-	limits *refLimits // the references' own limits and the paused channels (§6)
+	limits *refLimits // the references' limits and the paused channels (§6)
 
 	hintLimits *hintLimits  // the hints' in-memory limits (§9)
-	trial      trialLog     // the last would-be hints in trial
 	hintsSent  atomic.Int64 // hints sent since the start
 	// hintsFromImages counts those of them about an extension an image names.
 	hintsFromImages atomic.Int64
 	// hintsDismissed counts the hints Dismiss deleted since the start.
 	hintsDismissed atomic.Int64
+	// wouldHints counts the hints trial or Shadow only logged since the start.
+	wouldHints atomic.Int64
 	// scopeMisses counts the authors the cache couldn't resolve for a scope since the start: they
 	// are in no scope, so hints and the reference limit apply (ADR 0018 §9).
 	scopeMisses atomic.Int64
@@ -319,7 +316,7 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	}
 	n, valid := m.catalogConfigured()
 	catalogHealth(m.catalog.Load(), n, valid, s.Hints, h)
-	reposHealth(h, configured(s), &in, now)
+	reposHealth(h, s.Repositories, &in, now)
 	h.Technical(msgHealthGivenUp(), int64(m.live.givenUpCount()))
 	m.fixesHealth(ctx, s, h)
 	if !s.References && s.Hints == HintsOff && !m.fixing(s) {
@@ -339,7 +336,7 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 }
 
 // repliesHealth adds the hints' figures (sent, from images and dismissed since the start), what was only logged
-// (in Shadow the reference replies, in trial or Shadow the last would-be hints), a problem per
+// (in Shadow the reference replies, in trial or Shadow the hints), a problem per
 // paused channel picked for references, hints or fixed replies, and the reply queue.
 func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health) {
 	if s.Hints != HintsOff {
@@ -354,11 +351,7 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldReply(), Value: core.Count(m.wouldReply.Load())})
 	}
 	if s.Hints != HintsOff && m.trialHints(s) {
-		v := core.Value(msgHealthNoneYet())
-		if last := m.trial.values(m.guild); len(last) > 0 {
-			v = last
-		}
-		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldHint(), Value: v})
+		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldHint(), Value: core.Count(m.wouldHints.Load())})
 	}
 	if len(shadow.Figures) > 0 {
 		h.Groups = append(h.Groups, shadow)
@@ -379,13 +372,13 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 
 // listedForHints reports whether ch is one of hint_channels or a thread under one.
 func (m *Module) listedForHints(s *Settings, ch snowflake.ID) bool {
-	ok, _, _ := m.hintChannel(s, ch)
+	_, ok := m.under(s.HintChannels, ch)
 	return ok
 }
 
 // listedForFixed reports whether fixed replies go to ch.
 func (m *Module) listedForFixed(s *Settings, ch snowflake.ID) bool {
-	_, ok := m.fixedChannel(s, ch)
+	_, ok := m.under(s.FixedChannels, ch)
 	return ok && m.fixing(s)
 }
 

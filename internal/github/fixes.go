@@ -61,7 +61,7 @@ func (m *Module) runFixes(ctx context.Context) error {
 	delete(names, "")
 	m.fixNames.Store(&names)
 
-	repos := matchRepos(configured(&s), rows)
+	repos := matchRepos(s.Repositories, rows)
 	if err := dropStaleFixes(ctx, m.pool, m.guild); err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 		if !watched(repos, c.refKey, c.labels) {
 			continue
 		}
-		f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: reasonNotPlanned, decided: now}
+		f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: FixStatusNotPlanned, decided: now}
 		switch c.reason {
 		case "completed":
 			if len(ask[c.repo]) < maxClosings {
@@ -148,7 +148,7 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 			}
 			continue
 		case "duplicate":
-			f.reason = reasonDuplicate
+			f.reason = FixStatusDuplicate
 		}
 		if err := addFix(ctx, m.pool, m.guild, &f); err != nil {
 			return err
@@ -234,7 +234,7 @@ func (m *Module) closingsFailed(ctx, budget context.Context, repo string, err er
 // fix is the row of c, closed as completed, given what GitHub says closed it; false when GitHub and
 // the index don't mean the same closing (the index catches up first).
 func (c *closing) fix(g Closing, now time.Time) (fix, bool) {
-	f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: reasonByHand, decided: now}
+	f := fix{refKey: c.refKey, closed: c.closed, state: fixClosed, reason: FixStatusByHand, decided: now}
 	if g.Missing {
 		return f, true
 	}

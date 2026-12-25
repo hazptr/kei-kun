@@ -87,7 +87,7 @@ func (m *Module) catalogRun(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	repos := matchRepos(configured(&s), rows)
+	repos := matchRepos(s.Repositories, rows)
 	key := catalogKey(repos, s.fixedDays())
 	cur := m.catalog.Load()
 	now := m.now()
@@ -122,7 +122,7 @@ func matchRepos(confs []Repository, rows []repoRow) []matchRepo {
 			continue
 		}
 		r := findRow(rows, c.Repo)
-		if r == nil || !inUse(r) {
+		if r == nil || !r.inUse() {
 			continue
 		}
 		out = append(out, matchRepo{key: r.Repo, name: displayName(r.Repo, r.FullName), indexed: r.Since != nil, skip: c.SkippedLabels()})
@@ -215,14 +215,14 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 			if r.skipped(it.Labels) {
 				continue
 			}
-			if s.Add(&extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Updated: it.Updated}, it.FormValue) {
+			if s.Add(&extissues.Issue{Key: r.key, Repo: r.name, Number: int(it.Number), Title: it.Title, Updated: it.UpdatedAt}, it.FormValue) {
 				n++
 			}
 		}
 		if len(page) < openPage {
 			return n, nil
 		}
-		after = page[len(page)-1].Number
+		after = int(page[len(page)-1].Number)
 	}
 }
 
@@ -286,7 +286,7 @@ func (m *Module) fixedOf(ctx context.Context, s *extissues.Snapshot, r matchRepo
 			continue
 		}
 		if pkgs := named(s, it.Title, it.FormValue); len(pkgs) > 0 {
-			out = append(out, namedIssue{extissues.Issue{Key: r.key, Repo: r.name, Number: it.Number, Title: it.Title, Closed: it.Closed}, pkgs})
+			out = append(out, namedIssue{extissues.Issue{Key: r.key, Repo: r.name, Number: int(it.Number), Title: it.Title, Closed: it.ClosedAt}, pkgs})
 		}
 	}
 	return out, nil

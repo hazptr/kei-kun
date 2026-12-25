@@ -44,7 +44,7 @@ func (m *Module) stillAsked(sctx, ctx context.Context, s *Settings, ch snowflake
 		}
 	}
 	if len(none) > 0 {
-		err = m.recordTold(ctx, ch, none, toldGone, nil)
+		err = m.recordTold(ctx, ch, none, FixResultGone, nil)
 	}
 	return left, true, err
 }
@@ -52,8 +52,8 @@ func (m *Module) stillAsked(sctx, ctx context.Context, s *Settings, ch snowflake
 // readAsks sets each of ms' message and asker, one still in the server, from asks, the newest first, reading no more of them than
 // that takes, each message once. gone are the ones that don't name their issue any more. A result is why ch
 // can't be told, an error one to try again.
-func (m *Module) readAsks(ctx context.Context, s *Settings, ch snowflake.ID, asks []ask, ms []dueMention) (gone []ask, result tellResult, err error) {
-	repos := newRefRepos(configured(s), nil)
+func (m *Module) readAsks(ctx context.Context, s *Settings, ch snowflake.ID, asks []ask, ms []dueMention) (gone []ask, result FixResult, err error) {
+	repos := newRefRepos(s.Repositories, nil)
 	read := map[snowflake.ID]*discord.Message{}
 	for i := range asks {
 		a := &asks[i]

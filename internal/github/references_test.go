@@ -101,6 +101,14 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	return h
 }
 
+// replyHeld reports whether ch is within its reply limit.
+func (h *refsHarness) replyHeld(ch snowflake.ID) bool {
+	h.m.limits.mu.Lock()
+	defer h.m.limits.mu.Unlock()
+	at, ok := h.m.limits.replied[ch]
+	return ok && h.clk.now().Sub(at) < showEvery
+}
+
 // start runs the reply queue's workers until the test ends.
 func (h *refsHarness) start() {
 	ctx, cancel := context.WithCancel(h.ctx)
@@ -358,7 +366,7 @@ func TestReferencesMemberLimit(t *testing.T) {
 // TestRefLimits applies the limits on a pinned clock without the queue.
 func TestRefLimits(t *testing.T) {
 	t.Parallel()
-	l, replies := newRefLimits(), &replyLimit{}
+	l := newRefLimits()
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	r := func(n int) refKey { return refKey{repo: appRepo, number: n} }
 	steps := []struct {
@@ -385,13 +393,13 @@ func TestRefLimits(t *testing.T) {
 	now := t0
 	for _, s := range steps {
 		now = now.Add(s.after)
-		got, ok := l.admit(s.ch, s.author, s.refs, s.staff, now, replies)
+		got, ok := l.admit(s.ch, s.author, s.refs, s.staff, now)
 		if ok != s.allowed || !slices.Equal(got, s.want) {
 			t.Errorf("%s: admit = %v, %v; want %v, %v", s.name, got, ok, s.want, s.allowed)
 		}
 	}
 	l.pause(refsA, now)
-	if _, ok := l.admit(refsA, otherMember, []refKey{r(20)}, false, now.Add(time.Minute), replies); ok {
+	if _, ok := l.admit(refsA, otherMember, []refKey{r(20)}, false, now.Add(time.Minute)); ok {
 		t.Error("admitted in a paused channel")
 	}
 	if got := l.pausedChannels(now.Add(pauseFor - time.Second)); !slices.Equal(got, []snowflake.ID{refsA}) {
@@ -411,16 +419,16 @@ func TestRefLimitsBounds(t *testing.T) {
 	for i := range maxMembers {
 		l.members[snowflake.ID(i+1)] = []time.Time{t0}
 	}
-	if _, ok := l.admit(refsA, 0, []refKey{{appRepo, 1}}, false, t0, &replyLimit{}); ok {
+	if _, ok := l.admit(refsA, 0, []refKey{{appRepo, 1}}, false, t0); ok {
 		t.Error("a new member admitted with the member map full")
 	}
-	if _, ok := l.admit(refsA, 0, []refKey{{appRepo, 1}}, false, t0.Add(memberWindow), &replyLimit{}); !ok || len(l.members) != 1 {
+	if _, ok := l.admit(refsA, 0, []refKey{{appRepo, 1}}, false, t0.Add(memberWindow)); !ok || len(l.members) != 1 {
 		t.Errorf("after the window: %v, %d members", ok, len(l.members))
 	}
 	for i := range maxRefEntries {
 		l.refs[chanRef{snowflake.ID(i), refKey{appRepo, 1}}] = t0
 	}
-	if _, ok := l.admit(refsB, 0, []refKey{{appRepo, 2}}, true, t0, &replyLimit{}); ok {
+	if _, ok := l.admit(refsB, 0, []refKey{{appRepo, 2}}, true, t0); ok {
 		t.Error("admitted with the reference map full")
 	}
 	for i := range maxPaused {
@@ -722,8 +730,8 @@ func TestReferencesChangedBeforeRun(t *testing.T) {
 			h.m.limits.mu.Lock()
 			_, held := h.m.limits.refs[chanRef{refsA, refKey{appRepo, 1}}]
 			h.m.limits.mu.Unlock()
-			if held || !h.m.replies.ready(refsA, h.clk.now()) {
-				t.Errorf("limits kept: reference %v, channel ready %v", held, h.m.replies.ready(refsA, h.clk.now()))
+			if held || h.replyHeld(refsA) {
+				t.Errorf("limits kept: reference %v, channel %v", held, h.replyHeld(refsA))
 			}
 			if want := int64(btoi(name == "stale")); h.m.queue.Stats().Expired != want {
 				t.Errorf("expired = %d, want %d", h.m.queue.Stats().Expired, want)

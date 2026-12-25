@@ -191,7 +191,7 @@ func TestFixedReplyFits(t *testing.T) {
 	for i := range ms {
 		h.client.Caches.AddMember(discord.Member{GuildID: testGuild, User: discord.User{ID: fixA + snowflake.ID(i)}})
 		ms[i] = dueMention{
-			fix:      fix{refKey: refKey{appRepo, i + 1}, reason: reasonOut, title: long, packages: []fixPackage{{Name: long, Version: long}, {Name: long, Version: long}, {Name: long, Version: long}}},
+			fix:      fix{refKey: refKey{appRepo, i + 1}, reason: FixStatusOut, title: long, packages: []fixPackage{{Name: long, Version: long}, {Name: long, Version: long}, {Name: long, Version: long}}},
 			repoName: strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), asker: fixA + snowflake.ID(i), askedAt: h.clk.now().Add(-time.Hour),
 		}
 	}

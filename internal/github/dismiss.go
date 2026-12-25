@@ -1,7 +1,6 @@
 package github
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 )
 
 // Components implements core.Interactive: the hint's Dismiss button, custom ID
@@ -117,7 +117,7 @@ func (m *Module) deleteHint(e *handler.ComponentEvent, msg *discord.Message) err
 	case err == nil:
 		m.hintsDismissed.Add(1)
 		return nil
-	case !unknownMessage(err):
+	case discorderr.Classify(err).Code != rest.JSONErrorCodeUnknownMessage:
 		return fmt.Errorf("delete hint %d in %d: %w", msg.ID, msg.ChannelID, err)
 	}
 	if _, err = e.CreateFollowupMessage(ephemeralText(msgDone())); err != nil {
@@ -138,12 +138,6 @@ func parseDismiss(a, t string) (author, thread snowflake.ID, err error) {
 		return 0, 0, fmt.Errorf("thread %q is not a snowflake", t)
 	}
 	return snowflake.ID(au), snowflake.ID(th), nil
-}
-
-// unknownMessage reports whether Discord refused a call because the message is gone (10008).
-func unknownMessage(err error) bool {
-	var re *rest.Error
-	return errors.As(err, &re) && re.Code == rest.JSONErrorCodeUnknownMessage
 }
 
 // answerComponent answers a component interaction with mc.

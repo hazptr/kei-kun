@@ -81,17 +81,14 @@ slash or letter (`o%2Fn`, `%69ssues`) is refused, since GitHub would read a diff
 checks compare.
 
 **Redirects**: a `301` is followed once, with the same `Authorization` and `If-None-Match`, and only
-when its target is the request's own path and query with `/repos/{owner}/{name}` replaced by
-`/repositories/{id}`, `{id}` the repository's stored ID. Anything else is a `*MovedError`: a `301`
-before an ID is stored, to another ID, host, path or query, or a second `301`. Its `RepoID` is the
-target's repository ID when the target is a plain `/repositories/{id}` URL, else zero. `302` and `307`
-are never followed: a `*StatusError`, like any other `4xx`.
+when its target is the request's URL with `/repos/{owner}/{name}` replaced by
+`/repositories/{id}`, `{id}` the repository's stored ID: so only the check's request by name. Anything
+else is a `*MovedError`: a `301` before an ID is stored, to another ID, host, path or query, or a second
+`301`. `302` and `307` are never followed: a `*StatusError`, like any other `4xx`.
 
 **Paging**: the `Link` header's `rel="next"` URL is an opaque cursor, returned as given after a check:
-at most 2 KiB, a URL as above, and its path either the request's own or `/repositories/{id}` plus the
-rest of the request's path after `/repos/{owner}/{name}`, with `{id}` the stored ID. GitHub's next links
-name the repository by ID (`/repos/o/n/issues` pages on to `/repositories/123/issues?after=…`). Any
-other next link is `ErrNext`. Pages are never built from numbers.
+at most 2 KiB, a URL as above, and with the request's own path (`/repositories/123/issues`). Any other
+next link is `ErrNext`. Pages are never built from numbers.
 
 **Rate limits**: every response's `x-ratelimit-limit`, `-remaining`, `-reset` and `-resource` are kept
 per resource (`Rate`); only `core` gates requests. A `403` or `429` with `retry-after`, or with no
@@ -707,9 +704,9 @@ bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) a
 stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
 later), takes the in-memory limits (forgotten at the first message naming an extension once hints are on, so
-no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
-(*Would hint*: the issues, with a link to the channel, newest first). A fixed issue reads
-`owner/name#123 (fixed: Example Scans 1.6.33)` there, in the log and in the shadow log. Nothing is queued.
+no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and is counted in health
+(*Would hint*). A fixed issue reads `owner/name#123 (fixed: Example Scans 1.6.33)` in the log and in the
+shadow log. Nothing is queued.
 
 **Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent*, *From images* (those of them [from an image](#from-images)) and *Dismissed* (hints
 `Dismiss` deleted) since the start; in Shadow *Would hint*; the queue *Replies*;
@@ -880,5 +877,4 @@ quarter of the titles ending in eight one-letter words (the worst shape for pref
 up to 44 short words among them: every query's slowest of 6 runs (past the 5 after which a prepared
 statement may switch to a generic plan) under 2 s for autocomplete and 1 s for a search.
 
-Text is English until the module's i18n slice (`Msg.English()`); public answers will then render in
-the server locale, ephemeral ones and autocomplete in the interaction's.
+Its text is English (`Msg.English()`).

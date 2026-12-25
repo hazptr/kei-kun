@@ -187,7 +187,7 @@ func TestScaleIssueSearch(t *testing.T) {
 			if slowest >= scaleAutocompleteBudget {
 				t.Errorf("autocomplete %q took %v, budget %v", q.query, slowest, scaleAutocompleteBudget)
 			}
-			conf, ok := pickRepo(configured(&s), q.repo)
+			conf, ok := pickRepo(s.Repositories, q.repo)
 			if !ok {
 				t.Fatalf("%s: repo %q", q.name, q.repo)
 			}

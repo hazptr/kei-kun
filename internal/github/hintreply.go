@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -40,26 +39,9 @@ func (m *Module) hinting(s *Settings) bool {
 	return s.Hints != HintsOff && len(s.HintChannels) > 0 && len(s.Repositories) > 0 && m.token != ""
 }
 
-// hintChannel reports whether ch is one of hint_channels or a thread under one, its parent
-// from the channel cache only (an uncached thread counts as an unlisted channel, with no REST
-// call); for a thread, also its name.
-func (m *Module) hintChannel(s *Settings, ch snowflake.ID) (ok, thread bool, name string) {
-	if slices.Contains(s.HintChannels, ch) {
-		return true, false, ""
-	}
-	if m.discord.Caches == nil {
-		return false, false, ""
-	}
-	th, cached := m.discord.Caches.GuildThread(ch)
-	if !cached || th.ParentID() == nil || !slices.Contains(s.HintChannels, *th.ParentID()) {
-		return false, false, ""
-	}
-	return true, true, th.Name()
-}
-
 // onHints is the hints' part of the chain step (§9). It never waits on Discord or GitHub (ADR
 // 0014 §1): it reads the message, the settings, the caches (a thread's parent and name, the
-// staff rule) and the published snapshot (extissues), and offers the hint on ctx, which OnMessage bounds
+// author's roles) and the published snapshot (extissues), and offers the hint on ctx, which OnMessage bounds
 // with db.Bound.
 func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) error {
 	open := m.issues.Current()
@@ -103,11 +85,11 @@ func (m *Module) onImage(ctx context.Context, a hintAsk, lines []imagetext.Line)
 	if !m.hinting(&s) {
 		return false
 	}
-	listed, thread, _ := m.hintChannel(&s, a.channel)
+	th, listed := m.under(s.HintChannels, a.channel)
 	if !listed {
 		return false
 	}
-	a.thread = thread
+	a.thread = th != nil
 	texts := make([]string, len(lines))
 	for i := range lines {
 		texts[i] = lines[i].Text
@@ -177,9 +159,9 @@ func (m *Module) offerHint(ctx context.Context, s *Settings, open *extissues.Sna
 	return true, nil
 }
 
-// wouldHint logs and keeps j, a would-be hint to a message of content.
+// wouldHint logs and counts j, a would-be hint to a message of content.
 func (m *Module) wouldHint(ctx context.Context, j *hintJob, content string) {
-	m.trial.add(j)
+	m.wouldHints.Add(1)
 	attrs := []slog.Attr{
 		slog.Uint64("channel", uint64(j.channel)), slog.Uint64("message", uint64(j.message)), slog.String("issues", issueNames(j.issues)),
 	}
@@ -203,25 +185,19 @@ func (m *Module) hintable(s *Settings, msg *core.Message) (text string, thread, 
 	if !m.hinting(s) || !memberText(&e.Message) {
 		return "", false, false
 	}
-	listed, thread, name := m.hintChannel(s, e.ChannelID)
+	th, listed := m.under(s.HintChannels, e.ChannelID)
 	if !listed {
 		return "", false, false
 	}
-	if !thread || e.Message.ID != e.ChannelID {
-		name = ""
+	name := ""
+	if th != nil && e.Message.ID == e.ChannelID {
+		name = th.Name()
 	}
-	if m.hintExempt(e.GuildID, e.Message.Author.ID, e.Message.Member) ||
-		pointsAtIssue(name+"\n"+e.Message.Content, newRefRepos(configured(s), nil)) {
+	if m.inScope(e.GuildID, e.Message.Author.ID, e.Message.Member, ScopeHintExempt) ||
+		pointsAtIssue(name+"\n"+e.Message.Content, newRefRepos(s.Repositories, nil)) {
 		return "", false, false
 	}
-	return hintText(e.Message.Content, name), thread, true
-}
-
-// hintExempt reports whether the author is in github.hint_exempt, from the caches. A guild or
-// role the cache lacks reads as in no scope (ADR 0018 §9: an exemption is never granted to a
-// member the rule can't be applied to), so the hint is sent; the miss is counted.
-func (m *Module) hintExempt(guild, user snowflake.ID, member *discord.Member) bool {
-	return m.inScope(guild, user, member, ScopeHintExempt)
+	return hintText(e.Message.Content, name), th != nil, true
 }
 
 // hintLinks are issues for the shadow log.
@@ -339,37 +315,6 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 		addThreadHints(bctx, m.pool, m.guild, j.channel, sent.ID, j.at, pkgs, repos),
 		m.hintedMentions(bctx, &s, j, sent.ID, issues),
 	)
-}
-
-// trialLog keeps the last would-be hints of trial for health (§2).
-type trialLog struct {
-	mu   sync.Mutex
-	last []*hintJob // oldest first, at most maxTrialShown
-}
-
-// add records j as the latest would-be hint.
-func (t *trialLog) add(j *hintJob) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if len(t.last) == maxTrialShown {
-		t.last = slices.Delete(t.last, 0, 1)
-	}
-	t.last = append(t.last, j)
-}
-
-// values are the recorded would-be hints, newest first: the issues each would have named, linked to
-// its channel.
-func (t *trialLog) values(guild snowflake.ID) core.List {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := make(core.List, 0, len(t.last))
-	for i := len(t.last) - 1; i >= 0; i-- {
-		j := t.last[i]
-		out = append(out, core.Link{
-			Text: core.Literal(issueNames(j.issues)), URL: fmt.Sprintf("https://discord.com/channels/%s/%s", guild, j.channel),
-		})
-	}
-	return out
 }
 
 // threadOf is j's thread for the Dismiss button: its channel in a thread, 0 outside one.

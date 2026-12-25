@@ -59,10 +59,8 @@ func (c *Client) Closings(ctx context.Context, repo string, repoID int64, number
 	if err != nil {
 		return nil, fmt.Errorf("encode query: %w", err)
 	}
-	u := *c.base
-	u.Path = "/graphql"
 	var out map[int]Closing
-	if _, err = c.do(ctx, request{kind: Sync, url: u.String(), query: body}, func(r io.Reader) error {
+	if _, err = c.do(ctx, request{kind: Sync, url: c.url("/graphql", nil), query: body}, func(r io.Reader) error {
 		var derr error
 		out, derr = decodeClosings(r, repoID, numbers)
 		return derr

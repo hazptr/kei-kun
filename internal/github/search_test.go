@@ -402,7 +402,7 @@ func TestSearchAutocomplete(t *testing.T) {
 			t.Errorf("repo choices for long = %+v, want none", got)
 		}
 		for _, typed := range []string{"long", longRepo} {
-			if c, ok := pickRepo(configured(&s), typed); !ok || c.Repo != longRepo {
+			if c, ok := pickRepo(s.Repositories, typed); !ok || c.Repo != longRepo {
 				t.Errorf("pickRepo(%q) = %+v, %v", typed, c, ok)
 			}
 		}
@@ -673,19 +673,25 @@ func TestParseSearch(t *testing.T) {
 // entries once it holds 1000.
 func TestReplyLimit(t *testing.T) {
 	t.Parallel()
-	var l replyLimit
+	l := newRefLimits()
 	now := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
-	if !l.allow(1, now) || l.allow(1, now.Add(showEvery-time.Nanosecond)) || !l.allow(2, now) || !l.allow(1, now.Add(showEvery)) {
+	n := 0
+	allow := func(ch snowflake.ID, now time.Time) bool {
+		n++ // a reference no channel had yet
+		_, ok := l.admit(ch, 0, []refKey{{appRepo, n}}, true, now)
+		return ok
+	}
+	if !allow(1, now) || allow(1, now.Add(showEvery-time.Nanosecond)) || !allow(2, now) || !allow(1, now.Add(showEvery)) {
 		t.Error("limit per channel wrong")
 	}
 	for i := range maxLimited {
-		l.allow(snowflake.ID(100+i), now)
+		allow(snowflake.ID(100+i), now)
 	}
 	later := now.Add(time.Hour)
-	if !l.allow(99, later) {
+	if !allow(99, later) {
 		t.Fatal("refused a new channel")
 	}
-	if len(l.last) != 1 {
-		t.Errorf("%d entries after the sweep, want 1", len(l.last))
+	if len(l.replied) != 1 {
+		t.Errorf("%d entries after the sweep, want 1", len(l.replied))
 	}
 }

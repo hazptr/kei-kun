@@ -27,8 +27,6 @@ const (
 	maxHintMemberPkgs  = 10000
 	maxHintChannelPkgs = 10000
 	hintDropShare      = 10
-	// maxTrialShown is how many would-be hints health shows in trial.
-	maxTrialShown = 5
 )
 
 // issueURLPattern is a link to a GitHub issue or pull request of any repository: a message
@@ -168,8 +166,7 @@ func (m *Module) hintWaits(s *Settings) hintWaits {
 
 // hintLimits are the hints' in-memory limits (§9): when each member was last hinted, each member
 // about each extension, and each channel, threads aside, about each extension. The waits come with
-// each call, so a changed setting holds for the hints already given. Staff never trigger hints, so
-// no one is exempt.
+// each call, so a changed setting holds for the hints already given.
 type hintLimits struct {
 	mu          sync.Mutex
 	members     lastHints[snowflake.ID]

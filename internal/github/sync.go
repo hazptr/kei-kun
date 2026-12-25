@@ -65,10 +65,9 @@ type target struct {
 // the database's errors are returned; a repository's failure is its row's state.
 func (m *Module) sync(ctx context.Context) error {
 	s := m.settings.Current()
-	confs := configured(&s)
-	keys := make([]string, len(confs))
-	for i := range confs {
-		keys[i] = confs[i].Repo
+	keys := make([]string, len(s.Repositories))
+	for i := range s.Repositories {
+		keys[i] = s.Repositories[i].Repo
 	}
 	var gone []string
 	var renamed map[string]string
@@ -98,8 +97,8 @@ func (m *Module) sync(ctx context.Context) error {
 	for i := range rows {
 		byRepo[rows[i].Repo] = &rows[i]
 	}
-	targets := make([]target, 0, len(confs))
-	for _, c := range confs {
+	targets := make([]target, 0, len(s.Repositories))
+	for _, c := range s.Repositories {
 		if r := byRepo[c.Repo]; r != nil {
 			if err := m.expire(ctx, r); err != nil {
 				return err
@@ -116,20 +115,6 @@ func (m *Module) sync(ctx context.Context) error {
 		return m.purge(ctx)
 	}
 	return nil
-}
-
-// configured are the settings' repositories in order; Validate keeps every key valid, lower case
-// and unique, and a repeated one is skipped.
-func configured(s *Settings) []Repository {
-	out := make([]Repository, 0, len(s.Repositories))
-	seen := make(map[string]bool, len(s.Repositories))
-	for _, r := range s.Repositories {
-		if !seen[r.Repo] {
-			seen[r.Repo] = true
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // work gives each due repository one step in turn, starting one further along settings order
@@ -256,22 +241,24 @@ func nameState(r *repoRow) repoState {
 	return stateOK
 }
 
-// checked stores a check's outcome: state, the check's time, the failures cleared.
-func (m *Module) checked(ctx context.Context, r *repoRow, state repoState, now time.Time, checked map[string]bool) error {
+// noteCheck puts a check's outcome in r: state, the check's time, the failures cleared.
+func (m *Module) noteCheck(ctx context.Context, r *repoRow, state repoState, now time.Time, checked map[string]bool) {
 	checked[r.Repo] = true
 	r.CheckedAt = &now
 	m.setState(ctx, r, state, now)
 	m.recovered(ctx, r)
+}
+
+// checked stores a check's outcome.
+func (m *Module) checked(ctx context.Context, r *repoRow, state repoState, now time.Time, checked map[string]bool) error {
+	m.noteCheck(ctx, r, state, now, checked)
 	return updateRepo(ctx, m.pool, m.guild, r)
 }
 
 // dropAll stores a check whose outcome drops the repository's rows (private, or another
 // repository under the name).
 func (m *Module) dropAll(ctx context.Context, r *repoRow, state repoState, now time.Time, checked map[string]bool) error {
-	checked[r.Repo] = true
-	r.CheckedAt = &now
-	m.setState(ctx, r, state, now)
-	m.recovered(ctx, r)
+	m.noteCheck(ctx, r, state, now, checked)
 	return m.dropIndex(ctx, r)
 }
 
@@ -321,10 +308,7 @@ func (m *Module) backfill(ctx, budget context.Context, t target, checked map[str
 	before := *r
 	u := r.Cursor
 	if u == "" {
-		var err error
-		if u, err = m.issuesURL(r, m.listQuery("desc", nil)); err != nil {
-			return false, m.failed(ctx, budget, r, err, m.now())
-		}
+		u = m.client.IssuesURL(r.RepoID, m.listQuery("desc", nil))
 	}
 	page, _, err := m.list(ctx, budget, r, u, "")
 	now := m.now()
@@ -401,20 +385,15 @@ func (m *Module) restartBackfill(ctx context.Context, r *repoRow, err error, now
 func (m *Module) poll(ctx, budget context.Context, t target, checked map[string]bool) (bool, error) {
 	r := t.row
 	mark := m.mark(r.Repo)
-	now := m.now()
 	before := *r
 	since := *r.Since
 	first := mark.next == ""
 	u, etag := mark.next, ""
 	if first {
-		var err error
-		if u, err = m.issuesURL(r, m.listQuery("asc", &since)); err != nil {
-			return false, m.failed(ctx, budget, r, err, now)
-		}
-		etag = r.ETag
+		u, etag = m.client.IssuesURL(r.RepoID, m.listQuery("asc", &since)), r.ETag
 	}
 	page, size, err := m.list(ctx, budget, r, u, etag)
-	now = m.now()
+	now := m.now()
 	if err != nil {
 		m.setMark(r.Repo, func(p *pollMark) { p.next = "" })
 		return m.listFailed(ctx, budget, r, err, now, checked)
@@ -466,22 +445,13 @@ func advance(r *repoRow, page *Page, since time.Time, first bool, size int) (mor
 	return more, next
 }
 
-// issuesURL is the URL of r's issues list with q: by the stored repository ID once the check
-// stored one, by name before (§4).
-func (m *Module) issuesURL(r *repoRow, q url.Values) (string, error) {
-	if r.RepoID > 0 {
-		return m.client.IDIssuesURL(r.RepoID, q)
-	}
-	return m.client.IssuesURL(r.Repo, q)
-}
-
 // list requests one issues page at u, conditional on etag. A page over 16 MiB is asked for again
 // with per_page halved, down to minPerPage, before it counts as a failure. size is the per_page
 // of the page returned.
 func (m *Module) list(ctx, budget context.Context, r *repoRow, u, etag string) (Page, int, error) {
 	size := perPageOf(u, m.perPage)
 	for {
-		page, err := m.client.Issues(budget, u, etag, r.RepoID)
+		page, err := m.client.Issues(budget, u, etag)
 		if !errors.Is(err, ErrTooLarge) || size <= m.minPerPage {
 			return page, size, err
 		}
