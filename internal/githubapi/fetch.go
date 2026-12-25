@@ -43,6 +43,8 @@ const (
 	// graphResource the query's (closer.go).
 	CoreResource  = "core"
 	graphResource = "graphql"
+	// everything stands for both where a wait is set (hold).
+	everything = ""
 	// maxNext refuses longer rel="next" links: they are stored as the backfill cursor.
 	maxNext = 2 << 10
 	// liveBurst is how many requests someone waits on may in a row go ahead of a waiting sync request.
@@ -104,7 +106,7 @@ func (e *fetchError) Error() string   { return e.kind.Error() }
 func (e *fetchError) Unwrap() []error { return []error{e.kind, e.cause} }
 
 // StatusError is a response the client doesn't otherwise name: 404, 410, a 304 to an
-// unconditional request, a 302 or 307 (never followed), a 403 without rate-limit headers, 5xx.
+// unconditional request, a 302 or 307 (never followed), a 403 that names no rate limit, 5xx.
 type StatusError struct {
 	Code int
 }
@@ -116,15 +118,21 @@ type MovedError struct{}
 
 func (e *MovedError) Error() string { return "moved" }
 
-// RateLimitError is a request refused for the rate limit: by GitHub (403 or 429 with
-// retry-after or no requests remaining) or before sending, while a wait GitHub asked for runs
-// or the remaining requests are below the kind's reserve. Until is when to try again, at most
-// an hour away.
+// RateLimitError is a request refused for a rate limit: by GitHub (a 403, a 429 or an error in a query's
+// 200), or before sending, while a wait runs or the remaining requests are below the kind's reserve. Until
+// is when to try again, at most an hour away. Code is the status of a refusal by GitHub that named no time,
+// else 0: it may be about what was asked for, so it counts as that failing, too.
 type RateLimitError struct {
 	Until time.Time
+	Code  int
 }
 
-func (e *RateLimitError) Error() string { return "rate limited" }
+func (e *RateLimitError) Error() string {
+	if e.Code >= http.StatusBadRequest {
+		return (&StatusError{Code: e.Code}).Error()
+	}
+	return "rate limited"
+}
 
 // Rate is one resource's rate limit as GitHub last reported it.
 type Rate struct {
@@ -237,8 +245,12 @@ type Client struct {
 	mu      sync.Mutex
 	rates   map[string]Rate
 	blocked time.Time // until when GitHub asked to wait
-	// queriesBlocked is until when queries alone wait: their own limit is used up.
-	queriesBlocked time.Time
+	// queueBlocked is until when the requests on one resource alone wait: queries whose own limit is used
+	// up, or a refusal that named no time.
+	queueBlocked map[string]time.Time
+	// guessed is each resource's last wait after a refusal that named no time; none once a request on it
+	// went through.
+	guessed map[string]time.Duration
 	// rejected is the token_rejected state (§3): set by any 401, cleared by the probe's first 200, due
 	// at probeAt.
 	rejected bool
@@ -255,7 +267,7 @@ func NewClient(token, version string, now func() time.Time, log *slog.Logger) *C
 func NewClientAt(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time, log *slog.Logger) *Client {
 	return &Client{
 		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now, log: log,
-		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: LiveTimeout, answerTimeout: answerTimeout,
+		rates: map[string]Rate{}, queueBlocked: map[string]time.Time{}, guessed: map[string]time.Duration{}, syncTimeout: syncTimeout, liveTimeout: LiveTimeout, answerTimeout: answerTimeout,
 	}
 }
 
@@ -462,10 +474,27 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 		_ = resp.Body.Close() // read-only
 	}()
 	out, err := c.read(resp, u, req, decode)
-	if errors.Is(err, ErrTokenRejected) {
-		c.reject(ctx) // before the next in the queue has its turn
-	}
+	c.note(ctx, req.resource(), resp.StatusCode, err) // before the next in the queue has its turn
 	return out, err
+}
+
+// note keeps what an answer, with status and read as err, says of more than its own request: a rejected
+// token, a limit that names no time, logged once for each wait, or that resource's requests go through.
+func (c *Client) note(ctx context.Context, resource string, status int, err error) {
+	var rl *RateLimitError
+	switch {
+	case errors.Is(err, ErrTokenRejected):
+		c.reject(ctx)
+	case errors.As(err, &rl):
+		if rl.Code != 0 {
+			c.log.WarnContext(ctx, "github rate limit without a time", slog.String("resource", resource),
+				slog.Int("status", rl.Code), slog.Time("until", rl.Until))
+		}
+	case status < http.StatusBadRequest:
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.guessed, resource)
+	}
 }
 
 // roundTrip sends r to u, a GET or its query's POST, with the API's headers and records the
@@ -520,6 +549,9 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 		if until, ok := c.limited(resp.Header, req.resource()); ok {
 			return response{}, &RateLimitError{Until: until}
 		}
+		if resp.StatusCode == http.StatusTooManyRequests || saysLimited(resp) {
+			return response{}, c.guess(req.resource(), resp.StatusCode)
+		}
 		return response{}, &StatusError{Code: resp.StatusCode}
 	default:
 		return response{}, &StatusError{Code: resp.StatusCode}
@@ -534,6 +566,16 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 		return response{}, err
 	}
 	return response{etag: etag, next: next}, nil
+}
+
+// saysLimited reports whether a 403 without a limit in its headers names one in its message: a secondary
+// limit. Any other is a refusal of what was asked for, and its caller's failure.
+func saysLimited(resp *http.Response) bool {
+	var w struct {
+		Message string `json:"message"`
+	}
+	err := readBody(resp, func(r io.Reader) error { return decodeOne(r, &w) })
+	return err == nil && ghhttp.NamesLimit(w.Message)
 }
 
 // readBody decodes resp's body with decode, decompressed and capped at maxBody.
@@ -724,22 +766,41 @@ func (c *Client) limited(h http.Header, resource string) (time.Time, bool) {
 	}
 	// With retry-after GitHub asks the token to wait, whatever remains.
 	used := ghhttp.RetryAfter(h.Get("Retry-After"), now) == 0
-	return c.hold(until, used && resource == graphResource && h.Get("X-RateLimit-Resource") == graphResource), true
+	if used && resource == graphResource && h.Get("X-RateLimit-Resource") == graphResource {
+		return c.hold(until, graphResource), true
+	}
+	return c.hold(until, everything), true
 }
 
-// hold makes every request, or only queries, wait until then, and returns until when they do: a shorter
-// wait never cuts a longer one short.
-func (c *Client) hold(until time.Time, queries bool) time.Time {
+// hold makes the requests on resource, or everything, wait until then, and returns until when they do: a
+// shorter wait never cuts a longer one short.
+func (c *Client) hold(until time.Time, resource string) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	blocked := &c.blocked
-	if queries {
-		blocked = &c.queriesBlocked
+	if resource == everything {
+		c.blocked = later(c.blocked, until)
+		return c.blocked
 	}
-	if until.After(*blocked) {
-		*blocked = until
+	c.queueBlocked[resource] = later(c.queueBlocked[resource], until)
+	return c.queueBlocked[resource]
+}
+
+// guess holds the requests on resource after one was refused, with status, for a limit that names no time:
+// twice as long for each in a row (ghhttp.NextWait).
+func (c *Client) guess(resource string, status int) error {
+	c.mu.Lock()
+	wait := ghhttp.NextWait(c.guessed[resource])
+	c.guessed[resource] = wait
+	c.mu.Unlock()
+	return &RateLimitError{Until: c.hold(c.now().Add(wait), resource), Code: status}
+}
+
+// later is the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
 	}
-	return *blocked
+	return a
 }
 
 // Allowed returns the error a REST request of kind would now fail with before it is sent; nil: it
@@ -756,10 +817,7 @@ func (c *Client) allowed(kind Kind, resource string) error {
 	if c.rejected && kind != probe {
 		return ErrTokenRejected
 	}
-	blocked := c.blocked
-	if resource == graphResource && c.queriesBlocked.After(blocked) {
-		blocked = c.queriesBlocked
-	}
+	blocked := later(c.blocked, c.queueBlocked[resource])
 	if now.Before(blocked) {
 		return &RateLimitError{Until: blocked}
 	}

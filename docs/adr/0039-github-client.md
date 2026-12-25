@@ -66,6 +66,10 @@ back. What only looks (`TokenRejected`) never probes: a reference has no time fo
   members press never uses up what fixed replies need.
 - **A wait GitHub asks for (`retry-after`) holds everything**, and so does a used-up REST limit. A query refused because its
   own limit is used up holds only queries, whether GitHub says so with a `200`, as documented, or a `403`.
+- **A refusal for a limit that names no time** (`403`, `429`, or a query's `200`) holds its own queue for a minute, the least
+  GitHub asks for, and twice as long for each in a row, up to an hour. It also counts as the failure of what was asked for, so
+  that backs off, shows in health and leaves the others their turn. A `403` is one only when its message says so: any other is
+  about what was asked for, and one refused repository must not hold up the rest.
 
 A feature that lets members cause requests also has its own limit per minute and doesn't ask twice for the same thing.
 

@@ -20,9 +20,10 @@ const (
 	Version = "2022-11-28"
 	// MaxWait caps a wait GitHub asks for, by retry-after or a reset.
 	MaxWait = time.Hour
-	// minLimitWait floors the wait for a limit with no requests remaining: a reset already past
-	// (clock skew, a stale header) must not turn into a request per run.
-	minLimitWait = time.Minute
+	// MinWait floors the wait for a limit with no requests remaining, as a reset already past (clock
+	// skew, a stale header) must not turn into a request per run; and it is the first wait after a
+	// refusal that names no time (NextWait).
+	MinWait = time.Minute
 	// maxETag drops longer ETags: they are stored and sent back.
 	maxETag = 1 << 10
 	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
@@ -100,8 +101,9 @@ func Drain(body io.Reader) {
 }
 
 // Limited reads a 403 or 429: GitHub's rate limit when it carries retry-after, or no requests
-// remaining with a reset (at least minLimitWait away). until is when to try again, at most MaxWait
-// away. false is any other 403 or 429: a plain refusal.
+// remaining with a reset (at least MinWait away). until is when to try again, at most MaxWait
+// away. false is a refusal whose headers name no time: a limit all the same if it is a 429 or its
+// message says so (NamesLimit).
 func Limited(h http.Header, now time.Time) (until time.Time, ok bool) {
 	if wait := RetryAfter(h.Get("Retry-After"), now); wait > 0 {
 		return now.Add(min(wait, MaxWait)), true
@@ -113,7 +115,19 @@ func Limited(h http.Header, now time.Time) (until time.Time, ok bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	return now.Add(min(max(time.Unix(reset, 0).Sub(now), minLimitWait), MaxWait)), true
+	return now.Add(min(max(time.Unix(reset, 0).Sub(now), MinWait), MaxWait)), true
+}
+
+// NamesLimit reports whether message, of an answer that refuses, is about a rate limit: a secondary
+// one may be named only there.
+func NamesLimit(message string) bool {
+	return strings.Contains(strings.ToLower(message), "rate limit")
+}
+
+// NextWait is the wait after a refusal for a limit that names no time, last being the one before it in a
+// row, zero for none: twice as long each time, as GitHub asks, from MinWait to MaxWait.
+func NextWait(last time.Duration) time.Duration {
+	return min(max(MinWait, 2*last), MaxWait)
 }
 
 // RetryAfter reads a Retry-After value, seconds or an HTTP date, as a wait from now; a missing,

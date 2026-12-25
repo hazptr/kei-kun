@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -163,7 +164,7 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 	}
 	budget, cancel := m.budget(ctx)
 	defer cancel()
-	for _, r := range repos {
+	for _, r := range m.failingLast(repos) {
 		row := findRow(rows, r.key)
 		if len(ask[r.key]) == 0 || row == nil || m.client.TokenRejected() {
 			continue
@@ -173,6 +174,16 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 		}
 	}
 	return nil
+}
+
+// failingLast is repos, those whose query fails last: a refusal for a rate limit holds the queries after it,
+// so a repository GitHub always refuses would else keep the others from theirs.
+func (m *Module) failingLast(repos []matchRepo) []matchRepo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.SortedStableFunc(slices.Values(repos), func(a, b matchRepo) int {
+		return cmp.Compare(m.queryFails[a.key], m.queryFails[b.key])
+	})
 }
 
 // askClosings asks what closed each of closed, issues of row's repository, and stores their rows.

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // What closed an issue (ADR 0027 §1). GitHub's REST API doesn't say it for a pull request, so this
@@ -74,10 +76,31 @@ type wireClosings struct {
 	Data struct {
 		Repository map[string]json.RawMessage `json:"repository"`
 	} `json:"data"`
-	Errors []struct {
-		Type string `json:"type"`
-		Path []any  `json:"path"`
+	queryErrors
+}
+
+// queryErrors is what any query's answer says went wrong: the errors, or the message alone.
+type queryErrors struct {
+	Message string `json:"message"`
+	Errors  []struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+		Path    []any  `json:"path"`
 	} `json:"errors"`
+}
+
+// limited reports whether the query was refused for a rate limit: a secondary one may be named only in
+// the message.
+func (e *queryErrors) limited() bool {
+	if ghhttp.NamesLimit(e.Message) {
+		return true
+	}
+	for _, q := range e.Errors {
+		if q.Type == "RATE_LIMITED" || q.Type == "RATE_LIMIT" || ghhttp.NamesLimit(q.Message) {
+			return true
+		}
+	}
+	return false
 }
 
 // wireClosing is one issue of it.
@@ -99,11 +122,11 @@ func decodeClosings(r io.Reader, repoID int64, numbers []int) (map[int]Closing, 
 	if err := decodeOne(r, &w); err != nil {
 		return nil, err
 	}
+	if w.limited() {
+		return nil, errQueryLimited
+	}
 	for _, e := range w.Errors {
-		switch {
-		case e.Type == "RATE_LIMITED" || e.Type == "RATE_LIMIT":
-			return nil, errQueryLimited
-		case e.Type != "NOT_FOUND" || len(e.Path) != 2:
+		if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
 			return nil, fmt.Errorf("%w: query error %q", ErrDecode, e.Type)
 		}
 	}
@@ -141,12 +164,10 @@ func (w *wireClosing) closing() Closing {
 	return out
 }
 
-// queryLimited is the wait after a query refused for the rate limit in a 200: as after a 403, and a
-// minute for every request when the headers don't say how long, as GitHub asks.
+// queryLimited is the wait after a query refused for the rate limit in a 200: as after a 403.
 func (c *Client) queryLimited(h http.Header) error {
-	until, ok := c.limited(h, graphResource)
-	if !ok {
-		until = c.hold(c.now().Add(time.Minute), false)
+	if until, ok := c.limited(h, graphResource); ok {
+		return &RateLimitError{Until: until}
 	}
-	return &RateLimitError{Until: until}
+	return c.guess(graphResource, http.StatusOK)
 }

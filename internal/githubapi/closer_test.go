@@ -81,7 +81,7 @@ func TestClosingsRefused(t *testing.T) {
 }
 
 // TestClosingsRateLimited: the rate limit GitHub answers in a 200 holds the next query until its reset,
-// and with nothing left of the graphql limit no other request; a refusal without that holds them all.
+// or for a minute when it names no time, and no other request.
 func TestClosingsRateLimited(t *testing.T) {
 	t.Parallel()
 	const body = `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`
@@ -112,10 +112,10 @@ func TestClosingsRateLimited(t *testing.T) {
 	}
 
 	f = queryFake(t, func(*fake) (map[string]string, string) { return nil, body })
-	if _, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); !errors.As(err, &rl) {
-		t.Fatalf("err = %v", err)
+	if _, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.now().Add(time.Minute)) {
+		t.Fatalf("err = %v, want a wait of a minute", err)
 	}
-	if _, err := f.c.Repo(t.Context(), "example-org/app", 5); !errors.As(err, &rl) {
-		t.Errorf("a request during a secondary limit: %v", err)
+	if _, err := f.c.Repo(t.Context(), "example-org/app", 5); err != nil {
+		t.Errorf("a REST request during it: %v", err)
 	}
 }

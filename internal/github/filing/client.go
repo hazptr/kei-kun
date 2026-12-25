@@ -27,10 +27,8 @@ const (
 	requestTimeout = 20 * time.Second
 	// maxBody caps a decompressed response.
 	maxBody = 4 << 20
-	// limitWait is the wait after a rate limit that names none; each next one in a row is twice as
-	// long, up to maxLimitWait.
-	limitWait    = time.Minute
-	maxLimitWait = time.Hour
+	// limitWait is the first wait after a rate limit that names none (ghhttp.NextWait).
+	limitWait = ghhttp.MinWait
 	// expiryHeader carries the token's end; absent on a token without one.
 	expiryHeader = "Github-Authentication-Token-Expiration"
 )
@@ -237,7 +235,7 @@ func (c *Client) block(until time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if until.IsZero() {
-		c.guess = min(max(limitWait, 2*c.guess), maxLimitWait)
+		c.guess = ghhttp.NextWait(c.guess)
 		until = c.now().Add(c.guess)
 	}
 	if until.After(c.blocked) { // a shorter wait never cuts a longer one short
@@ -256,7 +254,7 @@ func saysLimited(resp *http.Response) bool {
 	var w struct {
 		Message string `json:"message"`
 	}
-	return decode(resp, &w, maxBody) == nil && strings.Contains(strings.ToLower(w.Message), "rate limit")
+	return decode(resp, &w, maxBody) == nil && ghhttp.NamesLimit(w.Message)
 }
 
 // decode reads resp's JSON body into out, decompressed and capped.

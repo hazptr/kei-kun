@@ -96,8 +96,13 @@ requests remaining, is a `*RateLimitError` with the time to try again: the `retr
 reset but at least 1 minute away (a reset already past mustn't mean a request per run), at most 1 h. A
 shorter wait never cuts a longer one short. Every request, the probe included, is refused until then
 without being sent. Only a query refused because the `graphql` limit is used up, by a `403` or by an error in a
-`200`, holds back queries alone; with `retry-after` it holds everything too. A `200` that refuses a query and
-names no time holds everything for a minute. A `403` with neither is a plain `*StatusError` (the caller's backoff applies).
+`200`, holds back queries alone; with `retry-after` it holds everything too. A refusal for a
+rate limit that names no time holds the queue it came from for a minute: a `429` without either header, a `403`
+without them whose message names a rate limit, or such an error in a query's `200`. Each next one in a row holds it
+twice as long, up to 1 h, until a request on that queue goes through; each wait is logged at warn. Its
+`*RateLimitError` has the status in `Code` and counts as a failure of what was asked for (the repository, its
+resync or its closing query), which backs off and shows in health: one repository that is always refused doesn't
+keep the others from their turn. Any other `403` is a plain `*StatusError` (the caller's backoff applies).
 Below the reserves above, requests are refused until the limit resets.
 
 **Bodies**: gzip is decompressed by the module (shared package `httpbody`, which `extindex` uses too),
@@ -121,7 +126,7 @@ and health:
 | `ErrTokenRejected` | `401`, or not sent while the token is rejected |
 | `*StatusError` | any other status (`HTTP 404`, `HTTP 410`, `HTTP 302`, …) |
 | `*MovedError` | a `301` that isn't followed |
-| `*RateLimitError` | GitHub's rate limit, or a reserve; `Until` says when to try again |
+| `*RateLimitError` | GitHub's rate limit, or a reserve; `Until` says when to try again, `Code` is the status of a refusal that named no time |
 
 When the caller's own context ends first, the error wraps its `context.Canceled` or
 `context.DeadlineExceeded` instead: the caller's budget ran out, not GitHub.
@@ -248,8 +253,8 @@ failure in a row, capped at 1 h, ±10 % jitter, stored on the row (`next_at`, `f
 `last_error`), so a restart keeps it. Logged at warn on the first failure and when its kind changes,
 at info on recovery. A page the database refuses for its data (SQLSTATE classes 21 to 23) is the
 repository's failure (`Not storable: SQLSTATE <code>`), not the run's. Not failures of the repository, ending the run with nothing recorded: the run's
-budget running out, GitHub's rate limit or a reserve (the client holds every request until then), and
-a request that timed out waiting behind a live lookup (`ErrQueued`), and a `401` (the token state,
+budget running out, GitHub's rate limit (unless the refusal named no time) or a reserve (the client holds the
+requests until then), and a request that timed out waiting behind a live lookup (`ErrQueued`), and a `401` (the token state,
 below).
 
 **Purge**: hint rows older than 90 days are deleted once a day.

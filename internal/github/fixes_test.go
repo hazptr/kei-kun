@@ -1,10 +1,13 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -382,8 +385,9 @@ func TestFixQueryWaits(t *testing.T) {
 		t.Errorf("%v failures counted", h.m.queryFails)
 	}
 	h.m.closingsFailed(h.ctx, h.ctx, appRepo, errors.New("bad gateway"))
-	if h.m.queryFails[appRepo] != 1 {
-		t.Errorf("%v failures, want 1", h.m.queryFails)
+	h.m.closingsFailed(h.ctx, h.ctx, appRepo, &githubapi.RateLimitError{Code: http.StatusTooManyRequests})
+	if h.m.queryFails[appRepo] != 2 {
+		t.Errorf("%v failures, want 2", h.m.queryFails)
 	}
 }
 
@@ -750,6 +754,50 @@ func TestFixQueryFails(t *testing.T) {
 	h.fixes(syncEvery)
 	if failing() {
 		t.Error("failing with nothing to ask")
+	}
+}
+
+// TestFixQueryAlwaysRefused: a repository whose query GitHub always refuses with a limit that names no
+// time shows in health and doesn't keep the next one from its query.
+func TestFixQueryAlwaysRefused(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	const otherID, other = 6, "example-org/other"
+	h.gh.add(otherID, other)
+	h.edit(func(s *Settings) {
+		s.Repositories = append(slices.Clone(s.Repositories), Repository{Repo: other, Match: MatchOn, FormFields: "Extension name"})
+	})
+	h.gh.put(otherID, ghItem{number: 901, title: "Example Scans: broken", updated: h.clk.now()})
+	h.run(pollEvery)
+	h.say(hintChan, fixA, "#1")
+	h.say(hintChan, fixA, "https://github.com/"+other+"/issues/901")
+	h.gh.edit(otherID, func(r *ghRepo) {
+		it := r.items[901]
+		it.state, it.reason, it.closer, it.updated = "closed", "completed", "pr", h.clk.now()
+	})
+	h.closeIssue(1, "completed", "pr")
+	h.gh.mu.Lock()
+	h.gh.hook = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/graphql" {
+			return false
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || bytes.Contains(body, []byte(`"name":"app"`)) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return true
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return false
+	}
+	h.gh.mu.Unlock()
+	for range 12 {
+		h.fixes(syncEvery)
+	}
+	if h.state(1) != "" || h.state(901) != "waiting" {
+		t.Errorf("rows %q and %q, want none and waiting", h.state(1), h.state(901))
+	}
+	if !slices.ContainsFunc(h.m.Health(h.ctx).Problems, func(p core.Problem) bool { return p.Text.English() == msgHealthFixedQuery().English() }) {
+		t.Errorf("not shown after %v failures", h.m.queryFails)
 	}
 }
 

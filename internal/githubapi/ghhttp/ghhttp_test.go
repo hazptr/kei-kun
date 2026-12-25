@@ -57,3 +57,28 @@ func TestLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestNamesLimit(t *testing.T) {
+	t.Parallel()
+	for message, want := range map[string]bool{
+		"You have exceeded a secondary rate limit.": true,
+		"API Rate Limit exceeded":                   true,
+		"Repository access blocked":                 false,
+		"":                                          false,
+	} {
+		if got := NamesLimit(message); got != want {
+			t.Errorf("NamesLimit(%q) = %v", message, got)
+		}
+	}
+}
+
+func TestNextWait(t *testing.T) {
+	t.Parallel()
+	for last, want := range map[time.Duration]time.Duration{
+		0: MinWait, time.Minute: 2 * time.Minute, 16 * time.Minute: 32 * time.Minute, 32 * time.Minute: MaxWait, MaxWait: MaxWait,
+	} {
+		if got := NextWait(last); got != want {
+			t.Errorf("NextWait(%v) = %v, want %v", last, got, want)
+		}
+	}
+}

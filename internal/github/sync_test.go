@@ -677,6 +677,46 @@ func TestSyncBackoffAcrossRestart(t *testing.T) {
 	}
 }
 
+// TestSyncAlwaysRefused: a repository GitHub always refuses with a limit that names no time backs off and
+// shows in health, and the other one syncs all the same, whichever comes first.
+func TestSyncAlwaysRefused(t *testing.T) {
+	t.Parallel()
+	const refusedID, refusedRepo = 6, "example-org/refused"
+	for _, refusedFirst := range []bool{true, false} {
+		h := newSyncHarness(t)
+		h.gh.add(refusedID, refusedRepo)
+		h.gh.put(appID, seven()...)
+		h.gh.setFail("/repos/"+refusedRepo, http.StatusTooManyRequests)
+		s := h.set.Current()
+		s.Repositories = append(slices.Clone(s.Repositories), Repository{Repo: refusedRepo, Match: MatchOn})
+		if refusedFirst {
+			slices.Reverse(s.Repositories)
+		}
+		h.set.set(s)
+		for range 60 { // an hour of runs
+			h.run(time.Minute)
+		}
+		if r := h.row(appRepo); h.items(appRepo) != 7 || r.Failures != 0 || r.NextAt != nil {
+			t.Errorf("refused first %v: %d items, row %+v", refusedFirst, h.items(appRepo), r)
+		}
+		if r := h.row(refusedRepo); r.LastError != "HTTP 429" || r.NextAt == nil || r.Failures < 4 {
+			t.Errorf("refused first %v: refused row %+v", refusedFirst, r)
+		}
+		refused := 0
+		for _, u := range h.gh.requests() {
+			if u.Path == "/repos/"+refusedRepo {
+				refused++
+			}
+		}
+		if refused > 6 { // after 2, 4, 8, 16 and 32 minutes, not each run
+			t.Errorf("refused first %v: asked %d times in an hour", refusedFirst, refused)
+		}
+		if got := h.m.Health(h.ctx); got.Worst() == core.StateOK {
+			t.Errorf("refused first %v: health = %s", refusedFirst, healthtest.Text(&got))
+		}
+	}
+}
+
 func TestSyncHintPurge(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)

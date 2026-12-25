@@ -651,10 +651,11 @@ func (m *Module) failed(ctx, budget context.Context, r *repoRow, err error, now 
 
 // stopped reports whether err ends the run rather than failing its repository: the run's budget
 // or the job's context ran out, GitHub's rate limit or a reserve holds requests, or a request
-// timed out waiting behind a live lookup.
+// timed out waiting behind a live lookup. A refusal for a limit that names no time does fail it: it backs
+// off, so one GitHub always refuses leaves the others their turn, and health shows it.
 func stopped(budget context.Context, err error) bool {
 	var rl *githubapi.RateLimitError
-	return budget.Err() != nil || errors.As(err, &rl) || errors.Is(err, githubapi.ErrQueued)
+	return budget.Err() != nil || errors.As(err, &rl) && rl.Code == 0 || errors.Is(err, githubapi.ErrQueued)
 }
 
 // record stores a failure of r with reason and its backoff.
