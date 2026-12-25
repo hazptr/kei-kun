@@ -269,6 +269,10 @@ func TestSearchCacheAndFlight(t *testing.T) {
 	if _, err := e.m.seven.search(t.Context(), "Cat", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 1 {
 		t.Errorf("cached: %v, %d searches", err, f.count("Search"))
 	}
+	// A flight that starts just after the one before it ended: the cache's too.
+	if r, err := e.m.seven.fetchSearch(t.Context(), sortTopAllTime+"/1/3/cat", "cat", sortTopAllTime, 1, 3); err != nil || len(r.Items) == 0 || f.count("Search") != 1 {
+		t.Errorf("late flight: %v, %d items, %d searches", err, len(r.Items), f.count("Search"))
+	}
 	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 2, 3); err != nil || f.count("Search") != 2 {
 		t.Errorf("page 2: %v, %d searches", err, f.count("Search"))
 	}

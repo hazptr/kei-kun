@@ -370,6 +370,10 @@ func (s *sevenTV) search(ctx context.Context, query, sort string, page, perPage 
 // fetchSearch sends a search and caches its page: the items 7TV serves (deleted, private and
 // NSFW ones left out) with their chosen renditions.
 func (s *sevenTV) fetchSearch(ctx context.Context, key, query, sort string, page, perPage int) (searchResult, error) {
+	// The flight before this one may have ended after the caller looked in the cache.
+	if r, ok := s.cached(key); ok {
+		return r, nil
+	}
 	if s.searchPaused() {
 		return searchResult{}, errSearchPaused
 	}
