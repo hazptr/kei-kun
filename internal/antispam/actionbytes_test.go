@@ -87,6 +87,9 @@ func (nopCases) Create(context.Context, db.DBTX, cases.New) (cases.Case, error) 
 	return cases.Case{ID: 1}, nil
 }
 func (nopCases) Post(context.Context, int64, logpost.Post) {}
+func (nopCases) SendDM(context.Context, snowflake.ID, cases.DMClass, discord.Embed) cases.DM {
+	return cases.DMSent
+}
 
 type nopPoster struct{}
 

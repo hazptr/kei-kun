@@ -180,7 +180,7 @@ const rows: readonly Row[] = [
     choice: "honeypot_channel",
     on: ["201"],
     off: null,
-    settings: ["honeypot_action", "honeypot_delete_messages", "honeypot_notice"],
+    settings: ["honeypot_action", "honeypot_delete_messages", "honeypot_dm", "honeypot_notice"],
   },
   {
     group: "antispam",

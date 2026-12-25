@@ -20,7 +20,7 @@ timeout it carries out; the commands and [saved commands](commands.md#saved-comm
 | Ended | How a temporary ban ended, with the number of the case that ended it if there is one: `over` (the bot lifted it at its end), `lifted` (someone did before), `changed` (its end was moved) or `permanent` (another ban replaced it). |
 | Mod-log post | The channel and message of its post, once sent. |
 | Reason edit | Who last changed the reason, and when. |
-| DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing), `off` (the moderator chose none) or `skipped` (not sent: the DM rate limit, [Member DMs](#member-dms)). Actions that send none have none. It doesn't depend on the action: warnings, timeouts, kicks, bans and softbans given by command DM today; anti-spam's actions don't yet. |
+| DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing, out of time), `off` (the moderator chose none) or `skipped` (not sent: the DM rate limit, [Member DMs](#member-dms)). Actions that send none have none. It doesn't depend on the action: warnings, timeouts, kicks, bans and softbans given by command, and the honeypot's bans and softbans ([antispam.md](antispam.md#the-dm)), DM today; anti-spam's timeouts don't. |
 
 ## Numbering
 
@@ -158,7 +158,7 @@ by the caller), the caller's fields, and a footer of `Case <number>` and the cal
 joined by ` · `. A warning's or timeout's DM goes out after the case is opened, so it carries
 the number: the case is opened with its DM `pending` (or `off`), and the DM's fate is recorded on it
 before the case is posted, so the post shows it from the start. A kick's, ban's, temporary ban's or softban's DM goes
-out before the action, since afterwards the member shares no server with the bot; it has 5 s, so that a slow one leaves the action its time, and carries no case
+out before the action, since afterwards the member shares no server with the bot; it has 5 s (2 s for the honeypot's), so that a slow one leaves the action its time, and carries no case
 number, and the case is opened with the DM's fate already known.
 
 A channel mention (`<#ID>`) in a reason works in the DM and in the case's embed; the rest is escaped.

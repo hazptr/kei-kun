@@ -78,6 +78,7 @@ type Config struct {
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
 	HoneypotDeleteSpan time.Duration
+	HoneypotDM         bool // off in baseConfig: the other tests count the alerts
 	// HoneypotNotice: off in baseConfig, so the other tests' channels see no notice.
 	HoneypotNotice     bool
 	HoneypotNoticeText string
@@ -174,6 +175,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	posts := logpost.New(r, tc.now, log)
 	settings := Settings{
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
+		HoneypotDM:     cfg.HoneypotDM,
 		HoneypotNotice: cfg.HoneypotNotice, HoneypotNoticeText: cfg.HoneypotNoticeText,
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}

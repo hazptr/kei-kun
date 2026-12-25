@@ -173,6 +173,7 @@ func TestSettingsSpec(t *testing.T) {
 		{"honeypot_channel", settings.KindChannel, true, "Honeypot", nil},
 		{"honeypot_action", settings.KindEnum, false, "Honeypot", []string{"ban=Ban", "softban=Softban"}},
 		{"honeypot_delete_messages", settings.KindDuration, false, "Honeypot", nil},
+		{"honeypot_dm", settings.KindBool, false, "Honeypot", nil},
 		{"honeypot_notice", settings.KindBool, false, "Honeypot", nil},
 		{"honeypot_notice_heading", settings.KindString, true, "Honeypot", nil},
 		{"honeypot_notice_text", settings.KindString, true, "Honeypot", nil},
@@ -203,20 +204,20 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	// The notice's text: a text area, up to a message's 2000 characters, its placeholder the
 	// default texts (TestNoticePlaceholder).
-	if f := fields[5]; !f.Multiline || f.MaxLen != 2000 || f.Placeholder.ID != "antispam.settings.honeypot_notice_text.placeholder" {
+	if f := fields[6]; !f.Multiline || f.MaxLen != 2000 || f.Placeholder.ID != "antispam.settings.honeypot_notice_text.placeholder" {
 		t.Errorf("honeypot_notice_text = multiline %v, max %d, placeholder %q", f.Multiline, f.MaxLen, f.Placeholder.ID)
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)
 	}
-	// Staff hold settings.antispam: of the rest they may change only the notice and the alert role.
+	// Staff hold settings.antispam: of the rest they may change only the DM, the notice and the alert role.
 	var open []string
 	for _, f := range fields {
 		if !f.Protected && !strings.HasPrefix(f.Key, "honeypot_notice") {
 			open = append(open, f.Key)
 		}
 	}
-	if !slices.Equal(open, []string{"alert_role"}) {
+	if !slices.Equal(open, []string{"honeypot_dm", "alert_role"}) {
 		t.Errorf("unprotected settings %q", open)
 	}
 	// antispam.exempt shows where exempt_roles was: last, a section of its own.

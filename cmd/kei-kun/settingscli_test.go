@@ -159,6 +159,19 @@ func TestCLIForms(t *testing.T) {
 	}
 }
 
+// TestCLIHoneypotDM: the honeypot's DM, on by default, is turned off from the CLI.
+func TestCLIHoneypotDM(t *testing.T) {
+	t.Parallel()
+	pool, get := cliDB(t)
+	load(t, pool)
+	if code, out, errOut := cli(t, get, "set", "antispam", "honeypot_dm", "false"); code != 0 {
+		t.Fatalf("set = %d, %q, %q", code, out, errOut)
+	}
+	if got := string(stored(t, pool, "antispam").Values["honeypot_dm"]); got != "false" {
+		t.Errorf("stored %s, want false", got)
+	}
+}
+
 // TestCLIShowSetResetHistory goes through the commands against the database: what set and reset
 // store, what show and history print about it.
 func TestCLIShowSetResetHistory(t *testing.T) {
@@ -274,7 +287,7 @@ func TestCLIRefused(t *testing.T) {
 			"unknown key",
 			[]string{"set", "antispam", "shadw", "false"},
 			"kei-kun settings: refused, antispam unchanged:\n  unknown setting \"shadw\" (keys: honeypot_channel, " +
-				"honeypot_action, honeypot_delete_messages, honeypot_notice, honeypot_notice_heading, honeypot_notice_text, " +
+				"honeypot_action, honeypot_delete_messages, honeypot_dm, honeypot_notice, honeypot_notice_heading, honeypot_notice_text, " +
 				"honeypot_notice_image, honeypot_notice_color, honeypot_notice_counter, honeypot_notice_count_start, duplicate_channels, duplicate_copies, " +
 				"duplicate_window, duplicate_min_text_length, duplicate_timeout, alert_role)\n",
 		},

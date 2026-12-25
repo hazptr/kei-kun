@@ -400,6 +400,9 @@ func TestModulesThroughHost(t *testing.T) {
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}}) // the staff check needs it
+	// The bot may ban, else the honeypot's DM is skipped.
+	c.Caches.AddRole(discord.Role{ID: discordtest.GuildID, GuildID: discordtest.GuildID, Permissions: discord.PermissionBanMembers})
+	c.Caches.AddMember(discord.Member{GuildID: discordtest.GuildID, User: discord.User{ID: discordtest.SelfID}})
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
@@ -460,7 +463,9 @@ func TestModulesThroughHost(t *testing.T) {
 			got[call.ChannelID] = append(got[call.ChannelID], e.Title)
 		}
 	}
-	want := map[snowflake.ID][]string{messages: {"Message deleted"}, mod: {"Case 1: ban", "Honeypot: banned"}}
+	want := map[snowflake.ID][]string{
+		messages: {"Message deleted"}, mod: {"Case 1: ban", "Honeypot: banned"}, user: {"Ban · "}, // the DM, in the fake's channel for them
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("posts = %v, want %v", got, want)
 	}

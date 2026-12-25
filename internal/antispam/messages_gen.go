@@ -243,6 +243,15 @@ func msgHoneypotCounter(n string) core.Msg {
 	}
 }
 
+// msgHoneypotDm: "{action, select, softban {You wrote in a channel that only spam bots use, so you were removed from the server. You can join again.} other {You wrote in a channel that only spam bots use, so you were banned.}} If you didn't write there, someone else may be using your account: change your password, turn on two-factor authentication and remove apps you don't know under Authorized Apps."
+func msgHoneypotDm(action string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.honeypot_dm",
+		Args:    []core.Arg{{Name: "action", Value: action}},
+		Pattern: "{action, select, softban {You wrote in a channel that only spam bots use, so you were removed from the server. You can join again.} other {You wrote in a channel that only spam bots use, so you were banned.}} If you didn't write there, someone else may be using your account: change your password, turn on two-factor authentication and remove apps you don't know under Authorized Apps.",
+	}
+}
+
 // msgHoneypotHeading: "DO NOT SEND MESSAGES IN THIS CHANNEL"
 func msgHoneypotHeading() core.Msg {
 	return core.Msg{

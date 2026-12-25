@@ -845,6 +845,32 @@
               }
             },
             {
+              "key": "honeypot_dm",
+              "kind": "bool",
+              "label": "DM the member",
+              "help": "Tell them why before the ban.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "honeypot_channel",
+                "values": []
+              }
+            },
+            {
               "key": "honeypot_notice",
               "kind": "bool",
               "label": "Notice",

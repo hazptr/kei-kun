@@ -69,6 +69,7 @@ honeypot, unless the thread was unarchived before the message arrived.
 
 | Step | Live | Shadow |
 |---|---|---|
+| 0 | With `honeypot_dm`: [DM the author](#the-dm). | nothing |
 | 1 | Ban the author, deleting `honeypot_delete_messages` of their history. Audit-log reason: `Honeypot: message in honeypot channel`. | nothing |
 | 2 | `softban` only: lift the ban straight away (reason `Honeypot: softban, ban lifted`). A user banned already keeps that ban: nothing is done but deleting the message. | nothing |
 | 2a | Message posted through a user-installed app: delete it (same reason), since the ban's deleted history covers only the member's own messages. | nothing |
@@ -90,6 +91,25 @@ characters even after a reason edit) and an *Attachments* field with each file n
 
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
 the title.
+
+### The DM
+
+With `honeypot_dm`, on by default, the member is sent a DM just before the ban or softban; afterwards they share no server with
+the bot. It is in the server language, titled like every DM about an action ([cases.md](cases.md#member-dms)):
+
+> You wrote in a channel that only spam bots use, so you were banned. If you didn't write there, someone else may be using your
+> account: change your password, turn on two-factor authentication and remove apps you don't know under Authorized Apps.
+
+After a softban it says "removed from the server" and "You can join again."
+
+- It has 2 s in all; then the ban goes ahead, whatever became of it.
+- It is an automatic DM: 10, then one every 5 s. In a raid the others are skipped without waiting.
+- The case records it: `sent`, `failed` or `skipped`; none with the setting off.
+- Someone who isn't in the server, or whose softban is skipped because they are banned already, gets none.
+- For a member the bot can't ban, as it lacks Ban Members or their highest role isn't below its own, or as far as the
+  cache can't tell, the DM is skipped. The ban is tried all the same.
+- It is sent before the ban's outcome is known: a member whose ban then fails for the moment was told all the same, and is
+  told again when a later message makes the bot try again. One whose softban can't be lifted was told they can join again.
 
 ### After the ban
 

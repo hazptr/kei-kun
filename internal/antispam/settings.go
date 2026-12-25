@@ -17,6 +17,7 @@ const (
 	keyHoneypotChannel        = "honeypot_channel"
 	keyHoneypotAction         = "honeypot_action"
 	keyHoneypotDeleteMessages = "honeypot_delete_messages"
+	keyHoneypotDM             = "honeypot_dm"
 	keyHoneypotNotice         = "honeypot_notice"
 	keyHoneypotNoticeHeading  = "honeypot_notice_heading"
 	keyHoneypotNoticeText     = "honeypot_notice_text"
@@ -36,6 +37,7 @@ type Settings struct {
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
 	HoneypotDeleteSpan time.Duration // message history deleted with the ban
+	HoneypotDM         bool          // tells the member before the ban
 	// HoneypotNotice posts a notice in the honeypot channel saying what it is (ADR 0021).
 	HoneypotNotice bool
 	// HoneypotNoticeHeading is the notice's heading; "" is the default in the server language.
@@ -105,6 +107,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: time.Hour,
+		HoneypotDM:         true,
 		HoneypotNotice:     true,
 
 		HoneypotNoticeCounter: true,
@@ -134,6 +137,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Enum(keyHoneypotAction, func(s *Settings) *Action { return &s.HoneypotAction },
 				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot, Protected: true, When: trapping}),
 			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot, Protected: true, When: trapping}),
+			settings.Bool(keyHoneypotDM, func(s *Settings) *bool { return &s.HoneypotDM }, settings.Opts{Section: honeypot, When: trapping}),
 			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot, When: trapping}),
 			settings.String(keyHoneypotNoticeHeading, func(s *Settings) *string { return &s.HoneypotNoticeHeading }, settings.Opts{
 				Section: honeypot, When: noticed, Optional: true, MaxLen: noticeMaxHeading, Placeholder: true,

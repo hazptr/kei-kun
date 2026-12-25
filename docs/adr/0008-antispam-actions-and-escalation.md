@@ -14,8 +14,8 @@ channels or several times in any.
 - A DM tells a member of an action. Discord stops a bot that opens DMs too fast, and then nobody gets one.
 - Some settings are short lists of small records, which a flat list of values can't hold.
 
-**Not built**: the escalation ladder with its strikes, a choice of action for every rule, anti-spam's own member DMs,
-warnings and channel notices, and their templates.
+**Not built**: the escalation ladder with its strikes, a choice of action for every rule, a DM about
+anti-spam's timeouts, warnings and channel notices, and their templates.
 
 ## Options
 
@@ -101,7 +101,8 @@ responses) is feature data in its own table. One field may be the records' **nat
 - A refusal by the member (closed DMs, no shared server) is logged at info, any other failure at warn.
 - A DM pings nobody. `DMEmbed` escapes the server's name; the caller escapes the rest.
 
-Moderation commands use the reserve. The automatic class is used by the DM about a filed issue.
+Moderation commands use the reserve. The automatic class is used by the DM about a filed issue and by the
+honeypot's, sent before its ban and given 2 s, so it never holds the ban up for longer.
 
 ### 6. Placeholders in a setting's text
 
@@ -134,6 +135,6 @@ While a Discord route keeps failing, the actions that need it wait with their cl
 ## Consequences
 
 - A raid's bans queue up while the chain, timeouts and deletes go on. The verdict no longer tells whether the action worked.
-- Anti-spam sends the member nothing: they see only Discord's own timeout or the ban.
+- About a timeout anti-spam sends the member nothing: they see only Discord's own.
 - When moderators act on many members at once, some get no DM; the case says so.
 - Every list of records has the same form, history, CLI and errors.

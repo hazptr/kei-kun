@@ -74,11 +74,12 @@ type banLocker interface {
 	Lock(ctx context.Context, user snowflake.ID) (unlock func(), err error)
 }
 
-// caseService opens moderation cases and posts them, with their alert, to the mod log
-// (cases.Service).
+// caseService opens moderation cases, posts them, with their alert, to the mod log, and DMs the
+// member (cases.Service).
 type caseService interface {
 	Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error)
 	Post(ctx context.Context, caseID int64, with logpost.Post)
+	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
 // poster posts alerts (logpost.Poster).
@@ -158,7 +159,7 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionManageMess
 
 // New returns the module for the server guildID. logs are the channels the bot logs to as set now,
 // which get no honeypot notice. acc answers antispam.exempt; locales renders the honeypot notice's
-// default text in the server locale. would keeps what Shadow skips. global pauses its actions while a
+// default text and the member's DM in the server locale. would keeps what Shadow skips. global pauses its actions while a
 // global rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
 func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared],
 	logs func() []snowflake.ID, locales serverLocale, acc scopeChecker, q db.DBTX, cs caseService,
@@ -650,7 +651,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	)
 	if !s.shadow {
 		var actErr error
-		out, actErr = s.honeypotAct(ctx, cfg, guildID, who.User.ID, m.ID, act, reason)
+		out, actErr = s.honeypotAct(ctx, cfg, guildID, who, m.ID, act, reason)
 		release = out.banErr != nil && !refused(out.banErr)
 		hit.CaseID, hit.Error = out.caseID, out.errText()
 		hit.Action = string(out.done(act))
@@ -765,11 +766,12 @@ func withApp(e discord.Embed, who sender) discord.Embed {
 // honeypotAct bans (or softbans) the user and opens a case once the ban is in place, under the user's ban
 // lock. A softban leaves a user banned already alone: its unban would lift a ban that isn't its own. If a
 // softban's unban fails, the member stays banned, so the case records a ban. It returns what
-// happened and the errors met.
-func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID, messageID snowflake.ID, act Action,
+// happened and the errors met. The member is DMed just before the ban (honeypotDM).
+func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, messageID snowflake.ID, act Action,
 	reason string,
 ) (honeypotOutcome, error) {
 	var out honeypotOutcome
+	userID := who.User.ID
 	unlock, err := s.bans.Lock(ctx, userID)
 	if err != nil {
 		out.banErr = err
@@ -786,6 +788,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 			return out, nil
 		}
 	}
+	dm := s.honeypotDM(ctx, cfg, guildID, who, act)
 	err = s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeBan, err)
 	err = s.confirm(ctx, string(act), userID, err, func(ctx context.Context) (bool, error) {
@@ -806,7 +809,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	}
 	c, err := s.createCase(ctx, cases.New{
 		GuildID: guildID, Action: string(caseAction), TargetID: userID, ModeratorID: s.self.ID(),
-		Reason: reason, Source: cases.SourceAntispam, Extra: map[string]any{"honeypot_message_id": messageID.String()},
+		Reason: reason, Source: cases.SourceAntispam, DM: dm, Extra: map[string]any{"honeypot_message_id": messageID.String()},
 	})
 	if err != nil {
 		out.noCase = true
@@ -815,6 +818,42 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 		out.caseID = c.ID
 	}
 	return out, errors.Join(errs...)
+}
+
+// botCanBan reports whether Discord lets the bot ban who, as far as the cache tells; false with an error if
+// it can't.
+func (s *Module) botCanBan(guildID snowflake.ID, who sender) (bool, error) {
+	target := core.ActTarget{ID: who.User.ID}
+	if who.Member != nil {
+		target.Member, target.Roles = true, who.Member.RoleIDs
+	}
+	refusal, err := core.BotCanAct(s.caches, guildID, s.self.ID(), discord.PermissionBanMembers, target)
+	if err != nil {
+		return false, fmt.Errorf("may the bot ban %d: %w", who.User.ID, err)
+	}
+	return refusal == core.ActAllowed, nil
+}
+
+// honeypotDMTimeout is the most the DM holds up a ban.
+const honeypotDMTimeout = 2 * time.Second
+
+// honeypotDM tells who that act follows and why, and returns what became of the DM; none for someone not
+// in the server, or with the setting off, and skipped for a member the bot can't ban, or can't tell. It goes before the ban: afterwards they share no server with the bot.
+func (s *Module) honeypotDM(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, act Action) cases.DM {
+	if !cfg.HoneypotDM || who.Gone {
+		return cases.DMNone
+	}
+	can, err := s.botCanBan(guildID, who)
+	g, ok := s.caches.Guild(guildID)
+	if !can || !ok {
+		s.log.InfoContext(ctx, "DM skipped, the bot can't ban the member", slog.Uint64("user", uint64(who.User.ID)), slog.Any("err", err))
+		return cases.DMSkipped
+	}
+	ctx, cancel := context.WithTimeout(ctx, honeypotDMTimeout)
+	defer cancel()
+	return s.cases.SendDM(ctx, who.User.ID, cases.DMAutomatic, cases.DMEmbed(cases.DMContent{
+		Action: string(act), Server: g.Name, Body: s.locales.ForServer().Text(msgHoneypotDm(string(act))),
+	}))
 }
 
 // liftSoftban lifts the ban of a softban, with time of its own: the ban stands, and may have spent ctx.

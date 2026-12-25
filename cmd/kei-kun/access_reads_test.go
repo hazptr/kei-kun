@@ -59,6 +59,8 @@ func accessReadExceptions() []string {
 		"mod/checks.go:botPermission: discord.Permission",
 		"mod/checks.go:botRankRefusal: RoleIDs",
 		"mod/checks.go:actorRankRefusal: RoleIDs",
+		"antispam/antispam.go:botCanBan: discord.Permission",
+		"antispam/antispam.go:botCanBan: RoleIDs",
 		// Who has the bot delete messages could do it themselves.
 		"autoresp/section.go:mayDelete: Permissions",
 		"autoresp/section.go:mayDelete: discord.Permission",

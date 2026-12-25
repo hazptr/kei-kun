@@ -77,6 +77,13 @@
       "n": "1000000000"
     }
   },
+  "honeypot_dm": "{action, select, softban {You wrote in a channel that only spam bots use, so you were removed from the server. You can join again.} other {You wrote in a channel that only spam bots use, so you were banned.}} If you didn't write there, someone else may be using your account: change your password, turn on two-factor authentication and remove apps you don't know under Authorized Apps.",
+  "@honeypot_dm": {
+    "description": "DM to a member just before they are banned for posting in the honeypot channel, a trap channel that only spam bots post in; its title names the action and the server. action is the honeypot's action: softban (the member is banned and unbanned at once, so they can join again) or ban (other). Authorized Apps is a page of Discord's user settings: use its name in Discord in your language.",
+    "placeholders": { "action": { "type": "String" } },
+    "x-max": 4096,
+    "example": { "action": "softban" }
+  },
   "honeypot_picture": "Honeypot",
   "@honeypot_picture": {
     "description": "Alternative text of the picture on the honeypot channel's notice: a pot of honey.",
@@ -155,6 +162,10 @@
   "@settings.honeypot_delete_messages.help": {
     "description": "Settings form: help under the honeypot's delete history."
   },
+  "settings.honeypot_dm.label": "DM the member",
+  "@settings.honeypot_dm.label": { "description": "Settings form: label of the switch that has the bot send a member a direct message before the honeypot's ban." },
+  "settings.honeypot_dm.help": "Tell them why before the ban.",
+  "@settings.honeypot_dm.help": { "description": "Settings form: help under the switch for the direct message before the honeypot's ban." },
   "settings.honeypot_notice.label": "Notice",
   "@settings.honeypot_notice.label": {
     "description": "Settings form: label of the switch that has the bot post a notice in the honeypot channel saying what the channel is."
