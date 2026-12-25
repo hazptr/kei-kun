@@ -243,12 +243,7 @@ function AdjustDialog({
   const n = amountOf(op, amount);
   const why = reason.trim();
   const count = [...why].length;
-  const ready =
-    n !== undefined &&
-    count > 0 &&
-    count <= MaxXPReason &&
-    !save.isPending &&
-    form.conflict === null;
+  const ready = n !== undefined && count > 0 && count <= MaxXPReason && form.conflict === null;
   return (
     <FormDialog
       title={t("levels.adjust")}

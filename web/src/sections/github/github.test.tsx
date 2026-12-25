@@ -157,16 +157,21 @@ describe("connecting an account", () => {
   });
 
   it("replaces the token of another account with both shown, and stops when it changed", async () => {
-    const { api } = githubApi({ [`${base}/account`]: account({ state: "rejected" }) }, (s) =>
-      s.path.endsWith("/check")
-        ? checked({
-            identity: { id: 9002, login: "new-bot", avatar: "" },
-            previous: bot,
-            expiresAt: null,
-          })
-        : apiError(409, "account_changed", "The token belongs to @third. Check it again."),
+    const answer = deferred<Error>();
+    const { api } = githubApi({ [`${base}/account`]: account({ state: "rejected" }) }, () =>
+      checked({
+        identity: { id: 9002, login: "new-bot", avatar: "" },
+        previous: bot,
+        expiresAt: null,
+      }),
     );
-    const { user } = render(api);
+    const { user } = render({
+      ...api,
+      send: (method, path, body) =>
+        path.endsWith("/check")
+          ? api.send(method, path, body)
+          : answer.promise.then((e) => Promise.reject(e)),
+    });
     await screen.findByText("Token rejected");
     await screen.findByText("Replace the token.");
     await user.click(await button("Replace token"));
@@ -176,8 +181,15 @@ describe("connecting an account", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "File issues as @new-bot?" });
     expect(dialog.textContent).toContain("Previous account@project-bot (9001)");
     expect(dialog.textContent).toContain("Not reported");
-    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    const connect = within(dialog).getByRole("button", { name: "Connect" });
+    await user.click(connect);
+    await waitFor(() => expect(connect.matches(":disabled")).toBe(true));
+    dropFocus();
+    answer.resolve(
+      apiError(409, "account_changed", "The token belongs to @third. Check it again."),
+    );
     await within(dialog).findByText("The token belongs to @third. Check it again.");
+    await waitFor(() => expect(document.activeElement).toBe(connect));
   });
 
   it("changes the repositories with the stored token", async () => {

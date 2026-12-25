@@ -119,13 +119,13 @@ describe("Lockdown", () => {
   });
 
   it("shows the channels again when they changed, and locks those", async () => {
-    const view = setup({ answers: [apiError(409, "conflict", ""), started] });
+    const view = setup({ answers: [apiError(409, "conflict", "Out of date."), started] });
     const dialog = await opened(view);
     await dialog.findByText("Channels: 80");
     view.state.preview = lockdownPreview({ count: 81, version: "v2" });
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
     expect(await dialog.findByText("Channels: 81")).toBeDefined();
-    expect(dialog.getByText("Channels changed")).toBeDefined();
+    expect(dialog.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Channels changed"]);
     await waitFor(() => expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(false));
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
     await waitFor(() => expect(view.sent).toHaveLength(2));

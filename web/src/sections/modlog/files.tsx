@@ -88,8 +88,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
                 e.preventDefault(); // open until it is gone, or says why not
                 // It takes clicks while it closes.
                 if (open) {
-                  focus.saves();
-                  remove.mutate();
+                  focus.send(remove.mutate);
                 }
               }}
             >

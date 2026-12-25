@@ -80,10 +80,7 @@ function Confirm({
   const focus = useRefusedFocus<HTMLFormElement>(send.isPending, send.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!send.isPending) {
-      focus.saves();
-      send.mutate();
-    }
+    focus.send(send.mutate);
   };
   return (
     <form ref={focus.root} onSubmit={submit} className="flex min-w-0 flex-col gap-4">

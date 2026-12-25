@@ -24,6 +24,7 @@ import { MaxName } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
 import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { pollEvery, slowPollMs } from "@/app/query";
+import { useRefusedFocus } from "@/app/refused-focus";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConfirmDialog } from "@/components/confirm";
@@ -406,19 +407,22 @@ function RenameTile({ emoji, gone, onDone }: EditProps & { readonly onDone: () =
     input.current?.select();
   }, []);
   const ok = validName(name);
+  const ready = ok && form.ready;
+  const focus = useRefusedFocus<HTMLLIElement>(form.saving, form.errors);
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
       onDone();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (ok) {
-        form.submit();
+      if (ready) {
+        focus.send(form.submit);
       }
     }
   };
   return (
     <li
+      ref={focus.root}
       className={cn(
         "flex min-w-0 flex-col gap-1.5 rounded-lg border border-primary p-2",
         form.conflict === null ? "col-span-2" : "col-span-3",
@@ -450,7 +454,7 @@ function RenameTile({ emoji, gone, onDone }: EditProps & { readonly onDone: () =
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
           {t("emoji.cancel")}
         </Button>
-        <Button type="button" size="sm" disabled={!ok || !form.ready} onClick={form.submit}>
+        <Button type="button" size="sm" disabled={!ready} onClick={() => focus.send(form.submit)}>
           <Check aria-hidden />
           {t("emoji.save")}
         </Button>

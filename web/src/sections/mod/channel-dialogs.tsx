@@ -233,14 +233,14 @@ export function LockFields({
 export function LockDialog({ channel, trigger, onClose }: ChannelDialogProps) {
   const [fields, setFields] = useState(noTerms);
   const { change, reload } = useLocking<Lock>(lockPath(channel.id), onClose);
-  const ready = termsFit(fields) && !change.isPending;
+  const ready = termsFit(fields);
   // As it was opened: the lock appears in the channel while the request runs.
   const [title] = useState(() => t(hasLock(channel) ? "mod.lockAgain" : "mod.lock"));
   const about = <About channel={channel} />;
   const frame = { title, about, pending: change.isPending, trigger, onClose };
   if (change.data !== undefined) {
     return (
-      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
+      <FormDialog {...frame} error={null} footer={<Close />}>
         <LockResult action={change.data} onEnd={reload} />
       </FormDialog>
     );
@@ -273,7 +273,7 @@ export function UnlockDialog({ channel, trigger, onClose }: UnlockDialogProps) {
   const frame = { title: t("mod.unlock"), about, pending: change.isPending, trigger, onClose };
   if (change.data !== undefined) {
     return (
-      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
+      <FormDialog {...frame} error={null} footer={<Close />}>
         <LockResult action={change.data} onEnd={reload} />
       </FormDialog>
     );
@@ -374,7 +374,7 @@ export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
 
   if (purge.data !== undefined) {
     return (
-      <FormDialog {...frame} error={null} onSubmit={onClose} footer={<Close />}>
+      <FormDialog {...frame} error={null} footer={<Close />}>
         <PurgeResult action={purge.data} onEnd={reload} />
       </FormDialog>
     );

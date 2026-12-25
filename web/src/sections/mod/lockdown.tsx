@@ -125,8 +125,7 @@ function LockdownDialog({
   });
   const { data } = preview;
   const changed = isConflict(start.error);
-  const ready =
-    data !== undefined && termsFit(fields) && !start.isPending && !(changed && preview.isFetching);
+  const ready = data !== undefined && termsFit(fields) && !(changed && preview.isFetching);
   return (
     <FormDialog
       title={t("mod.lockdown")}

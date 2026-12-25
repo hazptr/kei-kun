@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef } from "react";
 import type { RecordForm } from "./form-base";
 
 /** What a save was refused for: the notice of a newer record, or the refused controls. An embed is
@@ -9,13 +9,22 @@ const refused = '[data-conflict], [aria-invalid="true"]:not(:disabled), [data-re
  * Keeps the keyboard focus when a save is refused: what sends it is disabled meanwhile, so the browser
  * drops it. It goes to what was refused, else back to where it was, else to the last button that works.
  * A focus the viewer moved elsewhere meanwhile stays there. `refusal` is a new value for each refusal.
- * Gives the form's ref and what to call as a save goes.
+ * Gives the form's ref and `send`, which runs what sends the save, unless one is under way: a second
+ * click may come before the first one's render turns the button off.
  */
 export function useRefusedFocus<E extends HTMLElement>(saving: boolean, refusal: unknown) {
   const root = useRef<E>(null);
   /** What had the focus as the save went; `answered` once its refusal was seen. */
   const had = useRef<{ readonly el: Element | null; answered: boolean }>(null);
   const given = useRef<HTMLElement | null>(null);
+  const sending = useRef(false);
+  // Any render after it was sent has `saving` set, until the answer. In the commit: a later effect of a
+  // render before the click would let a second one through.
+  useLayoutEffect(() => {
+    if (!saving) {
+      sending.current = false;
+    }
+  });
   const give = () => {
     const now = document.activeElement;
     const el = had.current?.el;
@@ -54,15 +63,20 @@ export function useRefusedFocus<E extends HTMLElement>(saving: boolean, refusal:
   });
   return {
     root,
-    saves: () => {
+    send: (save: () => void) => {
+      if (sending.current) {
+        return;
+      }
+      sending.current = true;
       given.current = null;
       had.current = { el: document.activeElement, answered: false };
+      save();
     },
   };
 }
 
-/** A record form's own part of its <form>: Save sends it once it is `ready`, and a refusal keeps the
- * focus. */
+/** A record form's own part of its <form>: Save sends it once it is `ready`, once until the answer,
+ * and a refusal keeps the focus. */
 export function useSubmit<T, D>(form: RecordForm<T, D>, ready: boolean) {
   const focus = useRefusedFocus<HTMLFormElement>(form.saving, form.errors);
   return {
@@ -70,8 +84,7 @@ export function useSubmit<T, D>(form: RecordForm<T, D>, ready: boolean) {
     onSubmit: (e: FormEvent) => {
       e.preventDefault();
       if (ready) {
-        focus.saves();
-        form.submit();
+        focus.send(form.submit);
       }
     },
   };

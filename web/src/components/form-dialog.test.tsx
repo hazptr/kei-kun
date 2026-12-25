@@ -1,10 +1,10 @@
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import { createQueryClient } from "@/app/query";
-import { apiError, deferred, dropFocus } from "@/test/app";
+import { apiError, deferred, dropFocus, settled } from "@/test/app";
 import { Labelled } from "./form";
 import { DialogButtons, FormDialog } from "./form-dialog";
 
@@ -16,6 +16,8 @@ interface Options {
   readonly first?: boolean;
   /** The button that opened it goes once it is sent. */
   readonly goes?: boolean;
+  /** The click that opens it focuses its button. */
+  readonly focused?: boolean;
 }
 
 function Page({ send, field = false, first = false, goes = false }: Options) {
@@ -70,7 +72,8 @@ async function show(over: Partial<Options> = {}) {
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Open" }));
+  const opener = screen.getByRole("button", { name: "Open" });
+  await (over.focused === false ? fireEvent.click(opener) : user.click(opener));
   return { user, answer, sent: () => sent };
 }
 
@@ -115,6 +118,31 @@ describe("the form dialog", () => {
     expect(sent()).toBe(1);
     // The viewer went on there.
     expect(document.activeElement).toBe(text());
+  });
+
+  it("sends once for two clicks before it is off, and again after a refusal", async () => {
+    const { answer, sent } = await show();
+    const twice = () =>
+      act(() => {
+        button("Add").click();
+        button("Add").click();
+      });
+    twice();
+    await settled();
+    expect(sent()).toBe(1);
+    answer.resolve(refusal);
+    await screen.findByRole("alert");
+    twice();
+    await settled();
+    expect(sent()).toBe(2);
+  });
+
+  it("gives the focus back to its button in a browser that doesn't focus a clicked one", async () => {
+    const { user } = await show({ focused: false });
+    expect(dialog()).not.toBeNull();
+    await user.keyboard("{Escape}");
+    expect(dialog()).toBeNull();
+    await focused(() => button("Open"));
   });
 
   it("gives the focus back to its button when it is refused", async () => {

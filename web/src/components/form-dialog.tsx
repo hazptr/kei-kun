@@ -39,7 +39,8 @@ export function FormDialog({
   readonly trigger: RefObject<HTMLButtonElement | null>;
   /** The buttons (DialogButtons). */
   readonly footer: ReactNode;
-  readonly onSubmit: () => void;
+  /** Sends it, once until the answer; left out when there is nothing to send. */
+  readonly onSubmit?: () => void;
   readonly onClose: () => void;
   readonly children?: ReactNode;
 }) {
@@ -47,9 +48,8 @@ export function FormDialog({
   const refused = useRefusedFocus<HTMLFormElement>(pending, error);
   const send = (e: FormEvent) => {
     e.preventDefault();
-    if (!pending) {
-      refused.saves();
-      onSubmit();
+    if (onSubmit !== undefined) {
+      refused.send(onSubmit);
     }
   };
   return (

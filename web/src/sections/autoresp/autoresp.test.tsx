@@ -555,8 +555,11 @@ describe("images", () => {
     const { user } = render(api, "/m/autoresp/5");
     await user.click(await screen.findByRole("button", { name: "Save" }));
     await screen.findByText("Match type can't read images.");
+    const type = screen.getByRole("combobox", { name: "Match type" });
+    expect(type.getAttribute("aria-invalid")).toBe("true");
     await user.click(await screen.findByRole("button", { name: "Remove general" }));
     expect(screen.queryByText("Match type can't read images.")).toBeNull();
+    expect(type.getAttribute("aria-invalid")).toBe("false");
   });
 
   it("tests an image in place of the message and shows what was read", async () => {

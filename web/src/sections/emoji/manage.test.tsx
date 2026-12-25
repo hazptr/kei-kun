@@ -1,7 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DeleteResults, Edited, List } from "@/api/gen/emoji";
-import { apiError, deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import {
+  apiError,
+  deferred,
+  dropFocus,
+  fakeApi,
+  me,
+  refetched,
+  renderApp,
+  settled,
+} from "@/test/app";
 import { emoji, emojiIds, emojiSection, list, managedList, roleIds, roles } from "./fixtures";
 import { deletePath, editPath, emojiPath, rolesPath } from "./model";
 import { section } from "./routes";
@@ -96,17 +105,22 @@ describe("emoji management", () => {
     await waitFor(() => expect(screen.queryByRole("textbox", { name: /New name/ })).toBeNull());
   });
 
-  it("shows a refused rename on the tile", async () => {
-    const m = manageApi(managedList(), () =>
-      apiError(409, "refused", "Name in use: <:dance:1215000000000000402>."),
-    );
+  it("shows a refused rename on the tile, where Escape still cancels", async () => {
+    const answer = deferred<Error>();
+    const m = manageApi(managedList(), () => answer.promise.then((e) => Promise.reject(e)));
     const { user } = render(m.api);
     await user.click(await screen.findByRole("button", { name: "Actions: wave" }));
     await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
     const input = screen.getByRole("textbox", { name: "New name: wave" });
     await user.clear(input);
     await user.type(input, "dance{Enter}");
+    await waitFor(() => expect(input.matches(":disabled")).toBe(true));
+    dropFocus();
+    answer.resolve(apiError(409, "refused", "Name in use: <:dance:1215000000000000402>."));
     await screen.findByText("Name in use: <:dance:1215000000000000402>.");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "New name: wave" })).toBeNull();
   });
 
   /** The managed list with wave changed. */

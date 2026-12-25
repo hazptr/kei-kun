@@ -17,7 +17,6 @@ export function useDialog() {
 export function ActionDialog({
   submit,
   ready = true,
-  onSubmit,
   ...dialog
 }: Pick<
   ComponentProps<typeof FormDialog>,
@@ -29,7 +28,6 @@ export function ActionDialog({
   return (
     <FormDialog
       {...dialog}
-      onSubmit={() => ready && onSubmit()}
       footer={<DialogButtons submit={submit} ready={ready} pending={dialog.pending} destructive />}
     />
   );

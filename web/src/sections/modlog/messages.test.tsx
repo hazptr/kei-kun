@@ -10,7 +10,7 @@ import {
   type Messages,
 } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
-import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import { apiError, deferred, dropFocus, fakeApi, me, refetched, renderApp } from "@/test/app";
 import { messagesQuery } from "./model";
 import { section } from "./routes";
 
@@ -490,6 +490,7 @@ describe("messages page", () => {
   it("removes a copy after a confirmation, for who may", async () => {
     let kept = true;
     const sent: string[] = [];
+    const refusal = deferred<Error>();
     let fail = true;
     const { api } = listApi({});
     const admin = me({
@@ -509,7 +510,7 @@ describe("messages page", () => {
       send: <T,>(method: string, path: string) => {
         sent.push(`${method} ${path}`);
         if (fail) {
-          return Promise.reject(apiError(500, "internal", "Something failed"));
+          return refusal.promise.then((e) => Promise.reject(e));
         }
         kept = false;
         return Promise.resolve({ copies: 1 } as T);
@@ -523,8 +524,13 @@ describe("messages page", () => {
 
     await user.click(button);
     const dialog = screen.getByRole("alertdialog", { name: "Remove cat.png?" });
-    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    const send = within(dialog).getByRole("button", { name: "Remove" });
+    await user.click(send);
+    await waitFor(() => expect(send.matches(":disabled")).toBe(true));
+    dropFocus();
+    refusal.resolve(apiError(500, "internal", "Something failed"));
     await within(dialog).findByText("Something failed");
+    await waitFor(() => expect(document.activeElement).toBe(send));
     fail = false;
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await screen.findByText("Removed");

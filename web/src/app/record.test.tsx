@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { Tag } from "@/api/gen/tags";
+import type { Tag, TagRow } from "@/api/gen/tags";
 import * as autoresp from "@/sections/autoresp/fixtures";
-import { capManage as capRules } from "@/sections/autoresp/model";
+import { capManage as capRules, rulesPath } from "@/sections/autoresp/model";
 import { section as autorespSection } from "@/sections/autoresp/routes";
 import * as sticky from "@/sections/sticky/fixtures";
 import { capManage as capStickies } from "@/sections/sticky/model";
 import { section as stickySection } from "@/sections/sticky/routes";
+import { tagsQuery } from "@/sections/tags/model";
 import { section as tagsSection } from "@/sections/tags/routes";
 import {
   apiError,
@@ -22,7 +23,8 @@ import { ApiError, CodeNetwork } from "./api";
 import type { Section } from "./sections";
 
 // What the pages of a tag, an auto response and a sticky message have in common: loading, not found, deletion,
-// and what was typed when a save fails or the record is gone. Each one's own fields are tested in its section.
+// what was typed when a save fails or the record is gone, and what a change does to the list and the page seen
+// before. Each one's own fields are tested in its section.
 
 const later = "2026-12-12T00:00:00Z";
 
@@ -42,6 +44,20 @@ const tag: Tag = {
   embed: null,
   reviewNotes: [],
   people: autoresp.rule().people,
+};
+
+const tagRow: TagRow = {
+  id: 5,
+  name: "faq",
+  aliases: [],
+  preview: "Read first",
+  ownerId: autoresp.sora,
+  uses: 3,
+  updatedAt: autoresp.updated,
+  review: false,
+  embed: false,
+  allowedRoles: [],
+  deleteCall: false,
 };
 
 interface Kind {
@@ -64,6 +80,13 @@ interface Kind {
   readonly edit?: boolean;
   /** What a save sends once "!" was typed. */
   readonly sent: unknown;
+  /** The list's path in the API. */
+  readonly rows: string;
+  /** The record with another value in its field, and its row, which shows that too. */
+  readonly as: (value: string, updatedAt: string) => unknown;
+  readonly row: (value: string) => unknown;
+  /** Its switch in the list, the record and the row once that is off. */
+  readonly off?: { readonly name: string; readonly record: unknown; readonly row: unknown };
 }
 
 const rule = autoresp.rule();
@@ -88,6 +111,9 @@ const kinds: Record<string, Kind> = {
       deleteCall: false,
       baseUpdatedAt: tag.updatedAt,
     },
+    rows: tagsQuery(""),
+    as: (content, updatedAt) => ({ ...tag, content, updatedAt }),
+    row: (preview) => ({ ...tagRow, preview }),
   },
   "an auto response": {
     section: autorespSection,
@@ -102,6 +128,14 @@ const kinds: Record<string, Kind> = {
     value: rule.name,
     refused: "name",
     sent: { rule: autoresp.input({ name: "install!" }), baseUpdatedAt: rule.updatedAt },
+    rows: rulesPath(),
+    as: (name, updatedAt) => autoresp.rule({ name, updatedAt }),
+    row: (name) => autoresp.row({ name }),
+    off: {
+      name: "Enable install",
+      record: autoresp.rule({ enabled: false, updatedAt: later }),
+      row: autoresp.row({ enabled: false, updatedAt: later }),
+    },
   },
   "a sticky message": {
     section: stickySection,
@@ -119,14 +153,32 @@ const kinds: Record<string, Kind> = {
       sticky: { ...post.input, embed: { ...post.input.embed, title: "Read first!" } },
       baseUpdatedAt: post.updatedAt,
     },
+    rows: sticky.list,
+    as: (title, updatedAt) => ({
+      ...post,
+      input: { ...post.input, embed: { ...post.input.embed, title } },
+      updatedAt,
+    }),
+    row: (title) => sticky.row({ title }),
+    off: {
+      name: "Enable #rules",
+      record: { ...post, input: { ...post.input, enabled: false }, updatedAt: later },
+      row: sticky.row({ enabled: false, updatedAt: later }),
+    },
   },
 };
 
 const settle = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v));
 
-/** Opens a record's page: `gets` answers its path, `answer` every change; both recorded. */
-function open(kind: Kind, stored: unknown, answer: () => unknown = () => new Error("unexpected")) {
-  const gets = { stored, asked: 0 };
+/** Opens a record's page, or `path`: `gets` answers the record's path and its list's, `answer` every
+ * change; both recorded. */
+function open(
+  kind: Kind,
+  stored: unknown,
+  answer: () => unknown = () => new Error("unexpected"),
+  path = kind.page,
+) {
+  const gets = { stored, asked: 0, rows: [kind.row(kind.value)] };
   const sent: unknown[] = [];
   const lists: Record<string, unknown> = {
     [`${autoresp.base}/channels`]: autoresp.channels,
@@ -145,6 +197,9 @@ function open(kind: Kind, stored: unknown, answer: () => unknown = () => new Err
         gets.asked++;
         return settle(gets.stored) as Promise<T>;
       }
+      if (path === kind.rows) {
+        return settle({ items: gets.rows, next: "", people: {} }) as Promise<T>;
+      }
       // Every other read is a list: empty, the pickers' aside.
       return Promise.resolve((lists[path] ?? { items: [], next: "", people: {} }) as T);
     },
@@ -153,7 +208,7 @@ function open(kind: Kind, stored: unknown, answer: () => unknown = () => new Err
       return settle(answer()) as Promise<T>;
     },
   });
-  const app = renderApp(api, { path: kind.page, sections: [kind.section] });
+  const app = renderApp(api, { path, sections: [kind.section] });
   return { ...app, gets, sent };
 }
 
@@ -279,6 +334,89 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
     expect(router.state.historyAction).toBe("REPLACE");
   });
 
+  it("sends one save for two clicks before Save is off", async () => {
+    const app = open(kind, kind.stored, () => deferred<unknown>().promise);
+    await typed(kind, app);
+    act(() => {
+      save().click();
+      save().click();
+    });
+    await settled();
+    expect(app.sent).toHaveLength(1);
+  });
+
+  describe("opened from its list", () => {
+    /** The list, then the record's page. */
+    async function fromList(answer: () => unknown) {
+      const app = open(kind, kind.stored, answer, kind.list);
+      await screen.findByRole("main");
+      await app.user.click(await main().findByRole("link", { name: kind.title }));
+      await screen.findByRole("heading", { level: 1, name: kind.title });
+      return app;
+    }
+    /** Back on the list, through the page's link unless the change went there. */
+    async function toList(app: Opened) {
+      if (app.router.state.location.pathname !== kind.list) {
+        await app.user.click(main().getByRole("link", { name: kind.back }));
+      }
+      await waitFor(() => expect(app.router.state.location.pathname).toBe(kind.list));
+    }
+    /** Shows its field again, as it is now. */
+    async function shown(app: Opened) {
+      await act(() => app.router.navigate(kind.page));
+      if (kind.edit === true) {
+        await app.user.click(await screen.findByRole("button", { name: "Edit" }));
+      }
+      return (await screen.findByRole<HTMLInputElement>("textbox", { name: kind.field })).value;
+    }
+
+    it("shows a save in the list", async () => {
+      const app = await fromList(() => {
+        app.gets.rows = [kind.row(`${kind.value}!`)];
+        return kind.as(`${kind.value}!`, later);
+      });
+      await typed(kind, app);
+      await app.user.click(save());
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+      await toList(app);
+      expect(await main().findByText(`${kind.value}!`)).toBeDefined();
+      expect(main().queryByText(kind.value)).toBeNull();
+    });
+
+    it("keeps a newer version read while the save was under way", async () => {
+      const answer = deferred<unknown>();
+      const app = await fromList(() => answer.promise);
+      await typed(kind, app);
+      await app.user.click(save());
+      app.gets.stored = kind.as("Theirs", "2026-12-13T00:00:00Z");
+      await refetched(app.queryClient);
+      answer.resolve(kind.as(`${kind.value}!`, later));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+      await toList(app);
+      expect(await shown(app)).toBe("Theirs");
+    });
+
+    it("can't be deleted twice, and leaves neither its row nor its page", async () => {
+      const answer = deferred<unknown>();
+      const app = await fromList(() => answer.promise);
+      const remove = () => screen.getByRole<HTMLButtonElement>("button", { name: "Delete" });
+      await app.user.click(remove());
+      const dialog = await screen.findByRole("alertdialog");
+      await app.user.click(within(dialog).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await settled();
+      expect(remove().disabled).toBe(true);
+      app.gets.rows = [];
+      app.gets.stored = apiError(404, "not_found");
+      answer.resolve({});
+      await toList(app);
+      await settled();
+      expect(main().queryByRole("link", { name: kind.title })).toBeNull();
+      await act(() => app.router.navigate(kind.page));
+      await screen.findByRole("heading", { level: 1, name: "Not found" });
+    });
+  });
+
   describe("after a refused save gives the focus", () => {
     const refusal = (field: string) =>
       new ApiError(422, {
@@ -358,5 +496,29 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
       await settled();
       expect(document.activeElement).toBe(elsewhere);
     });
+  });
+});
+
+const switched = Object.entries(kinds).flatMap(([name, kind]) =>
+  kind.off === undefined ? [] : [[name, kind, kind.off] as const],
+);
+
+describe.each(switched)("the switch of %s", (_, kind, off) => {
+  it("shows in the list at once, and on the page seen before", async () => {
+    const answer = deferred<unknown>();
+    const app = open(kind, kind.stored, () => answer.promise);
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+    await app.user.click(main().getByRole("link", { name: kind.back }));
+    const toggle = await screen.findByRole("switch", { name: off.name });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await app.user.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    app.gets.rows = [off.row];
+    answer.resolve(off.record);
+    await waitFor(() => expect(toggle.matches(":disabled")).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await app.user.click(main().getByRole("link", { name: kind.title }));
+    const enabled = await screen.findByRole("checkbox", { name: "Enabled" });
+    expect(enabled.getAttribute("aria-checked")).toBe("false");
   });
 });

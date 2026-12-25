@@ -647,7 +647,7 @@ function TextDialog({
   const field = useRef<HTMLElement>(null);
   const text = value.trim();
   const count = [...text].length;
-  const ready = allowed && (optional || count > 0) && count <= MaxReason && !pending;
+  const ready = allowed && (optional || count > 0) && count <= MaxReason;
   return (
     <FormDialog
       title={title}

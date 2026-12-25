@@ -267,10 +267,7 @@ function DisconnectButton({
             <Button
               variant="destructive"
               disabled={disconnect.isPending}
-              onClick={() => {
-                focus.saves();
-                disconnect.mutate();
-              }}
+              onClick={() => focus.send(disconnect.mutate)}
             >
               {t("github.disconnect")}
             </Button>

@@ -129,8 +129,7 @@ export function ConnectForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      focus.saves();
-      check.mutate();
+      focus.send(check.mutate);
     }
   };
   const general = check.isError && Object.keys(fieldErrors(check.error)).length === 0;
@@ -370,13 +369,7 @@ function Confirm({
       {error !== undefined && <Problem error={error} />}
       <AlertDialogFooter>
         <AlertDialogCancel>{t("github.cancel")}</AlertDialogCancel>
-        <Button
-          disabled={pending}
-          onClick={() => {
-            focus.saves();
-            onConfirm(identity.id);
-          }}
-        >
+        <Button disabled={pending} onClick={() => focus.send(() => onConfirm(identity.id))}>
           {label}
         </Button>
       </AlertDialogFooter>
