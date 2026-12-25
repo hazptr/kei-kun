@@ -13,6 +13,7 @@ import { useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
 import { errorText } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
+import { useFocusBack } from "@/components/focus-back";
 import { Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -45,6 +46,7 @@ export function ResyncButton({
   const install = useInstall();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
+  const focusBack = useFocusBack();
   const resync = useMutation({
     mutationFn: () =>
       api.send<Resynced>(
@@ -81,7 +83,9 @@ export function ResyncButton({
       </div>
       {resync.isError && <Problem error={resync.error} />}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        {confirming && <ResyncConfirm member={member} onConfirm={() => resync.mutate()} />}
+        {confirming && (
+          <ResyncConfirm member={member} focusBack={focusBack} onConfirm={() => resync.mutate()} />
+        )}
       </AlertDialog>
     </div>
   );
@@ -91,9 +95,11 @@ export function ResyncButton({
  * confirm while reward roles are off, when the syncs would be dropped, or while Levels is Off. */
 function ResyncConfirm({
   member,
+  focusBack,
   onConfirm,
 }: {
   readonly member: string | undefined;
+  readonly focusBack: ReturnType<typeof useFocusBack>;
   readonly onConfirm: () => void;
 }) {
   const api = useApi();
@@ -113,7 +119,7 @@ function ResyncConfirm({
         ? "levels.syncs.featureOff"
         : undefined;
   return (
-    <AlertDialogContent>
+    <AlertDialogContent {...focusBack}>
       <AlertDialogTitle>{t("levels.resyncTitle")}</AlertDialogTitle>
       <AlertDialogDescription className="tabular-nums">
         {count.isSuccess

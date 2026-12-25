@@ -12,6 +12,7 @@ import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { CopyLinkButton } from "@/components/copy-link";
 import { type FieldErrors, fieldErrors, withoutFields } from "@/components/field-errors";
+import { useFocusBack } from "@/components/focus-back";
 import { Problem } from "@/components/form";
 import { ProblemText } from "@/components/problem-text";
 import {
@@ -77,6 +78,8 @@ export function ConnectForm({
   const [token, setToken] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [confirming, setConfirming] = useState(false);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const focusBack = useFocusBack(checkButton);
   const withToken = mode !== "targets";
   const { names, at } = given(rows.map((r) => r.name));
 
@@ -221,7 +224,7 @@ export function ConnectForm({
             {t("github.cancel")}
           </Button>
         )}
-        <Button type="submit" size="sm" disabled={!ready}>
+        <Button ref={checkButton} type="submit" size="sm" disabled={!ready}>
           {t(check.isPending ? "github.checking" : "github.check")}
         </Button>
       </div>
@@ -229,6 +232,7 @@ export function ConnectForm({
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <Confirm
             checked={check.data}
+            focusBack={focusBack}
             label={t(withToken ? "github.connect" : "github.save")}
             pending={save.isPending}
             error={save.isError ? save.error : undefined}
@@ -318,12 +322,14 @@ function Steps({
  * it is another one. */
 function Confirm({
   checked,
+  focusBack,
   label,
   pending,
   error,
   onConfirm,
 }: {
   readonly checked: Checked;
+  readonly focusBack: ReturnType<typeof useFocusBack>;
   readonly label: string;
   readonly pending: boolean;
   readonly error: unknown;
@@ -331,7 +337,7 @@ function Confirm({
 }) {
   const { identity, previous } = checked;
   return (
-    <AlertDialogContent aria-describedby={undefined} className="sm:max-w-lg">
+    <AlertDialogContent {...focusBack} aria-describedby={undefined} className="sm:max-w-lg">
       <AlertDialogTitle className="break-all">
         {t("github.confirmTitle", { login: identity.login })}
       </AlertDialogTitle>

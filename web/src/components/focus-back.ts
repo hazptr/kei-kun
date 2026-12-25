@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 
 /** What opened a dialog: what has the focus, or the button of the menu it was chosen in. */
 function openerOf(at: Element | null): HTMLElement | null {
@@ -26,9 +26,10 @@ function focusTitle(title: HTMLElement) {
  * Where the focus goes when a dialog without a Radix trigger closes: to what opened it. While that is
  * disabled, or once it is gone with what the dialog did, to the page's title. The dialog's caller may
  * change the page after it closed, so it is looked at again until the next key or press.
- * Gives the handlers of the dialog's content.
+ * `from` is the button it opens for when that lost the focus before: one disabled while the request
+ * ran that opened it. Gives the handlers of the dialog's content.
  */
-export function useFocusBack() {
+export function useFocusBack(from?: RefObject<HTMLElement | null>) {
   const opener = useRef<HTMLElement | null>(null);
   const closed = useRef<AbortController | null>(null);
   const settle = useCallback(() => {
@@ -54,7 +55,7 @@ export function useFocusBack() {
     onOpenAutoFocus: () => {
       closed.current?.abort();
       closed.current = null;
-      opener.current = openerOf(document.activeElement);
+      opener.current = openerOf(document.activeElement) ?? from?.current ?? null;
     },
     onCloseAutoFocus: (e: Event) => {
       e.preventDefault();

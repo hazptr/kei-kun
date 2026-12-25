@@ -273,6 +273,8 @@ describe("rewards page", () => {
     expect(calls).toContain(resyncPath);
     await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect(await within(syncs()).findByRole("status")).toHaveProperty("textContent", "Queued: 42");
+    const opener = screen.getByRole("button", { name: "Sync roles" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
     expect(within(syncs()).getByText("42 waiting, 0 trying again")).toBeDefined();
     expect(sent).toEqual([{ method: "POST", path: "/api/m/levels/resync", body: {} }]);
   });
@@ -286,6 +288,8 @@ describe("rewards page", () => {
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(sent).toEqual([]);
+    const opener = screen.getByRole("button", { name: "Sync roles" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("shows a refused resync", async () => {

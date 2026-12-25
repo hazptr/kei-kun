@@ -66,9 +66,17 @@ describe("connecting an account", () => {
     expect(text).toContain("Can open issues");
     expect(text).toContain("PermissionsNot readable");
     expect(text).not.toContain("Previous account");
-    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    // Check was disabled while it ran; the dialog still leads back to it.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(check));
+    await user.click(check);
+    const again = await screen.findByRole("alertdialog");
+    await user.click(within(again).getByRole("button", { name: "Connect" }));
     await screen.findByRole("button", { name: "Replace token" });
+    // The form went with the dialog.
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
     expect(sent).toEqual([
+      { method: "POST", path: `${base}/account/check`, body: { targets: ["example/app"], token } },
       { method: "POST", path: `${base}/account/check`, body: { targets: ["example/app"], token } },
       {
         method: "POST",
@@ -260,6 +268,11 @@ describe("a connected account", () => {
     const { api, sent } = githubApi({ [`${base}/account`]: account() }, () => none);
     const { user } = render(api);
     await user.click(await button("Disconnect"));
+    await screen.findByRole("alertdialog", { name: "Disconnect @project-bot?" });
+    await user.keyboard("{Escape}");
+    const opener = await button("Disconnect");
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    await user.click(opener);
     const dialog = await screen.findByRole("alertdialog", { name: "Disconnect @project-bot?" });
     const box = within(dialog).getByRole("checkbox", { name: "Revoke token" });
     expect(box.getAttribute("aria-checked")).toBe("true");
@@ -267,6 +280,7 @@ describe("a connected account", () => {
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     await screen.findByText("Not connected");
     expect(sent.map((s) => s.body)).toEqual([{ revoke: false }]);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
   });
 });
 

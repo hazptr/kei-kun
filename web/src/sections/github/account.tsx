@@ -18,6 +18,7 @@ import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
+import { useFocusBack } from "@/components/focus-back";
 import { Check, Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -225,6 +226,7 @@ function DisconnectButton({
   const id = useId();
   const [open, setOpen] = useState(false);
   const [revoke, setRevoke] = useState(true);
+  const focusBack = useFocusBack();
   const disconnect = useMutation({
     mutationFn: () => {
       const body: Disconnect = { revoke };
@@ -247,7 +249,7 @@ function DisconnectButton({
         {t("github.disconnect")}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent aria-describedby={undefined}>
+        <AlertDialogContent {...focusBack} aria-describedby={undefined}>
           <AlertDialogTitle className="break-all">
             {t("github.disconnectTitle", { login })}
           </AlertDialogTitle>
