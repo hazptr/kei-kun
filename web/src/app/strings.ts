@@ -115,7 +115,7 @@ const messages = {
   "overview.queue": "Queue",
   "overview.queues": "Queues",
   "overview.technical": "Technical",
-  "overview.grant": "Grant permissions",
+  "overview.authorize": "Authorize",
   "overview.copyLink": "Copy link",
   "overview.copied": "Copied",
   "overview.copyFailed": "Copy failed",

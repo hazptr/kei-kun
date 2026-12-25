@@ -95,15 +95,16 @@ func TestCheck(t *testing.T) {
 				t.Errorf("Report = %+v, want checked %v, missing %q, invite %s", r, tt.checked, tt.missing, invite)
 			}
 			h := chk.Health(t.Context())
-			detail, fix := tt.detail, core.Fix{Invite: invite, Join: tt.noGuild}
+			detail := tt.detail
 			if len(tt.missing) > 0 {
 				detail = "Missing: " + strings.Join(tt.missing, ", ")
 			}
 			if h.Worst() != tt.state || healthtest.Problems(&h) != detail {
 				t.Errorf("Health = %s, want %v %q", healthtest.Text(&h), tt.state, detail)
 			}
-			if f := firstFix(&h); (len(tt.missing) > 0 || tt.noGuild) && (f == nil || *f != fix) {
-				t.Errorf("fix %+v, want %+v", f, fix)
+			f := firstFix(&h)
+			if tt.noGuild && (f == nil || *f != core.Fix{Invite: invite, Join: true}) || !tt.noGuild && f != nil {
+				t.Errorf("fix %+v, want the invite link only while out of the server", f)
 			}
 		})
 	}
@@ -127,11 +128,14 @@ func TestHealth(t *testing.T) {
 	}
 	every := health(discordtest.SelfID, adminR)
 	missing := health(discordtest.SelfID, roleA, roleB)
+	c.AddRole(botRole(discord.PermissionKickMembers))
+	inRole := health(discordtest.SelfID, roleA, managed)
 	notCached := health(discordtest.SelfID, uncached)
 	c.RemoveGuild(discordtest.GuildID)
 	healthtest.Golden(t, []healthtest.Case{
 		{Name: "every permission", Health: every},
-		{Name: "a permission missing", Health: missing},
+		{Name: "a permission missing, no managed role", Health: missing},
+		{Name: "a permission missing", Health: inRole},
 		{Name: "role not cached", Health: notCached},
 		{Name: "not in the server", Health: health(discordtest.SelfID)},
 		{Name: "before READY", Health: health(0)},
@@ -153,6 +157,27 @@ func TestCheckFollowsCache(t *testing.T) {
 	}
 }
 
+// TestCheckFollowsRole: a permission turned on in the bot's role reaches the row with Discord's
+// GUILD_ROLE_UPDATE.
+func TestCheckFollowsRole(t *testing.T) {
+	t.Parallel()
+	c := guildCaches(t)
+	c.AddRole(botRole(0))
+	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID, RoleIDs: []snowflake.ID{managed}})
+	chk := permissions.NewCheck(testApp, discordtest.GuildID, need(discord.PermissionSendPolls), c, self(discordtest.SelfID))
+	h := chk.Health(t.Context())
+	if got, want := healthtest.Problems(&h), "Missing: Create Polls. Turn on in Server Settings → Roles → Helper"; got != want {
+		t.Fatalf("before: %q, want %q", got, want)
+	}
+	client := &bot.Client{Logger: slog.New(slog.DiscardHandler), Caches: c}
+	client.EventManager = bot.NewEventManager(client)
+	gwext.Handlers()[gateway.EventTypeGuildRoleUpdate].HandleGatewayEvent(client, 1, 0,
+		gateway.EventGuildRoleUpdate{GuildID: discordtest.GuildID, Role: botRole(discord.PermissionSendPolls)})
+	if h := chk.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("after: %s", healthtest.Text(&h))
+	}
+}
+
 // TestCheckActiveOnly (ADR 0020 §1): the check compares the bot's permissions with what the
 // modules that aren't Off need, and its invite link still grants every module's.
 func TestCheckActiveOnly(t *testing.T) {
@@ -168,19 +193,25 @@ func TestCheckActiveOnly(t *testing.T) {
 }
 
 // TestCheckTimedOut: a timed-out bot keeps only View Channels and Read Message History, so the
-// rest of the required set is reported missing until the timeout ends.
+// rest of the required set is reported missing until the timeout ends; its role has them, so it
+// isn't named.
 func TestCheckTimedOut(t *testing.T) {
 	t.Parallel()
 	c := guildCaches(t)
 	until := time.Now().Add(time.Hour)
 	c.AddMember(discord.Member{
 		User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID,
-		RoleIDs: []snowflake.ID{roleA, roleB}, CommunicationDisabledUntil: &until,
+		RoleIDs: []snowflake.ID{managed}, CommunicationDisabledUntil: &until,
 	})
 	required := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionBanMembers
-	r := permissions.NewCheck(testApp, discordtest.GuildID, need(required), c, self(discordtest.SelfID)).Report()
+	c.AddRole(botRole(required))
+	chk := permissions.NewCheck(testApp, discordtest.GuildID, need(required), c, self(discordtest.SelfID))
+	r := chk.Report()
 	if !r.Checked || !slices.Equal(r.Missing, []string{"Send Messages", "Ban Members"}) {
 		t.Errorf("Report = %+v", r)
+	}
+	if h := chk.Health(t.Context()); healthtest.Problems(&h) != "Missing: Send Messages, Ban Members" {
+		t.Errorf("Health = %s", healthtest.Text(&h))
 	}
 }
 

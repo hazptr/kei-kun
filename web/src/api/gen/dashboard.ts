@@ -248,7 +248,7 @@ export interface HealthProblem {
  */
 export interface HealthFix {
   invite: string; // the invite link; "": Group
-  join: boolean; // with Invite: the link adds the bot to the server, which it isn't in
+  join: boolean; // with Invite: the link adds the bot to the server; false: it is in, without its commands' scope
   group: string; // a settings group
   key: string; // the group's key; "": the group
   title: string; // the group's title

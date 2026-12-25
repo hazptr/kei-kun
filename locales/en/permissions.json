@@ -11,9 +11,21 @@
   },
   "health.missing": "Missing: {permissions}",
   "@health.missing": {
-    "description": "Health problem: server permissions the bot needs and doesn't have, as Discord names them, separated by commas; a link that grants them follows.",
+    "description": "Health problem: server permissions the bot needs and doesn't have, as Discord names them, separated by commas.",
     "placeholders": {
       "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "health.missing_in_role": "Missing: {permissions}. Turn on in Server Settings → Roles → {role}",
+  "@health.missing_in_role": {
+    "description": "Health problem: as health.missing, and where to turn them on: Discord's own menu names, then the name of the bot's role.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      },
+      "role": {
         "type": "String"
       }
     }

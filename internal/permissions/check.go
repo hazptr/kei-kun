@@ -56,8 +56,11 @@ type Report struct {
 	// Missing names the permissions of the modules that aren't Off the bot lacks, in display
 	// order (core.PermissionNames); nil when it lacks none or Checked is false.
 	Missing []string
-	// InviteURL grants the whole required set, Off modules' too (InviteURL).
+	// InviteURL adds the bot with the whole required set, Off modules' too (InviteURL).
 	InviteURL string
+	// role is the name of the bot's managed role while turning a missing permission on there helps;
+	// "" otherwise.
+	role string
 	// problem is what health says while Checked is false.
 	problem core.Problem
 }
@@ -114,14 +117,35 @@ func (c *Check) Report() Report {
 		r.problem = notRead
 		return r
 	}
+	missing := need.Remove(have)
 	r.Checked = true
-	r.Missing = core.PermissionNames(need.Remove(have))
+	r.Missing = core.PermissionNames(missing)
+	// A role that has them all already leaves only a timeout, which ends by itself.
+	if role, ok := c.managedRole(self); ok && missing.Remove(role.Permissions) != 0 {
+		r.role = role.Name
+	}
 	return r
 }
 
+// managedRole is the role Discord made for the bot when it was added; false when it was added
+// without permissions and has none.
+func (c *Check) managedRole(self snowflake.ID) (discord.Role, bool) {
+	m, ok := c.caches.Member(c.guildID, self)
+	if !ok {
+		return discord.Role{}, false
+	}
+	for _, id := range m.RoleIDs {
+		if r, ok := c.caches.Role(c.guildID, id); ok && r.Tags != nil && r.Tags.BotID != nil && *r.Tags.BotID == self {
+			return r, true
+		}
+	}
+	return discord.Role{}, false
+}
+
 // Health implements core.Reporter: OK with every required permission; Degraded with the missing
-// ones and the invite link that grants them, while the bot isn't in the server, with the link that
-// adds it, or while the caches can't tell.
+// ones and the role to turn them on in, while the bot isn't in the server, with the link that adds
+// it, or while the caches can't tell. A missing one has no link: the invite screen doesn't change the
+// role of a bot that is in the server.
 func (c *Check) Health(context.Context) core.Health {
 	var h core.Health
 	r := c.Report()
@@ -129,9 +153,11 @@ func (c *Check) Health(context.Context) core.Health {
 	case !r.Checked:
 		h.Add(r.problem)
 	case len(r.Missing) > 0:
-		h.Add(core.Problem{
-			State: core.StateDegraded, Text: msgHealthMissing(strings.Join(r.Missing, ", ")), Fix: &core.Fix{Invite: r.InviteURL},
-		})
+		text := msgHealthMissing(strings.Join(r.Missing, ", "))
+		if r.role != "" {
+			text = msgHealthMissingInRole(strings.Join(r.Missing, ", "), r.role)
+		}
+		h.Add(core.Problem{State: core.StateDegraded, Text: text})
 	}
 	return h
 }

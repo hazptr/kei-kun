@@ -91,7 +91,7 @@ var (
 
 // New returns the module for the application appID in guildID, registering h's commands
 // through r (the client's Rest), each command's picker visibility derived from caps (Commands).
-// perms tells health whether the bot has to be added to the server or only invited again.
+// perms tells health whether the bot has to be added to the server or only lacks the scope.
 func New(r setter, appID, guildID snowflake.ID, h registry, caps catalog, perms membership, log *slog.Logger) *Module {
 	return &Module{
 		rest: r, appID: appID, guildID: guildID, host: h, caps: caps, perms: perms, sleep: sleep,

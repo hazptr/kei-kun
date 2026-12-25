@@ -16,7 +16,7 @@ import {
 import { accessDoc } from "./access-fixtures";
 import { type Api, ApiError } from "./api";
 import { formatUptime } from "./format";
-import { statusKey } from "./query";
+import { pollMs, statusKey } from "./query";
 import type { Section } from "./sections";
 
 const now = "2026-12-12T16:45:00Z";
@@ -156,11 +156,18 @@ const github = moduleRow({
     }),
   ],
 });
+const missingText = "Missing: Kick Members. Turn on in Server Settings → Roles → Helper";
 const permissions = moduleRow({
   module: "permissions",
   label: "Permissions",
   state: "degraded",
-  problems: [problem({ subject: text("Missing"), text: "Kick Members", fix: inviteFix })],
+  problems: [problem({ text: missingText })],
+});
+const commands = moduleRow({
+  module: "cmdsync",
+  label: "Slash commands",
+  state: "degraded",
+  problems: [problem({ text: "Commands not registered", fix: inviteFix })],
 });
 
 describe("the verdict", () => {
@@ -176,17 +183,17 @@ describe("the verdict", () => {
   });
 
   it("counts what needs someone, Down first, then invite fixes, then the report's order", async () => {
-    show([busy, github, down, permissions]);
+    show([busy, github, down, commands]);
     expect((await verdict()).textContent).toBe("4 need attention");
-    expect(problems().map(heading)).toEqual(["Levels", "Permissions", "Anti-spam", "GitHub"]);
+    expect(problems().map(heading)).toEqual(["Levels", "Slash commands", "Anti-spam", "GitHub"]);
     const lines = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)
         .getAllByRole("listitem")
         .map((l) => l.textContent);
-    const [levels, perms, , gh] = problems();
+    const [levels, cmds, , gh] = problems();
     expect(levels?.textContent).toContain("Down");
     expect(lines(levels)).toEqual(["Announcement channel must be a text channel"]);
-    expect(lines(perms)).toEqual(["Missing: Kick Members"]);
+    expect(lines(cmds)).toEqual(["Commands not registered"]);
     expect(lines(gh)).toEqual([
       `example-org/app ${newTab}: HTTP 404, next try in 12 minutes`,
       "example-org/plugins: HTTP 500, next try now",
@@ -253,22 +260,34 @@ describe("the verdict", () => {
     expect(document.activeElement?.id).toBe("details-of-logpost");
   });
 
-  it("grants permissions by the invite link and copies it", async () => {
-    const { user } = show([permissions]);
-    const grant = await screen.findByRole("link", {
-      name: `Grant permissions ${newTab} Permissions`,
+  it("names the role for a missing permission, without a link, until it is turned on", async () => {
+    let modules = [permissions];
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }), { sections });
+    await verdict();
+    const [row] = problems();
+    expect(within(row as HTMLElement).getByText(missingText)).toBeDefined();
+    expect(within(row as HTMLElement).queryByRole("link")).toBeNull();
+    modules = [moduleRow({ module: "permissions", label: "Permissions" })];
+    await act(() => vi.advanceTimersByTimeAsync(pollMs));
+    expect((await verdict()).textContent).toBe("All OK");
+  });
+
+  it("authorizes the commands by the invite link and copies it", async () => {
+    const { user } = show([commands]);
+    const link = await screen.findByRole("link", {
+      name: `Authorize ${newTab} Slash commands`,
     });
-    expect(grant.getAttribute("href")).toBe(invite);
-    expect(grant.getAttribute("target")).toBe("_blank");
-    expect(grant.getAttribute("rel")).toBe("noopener noreferrer");
-    await user.click(screen.getByRole("button", { name: "Copy link Permissions" }));
+    expect(link.getAttribute("href")).toBe(invite);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    await user.click(screen.getByRole("button", { name: "Copy link Slash commands" }));
     expect(await navigator.clipboard.readText()).toBe(invite);
     expect((await screen.findByText("Copied")).getAttribute("aria-live")).toBe("polite");
     expect(document.body.textContent).not.toContain("discord.com");
   });
 
   it("says when the copy fails", async () => {
-    const { user } = show([permissions]);
+    const { user } = show([commands]);
     const copy = await screen.findByRole("button", { name: /^Copy link/ });
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     await user.click(copy);
@@ -276,9 +295,9 @@ describe("the verdict", () => {
   });
 
   it("has no copy button without a clipboard", async () => {
-    show([permissions]);
+    show([commands]);
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-    expect(await screen.findByRole("link", { name: /^Grant permissions/ })).toBeDefined();
+    expect(await screen.findByRole("link", { name: /^Authorize/ })).toBeDefined();
     expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
   });
 
@@ -286,7 +305,7 @@ describe("the verdict", () => {
     const out = [problem({ text: "Not in the server", fix: { ...inviteFix, join: true } })];
     show([{ ...permissions, problems: out }]);
     expect(await screen.findByRole("link", { name: /^Add to server/ })).toBeDefined();
-    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Authorize/ })).toBeNull();
   });
 
   it.each([

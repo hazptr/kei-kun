@@ -79,6 +79,7 @@ const (
 	roleB    snowflake.ID = 1215000000000000012
 	adminR   snowflake.ID = 1215000000000000013
 	uncached snowflake.ID = 1215000000000000014
+	managed  snowflake.ID = 1215000000000000015
 )
 
 // guildCaches is the test guild: @everyone with View Channels, role A with Send Messages and
@@ -93,4 +94,12 @@ func guildCaches(t *testing.T) cache.Caches {
 	c.AddRole(discord.Role{ID: roleB, GuildID: g, Permissions: discord.PermissionKickMembers | discord.PermissionBanMembers})
 	c.AddRole(discord.Role{ID: adminR, GuildID: g, Permissions: discord.PermissionAdministrator})
 	return c
+}
+
+// botRole is the bot's managed role with the permissions p.
+func botRole(p discord.Permissions) discord.Role {
+	id := discordtest.SelfID
+	return discord.Role{
+		ID: managed, GuildID: discordtest.GuildID, Name: "Helper", Managed: true, Permissions: p, Tags: &discord.RoleTag{BotID: &id},
+	}
 }

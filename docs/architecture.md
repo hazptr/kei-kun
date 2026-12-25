@@ -279,8 +279,9 @@ A module that calls Discord declares the server permissions it needs (`core.Perm
 
 - **The invite link** asks for the permissions of every module, whatever their modes. So it never changes with the
   settings, and `kei-kun invite` can build it without starting the bot.
-- **The check** (`permissions`) compares the bot's roles with what the running modules need, from the gateway's caches,
-  each time health is read. What is missing is Degraded, with the invite link. It looks at the server's roles only; a
+- **The check** (`permissions`) compares what the bot's roles and `@everyone` grant with what the running modules need, from the
+  gateway's caches, each time health is read. What is missing is Degraded and names the bot's role: the invite link
+  doesn't change the role of a bot in the server. It looks at the server's roles only; a
   channel's own overwrites aren't part of it.
 - **Commands** are registered at start, and again each time the server becomes available. If Discord refuses since
   the bot isn't in the server, the row *Commands* says so and carries the link.

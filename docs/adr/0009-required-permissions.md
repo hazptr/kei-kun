@@ -70,9 +70,8 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   `AppIDFromToken`, and the module `Check`, named `permissions` after its package. Display names,
   effective permissions and the hierarchy are `core`'s (ADR 0003 §1).
 - **Invite link**: `https://discord.com/oauth2/authorize?client_id=…&scope=bot+applications.commands&permissions=…&guild_id=…&disable_guild_select=true`.
-  It grants the set on first invite; afterwards, if the bot's role lacks a permission, edit the bot's
-  role. Whether re-authorising updates the managed role is unverified; it is tested
-  on the test server once the bot token arrives.
+  Discord grants the set when the bot joins. Authorising again leaves the managed role of a bot in the
+  server as it is (tried 2026-12-25), so a permission it lacks is turned on in the role.
 - **Application ID**: the token's first segment. For applications created before 2016, whose bot
   user ID can differ from the application ID, the link names the wrong client.
 - **`kei-kun invite`** prints the link for `requiredPermissions()`, the union of the feature packages'
@@ -94,7 +93,7 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   `Commands not registered: <cause>` (Discord's message) after another failure. `cmdsync.State`
   exposes the same (`Registered`, `NotInServer`, `Cause`) to other callers.
 - **Check**: the `permissions` module reads the caches on every `Health` and `Report`. OK with
-  nothing missing; Degraded with `Missing: <names>` and `Invite: <link>`, or while the server, the
+  nothing missing; Degraded with `Missing: <names>` and the bot's managed role, or while the server, the
   bot's member, its roles or `@everyone` aren't cached; never Down. A timed-out bot keeps only View
   Channels and Read Message History, so the rest shows missing until the timeout ends.
 - **Dashboard**: `GET /api/status` gains `permissions: {checked, missing, inviteUrl, channels}`;

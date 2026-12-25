@@ -63,7 +63,7 @@ type Problem struct {
 // Fix is where a problem is fixed: the invite link, or a settings group.
 type Fix struct {
 	Invite string // the invite link, or:
-	Join   bool   // with Invite: the bot isn't in the server, so the link adds it
+	Join   bool   // with Invite: the link adds the bot to the server; false: it is in, without its commands' scope
 	Group  string // a settings group
 	Key    string // the group's key; "": the group
 }

@@ -13,6 +13,15 @@ func msgHealthMissing(permissions string) core.Msg {
 	}
 }
 
+// msgHealthMissingInRole: "Missing: {permissions}. Turn on in Server Settings → Roles → {role}"
+func msgHealthMissingInRole(permissions, role string) core.Msg {
+	return core.Msg{
+		ID:      "permissions.health.missing_in_role",
+		Args:    []core.Arg{{Name: "permissions", Value: permissions}, {Name: "role", Value: role}},
+		Pattern: "Missing: {permissions}. Turn on in Server Settings → Roles → {role}",
+	}
+}
+
 // msgHealthNotInServer: "Not in the server"
 func msgHealthNotInServer() core.Msg {
 	return core.Msg{

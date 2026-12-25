@@ -153,7 +153,7 @@ func (r *renderer) problem(pr *core.Problem) string {
 		parts = append(parts, discordfmt.Relative(pr.Retry))
 	}
 	if f := pr.Fix; f != nil && f.Invite != "" {
-		action := msgGrant()
+		action := msgAuthorize()
 		if f.Join {
 			action = msgAdd()
 		}

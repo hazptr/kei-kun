@@ -64,15 +64,15 @@ differ) and the binding from the database (`DATABASE_URL`, one attempt), with no
 Discord, so it works before the bot has ever joined. The dashboard and the log build the same
 links.
 
-The link grants the permissions on first invite; afterwards, if the bot's role lacks a permission,
-edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
+Discord grants the permissions when the bot joins. For a bot already in the server the link leaves the role as it is:
+turn a missing permission on in *Server Settings → Roles*, in the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
 server or the bot lacks the applications.commands scope`, with `guild_id` and `invite_url`; it registers the commands once it is added. Until then the link is in the log and, with the
 dashboard on, behind the sign-in screen's Add to server; `/status` needs the commands. The
 *Permissions* row of `/status` and the
 dashboard's status compare the bot's server-wide permissions (its roles and `@everyone`;
 Administrator grants all) with the required set: `OK`, or `Degraded` with `Missing: Kick Members,
-Ban Members` and the link ([operations.md](operations.md#status)); the dashboard's overview shows
-the missing names with **Grant permissions**, and `/status` links it.
+Ban Members` and the role to turn them on in ([operations.md](operations.md#status)). A permission
+every member has through `@everyone` counts as granted.
 
 The required set, for reference:
 

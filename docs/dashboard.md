@@ -208,8 +208,8 @@ a minute. Past that it is `429` with `Retry-After`. Sign-out isn't limited.
 - **Navigation**: Overview; the features, each with its mode unless it is On; then General, Access, Shadow log and Audit. It
   lists only what the viewer can open. A page they can't open says "Page unavailable".
 - **Overview** (`dashboard.health`): what needs attention first, each problem with where to fix it; then every feature with its
-  mode, its state and its main figures; then the core services. **Grant permissions** opens the invite link. For a bot already in
-  the server that may not update its role: then edit the role in *Server Settings → Roles*. Without `dashboard.health` it shows
+  mode, its state and its main figures; then the core services. A permission the bot lacks names the role to turn it on in,
+  and the row goes by itself once it is. Without `dashboard.health` it shows
   the features with their modes only.
 - **Lists** are newest first, with **Load more** at the end. Filters are in the address, so a filtered page can be shared and
   the back button works. A search that would read too much says "Too broad. Narrow the search."
@@ -534,4 +534,4 @@ Before a dashboard release, against a test server and a real application, once t
    sign-in on its own.
 6. With the bot removed from the test server: the sign-in screen shows "Bot not in the server";
    Add to server adds it and the screen turns into the sign-in on its own. Remove a permission
-   from the bot's role: the overview names it.
+   from the bot's role: the overview names it and the role; turn it on again and the row goes on its own.

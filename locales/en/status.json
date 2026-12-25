@@ -72,9 +72,9 @@
   "@off": {
     "description": "/status field name: the feature modules that are off."
   },
-  "grant": "Grant permissions",
-  "@grant": {
-    "description": "/status: a link that invites the bot again with the permissions it lacks."
+  "authorize": "Authorize",
+  "@authorize": {
+    "description": "/status: a link to Discord's page that lets a bot in the server add its slash commands; the word on that page's button."
   },
   "add": "Add to server",
   "@add": {

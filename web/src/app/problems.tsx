@@ -110,7 +110,7 @@ function InviteFix({ fix, titleId }: { readonly fix: HealthFix; readonly titleId
           rel="noopener noreferrer"
           aria-labelledby={`${linkId} ${titleId}`}
         >
-          {fix.join ? t("setup.add") : t("overview.grant")}
+          {fix.join ? t("setup.add") : t("overview.authorize")}
           <ExternalLink aria-hidden data-icon="inline-end" />{" "}
           <span className="sr-only">{t("link.newTab")}</span>
         </a>

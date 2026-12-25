@@ -188,7 +188,7 @@ type HealthProblem struct {
 // HealthFix is where a problem is fixed: the invite link, or a settings group.
 type HealthFix struct {
 	Invite string `json:"invite"` // the invite link; "": Group
-	Join   bool   `json:"join"`   // with Invite: the link adds the bot to the server, which it isn't in
+	Join   bool   `json:"join"`   // with Invite: the link adds the bot to the server; false: it is in, without its commands' scope
 	Group  string `json:"group"`  // a settings group
 	Key    string `json:"key"`    // the group's key; "": the group
 	Title  string `json:"title"`  // the group's title

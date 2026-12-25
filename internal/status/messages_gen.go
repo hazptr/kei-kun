@@ -16,6 +16,14 @@ func msgAdd() core.Msg {
 	}
 }
 
+// msgAuthorize: "Authorize"
+func msgAuthorize() core.Msg {
+	return core.Msg{
+		ID:      "status.authorize",
+		Pattern: "Authorize",
+	}
+}
+
 // msgCapView: "View bot status"
 func msgCapView() core.Msg {
 	return core.Msg{
@@ -45,14 +53,6 @@ func msgGatewayPing() core.Msg {
 	return core.Msg{
 		ID:      "status.gateway_ping",
 		Pattern: "Discord ping",
-	}
-}
-
-// msgGrant: "Grant permissions"
-func msgGrant() core.Msg {
-	return core.Msg{
-		ID:      "status.grant",
-		Pattern: "Grant permissions",
 	}
 }
 

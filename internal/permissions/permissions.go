@@ -15,8 +15,8 @@ import (
 )
 
 // InviteURL is the OAuth2 link that adds the application appID to guildID as a bot with its
-// slash commands and the permissions p. It grants them on the first invite; afterwards, if the
-// bot's role lacks a permission, edit the bot's role.
+// slash commands and the permissions p. Discord grants them when the bot joins; opened for a bot
+// that is in the server, the link leaves its role as it is.
 func InviteURL(appID, guildID snowflake.ID, p discord.Permissions) string {
 	return SetupInviteURL(appID, p) + "&guild_id=" + guildID.String() + "&disable_guild_select=true"
 }

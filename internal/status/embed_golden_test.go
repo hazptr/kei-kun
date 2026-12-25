@@ -57,7 +57,7 @@ func problemRows() []core.ModuleHealth {
 	at := started().Add(time.Hour)
 	return []core.ModuleHealth{
 		row("Permissions", "", core.Health{Problems: []core.Problem{
-			{State: core.StateDegraded, Text: core.Literal("Missing: Kick Members"), Fix: &core.Fix{Invite: "https://discord.com/oauth2/authorize?x=1"}},
+			{State: core.StateDegraded, Text: core.Literal("Commands not registered"), Fix: &core.Fix{Invite: "https://discord.com/oauth2/authorize?x=1"}},
 			{State: core.StateDegraded, Text: core.Literal("Not in the server"), Fix: &core.Fix{Invite: "https://discord.com/oauth2/authorize?x=1", Join: true}},
 		}}),
 		row("Levels", core.ModeOn, core.Health{Problems: []core.Problem{

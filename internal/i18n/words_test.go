@@ -32,8 +32,6 @@ func TestRetiredWords(t *testing.T) {
 	}
 	allowed := map[string]string{
 		"access.settings.scopes.scope.help": "exempt", // quotes an ID
-		"status.grant":                      "Grant",  // Discord's permissions, for the bot
-		"overview.grant":                    "Grant",
 	}
 	for id, text := range texts {
 		word := retiredWord(text)

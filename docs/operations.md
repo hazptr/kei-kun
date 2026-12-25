@@ -81,7 +81,7 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 `/status` in Discord, under `status.view` (Staff by default; [access.md](access.md)), as an ephemeral reply in the member's Discord language
 (else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
 field per module with a problem, worst first: what is wrong, a line each, naming what it is about,
-when it is tried again, and the invite link where that fixes it. Then every feature module that runs,
+when it is tried again, and the invite link where that fixes it (**Add to server**, or **Authorize** for a bot in the server without its commands). Then every feature module that runs,
 a line each, with its mode in Shadow, the inner switches that keep it silent by their settings labels
 (`Issue hints: Shadow`) and its most telling figures; the core services that are OK, by name; and the
 modules that are Off. At most 15 modules with problems are shown, a field ending `and N more` where it is
@@ -120,11 +120,13 @@ missed` after a protected drop (`server events` for `cmdsync`, which has only gu
 ([architecture.md](architecture.md#the-module-host)).
 
 *Permissions* compares the bot's server-wide permissions with the set its modules need, from the
-gateway caches at the time of asking: `Degraded` with `Missing: Kick Members, Ban Members`, or with
-`Not in the server` (READY didn't list it, or it was removed), both with the invite link, or with
-`Waiting for Discord to send the server` (still connecting). The link grants the permissions on first
-invite; afterwards, if the bot's role lacks a permission, edit the bot's role
-([setup.md](setup.md#permissions)). A timed-out bot keeps only View Channels and Read Message History, so
+gateway caches at the time of asking: `Degraded` with `Missing: Kick Members, Ban Members. Turn on in Server Settings → Roles → <role>`, with
+`Not in the server` (READY didn't list it, or it was removed) and the invite link, or with
+`Waiting for Discord to send the server` (still connecting). What `@everyone` or any of the bot's roles
+grants isn't missing. The role is the one Discord made for the bot when it was added; a bot added without
+permissions has none, and the row only names what is missing. The invite link doesn't change the role of a
+bot in the server ([setup.md](setup.md#permissions)). The row is OK as soon as the role has the
+permissions, without a restart. A timed-out bot keeps only View Channels and Read Message History, so
 the rest shows missing until the timeout ends. A missing permission never makes the container unhealthy.
 
 *Slash commands* is `Degraded`, `Commands not registered`, while they aren't: with the link when the bot
