@@ -76,7 +76,8 @@ func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, cli
 	log := slog.New(slog.DiscardHandler)
 	return featureDeps{
 		cfg: cfg, guild: discordtest.GuildID, set: set, pool: pool, client: client, acc: testAccess(t, discordtest.GuildID),
-		idx: newIndex(cfg, discordtest.GuildID, set, testText(t), pool, log), issues: issues, global: pendingReset{}, log: log,
+		idx: newIndex(cfg, discordtest.GuildID, set, testText(t), pool, log), issues: issues, global: pendingReset{},
+		members: boundGuard(t, discordtest.GuildID), log: log,
 	}
 }
 

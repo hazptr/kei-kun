@@ -17,6 +17,10 @@
   "@health.not_bound": {
     "description": "Health problem, while the bot isn't bound to a server yet."
   },
+  "health.members_not_read": "Member list not read",
+  "@health.members_not_read": {
+    "description": "Health problem: Discord's list of the server's members hasn't arrived in full, several times in a row."
+  },
   "health.leaving": "{n, plural, one {Leaving # other server} other {Leaving # other servers}}",
   "@health.leaving": {
     "description": "Health problem: the bot was added to servers it doesn't serve and is leaving them.",

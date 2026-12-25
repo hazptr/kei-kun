@@ -48,7 +48,7 @@ func (noLeaves) LeaveGuild(snowflake.ID, ...rest.RequestOpt) error { return nil 
 // noMembers answers every member request with none.
 type noMembers struct{}
 
-func (noMembers) RequestMembersWithQuery(context.Context, snowflake.ID, bool, string, int) ([]discord.Member, error) {
+func (noMembers) RequestMembersWithFilter(context.Context, snowflake.ID, bool, func(discord.Member) bool) ([]discord.Member, error) {
 	return nil, nil
 }
 
@@ -453,7 +453,7 @@ func fakeAPI(t *testing.T, puts *atomic.Int32) string {
 // TestSetupSequence runs the setup mode as run wires it (newBot, newSetupHost, fullBuilder) on
 // a real store and a real disgo client whose REST is a fake, with READY and the operator's add
 // dispatched through the client's event manager: the guard is the client's first listener and
-// its Chunk the client's chunking filter; a join after the first private check binds; the setup
+// disgo's own chunking is off; a join after the first private check binds; the setup
 // host shuts down before the full host is built with the bound server and added after the
 // guard; the full host then receives the client's events; the gateway the setup mode opened
 // isn't opened again.
@@ -477,9 +477,8 @@ func TestSetupSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	const guild = discordtest.GuildID
-	chunk := client.MemberChunkingManager.MemberChunkingFilter()
-	if chunk(guild) {
-		t.Error("chunking a server before the bind")
+	if client.MemberChunkingManager.MemberChunkingFilter()(guild) {
+		t.Error("disgo requests members too")
 	}
 	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*botprofile.Presence"}) {
 		t.Errorf("listeners before the handover = %q", got)
@@ -531,9 +530,6 @@ func TestSetupSequence(t *testing.T) {
 	waitFor(t, "running", func() bool { return len(logs.find(slog.LevelInfo, "running")) == 1 })
 	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*botprofile.Presence", "*host.Host"}) {
 		t.Errorf("listeners = %q, want the guard, the presence, then the host", got)
-	}
-	if !chunk(guild) || chunk(testGuild) {
-		t.Errorf("chunking filter: bound %v, other %v; want only the bound server", chunk(guild), chunk(testGuild))
 	}
 	if s := logs.find(slog.LevelInfo, "binding: server"); len(s) != 1 || s[0]["guild_id"] != guild.String() {
 		t.Errorf("binding: server records = %v", s)

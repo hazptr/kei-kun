@@ -795,7 +795,7 @@ func TestClientRateLimiter(t *testing.T) {
 	}
 	log := slog.New(slog.DiscardHandler)
 	l := newRateLimiter(log)
-	client, err := newClient(cfg, bot.MemberChunkingFilterNone, l, log, bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
+	client, err := newClient(cfg, l, log, bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1247,6 +1247,21 @@ func TestFixMemberLeft(t *testing.T) {
 	}
 }
 
+// TestFixMembersUnread: after a new session nobody is told until the member list has been read, though the
+// cache still holds as many members as before.
+func TestFixMembersUnread(t *testing.T) {
+	t.Parallel()
+	h := newFixHarness(t)
+	h.say(hintChan, fixA, "#1")
+	h.fixed()
+	h.unread = true
+	h.fixes(0)
+	h.want("list not read", 0)
+	h.unread = false
+	h.fixes(0)
+	h.want("list read", 1)
+}
+
 // TestFixEarlierAsker: when the newest who asked left, the one before is pinged.
 func TestFixEarlierAsker(t *testing.T) {
 	t.Parallel()

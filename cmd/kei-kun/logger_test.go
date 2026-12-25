@@ -140,7 +140,7 @@ func TestLoggerRedacts(t *testing.T) {
 			var buf lockedBuffer
 			log := newLogger(cfg, &buf)
 			limiter := newRateLimiter(log, rest.WithCleanupInterval(10*time.Millisecond))
-			client, err := newClient(cfg, bot.MemberChunkingFilterIncludeGuildIDs(testGuild), limiter, log,
+			client, err := newClient(cfg, limiter, log,
 				bot.WithGatewayConfigOpts(
 					// Plain frames for the fake; every transport logs what it sends the same way.
 					gateway.WithCompression(gateway.CompressionNone)),

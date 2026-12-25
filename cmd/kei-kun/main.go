@@ -374,7 +374,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
-		read: read, pick: pick, global: global, emojiREST: noRetry, log: log,
+		read: read, pick: pick, global: global, emojiREST: noRetry, members: guard, log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
@@ -460,7 +460,9 @@ type featureDeps struct {
 	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
-	log       *slog.Logger
+	// members says whether the client's member cache is complete (the guard).
+	members interface{ MembersListed() bool }
+	log     *slog.Logger
 }
 
 // featureModules builds the feature modules in their modes through fb and hands the image reader its takers:
@@ -648,7 +650,7 @@ func extlookupModule(fb *featureBuild, d featureDeps) built {
 func githubModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature("github", d.set.github.problems, func(out discordOut) core.Module {
 		gc := github.NewClient(d.cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
+		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Members: d.members, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
 		return github.New(github.Deps{
 			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: gc, Token: d.cfg.GitHubToken, Catalog: d.idx,
 			Issues: d.issues, Discord: dc, Filing: filingService(fb, d, out), Would: d.shadow.For("github"), Now: time.Now,
@@ -677,7 +679,7 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 func levelsModule(fb *featureBuild, d featureDeps) built {
 	return fb.featureOrOffPage("levels", slices.Concat(d.set.shared.problems, d.set.levels.problems), func(out discordOut) offFeature {
 		return levels.New(levels.Deps{
-			Settings: d.set.levels.src, Shared: d.set.shared.src, Access: d.acc, Pool: d.pool, GuildID: d.guild, Caches: d.client.Caches,
+			Settings: d.set.levels.src, Shared: d.set.shared.src, Access: d.acc, Pool: d.pool, GuildID: d.guild, Caches: d.client.Caches, Members: d.members,
 			REST: out.rest, Self: botSelf{d.client}, Posts: out.posts, Locales: d.pick, Global: d.global, Would: d.shadow.For("levels"),
 			People: d.ppl, PostHere: d.postHere, HTTP: levels.NewHTTPClient(), Version: version, Now: time.Now, Log: d.log,
 		})
@@ -941,21 +943,19 @@ func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 }
 
 // newClient builds the disgo client with our intents, caches and gateway handlers and REST
-// through limiter, chunking the members of the servers chunk admits, then extra (tests point the gateway
-// and REST at fakes). Events run synchronously on the gateway loop: the guard and the host, its
-// listeners, queue them without blocking.
-func newClient(cfg Config, chunk bot.MemberChunkingFilter, limiter *restlimit.Limiter, log *slog.Logger,
+// through limiter, then extra (tests point the gateway and REST at fakes). Events run synchronously on
+// the gateway loop: the guard and the host, its listeners, queue them without blocking.
+func newClient(cfg Config, limiter *restlimit.Limiter, log *slog.Logger,
 	extra ...bot.ConfigOpt,
 ) (*bot.Client, error) {
 	opts := append([]bot.ConfigOpt{
 		bot.WithLogger(redact.Payloads(log)),
 		bot.WithRestClientConfigOpts(rest.WithRateLimiter(limiter)),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
-		// Members are chunked so leave and nick/role logs have the old state. Messages use
-		// our own Postgres cache instead of disgo's.
+		// Members are cached so leave and nick/role logs have the old state; the guard requests them, so
+		// disgo's own chunking stays off. Messages use our own Postgres cache instead of disgo's.
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers, cache.FlagEmojis)),
 		bot.WithCacheConfigOpts(gwext.CacheOpts()...),
-		bot.WithMemberChunkingFilter(chunk),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),
 	}, extra...)
 	client, err := disgo.New(cfg.Token, opts...)

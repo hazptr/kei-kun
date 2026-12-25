@@ -314,8 +314,14 @@ bot binds to the first server it is added to; it leaves every other one, then an
   server's; `kei-kun unbind <server ID>` removes the binding ([operations.md](operations.md#running)).
 - **`GUILD_ID`** is only a guard for the start. Set while no server is bound, it refuses the start, so a bot on an empty or
   wrong database doesn't leave its server. With one bound it is ignored, with a warning.
-- **Members.** The guard requests the member list of the bound server when it joins; disgo does it at every connect.
-- **Health**: the row *Server* is never Down. It is Degraded while no server is bound, and while leaving another server fails.
+- **Members.** The guard requests the member list of the bound server at every new gateway session, when it joins and after
+  an outage. Once the list is complete, it drops the cached members who weren't in it: they left while there was no
+  session. No leave is reported for them. `Guard.MembersListed` tells a feature that the cache is right. A list drops nobody
+  when it fails, brings nothing for 2 minutes, or isn't complete: a part missing, the bot not in it, or more members
+  short of the server's count than a small allowance. It is requested again after a minute, and after longer with each failure
+  in a row, up to an hour.
+- **Health**: the row *Server* is never Down. It is Degraded while no server is bound, while leaving another server fails,
+  and while the member list failed twice or more in a row.
 
 ## Database
 

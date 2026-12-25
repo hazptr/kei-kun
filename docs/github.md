@@ -809,7 +809,8 @@ minutes and 5 a run, longest waiting first, channels whose last try failed after
 send the issue must still be closed as completed at that time, and the extension still listed at that version, by one
 repository; otherwise the row is `withdrawn` and waits 3 more days for a newer version, or for that one to be listed again. The messages that asked are read
 again too (`fixasks.go`): one deleted, or edited so that it no longer names the issue, doesn't count. After a start, or
-whenever the member cache is filled anew, nothing is sent until 95 % of the members are cached, or for 10 minutes.
+whenever the member cache is filled anew, nothing is sent until the member list has been read and
+95 % of the members are cached, or for 10 minutes.
 
 | At sending | Result |
 |---|---|

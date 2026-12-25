@@ -106,14 +106,14 @@ func (m *Module) awaitMembers() bool {
 	return m.now().Sub(m.tellFrom) < memberWait
 }
 
-// membersCached reports whether the cache holds the server's members, but for a few: they arrive in
-// parts after a start or a new session.
+// membersCached reports whether the cache holds the server's members, but for a few, and nobody who
+// left: they arrive in parts after a start or a new session.
 func (m *Module) membersCached() bool {
 	if m.discord.Caches == nil {
 		return true
 	}
 	g, ok := m.discord.Caches.Guild(m.guild)
-	return ok && m.discord.Caches.MembersLen(m.guild)*100 >= g.MemberCount*membersPercent
+	return ok && m.discord.Members.MembersListed() && m.discord.Caches.MembersLen(m.guild)*100 >= g.MemberCount*membersPercent
 }
 
 // tellChannel tells ch about waiting, or as many of them as fit one message; false when it has to be

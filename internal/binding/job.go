@@ -17,8 +17,6 @@ import (
 const (
 	tickEvery    = time.Minute
 	leaveTimeout = 5 * time.Second
-	// memberWait bounds how long the job's end waits for a running member request.
-	memberWait = 5 * time.Second
 	// maxCheckGap ends a run of answered checks: a longer gap could hide a public window.
 	maxCheckGap = tickEvery + 30*time.Second
 	// bindTimeout bounds the store's commit.
@@ -68,16 +66,16 @@ func (g *Guard) runUnbound(ctx context.Context, tick <-chan time.Time) error {
 }
 
 func (g *Guard) runBound(ctx context.Context, tick <-chan time.Time) {
-	defer g.awaitMembers()
 	for {
-		g.leaveAll(ctx)
 		g.requestMembers(ctx)
+		g.leaveAll(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-g.wake:
 		case <-tick:
 			g.retryLeaves()
+			g.retryList(ctx)
 		}
 	}
 }
@@ -254,7 +252,6 @@ func (g *Guard) bind(ctx context.Context, b Binding, id snowflake.ID, e entry) {
 	}
 	g.mu.Lock()
 	g.bound = b.Guild
-	g.chunkID.Store(uint64(b.Guild))
 	g.membersDue = true
 	delete(g.pending, b.Guild)
 	delete(others, b.Guild)
@@ -356,68 +353,6 @@ func (g *Guard) checkDue() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.bound == 0 && g.now().Sub(g.lastCheck) >= tickEvery
-}
-
-// requestMembers starts the bound server's member request when one is due and none of this
-// gateway session runs. It runs on its own goroutine with ctx's values and no cancel or
-// deadline: cancelling disgo's member request mid-stream can panic or block the gateway loop.
-// It ends with the last chunk; one from a lost session never ends, and a new session may start
-// another. A done channel rather than a WaitGroup, so the job's end waits only for the request
-// of the current session.
-func (g *Guard) requestMembers(ctx context.Context) {
-	g.mu.Lock()
-	if !g.membersDue || g.requestRunning() {
-		g.mu.Unlock()
-		return
-	}
-	g.membersDue = false
-	r := &memberRequest{session: g.sessions, done: make(chan struct{})}
-	g.request = r
-	guild := g.bound
-	g.mu.Unlock()
-	rctx := context.WithoutCancel(ctx)
-	go func() {
-		defer func() {
-			close(r.done)
-			g.poke() // a request due meanwhile starts now
-		}()
-		if _, err := g.chunker.RequestMembersWithQuery(rctx, guild, false, "", 0); err != nil {
-			g.log.WarnContext(rctx, "binding: request members failed", slog.Uint64("guild_id", uint64(guild)),
-				slog.Any("err", err))
-		}
-	}()
-}
-
-// requestRunning reports whether a member request of the current session runs. The caller
-// holds mu.
-func (g *Guard) requestRunning() bool {
-	if g.request == nil || g.request.session != g.sessions {
-		return false
-	}
-	select {
-	case <-g.request.done:
-		return false
-	default:
-		return true
-	}
-}
-
-// awaitMembers waits up to memberWait for the current session's member request. Shutdown
-// closes the gateway first, so a request still running then ends with the process.
-func (g *Guard) awaitMembers() {
-	g.mu.Lock()
-	r := g.request
-	running := g.requestRunning()
-	g.mu.Unlock()
-	if !running {
-		return
-	}
-	t := time.NewTimer(memberWait)
-	defer t.Stop()
-	select {
-	case <-r.done:
-	case <-t.C:
-	}
 }
 
 // stopped reports whether ctx has ended: the job is stopping.

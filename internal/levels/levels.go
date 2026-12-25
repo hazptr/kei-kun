@@ -80,10 +80,11 @@ type Module struct {
 
 	// guild is the bound server. members writes left_at; reconcile reads memberCache and xp a
 	// page of pageSize rows (reconcilePage) at a time, readyWake makes it due after a GuildReady
-	// and reconcileWake runs it now (after an import).
+	// and reconcileWake runs it now (after an import); it runs only while listing says the cache is right.
 	guild         snowflake.ID
 	members       membersDB
 	memberCache   memberCache
+	listing       memberListing
 	pageSize      int
 	readyWake     chan struct{}
 	reconcileWake chan struct{}
@@ -241,6 +242,8 @@ type Deps struct {
 	GuildID  snowflake.ID
 	// Caches answer a thread's parent, whether the announcement channel exists, the cached members and roles.
 	Caches gatewayCaches
+	// Members says when the cached members are all of the server's and nobody else.
+	Members memberListing
 	// REST sends the announcements and, with Self (the bot), makes the role changes.
 	REST  discordREST
 	Self  identity
@@ -299,7 +302,7 @@ func newModule(d deps) *Module {
 	log := d.Log.With(slog.String("module", "levels"))
 	m := &Module{
 		settings: d.Settings, shared: d.Shared, access: d.Access, guild: d.GuildID, db: d.db, members: d.members, caches: d.Caches,
-		memberCache: d.Caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
+		memberCache: d.Caches, listing: d.Members, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
 		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.REST,
 		posts: d.Posts, locales: d.Locales, now: d.Now, log: log, start: d.Now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1), unclear: map[xpRequest]struct{}{},

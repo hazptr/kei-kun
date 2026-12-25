@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/gwext"
 )
 
 // newSeamEnv is newEnv with discordtest.Rest as the guard's REST client, for Forbid.
@@ -69,8 +72,13 @@ func TestListenerNeverCallsDiscord(t *testing.T) {
 				joinEv(gone, t0),
 				leaveEv(gone), // removed again before the job ran: nothing to leave
 				joinEv(bound, t0),
+				&events.GuildUnavailable{GenericGuild: &events.GenericGuild{GuildID: bound}},
 				availableEv(bound, t0),
 				leaveEv(bound),
+				joinEv(bound, t0),
+				&gwext.GuildMembersChunk{GuildID: bound, Nonce: "n", Count: 1},
+				discordtest.MemberJoin(nil, bound, listMember(7)),
+				discordtest.MemberLeave(nil, bound, discord.User{ID: 7}, discord.Member{}),
 			} {
 				e.g.OnEvent(ev)
 			}

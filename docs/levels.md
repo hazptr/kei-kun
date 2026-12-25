@@ -186,8 +186,9 @@ in the server with XP above 0.
   `GuildReady` (each new gateway session, after which the bot requests the server's members). It
   reads `xp` by member in pages of 1,000 (50 pages at 50,000 members): a row of a member the cache
   lacks is marked left, a row marked left of a cached member is cleared. That catches joins and
-  leaves while the bot was down. A member whose join or leave is handled after a page's cache
-  reads is left out of that page's writes, so reconcile never writes over the handler; the handlers
+  leaves while the bot was down or had lost its session: a run waits (5 minutes at a time) until the
+  [member list](architecture.md#server-binding) of the session has been read, and one under
+  way stops when a session or the server is lost. A member whose join or leave is handled after a page's cache reads is left out of that page's writes, so reconcile never writes over the handler; the handlers
   remember each member's last event until the next run starts.
 - **A member who leaves before their first row is written** (their XP still in memory) is
   remembered, and the next flush (or the shutdown flush) marks the row it wrote left. A rejoin
@@ -436,9 +437,6 @@ stored: nothing is announced, and one that no longer holds is gone from the next
 - **The date** is the one Discord gives for the member: with the press for `/rank` and *Style*, from the member cache for a
   member picked under a [leaderboard](#leaderboard). Who leaves and returns starts again. No badge without a date, as for a
   member who left or isn't in the cache.
-- **After a lost gateway session** the cache still has the members who left meanwhile. Picked under a leaderboard, one who
-  stayed away keeps the badge until the bot restarts, and one who returned has their old years until the bot has read the
-  member list again.
 - A year is full on the anniversary, to the second, in UTC; that of February 29 is on March 1 in other years.
 - **A row too wide for the card** has the numbers alone in every pill. The description of the image always has the words.
 

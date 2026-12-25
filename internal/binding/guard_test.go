@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
@@ -155,8 +157,10 @@ func (f *fakeRest) left() []snowflake.ID {
 	return out
 }
 
-// fakeCaches is the servers the caches know.
+// fakeCaches is the servers the caches know, and disgo's member cache.
 type fakeCaches struct {
+	cache.MemberCache
+	cache.SelfUserCache
 	guilds      []discord.CacheGuild
 	unready     []snowflake.ID
 	unavailable []snowflake.ID
@@ -181,9 +185,10 @@ type fakeChunker struct {
 	calls   []snowflake.ID
 	ctxs    []context.Context
 	release []chan struct{}
+	err     error // what each returns
 }
 
-func (f *fakeChunker) RequestMembersWithQuery(ctx context.Context, id snowflake.ID, _ bool, _ string, _ int) ([]discord.Member, error) {
+func (f *fakeChunker) RequestMembersWithFilter(ctx context.Context, id snowflake.ID, _ bool, _ func(discord.Member) bool) ([]discord.Member, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, id)
 	f.ctxs = append(f.ctxs, ctx)
@@ -194,7 +199,7 @@ func (f *fakeChunker) RequestMembersWithQuery(ctx context.Context, id snowflake.
 	if block {
 		<-ch
 	}
-	return nil, nil
+	return nil, f.err
 }
 
 func (f *fakeChunker) count() int {
@@ -290,7 +295,7 @@ func newEnv(tb testing.TB, bound snowflake.ID, answers ...result) *env {
 		check:  &fakeCheck{answers: answers},
 		store:  &fakeStore{},
 		rest:   &fakeRest{fail: map[snowflake.ID][]error{}, gate: map[snowflake.ID]chan struct{}{}},
-		caches: &fakeCaches{},
+		caches: &fakeCaches{MemberCache: discordtest.Caches(), SelfUserCache: discordtest.Caches()},
 		chunk:  &fakeChunker{},
 		logs:   &logs{},
 	}
@@ -388,9 +393,6 @@ func TestBindLiveJoin(t *testing.T) {
 		e.caches.unready = []snowflake.ID{unready}
 		e.caches.unavailable = []snowflake.ID{unavailable}
 		e.g.OnEvent(sessionEv())
-		if e.g.Chunk(target) {
-			t.Error("Chunk before binding")
-		}
 		j := e.start(t)
 		wantHealth(t, e.g, core.StateDegraded, "Not in a server yet. Add the bot to yours")
 		e.g.OnEvent(joinEv(target, t0.Add(30*time.Second)))
@@ -410,9 +412,6 @@ func TestBindLiveJoin(t *testing.T) {
 		}
 		if len(e.rest.left()) != 0 || e.chunk.count() != 0 {
 			t.Errorf("setup job left %v and requested members %d times", e.rest.left(), e.chunk.count())
-		}
-		if !e.g.Chunk(target) || e.g.Chunk(cached) {
-			t.Error("Chunk not the bound server only")
 		}
 		if st := e.g.State(); st != (binding.State{Known: true, Bound: target}) {
 			t.Errorf("State = %+v", st)
@@ -464,7 +463,7 @@ func TestPrivateSinceFromDate(t *testing.T) {
 				j := e.start(t)
 				e.g.OnEvent(joinEv(5, tt.joined))
 				ended, _ := j.ended(t)
-				if ended != tt.bound || e.g.Chunk(5) != tt.bound {
+				if ended != tt.bound || (e.g.State().Bound == 5) != tt.bound {
 					t.Errorf("bound = %v, want %v", ended, tt.bound)
 				}
 				if !tt.bound {
@@ -522,7 +521,7 @@ func TestLeftWithoutCheck(t *testing.T) {
 				j := e.start(t)
 				e.g.OnEvent(joinEv(5, tt.joined))
 				synctest.Wait()
-				if e.logs.count("reason="+tt.reason) != 1 || e.check.count() != 1 || e.g.Chunk(5) {
+				if e.logs.count("reason="+tt.reason) != 1 || e.check.count() != 1 || e.g.State().Bound != 0 {
 					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
 				}
 				_ = j.stop()
@@ -561,7 +560,7 @@ func TestPrivateSinceRestarts(t *testing.T) {
 					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
 				}
 				e.g.OnEvent(joinEv(6, t0.Add(2*time.Minute+3*time.Second)))
-				if ended, _ := j.ended(t); !ended || !e.g.Chunk(6) {
+				if ended, _ := j.ended(t); !ended || e.g.State().Bound != 6 {
 					t.Errorf("not bound after the restart; logs = %q", e.logs.all)
 				}
 			})
@@ -614,7 +613,7 @@ func TestStoreFails(t *testing.T) {
 			t.Errorf("pending %v, left %v", got, e.rest.left())
 		}
 		j = e.start(t)
-		if ended, err := j.ended(t); !ended || err != nil || !e.g.Chunk(5) {
+		if ended, err := j.ended(t); !ended || err != nil || e.g.State().Bound != 5 {
 			t.Errorf("retry ended %v with %v", ended, err)
 		}
 	})
@@ -628,7 +627,7 @@ func TestTwoJoins(t *testing.T) {
 		e.g.OnEvent(joinEv(5, t0.Add(20*time.Second)))
 		e.g.OnEvent(joinEv(6, t0.Add(10*time.Second)))
 		j := e.start(t)
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(6) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 6 {
 			t.Fatalf("not bound to the earlier join; binds %v", e.store.calls())
 		}
 		if got := binding.Pending(e.g); !maps.Equal(got, map[snowflake.ID]string{5: "leave other_server"}) {
@@ -657,7 +656,7 @@ func TestReadyAtSetupStart(t *testing.T) {
 	})
 }
 
-// TestBoundEvents: bound, other servers are left; the bound server's live join requests the
+// TestBoundEvents: bound, other servers are left; the bound server's GuildReady and live join request the
 // members; its GuildLeave keeps the binding; GuildUnavailable changes nothing; its GuildAvailable
 // (back from an outage) requests the members again.
 func TestBoundEvents(t *testing.T) {
@@ -669,14 +668,14 @@ func TestBoundEvents(t *testing.T) {
 		j := e.start(t)
 		e.g.OnEvent(readyEv(bound, t0))
 		synctest.Wait()
-		if e.chunk.count() != 0 {
-			t.Errorf("GuildReady of the bound server requested members (disgo's filter does)")
+		if e.chunk.count() != 1 {
+			t.Errorf("GuildReady: member requests %d, want 1", e.chunk.count())
 		}
 		e.g.OnEvent(joinEv(joined, t0))
 		e.g.OnEvent(readyEv(readied, t0))
 		e.g.OnEvent(joinEv(bound, t0))
 		synctest.Wait()
-		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{joined, readied}) || e.chunk.count() != 1 {
+		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{joined, readied}) || e.chunk.count() != 2 {
 			t.Errorf("left %v, member requests %d", got, e.chunk.count())
 		}
 		e.g.OnEvent(leaveEv(bound))
@@ -685,10 +684,10 @@ func TestBoundEvents(t *testing.T) {
 		}
 		e.g.OnEvent(availableEv(bound, t0))
 		synctest.Wait()
-		if got, err := e.g.Bound(t.Context()); got != bound || err != nil || !e.g.Chunk(bound) {
+		if got, err := e.g.Bound(t.Context()); got != bound || err != nil {
 			t.Errorf("Bound = %d, %v", got, err)
 		}
-		if len(e.rest.left()) != 2 || e.chunk.count() != 2 || len(binding.Pending(e.g)) != 0 {
+		if len(e.rest.left()) != 2 || e.chunk.count() != 3 || len(binding.Pending(e.g)) != 0 {
 			t.Errorf("left %v, member requests %d, pending %v", e.rest.left(), e.chunk.count(), binding.Pending(e.g))
 		}
 		if e.logs.count("WARN binding: removed from bound server guild_id=1") != 1 || e.check.count() != 0 {
@@ -767,7 +766,7 @@ func TestTwoHosts(t *testing.T) {
 			t.Fatal("setup job didn't return the store error")
 		}
 		j = e.start(t)
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(target) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != target {
 			t.Fatal("restarted setup job didn't bind")
 		}
 		if got := binding.Pending(e.g); !maps.Equal(got, map[snowflake.ID]string{stale: "leave joined_before_check"}) {
@@ -784,8 +783,8 @@ func TestTwoHosts(t *testing.T) {
 	})
 }
 
-// TestMemberRequest: one request at a time per gateway session; the job's end waits for it at
-// most 5 s and doesn't cancel it.
+// TestMemberRequest: one request at a time per gateway session; the job's end neither waits for it
+// nor cancels it.
 func TestMemberRequest(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -813,7 +812,8 @@ func TestMemberRequest(t *testing.T) {
 		if e.chunk.count() != 2 {
 			t.Errorf("member requests = %d after the stale one ended", e.chunk.count())
 		}
-		e.chunk.done(1)
+		e.chunk.done(1) // without a member: requested again
+		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		if e.chunk.count() != 3 {
 			t.Fatalf("member requests = %d, want the due one started", e.chunk.count())
@@ -822,8 +822,8 @@ func TestMemberRequest(t *testing.T) {
 		if err := j.stop(); err != nil {
 			t.Errorf("stop = %v", err)
 		}
-		if waited := time.Since(start); waited != 5*time.Second {
-			t.Errorf("job end waited %v, want 5s", waited)
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("job end waited %v", waited)
 		}
 		if err := e.chunk.ctx(2).Err(); err != nil {
 			t.Errorf("request context ended with the job: %v", err)
@@ -832,55 +832,37 @@ func TestMemberRequest(t *testing.T) {
 	})
 }
 
-// TestMemberRequestEndsBeforeWait: the job's end returns once the request ends.
-func TestMemberRequestEndsBeforeWait(t *testing.T) {
+// TestLateFailure: a request that fails after its session was lost leaves the new session's alone.
+func TestLateFailure(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t, 1)
-		e.chunk.block = true
-		e.g.OnEvent(sessionEv())
+		e.chunk.block, e.chunk.err = true, errors.New("down")
 		j := e.start(t)
-		e.g.OnEvent(joinEv(1, t0))
-		synctest.Wait()
-		start := time.Now()
-		j.cancel()
-		time.Sleep(time.Second)
+		for range 2 {
+			e.g.OnEvent(sessionEv())
+			e.g.OnEvent(readyEv(1, t0))
+			synctest.Wait()
+		}
 		e.chunk.done(0)
-		if err := <-j.done; err != nil {
-			t.Errorf("job = %v", err)
+		time.Sleep(90 * time.Second)
+		synctest.Wait()
+		if n := e.chunk.count(); n != 2 || e.logs.count("request members failed") != 0 {
+			t.Errorf("%d requests, want 2; logs = %q", n, e.logs.all)
 		}
-		if waited := time.Since(start); waited != time.Second {
-			t.Errorf("job end waited %v, want 1s", waited)
-		}
+		e.chunk.done(1)
+		_ = j.stop()
 	})
 }
 
-// TestChunkAndBound: Chunk is true for the bound server only, before and after binding, read
-// concurrently with the binding; Bound returns ctx's error while unbound.
-func TestChunkAndBound(t *testing.T) {
+// TestBoundCancelled: Bound returns the context's error while unbound.
+func TestBoundCancelled(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		e := newEnv(t, 0, private(t0))
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if got, err := e.g.Bound(ctx); got != 0 || !errors.Is(err, context.Canceled) {
-			t.Errorf("Bound = %d, %v", got, err)
-		}
-		j := e.start(t)
-		e.g.OnEvent(joinEv(7, t0.Add(3*time.Second)))
-		_ = e.g.Chunk(7) // concurrently with the job's binding
-		if ended, _ := j.ended(t); !ended {
-			t.Fatal("not bound")
-		}
-		for id, want := range map[snowflake.ID]bool{0: false, 7: true, 8: false} {
-			if e.g.Chunk(id) != want {
-				t.Errorf("Chunk(%d) = %v", id, !want)
-			}
-		}
-	})
-	b := newEnv(t, 9)
-	if !b.g.Chunk(9) || b.g.Chunk(0) || b.g.Chunk(10) {
-		t.Error("Chunk of a guard started bound")
+	e := newEnv(t, 0, private(t0))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := e.g.Bound(ctx); got != 0 || !errors.Is(err, context.Canceled) {
+		t.Errorf("Bound = %d, %v", got, err)
 	}
 }
 
@@ -920,7 +902,7 @@ func TestOtherWriterWon(t *testing.T) {
 		e.store.stored = 8
 		j := e.start(t)
 		e.g.OnEvent(joinEv(5, t0.Add(3*time.Second)))
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(8) || e.g.Chunk(5) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 8 {
 			t.Fatal("not bound to the stored server")
 		}
 		if got := binding.Pending(e.g); !maps.Equal(got, map[snowflake.ID]string{5: "leave other_server"}) {
@@ -941,7 +923,7 @@ func TestLeaveSkipsReadded(t *testing.T) {
 		j := e.start(t) // leaving 1, 2 next in the list
 		e.g.OnEvent(joinEv(2, t0.Add(10*time.Second)))
 		close(gate)
-		if ended, err := j.ended(t); !ended || err != nil || !e.g.Chunk(2) {
+		if ended, err := j.ended(t); !ended || err != nil || e.g.State().Bound != 2 {
 			t.Fatalf("re-added server not bound: ended %v, %v; logs %q", ended, err, e.logs.all)
 		}
 		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{1}) {
@@ -972,7 +954,7 @@ func TestCheckGapRestartsRun(t *testing.T) {
 			t.Errorf("logs = %q", e.logs.all)
 		}
 		e.g.OnEvent(joinEv(3, t0.Add(203*time.Second)))
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(3) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 3 {
 			t.Errorf("join after the new run's start not bound; logs = %q", e.logs.all)
 		}
 	})
@@ -1001,7 +983,7 @@ func TestLongLeaveBacklog(t *testing.T) {
 			t.Fatalf("left %d", len(e.rest.left()))
 		}
 		e.g.OnEvent(joinEv(100, t0.Add(10*time.Second)))
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(100) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 100 {
 			t.Errorf("run broken by the backlog; logs = %q", e.logs.all)
 		}
 	})
@@ -1020,7 +1002,7 @@ func TestLeaveDuringFreshCheck(t *testing.T) {
 		j := e.start(t)
 		e.g.OnEvent(joinEv(5, t0.Add(3*time.Second)))
 		synctest.Wait()
-		if len(e.store.calls()) != 0 || len(e.rest.left()) != 0 || len(binding.Pending(e.g)) != 0 || e.g.Chunk(5) {
+		if len(e.store.calls()) != 0 || len(e.rest.left()) != 0 || len(binding.Pending(e.g)) != 0 || e.g.State().Bound != 0 {
 			t.Errorf("binds %v, left %v, pending %v", e.store.calls(), e.rest.left(), binding.Pending(e.g))
 		}
 		_ = j.stop()
@@ -1038,7 +1020,7 @@ func TestGuildAvailable(t *testing.T) {
 		j := e.start(t)
 		e.g.OnEvent(availableEv(5, t0.Add(-time.Hour)))
 		synctest.Wait()
-		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{5, 6}) || e.g.Chunk(6) {
+		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{5, 6}) || e.g.State().Bound != 0 {
 			t.Errorf("left = %v; logs = %q", got, e.logs.all)
 		}
 		_ = j.stop()
@@ -1099,7 +1081,7 @@ func TestCancelledCheck(t *testing.T) {
 			t.Errorf("pending %v, logs %q", got, e.logs.all)
 		}
 		j = e.start(t)
-		if ended, _ := j.ended(t); !ended || !e.g.Chunk(5) {
+		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 5 {
 			t.Errorf("privateSince lost; logs = %q", e.logs.all)
 		}
 	})

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -769,6 +770,7 @@ type harness struct {
 	cards   *fakeCards
 	people  *fakePeople
 	cdn     *fakeCDN
+	listing fakeListing
 }
 
 // fakeGlobal is the global rate limit, its reset set by the test.
@@ -856,7 +858,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.m = newModule(deps{
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
-			GuildID: discordtest.GuildID, Caches: h.client.Caches, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
+			GuildID: discordtest.GuildID, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
 			Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
 			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
 		},
@@ -865,6 +867,11 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	})
 	return h
 }
+
+// fakeListing says that the member list has been read, unless unread is set.
+type fakeListing struct{ unread atomic.Bool }
+
+func (f *fakeListing) MembersListed() bool { return !f.unread.Load() }
 
 // noImports is an importDB nothing was imported through; an import fails.
 type noImports struct{}

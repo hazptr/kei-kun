@@ -29,6 +29,14 @@ func msgHealthLeft() core.Msg {
 	}
 }
 
+// msgHealthMembersNotRead: "Member list not read"
+func msgHealthMembersNotRead() core.Msg {
+	return core.Msg{
+		ID:      "binding.health.members_not_read",
+		Pattern: "Member list not read",
+	}
+}
+
 // msgHealthNotBound: "Not in a server yet. Add the bot to yours"
 func msgHealthNotBound() core.Msg {
 	return core.Msg{

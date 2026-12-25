@@ -5,6 +5,13 @@
 ! degraded Leaving 1 other server
 * Servers left: 0
 
+== members not read: degraded
+! degraded Member list not read
+* Servers left: 0
+
+== members failed once: ok
+* Servers left: 0
+
 == not bound: degraded
 ! degraded Not in a server yet. Add the bot to yours
 * Servers left: 0

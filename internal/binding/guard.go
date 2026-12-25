@@ -7,7 +7,6 @@ import (
 	"iter"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
@@ -17,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/gwext"
 )
 
 // Leave reasons: the reason attribute of "binding: left server".
@@ -45,15 +45,20 @@ type leaver interface {
 
 // chunker requests a server's members over the gateway (the client's MemberChunkingManager).
 type chunker interface {
-	RequestMembersWithQuery(ctx context.Context, guildID snowflake.ID, presences bool, query string, limit int) ([]discord.Member, error)
+	RequestMembersWithFilter(ctx context.Context, guildID snowflake.ID, presences bool, keep func(discord.Member) bool) ([]discord.Member, error)
 }
 
-// guildCache is the servers the gateway caches know (the client's Caches).
+// guildCache is the servers the gateway caches know and their members (the client's Caches).
 type guildCache interface {
 	Guild(guildID snowflake.ID) (discord.CacheGuild, bool)
 	Guilds() iter.Seq[discord.CacheGuild]
 	UnreadyGuildIDs() []snowflake.ID
 	UnavailableGuildIDs() []snowflake.ID
+	Members(guildID snowflake.ID) iter.Seq[discord.Member]
+	MembersLen(guildID snowflake.ID) int
+	AddMember(member discord.Member)
+	RemoveMember(guildID, userID snowflake.ID) (discord.Member, bool)
+	SelfUser() (discord.OAuth2User, bool)
 }
 
 // GuardDeps is what NewGuard needs.
@@ -116,16 +121,14 @@ type Guard struct {
 	now  func() time.Time
 	// boundCh is closed on binding.
 	boundCh chan struct{}
-	// chunkID is the bound server for Chunk, read on the gateway loop without the mutex.
-	chunkID atomic.Uint64
 
 	mu    sync.Mutex
 	bound snowflake.ID
 	// pending holds one decision or leave per server; the latest event wins.
 	pending map[snowflake.ID]entry
 	seq     uint64
-	// sessions counts READYs: a member request of an earlier session never completes.
-	sessions int
+	// online is set once a READY was seen.
+	online bool
 	// answered is set once a check answered; public is the last answer, lastOK whether the
 	// last check answered.
 	answered bool
@@ -139,8 +142,16 @@ type Guard struct {
 	// privateSince is Discord's time of the first private answer in an unbroken run of
 	// answered checks, plus sinceMargin; zero outside such a run.
 	privateSince time.Time
-	membersDue   bool
-	request      *memberRequest
+	// membersDue asks the job for the member list; list is the running one, nil for none; listed
+	// is MembersListed.
+	membersDue bool
+	list       *memberList
+	listed     bool
+	// chunk is the last part of any member list the gateway brought.
+	chunk gwext.GuildMembersChunk
+	// listFailures counts the lists in a row that failed, and the next waits until listAfter.
+	listFailures int
+	listAfter    time.Time
 	left         int
 }
 
@@ -157,12 +168,6 @@ type entry struct {
 	failed bool
 	// fromCache marks a leave taken from the caches at the bind rather than from an event.
 	fromCache bool
-}
-
-// memberRequest is a member request running on its own goroutine.
-type memberRequest struct {
-	session int
-	done    chan struct{}
 }
 
 var (
@@ -193,7 +198,6 @@ func NewGuard(deps GuardDeps) (*Guard, error) {
 		g.now = time.Now
 	}
 	if deps.Bound != 0 {
-		g.chunkID.Store(uint64(deps.Bound))
 		close(g.boundCh)
 	}
 	return g, nil
@@ -203,73 +207,91 @@ func NewGuard(deps GuardDeps) (*Guard, error) {
 func (g *Guard) Name() string { return "binding" }
 
 // OnEvent implements bot.EventListener. It records READYs and the guild lifecycle events of
-// every server and wakes the job; it never blocks and never calls Discord. GuildUnavailable is
-// ignored, and GuildAvailable of a server the guard has an entry for: such a server was in READY
-// and has been decided. GuildAvailable of the bound server makes the member request due (the
-// member cache refills after an outage); of another server, it counts as a join.
+// every server and wakes the job; it never blocks and never calls Discord. The bound server's
+// GuildReady (each new session), join and GuildAvailable (the end of an outage) make its member list
+// due; a READY, an outage and its GuildLeave give up the running one, for which its members' joins
+// and leaves are noted. GuildAvailable of another server counts as a join, unless the guard has an
+// entry for it: such a server was in READY and has been decided.
 func (g *Guard) OnEvent(e bot.Event) {
 	// Each case is sent by the seam test (TestListenerNeverCallsDiscord): a new one goes there too.
 	switch ev := e.(type) {
+	case *events.GuildMemberJoin:
+		g.memberJoined(ev.GuildID, ev.Member)
+		return
+	case *events.GuildMemberLeave:
+		g.memberLeft(ev.GuildID, ev.User.ID)
+		return
+	case *gwext.GuildMembersChunk:
+		g.chunkArrived(ev)
+		return
 	case *events.Ready:
 		g.mu.Lock()
-		g.sessions++
+		g.online = true
+		g.membersDue = false // until the server's GuildReady
+		g.giveUpList()
 		g.mu.Unlock()
 	case *events.GuildJoin:
-		g.joined(ev.GuildID, ev.Guild, true)
+		g.joined(ev.GuildID, ev.Guild)
 	case *events.GuildReady:
-		g.joined(ev.GuildID, ev.Guild, false)
+		g.joined(ev.GuildID, ev.Guild)
 	case *events.GuildAvailable:
 		g.available(ev.GuildID, ev.Guild)
+	case *events.GuildUnavailable:
+		g.gone(ev.GuildID)
 	case *events.GuildLeave:
+		if g.gone(ev.GuildID) {
+			g.log.Warn("binding: removed from bound server", slog.Uint64("guild_id", uint64(ev.GuildID)))
+		}
 		g.mu.Lock()
 		delete(g.pending, ev.GuildID)
-		bound := g.bound
-		if bound != 0 && ev.GuildID == bound {
-			g.request = nil // its stream may never finish: a re-add starts another
-		}
 		g.mu.Unlock()
-		if bound != 0 && ev.GuildID == bound {
-			g.log.Warn("binding: removed from bound server", slog.Uint64("guild_id", uint64(bound)))
-		}
 	default:
 		return
 	}
 	g.poke()
 }
 
-// joined records a GuildJoin (live) or GuildReady: unbound, a decision; bound, a leave of
-// another server, or a member request for a live join of the bound one.
-func (g *Guard) joined(id snowflake.ID, guild discord.CacheGuild, live bool) {
+// gone gives up the member list when id, which was left or has an outage, is the bound server, and
+// reports whether it is.
+func (g *Guard) gone(id snowflake.ID) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.record(id, guild, live)
+	if g.bound == 0 || id != g.bound {
+		return false
+	}
+	g.membersDue = false
+	g.giveUpList()
+	return true
+}
+
+// joined records a GuildJoin or GuildReady: unbound, a decision; bound, a leave of another server,
+// or the member list of the bound one.
+func (g *Guard) joined(id snowflake.ID, guild discord.CacheGuild) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.record(id, guild)
 }
 
 // record is joined with mu held.
-func (g *Guard) record(id snowflake.ID, guild discord.CacheGuild, live bool) {
+func (g *Guard) record(id snowflake.ID, guild discord.CacheGuild) {
 	switch {
 	case g.bound == 0:
 		g.put(id, entry{name: guild.Name, joinedAt: guild.JoinedAt})
 	case id != g.bound:
 		g.put(id, entry{name: guild.Name, leave: true, reason: reasonOtherServer})
-	case live:
+	default:
 		g.membersDue = true
+		g.listFailures, g.listAfter = 0, time.Time{}
 	}
 }
 
-// available records a GuildAvailable: a member request for the bound server, a join for a
-// server the guard has no entry for.
+// available records a GuildAvailable as a join, unless the guard has an entry for the server.
 func (g *Guard) available(id snowflake.ID, guild discord.CacheGuild) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.bound != 0 && id == g.bound {
-		g.membersDue = true
-		return
+	if _, known := g.pending[id]; !known {
+		g.record(id, guild)
 	}
-	if _, known := g.pending[id]; known {
-		return
-	}
-	g.record(id, guild, true)
 }
 
 // put records e for id under a new seq. The caller holds mu.
@@ -304,20 +326,14 @@ func (g *Guard) State() State {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.bound != 0 {
-		return State{Known: g.sessions > 0, Bound: g.bound}
+		return State{Known: g.online, Bound: g.bound}
 	}
-	return State{Known: g.sessions > 0 && g.answered, PublicBot: g.public}
-}
-
-// Chunk is the client's member chunking filter: only the bound server is chunked. It runs on
-// the gateway loop, so it reads an atomic.
-func (g *Guard) Chunk(guild snowflake.ID) bool {
-	bound := g.chunkID.Load()
-	return bound != 0 && uint64(guild) == bound
+	return State{Known: g.online && g.answered, PublicBot: g.public}
 }
 
 // Health implements core.Reporter, never Down: OK while bound; Degraded while not bound, while
-// checks fail or Public Bot is on (unbound), or while leaves are pending (bound).
+// checks fail or Public Bot is on (unbound), or while leaves are pending or the member list
+// can't be read (bound).
 func (g *Guard) Health(context.Context) core.Health {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -339,6 +355,9 @@ func (g *Guard) Health(context.Context) core.Health {
 		problem(msgHealthNotBound())
 	case leaving > 0:
 		problem(msgHealthLeaving(leaving))
+	}
+	if g.listFailures >= listFailuresShown {
+		problem(msgHealthMembersNotRead())
 	}
 	return h
 }

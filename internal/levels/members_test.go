@@ -339,6 +339,66 @@ func TestReconcileSkipsPartialCache(t *testing.T) {
 	}
 }
 
+// TestReconcileWaitsForList: until the session's member list has been read nothing is marked, without
+// a warning, and the job tries again in five minutes.
+func TestReconcileWaitsForList(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, enabled(), time.Now, maxHeld)
+		h.members.left[member1], h.members.left[member2] = false, true
+		cacheMembers(h, 2, member1, member2) // left in the gap, and still cached
+		h.listing.unread.Store(true)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- job(t, h.m, "reconcile").Run(ctx) }()
+		h.m.wakeReconcile()
+		synctest.Wait()
+		if pages, _ := h.members.state(); pages != 0 || h.logs.count(slog.LevelWarn, "") != 0 {
+			t.Errorf("list not read: %d pages, %d warnings; want none", pages, h.logs.count(slog.LevelWarn, ""))
+		}
+		h.client.Caches.RemoveMember(discordtest.GuildID, member1)
+		h.client.Caches.RemoveMember(discordtest.GuildID, member2)
+		cacheMembers(h, 1, member3)
+		h.listing.unread.Store(false)
+		time.Sleep(reconcileRetry)
+		synctest.Wait()
+		if _, marks := h.members.state(); !slices.Equal(marks, []string{"left " + member1.String()}) {
+			t.Errorf("list read: marks %v, want member1 left", marks)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// TestReconcileOutage: an outage or a new session during a run ends it before the page's writes, at
+// each step of disgo's, and it is due again soon.
+func TestReconcileOutage(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]func(h *harness){
+		"server gone": func(h *harness) { h.client.Caches.RemoveGuild(discordtest.GuildID) },
+		"list unread": func(h *harness) { h.listing.unread.Store(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, enabled(), time.Now, maxHeld)
+			h.members.left[member1] = false
+			cacheMembers(h, 1, member2)
+			h.m.testBeforeWrites = func() { lose(h) }
+			if !h.m.reconcile(t.Context()) {
+				t.Error("run counted as done")
+			}
+			if pages, marks := h.members.state(); pages != 1 || len(marks) != 0 {
+				t.Errorf("%d pages, marks %v; want 1, none", pages, marks)
+			}
+			if n := h.logs.count(slog.LevelWarn, "") + h.logs.count(slog.LevelInfo, "reconciled"); n != 0 {
+				t.Errorf("%d warnings or finished runs, want none", n)
+			}
+		})
+	}
+}
+
 // TestPendingLeave: against Postgres, a member whose XP is still in memory when they leave gets
 // their row written left by the next flush; one who rejoins before it gets theirs in the server;
 // one who never earned gets none. Drain marks a leave as the flush does. The records go once

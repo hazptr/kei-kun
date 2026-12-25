@@ -2,6 +2,7 @@ package levels
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -32,9 +33,9 @@ const (
 	// reconcileEvery is the reconcile job's interval.
 	reconcileEvery = time.Hour
 	// reconcileAfterReady is how long after a GuildReady, which starts the member request, the
-	// reconcile job runs: the cache is chunked by then (a partial one is skipped).
+	// reconcile job runs: the member list has been read by then (else the run is skipped).
 	reconcileAfterReady = 2 * time.Minute
-	// reconcileRetry is how long after a run skipped for a partial cache the next one runs.
+	// reconcileRetry is how long after a run skipped for the member cache the next one runs.
 	reconcileRetry = 5 * time.Minute
 	// reconcilePage is how many xp rows one step of reconcile reads.
 	reconcilePage = 1000
@@ -46,12 +47,19 @@ const (
 	cachedPercent = 95
 )
 
+// errUnlisted ends a reconcile run whose member cache stopped being right.
+var errUnlisted = errors.New("member list not read")
+
 // memberCache is the member cache reconcile reads: the guild's member count, the cached members.
 type memberCache interface {
 	Guild(guildID snowflake.ID) (discord.CacheGuild, bool)
 	MembersLen(guildID snowflake.ID) int
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 }
+
+// memberListing reports whether the member list of the current gateway session has been read
+// (binding.Guard): before, who left while there was none may still be cached.
+type memberListing interface{ MembersListed() bool }
 
 // membersDB is where left_at is written.
 type membersDB interface {
@@ -170,7 +178,7 @@ func (m *Module) wakeReconcile() {
 }
 
 // reconcileJob runs reconcile every reconcileEvery, reconcileAfterReady after each GuildReady,
-// at once when woken (wakeReconcile), and reconcileRetry after a run skipped for a partial cache.
+// at once when woken (wakeReconcile), and reconcileRetry after a run skipped for the member cache.
 func (m *Module) reconcileJob(ctx context.Context) error {
 	t := time.NewTimer(reconcileEvery)
 	defer t.Stop()
@@ -200,7 +208,8 @@ func (m *Module) runReconcile(ctx context.Context) time.Duration {
 // against the member cache: a row of a member the cache lacks is marked left, one of a cached
 // member in the server. It is skipped while the guild isn't cached, and while the cache holds
 // fewer than cachedPercent of the guild's MemberCount (logged at warn, shown in health; it
-// returns true, so the job retries sooner). A failed page ends the run, logged at warn; the next
+// returns true, so the job retries sooner). So it is, quietly, until the member list of the gateway
+// session has been read: members who left before it may still be cached. It stops when that changes during the run. A failed page ends the run, logged at warn; the next
 // run starts over. A run that went through marks the import it started after (LastImport.Marked). A member
 // whose join or leave was handled since a page's cache reads is left to
 // the handler.
@@ -230,12 +239,20 @@ func (m *Module) reconcile(ctx context.Context) (skipped bool) {
 	if skip.count != 0 {
 		return true
 	}
+	if !m.listing.MembersListed() {
+		m.log.DebugContext(ctx, "reconcile skipped: member list not read")
+		return true
+	}
 	imported := m.unmarkedImport(ctx)
 	var rows, left, back int64
 	var after snowflake.ID
 	for {
 		page, l, b, err := m.reconcilePage(ctx, after)
 		rows, left, back = rows+int64(len(page)), left+l, back+b
+		if errors.Is(err, errUnlisted) {
+			m.log.DebugContext(ctx, "reconcile stopped: member list not read", slog.Int64("rows", rows))
+			return true
+		}
 		if err != nil {
 			m.log.WarnContext(ctx, "reconcile failed", slog.Int64("rows", rows), slog.Any("err", err))
 			return false
@@ -268,8 +285,16 @@ func (m *Module) unmarkedImport(ctx context.Context) time.Time {
 	return last.At
 }
 
+// cacheListed reports whether the server is cached and its member list read. Both, as an outage takes
+// the server, then its members out of the cache, and only then is the list unread.
+func (m *Module) cacheListed() bool {
+	_, ok := m.memberCache.Guild(m.guild)
+	return ok && m.listing.MembersListed()
+}
+
 // reconcilePage reads the page of rows after after and corrects it, returning the rows read and
-// how many it marked left and back. Members stamped since the page's reads are left out.
+// how many it marked left and back. Members stamped since the page's reads are left out, and nothing
+// is written (errUnlisted) when the cache was emptied or a new session began by then.
 func (m *Module) reconcilePage(ctx context.Context, after snowflake.ID) ([]storedMember, int64, int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, reconcilePageTimeout)
 	defer cancel()
@@ -290,6 +315,9 @@ func (m *Module) reconcilePage(ctx context.Context, after snowflake.ID) ([]store
 	}
 	if m.testBeforeWrites != nil {
 		m.testBeforeWrites()
+	}
+	if !m.cacheListed() {
+		return page, 0, 0, errUnlisted
 	}
 	m.evMu.Lock()
 	defer m.evMu.Unlock()

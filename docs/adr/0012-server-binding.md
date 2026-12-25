@@ -74,8 +74,9 @@ another server is bound, or while the stored settings are another server's.
 **Bound**, it leaves every other server. If the bound server removes the bot, the binding stays, and the invite link names
 that server again.
 
-**It requests the members of the bound server** after a live join or an outage, which disgo doesn't do by itself. Such a
-request must never be cancelled midway: disgo closes a channel that its gateway loop may be sending on.
+**It requests the members of the bound server** at every new session, after a live join and after an outage. It then
+drops the cached members a complete list lacks, which disgo doesn't do by itself. Such a request must never be cancelled
+midway: disgo closes a channel that its gateway loop may be sending on.
 
 ### 3. The start
 

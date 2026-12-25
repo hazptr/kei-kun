@@ -98,3 +98,18 @@ func guildDelete(c *bot.Client, id snowflake.ID, unavailable bool) {
 	h := gwext.Handlers()[gateway.EventTypeGuildDelete]
 	h.HandleGatewayEvent(c, 1, 0, gateway.EventGuildDelete{UnavailableGuild: discord.UnavailableGuild{ID: id, Unavailable: unavailable}})
 }
+
+// TestMembersChunk: a part of a member list is dispatched with its place among them.
+func TestMembersChunk(t *testing.T) {
+	t.Parallel()
+	c, _ := client(t)
+	var got []gwext.GuildMembersChunk
+	c.EventManager.AddEventListeners(bot.NewListenerFunc(func(e *gwext.GuildMembersChunk) {
+		got = append(got, gwext.GuildMembersChunk{GuildID: e.GuildID, Nonce: e.Nonce, Index: e.Index, Count: e.Count})
+	}))
+	gwext.Handlers()[gateway.EventTypeGuildMembersChunk].HandleGatewayEvent(c, 1, 0,
+		gateway.EventGuildMembersChunk{GuildID: kept, Nonce: "n", ChunkIndex: 1, ChunkCount: 3})
+	if want := []gwext.GuildMembersChunk{{GuildID: kept, Nonce: "n", Index: 1, Count: 3}}; !slices.Equal(got, want) {
+		t.Errorf("dispatched %+v, want %+v", got, want)
+	}
+}

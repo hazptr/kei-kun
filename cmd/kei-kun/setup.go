@@ -281,22 +281,20 @@ func (v setupView) SetupState() (known, publicBot bool) {
 
 // newBot is the disgo client, its REST through limiter and its gateway watched by watch, the binding
 // guard, bound to guild unless it is 0, and the presence the gateway identifies with. The guard is
-// the client's first listener, the presence the second; the client chunks only the bound server's
-// members. extra goes to newClient (tests point REST at a fake).
+// the client's first listener, the presence the second; the guard requests the bound server's
+// members itself. extra goes to newClient (tests point REST at a fake).
 func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appChecker, limiter *restlimit.Limiter,
 	watch *gwwatch.Watch, log *slog.Logger,
 	extra ...bot.ConfigOpt,
 ) (*bot.Client, *binding.Guard, *botprofile.Presence, error) {
-	var guard *binding.Guard
 	presence := botprofile.NewPresence()
 	opts := append(watch.ConfigOpts(), bot.WithGatewayConfigOpts(presence.GatewayOpts(watch.Logins())...))
 	opts = append(opts, extra...)
-	// disgo calls the filter on GuildReady, once the gateway is open: guard is set by then.
-	client, err := newClient(cfg, func(id snowflake.ID) bool { return guard.Chunk(id) }, limiter, log, opts...)
+	client, err := newClient(cfg, limiter, log, opts...)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	guard, err = binding.NewGuard(binding.GuardDeps{
+	guard, err := binding.NewGuard(binding.GuardDeps{
 		Log: log, Bound: guild, Store: store, Check: check,
 		Rest: client.Rest, Caches: client.Caches, Members: client.MemberChunkingManager,
 	})

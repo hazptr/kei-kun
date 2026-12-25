@@ -136,7 +136,9 @@ again whenever the gateway connects and when the bot is added (also after a kick
 three tries over a minute, each logged, the last failure at error.
 
 The `binding` row is never `Down`; `Degraded` with `Leaving 1 other server` while leaves of other
-servers fail (retried every minute). In setup mode, where only `binding`, `healthcheck` and the setup
+servers fail (retried every minute), or with `Member list not read` when the list failed twice or more in
+a row (retried after a minute at first, then up to hourly; the log has the first failure at warn, the others at
+debug). In setup mode, where only `binding`, `healthcheck` and the setup
 dashboard run, it is `Degraded` while there is no server yet, while Public Bot is on or while
 there is `No answer from Discord about the application`. *Servers left* counts those left since the start, each logged as
 `binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`;

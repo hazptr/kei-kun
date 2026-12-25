@@ -64,7 +64,12 @@ type hintsHarness struct {
 	client *bot.Client
 	logs   *logBuf
 	would  shadowlogtest.Log
+	// unread makes the member list one that hasn't been read.
+	unread bool
 }
+
+// MembersListed implements memberListing.
+func (h *hintsHarness) MembersListed() bool { return !h.unread }
 
 // hintItems are the open issues: Example Scans #5, #2 (by its form field) and #1; Other Reader
 // #3; Third Source #4; Fourth Source #6; and a closed one.
@@ -115,7 +120,7 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 func (h *hintsHarness) build() {
 	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
 	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
-	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
+	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches, Members: h}
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Token: "tok", Catalog: h.cat, Issues: extissues.New(),
 		Discord: dc, Would: &h.would, Now: h.clk.now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
