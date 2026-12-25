@@ -14,7 +14,7 @@ import (
 // CheckSpec checks a spec: names and keys valid and unique, the keys, section keys and choice
 // values message key parts that keep the derived IDs apart (checkKeyPart; a LiteralEnum's
 // values only non-blank and unique, its labels non-blank); each field's
-// options fitting its kind, the field it depends on listed before it (checkWhen; a records field's MaxItems 1 to 25, its record fields
+// options fitting its kind, the field it depends on listed before it (checkWhen; a records field's MaxItems 1 to maxRecords, its record fields
 // checkItems'); sections (checkSections); every leaf of T, and of a record type, reached by
 // exactly one field (by reflection, here only); every message of MessageIDs in english, its pattern not empty or blank; and a default that validates and survives encoding
 // and decoding unchanged (checked once the fields are sound). Describe and Register call it,

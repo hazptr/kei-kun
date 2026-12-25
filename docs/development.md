@@ -356,217 +356,115 @@ Every branch or PR description states the result in one line: `Architecture chec
 
 ## Writing a module
 
-A feature is one package under `internal/` with a `Module`: `Name()` plus the optional capabilities from
-`internal/core` it needs. The host ([architecture.md](architecture.md#the-module-host)) finds them by
-type assertion, so assert each one at compile time; a method whose signature slips would otherwise be
-skipped silently.
+A feature is one package under `internal/` with a `Module`: `Name()` and the optional interfaces of `internal/core` it
+needs. The [host](architecture.md#the-module-host) finds them by type. Assert each one at compile time
+(`var _ core.Listener = (*Module)(nil)`): a method whose signature is off would otherwise be skipped silently.
 
-| Capability | Method | For |
+### How a module is built
+
+Every job has one way it is done today. The link is to the code to copy from. The best modules to read whole are
+`extlookup` (one command, the smallest), `sticky` (listener, queue and page) and `autoresp` (a step of the message chain and
+page). A test checks that each link still holds what it names (`TestPatternLinks`).
+
+| Job | How | Example |
 |---|---|---|
-| `core.Commander` | `Commands() []core.Command` | top-level slash commands; `Mount` registers every full path of `Create` and its autocomplete (never the router's `Mount` or `With`); `Caps` names each full path's capability or `core.Public` |
-| `core.MessageCommander` | `MessageCommands() []core.MessageCommand` | message context-menu commands ([ADR 0022](adr/0022-emoji.md) §1): `Create.Name` is the English name, a code constant (the path `/<name>` and the gate key; only `NameLocalizations` from the catalog); the host mounts `Handle` itself; `Cap` names its capability or `core.Public`, and a `Required` one hides it in Discord's picker as it does a slash command; `Timeout` as a `Command`'s. Its name may not be a slash command's (`/pin` both ways is refused); at most 5 per server |
-| `core.Interactive` | `Components(r handler.Router)`, `ComponentCaps() map[string]core.CapID` | buttons, selects and modals, mounted under `/<name>`: a pattern `/again` matches the custom ID `/<name>/again`; `ComponentCaps` names each pattern's capability or `core.Public` |
-| `core.Capable` | `Capabilities() []core.Capability` | the capabilities it declares ([access.md](access.md)); static, listed in `staticModules` in `cmd/kei-kun` |
-| `core.Scoped` | `Scopes() []core.Scope` | the scopes it declares; static, like `Capabilities` |
-| `core.Listener` | `Listen(s *core.Subscriptions)` | gateway events through `core.On(s, key, handler)` |
-| `core.Trigger` | `OnMessage(ctx, *core.Message) (core.Verdict, error)` | a step of the message chain (`main` declares the order) |
-| `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
-| `core.Drainer` | `Drain(ctx) error` | work queued past its handlers (an `actionq.Queue`): the host calls it after its shards, concurrently with the other Drainers, with `Shutdown`'s context (ended if the shards missed the deadline); it runs or drops what waits and returns by the deadline (the host gives up on it 0.5 s past). It may post to `logpost`, never enqueue into another Drainer |
-| `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); [Health](#health) |
-| `core.Limited` | `Limits() core.Limits` | its call timeout (default 30 s) and shard count (default `host.Config.Shards`) |
-| `core.Permissioned` | `Permissions() discord.Permissions` | the server permissions its own calls need, even those another module declares too; fixed, not from settings; exported as the package's `Permissions` constant, pinned by a test in the package and added to `requiredPermissions` in `cmd/kei-kun` ([architecture.md](architecture.md#permissions)) |
+| Construct | `New` takes one struct with named fields. It starts nothing and copies no setting. | [`Deps`](../internal/autoresp/autoresp.go), [`New`](../internal/autoresp/autoresp.go) |
+| Build in a mode | One function in `main`. `featureBuild.feature` gives it a stand-in while Off and refusing clients in Shadow. | [`autorespModule`](../cmd/kei-kun/main.go), [`feature`](../cmd/kei-kun/modes.go) |
+| Reach Discord | A small interface of the module's own, with only the calls it makes. | [`discordREST`](../internal/sticky/sticky.go) |
+| Answer a command | `Command.Caps` names each path's capability. One that only reads a few rows answers at once, on one `db.Bound`. | [`Commands`](../internal/extlookup/lookup.go), [`slashExt`](../internal/extlookup/lookup.go) |
+| Answer a slow command | Defer first, then draw or call Discord. | [`answerCard`](../internal/levels/rank.go) |
+| Act on messages | A step of the message chain. It decides from memory and queues the answer. | [`OnMessage`](../internal/autoresp/step.go) |
+| Watch events | `core.On` with a key that keeps the right events in order. | [`Listen`](../internal/sticky/sticky.go) |
+| Write to Discord | An `actionq` queue with limits by count and bytes, run as a job and drained at shutdown. | [`queueConfig`](../internal/sticky/item.go), [`enqueue`](../internal/sticky/item.go), [`Drain`](../internal/sticky/sticky.go) |
+| Post to the mod log | `logpost`, never REST. | [`Enqueue`](../internal/logpost/logpost.go) |
+| Work on a schedule | `core.Every`. | [`Every`](../internal/core/job.go), [`Jobs`](../internal/autoresp/autoresp.go) |
+| Say what Shadow would do | Record it in the shadow log; a chain step then returns `core.Pass`. | [`wouldLocked`](../internal/sticky/sticky.go) |
+| Change a record | Clean the input and collect every refusal; then one transaction checks the limits and the version, and writes. | [`clean`](../internal/autoresp/rules.go), [`create`](../internal/autoresp/rules.go), [`change`](../internal/autoresp/rules.go) |
+| Keep a copy in memory | One writer. Reload after the commit, on a context the browser can't cancel. | [`write`](../internal/autoresp/autoresp.go), [`load`](../internal/autoresp/autoresp.go) |
+| Serve a page | Typed routes under `r.Need`. The errors turn into a status in one place. | [`API`](../internal/autoresp/section.go), [`answer`](../internal/autoresp/section.go) |
+| Declare access | Capabilities and scopes as static lists. | [`Capabilities`](../internal/sticky/access.go) |
+| Report health | A `core.Health` with problems, figures and queues. | [`Health`](../internal/autoresp/autoresp.go) |
+| Declare what it keeps about people | `core.Privacy` with every table. | [`Privacy`](../internal/sticky/privacy.go) |
+| Delete a member's data | `DeleteMember` in the package, called from `main`. | [`Delete`](../cmd/kei-kun/memberdata.go) |
+| Show a list on the web | `useSortedList` or `useList`. | [`useSortedList`](../web/src/sections/autoresp/list.tsx) |
+| Edit a record on the web | `useRecordForm`, for a new one too. | [`useRecordForm`](../web/src/sections/autoresp/rule.tsx) |
+| Edit something else on the web | `useFormBase`. | [`useFormBase`](../web/src/sections/levels/cards.tsx) |
 
-Rules the host relies on:
+Older modules differ in places, most in a `New` with a long row of arguments. New code follows the table. `mod` and `emoji` check first
+and act later (`Prepare…` and `Run`) for a reason: there are downloads or calls to Discord in between. For a record in our own
+database one checked write is enough.
 
-- **Keys order events.** Events with the same key reach the handler in gateway order, one at a time;
-  key what must not overtake each other (a message's create, edit and delete by channel; member events
-  by user). A nil key spreads events over the shards. Key functions run on the gateway loop: read a
-  field of the event and nothing else.
-- **Trigger and observer.** A module that is a chain step and also listens to `GuildMessageCreate`
-  gets each message on both paths, concurrently; don't rely on an order between them.
-- **State comes from the event.** A handler runs after later events may have changed disgo's cache, so
-  it takes what it needs from the event, its own store, or REST; it reads the cache only for data later
-  events don't change in ways it cares about (guild owner, role permissions).
-- **Discord through `New`.** Declare the calls you make in a small interface and take `client.Rest`,
-  `client.Caches` and the client (for `ID()`, read per use: it is 0 until READY) as arguments; never
-  `e.Client()` (forbidigo).
-- **Defer before slow work.** In an interaction, call `DeferCreateMessage` / `DeferUpdateMessage` before
-  any Discord call or unbounded work; a bounded DB read (well under 2 s) before answering directly or
-  opening a modal is fine, and a modal can't follow a defer. Return errors: the host logs them and
-  answers the user in the way the acknowledgement allows. After `DeferCreateMessage` that answer edits
-  the original response, so an error returned after you already edited it in replaces your text:
-  return nil once the user has the answer, and log what failed after it yourself.
-- **One handler per command path.** A `Mount` registers command and autocomplete handlers only
-  (components go in `Components`). Patterns match by prefix, so register each leaf path (or one
-  `/tag/{sub}` for all of them) rather than `/tag` before `/tag/create`; registration fails if a path
-  would reach a shorter path's handler.
-- **Settings per use.** Read `settings.Current()` once per handler call (one snapshot), or rebuild what
-  depends on it when it changes; never copy settings into a field in `New`. Each module's `Settings`
-  validates itself ([Writing settings](#writing-settings)); shared settings come as
-  `core.Source[core.Shared]`.
-- **Time from a clock.** Take `now func() time.Time` in `New` (`main` passes `time.Now`) and never call
-  `time.Now()` in a handler or job, so tests pin every timestamp.
-- **Handlers never wait on Discord.** A handler or chain step reads the event, the caches and its
-  own state, runs its database statements on one `db.Bound(ctx)` context (`db.HandlerTimeout`, 2 s,
-  for all of one call's statements together) and hands slow work off without blocking (`logpost`,
-  `actionq.Queue.Enqueue`, a 1-buffered wake channel for a job); it never calls REST, makes an HTTP
-  request, sleeps or waits on queued work ([code-standard.md](code-standard.md#concurrency), [ADR
-  0014](adr/0014-action-queue.md) §1). Interactions answer with their own REST calls; jobs do slow
-  I/O. A branch that adds a handler states which queue its side effects use, and the module's seam
-  test covers it ([Testing](#testing)).
-- **Log posts are queued.** Post to log channels through `logpost` (`Enqueue` returns at once; the post
-  goes out later, in order, possibly sharing a message with neighbouring embed-only posts). Don't post
-  to log channels with REST yourself.
-- **Shadow mode never drops or claims.** A chain step that detects something in shadow mode logs it,
-  records it in the [shadow log](shadowlog.md) and returns `core.Pass`. The recorder is
-  `shadowlog.Service.For(<module>)`, taken through an interface of the module's own (`Record`, which never
-  waits); a new kind is a constant in `internal/shadowlog/entry.go` with its label. Record beside every
-  would-line, also those a throttle keeps out of the log. Tests use `shadowlogtest.Log`.
+**Checklist for a new module:**
 
-**Side effects checklist** ([ADR 0014](adr/0014-action-queue.md) §9). A branch that adds a side
-effect, queued (an `actionq.Queue`, `logpost`, a durable outbox) or not, answers each of these in its
-review:
+- the package, and its entry in the depguard rule `features-independent` (`.golangci.yml`);
+- its migration with `-- owner:`, its `queries.sql`, and its entry in `sqlc.yaml`;
+- its [settings](#writing-settings), if it has any, in `settingsList`;
+- its mode: a field in `settings.Modules`, `modeFields` and `DefaultModules` (`internal/settings/modules.go`), and its texts in
+  `locales/en/modules.json`. Nothing fails without the field, but the module can never be turned on;
+- its entry in `staticModules` with `feature: true`, and `shadow: true` if it has a Shadow; its permissions in
+  `requiredPermissions`; its build function in `featureModules` (all in `cmd/kei-kun`);
+- its texts in `locales/en`;
+- `privacy.go` in `privacyParts`, and `DeleteMember` in `memberdata.go` if it stores anything about people;
+- its tests: the seam test ([Testing](#testing)) and the health golden;
+- its row in the [memory budget](architecture.md#memory-budget), its page in `docs/`, and its settings in
+  [configuration.md](configuration.md).
 
-- **Count and byte bound.** How many items it holds and their estimated bytes (`memsize`), both
-  capped; at a bound the incoming item is dropped, never a queued one.
-- **Per-key exposure.** What one key (a member, a channel) can take of the queue, and why one noisy
-  key can't starve the rest.
-- **Drop accounting.** Every drop runs its `Drop` (releasing claims and batches), is counted, and is
-  warned about at most once a minute, with its reason. A drop that leaves moderation undone names
-  its subject (`Item.Subject`), so staff get the members in a notice.
-- **Health.** `queue.Report(ctx, &h, msgHealthQueue())` adds the queue to the module's row, and its
-  problem after a drop, at a backlog and while paused.
-- **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
-  what may have happened, what to keep or release. A typed-nil `*rest.Error` reads as `Other`;
-  never build one ([code standard](code-standard.md#errors)).
-- **Routes and expiry.** Every Discord call an item makes is observed under a route
-  (`actionq.Observe`, with that call's own error), and the item lists the routes its outcome
-  depends on (`Item.Routes`, one shared slice per combination); an optional follow-up call whose
-  failure mustn't hold the item goes on a route the item doesn't list, asked with
-  `actionq.Attempt` first; `Config.MaxAge` is set, or 0 with a reason (ADR 0014 G3).
-- **Detached contexts.** Bookkeeping that outlives an item's own context (`actionq.Queue.Bookkeeping`)
-  never outlives the drain's deadline.
-- **Shutdown.** A queue is drained by its module's `core.Drainer`, within the host's row of the
-  [shutdown budget](architecture.md#shutdown-budget); a new step takes its budget from that table in
-  an amendment.
-- **Memory.** Its worst case at the bounds has a row in the
-  [memory budget](architecture.md#memory-budget).
-- **The seam test.** The handler or chain step that feeds it still makes no Discord call
-  ([Testing](#testing)).
+### Interfaces of a module
 
-A minimal module that answers `/ping` and its button, and counts joins. Its texts are literals only to
-keep it short: they are [catalog messages](#messages).
+| Interface | For |
+|---|---|
+| `core.Commander` | Slash commands. `Mount` registers every full path and its autocomplete; `Caps` names each path's capability, or `core.Public`. |
+| `core.MessageCommander` | Commands in a message's menu, at most 5 per server ([ADR 0022](adr/0022-emoji.md) §1). |
+| `core.Interactive` | Buttons, selects and modals, mounted under `/<name>`. `ComponentCaps` names each pattern's capability. |
+| `core.Capable`, `core.Scoped` | The capabilities and scopes it declares ([access.md](access.md)). |
+| `core.Listener` | Gateway events, through `core.On(s, key, handler)`. |
+| `core.Trigger` | A step of the message chain. |
+| `core.Worker` | Jobs that run until shutdown. |
+| `core.Drainer` | Work still queued at shutdown: it runs or drops what waits, by the deadline. It may post to `logpost`, never into another module's queue. |
+| `core.DropObserver` | Being told which events were dropped. |
+| `core.Reporter` | Its health, answered within 2 s. |
+| `core.Limited` | Its own time limit and queue size. |
+| `core.Permissioned` | The server permissions its calls need, those another module declares too. |
+| `core.Shadowable`, `core.Resumer` | Running in Shadow; being told that it ran Off or Down before. |
 
-```go
-// Package ping answers /ping and its button, and counts joins.
-package ping
+The host checks what it can when it starts and refuses to run with a command nobody handles, a path without a capability,
+an event the client has no intent for, or a step missing from the chain. A new kind of interface needs its own ADR.
 
-type Settings struct {
-	Reply string
-}
+### Rules the host relies on
 
-// Validate adds no rule: the spec's String field already refuses a blank reply.
-func (s Settings) Validate() error { return nil }
+- **Keys order events.** Events with the same key are handled one at a time, in order. Key what must not overtake each other: a
+  message's create, edit and delete by channel, member events by user. A key function reads a field of the event and
+  nothing else.
+- **A chain step that also listens** to new messages gets each one twice, at the same time. Don't rely on an order.
+- **State comes from the event.** Disgo's cache may already hold a later change. Read it only for what later events don't
+  change in a way that matters.
+- **Handlers never wait.** What a handler may do is in the [code standard](code-standard.md#concurrency). A branch that adds
+  one says which queue its side effects use.
+- **Defer before slow work.** Defer an interaction before any call to Discord. A short read of the database before the
+  answer is fine, and a modal can't follow a defer. Return errors: the host logs them and answers. Once the user has the answer,
+  log what failed afterwards and return nil, or the host's text replaces it.
+- **Paths match by prefix.** Register each full path, not `/tag` before `/tag/create`.
+- **Settings are read per use**: `Current()` once per call, never kept in a field.
+- **Time comes from a clock** given to `New`, so tests can set it.
+- **Shadow never claims or drops a message.** The [shadow log](shadowlog.md) is reached through `shadowlog.Service.For(<module>)`. A new
+  kind of entry is a constant in `internal/shadowlog/entry.go`.
 
-type Module struct {
-	settings core.Source[Settings]
-	joins    atomic.Int64
-}
+### Side effects
 
-var (
-	_ core.Commander   = (*Module)(nil)
-	_ core.Interactive = (*Module)(nil)
-	_ core.Listener    = (*Module)(nil)
-)
+A branch that adds a side effect answers these in its review ([ADR 0014](adr/0014-action-queue.md) §9):
 
-func New(s core.Source[Settings]) *Module { return &Module{settings: s} }
-
-func (m *Module) Name() string { return "ping" }
-
-func (m *Module) Commands() []core.Command {
-	return []core.Command{{
-		Create: discord.SlashCommandCreate{Name: "ping", Description: "Check the bot answers"},
-		Mount: func(r handler.Router) {
-			r.SlashCommand("/ping", m.slash)
-		},
-		Caps: map[string]core.CapID{"/ping": core.Public},
-	}}
-}
-
-// Answers at once: no I/O, so no defer.
-func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	mc := discord.NewMessageCreate().
-		WithContent(m.settings.Current().Reply). // one snapshot per use
-		AddActionRow(discord.NewPrimaryButton("Again", "/ping/again")) // under /<name>/
-	if err := e.CreateMessage(mc); err != nil {
-		return fmt.Errorf("answer /ping: %w", err)
-	}
-	return nil
-}
-
-// Mounted under "/ping": this matches "/ping/again".
-func (m *Module) Components(r handler.Router) {
-	r.ButtonComponent("/again", func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-		mu := discord.NewMessageUpdate().WithContent(m.settings.Current().Reply)
-		if err := e.UpdateMessage(mu); err != nil {
-			return fmt.Errorf("answer again: %w", err)
-		}
-		return nil
-	})
-}
-
-func (m *Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/again": core.Public}
-}
-
-func (m *Module) Listen(s *core.Subscriptions) {
-	core.On(s,
-		func(e *events.GuildMemberJoin) snowflake.ID { return e.Member.User.ID },
-		func(_ context.Context, _ *events.GuildMemberJoin) error {
-			m.joins.Add(1)
-			return nil
-		})
-}
-```
-
-Wiring in `cmd/kei-kun`: its group in `settingsList`, its declarations in `staticModules`, and its place
-in `featureModules`, where `fb.feature` builds it in its mode or puts its stand-in there:
-
-```go
-m, _ := fb.feature("ping", set.ping.problems, func(discordOut) core.Module { return ping.New(set.ping.src) })
-```
-
-A module that is also a `core.Trigger` returns itself there as a step of the message chain, and hands
-its replies to a queue; `internal/tags` is one to read. A test of the command:
-
-```go
-func TestPing(t *testing.T) {
-	t.Parallel()
-	m := ping.New(core.Fixed(ping.Settings{Reply: "pong"}))
-	r := handler.New()
-	m.Commands()[0].Mount(r)
-	ev, got := discordtest.Slash(discordtest.Client(&discordtest.Rest{}), `{"type":2,"id":"1","application_id":"2",
-		"token":"t","guild_id":"3","channel_id":"4","data":{"type":1,"id":"5","name":"ping"}}`)
-
-	r.OnEvent(ev)
-
-	all := got.All()
-	if len(all) != 1 {
-		t.Fatalf("responses = %+v, want one", all)
-	}
-	if mc, ok := all[0].Data.(discord.MessageCreate); !ok || mc.Content != "pong" {
-		t.Errorf("response = %+v, want pong", all[0].Data)
-	}
-}
-```
-
-Registration fails at start, not at the first event, for: a name outside `[a-z0-9-]` or taken (`chain`
-and `router` are reserved), an event the host doesn't support or whose intent the client doesn't
-request, a command path its `Mount` doesn't handle, that reaches a shorter path's handler or that an
-earlier mount already matches, a command route that would take a module's components or modals,
-negative limits, and repeated job names; `Chain` fails for a `Trigger` left out of it, and `Start` for
-a `Trigger` registered without a chain. A new kind of capability is a new optional interface with its
-own ADR.
+- **Limits.** How many items it holds and how many bytes. At the limit the new item is dropped, never one already queued.
+- **One noisy key.** How much of the queue one member or channel can take.
+- **Drops.** Every drop runs its `Drop`, is counted and is logged at most once a minute. A drop that leaves moderation undone
+  names its `Subject`, so staff are told.
+- **Health.** `queue.Report` adds the queue to the module's row.
+- **Failures.** Discord errors go through `discorderr`: refused, or perhaps done.
+- **Routes and expiry.** Every call is observed under a route (`actionq.Observe`), and the item lists the routes it depends on.
+  An optional follow-up call, whose failure mustn't hold the item, goes on a route the item doesn't list, and asks
+  `actionq.Attempt` first. `Config.MaxAge` is set, or 0 with a reason.
+- **Shutdown.** The queue is drained by the module's `Drain`, inside the [shutdown budget](architecture.md#shutdown-budget).
+  What outlives an item's own context ends by the drain's deadline.
+- **Memory.** Its worst case has a row in the [memory budget](architecture.md#memory-budget).
 
 ### The privacy page
 
@@ -627,23 +525,7 @@ A `Reporter` returns a `core.Health`: what is wrong, its figures and its queues.
 measurements and the state; `/status`, the dashboard and the health file render it
 ([ADR 0003](adr/0003-module-architecture.md) §1).
 
-```go
-func (m *Module) Health(ctx context.Context) core.Health {
-	var h core.Health
-	n, err := m.count(ctx)
-	if err != nil {
-		m.log.WarnContext(ctx, "health", "err", err)
-		h.Add(core.NoStatus())
-		return h
-	}
-	h.Headline(msgHealthTags(), core.Count(n))
-	if until := m.pausedUntil(); !until.IsZero() {
-		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthPaused(), Retry: until})
-	}
-	m.queue.Report(ctx, &h, msgHealthReplies())
-	return h
-}
-```
+For example [`Health`](../internal/autoresp/autoresp.go) of auto responses.
 
 - **A problem** is written for the person who runs the server: what is wrong and what to do, in a few
   words. What it is about (a channel, a role, a repository) is its `Subject`, the next try its `Retry`,
@@ -721,38 +603,15 @@ feature that acts on members and should leave some members alone declares a scop
 field `After` or after them all, shown while the setting `When` names has that choice, as `Opts.When`. The form
 edits it there; it is stored where every scope is, in the `access` group, and its `Editor` decides who may.
 
-```go
-func DefaultSettings() Settings { return Settings{Reply: "pong"} }
-
-func SettingsSpec() settings.Spec[Settings] {
-	return settings.Spec[Settings]{
-		Name: "ping", Module: "ping",
-		Default: DefaultSettings,
-		Fields: []settings.Field[Settings]{
-			settings.String("reply", func(s *Settings) *string { return &s.Reply },
-				settings.Opts{Section: "reply", MaxLen: 2000}),
-		},
-	}
-}
-```
-
-```json
-"settings.title": "Ping",
-"@settings.title": { "description": "Settings form: heading of the ping settings group." },
-"settings.section.reply": "Reply",
-"@settings.section.reply": { "description": "Settings form: heading of the section about the reply." },
-"settings.reply.label": "Reply",
-"@settings.reply.label": { "description": "Settings form: label of the text the bot replies with." },
-"settings.reply.help": "Sent in answer to /ping.",
-"@settings.reply.help": { "description": "Settings form: help under the reply." }
-```
+A small group to copy from is extension lookup's: [`SettingsSpec`](../internal/extlookup/settings.go), with its texts in
+`locales/en/extlookup.json`.
 
 Kinds: `Bool`, `Int`, `Duration` (`duration.Parse`: Go's syntax plus `d` and `w`, stored as
 `duration.Format` writes it, whole units largest first, `1d12h`), `String` (`MaxLen` in runes; no control characters but newline
 and tab), `Enum` (a `~string` type and its `settings.Choice` values, each a key part with a
 label message),
 `Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1),
-`Records` (a bounded list of records read and written as one value, such as a ladder's steps).
+`Records` (a bounded list of records read and written as one value, such as the saved commands).
 IDs and lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
 string must not be blank nor start or end with whitespace, checked before `Validate` runs. `Words` marks a
 string of words: extra white space and repeated words are dropped before those checks. `settings.ParseText` turns trimmed text (a
@@ -760,7 +619,7 @@ CLI argument, a form field) into a value of the field's kind; `""` unsets. `sett
 its inverse (every stored value's text parses back to it), which `kei-kun settings show` prints.
 
 **Records.** `settings.Records(key, f, fields, opts)` is a list of at most `Opts.MaxItems` (1 to
-25) records of a struct `R`, each of `R`'s leaves one field built with `Enum`, `Duration`,
+128) records of a struct `R`, each of `R`'s leaves one field built with `Enum`, `Duration`,
 `String`, `Channel` or `Roles` over `R`, with a label and help message (no section; `Optional` and
 `MaxLen` for a string, `ChannelTypes` for a channel).
 An item decodes from `R`'s zero value: an omitted duration is 0, an omitted channel unset, an
@@ -781,17 +640,12 @@ keyed by records without one.
 `settings.protected`: for a setting that hands out what the capabilities allow
 ([ADR 0035](adr/0035-saved-commands.md) §2). The settings API checks it, the CLI doesn't.
 
-```go
-settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{
-	settings.Enum("action", func(s *Step) *StepAction { return &s.Action }, stepChoices(), settings.Opts{}),
-	settings.Duration("duration", func(s *Step) *time.Duration { return &s.Duration }, settings.Opts{}),
-}, settings.Opts{Section: "escalation", MaxItems: 10})
-```
+An example is moderation's saved commands ([`SettingsSpec`](../internal/mod/settings.go)).
 
 `Validate` names a problem with one item's field by `core.ItemField(key, n, field)`, `n` from 1
-(`core.ErrBetween(core.ItemField("steps", 2, "duration"), time.Second, maxTimeout)`): the CLI
-shows `steps.2.duration: must be between 1s and 27d23h59m`, the dashboard `Steps 2: Duration:
-must be between 1s and 27d23h59m.` One about an item as a whole names `core.Item(key, n)`, one about
+(`core.ErrBetween(core.ItemField("saved_commands", 2, "duration"), time.Minute, duration.MaxTimeout)`): the CLI
+shows `saved_commands.2.duration: must be between 1m and 27d23h59m`, the dashboard `Saved commands 2: Duration:
+must be between 1m and 27d23h59m.` One about an item as a whole names `core.Item(key, n)`, one about
 the list the key; a name past the value's last item is group-level.
 
 ### Field errors
@@ -818,7 +672,7 @@ core.ErrAboveZeroWhen(keyDeleteMessages, keyAction, string(ActionSoftban))
 // catalog:   {field}: must be above 0 when {setting} is {value}
 // CLI:       honeypot_delete_messages: must be above 0 when honeypot_action is softban
 // dashboard: Delete messages: must be above 0 when Honeypot action is Softban.
-core.ErrBetween(keyTimeout, time.Second, maxTimeout)
+core.ErrBetween(keyDuplicateTimeout, time.Second, duration.MaxTimeout)
 // CLI:       duplicate_timeout: must be between 1s and 27d23h59m
 core.ErrTooLong(keyReply, 2000)
 // catalog:   {field}: must be at most {max, plural, one {# character} other {# characters}}
