@@ -265,8 +265,9 @@ An issue may have waited for days, so the member is read from Discord right befo
 An issue whose request ran already is looked for whatever the member may do now; not found, it isn't sent
 again.
 
-**Records**: a row per filing in `github_filings`, kept, without its text 30 days after it ended. Each filed
-issue is a post in the mod log with the member, the link and its number (`F-1042`, also in the issue).
+**Records**: a row per filing in `github_filings`, kept, without its text 30 days after it ended, and with whether the issue was
+[fixed](github.md#fixed-reports). Each filed issue is a post in the mod log with the member, the link and its number (`F-1042`,
+also in the issue).
 
 ## Staff
 

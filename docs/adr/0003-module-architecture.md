@@ -135,6 +135,7 @@ cancel them, discard what is queued and name what still runs; tell each `DropObs
   - `autoresp` reads tag texts through `tagtext`;
   - `tags` leaves the names of the saved commands alone;
   - anti-spam, among others, learns which channels are log channels;
+  - `levels` counts a member's fixed issues for their card through a function of `github`'s;
   - the dashboard's member search finds people who left by the names `modlog` recorded.
 - **A table belongs to the package on the `-- owner:` line of its migration**, or to the one its code moved to since, which
   the test lists. Only that package's SQL names it; a test reads

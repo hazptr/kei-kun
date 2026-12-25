@@ -432,12 +432,15 @@ stored: nothing is announced, and one that no longer holds is gone from the next
 | Badge | From | Counts |
 |---|---|---|
 | `2 years` | 1 | full years in the server since the member last joined |
+| `3 fixed` | 1 | issues the member filed with [`/issue`](filing.md) that a merged pull request or a commit closed |
 
 - **Without a badge** the card has no row and is 144 units high instead of 178.
 - **The date** is the one Discord gives for the member: with the press for `/rank` and *Style*, from the member cache for a
   member picked under a [leaderboard](#leaderboard). Who leaves and returns starts again. No badge without a date, as for a
   member who left or isn't in the cache.
 - A year is full on the anniversary, to the second, in UTC; that of February 29 is on March 1 in other years.
+- **Fixed** is read from the filings when the card is drawn, whatever the GitHub module's mode, and shown for a member who left too, as
+  their XP is. A count that can't be read within 2 s is logged, and the card comes without the badge. GitHub is asked by the GitHub module only: what counts, and when, is in [github.md](github.md#fixed-reports).
 - **A row too wide for the card** has the numbers alone in every pill. The description of the image always has the words.
 
 ### Style

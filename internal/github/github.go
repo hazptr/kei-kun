@@ -146,6 +146,9 @@ type Module struct {
 	fixedSent     atomic.Int64
 	wouldFix      atomic.Int64
 
+	// filed is where the fixes job's look at filed issues is (filed.go).
+	filed filedRun
+
 	// filing is the account issues are filed as (ADR 0026); nil in tests without it.
 	filing *filing.Service
 }
@@ -203,7 +206,8 @@ func New(d Deps) *Module {
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
 		catalogBudget: catalogBudget, lookupTimeout: githubapi.LiveTimeout,
 		polls: map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
-		live: newLookups(), queryFails: map[string]int{}, fixFailed: map[snowflake.ID]time.Time{}, filing: d.Filing,
+		live: newLookups(), queryFails: map[string]int{}, filed: filedRun{repos: map[int64]*filedRepo{}, aside: map[int64]time.Time{}},
+		fixFailed: map[snowflake.ID]time.Time{}, filing: d.Filing,
 	}
 	m.resolve = m.Lookup
 	return m
@@ -268,7 +272,8 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 // (without one the module requests nothing for the index and answers as if it were empty, §3) the
 // sync job every 30 s, the reply queue's workers
 // (references and hints; `actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
-// looks every 10 s for a reason to rebuild the map, and the fixes job every 30 s (ADR 0027). With no repositories a sync run requests
+// looks every 10 s for a reason to rebuild the map, and the fixes job every 30 s (ADR 0027), which
+// looks up what closed the issues members filed too. With no repositories a sync run requests
 // nothing either.
 func (m *Module) Jobs() []core.Job {
 	var jobs []core.Job
@@ -284,7 +289,7 @@ func (m *Module) Jobs() []core.Job {
 	jobs = append(jobs, core.Every("sync", func() time.Duration { return syncEvery }, m.sync), m.queue.Job())
 	if m.catalogSrc != nil {
 		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun),
-			core.Every("fixes", func() time.Duration { return fixesTick }, m.runFixes))
+			core.Every("fixes", func() time.Duration { return fixesTick }, m.fixesJob))
 	}
 	return jobs
 }
@@ -364,6 +369,7 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	reposHealth(h, s.Repositories, &in, now)
 	h.Technical(msgHealthGivenUp(), int64(m.live.givenUpCount()))
 	m.fixesHealth(ctx, s, h)
+	m.filedHealth(h)
 	if !s.References && s.Hints == HintsOff && !m.fixing(s) {
 		return
 	}

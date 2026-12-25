@@ -29,7 +29,7 @@ func (q *Queries) AcceptRevocation(ctx context.Context, db DBTX, arg AcceptRevoc
 const blankMemberFiled = `-- name: BlankMemberFiled :exec
 UPDATE github_filings
 SET user_id = 0, title = '', body = NULL, repeat_hash = '', told = CASE told WHEN '' THEN 'failed' ELSE told END,
-    tell_at = NULL, logged = true
+    tell_at = NULL, logged = true, fixed_at = NULL, closing_asked = NULL
 WHERE user_id = $1
 `
 
@@ -188,6 +188,25 @@ WHERE guild_id = $1
 
 func (q *Queries) CountDrafts(ctx context.Context, db DBTX, guildID int64) (int64, error) {
 	row := db.QueryRow(ctx, countDrafts, guildID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countFixed = `-- name: CountFixed :one
+SELECT count(*)
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND fixed_at IS NOT NULL AND removed_at IS NULL
+`
+
+type CountFixedParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+// How many issues the member filed a merged change closed. One staff removed doesn't count.
+func (q *Queries) CountFixed(ctx context.Context, db DBTX, arg CountFixedParams) (int64, error) {
+	row := db.QueryRow(ctx, countFixed, arg.GuildID, arg.UserID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -666,6 +685,22 @@ type FinishRevocationParams struct {
 
 func (q *Queries) FinishRevocation(ctx context.Context, db DBTX, arg FinishRevocationParams) error {
 	_, err := db.Exec(ctx, finishRevocation, arg.GuildID, arg.State, arg.FinishedAt)
+	return err
+}
+
+const forgetReopened = `-- name: ForgetReopened :exec
+UPDATE github_filings f
+SET fixed_at = NULL, closing_asked = NULL
+FROM github_repos r
+JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo
+WHERE f.guild_id = $1 AND f.closing_asked IS NOT NULL AND r.guild_id = f.guild_id AND r.repo_id = f.repo_id
+  AND r.state IN ('ok', 'renamed') AND i.number = f.issue AND NOT (i.state = 'closed' AND i.state_reason = 'completed')
+`
+
+// Filed issues the index has as open again, or as closed for another reason, are not fixed. One the index
+// doesn't hold keeps what it had.
+func (q *Queries) ForgetReopened(ctx context.Context, db DBTX, guildID int64) error {
+	_, err := db.Exec(ctx, forgetReopened, guildID)
 	return err
 }
 
@@ -2004,6 +2039,33 @@ func (q *Queries) SetAccountState(ctx context.Context, db DBTX, arg SetAccountSt
 	return result.RowsAffected(), nil
 }
 
+const setClosings = `-- name: SetClosings :exec
+UPDATE github_filings f
+SET closing_asked = b.closing, fixed_at = CASE WHEN c.fixed THEN b.closing END
+FROM unnest($2::bigint[]) WITH ORDINALITY AS a (number, n)
+JOIN unnest($3::timestamptz[]) WITH ORDINALITY AS b (closing, n) ON b.n = a.n
+JOIN unnest($4::boolean[]) WITH ORDINALITY AS c (fixed, n) ON c.n = a.n
+WHERE f.guild_id = $1 AND f.number = a.number AND f.user_id <> 0
+`
+
+type SetClosingsParams struct {
+	GuildID  int64
+	Numbers  []int64
+	Closings []time.Time
+	Fixed    []bool
+}
+
+// What closed the filings numbers[i] at closings[i]. One whose member's data was deleted meanwhile stays as it is.
+func (q *Queries) SetClosings(ctx context.Context, db DBTX, arg SetClosingsParams) error {
+	_, err := db.Exec(ctx, setClosings,
+		arg.GuildID,
+		arg.Numbers,
+		arg.Closings,
+		arg.Fixed,
+	)
+	return err
+}
+
 const setComment = `-- name: SetComment :exec
 UPDATE github_filings
 SET comment = $3
@@ -2199,6 +2261,70 @@ func (q *Queries) TellLater(ctx context.Context, db DBTX, arg TellLaterParams) e
 		arg.Finished,
 	)
 	return err
+}
+
+const unaskedClosings = `-- name: UnaskedClosings :many
+SELECT f.number, f.issue::integer AS issue, f.repo_id, coalesce(nullif(r.full_name, ''), r.repo)::text AS repo,
+       i.closed_at::timestamptz AS closed_at
+FROM github_filings f
+JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo_id = f.repo_id AND r.state IN ('ok', 'renamed')
+JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo AND i.number = f.issue
+WHERE f.guild_id = $1 AND f.status = 'filed' AND f.removed_at IS NULL AND f.user_id <> 0
+  AND i.state = 'closed' AND i.state_reason = 'completed' AND i.closed_at IS NOT NULL
+  AND f.closing_asked IS DISTINCT FROM i.closed_at
+  AND f.repo_id <> ALL($2::bigint[]) AND f.number <> ALL($3::bigint[])
+ORDER BY f.repo_id > $4::bigint DESC, f.repo_id, i.closed_at DESC, f.number
+LIMIT $5
+`
+
+type UnaskedClosingsParams struct {
+	GuildID     int64
+	SkipRepos   []int64
+	SkipNumbers []int64
+	AfterRepo   int64
+	MaxRows     int32
+}
+
+type UnaskedClosingsRow struct {
+	Number   int64
+	Issue    int32
+	RepoID   int64
+	Repo     string
+	ClosedAt time.Time
+}
+
+// Filed issues closed as completed whose closing GitHub wasn't asked about: repository after_repo's after all
+// others', a repository's together, its newest closing first. Without the repositories skip_repos and the filings skip_numbers.
+func (q *Queries) UnaskedClosings(ctx context.Context, db DBTX, arg UnaskedClosingsParams) ([]UnaskedClosingsRow, error) {
+	rows, err := db.Query(ctx, unaskedClosings,
+		arg.GuildID,
+		arg.SkipRepos,
+		arg.SkipNumbers,
+		arg.AfterRepo,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnaskedClosingsRow
+	for rows.Next() {
+		var i UnaskedClosingsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Issue,
+			&i.RepoID,
+			&i.Repo,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const untold = `-- name: Untold :many

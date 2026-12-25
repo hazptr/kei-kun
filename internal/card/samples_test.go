@@ -77,6 +77,8 @@ func TestSamples(t *testing.T) {
 	badges("rank-zero", BackgroundGlow, 0x6d7cff)
 	badges("rank-idle-plain", BackgroundGlow, 0x6d7cff, all[0])
 	badges("rank-emoji", BackgroundAurora, 0xb5e33b, all[0])
+	badges("rank-typical", BackgroundWaves, 0x3498db, Badge{IconBug, "1 fixed", "1"})
+	badges("rank-idle", BackgroundRings, 0x6d7cff, Badge{IconClock, "2 years", "2"}, Badge{IconBug, "3 fixed", "3"})
 	badges("rank-first", BackgroundLines, 0xa66bff, Badge{IconClock, "10 years", "10"}, Badge{IconAnswer, "1,204 helped", "1,204"}, Badge{IconBug, "118 fixed", "118"})
 	badges("rank-long", BackgroundDots, 0xff6fb5, all...)
 	badges("rank-cjk", BackgroundWaves, 0x14b8a6, Badge{IconClock, "3 ans sur le serveur", "3"}, Badge{IconAnswer, "1 204 personnes aidées", "1 204"}, Badge{IconBug, "18 corrigés", "18"})

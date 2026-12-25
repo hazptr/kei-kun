@@ -1,4 +1,4 @@
-en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this week, 2 years, role Regular
+en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this week, 2 years, 3 fixed, role Regular
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -18,6 +18,11 @@ en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this we
       "Icon": 0,
       "Words": "2 years",
       "Number": "2"
+    },
+    {
+      "Icon": 2,
+      "Words": "3 fixed",
+      "Number": "3"
     }
   ]
 }
@@ -38,7 +43,7 @@ en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 40 XP t
   "RoleColor": 0,
   "Badges": null
 }
-en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP this week, 1 year
+en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP this week, 1 fixed
 {
   "Name": "top",
   "Username": "top",
@@ -55,8 +60,8 @@ en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP thi
   "RoleColor": 0,
   "Badges": [
     {
-      "Icon": 0,
-      "Words": "1 year",
+      "Icon": 2,
+      "Words": "1 fixed",
       "Number": "1"
     }
   ]
@@ -78,7 +83,7 @@ en idle: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
   "RoleColor": 3066993,
   "Badges": null
 }
-en-XA ⟦⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦240 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦2 ýéåŕŝ⟧⟧, ŕöļé Regular⟧
+en-XA ⟦⟦⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦240 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦2 ýéåŕŝ⟧⟧, ⟦3 ƒîẋéð⟧⟧, ŕöļé Regular⟧
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -98,6 +103,11 @@ en-XA ⟦⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, �
       "Icon": 0,
       "Words": "⟦2 ýéåŕŝ⟧",
       "Number": "⟦2⟧"
+    },
+    {
+      "Icon": 2,
+      "Words": "⟦3 ƒîẋéð⟧",
+      "Number": "⟦3⟧"
     }
   ]
 }
@@ -118,7 +128,7 @@ en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ
   "RoleColor": 0,
   "Badges": null
 }
-en-XA ⟦⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦1 ýéåŕ⟧⟧
+en-XA ⟦⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧⟧, ⟦1 ƒîẋéð⟧⟧
 {
   "Name": "top",
   "Username": "top",
@@ -135,8 +145,8 @@ en-XA ⟦⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1�
   "RoleColor": 0,
   "Badges": [
     {
-      "Icon": 0,
-      "Words": "⟦1 ýéåŕ⟧",
+      "Icon": 2,
+      "Words": "⟦1 ƒîẋéð⟧",
       "Number": "⟦1⟧"
     }
   ]

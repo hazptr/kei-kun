@@ -66,9 +66,9 @@ func memberRows() []memberRow {
 			({g}, {id}, 'GET', '/auth/callback', 303, 'Sign-in refused', now()), ({g}, 7, 'POST', '/api/s/mod/members/{user}/ban', 200, 'Case 4: ban {id}.', now())`},
 		{table: "github_drafts", sql: `(guild_id, user_id, id, repo_id, file, title, answers, updated_at) VALUES ({g}, {id}, 'd{k}', 1, 'f', '{name}', '{"a": "{name}"}', now())`},
 		{table: "github_filings", sql: `(guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title, body, labels, assignees, issue_type,
-				mark, repeat_hash, submitted_at, next_at, status, issue, finished_at)
+				mark, repeat_hash, submitted_at, next_at, status, issue, finished_at, fixed_at)
 			SELECT {g}, {k} * 10 + n, '{k}' || n, {id}, 1, 'a/b', 'f', 'f', 1, '{name}', 'by {name}', '{}', '{}', '', substr('\x{file}'::bytea, n, 16), '\x{file}', now(), now(),
-				status, CASE status WHEN 'filed' THEN {k} END, CASE WHEN status <> 'queued' THEN now() END
+				status, CASE status WHEN 'filed' THEN {k} END, CASE WHEN status <> 'queued' THEN now() END, CASE status WHEN 'filed' THEN now() END
 			FROM (VALUES (1, 'filed'), (2, 'queued'), (3, 'failed')) f (n, status)`},
 		{table: "github_filing_blocks", sql: `(guild_id, user_id, reason, blocked_by, blocked_at) VALUES ({g}, {id}, '{name}', 7, now())`, stays: []string{"user_id", "reason"}},
 		{table: "github_mentions", sql: `(guild_id, repo, number, channel_id, created_at, mentioned_at, pinged_id) VALUES ({k}, 'a/b', {k}, 5, now(), now(), {id})`},

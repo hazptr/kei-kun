@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -58,6 +59,8 @@ type RankView struct {
 	RoleColor int
 	// Years is how many full years the member has been in the server: 0 in the first, and when that isn't known.
 	Years int
+	// Fixed is how many issues the member filed were fixed; rankFile adds it, the member page doesn't show it.
+	Fixed int
 	// Style is the look the member picked, as stored: what they have of it at Level is drawn.
 	Style style
 }
@@ -237,7 +240,7 @@ func (m *Module) rankCard(ctx context.Context, p *i18n.Printer, v RankView, who 
 	return discord.MessageUpdate{Files: []*discord.File{f}, Components: &[]discord.LayoutComponent{styleButton(p)}}, nil
 }
 
-// rankFile is v's card, with who's reward role.
+// rankFile is v's card, with who's reward role and fixed issues.
 func (m *Module) rankFile(ctx context.Context, p *i18n.Printer, v RankView, who *rankMember) (*discord.File, error) {
 	rewards, err := m.roles.rewards(ctx)
 	if err != nil {
@@ -246,7 +249,21 @@ func (m *Module) rankFile(ctx context.Context, p *i18n.Printer, v RankView, who 
 	if role, ok := m.rewardHeld(rewards, who.roles); ok {
 		v.Role, v.RoleColor = role.Name, role.Color
 	}
+	v.Fixed = m.fixedOf(ctx, who.person.ID)
 	return m.cards.rank(ctx, p, &v)
+}
+
+// fixedOf is how many issues member filed were fixed; 0 when that can't be read in time, as another feature's
+// number is no reason to go without a card.
+func (m *Module) fixedOf(ctx context.Context, member snowflake.ID) int {
+	bound, cancel := db.Bound(ctx)
+	defer cancel()
+	n, err := m.fixed(bound, member)
+	if err != nil {
+		m.log.WarnContext(ctx, "count fixed issues", slog.Uint64("member", uint64(member)), slog.Any("err", err))
+		return 0
+	}
+	return n
 }
 
 // rewardHeld is the reward role of the highest level among held, the higher role where a level has

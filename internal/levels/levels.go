@@ -144,6 +144,7 @@ type Module struct {
 	cardTimeout time.Duration
 	cards       *cards
 	people      namer
+	fixed       fixedCounter
 	// styles keeps the looks members pick for their own cards (style.go).
 	styles     styleDB
 	styleTurns styleTurns
@@ -232,6 +233,9 @@ type shadowLog interface {
 	Record(ctx context.Context, e shadowlog.Entry)
 }
 
+// fixedCounter counts the issues member filed that a merged change closed.
+type fixedCounter func(ctx context.Context, member snowflake.ID) (int, error)
+
 // Deps are what the module works with.
 type Deps struct {
 	Settings core.Source[Settings]
@@ -260,6 +264,8 @@ type Deps struct {
 	Draw    cardDrawer
 	Avatars avatarSource
 	Look    lookStore
+	// Fixed is how many issues a member filed were fixed: the badge on their card.
+	Fixed fixedCounter
 	// PostHere posts a member's private card in the channel when they ask for it.
 	PostHere *posthere.Service
 	// CardTimeout replaces cardTimeout when set: a test that draws many at once under -race needs longer.
@@ -311,7 +317,7 @@ func newModule(d deps) *Module {
 		rankDB: d.rank, board: d.board, postHere: d.PostHere.Poster("levels", "/post", posthere.Options{}),
 		cards:       &cards{draw: d.Draw, look: d.Look, avatars: d.Avatars},
 		cardTimeout: cmp.Or(d.CardTimeout, cardTimeout), wouldLog: d.Would, people: d.People, previews: semaphore.NewWeighted(1),
-		styles: d.styles, styleTurns: newStyleTurns(),
+		styles: d.styles, styleTurns: newStyleTurns(), fixed: d.Fixed,
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)

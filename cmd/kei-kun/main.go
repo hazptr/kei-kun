@@ -701,7 +701,11 @@ func levelsModule(fb *featureBuild, d featureDeps) built {
 		return levels.New(levels.Deps{
 			Settings: d.set.levels.src, Shared: d.set.shared.src, Access: d.acc, Pool: d.pool, GuildID: d.guild, Caches: d.client.Caches, Members: d.members,
 			REST: out.rest, Self: botSelf{d.client}, Posts: out.posts, Locales: d.pick, Global: d.global, Would: d.shadow.For("levels"),
-			People: d.ppl, PostHere: d.postHere, Draw: d.cards.draw, Avatars: d.cards.avatars, Look: d.cards.look, Now: time.Now, Log: d.log,
+			People: d.ppl, PostHere: d.postHere, Draw: d.cards.draw, Avatars: d.cards.avatars, Look: d.cards.look,
+			Fixed: func(ctx context.Context, member snowflake.ID) (int, error) {
+				return filing.CountFixed(ctx, d.pool, d.guild, member)
+			},
+			Now: time.Now, Log: d.log,
 		})
 	})
 }

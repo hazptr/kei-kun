@@ -681,7 +681,7 @@
   },
   "health.fixed_query": "GitHub query failing",
   "@health.fixed_query": {
-    "description": "Health problem of fixed replies: GitHub doesn't answer what closed an issue."
+    "description": "Health problem of fix notices, or of a repository whose issues members filed: GitHub doesn't answer what closed an issue."
   },
   "health.replies": "Replies",
   "@health.replies": {

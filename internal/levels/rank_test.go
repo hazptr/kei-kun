@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -159,19 +160,19 @@ func (e *rankEnv) slash(payload string, fail bool) answered {
 }
 
 // TestRankGolden: a rank card's texts and description in en and en-XA, against testdata/rank.golden
-// (GOLDEN_UPDATE=1 rewrites it): ranked with a role and a badge, not ranked at level 0, at the cap, and with
+// (GOLDEN_UPDATE=1 rewrites it): ranked with a role and two badges, not ranked at level 0, at the cap, and with
 // no XP this week, which isn't shown.
 func TestRankGolden(t *testing.T) {
 	t.Parallel()
 	views := []RankView{
 		{
 			Member: member1, Name: "Some *One*", Username: "someone", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
-			Rank: 2, Week: 240, Years: 2, Role: "Regular", RoleColor: 0x2ecc71,
+			Rank: 2, Week: 240, Years: 2, Fixed: 3, Role: "Regular", RoleColor: 0x2ecc71,
 		},
 		{Member: member2, Name: "# plain\nname", Username: "plain", Level: 0, XP: 40, Into: 40, Need: Need(0), Week: 40},
 		{
 			Member: member3, Name: "top", Username: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel),
-			Need: Need(MaxLevel), Rank: 1, Week: 12_345, Years: 1,
+			Need: Need(MaxLevel), Rank: 1, Week: 12_345, Fixed: 1,
 		},
 		{
 			Member: member4, Name: "idle", Username: "idle", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
@@ -519,6 +520,59 @@ func TestRankYears(t *testing.T) {
 	if y := h.m.rankView(&who, storedRank{}, h.m.thisWeek()).Years; y != 2 {
 		t.Errorf("no row yet: %d years, want 2", y)
 	}
+}
+
+// TestRankFixed: the badge is after the years, for the member the card is of, on every card there is, also for one who
+// left; none at 0. Without a count, failing or hanging, the card comes without it, after
+// 2 s.
+func TestRankFixed(t *testing.T) {
+	t.Parallel()
+	clk := newClock()
+	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h.db.setXP(member1, 300)
+	h.db.setXP(member2, 200)
+	h.reports.fixed = map[snowflake.ID]int{member1: 1204}
+	e := newRankEnv(t, h)
+	check := func(name string, a answered, icons []card.Icon, words, alt string) {
+		t.Helper()
+		row := rankOf(t, a).Badges
+		got, all := "", make([]card.Icon, len(row))
+		for i, b := range row {
+			got += b.Words + "/" + b.Number + ";"
+			all[i] = b.Icon
+		}
+		if got != words || !slices.Equal(all, icons) || !strings.Contains(a.alt, alt) {
+			t.Errorf("%s: badges %q %v, described %q; want %q %v, %q", name, got, all, a.alt, words, icons, alt)
+		}
+	}
+	bug, both := []card.Icon{card.IconBug}, []card.Icon{card.IconClock, card.IconBug}
+	joined := clk.now().AddDate(-2, 0, -1)
+	mine := rankCall{by: member1, perms: permSend}
+	check("own", e.run(mine), bug, "1,204 fixed/1,204;", ", 1,204 fixed")
+	mine.joined = joined.Format(`"` + time.RFC3339 + `"`)
+	check("with years", e.run(mine), both, "2 years/2;1,204 fixed/1,204;", ", 2 years, 1,204 fixed")
+	check("none", e.run(rankCall{by: member2, perms: permSend}), nil, "", "")
+	check("who left", e.run(rankCall{by: member2, perms: permSend, target: member1}), bug, "1,204 fixed/1,204;", ", 1,204 fixed")
+	a, _ := e.press(boardPress{by: member2, id: "/levels/lb-member", pick: member1.String()})
+	check("under a leaderboard", a, bug, "1,204 fixed/1,204;", ", 1,204 fixed")
+	a, _ = e.press(boardPress{by: member1, id: "/levels/style"})
+	check("Style", a, bug, "1,204 fixed/1,204;", ", 1,204 fixed")
+
+	h.reports.err = errors.New("down")
+	check("failing", e.run(mine), []card.Icon{card.IconClock}, "2 years/2;", ", 2 years")
+	if n := h.logs.count(slog.LevelWarn, "count fixed issues"); n != 1 {
+		t.Errorf("%d warnings, want 1", n)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		m := &Module{log: slog.New(slog.DiscardHandler), fixed: func(ctx context.Context, _ snowflake.ID) (int, error) {
+			<-ctx.Done()
+			return 0, ctx.Err()
+		}}
+		start := time.Now()
+		if n := m.fixedOf(t.Context(), member1); n != 0 || time.Since(start) != db.HandlerTimeout {
+			t.Errorf("a hanging count: %d after %v, want 0 after %v", n, time.Since(start), db.HandlerTimeout)
+		}
+	})
 }
 
 // TestRankViewKeepsMember: building the view leaves the interaction's member as it was.

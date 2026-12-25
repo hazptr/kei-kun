@@ -213,6 +213,15 @@ func msgCardAltWeek(card, week core.Msg) core.Msg {
 	}
 }
 
+// msgCardFixed: "{count, plural, one {# fixed} other {# fixed}}"
+func msgCardFixed(count int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.fixed",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {# fixed} other {# fixed}}",
+	}
+}
+
 // msgCardInto: "{into, number} / {need, number} XP"
 func msgCardInto(into, need int) core.Msg {
 	return core.Msg{

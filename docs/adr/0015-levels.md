@@ -219,6 +219,9 @@ The drawing, the avatars and the look are shared packages, one of each for the w
   it no longer holds.
 - **Years count from the date Discord gives with the member**, not from one the bot keeps: who comes back starts again, and
   without a date there is no badge rather than a guess.
+- **Fixed counts what a change closed**, as fixed replies do ([ADR 0027](0027-fixed-replies.md) §1), not GitHub's "completed", which is also
+  the default when closing by hand. The GitHub module stores it with the filing; `main` hands levels the function that counts a
+  member's, so neither feature knows the other and a card never asks GitHub.
 - **No badge, no row**: most cards stay as they were. The row's words give way to numbers together, so its pills look alike in
   every language.
 

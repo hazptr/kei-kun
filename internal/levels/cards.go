@@ -113,6 +113,9 @@ func badgesOf(v *RankView) []badge {
 	if v.Years > 0 {
 		out = append(out, badge{icon: card.IconClock, words: msgCardYears(v.Years), number: msgCardNumber(v.Years)})
 	}
+	if v.Fixed > 0 {
+		out = append(out, badge{icon: card.IconBug, words: msgCardFixed(v.Fixed), number: msgCardNumber(v.Fixed)})
+	}
 	return out
 }
 

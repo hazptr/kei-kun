@@ -811,6 +811,41 @@ state, extensions and channels (one the viewer can't see as its ID); filters `st
 repositories, without a repository with `match` on, from a repository's third failed query in a row while it has closings to ask about, and for a channel
 without permissions.
 
+## Fixed reports
+
+Which of the issues [members filed](filing.md) were fixed, for the badge on their [rank card](levels.md#badges) (`filed.go`). It is a
+step of the job `fixes`, whether fixed replies are on, off or in Shadow, so it needs a token; the repository's `match` and `skip_labels` don't matter.
+
+| The filed issue | |
+|---|---|
+| closed as completed, by a merged pull request or a commit | fixed, however long ago it was filed or closed |
+| closed as completed by hand or by a pull request that wasn't merged, as not planned or as a duplicate | not fixed |
+| open again | not fixed, until it is fixed again |
+| removed by staff | doesn't count |
+| not in the index: its repository was removed from `repositories` or isn't readable any more, or the backfill's cap left it out | keeps what it had |
+
+**Requests**: one GraphQL query answers for up to 20 closings of one repository, and each closing is asked about once. At most one goes out
+every 2 minutes, the repositories in turn, the newest closing first. So the first look at 1,000 closed filings takes 50 queries over
+1 h 40 min, and a day after that about one per filed issue closed that day, none on a day without. They count against GitHub's GraphQL limit, which is
+apart from the index's, and stop below 500 remaining.
+
+**An answer that is behind the index** (the issue still open, or its closing before the last) isn't stored in the first hour after the
+closing: it is asked about again at the next look, 30 times at most. After that what GitHub says counts.
+
+**When a query fails** the numbers stay and the closings wait, as they do while the token is rejected or the limit is reached:
+
+- One issue GitHub answers with an error for fails the whole query. The next one asks about half as many, down to one; after an answer about twice as many.
+- A closing that fails alone 3 times is set aside for a day, or until a restart, and logged; 12 times when GitHub gives the query no answer at all, as
+  a `5xx`. One bad issue takes at most 20 requests a day, and the others of its
+  repository are counted within the hour, after `5xx` answers some two hours.
+- After 8 failures in a row the wait for that repository doubles, up to an hour: one for which every query fails takes at most 40 requests a day.
+- A refusal for a rate limit that names no time counts as the repository's failure, too. One that names a time, and the wait after either,
+  counts as none: the look is made when the wait is over, before the fixed replies' queries, so neither keeps the other waiting.
+- Other repositories go on. From the third failure in a row health names the repository (`GitHub query failing`).
+
+What came of it is in `github_filings`: `closing_asked`, the closing GitHub was asked about, and `fixed_at`, the same when a change closed the
+issue (migration `00085_filings_fixed.sql`). *Delete data* empties both.
+
 ## Search
 
 `/issue search` (`search.go`, ADR 0011 §7) is open to everyone, guild only, and reads the index alone:

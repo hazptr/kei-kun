@@ -450,6 +450,46 @@ SELECT EXISTS (
     JOIN github_filings o ON o.guild_id = f.guild_id AND o.repeat_hash = f.repeat_hash AND o.number <> f.number
     WHERE f.guild_id = $1 AND f.number = $2 AND coalesce(o.retried_at, o.submitted_at) > LEAST(sqlc.arg(since)::timestamptz, f.submitted_at) AND o.status NOT IN ('failed', 'expired', 'rejected'));
 
+-- name: CountFixed :one
+-- How many issues the member filed a merged change closed. One staff removed doesn't count.
+SELECT count(*)
+FROM github_filings
+WHERE guild_id = $1 AND user_id = $2 AND fixed_at IS NOT NULL AND removed_at IS NULL;
+
+-- name: ForgetReopened :exec
+-- Filed issues the index has as open again, or as closed for another reason, are not fixed. One the index
+-- doesn't hold keeps what it had.
+UPDATE github_filings f
+SET fixed_at = NULL, closing_asked = NULL
+FROM github_repos r
+JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo
+WHERE f.guild_id = $1 AND f.closing_asked IS NOT NULL AND r.guild_id = f.guild_id AND r.repo_id = f.repo_id
+  AND r.state IN ('ok', 'renamed') AND i.number = f.issue AND NOT (i.state = 'closed' AND i.state_reason = 'completed');
+
+-- name: UnaskedClosings :many
+-- Filed issues closed as completed whose closing GitHub wasn't asked about: repository after_repo's after all
+-- others', a repository's together, its newest closing first. Without the repositories skip_repos and the filings skip_numbers.
+SELECT f.number, f.issue::integer AS issue, f.repo_id, coalesce(nullif(r.full_name, ''), r.repo)::text AS repo,
+       i.closed_at::timestamptz AS closed_at
+FROM github_filings f
+JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo_id = f.repo_id AND r.state IN ('ok', 'renamed')
+JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo AND i.number = f.issue
+WHERE f.guild_id = $1 AND f.status = 'filed' AND f.removed_at IS NULL AND f.user_id <> 0
+  AND i.state = 'closed' AND i.state_reason = 'completed' AND i.closed_at IS NOT NULL
+  AND f.closing_asked IS DISTINCT FROM i.closed_at
+  AND f.repo_id <> ALL(sqlc.arg(skip_repos)::bigint[]) AND f.number <> ALL(sqlc.arg(skip_numbers)::bigint[])
+ORDER BY f.repo_id > sqlc.arg(after_repo)::bigint DESC, f.repo_id, i.closed_at DESC, f.number
+LIMIT sqlc.arg(max_rows);
+
+-- name: SetClosings :exec
+-- What closed the filings numbers[i] at closings[i]. One whose member's data was deleted meanwhile stays as it is.
+UPDATE github_filings f
+SET closing_asked = b.closing, fixed_at = CASE WHEN c.fixed THEN b.closing END
+FROM unnest(sqlc.arg(numbers)::bigint[]) WITH ORDINALITY AS a (number, n)
+JOIN unnest(sqlc.arg(closings)::timestamptz[]) WITH ORDINALITY AS b (closing, n) ON b.n = a.n
+JOIN unnest(sqlc.arg(fixed)::boolean[]) WITH ORDINALITY AS c (fixed, n) ON c.n = a.n
+WHERE f.guild_id = $1 AND f.number = a.number AND f.user_id <> 0;
+
 -- name: IsBlocked :one
 SELECT EXISTS (
     SELECT FROM github_filing_blocks
@@ -491,7 +531,7 @@ DELETE FROM github_filings WHERE user_id = sqlc.arg(user_id) AND status <> 'file
 -- is told of it any more.
 UPDATE github_filings
 SET user_id = 0, title = '', body = NULL, repeat_hash = '', told = CASE told WHEN '' THEN 'failed' ELSE told END,
-    tell_at = NULL, logged = true
+    tell_at = NULL, logged = true, fixed_at = NULL, closing_asked = NULL
 WHERE user_id = sqlc.arg(user_id);
 
 -- name: DeleteMemberBlocks :exec

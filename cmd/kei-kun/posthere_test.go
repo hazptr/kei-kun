@@ -120,6 +120,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 			Settings: core.Fixed(lv), Shared: core.Fixed(core.Shared{Locale: "en"}), Access: acc, Pool: pool, GuildID: guild,
 			Caches: client.Caches, REST: client.Rest, Self: client, Locales: pick, Would: &shadowlogtest.Log{}, People: ppl,
 			Draw: cards.draw, Avatars: cards.avatars, Look: cards.look, PostHere: posts, CardTimeout: drawTime, Now: now, Log: log,
+			Fixed: func(context.Context, snowflake.ID) (int, error) { return 0, nil },
 		})},
 		noJobs{github.New(github.Deps{
 			Settings: core.Fixed(gh), Pool: pool, GuildID: guild, Token: "tok", Issues: extissues.New(),
@@ -253,6 +254,42 @@ func TestPostHereWired(t *testing.T) {
 			t.Errorf("%s elsewhere refused: %q", module, text)
 		}
 	}
+}
+
+// TestFixedBadgeWired: the bot built for real counts a member's fixed issues on their card with GitHub Off.
+func TestFixedBadgeWired(t *testing.T) {
+	t.Parallel()
+	s := startModesHost(t, map[string]core.Mode{"levels": core.ModeOn}, defaultSettings(), nil)
+	t.Cleanup(func() {
+		if err := s.h.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	guild := discordtest.GuildID
+	if _, err := s.pool.Exec(t.Context(), `INSERT INTO xp (guild_id, user_id, xp, messages) VALUES ($1, $2, 300, 9)`, db.ID64(guild), db.ID64(shadowMember)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(t.Context(), `INSERT INTO github_filings (guild_id, number, draft_id, user_id, repo_id, repo, file, form, account_id, title,
+			labels, assignees, issue_type, mark, repeat_hash, submitted_at, next_at, status, issue, finished_at, fixed_at, closing_asked)
+		VALUES ($1, 1, 'd', $2, 1, 'a/b', 'f.yml', 'Form', 1, 'Title', '{}', '{}', '', decode(md5('1'), 'hex'), '', now(), now(), 'filed', 1, now(), now(), now())`,
+		db.ID64(guild), db.ID64(shadowMember)); err != nil {
+		t.Fatal(err)
+	}
+	ev, _ := discordtest.Slash(s.client, fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d",
+		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d","locale":"en-US",
+		"member":{"user":{"id":"%d","username":"user"},"roles":[],"joined_at":null,"permissions":"%d"},"data":{"type":1,"id":"4","name":"rank"}}`,
+		guild, shadowChat, guild, postheretest.CanWrite, shadowMember, postheretest.CanWrite))
+	s.h.OnEvent(ev)
+	for range 6000 {
+		if edits := s.rest.Edits(); len(edits) > 0 {
+			if len(edits[0].Files) != 1 || !strings.Contains(edits[0].Files[0].Description, ", 1 fixed") {
+				t.Errorf("answer = %+v, want a card with the badge", edits[0])
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("/rank was never answered")
 }
 
 // base36 is id as custom IDs carry it.

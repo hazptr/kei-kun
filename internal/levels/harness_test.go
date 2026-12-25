@@ -771,6 +771,7 @@ type harness struct {
 	people  *fakePeople
 	avatars *fakeAvatars
 	listing fakeListing
+	reports fakeReports
 }
 
 // fakeGlobal is the global rate limit, its reset set by the test.
@@ -859,13 +860,23 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
 			GuildID: discordtest.GuildID, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
-			Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: h.cards,
+			Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: h.cards, Fixed: h.reports.count,
 			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
 		},
 		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, styles: h.db, imports: noImports{},
 		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
+}
+
+// fakeReports is how many issues each member filed that were fixed, and the error of asking.
+type fakeReports struct {
+	fixed map[snowflake.ID]int
+	err   error
+}
+
+func (f *fakeReports) count(_ context.Context, member snowflake.ID) (int, error) {
+	return f.fixed[member], f.err
 }
 
 // fakeListing says that the member list has been read, unless unread is set.

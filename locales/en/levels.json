@@ -710,6 +710,15 @@
       }
     }
   },
+  "card.fixed": "{count, plural, one {# fixed} other {# fixed}}",
+  "@card.fixed": {
+    "description": "Level card image (/rank answers with a picture): badge under the card, beside a bug: how many of the issues the member filed on GitHub with the bot were fixed. Keep it short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "card.alt_badge": "{card}, {badge}",
   "@card.alt_badge": {
     "description": "Text description of the rank card image of a member with a badge, once per badge: card is the description without it, badge the badge's text ('2 years').",

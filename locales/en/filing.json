@@ -1118,13 +1118,13 @@
     "description": "Public privacy page, table of what is kept, column How long: how long the text of a filed issue is kept.",
     "placeholders": { "time": { "type": "Duration", "format": "long" } }
   },
-  "privacy.filed.what": "That you filed an issue: when, its title, what became of it, and which staff acted on it",
+  "privacy.filed.what": "That you filed an issue: when, its title, what became of it, whether it was fixed, and which staff acted on it",
   "@privacy.filed.what": {
     "description": "Public privacy page, table of what is kept, column What."
   },
-  "privacy.filed.why": "To follow up, and against abuse",
+  "privacy.filed.why": "To follow up, against abuse, and for a badge",
   "@privacy.filed.why": {
-    "description": "Public privacy page, table of what is kept, column Why: that you filed an issue: when, its title, what became of it, and which staff acted on it."
+    "description": "Public privacy page, table of what is kept, column Why: that you filed an issue: when, its title, what became of it, whether it was fixed, and which staff acted on it."
   },
   "privacy.filed_staff.what": "Issues members filed: who sent again, closed or removed one",
   "@privacy.filed_staff.what": {

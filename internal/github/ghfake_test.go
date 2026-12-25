@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -56,6 +57,9 @@ type ghItem struct {
 	// time, zero: updated.
 	reason, closer string
 	eventAt        time.Time
+	// shown is what the closing query still has of the issue; nil: as it is. broken: it answers with an error.
+	shown  *ghItem
+	broken bool
 }
 
 // ghRepo is a repository of the fake GitHub.
@@ -80,8 +84,9 @@ type ghFake struct {
 	reqs   []*url.URL
 	// unchanged counts the lists answered 304: asked for with the ETag they still have.
 	unchanged int
-	// queries counts the GraphQL queries.
+	// queries counts the GraphQL queries, asked are the issues of each.
 	queries int
+	asked   [][]int
 	// hook, when set, runs first for every request outside the lock; true: the request was
 	// answered (or abandoned) by it.
 	hook func(w http.ResponseWriter, r *http.Request) bool
@@ -236,16 +241,24 @@ func (g *ghFake) graphql(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"databaseId": repo.id}
 	var errs []any
+	var asked []int
 	for _, a := range askedIssue.FindAllStringSubmatch(q.Query, -1) {
 		n, _ := strconv.Atoi(a[2])
+		asked = append(asked, n)
 		it := repo.items[n]
 		if it == nil {
 			data["i"+a[1]] = nil
 			errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []any{"repository", "i" + a[1]}})
 			continue
 		}
-		data["i"+a[1]] = closedWire(it)
+		if it.broken {
+			data["i"+a[1]] = nil
+			errs = append(errs, map[string]any{"type": "INTERNAL", "path": []any{"repository", "i" + a[1]}})
+			continue
+		}
+		data["i"+a[1]] = closedWire(cmp.Or(it.shown, it))
 	}
+	g.asked = append(g.asked, asked)
 	out := map[string]any{"data": map[string]any{"repository": data}}
 	if errs != nil {
 		out["errors"] = errs

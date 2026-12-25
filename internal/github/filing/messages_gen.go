@@ -991,19 +991,19 @@ func msgPrivacyDraftWhy() core.Msg {
 	}
 }
 
-// msgPrivacyFiledWhat: "That you filed an issue: when, its title, what became of it, and which staff acted on it"
+// msgPrivacyFiledWhat: "That you filed an issue: when, its title, what became of it, whether it was fixed, and which staff acted on it"
 func msgPrivacyFiledWhat() core.Msg {
 	return core.Msg{
 		ID:      "filing.privacy.filed.what",
-		Pattern: "That you filed an issue: when, its title, what became of it, and which staff acted on it",
+		Pattern: "That you filed an issue: when, its title, what became of it, whether it was fixed, and which staff acted on it",
 	}
 }
 
-// msgPrivacyFiledWhy: "To follow up, and against abuse"
+// msgPrivacyFiledWhy: "To follow up, against abuse, and for a badge"
 func msgPrivacyFiledWhy() core.Msg {
 	return core.Msg{
 		ID:      "filing.privacy.filed.why",
-		Pattern: "To follow up, and against abuse",
+		Pattern: "To follow up, against abuse, and for a badge",
 	}
 }
 

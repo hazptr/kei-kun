@@ -219,16 +219,17 @@ migrations, with the old version as `KEIKUN_VERSION` in `.env`,
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
+  for m in 00085_filings_fixed 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
     00076_extannounce_unread 00075_extindex_unread 00074_levels_unread 00073_antispam_unread 00072_modlog_unread 00070_member_events_names; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 84;' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 85;' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction. The columns `00072` to `00078` dropped come back empty or with the time of the rollback; no version shows them.
+`00085` takes back which filed issues were fixed, which GitHub is asked again after an upgrade.
 `00083` takes the votes on emoji with it, and the suggestions in them (a poll that runs stays on Discord, and its images stay
 emoji of the bot's application, `vote_…`, until deleted in the Developer Portal), `00082` the emoji members suggested, `00081` the looks members picked for their cards, and `00080` the weeks' XP; the
 XP in all stays. `00084` brings back the table of dismissed hints, empty. `00071` and `00079` have nothing to take back. A later upgrade migrates again.
