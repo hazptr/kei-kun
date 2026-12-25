@@ -14,11 +14,8 @@ anything; that it names exactly one linter is checked in review.
 
 ## Architecture first
 
-Before writing code for a feature or fix, check how it fits [architecture.md](architecture.md): which
-package owns it, which seams and shared types it uses, and whether it needs anything new from core.
-If it would be cleaner with an architecture change, don't work around it inside the feature and don't
-make the change on your own: write a proposal and get an [ADR](adr/README.md) decided first. Process:
-[development.md](development.md#architecture-check).
+Every feature or fix starts with the [architecture check](development.md#architecture-check). What needs an architecture change
+stops there until an [ADR](adr/README.md) decides it.
 
 ## Formatting
 
@@ -37,7 +34,7 @@ make the change on your own: write a proposal and get an [ADR](adr/README.md) de
   `discordfmt`). Never a grab-bag package: `util`, `common`, `helpers`, `shared`, `misc`, `types`, `lib`
   and the like are rejected (revive `package-naming`).
 - Don't repeat the package in the name: `antispam.Config`, not `antispam.AntispamConfig`.
-- Snowflake-typed values are `snowflake.ID`, never bare `uint64`, until they reach the database (`id64`).
+- Snowflake-typed values are `snowflake.ID`, never bare `uint64`, until they reach the database (`db.ID64`).
 
 ## Package layout and boundaries
 
@@ -87,7 +84,8 @@ type DiscordAPI interface { /* 60 methods */ }
   wrapped at our boundary. Lower-case messages, no trailing punctuation (revive `error-strings`), no
   "failed to" (review).
 - Errors from our own packages may be returned as they are only from packages that wrap everything they
-  return; `.golangci.yml` lists them (`ignore-package-globs`, today `internal/db`, `internal/cases` and `internal/logpost`). An error that comes
+  return; `.golangci.yml` lists them (`ignore-package-globs`, today `internal/db`, `internal/cases`, `internal/logpost`
+  and `internal/secrets`). An error that comes
   through an interface is wrapped at the call site, because the interface hides what produced it: a
   consumer-side interface over Discord REST or another package's service is an adapter boundary, and wrapcheck checks it
   like an external call.
@@ -112,13 +110,12 @@ return fmt.Errorf("failed to upsert message: %v", err)
 - When callers branch on a failure, export a sentinel (`var ErrNotFound = errors.New(...)`) or a typed
   error. Otherwise a wrapped error is enough.
 - On error, other results are zero values (review), unless the doc comment says what a partial result
-  means (`modlog`'s `takeMessages` returns the messages decoded before a failure).
+  means (`modlog`'s `deleteMessages` returns the messages decoded before a failure).
 - No `(nil, nil)` (nilnil): "not found" is `(zero, false, nil)` or a sentinel.
-- Never return, store or wrap a nil concrete error pointer as an `error` (a typed nil: `errors.As`
-  matches it and the next field read panics); functions return `error`, not `*T`; return a literal
-  `nil`. The one exempt result type is `*webapi.Error`, for the dashboard's access gate, whose callers
-  compare the refusal with nil and never convert it; converting an unchecked one is still flagged
-  (typednil; ADR 0014 G20).
+- Never return, store or wrap a nil concrete error pointer as an `error`: `errors.As` matches it and the next field read
+  panics. Functions return `error`, not `*T`, and a literal `nil` (typednil). The one exempt result type is `*webapi.Error`, for the
+  dashboard's access gate, whose callers compare it with nil and never convert it
+  ([development.md](development.md#static-checks)).
 - No `panic` outside truly impossible states (forbidigo); `main` exits with `os.Exit(1)` after logging.
 
 ## SQL
@@ -198,14 +195,9 @@ Checked in review, except where noted:
   own goroutine under its command's timeout and defers first; one that answers without deferring runs
   all its statements before the answer on one `db.Bound(ctx)`, and work after a write that the answer
   needn't wait for comes after it); jobs are where slow I/O belongs. There
-  is no exception (since ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
-  module's seam test checks it ([development.md](development.md#testing)), and so does
-  `cmd/handlercheck` statically: no Discord REST method (or consumer-side interface over one),
-  outbound HTTP or dial, process wait, wait group, blocking channel operation, `time.Sleep` or
-  `actionq.Queue.Drain` reachable from a handler, key function, chain step, `EventsDropped` or
-  `actionq.Item.Drop` through static calls in the module, and every handler given as a literal,
-  declared function or method value so that it can tell (handlercheck; ADR 0014 §2 lists what it
-  doesn't follow). `time.Sleep` is also banned outside tests (forbidigo).
+  is no exception. A branch that adds a handler states which queue its side effects use. The module's seam test
+  checks the rule ([development.md](development.md#testing)), and so does `cmd/handlercheck`
+  ([development.md](development.md#static-checks)). `time.Sleep` is also banned outside tests (forbidigo).
 - Every goroutine has an owner that knows how it stops. Background work is a `core.Job`: it takes the
   job context and returns when it is done; the host waits for it. A module starts no goroutines for
   events; the host's shards run its handlers.

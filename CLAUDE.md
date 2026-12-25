@@ -7,12 +7,10 @@ configuration, code standard, one page per feature, ADRs.
 
 ## Before any feature or fix
 
-- Do the architecture check (`docs/development.md#architecture-check`, against `docs/architecture.md`):
-  which module owns it, which seams and shared types it uses, whether it needs anything new from core.
-- If an architecture change would make it cleaner, stop. Don't work around it inside the feature and
-  don't make it yourself: write a proposal as an ADR (`docs/adr/README.md`) and send it up the chain
-  (whoever assigned the work, then the maintainer). Code that depends on it waits for the decision.
+- Do the architecture check first: `docs/development.md#architecture-check`. If an architecture change would make it cleaner,
+  stop: propose it as an ADR and wait for the decision. Don't work around it and don't make it yourself.
 - State the result in the branch description: `Architecture check: fits as-is` or `needs ADR NNNN`.
+- How a module is built today, job by job, with the code to copy from: `docs/development.md#how-a-module-is-built`.
 
 ## Scope and done
 
@@ -86,8 +84,6 @@ didn't create alone.
 
 ## Git
 
-- Commits are SSH-signed (global git config), authored as the maintainer.
-- One-line, imperative subjects that say what the change is; no issue numbers, no AI attribution or
-  co-author trailers.
-- One or two commits per slice (the change, optionally a clean-up). Push the branch; don't merge to
-  `main` or open PRs unless asked.
+- Commits as in `docs/code-standard.md#commits`: signed, authored as the maintainer, one-line imperative subject, no issue
+  numbers, no AI attribution or co-author trailers, one or two per slice.
+- Push the branch; don't merge to `main` or open PRs unless asked.

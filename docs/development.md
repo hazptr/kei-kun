@@ -54,54 +54,29 @@ reviewers check the rest.
 
 ### Static checks
 
-`cmd/handlercheck` runs the checks golangci-lint has no linter for, go/analysis passes over the
-module, as a `go vet` tool: `make lint` builds it into `bin/` (gitignored) and runs
-`go vet -vettool=$PWD/bin/handlercheck ./...` (about 0.25–0.45 s warm on the whole repository; go
-vet caches each package's result. Cold, after the binary changes, about 3 s against 2 s with
-`handlercheck` alone, up to 10 s against 4 s on a busy host: `typednil` builds SSA for every
-package). Two passes, below.
+`cmd/handlercheck` runs two checks golangci-lint has no linter for. `make lint` builds it into `bin/` and runs it with `go vet`.
 
-`internal/handlercheck`: no event handler, key function, chain step, `EventsDropped` or
-`actionq.Item.Drop` reaches a Discord REST call, outbound HTTP, a blocking channel operation, a wait
-or `time.Sleep` through static calls in the module ([ADR 0014](adr/0014-action-queue.md) §2 lists
-what it flags and doesn't follow). A finding names the root and the path, for example
-`core.On handler blocks: (*modlog.Module).onCreate → <-ctx.Done() (ADR 0014 §1)`; the fix is to
-queue the work (`actionq`, `logpost`), not to allow it. `core.On handler unchecked` means the
-handler is given in a form the pass can't follow: pass a literal, a declared function or a method
-value. An exception goes in `handlerAllow` in `cmd/handlercheck/main.go` only after its design gate,
-like the seam test's `discordtest.Allow`; a new queue type goes in its `Enqueue` list.
+**`internal/handlercheck`** finds event handlers that wait: a path of calls from a handler, key function, chain step,
+`EventsDropped` or `actionq.Item.Drop` to a Discord call, outbound HTTP, a blocking channel or `time.Sleep`
+([the rule](code-standard.md#concurrency)). What it can't follow is listed in [ADR 0014](adr/0014-action-queue.md) §2.
 
-`internal/typednil` ([ADR 0014](adr/0014-action-queue.md) G20) keeps typed nils from being built
-(the [code standard](code-standard.md#errors)'s rule). Outside test files it reports a declared
-function or literal whose result is a concrete error pointer (`*T` implementing `error`, ours or a
-library's like `*url.Error`), and any such value converted to an interface unless it is known
-non-nil there. Any conversion counts: returned or stored as an `error`, given to `errors.Join`,
-`errors.Is` or `fmt.Errorf`, but also a log or format argument, a `panic` value or a comparison with
-an `error`.
+- A finding names the path: `core.On handler blocks: (*modlog.Module).onCreate → <-ctx.Done()`. The fix is to queue the work, not
+  to allow it.
+- `core.On handler unchecked` means it can't read the handler: pass a literal, a declared function or a method value.
+- An exception goes in `handlerAllow` (`cmd/handlercheck/main.go`), only after its design is agreed. A new queue type goes in its
+  `Enqueue` list.
 
-Known non-nil is the address of a literal or variable (`&T{…}`, `new(T)`, `&x`), a sentinel (below),
-a value checked against nil on every path to the conversion (`if re != nil { return re }`,
-`if e == nil { return nil }` first), or one set on the nil branch (`if e == nil { e = &T{} }`). A
-call's result, a field, a load through a pointer, a type assertion's value or a receiver is not:
-return `error` from the function, or check the value. An implicit conversion into a local variable
-is reported where the variable is used.
+**`internal/typednil`** keeps nil error pointers from becoming an `error` ([the rule](code-standard.md#errors)). Outside tests it
+reports a function whose result is a concrete error pointer, and such a value converted to an interface where it may
+be nil. A log argument, a `panic` and a comparison count as conversions too.
 
-A sentinel is a package-level `var ErrX = &T{…}` that its package never assigns again nor takes the
-address of (`webapi.ErrTooBroad`); other packages may only read it, and an assignment or
-`&webapi.ErrTooBroad` there is reported.
+- Known not to be nil: the address of a literal or variable, a value checked against nil on every path, and a package-level
+  `var ErrX = &T{…}` nobody assigns again. A call's result, a field or a type assertion isn't: return `error`, or check it.
+- Not seen: a change of a checked variable by a closure or goroutine, a type parameter's value in generic code, and an
+  interface method that returns a `*T`.
 
-Not seen: a store to a checked variable between the check and the conversion, including one by a
-closure or goroutine that captured it; a type parameter's value converted in generic code; a `*T`
-result on an interface method, function type or field (caught where a value is converted); nil
-slice, map, func or channel error types and nil embedded pointers.
-
-One result type is exempt, `*webapi.Error` (`typedNilConfig` in `cmd/handlercheck/main.go`): the
-dashboard's access gate returns it as a refusal its callers compare with nil and never convert; an
-unchecked one converted to an interface is still reported.
-
-A new pass is a package under `internal/` built like `handlercheck` (a constructor returning
-the `*analysis.Analyzer`, tests with `analysistest` on `testdata/src`, a depguard leaf rule) and
-one more entry in `analyzers` in `cmd/handlercheck/main.go`.
+A new check is a package under `internal/` built like `handlercheck`, with tests on `testdata/src`, and an entry in `analyzers` in
+`cmd/handlercheck/main.go`.
 
 ## Hooks
 
@@ -1068,12 +1043,8 @@ no sleeps. See [code-standard.md](code-standard.md#tests).
 
 ## Commits and branches
 
-- One branch per slice or fix, landing as one or two commits (the change, and optionally a clean-up).
-- Commit subject: imperative, says what the change is, ≤ 72 characters; at most one short body line.
-  No issue numbers or attribution trailers. Commits are signed.
-- The branch description states the architecture check result (above).
-- CI (`.github/workflows/ci.yml`: format and lint, tests with Postgres, the image reader, web, Docker build) must be green
-  before merge.
+One branch per slice or fix, with the commits the [code standard](code-standard.md#commits) asks for. Its description states the
+result of the [architecture check](#architecture-check). CI (`.github/workflows/ci.yml`) must be green before merge.
 
 ## Releases
 
