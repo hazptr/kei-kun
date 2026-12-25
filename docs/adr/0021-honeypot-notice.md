@@ -38,8 +38,7 @@ What is there, at `b020fd1`:
   `logpost` already declares View Channels, Read Message History and Send Messages, so they are in
   every deployment's union. Pinning needs Pin Messages, which Discord split from Manage Messages and
   which no module declares.
-- The word *notice* is also ADR 0008 §5's warning notice (`warn_notice`, not built). This one is
-  always the **honeypot notice**, keys `honeypot_notice*`.
+- This is always the **honeypot notice**, keys `honeypot_notice*`.
 
 Scale: 50,000 members, 100,000 messages a day, 512 MiB. The notice is one message and one row.
 

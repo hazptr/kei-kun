@@ -66,8 +66,6 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
 - **Declarations**: `logpost` View Channels, Read Message History, Send Messages, Embed Links, Attach
   Files; `modlog` View Channels, View Audit Log; `antispam` View Channels, Manage Messages, Ban
   Members, Moderate Members; `mod` Kick, Ban and Moderate Members. Union `1099511753862`.
-  ADR 0008 adds Kick Members to `antispam` (slice 4a-2), and Send Messages and Send Messages in
-  Threads (slice 5b); the union and `setup.md` change then.
 - **`internal/permissions`**, a shared package holding a module, as `logpost` does: `InviteURL`,
   `AppIDFromToken`, and the module `Check`, named `permissions` after its package. Display names,
   effective permissions and the hierarchy are `core`'s (ADR 0003 §1).
