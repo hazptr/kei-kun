@@ -5,7 +5,7 @@ import (
 	"unicode"
 )
 
-// The bounds of a catalog a Matcher is built from (ADR 0011 §8, amended in the slice 7 review):
+// The bounds of a catalog a Matcher is built from (ADR 0011 §8):
 // they bound the matcher's memory, so a catalog applies them while it reads, never after.
 const (
 	// MaxCatalog is the most extensions: ADR 0010's cap on one index.

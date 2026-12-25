@@ -2,7 +2,7 @@
 
 -- +goose Up
 
--- A repository's key can change in place (ADR 0011 slice 4c: a removed renamed repository re-added
+-- A repository's key can change in place (ADR 0011 §5.1: a removed renamed repository re-added
 -- under its full_name), so its items and hint rows follow the key instead of blocking the update.
 ALTER TABLE github_items
     DROP CONSTRAINT github_items_guild_id_repo_fkey,

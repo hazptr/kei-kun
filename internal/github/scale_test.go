@@ -20,7 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// The scale test's index (ADR 0011 slice 6): 10 repositories of 50 000 items each, the backfill's
+// The scale test's index (ADR 0011 §7): 10 repositories of 50 000 items each, the backfill's
 // cap times the most repositories the settings allow.
 const (
 	scaleRepos    = 10

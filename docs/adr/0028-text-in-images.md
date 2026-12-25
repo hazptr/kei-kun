@@ -386,7 +386,7 @@ read, and the counts health shows.
      rendered for the repo, the many-scans JPEG against the deadline, the refused kinds and the
      worst-case memory run.
   2. *Open issues*, small: `internal/extissues`, `github` publishing to it, hints and `/ext` reading it,
-     `skipText` moved, the matcher's two spelling rules, and the hint title that names the extension (ADR 0011's amendment). It ends the
+     `skipText` moved, the matcher's two spelling rules, and the hint title that names the extension (ADR 0011 §8, §9). It ends the
      `/ext` exception of [ADR 0017](0017-extension-index-service.md) §1, struck from ADR 0003 too. It
      doesn't grow into a service owning GitHub's tables.
   3. *Auto responses*: migration (`image_channel_ids BIGINT[] NOT NULL DEFAULT '{}'`, `show_extension

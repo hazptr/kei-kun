@@ -198,7 +198,7 @@ func (s *Service) Configured() (n int, valid bool)
 func (s *Service) Repository(ctx context.Context, q db.DBTX, url string) (r Repo, seededAt time.Time, state RepoState, err error)
 // Filter is the display filter of the current settings (content, languages).
 func (s *Service) Filter() Filter
-// Extensions is the catalog (ADR 0011 §8 as amended: bounded while read, filters not applied).
+// Extensions is the catalog (ADR 0011 §8: bounded while read, filters not applied).
 func (s *Service) Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 // Search, Exact and Row are /ext's reads (ADR 0010 §13), over the configured
 // repositories, the filter given applied in SQL.
