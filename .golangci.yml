@@ -121,6 +121,7 @@ linters:
         - webapi.NotFound( # as are webapi's plain refusals
         - webapi.BadRequest(
         - webapi.BadParam(
+        - webapi.Refusals).Answer(
         - core.Loop( # returns the error of the caller's own step
         - errors.New(
         - errors.Unwrap(

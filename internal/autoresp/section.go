@@ -247,7 +247,7 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	a, answerBad := m.testAnswer(r, &req)
 	bad = append(bad, answerBad...)
 	if utf8.RuneCountInString(req.Message) > MaxSample {
-		bad.add(fieldMessage, msgSampleLong(MaxSample))
+		bad.Add(fieldMessage, msgSampleLong(MaxSample))
 	}
 	if len(bad) > 0 {
 		return Tested{}, m.answer(r, bad)
@@ -322,13 +322,8 @@ func (m *Module) roles(*http.Request) (Roles, error) {
 // answer is err as the viewer gets it: refusals 422 validation with their fields, a stale edit 409
 // conflict, a rule gone 404, anything else as it is.
 func (m *Module) answer(r *http.Request, err error) error {
-	if bad, ok := errors.AsType[refusals](err); ok {
-		p := m.locales.ForRequest(r)
-		e := &webapi.Error{Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: bad[0].msg}
-		for _, b := range bad {
-			e.Fields = append(e.Fields, webapi.FieldError{Field: b.field, Code: string(b.msg.ID), Message: p.Text(b.msg)})
-		}
-		return e
+	if bad, ok := errors.AsType[webapi.Refusals](err); ok {
+		return bad.Answer(m.locales.ForRequest(r))
 	}
 	switch {
 	case errors.Is(err, errGone):
@@ -352,7 +347,7 @@ func mayDelete(r *http.Request, deletes bool) error {
 	if !deletes || mem.OwnerOrAdmin() || mem.Permissions.Has(discord.PermissionManageMessages) {
 		return nil
 	}
-	return refusals{{field: fieldDelete, msg: msgDeletePermission(core.PermissionName(discord.PermissionManageMessages))}}
+	return webapi.Refusals{{Field: fieldDelete, Msg: msgDeletePermission(core.PermissionName(discord.PermissionManageMessages))}}
 }
 
 // target is the rule a change names and who makes it.

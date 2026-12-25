@@ -52,7 +52,7 @@ func TestClean(t *testing.T) {
 		_, bad := clean(&tt.in)
 		var got []string
 		for _, b := range bad {
-			got = append(got, b.field)
+			got = append(got, b.Field)
 		}
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: refused %q, want %q", tt.name, got, tt.want)

@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // The import's writes (docs/autoresp.md#import): the file's rules in one write, under the checks
@@ -119,7 +120,7 @@ func (im *importer) rule(ctx context.Context, r *imported) error {
 	case len(r.skip) > 0:
 		line.Action, line.Detail = ActionSkipped, strings.Join(r.skip, "; ")
 	case len(bad) > 0:
-		line.Action, line.Detail = ActionSkipped, bad.english()
+		line.Action, line.Detail = ActionSkipped, english(bad)
 	default:
 		var err error
 		if line.Action, line.Detail, err = im.store(ctx, &f); err != nil {
@@ -149,8 +150,8 @@ func (im *importer) store(ctx context.Context, f *fields) (Action, string, error
 	}
 	insts := activeInsts(f)
 	total := im.total - cur.insts + insts
-	if bad, ok := errors.AsType[refusals](tooComplex(insts, total)); ok {
-		return ActionSkipped, bad.english(), nil
+	if bad, ok := errors.AsType[webapi.Refusals](tooComplex(insts, total)); ok {
+		return ActionSkipped, english(bad), nil
 	}
 	id, err := im.save(ctx, cur.id, f)
 	if err != nil {
@@ -221,11 +222,11 @@ func (r *ImportReport) add(line ImportLine) {
 	}
 }
 
-// english is every refusal in English, for a report line.
-func (r refusals) english() string {
+// english is every one of r in English, for a report line.
+func english(r webapi.Refusals) string {
 	out := make([]string, len(r))
 	for i := range r {
-		out[i] = r[i].msg.English()
+		out[i] = r[i].Msg.English()
 	}
 	return strings.Join(out, " ")
 }

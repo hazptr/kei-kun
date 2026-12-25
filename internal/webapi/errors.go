@@ -91,6 +91,36 @@ func BadParam(name string) error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadParam(name)}
 }
 
+// Refusal is one reason a change can't be saved: the request's field it is about ("" for the
+// whole change) and the message.
+type Refusal struct {
+	Field string
+	Msg   core.Msg
+}
+
+// Refusals is the error of a change with at least one refusal, in the order the viewer reads them.
+type Refusals []Refusal
+
+// Error is the first refusal in English.
+func (r Refusals) Error() string { return "refused: " + r[0].Msg.English() }
+
+// Add appends the refusal of field by msg; the zero Msg is none.
+func (r *Refusals) Add(field string, msg core.Msg) {
+	if msg.ID != "" || msg.Pattern != "" {
+		*r = append(*r, Refusal{Field: field, Msg: msg})
+	}
+}
+
+// Answer is 422 validation with the first refusal's message and every refusal as a field problem,
+// rendered by p, the request's printer.
+func (r Refusals) Answer(p Printer) error {
+	e := &Error{Status: http.StatusUnprocessableEntity, Code: CodeValidation, Msg: r[0].Msg, Fields: make([]FieldError, len(r))}
+	for i, x := range r {
+		e.Fields[i] = FieldError{Field: x.Field, Code: string(x.Msg.ID), Message: p.Text(x.Msg)}
+	}
+	return e
+}
+
 // ErrMissingCapability is the refusal of a viewer without capability c: 403 missing_capability,
 // its message naming label (the capability's), its data naming c.
 func ErrMissingCapability(c core.CapID, label core.Msg) *Error {

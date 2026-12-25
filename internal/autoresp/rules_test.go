@@ -18,13 +18,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/imagetext"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // wantRefusal fails the test unless err refuses exactly field with msg.
 func wantRefusal(t *testing.T, err error, field string, msg core.Msg) {
 	t.Helper()
-	bad, ok := errors.AsType[refusals](err)
-	if !ok || len(bad) != 1 || bad[0].field != field || bad[0].msg.English() != msg.English() {
+	bad, ok := errors.AsType[webapi.Refusals](err)
+	if !ok || len(bad) != 1 || bad[0].Field != field || bad[0].Msg.English() != msg.English() {
 		t.Errorf("refusals %+v (%v), want %s: %s", bad, err, field, msg.English())
 	}
 }
@@ -80,7 +81,7 @@ func TestClean(t *testing.T) {
 			_, bad := clean(&in, discordtest.GuildID)
 			got := make([]string, 0, len(bad))
 			for _, b := range bad {
-				got = append(got, b.field)
+				got = append(got, b.Field)
 			}
 			slices.Sort(got)
 			slices.Sort(tt.fields)

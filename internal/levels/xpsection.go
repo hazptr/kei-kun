@@ -11,7 +11,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -75,24 +74,16 @@ func (m *Module) xpTarget(r *http.Request) (id snowflake.ID, inServer bool, err 
 		m.log.WarnContext(ctx, "read xp target", slog.Any("err", err))
 		return 0, false, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 	case u.Bot || u.System:
-		return 0, false, m.refuseXP(r, "", msgBot())
+		return 0, false, m.fieldRefused(r, "", msgBot())
 	}
 	return id, mem != nil, nil
-}
-
-// refuseXP is 422 validation for field, msg saying why.
-func (m *Module) refuseXP(r *http.Request, field string, msg core.Msg) error {
-	return &webapi.Error{
-		Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msg,
-		Fields: []webapi.FieldError{{Field: field, Code: string(msg.ID), Message: m.locales.ForRequest(r).Text(msg)}},
-	}
 }
 
 // adjustXP answers POST /members/{user}/xp: the change /xp makes, by the viewer. Refused while levels
 // is Off: a change is posted to the mod log.
 func (m *Module) adjustXP(r *http.Request, req XPChange) (XPChanged, error) {
 	if m.off {
-		return XPChanged{}, m.refuseXP(r, "", msgFeatureOff())
+		return XPChanged{}, m.fieldRefused(r, "", msgFeatureOff())
 	}
 	switch req.Op {
 	case XPSet, XPAdd, XPRemove:
@@ -104,7 +95,7 @@ func (m *Module) adjustXP(r *http.Request, req XPChange) (XPChanged, error) {
 	}
 	reason := strings.TrimSpace(req.Reason)
 	if field, msg := xpRefusal(req.Op, req.Amount, reason); msg.ID != "" {
-		return XPChanged{}, m.refuseXP(r, field, msg)
+		return XPChanged{}, m.fieldRefused(r, field, msg)
 	}
 	looked := m.mono()
 	user, in, err := m.xpTarget(r)
@@ -121,11 +112,11 @@ func (m *Module) adjustXP(r *http.Request, req XPChange) (XPChanged, error) {
 	got, err := m.changeXP(r.Context(), e)
 	switch {
 	case errors.Is(err, errXPSame):
-		return XPChanged{}, m.refuseXP(r, "amount", msgXpSame())
+		return XPChanged{}, m.fieldRefused(r, "amount", msgXpSame())
 	case errors.Is(err, errXPStale):
 		return XPChanged{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgXpStale()}
 	case errors.Is(err, errXPReused):
-		return XPChanged{}, m.refuseXP(r, "", msgXpReused())
+		return XPChanged{}, m.fieldRefused(r, "", msgXpReused())
 	case errors.Is(err, errXPUnsaved):
 		m.log.WarnContext(r.Context(), "xp not changed", slog.Any("err", err))
 		return XPChanged{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeXPUnsaved, Msg: msgXpUnsaved()}

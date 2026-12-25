@@ -505,7 +505,7 @@ func TestImportOverTag(t *testing.T) {
 		t.Errorf("replaced %+v", r.fields)
 	}
 	_, err = e.m.create(t.Context(), staffID, new(tagged("both", "x", 0)))
-	if bad, ok := errors.AsType[refusals](err); !ok || bad[0].field != fieldTag {
+	if bad, ok := errors.AsType[webapi.Refusals](err); !ok || bad[0].Field != fieldTag {
 		t.Errorf("create without a tag: %v", err)
 	}
 }

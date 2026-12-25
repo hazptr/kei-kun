@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // Changes to rules: the checks of a rule's fields, and each change in one write (Module.write).
@@ -43,24 +44,6 @@ const (
 	fieldMessage   = "message"
 )
 
-// refusal is why a rule can't be saved: the field ("" for the whole) and the reason.
-type refusal struct {
-	field string
-	msg   core.Msg
-}
-
-// refusals is the error of a change with at least one refusal.
-type refusals []refusal
-
-func (r refusals) Error() string { return "auto response refused: " + r[0].msg.English() }
-
-// add appends msg for field, if it is one.
-func (r *refusals) add(field string, msg core.Msg) {
-	if refused(msg) {
-		*r = append(*r, refusal{field: field, msg: msg})
-	}
-}
-
 // The other refusals of a change.
 var (
 	errGone  = errors.New("auto response gone")
@@ -68,7 +51,7 @@ var (
 )
 
 // clean is in as saved on the server guild, with every refusal of its fields.
-func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
+func clean(in *RuleInput, guild snowflake.ID) (fields, webapi.Refusals) {
 	f := fields{
 		Name: norm.NFC.String(strings.TrimSpace(plain(in.Name))), MatchType: in.MatchType, Pattern: plain(in.Pattern),
 		IgnoreCase: in.IgnoreCase, Reply: in.Reply, DeleteMessage: in.DeleteMessage,
@@ -80,27 +63,27 @@ func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	}
 	switch {
 	case f.Name == "":
-		bad.add(fieldName, msgNameEmpty())
+		bad.Add(fieldName, msgNameEmpty())
 	case utf8.RuneCountInString(f.Name) > MaxName:
-		bad.add(fieldName, msgNameLong(MaxName))
+		bad.Add(fieldName, msgNameLong(MaxName))
 	case strings.ContainsFunc(f.Name, unicode.IsControl):
-		bad.add(fieldName, msgNameChars())
+		bad.Add(fieldName, msgNameChars())
 	}
 	a, answerBad := cleanAnswer(in.Response, in.TagID)
 	f.Response, f.TagID = a.text, a.tag
 	bad = append(bad, answerBad...)
 	var msg core.Msg
 	f.OnlyIn, msg = cleanChannels(in.OnlyIn)
-	bad.add(fieldOnlyIn, msg)
+	bad.Add(fieldOnlyIn, msg)
 	f.NotIn, msg = cleanChannels(in.NotIn)
-	bad.add(fieldNotIn, msg)
+	bad.Add(fieldNotIn, msg)
 	f.ImagesIn, msg = cleanChannels(in.ImagesIn)
-	bad.add(fieldImagesIn, msg)
+	bad.Add(fieldImagesIn, msg)
 	f.NotForRoles, msg = cleanRoles(in.NotForRoles, guild)
-	bad.add(fieldNotFor, msg)
+	bad.Add(fieldNotFor, msg)
 	d, err := duration.Parse(strings.TrimSpace(in.Cooldown))
 	if err != nil || d < 0 || d > maxCooldown || d%time.Second != 0 {
-		bad.add(fieldCooldown, msgCooldownInvalid(maxCooldown))
+		bad.Add(fieldCooldown, msgCooldownInvalid(maxCooldown))
 	}
 	f.Cooldown = d
 	return f, bad
@@ -108,10 +91,10 @@ func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 
 // cleanPattern compiles pattern (plain) once its length passes; the refusal names the match type
 // or the pattern.
-func cleanPattern(kind Match, pattern string, ignoreCase bool) (matcher, refusals) {
-	var bad refusals
+func cleanPattern(kind Match, pattern string, ignoreCase bool) (matcher, webapi.Refusals) {
+	var bad webapi.Refusals
 	if utf8.RuneCountInString(pattern) > MaxPattern {
-		bad.add(fieldPattern, msgPatternLong(MaxPattern))
+		bad.Add(fieldPattern, msgPatternLong(MaxPattern))
 		return matcher{}, bad
 	}
 	m, msg := compile(kind, pattern, ignoreCase)
@@ -119,20 +102,20 @@ func cleanPattern(kind Match, pattern string, ignoreCase bool) (matcher, refusal
 	if !slices.Contains(matchOrder(), kind) {
 		field = fieldMatchType
 	}
-	bad.add(field, msg)
+	bad.Add(field, msg)
 	return m, bad
 }
 
 // cleanImagePattern is the image matcher of a pattern that passed cleanPattern; the refusal names the
 // match type or the pattern, never the channels: those can't be added to while the reader is off.
-func cleanImagePattern(kind Match, pattern string) (imageMatcher, refusals) {
-	var bad refusals
+func cleanImagePattern(kind Match, pattern string) (imageMatcher, webapi.Refusals) {
+	var bad webapi.Refusals
 	m, msg := compileImage(kind, pattern)
 	field := fieldPattern
 	if kind == MatchExact || kind == MatchStartsWith {
 		field = fieldMatchType
 	}
-	bad.add(field, msg)
+	bad.Add(field, msg)
 	return m, bad
 }
 
@@ -198,7 +181,7 @@ func (m *Module) create(ctx context.Context, by snowflake.ID, in *RuleInput) (in
 			return err
 		}
 		if len(rows) >= MaxRules {
-			return refusals{{msg: msgRulesFull(MaxRules)}}
+			return webapi.Refusals{{Msg: msgRulesFull(MaxRules)}}
 		}
 		if refusal := checkTotal(rows, 0, &f); refusal != nil {
 			return refusal
@@ -295,7 +278,7 @@ func (m *Module) remove(ctx context.Context, by snowflake.ID, id int64) (string,
 // taken is err, or the refusal of name when err says another rule has it.
 func taken(err error, name string) error {
 	if errors.Is(err, errNameTaken) {
-		return refusals{{field: fieldName, msg: msgNameTaken(core.Quoted(name))}}
+		return webapi.Refusals{{Field: fieldName, Msg: msgNameTaken(core.Quoted(name))}}
 	}
 	return err
 }
@@ -327,7 +310,7 @@ func checkTotal(rows []stored, id int64, f *fields) error {
 // over maxTotalInsts.
 func tooComplex(insts, total int) error {
 	if insts > 0 && total > maxTotalInsts {
-		return refusals{{field: fieldPattern, msg: msgRulesComplex(total, maxTotalInsts)}}
+		return webapi.Refusals{{Field: fieldPattern, Msg: msgRulesComplex(total, maxTotalInsts)}}
 	}
 	return nil
 }

@@ -159,22 +159,20 @@ func (m *Module) refusal(role *discord.Role, botTop, viewerTop core.RoleRank, ow
 	return RefusalNone
 }
 
+// fieldRefused is 422 validation for field ("" for the whole change), msg saying why.
+func (m *Module) fieldRefused(r *http.Request, field string, msg core.Msg) error {
+	return webapi.Refusals{{Field: field, Msg: msg}}.Answer(m.locales.ForRequest(r))
+}
+
 // addReward answers POST /rewards: the rewards with req's added, or 422 validation naming the
 // field refused.
 func (m *Module) addReward(r *http.Request, req AddReward) (Rewards, error) {
 	ctx := r.Context()
-	p := m.locales.ForRequest(r)
-	refuse := func(field string, msg core.Msg) error {
-		return &webapi.Error{
-			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msg,
-			Fields: []webapi.FieldError{{Field: field, Code: string(msg.ID), Message: p.Text(msg)}},
-		}
-	}
 	if req.Level < 1 || req.Level > MaxRewardLevel {
-		return Rewards{}, refuse("level", msgRewardLevel(MaxRewardLevel))
+		return Rewards{}, m.fieldRefused(r, "level", msgRewardLevel(MaxRewardLevel))
 	}
 	if req.Role == m.guild {
-		return Rewards{}, refuse("role", msgRewardEveryone())
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardEveryone())
 	}
 	botTop, err := m.botTop()
 	if err != nil {
@@ -182,17 +180,17 @@ func (m *Module) addReward(r *http.Request, req AddReward) (Rewards, error) {
 	}
 	role, ok := m.roleCache.Role(m.guild, req.Role)
 	if !ok {
-		return Rewards{}, refuse("role", msgRewardUnknownRole())
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardUnknownRole())
 	}
 	v := webapi.ViewerOf(r)
 	viewerTop, owner := m.viewerTop(v)
 	switch m.refusal(&role, botTop, viewerTop, owner) {
 	case RefusalManaged:
-		return Rewards{}, refuse("role", msgRewardManaged())
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardManaged())
 	case RefusalAboveBot:
-		return Rewards{}, refuse("role", msgRewardAboveBot())
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardAboveBot())
 	case RefusalAboveYou:
-		return Rewards{}, refuse("role", msgRewardAboveYou())
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardAboveYou())
 	case RefusalNone, RefusalRewarded:
 	}
 	out, err := m.roles.addReward(ctx, req.Role, req.Level, MaxRewards)
@@ -200,9 +198,9 @@ func (m *Module) addReward(r *http.Request, req AddReward) (Rewards, error) {
 	case err != nil:
 		return Rewards{}, err
 	case out.existing > 0:
-		return Rewards{}, refuse("role", msgRewardDuplicate(out.existing))
+		return Rewards{}, m.fieldRefused(r, "role", msgRewardDuplicate(out.existing))
 	case out.full:
-		return Rewards{}, refuse("", msgRewardFull(MaxRewards))
+		return Rewards{}, m.fieldRefused(r, "", msgRewardFull(MaxRewards))
 	}
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(msgAuditRewardAdded(req.Level, roleText(req.Role, role.Name))))
 	m.wakeRolesync() // health's rewards

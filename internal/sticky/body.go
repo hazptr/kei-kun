@@ -11,10 +11,10 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // A sticky's body and fields: the checks on save and the messages built from them (pure).
@@ -187,54 +187,36 @@ const (
 	fieldEvery   = "every"
 )
 
-// refusal is why a sticky can't be saved: the field ("" for the whole) and the reason.
-type refusal struct {
-	field string
-	msg   core.Msg
-}
-
-// refusals is the error of a change with at least one refusal.
-type refusals []refusal
-
-func (r refusals) Error() string { return "sticky refused: " + r[0].msg.English() }
-
-// add appends msg for field, if it is one.
-func (r *refusals) add(field string, msg core.Msg) {
-	if msg.ID != "" || msg.Pattern != "" {
-		*r = append(*r, refusal{field: field, msg: msg})
-	}
-}
-
 // clean is in as saved, with every refusal of its fields.
-func clean(in *Input) (fields, refusals) {
+func clean(in *Input) (fields, webapi.Refusals) {
 	f := fields{every: in.Every, enabled: in.Enabled}
-	var bad refusals
+	var bad webapi.Refusals
 	switch in.Kind {
 	case KindText:
 		f.body.Content = reply.CleanText(in.Content)
 		switch {
 		case strings.TrimSpace(f.body.Content) == "":
-			bad.add(fieldContent, msgContentEmpty())
+			bad.Add(fieldContent, msgContentEmpty())
 		case discordfmt.Units(f.body.Content) > MaxContent:
-			bad.add(fieldContent, msgContentLong(MaxContent))
+			bad.Add(fieldContent, msgContentLong(MaxContent))
 		}
 	case KindEmbed:
 		e, msg := reply.CleanEmbed(in.Embed)
-		bad.add(fieldEmbed, msg)
+		bad.Add(fieldEmbed, msg)
 		// A link CleanEmbed takes can still be one Render drops, leaving nothing to post.
 		if f.body.Embed = e; len(bad) == 0 && len(f.body.embeds()) == 0 {
-			bad.add(fieldEmbed, msgEmbedEmpty())
+			bad.Add(fieldEmbed, msgEmbedEmpty())
 		}
 	default:
-		bad.add(fieldKind, msgKindInvalid())
+		bad.Add(fieldKind, msgKindInvalid())
 	}
 	d, err := duration.Parse(strings.TrimSpace(in.Quiet))
 	if err != nil || d < minQuiet || d > maxQuiet || d%time.Second != 0 {
-		bad.add(fieldQuiet, msgQuietInvalid(minQuiet, maxQuiet))
+		bad.Add(fieldQuiet, msgQuietInvalid(minQuiet, maxQuiet))
 	}
 	f.quiet = d
 	if in.Every < MinEvery || in.Every > MaxEvery {
-		bad.add(fieldEvery, msgEveryInvalid(MinEvery, MaxEvery))
+		bad.Add(fieldEvery, msgEveryInvalid(MinEvery, MaxEvery))
 	}
 	return f, bad
 }

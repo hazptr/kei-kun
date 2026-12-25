@@ -108,7 +108,7 @@ func TestCarlMatchTypes(t *testing.T) {
 			f, bad := clean(&im.rule, discordtest.GuildID)
 			reasons := strings.Join(im.skip, "; ")
 			if len(im.skip) == 0 && len(bad) > 0 {
-				reasons = bad.english()
+				reasons = english(bad)
 			}
 			if c.skip != "" {
 				if !strings.Contains(reasons, c.skip) {
@@ -396,7 +396,7 @@ func TestCarlResponses(t *testing.T) {
 			f, bad := clean(&im.rule, discordtest.GuildID)
 			reasons := strings.Join(im.skip, "; ")
 			if reasons == "" && len(bad) > 0 {
-				reasons = bad.english()
+				reasons = english(bad)
 			}
 			if c.skip != "" {
 				if !strings.Contains(reasons, c.skip) {

@@ -13,7 +13,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -56,14 +55,6 @@ func (m *Module) cardsView(ctx context.Context) (Cards, error) {
 }
 
 func hexColor(v int) string { return fmt.Sprintf("#%06x", v) }
-
-// fieldRefused is 422 validation for one field.
-func (m *Module) fieldRefused(r *http.Request, field string, msg core.Msg) error {
-	return &webapi.Error{
-		Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msg,
-		Fields: []webapi.FieldError{{Field: field, Code: string(msg.ID), Message: m.locales.ForRequest(r).Text(msg)}},
-	}
-}
 
 // parseLook reads an accent and a background as SaveCards has them, or the refusal of a field.
 func (m *Module) parseLook(r *http.Request, accent string, bg CardBackground) (int, card.Background, error) {

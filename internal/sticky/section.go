@@ -210,9 +210,9 @@ func (m *Module) createSticky(r *http.Request, req CreateSticky) (Sticky, error)
 	if err != nil {
 		return Sticky{}, err
 	}
-	var bad refusals
+	var bad webapi.Refusals
 	if at.ch == nil || !supported(at.ch.Type()) || !m.sees(r)(at) {
-		bad.add(fieldChannel, msgChannelInvalid())
+		bad.Add(fieldChannel, msgChannelInvalid())
 	}
 	if err := m.create(r.Context(), by, req.ChannelID, &req.Sticky, bad); err != nil {
 		return Sticky{}, m.answer(r, err)
@@ -269,7 +269,7 @@ func (m *Module) deleteSticky(r *http.Request) (Deleted, error) {
 }
 
 // create saves a new sticky of channel; bad are the refusals found already.
-func (m *Module) create(ctx context.Context, by, channel snowflake.ID, in *Input, bad refusals) error {
+func (m *Module) create(ctx context.Context, by, channel snowflake.ID, in *Input, bad webapi.Refusals) error {
 	f, more := clean(in)
 	if bad = append(bad, more...); len(bad) > 0 {
 		return bad
@@ -280,11 +280,11 @@ func (m *Module) create(ctx context.Context, by, channel snowflake.ID, in *Input
 			return stored{}, err
 		}
 		if n >= MaxStickies {
-			return stored{}, refusals{{msg: msgStickiesFull(MaxStickies)}}
+			return stored{}, webapi.Refusals{{Msg: msgStickiesFull(MaxStickies)}}
 		}
 		s, ok, err := createSticky(ctx, q, m.guild, channel, by, &f)
 		if err == nil && !ok {
-			err = refusals{{field: fieldChannel, msg: msgChannelTaken()}}
+			err = webapi.Refusals{{Field: fieldChannel, Msg: msgChannelTaken()}}
 		}
 		return s, err
 	})
@@ -346,13 +346,8 @@ func (m *Module) channels(r *http.Request) (pickers.Channels, error) {
 // answer is err as the viewer gets it: refusals 422 validation with their fields, a stale edit 409
 // conflict, a sticky gone 404, anything else as it is.
 func (m *Module) answer(r *http.Request, err error) error {
-	if bad, ok := errors.AsType[refusals](err); ok {
-		p := m.locales.ForRequest(r)
-		e := &webapi.Error{Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: bad[0].msg}
-		for _, b := range bad {
-			e.Fields = append(e.Fields, webapi.FieldError{Field: b.field, Code: string(b.msg.ID), Message: p.Text(b.msg)})
-		}
-		return e
+	if bad, ok := errors.AsType[webapi.Refusals](err); ok {
+		return bad.Answer(m.locales.ForRequest(r))
 	}
 	switch {
 	case errors.Is(err, errGone):

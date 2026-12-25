@@ -155,8 +155,8 @@ func (m *Module) checkTag(r *http.Request, id int64, in *RuleInput) error {
 		}
 	}
 	_, bad := clean(in, m.guild)
-	if !slices.ContainsFunc(bad, func(b refusal) bool { return b.field == fieldTag }) {
-		bad.add(fieldTag, m.tagUnavailable())
+	if !slices.ContainsFunc(bad, func(b webapi.Refusal) bool { return b.Field == fieldTag }) {
+		bad.Add(fieldTag, m.tagUnavailable())
 	}
 	return bad
 }
@@ -170,32 +170,32 @@ func (m *Module) tagUnavailable() core.Msg {
 }
 
 // cleanAnswer is the answer of in as saved, one of a text and a tag, with its refusals.
-func cleanAnswer(response string, tagID *int64) (answer, refusals) {
-	var bad refusals
+func cleanAnswer(response string, tagID *int64) (answer, webapi.Refusals) {
+	var bad webapi.Refusals
 	text := cleanResponse(response)
 	blank := strings.TrimSpace(text) == ""
 	switch {
 	case tagID == nil:
 		if blank {
-			bad.add(fieldResponse, msgResponseEmpty())
+			bad.Add(fieldResponse, msgResponseEmpty())
 		}
-		bad.add(fieldResponse, responseLong(text))
+		bad.Add(fieldResponse, responseLong(text))
 		return answer{text: text}, bad
 	case !blank:
-		bad.add(fieldTag, msgAnswerBoth())
+		bad.Add(fieldTag, msgAnswerBoth())
 	case *tagID <= 0:
-		bad.add(fieldTag, msgTagEmpty())
+		bad.Add(fieldTag, msgTagEmpty())
 	}
 	return answer{tag: *tagID}, bad
 }
 
 // testAnswer is the unsaved answer of a test, which may have no text yet, with its refusals: a tag
 // the viewer may use.
-func (m *Module) testAnswer(r *http.Request, req *Test) (answer, refusals) {
+func (m *Module) testAnswer(r *http.Request, req *Test) (answer, webapi.Refusals) {
 	a, bad := cleanAnswer(req.Response, req.TagID)
-	bad = slices.DeleteFunc(bad, func(b refusal) bool { return b.msg.ID == msgResponseEmpty().ID })
+	bad = slices.DeleteFunc(bad, func(b webapi.Refusal) bool { return b.Msg.ID == msgResponseEmpty().ID })
 	if a.tag > 0 && len(bad) == 0 && !m.tags.MayUse(webapi.ViewerOf(r), a.tag) {
-		bad.add(fieldTag, m.tagUnavailable())
+		bad.Add(fieldTag, m.tagUnavailable())
 	}
 	return a, bad
 }
