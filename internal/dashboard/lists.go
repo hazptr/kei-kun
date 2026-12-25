@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -102,10 +101,15 @@ func parseAuditFilter(r *http.Request) (auditFilter, error) {
 		return auditFilter{}, err
 	}
 	var f auditFilter
-	for _, parse := range []func(url.Values, *auditFilter) error{parseWho, parseRange} {
-		if parseErr := parse(q, &f); parseErr != nil {
-			return auditFilter{}, parseErr
-		}
+	if f.userID, err = webapi.ID(r, "user"); err != nil {
+		return auditFilter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	err = parseWhat(q, &f)
+	if err != nil {
+		return auditFilter{}, err
+	}
+	if f.from, f.to, err = webapi.Range(r); err != nil {
+		return auditFilter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	if f.before, err = cursorParam(q); err != nil {
 		return auditFilter{}, err
@@ -116,18 +120,11 @@ func parseAuditFilter(r *http.Request) (auditFilter, error) {
 	return f, nil
 }
 
-// parseWho reads user, section and failed into f.
-func parseWho(q url.Values, f *auditFilter) error {
-	if v, ok := q["user"]; ok {
-		id, err := snowflake.Parse(v[0])
-		if err != nil || id == 0 {
-			return badParam("user")
-		}
-		f.userID = id
-	}
+// parseWhat reads section and failed into f.
+func parseWhat(q url.Values, f *auditFilter) error {
 	if v, ok := q["section"]; ok {
 		if !sectionParam(v[0]) {
-			return badParam("section")
+			return webapi.BadParam("section")
 		}
 		f.section = v[0]
 	}
@@ -137,30 +134,8 @@ func parseWho(q url.Values, f *auditFilter) error {
 			f.failed = true
 		case "false":
 		default:
-			return badParam("failed")
+			return webapi.BadParam("failed")
 		}
-	}
-	return nil
-}
-
-// parseRange reads from and to, RFC 3339 times, into f; from must be before to.
-func parseRange(q url.Values, f *auditFilter) error {
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &f.from}, {"to", &f.to}} {
-		v, ok := q[p.name]
-		if !ok {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, v[0])
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if f.from != nil && f.to != nil && !f.from.Before(*f.to) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
 	}
 	return nil
 }
@@ -179,7 +154,7 @@ func params(r *http.Request, allowed ...string) (url.Values, error) {
 			}
 		}
 		if len(q[k]) != 1 {
-			return nil, badParam(k)
+			return nil, webapi.BadParam(k)
 		}
 	}
 	return q, nil
@@ -212,9 +187,4 @@ func cursorParam(q url.Values) (int64, error) {
 		return 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	return c.ID, nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }

@@ -118,6 +118,9 @@ linters:
         - .Errorf(
         - core.Err # the Err… constructors build a FieldError, nothing to wrap
         - core.TextError(
+        - webapi.NotFound( # as are webapi's plain refusals
+        - webapi.BadRequest(
+        - webapi.BadParam(
         - core.Loop( # returns the error of the caller's own step
         - errors.New(
         - errors.Unwrap(

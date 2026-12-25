@@ -146,9 +146,9 @@ type profileQuery struct {
 
 // parseProfile reads GET /people/{id}'s path and parameters: an {id} that isn't a user ID is 404.
 func parseProfile(r *http.Request) (profileQuery, error) {
-	userID, err := idParam(r.PathValue("id"), "id")
+	userID, err := webapi.PathID(r, "id")
 	if err != nil {
-		return profileQuery{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return profileQuery{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	q, err := params(r, nil, "before", "limit")
 	if err != nil {

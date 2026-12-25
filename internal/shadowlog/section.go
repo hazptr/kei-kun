@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -135,34 +133,38 @@ func (s *Service) name(row *Row, out *Entries) {
 // asked for. The int is the page's limit; the query's is one more, which tells whether another follows.
 func (s *Service) parse(r *http.Request) (queries.EntriesParams, int, error) {
 	ask := queries.EntriesParams{GuildID: db.ID64(s.d.GuildID), Before: math.MaxInt64, FromAt: s.d.Now().Add(-Retention)}
-	if err := webapi.Params(r, "module", "member", "from", "to", "before", "limit"); err != nil {
+	names := []string{"module", "member", "from", "to", "before", "limit"}
+	if err := webapi.Params(r, names...); err != nil {
+		return ask, 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	if err := webapi.Once(r, names...); err != nil {
 		return ask, 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	q := r.URL.Query()
-	for name, vals := range q {
-		if len(vals) > 1 {
-			return ask, 0, badParam(name)
-		}
-	}
 	if q.Has("module") {
 		name := q.Get("module")
 		if !s.isFeature(name) {
-			return ask, 0, badParam("module")
+			return ask, 0, webapi.BadParam("module")
 		}
 		ask.Module = &name
 	}
-	if q.Has("member") {
-		id, perr := snowflake.Parse(q.Get("member"))
-		if perr != nil || id == 0 || id > math.MaxInt64 {
-			return ask, 0, badParam("member")
-		}
-		ask.UserID = new(db.ID64(id))
+	member, err := webapi.ID(r, "member")
+	if err != nil {
+		return ask, 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if err := parseRange(q, &ask); err != nil {
-		return ask, 0, err
+	if member != 0 {
+		ask.UserID = new(db.ID64(member))
+	}
+	from, to, err := webapi.Range(r)
+	if err != nil {
+		return ask, 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	if ask.ToAt = to; from != nil && from.After(ask.FromAt) {
+		ask.FromAt = *from
 	}
 	if q.Has("before") {
-		if err := webapi.DecodeCursor(q.Get("before"), &ask.Before); err != nil {
+		err = webapi.DecodeCursor(q.Get("before"), &ask.Before)
+		if err != nil {
 			return ask, 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
 		}
 	}
@@ -178,37 +180,4 @@ func (s *Service) isFeature(name string) bool {
 		}
 	}
 	return false
-}
-
-// parseRange reads from and to into ask; from must be before to.
-func parseRange(q url.Values, ask *queries.EntriesParams) error {
-	var from *time.Time
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &from}, {"to", &ask.ToAt}} {
-		if !q.Has(p.name) {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, q.Get(p.name))
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if from == nil {
-		return nil
-	}
-	if ask.ToAt != nil && !from.Before(*ask.ToAt) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
-	}
-	if from.After(ask.FromAt) {
-		ask.FromAt = *from
-	}
-	return nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }

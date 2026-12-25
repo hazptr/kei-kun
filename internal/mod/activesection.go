@@ -31,7 +31,7 @@ func (m *Module) listActiveTimeouts(r *http.Request) (ActiveTimeouts, error) {
 	if err := webapi.Params(r, "member"); err != nil {
 		return ActiveTimeouts{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	only, err := parseMember(r.URL.Query())
+	only, err := parseMember(r)
 	if err != nil {
 		return ActiveTimeouts{}, err
 	}
@@ -105,7 +105,7 @@ func (m *Module) listActiveBans(r *http.Request) (ActiveBans, error) {
 		return ActiveBans{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	q := r.URL.Query()
-	only, err := parseMember(q)
+	only, err := parseMember(r)
 	if err != nil {
 		return ActiveBans{}, err
 	}
@@ -182,18 +182,18 @@ func parseUnbanCursor(q url.Values) (unbanCursor, error) {
 		}
 		return c, nil
 	default:
-		return c, badParam("before")
+		return c, webapi.BadParam("before")
 	}
 }
 
 // parseMember reads member, one user's ID; 0 without it.
-func parseMember(q url.Values) (snowflake.ID, error) {
-	ids, err := parseIDs(q, "member")
+func parseMember(r *http.Request) (snowflake.ID, error) {
+	ids, err := webapi.IDs(r, "member", MaxFilterIDs)
 	switch {
 	case err != nil:
-		return 0, err
+		return 0, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	case len(ids) > 1:
-		return 0, badParam("member")
+		return 0, webapi.BadParam("member")
 	case len(ids) == 0:
 		return 0, nil
 	}

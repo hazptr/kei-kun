@@ -10,8 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/disgoorg/snowflake/v2"
 )
 
 // The list conventions of ADR 0013 §3: keyset pages (Page) continued by an opaque cursor, a
@@ -141,4 +144,97 @@ func Text(r *http.Request, name string) (string, bool, error) {
 		}
 	}
 	return s, true, nil
+}
+
+// Once refuses each of names given more than once: 400 bad_request naming it.
+func Once(r *http.Request, names ...string) error {
+	q := r.URL.Query()
+	for _, name := range names {
+		if len(q[name]) > 1 {
+			return BadParam(name)
+		}
+	}
+	return nil
+}
+
+// Range reads ?from= and ?to=, RFC 3339 times, from before to; nil for one that is absent.
+func Range(r *http.Request) (from, to *time.Time, err error) {
+	q := r.URL.Query()
+	for _, p := range []struct {
+		name string
+		to   **time.Time
+	}{{"from", &from}, {"to", &to}} {
+		if !q.Has(p.name) {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, q.Get(p.name))
+		if err != nil {
+			return nil, nil, BadParam(p.name)
+		}
+		*p.to = &t
+	}
+	if from != nil && to != nil && !from.Before(*to) {
+		return nil, nil, &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadRange()}
+	}
+	return from, to, nil
+}
+
+// ID reads the ID parameter name, given once; 0 when absent.
+func ID(r *http.Request, name string) (snowflake.ID, error) {
+	vals, ok := r.URL.Query()[name]
+	if !ok {
+		return 0, nil
+	}
+	id, ok := parseID(vals[0])
+	if len(vals) != 1 || !ok {
+		return 0, BadParam(name)
+	}
+	return id, nil
+}
+
+// maxIDValues bounds how many values of an ID parameter are read at all, repeats included.
+const maxIDValues = 100
+
+// IDs reads the repeatable ID parameter name: repeats dropped, at most most of them; nil when absent.
+func IDs(r *http.Request, name string, most int) ([]snowflake.ID, error) {
+	tooMany := &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgTooManyIDs(most, name)}
+	vals := r.URL.Query()[name]
+	if len(vals) > maxIDValues {
+		return nil, tooMany
+	}
+	var out []snowflake.ID
+	for _, v := range vals {
+		id, ok := parseID(v)
+		if !ok {
+			return nil, BadParam(name)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) > most {
+		return nil, tooMany
+	}
+	return out, nil
+}
+
+// PathID reads the path's ID name ("user" for {user}); 404 not_found for anything else.
+func PathID(r *http.Request, name string) (snowflake.ID, error) {
+	id, ok := parseID(r.PathValue(name))
+	if !ok {
+		return 0, NotFound()
+	}
+	return id, nil
+}
+
+// PathNumber reads the path's row number name, plain digits above 0; 404 not_found for anything else.
+func PathNumber(r *http.Request, name string) (int64, error) {
+	id, err := PathID(r, name)
+	return int64(id), err //nolint:gosec // parseID keeps it within an int64
+}
+
+// parseID reads a snowflake in decimal: not 0, and within the BIGINT it is stored as (db.ID64).
+func parseID(v string) (snowflake.ID, bool) {
+	n, err := strconv.ParseUint(v, 10, 63)
+	return snowflake.ID(n), err == nil && n != 0
 }

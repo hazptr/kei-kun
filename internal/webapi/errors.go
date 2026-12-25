@@ -80,6 +80,17 @@ func codeMsg(code string) (core.Msg, bool) {
 	return core.Msg{}, false
 }
 
+// NotFound is 404 not_found.
+func NotFound() error { return &Error{Status: http.StatusNotFound, Code: CodeNotFound} }
+
+// BadRequest is 400 bad_request.
+func BadRequest() error { return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest} }
+
+// BadParam is 400 bad_request naming the parameter.
+func BadParam(name string) error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadParam(name)}
+}
+
 // ErrMissingCapability is the refusal of a viewer without capability c: 403 missing_capability,
 // its message naming label (the capability's), its data naming c.
 func ErrMissingCapability(c core.CapID, label core.Msg) *Error {

@@ -29,3 +29,15 @@ list.go Params
 list.go Text
   error:    "bad_request: Search must be 1 to 100 characters."
   envelope: 400 {"error":{"code":"bad_request","message":"Search must be 1 to 100 characters.","fields":[]}}
+list.go Once, BadParam
+  error:    "bad_request: Invalid parameter: from."
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: from.","fields":[]}}
+list.go Range
+  error:    "bad_request: From must be before To."
+  envelope: 400 {"error":{"code":"bad_request","message":"From must be before To.","fields":[]}}
+list.go IDs
+  error:    "bad_request: At most 1 value of member."
+  envelope: 400 {"error":{"code":"bad_request","message":"At most 1 value of member.","fields":[]}}
+list.go PathID, NotFound
+  error:    "not_found: Not found."
+  envelope: 404 {"error":{"code":"not_found","message":"Not found.","fields":[]}}

@@ -141,9 +141,9 @@ func noDM(dm *bool) bool { return dm != nil && !*dm }
 // others get its result (MaxOnce). Doing it again would warn, time out or move an end a second time, and
 // after a missing answer from Discord nobody can tell whether it was done.
 func (m *Module) actOnce(r *http.Request, id, action string, prepare prepareFunc, o Options) (ActionResult, error) {
-	user, err := targetID(r)
+	user, err := webapi.PathID(r, "user")
 	if err != nil {
-		return ActionResult{}, err
+		return ActionResult{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	o = o.trimmed()
 	var out Outcome
@@ -264,16 +264,12 @@ func attached(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(free, bookkeepingTimeout)
 }
 
-// errNoViewer is a change request without a viewer, which the dashboard's gate never lets
-// through.
-var errNoViewer = errors.New("no viewer")
-
 // viewerActor is the request's viewer as the actor of a channel action or a reason: the session's
 // member, whom the gate read from Discord within the last 30 s.
 func viewerActor(r *http.Request) (Actor, error) {
-	v := webapi.ViewerOf(r)
-	if v.UserID == 0 {
-		return Actor{}, errNoViewer
+	v, err := webapi.Changer(r)
+	if err != nil {
+		return Actor{}, err //nolint:wrapcheck // the gate lets no request through without one
 	}
 	return Actor{Username: v.Username, Member: v.Member, Via: cases.SourceDashboard}, nil
 }
@@ -286,10 +282,11 @@ const lookupTimeout = 5 * time.Second
 // taken away to still ban. need is checked again on it: 403 missing_capability without it or for
 // someone who left, 403 timed_out for a member timed out; 503 discord_unavailable when it can't be read.
 func (m *Module) actingMember(ctx context.Context, r *http.Request, need core.CapID) (Actor, error) {
-	id := webapi.ViewerOf(r).UserID
-	if id == 0 {
-		return Actor{}, errNoViewer
+	v, err := webapi.Changer(r)
+	if err != nil {
+		return Actor{}, err //nolint:wrapcheck // the gate lets no request through without one
 	}
+	id := v.UserID
 	mem, err := m.rest.GetMember(m.guild, id, rest.WithCtx(ctx))
 	switch {
 	case discorderr.UnknownMember(err), discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownUser:
@@ -315,15 +312,6 @@ func (m *Module) missingCap(c core.CapID) error {
 	label, _ := m.access.Label(c)
 	e := *webapi.ErrMissingCapability(c, label) // a copy: never a typed nil (ADR 0014 G20)
 	return &e
-}
-
-// targetID is the person {user}; 404 not_found for what can't be a user's ID.
-func targetID(r *http.Request) (snowflake.ID, error) {
-	id, err := snowflake.Parse(r.PathValue("user"))
-	if err != nil || id == 0 || id > 1<<63-1 {
-		return 0, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	}
-	return id, nil
 }
 
 // lookupTarget reads the person id from Discord. Unknown Member is someone not in the server,

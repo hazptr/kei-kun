@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -32,6 +33,18 @@ func (v Viewer) Can(c core.CapID) bool {
 }
 
 type viewerKey struct{}
+
+// errNoViewer is a change without a viewer, which the dashboard's gate never lets through.
+var errNoViewer = errors.New("no viewer")
+
+// Changer is the request's viewer for a change, which is never made without one.
+func Changer(r *http.Request) (Viewer, error) {
+	v := ViewerOf(r)
+	if v.UserID == 0 {
+		return Viewer{}, errNoViewer
+	}
+	return v, nil
+}
 
 // ViewerOf returns the request's viewer; the zero Viewer outside the dashboard's access gate,
 // which no API route is.

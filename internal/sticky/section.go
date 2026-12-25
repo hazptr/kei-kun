@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -48,9 +46,8 @@ func (m *Module) API(r *webapi.Router) {
 
 // The refusals of a change that aren't a field's.
 var (
-	errGone    = errors.New("no such sticky")
-	errStale   = errors.New("sticky changed since the editor loaded it")
-	errNoActor = errors.New("no viewer")
+	errGone  = errors.New("no such sticky")
+	errStale = errors.New("sticky changed since the editor loaded it")
 )
 
 // supported reports whether a sticky can be in a channel of type t: text and announcement
@@ -184,7 +181,7 @@ func (m *Module) getSticky(r *http.Request) (Sticky, error) {
 func (m *Module) view(r *http.Request, at place) (Sticky, error) {
 	var e entry
 	if !m.with(at.id, func(cur *entry) { e = *cur }) || e.deleted {
-		return Sticky{}, notFound()
+		return Sticky{}, webapi.NotFound()
 	}
 	var ids []snowflake.ID
 	for _, by := range []*snowflake.ID{e.createdBy, e.updatedBy} {
@@ -359,25 +356,17 @@ func (m *Module) answer(r *http.Request, err error) error {
 	}
 	switch {
 	case errors.Is(err, errGone):
-		return notFound()
+		return webapi.NotFound()
 	case errors.Is(err, errStale):
 		return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgEditStale()}
 	}
 	return err
 }
 
-func notFound() error {
-	return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-}
-
-// viewer is the request's viewer, whose sticky.manage the route's Need checked; the dashboard's
-// gate lets no request through without one.
+// viewer is the request's viewer, whose sticky.manage the route's Need checked.
 func viewer(r *http.Request) (snowflake.ID, error) {
-	id := webapi.ViewerOf(r).UserID
-	if id == 0 {
-		return 0, errNoActor
-	}
-	return id, nil
+	v, err := webapi.Changer(r)
+	return v.UserID, err //nolint:wrapcheck // the gate lets no request through without one
 }
 
 // target is the channel a change names and who makes it.
@@ -394,17 +383,16 @@ func (m *Module) target(r *http.Request) (at place, by snowflake.ID, err error) 
 // pathChannel reads {channel}: a channel whose sticky the viewer may see; anything else is 404, or
 // 503 while the caches can't tell.
 func (m *Module) pathChannel(r *http.Request) (place, error) {
-	raw := r.PathValue("channel")
-	id, err := strconv.ParseUint(raw, 10, 63)
-	if err != nil || id == 0 || strings.HasPrefix(raw, "+") {
-		return place{}, notFound()
+	id, err := webapi.PathID(r, "channel")
+	if err != nil {
+		return place{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	at, err := m.placeOf(snowflake.ID(id))
+	at, err := m.placeOf(id)
 	if err != nil {
 		return place{}, err
 	}
 	if !m.sees(r)(at) {
-		return place{}, notFound()
+		return place{}, webapi.NotFound()
 	}
 	return at, nil
 }

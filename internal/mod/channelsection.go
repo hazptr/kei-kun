@@ -332,15 +332,15 @@ func parseActionFilter(r *http.Request) (actionFilter, error) {
 		f   actionFilter
 		err error
 	)
-	if f.channels, err = parseIDs(q, "channel"); err != nil {
-		return actionFilter{}, err
+	if f.channels, err = webapi.IDs(r, "channel", MaxFilterIDs); err != nil {
+		return actionFilter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if f.moderators, err = parseIDs(q, "moderator"); err != nil {
-		return actionFilter{}, err
+	if f.moderators, err = webapi.IDs(r, "moderator", MaxFilterIDs); err != nil {
+		return actionFilter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	for _, v := range q["action"] {
 		if !slices.Contains([]string{ActionPurge, ActionSlowmode, ActionLock, ActionUnlock, ActionLockdown, ActionLockdownEnd}, v) {
-			return actionFilter{}, badParam("action")
+			return actionFilter{}, webapi.BadParam("action")
 		}
 		f.actions = append(f.actions, v)
 	}
@@ -368,7 +368,7 @@ func parseBefore(q url.Values) (int64, error) {
 		}
 		return c.ID, nil
 	default:
-		return 0, badParam("before")
+		return 0, webapi.BadParam("before")
 	}
 }
 

@@ -19,25 +19,15 @@ import (
 // lookupTimeout bounds reading a change's target from Discord.
 const lookupTimeout = 5 * time.Second
 
-// pathUser is the request's {user}; 404 for what isn't an ID.
-func pathUser(r *http.Request) (snowflake.ID, error) {
-	v := r.PathValue("user")
-	id, err := snowflake.Parse(v)
-	if err != nil || id == 0 || id >= 1<<63 || strings.HasPrefix(v, "+") {
-		return 0, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
-	}
-	return id, nil
-}
-
 // getMember answers GET /members/{user}: their levels, and for a viewer with levels.xp the changes
 // made to them.
 func (m *Module) getMember(r *http.Request) (MemberLevels, error) {
 	if err := webapi.Params(r); err != nil {
 		return MemberLevels{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	user, err := pathUser(r)
+	user, err := webapi.PathID(r, "user")
 	if err != nil {
-		return MemberLevels{}, err
+		return MemberLevels{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	ctx := r.Context()
 	v, err := m.readRank(ctx, &rankMember{person: people.Person{ID: user}})
@@ -70,15 +60,15 @@ func (m *Module) getMember(r *http.Request) (MemberLevels, error) {
 
 // xpTarget reads the member whose XP is changed from Discord: whether they are in the server.
 func (m *Module) xpTarget(r *http.Request) (id snowflake.ID, inServer bool, err error) {
-	if id, err = pathUser(r); err != nil {
-		return 0, false, err
+	if id, err = webapi.PathID(r, "user"); err != nil {
+		return 0, false, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
 	u, mem, err := people.Find(ctx, m.rest, m.guild, id)
 	switch {
 	case errors.Is(err, people.ErrNoUser):
-		return 0, false, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return 0, false, webapi.NotFound()
 	case err != nil && r.Context().Err() != nil:
 		return 0, false, fmt.Errorf("xp target: %w", err)
 	case err != nil:
@@ -107,10 +97,10 @@ func (m *Module) adjustXP(r *http.Request, req XPChange) (XPChanged, error) {
 	switch req.Op {
 	case XPSet, XPAdd, XPRemove:
 	default:
-		return XPChanged{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+		return XPChanged{}, webapi.BadRequest()
 	}
 	if req.Once == "" || len(req.Once) > MaxXPOnce || strings.ContainsRune(req.Once, 0) {
-		return XPChanged{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+		return XPChanged{}, webapi.BadRequest()
 	}
 	reason := strings.TrimSpace(req.Reason)
 	if field, msg := xpRefusal(req.Op, req.Amount, reason); msg.ID != "" {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -154,64 +153,37 @@ func deref(s *string) string {
 // is 400 bad_request, a bad cursor 400 bad_cursor.
 func parseHits(r *http.Request) (hitFilter, error) {
 	f := hitFilter{before: math.MaxInt64}
-	if err := webapi.Params(r, "member", "case", "from", "to", "before", "limit"); err != nil {
+	names := []string{"member", "case", "from", "to", "before", "limit"}
+	if err := webapi.Params(r, names...); err != nil {
 		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
+	if err := webapi.Once(r, names...); err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	member, err := webapi.ID(r, "member")
+	if err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	if member != 0 {
+		f.member = new(db.ID64(member))
+	}
 	q := r.URL.Query()
-	for name, vals := range q {
-		if len(vals) > 1 {
-			return f, badParam(name)
-		}
-	}
-	if q.Has("member") {
-		id, err := snowflake.Parse(q.Get("member"))
-		if err != nil || id == 0 || id > math.MaxInt64 {
-			return f, badParam("member")
-		}
-		f.member = new(db.ID64(id))
-	}
 	if q.Has("case") {
-		n, err := strconv.ParseInt(q.Get("case"), 10, 32)
-		if err != nil || n < 1 {
-			return f, badParam("case")
+		n, parseErr := strconv.ParseInt(q.Get("case"), 10, 32)
+		if parseErr != nil || n < 1 {
+			return f, webapi.BadParam("case")
 		}
 		f.number = int(n)
 	}
-	if err := parseHitRange(q, &f); err != nil {
-		return f, err
+	if f.from, f.to, err = webapi.Range(r); err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	if q.Has("before") {
-		if err := webapi.DecodeCursor(q.Get("before"), &f.before); err != nil {
+		err = webapi.DecodeCursor(q.Get("before"), &f.before)
+		if err != nil {
 			return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 		}
 	}
-	var err error
 	f.limit, err = webapi.Limit(r)
 	return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
-}
-
-// parseHitRange reads from and to into f; from must be before to.
-func parseHitRange(q url.Values, f *hitFilter) error {
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &f.from}, {"to", &f.to}} {
-		if !q.Has(p.name) {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, q.Get(p.name))
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if f.from != nil && f.to != nil && !f.from.Before(*f.to) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
-	}
-	return nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }

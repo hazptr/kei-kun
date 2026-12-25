@@ -257,20 +257,18 @@ func (s *Module) hiddenChannels() []snowflake.ID {
 // parseSelect reads author, channel, message, kind and q into f.
 func parseSelect(r *http.Request, q url.Values, f *logFilter) error {
 	var err error
-	if f.authors, err = idsParam(q, "author"); err != nil {
-		return err
+	if f.authors, err = webapi.IDs(r, "author", MaxFilterIDs); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if f.channels, err = idsParam(q, "channel"); err != nil {
-		return err
+	if f.channels, err = webapi.IDs(r, "channel", MaxFilterIDs); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if v, ok := q["message"]; ok {
-		if f.message, err = idParam(v[0], "message"); err != nil {
-			return err
-		}
+	if f.message, err = webapi.ID(r, "message"); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	if v, ok := q["kind"]; ok {
 		if v[0] != KindDeleted && v[0] != KindEdited {
-			return badParam("kind")
+			return webapi.BadParam("kind")
 		}
 		f.kind = v[0]
 	}
@@ -304,23 +302,9 @@ func parsePage(r *http.Request, q url.Values, f *logFilter) error {
 // (or the retention, if shorter) before to, or before now without to; one message's rows have
 // no default (any date). A range is at most the retention long, and at most maxTextRange with a
 // text search; without to it runs to now.
-func (s *Module) parseRange(_ *http.Request, q url.Values, f *logFilter) error {
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &f.from}, {"to", &f.to}} {
-		v, ok := q[p.name]
-		if !ok {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, v[0])
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if f.from != nil && f.to != nil && !f.from.Before(*f.to) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
+func (s *Module) parseRange(r *http.Request, _ url.Values, f *logFilter) (err error) {
+	if f.from, f.to, err = webapi.Range(r); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	retention := s.settings.Current().LogTTL
 	end := s.now()
@@ -369,61 +353,8 @@ func params(r *http.Request, repeatable []string, once ...string) (url.Values, e
 	if err := webapi.Params(r, slices.Concat(repeatable, once)...); err != nil {
 		return nil, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	q := r.URL.Query()
-	for _, k := range once {
-		if len(q[k]) > 1 {
-			return nil, badParam(k)
-		}
+	if err := webapi.Once(r, once...); err != nil {
+		return nil, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	return q, nil
-}
-
-// idsParam reads a repeatable ID parameter: each a snowflake, repeats dropped, at most
-// MaxFilterIDs; nil when absent.
-func idsParam(q url.Values, name string) ([]snowflake.ID, error) {
-	vals := q[name]
-	if len(vals) == 0 {
-		return nil, nil
-	}
-	if len(vals) > maxIDValues {
-		return nil, tooManyIDs(name)
-	}
-	out := make([]snowflake.ID, 0, len(vals))
-	for _, v := range vals {
-		id, err := idParam(v, name)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	if len(out) > MaxFilterIDs {
-		return nil, tooManyIDs(name)
-	}
-	return out, nil
-}
-
-// maxIDValues bounds how many values of an ID parameter are read at all, repeats included.
-const maxIDValues = 100
-
-// tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
-func tooManyIDs(name string) error {
-	return &webapi.Error{
-		Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgTooManyIDs(MaxFilterIDs, name),
-	}
-}
-
-// idParam reads one ID: a snowflake in decimal, not 0, that fits a BIGINT.
-func idParam(v, name string) (snowflake.ID, error) {
-	id, err := snowflake.Parse(v)
-	if err != nil || id == 0 || uint64(id) > uint64(1<<63-1) {
-		return 0, badParam(name)
-	}
-	return id, nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
+	return r.URL.Query(), nil
 }

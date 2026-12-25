@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -212,9 +211,9 @@ func (m *Module) addReward(r *http.Request, req AddReward) (Rewards, error) {
 
 // removeReward answers DELETE /rewards/{role}: the rewards without it; 404 when it has none.
 func (m *Module) removeReward(r *http.Request) (Rewards, error) {
-	id, err := snowflake.Parse(r.PathValue("role"))
-	if err != nil || id == 0 || strings.HasPrefix(r.PathValue("role"), "+") {
-		return Rewards{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+	id, err := webapi.PathID(r, "role")
+	if err != nil {
+		return Rewards{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	ctx := r.Context()
 	removed, err := m.roles.removeReward(ctx, id)
@@ -222,7 +221,7 @@ func (m *Module) removeReward(r *http.Request) (Rewards, error) {
 		return Rewards{}, err
 	}
 	if !removed {
-		return Rewards{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return Rewards{}, webapi.NotFound()
 	}
 	name := ""
 	if role, ok := m.roleCache.Role(m.guild, id); ok {
@@ -260,15 +259,9 @@ func (m *Module) resyncPreview(r *http.Request) (ResyncPreview, error) {
 	if err := webapi.Params(r, "member"); err != nil {
 		return ResyncPreview{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	var member snowflake.ID
-	if vs, ok := r.URL.Query()["member"]; ok {
-		id, err := snowflake.Parse(vs[0])
-		if len(vs) != 1 || err != nil || id == 0 || strings.HasPrefix(vs[0], "+") {
-			return ResyncPreview{}, &webapi.Error{
-				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam("member"),
-			}
-		}
-		member = id
+	member, err := webapi.ID(r, "member")
+	if err != nil {
+		return ResyncPreview{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	n, err := m.roles.resyncCount(r.Context(), member)
 	if err != nil {

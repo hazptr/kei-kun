@@ -147,7 +147,7 @@ func (m *Module) getCase(r *http.Request) (Case, error) {
 	n := r.PathValue("n")
 	number, err := strconv.Atoi(n)
 	if !caseNumber(n) || err != nil { // err: past int, so no such case
-		return Case{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return Case{}, webapi.NotFound()
 	}
 	return m.caseView(r, number)
 }
@@ -170,7 +170,7 @@ func (m *Module) caseView(r *http.Request, number int) (Case, error) {
 		return Case{}, fmt.Errorf("case %d: %w", number, err)
 	}
 	if !found {
-		return Case{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+		return Case{}, webapi.NotFound()
 	}
 	out := Case{
 		Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: optionalID(c.ModeratorID), Reason: c.Reason,
@@ -261,19 +261,27 @@ func parseCaseFilter(r *http.Request) (cases.Filter, error) {
 		"limit"); err != nil {
 		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	q := r.URL.Query()
-	for _, name := range []string{"active", "from", "to", "before"} {
-		if len(q[name]) > 1 {
-			return cases.Filter{}, badParam(name)
-		}
+	if err := webapi.Once(r, "active", "from", "to", "before"); err != nil {
+		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	var f cases.Filter
-	for _, parse := range []func(url.Values, *cases.Filter) error{parseWho, parseWhat, parseRange} {
-		if err := parse(q, &f); err != nil {
-			return cases.Filter{}, err
-		}
+	var (
+		q   = r.URL.Query()
+		f   cases.Filter
+		err error
+	)
+	if f.Targets, err = webapi.IDs(r, "member", MaxFilterIDs); err != nil {
+		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	var err error
+	if f.Moderators, err = webapi.IDs(r, "moderator", MaxFilterIDs); err != nil {
+		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
+	err = parseWhat(q, &f)
+	if err != nil {
+		return cases.Filter{}, err
+	}
+	if f.From, f.To, err = webapi.Range(r); err != nil {
+		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
 	if f.Text, _, err = webapi.Text(r, "q"); err != nil {
 		return cases.Filter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
@@ -293,61 +301,17 @@ func parseCaseFilter(r *http.Request) (cases.Filter, error) {
 	return f, nil
 }
 
-// parseWho reads member and moderator, user IDs, into f.
-func parseWho(q url.Values, f *cases.Filter) error {
-	for _, p := range []struct {
-		name string
-		to   *[]snowflake.ID
-	}{{"member", &f.Targets}, {"moderator", &f.Moderators}} {
-		var err error
-		if *p.to, err = parseIDs(q, p.name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// parseIDs reads name's values, IDs: repeats dropped, at most MaxFilterIDs of them.
-func parseIDs(q url.Values, name string) ([]snowflake.ID, error) {
-	vals := q[name]
-	if len(vals) > maxIDValues {
-		return nil, tooManyIDs(name)
-	}
-	var out []snowflake.ID
-	for _, v := range vals {
-		id, err := snowflake.Parse(v)
-		if err != nil || id == 0 || id > 1<<63-1 {
-			return nil, badParam(name)
-		}
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	if len(out) > MaxFilterIDs {
-		return nil, tooManyIDs(name)
-	}
-	return out, nil
-}
-
-// maxIDValues bounds how many values of member or moderator are read at all, repeats included.
-const maxIDValues = 100
-
-// tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
-func tooManyIDs(name string) error {
-	return badRequest(webapi.MsgTooManyIDs(MaxFilterIDs, name))
-}
-
 // parseWhat reads action, source and active into f.
 func parseWhat(q url.Values, f *cases.Filter) error {
 	for _, v := range q["action"] {
 		if !slices.Contains(cases.Actions(), v) {
-			return badParam("action")
+			return webapi.BadParam("action")
 		}
 		f.Actions = append(f.Actions, v)
 	}
 	for _, v := range q["source"] {
 		if !slices.Contains(cases.Sources(), v) {
-			return badParam("source")
+			return webapi.BadParam("source")
 		}
 		f.Sources = append(f.Sources, v)
 	}
@@ -357,40 +321,8 @@ func parseWhat(q url.Values, f *cases.Filter) error {
 			f.Active = true
 		case "false":
 		default:
-			return badParam("active")
+			return webapi.BadParam("active")
 		}
 	}
 	return nil
-}
-
-// parseRange reads from and to, RFC 3339 times, into f; from must be before to.
-func parseRange(q url.Values, f *cases.Filter) error {
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &f.From}, {"to", &f.To}} {
-		v, ok := q[p.name]
-		if !ok {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, v[0])
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if f.From != nil && f.To != nil && !f.From.Before(*f.To) {
-		return badRequest(webapi.MsgBadRange())
-	}
-	return nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return badRequest(webapi.MsgBadParam(name))
-}
-
-// badRequest is 400 bad_request with msg.
-func badRequest(msg core.Msg) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msg}
 }

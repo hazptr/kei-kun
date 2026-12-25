@@ -75,6 +75,21 @@ func TestEnvelopesGolden(t *testing.T) {
 			_, _, err := webapi.Text(listRequest(t, "q=+"), "q")
 			return err
 		}}},
+		{"list.go Once, BadParam", []func() error{func() error {
+			return webapi.Once(listRequest(t, "from=a&from=b"), "from")
+		}}},
+		{"list.go Range", []func() error{func() error {
+			_, _, err := webapi.Range(listRequest(t, "from=2026-12-03T00:00:00Z&to=2026-12-02T00:00:00Z"))
+			return err
+		}}},
+		{"list.go IDs", []func() error{func() error {
+			_, err := webapi.IDs(listRequest(t, "member=1&member=2"), "member", 1)
+			return err
+		}}},
+		{"list.go PathID, NotFound", []func() error{func() error {
+			_, err := webapi.PathID(listRequest(t, ""), "user")
+			return err
+		}}},
 	}
 	var b strings.Builder
 	for _, row := range rows {

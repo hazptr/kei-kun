@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,30 +77,26 @@ func parseHistory(r *http.Request) (settings.HistoryFilter, error) {
 	if err := webapi.Params(r, "group", "user", "from", "to", "before", "limit"); err != nil {
 		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	q := r.URL.Query()
-	for _, name := range []string{"group", "user", "from", "to", "before"} {
-		if len(q[name]) > 1 {
-			return f, badParam(name)
-		}
+	if err := webapi.Once(r, "group", "user", "from", "to", "before"); err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
+	q := r.URL.Query()
 	if q.Has("group") {
 		if f.Group = q.Get("group"); !groupName(f.Group) {
-			return f, badParam("group")
+			return f, webapi.BadParam("group")
 		}
 	}
-	if q.Has("user") {
-		id, err := snowflake.Parse(q.Get("user"))
-		if err != nil || id == 0 {
-			return f, badParam("user")
-		}
-		f.Actor = id
+	var err error
+	if f.Actor, err = webapi.ID(r, "user"); err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	if err := parseRange(q, &f); err != nil {
-		return f, err
+	if f.From, f.To, err = webapi.Range(r); err != nil {
+		return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	if q.Has("before") {
 		var c historyCursor
-		if err := webapi.DecodeCursor(q.Get("before"), &c); err != nil {
+		err = webapi.DecodeCursor(q.Get("before"), &c)
+		if err != nil {
 			return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
 		}
 		if !groupName(c.Group) {
@@ -109,35 +104,8 @@ func parseHistory(r *http.Request) (settings.HistoryFilter, error) {
 		}
 		f.Before = &settings.Position{At: c.At, Group: c.Group, Version: c.Revision}
 	}
-	var err error
 	f.Limit, err = webapi.Limit(r)
 	return f, err //nolint:wrapcheck // a *webapi.Error for the viewer
-}
-
-// parseRange reads from and to, RFC 3339 times, into f; from must be before to.
-func parseRange(q url.Values, f *settings.HistoryFilter) error {
-	for _, p := range []struct {
-		name string
-		to   **time.Time
-	}{{"from", &f.From}, {"to", &f.To}} {
-		if !q.Has(p.name) {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, q.Get(p.name))
-		if err != nil {
-			return badParam(p.name)
-		}
-		*p.to = &t
-	}
-	if f.From != nil && f.To != nil && !f.From.Before(*f.To) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
-	}
-	return nil
-}
-
-// badParam is 400 bad_request naming the parameter.
-func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }
 
 // historyText words revisions for one viewer, describing each group once.
