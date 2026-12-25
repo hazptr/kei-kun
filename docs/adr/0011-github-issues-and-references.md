@@ -34,8 +34,9 @@ Writing to GitHub is [ADR 0026](0026-filing-issues-from-discord.md)'s, with a cr
 
 ### 1. The module
 
-`internal/github` is one module and settings group. `internal/extmatch` (names in text) and `internal/httpbody` (a capped,
-decompressed body) are leaves that `extindex` uses too; features never import each other.
+`internal/github` is one module and settings group. Its client is shared code, `internal/githubapi` ([ADR
+0039](0039-github-client.md)). `internal/extmatch` (names in text) and `internal/httpbody` (a capped, decompressed body) are
+leaves that `extindex` uses too; features never import each other.
 
 ### 2. Settings
 
@@ -55,10 +56,11 @@ The keys and limits are in [configuration.md](../configuration.md#github).
 ### 3. The token
 
 - It comes from `GITHUB_TOKEN` or `GITHUB_TOKEN_FILE`, never from a setting, and is never logged. It needs read access to
-  public repositories only. One of its own keeps other tools from spending its limit.
+  public repositories only. The hourly limit is the account's, so an account of its own keeps other tools from spending it.
 - **Without a token** nothing is requested, and every feature answers as if the index were empty.
-- **A `401` is the token's failure**, not a repository's: all requests stop, and the index keeps answering. A free
-  `GET /rate_limit` every 15 minutes finds out when it works again; each repository then goes on where it stopped.
+- **A `401` is the token's failure**, not a repository's: all requests stop, whichever feature made it, and the index keeps
+  answering. A free `GET /rate_limit` every 15 minutes finds out when it works again; each repository then goes on where it
+  stopped. The state is the client's ([ADR 0039](0039-github-client.md) §2).
 
 ### 4. Fetching
 
@@ -68,8 +70,9 @@ The keys and limits are in [configuration.md](../configuration.md#github).
   checked for host, path and canonical encoding: an escaped slash would be read differently there than by the check.
 - **Issues are requested by the repository's stored ID**, not its name: a repository that takes over the name can't write
   into the index. A `301` is followed once, to that ID only; other redirects never. Before the ID is stored none is.
-- **One request at a time**, as GitHub asks. A live lookup (§5) goes ahead of the sync job, five in a row at most, so they
-  can't starve it. A request that never left the queue is no failure.
+- **One request at a time** for each of GitHub's two limits, REST and GraphQL ([ADR 0039](0039-github-client.md) §3). A live
+  lookup (§5) goes ahead of the sync job, five in a row at most, so they can't starve it. A request that never left the queue
+  is no failure.
 - **Reserves**: below 500 remaining requests the sync job stops until the reset, below 100 live lookups too, so references
   still work when a first read has spent the hour.
 - **A body** is at most 16 MiB decompressed, read as a stream. A larger page of issues is asked for again with half the

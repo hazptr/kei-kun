@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +16,17 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
+// refused is a client whose token GitHub rejected.
+func refused(tb testing.TB) *githubapi.Client {
+	tb.Helper()
+	g, c, _ := newGHFake(tb)
+	g.setFail("/repos/example-org/app", http.StatusUnauthorized)
+	if _, err := c.Repo(tb.Context(), "example-org/app", 0); !errors.Is(err, githubapi.ErrTokenRejected) {
+		tb.Fatalf("err = %v, want the token rejected", err)
+	}
+	return c
+}
+
 // TestHealth: the index, the hints and the replies in each state.
 func TestHealth(t *testing.T) {
 	t.Parallel()
@@ -23,9 +36,10 @@ func TestHealth(t *testing.T) {
 	h.set.set(s)
 	well := h.m.Health(h.ctx)
 	h.m.limits.pause(hintChan, h.clk.now())
-	h.m.rejected = true
+	accepted := h.m.client
+	h.m.client = refused(t)
 	rejected := h.m.Health(h.ctx)
-	h.m.rejected = false
+	h.m.client = accepted
 	s.Hints = HintsTrial
 	h.set.set(s)
 	h.post(hintMsg(1, hintChan2, member, "Example Scans is broken"))

@@ -113,7 +113,6 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `extlookup` | Answers `/ext` from the extension index ([extensions.md](extensions.md#ext)). |
 | `github` | Indexes GitHub issues, answers references and searches, gives hints ([github.md](github.md)). |
 | `github/filing` | `github`'s other half: files issues from Discord ([filing.md](filing.md)). |
-| `github/ghhttp` | What `github`'s two API clients share. |
 | `github/issueform` | Reads GitHub's issue forms and lays them out as Discord modals. |
 | `healthcheck` | Writes the health file and reads it for the container's probe ([Health check](#health-check)). |
 | `levels` | Counts XP, gives reward roles and draws rank cards ([levels.md](levels.md)). |
@@ -140,6 +139,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `cases` | Numbers and stores moderation cases, posts them and sends members their DMs ([cases.md](cases.md)). |
 | `extindex` | Polls the extension repositories and keeps their packages and changes ([extensions.md](extensions.md)). |
 | `extissues` | Holds the open and recently fixed issues of each extension, published by `github`. |
+| `githubapi` | The client for GitHub's API with `GITHUB_TOKEN`: its queues, limits and the token's state ([github.md](github.md#fetching)). |
 | `gwwatch` | Restarts the process when the gateway stays away though Discord can be reached, and spaces out the logins. |
 | `imagetext` | Has the text in images read by the image reader ([imagetext.md](imagetext.md)). |
 | `logpost` | Queues and sends posts to the log channels ([logging.md](logging.md#posting)). |
@@ -171,6 +171,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `duration` | Reads and writes durations such as `1d12h`. |
 | `extmatch` | Finds extension names in free text. |
 | `failtext` | Turns a stored failure reason into a message. |
+| `githubapi/ghhttp` | What `githubapi` and `github/filing`'s client share. |
 | `gwext` | Adjusts disgo's gateway handlers: one event for a bulk delete, and caches that follow a reconnect. |
 | `httpbody` | Reads a response body up to a size limit, decompressed bytes counted. |
 | `i18n` | Loads the message catalogs and picks the language of each output. |
@@ -452,7 +453,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `extannounce`: change sets being announced | 5 of 2 MiB | 10 MiB |
 | `extannounce`: posts whose list was opened last | 4 posts, 4 MiB of JSON | 14 MiB, measured; 8 MiB more while one is decoded |
 | `posthere`: the cooldown, and answers with files being posted | 2000 entries; 2 answers of 4 MiB | 9 MiB |
-| `github`: one response of the sync | 16 MiB unpacked | 16 MiB |
+| `githubapi`: responses being read | one REST and one GraphQL, 16 MiB unpacked each | 32 MiB |
 | `github`: the issue numbers of open resyncs | 10 repositories, 500 pages of 100 | 8 MiB |
 | `github`: issues looked up and not found | 1000 | 1 MiB |
 | `extissues`: the extensions with their open and fixed issues | 20,000 extensions, 100,000 words; 3 open and 3 fixed issues each | 82 MiB; 164 MiB while it is rebuilt. Measured with 10 × 50,000 issues: 30 MiB |
@@ -498,7 +499,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `people`: looked-up users | 5000 | 1 MiB |
 | `people`: member names for the search | 8 MiB | 8 MiB |
 | disgo's caches: channels, roles, emoji, 50,000 members | the server's size | 50 to 100 MiB |
-| **Total** | without a card background and an image being read | **1180 to 1230 MiB** |
+| **Total** | without a card background and an image being read | **1200 to 1250 MiB** |
 
 The total needs every limit reached at once, which a real server doesn't come near. `GOMEMLIMIT` is 1200 MiB, a soft limit,
 and compose's `mem_limit` is 1536 MiB ([operations.md](operations.md)). A scale test fills the action queue under these

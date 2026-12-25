@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,22 +32,25 @@ const (
 	syncTimeout = 30 * time.Second
 	// LiveTimeout is syncTimeout for a live lookup (§5): a member is waiting on the reply.
 	LiveTimeout = 5 * time.Second
-	// syncReserve and liveReserve are the remaining requests below which each kind stops until
-	// the limit resets (§4).
-	syncReserve = 500
-	liveReserve = 100
+	// answerTimeout is syncTimeout for an Answer: a query of a long history takes up to 5 s.
+	answerTimeout = 10 * time.Second
+	// syncReserve, liveReserve and answerReserve are what remains of the limit below which each kind
+	// stops until it resets (§4, ADR 0039 §3).
+	syncReserve   = 500
+	liveReserve   = 100
+	answerReserve = 1000
 	// CoreResource is the rate-limit resource of every REST endpoint the client calls,
 	// graphResource the query's (closer.go).
 	CoreResource  = "core"
 	graphResource = "graphql"
 	// maxNext refuses longer rel="next" links: they are stored as the backfill cursor.
 	maxNext = 2 << 10
-	// liveBurst is how many live lookups in a row may go ahead of a waiting sync request.
+	// liveBurst is how many requests someone waits on may in a row go ahead of a waiting sync request.
 	liveBurst = 5
 )
 
 // Kind is what a request is for, which sets its time limit, its rate-limit reserve and its
-// place in the queue for the one request at a time.
+// place in the queue of its rate limit (ADR 0039 §3).
 type Kind int
 
 const (
@@ -56,6 +60,10 @@ const (
 	// Live is a live lookup: 5 s including the wait for the request in flight, ahead of waiting
 	// Sync requests; stops below 100 remaining and gives up at once while GitHub asked to wait.
 	Live
+	// Answer is for a member waiting on a deferred answer: 10 s including the wait, ahead of waiting
+	// Sync requests; stops below 1000 remaining, so what members press never uses up what the jobs
+	// need, and gives up at once while GitHub asked to wait.
+	Answer
 	// probe is the token probe (GET /rate_limit, which costs nothing): no reserve, but held
 	// while GitHub asked to wait.
 	probe
@@ -210,34 +218,44 @@ type Page struct {
 	Next string
 }
 
-// Client is GitHub's API with one token: one request at a time, rate limits tracked from
-// every response, conditional requests, the stored-ID redirect and the paging check (§4).
+// Client is GitHub's API with one token: one request at a time for each of its two rate limits, the
+// limits tracked from every response, the token's state, conditional requests, the stored-ID redirect
+// and the paging check (§4). Features share one, so none asks on while GitHub told another to wait.
 type Client struct {
 	client    ghhttp.Doer
 	base      *url.URL
 	token     string
 	userAgent string
 	now       func() time.Time
-	gate      gate
-	// syncTimeout and liveTimeout are the constants of these names; tests shorten them.
-	syncTimeout, liveTimeout time.Duration
+	log       *slog.Logger
+	// gate is the queue of REST requests, queryGate the one of GraphQL queries: a slow query holds up
+	// no REST request.
+	gate, queryGate gate
+	// syncTimeout, liveTimeout and answerTimeout are the constants of these names; tests shorten them.
+	syncTimeout, liveTimeout, answerTimeout time.Duration
 
 	mu      sync.Mutex
 	rates   map[string]Rate
 	blocked time.Time // until when GitHub asked to wait
+	// queriesBlocked is until when queries alone wait: their own limit is used up.
+	queriesBlocked time.Time
+	// rejected is the token_rejected state (§3): set by any 401, cleared by the probe's first 200, due
+	// at probeAt.
+	rejected bool
+	probeAt  time.Time
 }
 
 // NewClient returns a Client sending token as kei-kun/version; now reads resets and
-// retry-after.
-func NewClient(token, version string, now func() time.Time) *Client {
-	return NewClientAt(ghhttp.NewClient(nil), &url.URL{Scheme: "https", Host: ghhttp.Host}, token, version, now)
+// retry-after; log gets the changes of the token's state.
+func NewClient(token, version string, now func() time.Time, log *slog.Logger) *Client {
+	return NewClientAt(ghhttp.NewClient(nil), &url.URL{Scheme: "https", Host: ghhttp.Host}, token, version, now, log)
 }
 
 // NewClientAt is NewClient with its HTTP client and base URL: tests pass an httptest server's.
-func NewClientAt(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time) *Client {
+func NewClientAt(client ghhttp.Doer, base *url.URL, token, version string, now func() time.Time, log *slog.Logger) *Client {
 	return &Client{
-		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now,
-		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: LiveTimeout,
+		client: client, base: base, token: token, userAgent: "kei-kun/" + version, now: now, log: log,
+		rates: map[string]Rate{}, syncTimeout: syncTimeout, liveTimeout: LiveTimeout, answerTimeout: answerTimeout,
 	}
 }
 
@@ -327,10 +345,10 @@ func (c *Client) Issue(ctx context.Context, kind Kind, repoID int64, number int)
 	return w.item(), nil
 }
 
-// RateLimit requests GET /rate_limit, the token probe (§3): free, so it ignores the reserves,
+// rateLimit requests GET /rate_limit, the token probe (§3): free, so it ignores the reserves,
 // but it waits out a wait GitHub asked for like any request. nil is a 200; ErrTokenRejected a
 // 401.
-func (c *Client) RateLimit(ctx context.Context) error {
+func (c *Client) rateLimit(ctx context.Context) error {
 	_, err := c.do(ctx, request{kind: probe, url: c.url("/rate_limit", nil)}, func(io.Reader) error { return nil })
 	return err
 }
@@ -361,14 +379,30 @@ type response struct {
 	next        string
 }
 
+// timeout is kind's time limit.
+func (c *Client) timeout(kind Kind) time.Duration {
+	switch kind {
+	case Live:
+		return c.liveTimeout
+	case Answer:
+		return c.answerTimeout
+	case Sync, probe:
+	}
+	return c.syncTimeout
+}
+
+// queue is the gate req waits at: its rate limit's.
+func (c *Client) queue(req *request) *gate {
+	if req.query != nil {
+		return &c.queryGate
+	}
+	return &c.gate
+}
+
 // do sends req under its kind's time limit and decodes a 200's body with decode. When ctx
 // itself ends first, the error wraps ctx's: the caller's budget ran out, not GitHub.
 func (c *Client) do(ctx context.Context, req request, decode func(io.Reader) error) (response, error) {
-	timeout := c.syncTimeout
-	if req.kind == Live {
-		timeout = c.liveTimeout
-	}
-	rctx, cancel := context.WithTimeoutCause(ctx, timeout, ErrTimeout)
+	rctx, cancel := context.WithTimeoutCause(ctx, c.timeout(req.kind), ErrTimeout)
 	defer cancel()
 	out, err := c.send(rctx, req, decode)
 	// The contexts are checked before a nil error: when the limit closes the connection, the
@@ -396,10 +430,11 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 	if err := c.allowed(req.kind, req.resource()); err != nil {
 		return response{}, err
 	}
-	if err := c.gate.acquire(ctx, req.kind == Live); err != nil {
+	g := c.queue(&req)
+	if err := g.acquire(ctx, req.kind == Live || req.kind == Answer); err != nil {
 		return response{}, fmt.Errorf("%w: %w", ErrQueued, err)
 	}
-	defer c.gate.release()
+	defer g.release()
 	if err := c.allowed(req.kind, req.resource()); err != nil {
 		return response{}, err
 	}
@@ -426,7 +461,11 @@ func (c *Client) send(ctx context.Context, req request, decode func(io.Reader) e
 		ghhttp.Drain(resp.Body)
 		_ = resp.Body.Close() // read-only
 	}()
-	return c.read(resp, u, req, decode)
+	out, err := c.read(resp, u, req, decode)
+	if errors.Is(err, ErrTokenRejected) {
+		c.reject(ctx) // before the next in the queue has its turn
+	}
+	return out, err
 }
 
 // roundTrip sends r to u, a GET or its query's POST, with the API's headers and records the
@@ -478,7 +517,7 @@ func (c *Client) read(resp *http.Response, u *url.URL, req request, decode func(
 	case http.StatusUnauthorized:
 		return response{}, ErrTokenRejected
 	case http.StatusForbidden, http.StatusTooManyRequests:
-		if until, ok := c.limited(resp.Header); ok {
+		if until, ok := c.limited(resp.Header, req.resource()); ok {
 			return response{}, &RateLimitError{Until: until}
 		}
 		return response{}, &StatusError{Code: resp.StatusCode}
@@ -674,42 +713,66 @@ func (c *Client) record(h http.Header) {
 	c.rates[resource] = Rate{Limit: limit, Remaining: remaining, Reset: time.Unix(reset, 0)}
 }
 
-// limited reads a 403 or 429 (ghhttp.Limited): a rate limit, which every request then waits for; until
-// is when to try again. false is any other 403 or 429: a plain failure (§4).
-func (c *Client) limited(h http.Header) (time.Time, bool) {
-	until, ok := ghhttp.Limited(h, c.now())
+// limited reads the headers of a request on resource that was refused (ghhttp.Limited): a rate limit,
+// which every request then waits for, or only queries when it is theirs that is used up; until is when to
+// try again. false is a refusal that names no limit (§4).
+func (c *Client) limited(h http.Header, resource string) (time.Time, bool) {
+	now := c.now()
+	until, ok := ghhttp.Limited(h, now)
 	if !ok {
 		return time.Time{}, false
 	}
+	// With retry-after GitHub asks the token to wait, whatever remains.
+	used := ghhttp.RetryAfter(h.Get("Retry-After"), now) == 0
+	return c.hold(until, used && resource == graphResource && h.Get("X-RateLimit-Resource") == graphResource), true
+}
+
+// hold makes every request, or only queries, wait until then, and returns until when they do: a shorter
+// wait never cuts a longer one short.
+func (c *Client) hold(until time.Time, queries bool) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A shorter wait never cuts a longer one short.
-	if until.After(c.blocked) {
-		c.blocked = until
+	blocked := &c.blocked
+	if queries {
+		blocked = &c.queriesBlocked
 	}
-	return c.blocked, true
+	if until.After(*blocked) {
+		*blocked = until
+	}
+	return *blocked
 }
 
 // Allowed returns the error a REST request of kind would now fail with before it is sent; nil: it
 // would be sent.
 func (c *Client) Allowed(kind Kind) error { return c.allowed(kind, CoreResource) }
 
-// allowed refuses a request, before it is sent, while a wait GitHub asked for runs or what
-// remains of resource's limit is below kind's reserve until its reset (§4). The probe has no
-// reserve.
+// allowed refuses a request, before it is sent, while the token is rejected, a wait GitHub asked for
+// runs or what remains of resource's limit is below kind's reserve until its reset (§4). The probe is
+// only held by a wait.
 func (c *Client) allowed(kind Kind, resource string) error {
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if now.Before(c.blocked) {
-		return &RateLimitError{Until: c.blocked}
+	if c.rejected && kind != probe {
+		return ErrTokenRejected
 	}
-	if kind == probe {
-		return nil
+	blocked := c.blocked
+	if resource == graphResource && c.queriesBlocked.After(blocked) {
+		blocked = c.queriesBlocked
 	}
-	reserve := syncReserve
-	if kind == Live {
+	if now.Before(blocked) {
+		return &RateLimitError{Until: blocked}
+	}
+	var reserve int
+	switch kind {
+	case Sync:
+		reserve = syncReserve
+	case Live:
 		reserve = liveReserve
+	case Answer:
+		reserve = answerReserve
+	case probe:
+		return nil
 	}
 	if r, ok := c.rates[resource]; ok && r.Remaining < reserve && now.Before(r.Reset) {
 		return &RateLimitError{Until: clamp(r.Reset, now, now.Add(ghhttp.MaxWait))}
@@ -728,10 +791,10 @@ func clamp(t, lo, hi time.Time) time.Time {
 	return t
 }
 
-// gate lets one request through at a time (GitHub's guidance against concurrent requests per
-// token, §4). A waiting live lookup goes before waiting sync requests, so it waits behind the
-// one request in flight; after liveBurst live lookups in a row with a sync request waiting, that
-// sync request goes next, so live lookups can't starve the sync job.
+// gate lets one request through at a time: GitHub advises against concurrent requests, so there is one
+// gate per rate limit and no more (ADR 0039 §3). A waiting live lookup, or an Answer, goes before
+// waiting sync requests, so it waits behind the one request in flight; after liveBurst of them in a row
+// with a sync request waiting, that sync request goes next, so they can't starve the jobs.
 type gate struct {
 	mu   sync.Mutex
 	busy bool

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -75,7 +76,7 @@ func newFake(tb testing.TB, h fakeHandler) *fake {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	f.c = NewClientAt(hc, base, "tok", "test", f.clk.now)
+	f.c = NewClientAt(hc, base, "tok", "test", f.clk.now, slog.New(slog.DiscardHandler))
 	return f
 }
 
@@ -437,7 +438,7 @@ func TestRateLimitedResponses(t *testing.T) {
 			hits := f.hits.Load()
 			_, serr := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "")
 			_, lerr := f.c.Issue(t.Context(), Live, 42, 1)
-			perr := f.c.RateLimit(t.Context())
+			perr := f.c.rateLimit(t.Context())
 			if tt.wantBlock {
 				if !errors.As(serr, &rl) || !errors.As(lerr, &rl) || !errors.As(perr, &rl) || f.hits.Load() != hits {
 					t.Errorf("in the window: sync %v, live %v, probe %v, sent %d", serr, lerr, perr, f.hits.Load()-hits)
@@ -498,7 +499,7 @@ func TestReserves(t *testing.T) {
 	if err := liveReq(); !errors.As(err, &rl) || f.hits.Load() != hits {
 		t.Errorf("live below 100 = %v", err)
 	}
-	if err := f.c.RateLimit(t.Context()); err != nil {
+	if err := f.c.rateLimit(t.Context()); err != nil {
 		t.Errorf("probe below the reserves: %v", err)
 	}
 
@@ -520,11 +521,12 @@ func TestTokenRejected(t *testing.T) {
 	if _, err := f.c.Repo(t.Context(), "o/n", 0); !errors.Is(err, ErrTokenRejected) {
 		t.Errorf("Repo: %v", err)
 	}
-	if err := f.c.RateLimit(t.Context()); !errors.Is(err, ErrTokenRejected) {
-		t.Errorf("RateLimit: %v", err)
+	if err := f.c.rateLimit(t.Context()); !errors.Is(err, ErrTokenRejected) {
+		t.Errorf("rateLimit: %v", err)
 	}
-	if got := f.request(t, 2).URL.Path; got != "/rate_limit" {
-		t.Errorf("probe requested %s", got)
+	// Only the first and the probe were sent.
+	if got := f.request(t, 1).URL.Path; got != "/rate_limit" || f.hits.Load() != 2 {
+		t.Errorf("probe requested %s, %d requests", got, f.hits.Load())
 	}
 }
 
@@ -921,7 +923,7 @@ func (lateDoer) Do(r *http.Request) (*http.Response, error) {
 
 func TestTimeoutBeforeNilError(t *testing.T) {
 	t.Parallel()
-	c := NewClientAt(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now)
+	c := NewClientAt(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now, slog.New(slog.DiscardHandler))
 	c.syncTimeout = 50 * time.Millisecond
 	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", ""); !errors.Is(err, ErrTimeout) {
 		t.Errorf("err = %v, want ErrTimeout: a body finished after the limit doesn't count", err)
@@ -951,12 +953,12 @@ func TestOtherResource(t *testing.T) {
 func TestShorterWaitKeepsLonger(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	c := NewClientAt(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now)
+	c := NewClientAt(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now, slog.New(slog.DiscardHandler))
 	now := clk.now()
-	if until, ok := c.limited(http.Header{"Retry-After": {"600"}}); !ok || !until.Equal(now.Add(10*time.Minute)) {
+	if until, ok := c.limited(http.Header{"Retry-After": {"600"}}, CoreResource); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("first wait = %v, %v", until, ok)
 	}
-	if until, ok := c.limited(http.Header{"Retry-After": {"60"}}); !ok || !until.Equal(now.Add(10*time.Minute)) {
+	if until, ok := c.limited(http.Header{"Retry-After": {"60"}}, CoreResource); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Errorf("shorter wait = %v, %v; want the longer kept", until, ok)
 	}
 	clk.add(2 * time.Minute)
@@ -1061,7 +1063,7 @@ func TestTokenNotInErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := NewClientAt(ghhttp.NewClient(nil), base, token, "test", newClock().now)
+	c := NewClientAt(ghhttp.NewClient(nil), base, token, "test", newClock().now, slog.New(slog.DiscardHandler))
 	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "")
 	if !errors.Is(err, ErrConnect) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 		t.Errorf("connection refused: err = %v", err)

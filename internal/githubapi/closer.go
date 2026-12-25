@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // What closed an issue (ADR 0027 §1). GitHub's REST API doesn't say it for a pull request, so this
@@ -143,21 +141,12 @@ func (w *wireClosing) closing() Closing {
 	return out
 }
 
-// queryLimited is the wait after a query refused for the rate limit in a 200: until the graphql
-// limit's reset when nothing remains of it, which holds only queries back; any other refusal is
-// GitHub asking to wait, as a 403 is.
+// queryLimited is the wait after a query refused for the rate limit in a 200: as after a 403, and a
+// minute for every request when the headers don't say how long, as GitHub asks.
 func (c *Client) queryLimited(h http.Header) error {
-	now := c.now()
-	if r, ok := c.Rate(graphResource); ok && r.Remaining == 0 && now.Before(r.Reset) {
-		return &RateLimitError{Until: clamp(r.Reset, now, now.Add(ghhttp.MaxWait))}
+	until, ok := c.limited(h, graphResource)
+	if !ok {
+		until = c.hold(c.now().Add(time.Minute), false)
 	}
-	if until, ok := c.limited(h); ok {
-		return &RateLimitError{Until: until}
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if until := now.Add(time.Minute); until.After(c.blocked) {
-		c.blocked = until
-	}
-	return &RateLimitError{Until: c.blocked}
+	return &RateLimitError{Until: until}
 }

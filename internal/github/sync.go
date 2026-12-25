@@ -37,8 +37,7 @@ const (
 	maxLastError = 200            // runes of last_error
 	resyncEvery  = 24 * time.Hour // the open resync, ± resyncJitter
 	resyncJitter = time.Hour
-	maxConfirms  = 100              // an open resync's confirmations per run, for the module
-	probeEvery   = 15 * time.Minute // the token probe while the token is rejected
+	maxConfirms  = 100 // an open resync's confirmations per run, for the module
 )
 
 // errStop ends a run without counting anything against a repository: the run's budget or the
@@ -107,7 +106,7 @@ func (m *Module) sync(ctx context.Context) error {
 			targets = append(targets, target{row: r, conf: c})
 		}
 	}
-	if m.tokenOK(ctx) {
+	if m.client.TokenOK(ctx) {
 		if err := m.work(ctx, targets); err != nil {
 			return err
 		}
@@ -644,11 +643,7 @@ func (m *Module) setState(ctx context.Context, r *repoRow, state repoState, now 
 // rate limit or a timeout behind a live lookup is no failure of the repository: errStop. Nor is
 // a 401: the token is rejected, which stops every sync (§3).
 func (m *Module) failed(ctx, budget context.Context, r *repoRow, err error, now time.Time) error {
-	if errors.Is(err, githubapi.ErrTokenRejected) {
-		m.reject(ctx)
-		return errStop
-	}
-	if stopped(budget, err) {
+	if errors.Is(err, githubapi.ErrTokenRejected) || stopped(budget, err) {
 		return errStop
 	}
 	return m.record(ctx, r, err.Error(), now)

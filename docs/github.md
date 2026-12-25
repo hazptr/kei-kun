@@ -2,10 +2,9 @@
 
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module keeps
 an index of the issues and pull requests of the server's public GitHub repositories and serves
-references, `/issue search`, support hints and `/ext`'s open issues from it. Its settings,
-its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
-`resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
-token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
+references, `/issue search`, support hints and `/ext`'s open issues from it. Its settings, its health,
+its replies (`render.go`), the index (`sync.go`, `resync.go`), `/issue search` (`search.go`), the live
+lookup past the index (`lookup.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
 `hintreply.go`), and [fixed replies](#fixed-replies) (`mentions.go`, `fixes.go`, `fixmatch.go`, `fixreply.go`) are here; `/ext`'s open
 issues field reads what it publishes ([extensions.md](extensions.md#ext)). Filing issues from Discord is the package's other half,
@@ -44,7 +43,9 @@ and the reference limit apply to them.
 
 ## Fetching
 
-`fetch.go` is the module's client for GitHub's REST API. It talks to `https://api.github.com` only, so
+`internal/githubapi` ([ADR 0039](adr/0039-github-client.md)) is the client for GitHub's API with `GITHUB_TOKEN`, shared code
+that knows no feature: `fetch.go` has the requests and limits, `closer.go` the GraphQL query, `token.go` the token's state.
+It talks to `https://api.github.com` only, so
 it has no address filter (ADR 0010's filter is for staff-chosen URLs); the transport uses no proxy, no
 cookies and doesn't follow redirects itself.
 
@@ -52,20 +53,21 @@ cookies and doesn't follow redirects itself.
 `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: kei-kun/<version>` and `Accept-Encoding: gzip`. A URL
 not on the API host over `https`, or with user info, is refused before anything is sent.
 
-**Kinds**: a request is `Sync` (the sync job) or `Live` (a live lookup), plus the token probe
-(`GET /rate_limit`, free).
+**Kinds**: a request is `Sync` (the jobs), `Live` (a live lookup) or `Answer` (a member waits on a deferred
+answer; nothing sends one yet), plus the token probe (`GET /rate_limit`, free).
 
-| | Sync | Live | Probe |
-|---|---|---|---|
-| Time limit (queue wait, headers and body) | 30 s | 5 s | 30 s |
-| Refused below remaining (`core`) | 500 | 100 | never |
-| In a wait GitHub asked for | refused | refused, at once | refused |
-| Place in the queue | behind live lookups, at most 5 in a row | ahead of sync requests | behind live lookups |
+| | Sync | Live | Answer | Probe |
+|---|---|---|---|---|
+| Time limit (queue wait, headers and body) | 30 s | 5 s | 10 s | 30 s |
+| Refused below remaining (of its limit) | 500 | 100 | 1000 | never |
+| In a wait GitHub asked for | refused | refused | refused | refused |
+| While the token is rejected | refused | refused | refused | sent |
+| Place in the queue | behind the two others, at most 5 in a row | ahead of `Sync` | ahead of `Sync` | as `Sync` |
 
-**One request at a time** for the whole module, following GitHub's guidance against concurrent
-requests per token. A waiting live lookup goes ahead of waiting sync requests, so it waits behind the
-one request in flight; after 5 live lookups in a row with a sync request waiting, that sync request goes
-next, so live lookups can't starve the sync job. A request whose time limit runs out while it waits is
+**One request at a time for each rate limit**, `core` (REST) and `graphql`, following GitHub's guidance against
+concurrent requests: a slow query holds up no REST request, and at most two run at once. A waiting `Live` or
+`Answer` goes ahead of waiting `Sync` requests, so it waits behind the one request in flight; after 5 of them in a row
+with a `Sync` request waiting, that one goes next, so they can't starve the jobs. A request whose time limit runs out while it waits is
 `ErrQueued`: it was never sent, so the caller doesn't count it as the repository failing. The limits
 are checked before a request queues, again when its turn comes, and again before a `301` is followed.
 
@@ -89,11 +91,13 @@ at most 2 KiB, a URL as above, and with the request's own path (`/repositories/1
 next link is `ErrNext`. Pages are never built from numbers.
 
 **Rate limits**: every response's `x-ratelimit-limit`, `-remaining`, `-reset` and `-resource` are kept
-per resource (`Rate`); only `core` gates requests. A `403` or `429` with `retry-after`, or with no
+per resource (`Rate`); `core` gates REST requests, `graphql` queries. A `403` or `429` with `retry-after`, or with no
 requests remaining, is a `*RateLimitError` with the time to try again: the `retry-after` wait, or the
 reset but at least 1 minute away (a reset already past mustn't mean a request per run), at most 1 h. A
 shorter wait never cuts a longer one short. Every request, the probe included, is refused until then
-without being sent. A `403` with neither is a plain `*StatusError` (the caller's backoff applies).
+without being sent. Only a query refused because the `graphql` limit is used up, by a `403` or by an error in a
+`200`, holds back queries alone; with `retry-after` it holds everything too. A `200` that refuses a query and
+names no time holds everything for a minute. A `403` with neither is a plain `*StatusError` (the caller's backoff applies).
 Below the reserves above, requests are refused until the limit resets.
 
 **Bodies**: gzip is decompressed by the module (shared package `httpbody`, which `extindex` uses too),
@@ -114,7 +118,7 @@ and health:
 | `ErrQueued` | the time limit ran out while waiting for the request in flight; nothing was sent |
 | `ErrTooLarge`, `ErrTruncated`, `ErrEncoding`, `ErrDecode` | the body was over 16 MiB, cut short, badly encoded or not the expected JSON |
 | `ErrNext` | the `rel="next"` link was refused |
-| `ErrTokenRejected` | `401` |
+| `ErrTokenRejected` | `401`, or not sent while the token is rejected |
 | `*StatusError` | any other status (`HTTP 404`, `HTTP 410`, `HTTP 302`, …) |
 | `*MovedError` | a `301` that isn't followed |
 | `*RateLimitError` | GitHub's rate limit, or a reserve; `Until` says when to try again |
@@ -305,10 +309,11 @@ included.
 
 ## Token
 
-A `401` to any request (the sync job's or a live lookup's) puts the module in the `token_rejected`
-state, logged at error once: health is Degraded (`GitHub token rejected`), every sync and live lookup stops,
-and references, search, hints and `/ext` go on reading the index. No repository counts it as a
-failure. Every 15 minutes the sync job sends one probe, `GET /rate_limit` (free); its first `200`
+A `401` to any request, whichever feature made it, puts the client in the `token_rejected`
+state (`githubapi`, `token.go`), logged at error once: health is Degraded (`GitHub token rejected`), every request
+stops, and references, search, hints and `/ext` go on reading the index. No repository counts it as a
+failure. Every 15 minutes one probe is sent, `GET /rate_limit` (free), by the first to ask whether the token is all
+right (`TokenOK`; here the sync job at each run); the others are told no until its answer. Its first `200`
 resumes syncing in the same run where each repository left off. A probe in a wait GitHub asked for
 waits it out. The state is in memory: after a restart the first request finds out again.
 

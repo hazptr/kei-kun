@@ -763,8 +763,8 @@ func TestFixTokenRejected(t *testing.T) {
 	h.fixes(0)
 	n := len(h.gh.requests())
 	h.fixes(syncEvery)
-	if !h.m.tokenRejected() || len(h.gh.requests()) != n {
-		t.Errorf("rejected %v, %d more requests", h.m.tokenRejected(), len(h.gh.requests())-n)
+	if !h.c.TokenRejected() || len(h.gh.requests()) != n {
+		t.Errorf("rejected %v, %d more requests", h.c.TokenRejected(), len(h.gh.requests())-n)
 	}
 }
 

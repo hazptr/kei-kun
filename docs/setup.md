@@ -161,8 +161,8 @@ enough:
 This token only reads. The account issues are filed as gets a token of its own, connected on the
 dashboard: [filing.md](filing.md#setup).
 
-The rate limit (5000 requests an hour) belongs to the token and is shared by everything using it; a
-token used by the bot alone keeps it for the bot. Without a token the module stays idle and, once
+The rate limit (5000 requests an hour) belongs to the token's account and is shared by all its tokens; an
+account used by the bot alone keeps it for the bot. Without a token the module stays idle and, once
 repositories are configured, reports `No GitHub token. Set GITHUB_TOKEN`.
 
 ## First start

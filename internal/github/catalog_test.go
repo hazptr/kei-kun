@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -325,7 +326,7 @@ func TestOpenIssuesTokenRejected(t *testing.T) {
 		return true
 	})
 	h.run(0)
-	if !h.m.tokenRejected() {
+	if !h.c.TokenRejected() {
 		t.Fatal("token not rejected")
 	}
 	h.catalog(0)
@@ -333,7 +334,7 @@ func TestOpenIssuesTokenRejected(t *testing.T) {
 		t.Errorf("rejected before any index = %v, %v", is, ok)
 	}
 	rejecting.Store(false)
-	h.run(probeEvery)
+	h.run(githubapi.ProbeEvery)
 	h.catalog(catalogEvery)
 	if got := h.open(scansPkg); got != "1: example-org/app#1" {
 		t.Fatalf("indexed = %q", got)
@@ -341,7 +342,7 @@ func TestOpenIssuesTokenRejected(t *testing.T) {
 	rejecting.Store(true)
 	h.gh.put(appID, ghItem{number: 2, title: "Example Scans crash", updated: at(2)})
 	h.run(pollEvery)
-	if !h.m.tokenRejected() {
+	if !h.c.TokenRejected() {
 		t.Fatal("token not rejected again")
 	}
 	h.catalog(catalogEvery)

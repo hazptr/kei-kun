@@ -37,7 +37,7 @@ type shadowLog interface {
 	Record(ctx context.Context, e shadowlog.Entry)
 }
 
-// apiClient is what the module asks GitHub's API (githubapi.Client). Its errors have fixed texts, which
+// apiClient is what the module asks of GitHub's API (githubapi.Client). Its errors have fixed texts, which
 // last_error and health show.
 type apiClient interface {
 	Repo(ctx context.Context, repo string, repoID int64) (githubapi.Repo, error)
@@ -47,7 +47,8 @@ type apiClient interface {
 	Closings(ctx context.Context, repo string, repoID int64, numbers []int) (map[int]githubapi.Closing, error)
 	Rate(resource string) (githubapi.Rate, bool)
 	Allowed(kind githubapi.Kind) error
-	RateLimit(ctx context.Context) error
+	TokenOK(ctx context.Context) bool
+	TokenRejected() bool
 }
 
 // Module is the GitHub module (ADR 0011): the index of issues and pull requests, what answers from
@@ -93,10 +94,6 @@ type Module struct {
 	polls map[string]pollMark // by repository; read by health
 	// resyncFails are the failing open resyncs by repository; read by health.
 	resyncFails map[string]resyncFail
-	// rejected is the module-wide token_rejected state (§3): set by any 401, cleared by the
-	// probe's first 200, due at probeAt.
-	rejected bool
-	probeAt  time.Time
 
 	// catalog is the catalog job's last build, nil before the first; issues is where its
 	// snapshot is published and hints read it. openChanged is set by an item write that changed
@@ -353,14 +350,13 @@ func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
 	for repo, p := range m.polls {
 		in.polled[repo] = p.polled
 	}
-	rejected := m.rejected
 	in.resyncs = maps.Clone(m.resyncFails)
 	m.mu.Unlock()
 	if r, ok := m.client.Rate(githubapi.CoreResource); ok {
 		in.rate = &r
 	}
 	now := m.now()
-	if rejected {
+	if m.client.TokenRejected() {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthTokenRejected()})
 	}
 	n, valid := m.catalogConfigured()

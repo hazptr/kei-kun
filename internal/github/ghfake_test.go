@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -101,7 +102,7 @@ func newGHFake(tb testing.TB) (*ghFake, *githubapi.Client, *clock) {
 		tb.Fatal(err)
 	}
 	clk := newClock()
-	return g, githubapi.NewClientAt(hc, base, "tok", "test", clk.now), clk
+	return g, githubapi.NewClientAt(hc, base, "tok", "test", clk.now, slog.New(slog.DiscardHandler)), clk
 }
 
 // add creates a repository.

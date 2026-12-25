@@ -55,7 +55,7 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 	if err != nil || ok {
 		return m.result(parent, ctx, ref, ok, err)
 	}
-	if !liveEligible(&lr, number) || m.tokenRejected() {
+	if !liveEligible(&lr, number) || m.client.TokenRejected() {
 		return m.result(parent, ctx, Ref{}, false, nil)
 	}
 	key := refKey{repo: repo, number: number}
@@ -69,7 +69,7 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 
 // lead is the lookup of key in flight: the one that requests it.
 func (m *Module) lead(parent, ctx context.Context, conf *Repository, lr *lookupRow, key refKey) (Ref, bool, error) {
-	if m.tokenRejected() || !m.mayFetch(key) {
+	if !m.mayFetch(key) {
 		return Ref{}, false, nil
 	}
 	fetched, err := m.fetchLive(ctx, parent, conf, lr.row.RepoID, key)
@@ -124,14 +124,17 @@ func (m *Module) result(parent, ctx context.Context, ref Ref, ok bool, err error
 }
 
 // mayFetch reports whether key may go to GitHub now: not cached as absent, the client not
-// refusing live lookups (a wait GitHub asked for, the 100 reserve), and a slot under the
-// 30-a-minute limit, which it takes. A refusal by the client or the limit counts as given up.
+// refusing live lookups (a rejected token, a wait GitHub asked for, the 100 reserve), and a slot under
+// the 30-a-minute limit, which it takes. A refusal by a limit counts as given up.
 func (m *Module) mayFetch(key refKey) bool {
 	now := m.now()
 	if m.live.isAbsent(key, now) {
 		return false
 	}
-	if m.client.Allowed(githubapi.Live) != nil {
+	switch err := m.client.Allowed(githubapi.Live); {
+	case errors.Is(err, githubapi.ErrTokenRejected):
+		return false
+	case err != nil:
 		m.live.gaveUp()
 		return false
 	}
@@ -139,7 +142,7 @@ func (m *Module) mayFetch(key refKey) bool {
 }
 
 // fetchLive requests key's item, the repository's GitHub ID repoID, once: a 200 is upserted
-// (true), a 301, 404 or 410 cached as absent, a 401 rejects the token, anything else is given
+// (true), a 301, 404 or 410 cached as absent, a rejected token is no give-up, anything else is given
 // up, unless the caller's own context (parent) ended. The error is the database's.
 func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID int64, key refKey) (bool, error) {
 	it, err := m.client.Issue(ctx, githubapi.Live, repoID, key.number)
@@ -151,7 +154,6 @@ func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID
 		m.live.absent(key, m.now())
 		return false, nil
 	case errors.Is(err, githubapi.ErrTokenRejected):
-		m.reject(ctx)
 		return false, nil
 	default:
 		if parent.Err() == nil {

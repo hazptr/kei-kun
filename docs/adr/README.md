@@ -66,3 +66,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0036](0036-privacy-page.md) | Privacy page | Accepted |
 | [0037](0037-welcome.md) | Welcome | Accepted |
 | [0038](0038-reports.md) | Reports | Accepted |
+| [0039](0039-github-client.md) | One GitHub client for all features | Accepted |

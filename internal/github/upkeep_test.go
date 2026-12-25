@@ -13,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -596,7 +597,7 @@ func TestSyncTokenRejected(t *testing.T) {
 		t.Errorf("%d requests while rejected, want the first and one probe", seen.Load())
 	}
 	// A refused probe re-arms for 15 minutes.
-	h.run(probeEvery - time.Second)
+	h.run(githubapi.ProbeEvery - time.Second)
 	if seen.Load() != 2 {
 		t.Errorf("probed again before 15 minutes: %d requests", seen.Load())
 	}
@@ -606,7 +607,7 @@ func TestSyncTokenRejected(t *testing.T) {
 	}
 	n := len(h.gh.requests())
 	rejecting.Store(false)
-	h.run(probeEvery - time.Second)
+	h.run(githubapi.ProbeEvery - time.Second)
 	if got := h.requestsSince(n); len(got) != 0 {
 		t.Errorf("requested before the probe was due: %v", got)
 	}
@@ -638,7 +639,7 @@ func TestSyncTokenRejectedByLookup(t *testing.T) {
 	if _, ok, err := h.m.Lookup(h.ctx, appRepo, 9); ok || err != nil {
 		t.Errorf("lookup = %v, %v", ok, err)
 	}
-	if !h.m.tokenRejected() {
+	if !h.c.TokenRejected() {
 		t.Errorf("a 401 to a live lookup left the token accepted")
 	}
 	if got := h.m.live.givenUpCount(); got != 0 {
@@ -893,7 +894,7 @@ func TestResyncConfirmationInterrupted(t *testing.T) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return true
 			})
-		}, probeEvery},
+		}, githubapi.ProbeEvery},
 		{"budget", func(h *syncHarness) {
 			h.cutAt(func(r *http.Request) bool { return r.URL.Path == "/repositories/5/issues/3" })
 		}, syncEvery},

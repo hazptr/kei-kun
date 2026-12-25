@@ -165,7 +165,7 @@ func (m *Module) newFixes(ctx context.Context, repos []matchRepo, rows []repoRow
 	defer cancel()
 	for _, r := range repos {
 		row := findRow(rows, r.key)
-		if len(ask[r.key]) == 0 || row == nil || m.tokenRejected() {
+		if len(ask[r.key]) == 0 || row == nil || m.client.TokenRejected() {
 			continue
 		}
 		if err := m.askClosings(ctx, budget, row, ask[r.key]); err != nil {
@@ -215,11 +215,7 @@ func (m *Module) askClosings(ctx, budget context.Context, row *repoRow, closed [
 // closingsFailed notes a failed query: a rejected token stops every request, and a wait for the
 // rate limit or for the request in flight is no failure.
 func (m *Module) closingsFailed(ctx, budget context.Context, repo string, err error) {
-	if errors.Is(err, githubapi.ErrTokenRejected) {
-		m.reject(ctx)
-		return
-	}
-	if stopped(budget, err) {
+	if errors.Is(err, githubapi.ErrTokenRejected) || stopped(budget, err) {
 		return
 	}
 	m.mu.Lock()
