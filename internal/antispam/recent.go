@@ -33,6 +33,7 @@ type recent struct {
 	seq     uint64 // claim tokens
 	seed    maphash.Seed
 	settled ring[settledClaim]
+	due     []leftover // of the bans whose claims have ended, until takeDue
 }
 
 type recentUser struct {
@@ -56,7 +57,8 @@ type claim struct {
 	token   uint64
 	pending bool
 	until   time.Time
-	acted   bool // it banned the member (honeypotActed) or is a run that went ahead (startRun)
+	acted   bool      // it banned the member (honeypotActed) or is a run that went ahead (startRun)
+	left    *leftover // a honeypot claim's: what its ban may leave up; nil in Shadow
 }
 
 // held reports whether c still holds at now.
@@ -153,6 +155,9 @@ func (r *recent) popSettled(now time.Time) (held bool) {
 	}
 	held = c.held(now)
 	if c == &u.honeypot {
+		if l := c.left; l != nil && l.ban != nil && len(l.msgs) > 0 {
+			r.due = append(r.due, *l)
+		}
 		u.honeypot = claim{}
 	} else {
 		u.runs = slices.DeleteFunc(u.runs, func(d heldRun) bool { return d.token == e.token })
@@ -213,8 +218,12 @@ func (r *recent) claimHoneypot(user snowflake.ID, now time.Time) (uint64, bool) 
 func (r *recent) settleHoneypot(user snowflake.ID, token uint64, now time.Time) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u := r.users[user]; u == nil || u.honeypot.token != token {
+	u := r.users[user]
+	if u == nil || u.honeypot.token != token {
 		return 0
+	}
+	if l := u.honeypot.left; l != nil && l.ban == nil {
+		u.honeypot.left = nil // no ban, so nothing it left up
 	}
 	return r.settle(user, token, now)
 }
@@ -237,6 +246,7 @@ func (r *recent) releaseHoneypot(user snowflake.ID, token uint64) {
 // A user may hold several runs (different keys); one never replaces another. Check and record
 // are one step, so two copies can't both start a new run. The keys are hashed with recent's
 // own seed, so a detector rebuilt after a settings change still finds the late copies.
+// A post that a ban of its user covers isn't looked at: the Verdict only names the ban (noteLeft).
 func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict) string) (Verdict, dupRun, bool) {
 	hashes := make([]uint64, len(p.Keys))
 	for i, k := range p.Keys {
@@ -245,6 +255,9 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.expire(now)
+	if ban := r.noteLeft(p, now); ban != nil {
+		return Verdict{Ban: ban}, dupRun{}, false
+	}
 	if u := r.users[p.UserID]; u != nil {
 		for _, run := range u.runs {
 			if slices.Contains(hashes, run.key) && run.held(now) && (run.pending || run.acted || u.actedOn(run.token, now)) {

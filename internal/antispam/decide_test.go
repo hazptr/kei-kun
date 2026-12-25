@@ -337,14 +337,16 @@ func TestDetectorConfigEdges(t *testing.T) {
 			t.Fatal("a disabled detector should keep nothing")
 		}
 	})
-	t.Run("posts without keys are not recorded", func(t *testing.T) {
+	t.Run("posts without keys are held but never trigger", func(t *testing.T) {
 		t.Parallel()
 		d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
-		if v := observe(d, 1, 10, 1, 0); v.Triggered {
-			t.Fatal("want no trigger")
+		for i := range 6 {
+			if v := observe(d, 1, snowflake.ID(10+i), snowflake.ID(1+i), 0); v.Triggered {
+				t.Fatal("want no trigger")
+			}
 		}
-		if len(d.recent) != 0 {
-			t.Fatal("keyless post was recorded")
+		if n := len(d.messages(1)); n != 6 {
+			t.Fatalf("%d posts held, want 6", n)
 		}
 	})
 }

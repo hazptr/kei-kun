@@ -65,6 +65,10 @@ burst. Further messages are only deleted.
 - **One action per member**: while the claim of a ban, or of a duplicate run that acted, holds, the member's other runs only
   delete their copies. A run whose turn comes while a honeypot action waits goes behind it, once. A failed or refused ban holds
   back no run.
+- **After a honeypot ban**, while its claim holds, any message of the member is deleted, but for what they write after joining
+  again. What was sent before it and no delete event has named is deleted when the claim ends. Both only as far back as the
+  ban's deleted history; with none, nothing. Rejected: Discord's message search: a request per ban, on an index that
+  is late just then.
 - Any other outcome gives it back: a rate limit, a timeout, a 5xx, a drop, an action that found nothing to do. The next
   message then acts again.
 - Claims are in memory: a restart forgets them, and past 16,384 finished ones the oldest go first.

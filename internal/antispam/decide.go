@@ -197,6 +197,7 @@ type Post struct {
 	MessageID snowflake.ID
 	Keys      []string
 	At        time.Time
+	Joined    *time.Time // when the user joined; nil if unknown
 }
 
 // MessageRef points at a message to delete.
@@ -205,8 +206,9 @@ type MessageRef struct {
 	MessageID snowflake.ID
 }
 
-// Verdict is the detector's answer for one post.
+// Verdict is the answer for one post: the detector's, or recent's Ban.
 type Verdict struct {
+	Ban       *honeypotBan // the ban that was to delete the post; nil for none
 	Triggered bool
 	Key       string
 	Channels  []snowflake.ID
@@ -241,7 +243,7 @@ type post struct {
 	at      int64 // Unix nanoseconds
 	channel snowflake.ID
 	message snowflake.ID
-	keys    []uint64
+	keys    []uint64 // none for a message that can't be a copy, held for a honeypot ban (messages)
 }
 
 // postSlot is a post's place in arrival order: its user and seq. A slot whose post is gone
@@ -265,7 +267,7 @@ func NewDetector(cfg DupConfig) *Detector {
 // Observe records p and reports whether it completes a duplicate run. On a trigger the user's
 // history is cleared so the same run doesn't trigger again.
 func (d *Detector) Observe(p Post) Verdict {
-	if len(p.Keys) == 0 || d.cfg.Channels < 1 || d.cfg.Copies < 1 {
+	if d.cfg.Channels < 1 || d.cfg.Copies < 1 {
 		return Verdict{}
 	}
 	hashes := make([]uint64, len(p.Keys))
@@ -363,6 +365,18 @@ func (d *Detector) takeEvicted() (n int, kept time.Duration) {
 	defer d.mu.Unlock()
 	n, d.evicted = d.evicted, 0
 	return n, d.kept
+}
+
+// messages returns the posts d holds of user, in arrival order.
+func (d *Detector) messages(user snowflake.ID) []MessageRef {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	posts := d.recent[user]
+	out := make([]MessageRef, len(posts))
+	for i := range posts {
+		out[i] = MessageRef{ChannelID: posts[i].channel, MessageID: posts[i].message}
+	}
+	return out
 }
 
 // tracked returns how many posts d holds.

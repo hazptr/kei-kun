@@ -428,6 +428,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `antispam`: the action queue | 1000 items, 512 MiB; half of each for delete batches | 569 MiB |
 | `antispam`: the duplicate `Detector` | 100,000 posts | 22 MiB |
 | `antispam`: `recent`, the members acted on | 16,384 | 6 MiB |
+| `antispam`: what honeypot bans may have left up | 100 messages a member, for those waiting for a ban (1000) or banned in the last minute | 2 MiB at Discord's ban rate, below 60 MiB with 16,384 bans in a minute |
 | `logpost`: waiting posts | 1000 posts and 16 MiB a channel; 4 channels and one just replaced | 80 MiB |
 | `logpost`: the lane for notices | 4 posts a channel, 32 KiB each | 640 KiB |
 | `dropnote`: notices of dropped work | 10,000 subjects a period | 1.1 MiB, measured |

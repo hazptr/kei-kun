@@ -678,8 +678,8 @@ func TestWorstItems(t *testing.T) {
 	v := Verdict{Triggered: true, Key: keys[0], Channels: channels, Messages: refs}
 	run := dupRun{token: 1, reason: dupReason(v, DupConfig{Channels: 25, Window: time.Hour})}
 	d := pendingDelete{guildID: guildID, who: who, msg: msg, reason: honeypotReason, honeypot: true, what: "worst"}
-	if deleteRefsCharge != 1568 {
-		t.Errorf("deleteRefsCharge = %d, want 1568 (two 784 B pendingDelete structs, the sender flags of ADR 0014 G2 included)", deleteRefsCharge)
+	if deleteRefsCharge != 1584 {
+		t.Errorf("deleteRefsCharge = %d, want 1584 (two 792 B pendingDelete structs, the sender flags of ADR 0014 G2 included)", deleteRefsCharge)
 	}
 	const low = actionQueueBytes / 2 // actionq keeps half the bytes from low-priority items
 	items := map[string]int64{

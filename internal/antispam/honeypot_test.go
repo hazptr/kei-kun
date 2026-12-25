@@ -952,6 +952,7 @@ func TestHoneypotMessageSkipsDuplicateDetector(t *testing.T) {
 	t.Parallel()
 	cfg := baseConfig()
 	cfg.Dup.Channels = 2
+	cfg.HoneypotDeleteSpan = 0 // else what follows the ban isn't checked
 	h := newHarness(t, cfg)
 	h.send(message(1, chanA, spamText))
 	h.send(message(2, honeypotCh, spamText))

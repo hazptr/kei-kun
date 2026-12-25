@@ -348,7 +348,7 @@ The settings are protected on the dashboard.
 |---|---|---|---|
 | `antispam` `honeypot_channel` | none (off) | ID | The channel nobody should post in; threads and forum posts under it count too. |
 | `antispam` `honeypot_action` | `ban` | `ban`, `softban` | `softban` bans and immediately unbans, which only deletes the author's recent messages. |
-| `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history Discord deletes with the ban. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
+| `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history deleted with the ban, [what Discord leaves up](antispam.md#after-the-ban) included. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
 | `antispam` `honeypot_notice` | `true` | `true`, `false` | Keep a notice in the honeypot channel saying what it is ([antispam.md](antispam.md#honeypot-notice)). Posted once a channel is set; off deletes it. |
 | `antispam` `honeypot_notice_heading` | empty | up to 200 characters | The notice's heading. Empty: the default, in the server language. |
 | `antispam` `honeypot_notice_text` | empty | up to 2000 characters, several lines | The notice's text, used as written. Empty: the default for `honeypot_action`, in the server language (`shared` `locale`). The dashboard shows both defaults as the empty field's placeholder and trims the text it sends. |

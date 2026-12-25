@@ -464,10 +464,10 @@ func TestNoticeRaidReads(t *testing.T) {
 		e.advance(noticeCountEvery + noticeTick)
 		<-h.held
 		for i := range 20 {
-			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(100+i))); err != nil {
+			if err := e.m.onDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(100+i))); err != nil {
 				t.Fatal(err)
 			}
-			if err := e.m.onNoticeBulkDelete(t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(200+i), messageID(300+i))); err != nil {
+			if err := e.m.onBulkDelete(t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(200+i), messageID(300+i))); err != nil {
 				t.Fatal(err)
 			}
 		}

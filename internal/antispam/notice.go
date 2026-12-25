@@ -316,23 +316,27 @@ func (s *Module) unverifyNotice() {
 	n.wake.Signal()
 }
 
-// Listen implements core.Listener: deletes naming the notice, and a new session, unverify it.
+// Listen implements core.Listener: deletes naming the notice, and a new session, unverify
+// it; deletes also take messages off the honeypot bans' lists (leftovers.go).
 func (s *Module) Listen(subs *core.Subscriptions) {
-	core.On(subs, func(e *events.GuildMessageDelete) snowflake.ID { return e.ChannelID }, s.onNoticeDelete)
-	core.On(subs, func(e *gwext.GuildMessageDeleteBulk) snowflake.ID { return e.ChannelID }, s.onNoticeBulkDelete)
+	core.On(subs, func(e *events.GuildMessageDelete) snowflake.ID { return e.ChannelID }, s.onDelete)
+	core.On(subs, func(e *gwext.GuildMessageDeleteBulk) snowflake.ID { return e.ChannelID }, s.onBulkDelete)
 	core.On(subs, func(e *events.GuildReady) snowflake.ID { return e.GuildID }, s.onNoticeReady)
 }
 
-// onNoticeDelete unverifies the notice when its message was deleted (noticeDeleted).
-func (s *Module) onNoticeDelete(_ context.Context, e *events.GuildMessageDelete) error {
+// onDelete takes the message off the bans' lists, and unverifies the notice when it was its message
+// (noticeDeleted).
+func (s *Module) onDelete(_ context.Context, e *events.GuildMessageDelete) error {
+	s.recent.deleted(e.MessageID)
 	if s.noticeDeleted(e.ChannelID, e.MessageID) {
 		s.unverifyNotice()
 	}
 	return nil
 }
 
-// onNoticeBulkDelete unverifies the notice when a bulk delete names its message (noticeDeleted).
-func (s *Module) onNoticeBulkDelete(_ context.Context, e *gwext.GuildMessageDeleteBulk) error {
+// onBulkDelete is onDelete for a bulk delete.
+func (s *Module) onBulkDelete(_ context.Context, e *gwext.GuildMessageDeleteBulk) error {
+	s.recent.deleted(e.MessageIDs...)
 	if s.noticeDeleted(e.ChannelID, e.MessageIDs...) {
 		s.unverifyNotice()
 	}

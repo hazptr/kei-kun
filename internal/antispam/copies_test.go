@@ -26,6 +26,14 @@ func defaultRules() Config {
 	return cfg
 }
 
+// noHistory is defaultRules with bans that delete no messages, so a run after one is left to the
+// duplicate check (leftovers_test.go has the rest).
+func noHistory() Config {
+	cfg := defaultRules()
+	cfg.HoneypotDeleteSpan = 0
+	return cfg
+}
+
 // screenshot is an uploaded screenshot, named as every pasted one is.
 func screenshot(size int, thumb string) discord.Attachment {
 	ct, w, h := "image/png", 1920, 1080
@@ -220,7 +228,7 @@ func TestOneActionPerSpammer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, defaultRules())
+			h := newHarness(t, noHistory())
 			release := func() {}
 			if tt.waiting {
 				release = h.holdMember(t)
@@ -388,7 +396,7 @@ func TestCopiesAfterDeleteOnly(t *testing.T) {
 	for name, first := range map[string]func(n int) []discord.Message{"honeypot": honeypotBurst, "run": textBurst} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, defaultRules())
+			h := newHarness(t, noHistory())
 			send := func(msgs ...discord.Message) {
 				for _, m := range msgs {
 					h.send(m)
@@ -445,7 +453,7 @@ func TestDeletedByTheBan(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, defaultRules())
+			h := newHarness(t, noHistory())
 			h.rest.Fail(discordtest.MethodDeleteMessage, tt.err)
 			for _, m := range append(honeypotBurst(1), textBurst(2)...) {
 				h.send(m)
@@ -511,7 +519,8 @@ func TestOneActionConcurrent(t *testing.T) {
 	t.Parallel()
 	const members = 20
 	r := &fakeREST{timeout: func(context.Context) error { return nil }}
-	m, _, client := fakeModuleClient(r, nil, clock)
+	tc := &testClock{t: clock()}
+	m, _, client := fakeModuleClient(r, nil, tc.now)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = m.queue.Job().Run(ctx) }()
@@ -526,13 +535,16 @@ func TestOneActionConcurrent(t *testing.T) {
 		client.Caches.AddMember(discord.Member{GuildID: guildID, User: discord.User{ID: user}, RoleIDs: []snowflake.ID{plainRole}})
 		go func() {
 			for _, msg := range append(textBurst(1), pictureBurst(11)...) {
+				msg.ID += snowflake.ID(i)
 				msg.Author.ID = user
 				send(msg)
 			}
 			done <- struct{}{}
 		}()
 		go func() {
-			send(appMessage(30, honeypotCh, spamText, user, owners{discord.ApplicationIntegrationTypeUserInstall: user}))
+			msg := appMessage(30, honeypotCh, spamText, user, owners{discord.ApplicationIntegrationTypeUserInstall: user})
+			msg.ID += snowflake.ID(i)
+			send(msg)
 			done <- struct{}{}
 		}()
 	}
@@ -540,6 +552,9 @@ func TestOneActionConcurrent(t *testing.T) {
 		waitFor(t, done, "the messages")
 	}
 	waitFor(t, m.queue.Settled(), "the actions")
+	tc.advance(recentFor) // copies the ban came before the fifth of
+	m.deleteLeftovers(ctx)
+	waitFor(t, m.queue.Settled(), "the leftovers")
 
 	calls := map[string][]string{}
 	for _, c := range r.callLog() {
@@ -556,7 +571,8 @@ func TestOneActionConcurrent(t *testing.T) {
 		}
 	}
 	// The ten copies and the app's honeypot message, which a ban's deletes leave up.
-	if n := len(r.deletedIDs()); n != 11*members {
+	// No delete event comes, so the sweep may delete some again.
+	if n := len(slices.Compact(sorted(r.deletedIDs()))); n != 11*members {
 		t.Errorf("%d messages deleted, want %d", n, 11*members)
 	}
 }

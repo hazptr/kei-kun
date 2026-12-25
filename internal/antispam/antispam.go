@@ -128,6 +128,7 @@ type Module struct {
 	notice *noticeState // the honeypot notice (ADR 0021)
 
 	readWait time.Duration // readback.Wait, but for tests
+	leftTick time.Duration // leftoverTick, but for tests
 
 	// shadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: it detects and records, alerts the mod log "skipped
@@ -170,7 +171,7 @@ func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Sourc
 		guildID: guildID, settings: settings, shared: shared, logs: logs, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
 		cases: cs, rest: r, caches: caches, self: self, bans: bans, posts: posts, would: would,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
-		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(), readWait: readback.Wait,
+		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(), readWait: readback.Wait, leftTick: leftoverTick,
 	}
 	s.queue = newActionQueue(now, actionQueueBytes, global, s.reportDropped, log)
 	return s
@@ -187,8 +188,11 @@ func (s *Module) EnterShadow() { s.shadow = true }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the first job starts the action queue's workers, which outlive it
-// until Drain; the second keeps the honeypot notice (ADR 0021).
-func (s *Module) Jobs() []core.Job { return []core.Job{s.queue.Job(), s.noticeJob()} }
+// until Drain; the second keeps the honeypot notice (ADR 0021), the third deletes what the honeypot's
+// bans left up.
+func (s *Module) Jobs() []core.Job {
+	return []core.Job{s.queue.Job(), s.noticeJob(), s.leftoverJob()}
+}
 
 // Drain implements core.Drainer: it runs the queued actions within ctx and stops the workers.
 // If ctx ends first it cancels the running actions, drops what is still queued (counted and
@@ -302,6 +306,9 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 			s.honeypotRepeat(ctx, guildID, who, m)
 			return true
 		}
+		if !s.shadow {
+			s.recent.watch(s.detector(cfg.Dup), user, token, MessageRef{ChannelID: e.ChannelID, MessageID: e.MessageID})
+		}
 		s.queueHoneypot(ctx, guildID, who, m, token)
 		return true
 	}
@@ -320,12 +327,17 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 		MessageID: e.MessageID,
 		Keys:      MessageKeys(contentOf(e.Message), infos, cfg.DupMinTextLen),
 		At:        e.MessageID.Time(),
+		Joined:    who.joined(),
 	}
 	d := s.detector(cfg.Dup)
 	v, run, late := s.recent.observe(d, post, s.now(), func(v Verdict) string {
 		return dupReason(v, cfg.Dup)
 	})
 	s.noteEvictions(ctx, d)
+	if v.Ban != nil {
+		s.afterBan(ctx, who, v.Ban, MessageRef{ChannelID: e.ChannelID, MessageID: e.MessageID})
+		return true
+	}
 	if late {
 		s.lateCopy(ctx, e.GuildID, who, e.Message, run)
 		return true
@@ -342,7 +354,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 const actionOverhead = 512
 
 // deleteRefsCharge is a delete's share of its batch's refs array, whose capacity append keeps
-// at most twice its length: two pendingDelete structs (1568 B on 64-bit).
+// at most twice its length: two pendingDelete structs (1584 B on 64-bit).
 const deleteRefsCharge = 2 * int64(unsafe.Sizeof(pendingDelete{}))
 
 // sizeOf is the estimated bytes an action closing over parts holds.
@@ -422,6 +434,14 @@ type sender struct {
 	Unresolved bool
 	// Gone marks an app's owner Discord says isn't in the server (memberNow, a 10007).
 	Gone bool
+}
+
+// joined is when who joined the server; nil if unknown.
+func (who *sender) joined() *time.Time {
+	if who.Member == nil {
+		return nil
+	}
+	return who.Member.JoinedAt
 }
 
 // sender returns who m counts as from: for a message a user-installed app posted, the user
@@ -639,9 +659,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	} else {
 		s.recordSkipped(ctx, shadowlog.Kind(act), who, &m, shadowlog.Detail{Deletes: cfg.HoneypotDeleteSpan > 0 || who.App != 0})
 	}
-	if out.banErr == nil {
-		s.recent.honeypotActed(who.User.ID, token) // in shadow mode too
-	}
+	s.noteOutcome(who, token, out, cfg.HoneypotDeleteSpan)
 	log.InfoContext(ctx, "honeypot hit", slog.Uint64("message", uint64(m.ID)))
 	bctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
@@ -673,6 +691,17 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	}
 	s.alert(bctx, shared.Logs.Mod, e, 0, hit.CaseID)
 	return release, errors.Join(errs...)
+}
+
+// noteOutcome marks who's claim token with what its action did, in shadow mode too, where it notes no
+// messages for a ban.
+func (s *Module) noteOutcome(who sender, token uint64, out honeypotOutcome, span time.Duration) {
+	if out.banErr == nil {
+		s.recent.honeypotActed(who.User.ID, token)
+	}
+	if out.newBan() {
+		s.recent.banned(who, token, s.now(), span)
+	}
 }
 
 // done is what act, a ban or softban, came to, as the case says: a ban when a softban's couldn't be lifted.
@@ -1082,14 +1111,15 @@ const maxDeleteBatch = 100
 // long wait; the margin covers clock skew.
 const bulkDeleteMaxAge = 14*24*time.Hour - time.Hour
 
-// pendingDelete is a repeat or late copy waiting to be deleted.
+// pendingDelete is a repeat, late copy or leftover of a ban waiting to be deleted.
 type pendingDelete struct {
 	guildID  snowflake.ID
 	who      sender
 	msg      discord.Message
 	reason   string
-	honeypot bool   // a honeypot repeat: Unknown Message counts as deleted (the ban may have removed it)
-	what     string // the error's context: whose repeat or late copy
+	honeypot bool         // a honeypot repeat: Unknown Message counts as deleted (the ban may have removed it)
+	ban      *honeypotBan // a leftover of this ban: Unknown Message counts as deleted here too
+	what     string       // the error's context: whose repeat, late copy or leftover
 }
 
 // deleteBatch is one member's deletes in one queued action, filled while it waits.
@@ -1098,21 +1128,27 @@ type deleteBatch struct {
 	charged int64 // bytes charged to the queue for the deletes after the first
 }
 
-// queueDelete queues d for the member: into the member's batch while that is still queued and
-// has room, else as a new batch behind the member's earlier actions. Batches are low-priority
+// queueDelete queues ds, one to maxDeleteBatch, for the member: into the member's batch while that is still
+// queued and has room for them, else as a new batch behind the member's earlier actions. Batches are low-priority
 // actions; a delete joining one is charged to the queue first, and dropped if that is refused.
-func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pendingDelete) {
-	charge := s.size(d) + deleteRefsCharge
+func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, ds ...pendingDelete) {
+	size := int64(actionOverhead)
 	s.delMu.Lock()
-	if b := s.deletes[member]; b != nil && len(b.refs) < maxDeleteBatch {
-		if s.queue.Charge(ctx, charge, true) { // delMu before the queue's lock, never the reverse
-			b.refs = append(b.refs, d)
+	b := s.deletes[member]
+	joins := b != nil && len(b.refs)+len(ds) <= maxDeleteBatch
+	for i := range ds {
+		charge := s.size(ds[i]) + deleteRefsCharge
+		size += charge
+		if joins && s.queue.Charge(ctx, charge, true) { // delMu before the queue's lock, never the reverse
+			b.refs = append(b.refs, ds[i])
 			b.charged += charge
 		}
+	}
+	if joins {
 		s.delMu.Unlock()
 		return
 	}
-	b := &deleteBatch{refs: []pendingDelete{d}}
+	b = &deleteBatch{refs: ds}
 	s.deletes[member] = b
 	s.delMu.Unlock()
 	// take closes the batch to further deletes and returns them and their charges, which the
@@ -1128,8 +1164,8 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 		return b.refs, charged
 	}
 	s.queue.Enqueue(ctx, actionq.Item{
-		Key: member, Name: "deletes", Low: true, Size: charge + actionOverhead,
-		Routes: routesFor(&d.who, deleteRoutes, deleteFetchRoutes), // a later delete's fetch is observed, not listed
+		Key: member, Name: "deletes", Low: true, Size: size,
+		Routes: routesFor(&ds[0].who, deleteRoutes, deleteFetchRoutes), // a later delete's fetch is observed, not listed
 		Drop: func() int {
 			refs, charged := take()
 			s.queue.Release(charged)
@@ -1144,8 +1180,8 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 }
 
 // stillDeleted reports whether d is still to be deleted with the settings as they are now and
-// who, d's sender as resolved now: not in shadow mode, the member not exempt or staff since, and
-// a honeypot repeat still in the honeypot with an action.
+// who, d's sender as resolved now: not in shadow mode, the member not exempt or staff since,
+// a honeypot repeat still in the honeypot with an action, and a leftover still covered by its ban.
 func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
 	if s.shadow {
 		return false
@@ -1153,6 +1189,9 @@ func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
 	author, err := s.author(d.guildID, d.msg, who)
 	if err != nil || author.Skipped() {
 		return false
+	}
+	if d.ban != nil {
+		return stillLeft(cfg, d, who)
 	}
 	return !d.honeypot ||
 		HoneypotDecision(cfg.HoneypotChannel, s.honeypotScope(d.msg.ChannelID), author, cfg.HoneypotAction) != ActionNone
@@ -1233,7 +1272,7 @@ func (s *Module) deleteChunk(ctx context.Context, channelID snowflake.ID, reason
 func (s *Module) deleteOne(ctx context.Context, d *pendingDelete) error {
 	err := s.rest.DeleteMessage(d.msg.ChannelID, d.msg.ID, rest.WithReason(d.reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeMessages, err)
-	if err == nil || (d.honeypot && unknownMessage(err)) {
+	if err == nil || ((d.honeypot || d.ban != nil) && unknownMessage(err)) {
 		return nil
 	}
 	return fmt.Errorf("%s: delete %d: %w", d.what, d.msg.ID, err)

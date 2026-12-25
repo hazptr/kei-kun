@@ -1062,16 +1062,16 @@ func TestNoticeEvents(t *testing.T) {
 		calls []string
 	}{
 		{"delete", func(e *noticeEnv, id snowflake.ID) error {
-			return e.m.onNoticeDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, id))
+			return e.m.onDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, id))
 		}, true, []string{mGet, mScan, mPost}},
 		{"bulk delete", func(e *noticeEnv, id snowflake.ID) error {
-			return e.m.onNoticeBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), id))
+			return e.m.onBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), id))
 		}, true, []string{mGet, mScan, mPost}},
 		{"other delete", func(e *noticeEnv, _ snowflake.ID) error {
-			return e.m.onNoticeDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(9)))
+			return e.m.onDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(9)))
 		}, false, nil},
 		{"other bulk delete", func(e *noticeEnv, _ snowflake.ID) error {
-			return e.m.onNoticeBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), messageID(10)))
+			return e.m.onBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), messageID(10)))
 		}, false, nil},
 		{"ready", func(e *noticeEnv, _ snowflake.ID) error {
 			return e.m.onNoticeReady(e.t.Context(), discordtest.GuildReady(nil, guildID))
@@ -1120,8 +1120,8 @@ func TestNoticeSeam(t *testing.T) {
 		done := e.rest.Forbid(t)
 		ctx := t.Context()
 		for _, err := range []error{
-			e.m.onNoticeDelete(ctx, discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)),
-			e.m.onNoticeBulkDelete(ctx, discordtest.BulkDelete(nil, guildID, honeypotCh, 1, 2)),
+			e.m.onDelete(ctx, discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)),
+			e.m.onBulkDelete(ctx, discordtest.BulkDelete(nil, guildID, honeypotCh, 1, 2)),
 			e.m.onNoticeReady(ctx, discordtest.GuildReady(nil, guildID)),
 		} {
 			if err != nil {
@@ -1298,7 +1298,7 @@ func TestNoticeChanges(t *testing.T) {
 			e.startJob()
 			<-h.held
 			r.RemoveMessage(1)
-			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)); err != nil {
+			if err := e.m.onDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)); err != nil {
 				t.Fatal(err)
 			}
 			close(h.release)
@@ -1321,7 +1321,7 @@ func TestNoticeChanges(t *testing.T) {
 			e.startQueue()
 			e.startJob()
 			<-h.held
-			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, chanA, 1)); err != nil {
+			if err := e.m.onDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, chanA, 1)); err != nil {
 				t.Fatal(err)
 			}
 			close(h.release)
@@ -1347,7 +1347,7 @@ func TestNoticeChanges(t *testing.T) {
 			}
 			<-h.held
 			r.RemoveMessage(row.MessageID)
-			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, row.MessageID)); err != nil {
+			if err := e.m.onDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, row.MessageID)); err != nil {
 				t.Fatal(err)
 			}
 			close(h.release)

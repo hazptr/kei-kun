@@ -91,6 +91,29 @@ characters even after a reason edit) and an *Attachments* field with each file n
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
 the title.
 
+### After the ban
+
+Discord's ban deletes the member's messages, but sometimes leaves the latest ones up or lets one arrive after it.
+After a ban or softban that worked, one confirmed only by reading it back included, anti-spam deletes those (`leftovers.go`):
+
+- **Messages from before the ban.** From the honeypot message on it notes which messages of the member it knows: the honeypot
+  message, those the [duplicate detector](#duplicate-messages) holds and those that arrive while the ban waits, at most the
+  latest 100. A delete event, bulk or single, takes its messages off the list. A minute after the ban's action, what is
+  still on it is deleted, in bulk per channel; usually that is nothing, and no request is made. A message deleted before
+  the honeypot message came, or whose delete event overtook it, stays on the list and is asked for in vain.
+- **Messages that arrive in that minute**, in any channel, are deleted at once and dropped from the message chain.
+- Only as far back as `honeypot_delete_messages` said at the ban and says when they are deleted; with `0`, none.
+- A member who joins again, after a softban or an unban by hand, keeps what they write from then on. So does one
+  who is exempt by the time of the delete.
+- What an app posts for the member counts as theirs, as [above](#who-is-checked); its answers to someone else's click don't.
+- Audit-log reason: `Honeypot: message in honeypot channel`. There is no case or alert for it, the process log has
+  `messages left after the ban` and `message after the ban`. A message that is gone already is no failure.
+
+A ban that failed, that Discord refused or that was skipped (`already banned`) deletes nothing more, and neither does
+Shadow. Not covered: messages older than `duplicate_window` when the honeypot message came, those a duplicate run
+cleared from the detector, and lists still waiting at a restart. The deletes are low priority: in a large raid's backlog the
+[queue](#action-queue) refuses them.
+
 ### Hits on the dashboard
 
 **Anti-spam → Honeypot hits** (`/m/antispam/hits`), for holders of `antispam.hits`, lists the hits newest first in every
@@ -235,7 +258,8 @@ Every checked message outside the honeypot is reduced to a set of **keys**:
   content type and lower-cased file name. Files are never downloaded.
 
 The detector keeps, per user and in memory, the keys of their posts from the last `duplicate_window`
-(by message timestamp, inclusive at the edge; events arriving out of order are handled). When any one
+(by message timestamp, inclusive at the edge; events arriving out of order are handled). A message without a key
+(a short text, a sticker) is held too, for a [honeypot ban](#after-the-ban), but is never a copy. When any one
 key has been posted within the window in `duplicate_channels` or more distinct channels, or
 `duplicate_copies` times in any channels, the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
@@ -296,7 +320,7 @@ detector can be full with fewer posts tracked.
 
 The chain step decides (staff and exemptions, the honeypot, the duplicate detector, the burst
 claims below) and queues the rest as one **action**: a honeypot hit's ban, case, hit row and alert; a
-duplicate run's timeout, case, deletes and alert; the deletes of honeypot repeats and late copies.
+duplicate run's timeout, case, deletes and alert; the deletes of honeypot repeats, late copies and [what a ban left up](#after-the-ban).
 A message is dropped from the chain once anti-spam decides to act, whatever then happens to the
 action (dropped by the queue included). So a ban waiting on Discord's rate limit (all bans in a
 server share one bucket) holds up neither the chain nor anyone else's timeout or deletes. The chain
@@ -330,7 +354,7 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   queued, up to 100 per batch, so a flood from one member while their ban waits takes one queue slot
   per 100 messages. A batch runs at its place in the member's order, so a delete that joins it may run
   before an action the member queued after the batch. When it runs it re-checks each message like an
-  action (shadow mode, exemption, still in the honeypot for a repeat; an app's owner the cache lacks is
+  action (shadow mode, exemption, still in the honeypot for a repeat, still covered by the ban for a leftover; an app's owner the cache lacks is
   fetched once for the whole batch, and if that fails only their app messages are skipped), then deletes per channel and
   reason in bulk, each message once, up to 100 a call; a message alone in its group is deleted singly.
   A bulk delete Discord refuses with a 4xx (one message it won't take fails the whole call) is redone
