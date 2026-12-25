@@ -127,6 +127,15 @@ export async function refetched(queryClient: QueryClient, queryKey: QueryKey = [
   await settled();
 }
 
+/** What a browser does with the focus of a control that is disabled, and jsdom doesn't. */
+export function dropFocus(): void {
+  act(() => {
+    if (document.activeElement?.matches(":disabled")) {
+      (document.activeElement as HTMLElement).blur();
+    }
+  });
+}
+
 export function apiError(status: number, code: string, message = code): ApiError {
   const body: ErrorBody = { code, message, fields: [] };
   return new ApiError(status, body);

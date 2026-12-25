@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useApi } from "./api";
 import { nameOf, useNames } from "./people";
+import { useRefusedFocus } from "./refused-focus";
 import { useSession } from "./session";
 import { t } from "./strings";
 
@@ -76,14 +77,16 @@ function Confirm({
     },
     onSuccess: onDone,
   });
+  const focus = useRefusedFocus<HTMLFormElement>(send.isPending, send.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!send.isPending) {
+      focus.saves();
       send.mutate();
     }
   };
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+    <form ref={focus.root} onSubmit={submit} className="flex min-w-0 flex-col gap-4">
       <AlertDialogTitle className="break-words">
         {t("member.deleteDataOf", { name })}
       </AlertDialogTitle>

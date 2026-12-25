@@ -16,6 +16,7 @@ import { useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
+import { useRefusedFocus } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { useFocusBack } from "@/components/focus-back";
@@ -234,6 +235,7 @@ function DisconnectButton({
     },
     onSuccess: onDone,
   });
+  const focus = useRefusedFocus<HTMLDivElement>(disconnect.isPending, disconnect.error);
   return (
     <>
       <Button
@@ -249,7 +251,7 @@ function DisconnectButton({
         {t("github.disconnect")}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent {...focusBack} aria-describedby={undefined}>
+        <AlertDialogContent {...focusBack} ref={focus.root} aria-describedby={undefined}>
           <AlertDialogTitle className="break-all">
             {t("github.disconnectTitle", { login })}
           </AlertDialogTitle>
@@ -265,7 +267,10 @@ function DisconnectButton({
             <Button
               variant="destructive"
               disabled={disconnect.isPending}
-              onClick={() => disconnect.mutate()}
+              onClick={() => {
+                focus.saves();
+                disconnect.mutate();
+              }}
             >
               {t("github.disconnect")}
             </Button>

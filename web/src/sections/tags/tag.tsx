@@ -7,6 +7,7 @@ import { useApi } from "@/app/api";
 import { isNotFound, latest, useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
+import { useSubmit } from "@/app/refused-focus";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConfirmDialog } from "@/components/confirm";
@@ -29,7 +30,6 @@ import {
   tagKey,
   tagPath,
 } from "./model";
-import { useRefusedFocus } from "./refused-focus";
 
 // A tag: its names, body, embed, review notes, options and history, with Edit (body and options), Add alias, alias
 // removal and Delete.
@@ -223,16 +223,9 @@ function EditTagForm({
     },
   });
   const ready = draftOk(form.value) && form.ready;
-  const focus = useRefusedFocus(form.saving, form.errors);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      focus.saves();
-      form.submit();
-    }
-  };
+  const submit = useSubmit(form, ready);
   return (
-    <form ref={focus.form} onSubmit={submit} className="flex flex-col gap-4">
+    <form {...submit} className="flex flex-col gap-4">
       <fieldset
         disabled={form.saving}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"

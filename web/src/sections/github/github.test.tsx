@@ -4,7 +4,7 @@ import type { Account } from "@/api/gen/filing";
 import type { FieldError } from "@/api/gen/webapi";
 import { ApiError } from "@/app/api";
 import { sections } from "@/app/sections";
-import { apiError, renderApp } from "@/test/app";
+import { apiError, deferred, dropFocus, renderApp } from "@/test/app";
 import {
   account,
   base,
@@ -145,6 +145,7 @@ describe("connecting an account", () => {
     const third = await field("Repository 3");
     expect(third.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByLabelText("Token").getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(third));
     await user.click(await button("Check"));
     await screen.findByText("Archived. Unarchive it.");
     expect(screen.queryByText("Paste a token.")).toBeNull();
@@ -281,6 +282,24 @@ describe("a connected account", () => {
     await screen.findByText("Not connected");
     expect(sent.map((s) => s.body)).toEqual([{ revoke: false }]);
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
+  });
+
+  it("stays open when the disconnection is refused, the box as it was, and gives the focus back", async () => {
+    const answer = deferred<Error>();
+    const { api } = githubApi({ [`${base}/account`]: account() }, () => none);
+    const { user } = render({ ...api, send: () => answer.promise.then((e) => Promise.reject(e)) });
+    await user.click(await button("Disconnect"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect @project-bot?" });
+    const box = within(dialog).getByRole("checkbox", { name: "Revoke token" });
+    await user.click(box);
+    const send = within(dialog).getByRole("button", { name: "Disconnect" });
+    await user.click(send);
+    await waitFor(() => expect(send.matches(":disabled")).toBe(true));
+    dropFocus();
+    answer.resolve(apiError(503, "github_unavailable", "GitHub isn't answering. Try again."));
+    await within(dialog).findByText("GitHub isn't answering. Try again.");
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(document.activeElement).toBe(send));
   });
 });
 

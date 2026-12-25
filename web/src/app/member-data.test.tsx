@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/app/App";
 import { CapMemberData } from "@/api/gen/dashboard";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { apiError, dropFocus, fakeApi, me, renderApp } from "@/test/app";
 
 const ana = "1188000000000000472";
 
@@ -83,8 +83,10 @@ describe("delete a member's data", () => {
     await user.keyboard("{Escape}");
     const button = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" });
     expect(button.hasAttribute("disabled")).toBe(true);
+    dropFocus();
     fail(apiError(500, "internal", "Something went wrong."));
     await screen.findByText(/Something went wrong/);
     expect(button.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });

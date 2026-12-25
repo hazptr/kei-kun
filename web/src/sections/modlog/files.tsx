@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FileRemoved, MessageFile } from "@/api/gen/modlog";
 import { useApi } from "@/app/api";
 import { Files } from "@/app/message";
+import { useRefusedFocus } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { useFocusBack } from "@/components/focus-back";
@@ -56,6 +57,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
       setOpen(false);
     },
   });
+  const focus = useRefusedFocus<HTMLDivElement>(remove.isPending, remove.error);
   return (
     <>
       <Button
@@ -71,7 +73,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
         <Trash2 aria-hidden />
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent {...focusBack}>
+        <AlertDialogContent {...focusBack} ref={focus.root}>
           <AlertDialogTitle className="break-all">
             {t("messages.removeFileTitle", { name })}
           </AlertDialogTitle>
@@ -86,6 +88,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
                 e.preventDefault(); // open until it is gone, or says why not
                 // It takes clicks while it closes.
                 if (open) {
+                  focus.saves();
                   remove.mutate();
                 }
               }}

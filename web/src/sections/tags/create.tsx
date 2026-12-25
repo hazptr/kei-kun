@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useId } from "react";
+import { useId } from "react";
 import { Link, useNavigate } from "react-router";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { latest, useInstall, useRecordForm } from "@/app/form-base";
+import { useSubmit } from "@/app/refused-focus";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,6 @@ import {
   tagKey,
   tagPage,
 } from "./model";
-import { useRefusedFocus } from "./refused-focus";
 
 // A new tag: its name and TagFields. A refusal shows at its fields, one naming none above the buttons.
 
@@ -55,21 +55,14 @@ export function NewTagPage() {
     },
   });
   const ready = nameOk(form.value.name) && draftOk(form.value) && form.ready;
-  const focus = useRefusedFocus(form.saving, form.errors);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      focus.saves();
-      form.submit();
-    }
-  };
+  const submit = useSubmit(form, ready);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-3">
         <BackLink />
         <h1 className="font-semibold text-2xl">{t("tags.new")}</h1>
       </div>
-      <form ref={focus.form} onSubmit={submit} className="rounded-lg border p-4 md:p-6">
+      <form {...submit} className="rounded-lg border p-4 md:p-6">
         <fieldset
           disabled={form.saving}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"

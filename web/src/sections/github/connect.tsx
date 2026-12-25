@@ -9,6 +9,7 @@ import {
   type SetTargets,
 } from "@/api/gen/filing";
 import { useApi } from "@/app/api";
+import { useRefusedFocus } from "@/app/refused-focus";
 import { t } from "@/app/strings";
 import { CopyLinkButton } from "@/components/copy-link";
 import { type FieldErrors, fieldErrors, withoutFields } from "@/components/field-errors";
@@ -124,9 +125,11 @@ export function ConnectForm({
     edited("targets", ...rows.map((_, i) => `targets.${i}`));
   };
   const ready = names.length > 0 && (!withToken || token.trim() !== "") && !check.isPending;
+  const focus = useRefusedFocus<HTMLFormElement>(check.isPending, errors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
+      focus.saves();
       check.mutate();
     }
   };
@@ -185,7 +188,7 @@ export function ConnectForm({
   );
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4" autoComplete="off">
+    <form ref={focus.root} onSubmit={submit} className="flex flex-col gap-4" autoComplete="off">
       {withToken ? (
         <Steps names={names.filter(isRepository)} targetInputs={targetInputs}>
           <div className="flex flex-col gap-1.5">
@@ -336,8 +339,14 @@ function Confirm({
   readonly onConfirm: (accountId: number) => void;
 }) {
   const { identity, previous } = checked;
+  const focus = useRefusedFocus<HTMLDivElement>(pending, error);
   return (
-    <AlertDialogContent {...focusBack} aria-describedby={undefined} className="sm:max-w-lg">
+    <AlertDialogContent
+      {...focusBack}
+      ref={focus.root}
+      aria-describedby={undefined}
+      className="sm:max-w-lg"
+    >
       <AlertDialogTitle className="break-all">
         {t("github.confirmTitle", { login: identity.login })}
       </AlertDialogTitle>
@@ -361,7 +370,13 @@ function Confirm({
       {error !== undefined && <Problem error={error} />}
       <AlertDialogFooter>
         <AlertDialogCancel>{t("github.cancel")}</AlertDialogCancel>
-        <Button disabled={pending} onClick={() => onConfirm(identity.id)}>
+        <Button
+          disabled={pending}
+          onClick={() => {
+            focus.saves();
+            onConfirm(identity.id);
+          }}
+        >
           {label}
         </Button>
       </AlertDialogFooter>

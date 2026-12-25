@@ -302,6 +302,9 @@ describe("rewards page", () => {
     await within(dialog).findByText("Members: 42");
     await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect(await within(syncs()).findByText("Forbidden.")).toBeDefined();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sync roles" })),
+    );
   });
 
   it("says when syncs don't run", async () => {

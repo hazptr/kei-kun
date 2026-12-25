@@ -270,6 +270,8 @@ const form = useRecordForm<Rule, RuleInput>({
   `form.problem` for any other failure, `form.submit()`, and Save disabled unless `form.ready`.
 - `<ConflictNotice conflict={form.conflict} onReload={form.reload} />` (`src/components/form.tsx`)
   beside Save; `detail` names who changed it (`ChangedBy`).
+- `<form {...useSubmit(form, ready)}>` (`src/app/refused-focus.ts`): Save sends it, and a refusal puts the focus, which the
+  browser drops while the form is disabled, on the notice, the first refused field or back on Save.
 - `form.base` for anything else of the record the form shows, never the query's data: two versions on
   one page are how an edit gets lost.
 - Without a `version`, `same(base, now)` says whether the record still has what the form edits.
