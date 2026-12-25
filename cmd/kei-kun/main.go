@@ -69,6 +69,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/posthere"
+	"github.com/hazptr/kei-kun/internal/quotes"
 	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/restlimit"
@@ -503,11 +504,12 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	level := levelsModule(fb, d)
 	emo := emojiModule(fb, d)
 	report := reportsModule(fb, d)
+	quote := quotesModule(fb, d)
 
 	for _, f := range []built{
 		logging, spam, tag, auto, stick, greet,
 		{module: d.idx}, // a shared service, ahead of its consumers (ADR 0017 §3)
-		announce, lookup, gh, level, moderation, emo, report,
+		announce, lookup, gh, level, moderation, emo, report, quote,
 	} {
 		mods = append(mods, f.module)
 	}
@@ -732,6 +734,16 @@ func reportsModule(fb *featureBuild, d featureDeps) built {
 	})
 }
 
+// quotesModule is the quotes module. It has no Shadow, since members ask for a quote, and no page of its own.
+func quotesModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(quotes.Name, d.set.quotes.problems, func(out discordOut) core.Module {
+		return quotes.New(quotes.Deps{
+			Settings: d.set.quotes.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Locales: d.pick,
+			Draw: d.cards.draw, Pictures: d.cards.avatars, Look: d.cards.look, PostHere: d.postHere, Global: d.global, Now: time.Now, Log: d.log,
+		})
+	})
+}
+
 // newBotProfile is the bot profile's service over the shared group (its defaults while that is
 // invalid) and presence, the one the client's gateway was built with (newBot).
 func newBotProfile(set botSettings, presence *botprofile.Presence, client *bot.Client, noRetry rest.Rest, log *slog.Logger) *botprofile.Module {
@@ -847,6 +859,7 @@ func staticModules() []staticModule {
 		{name: extlookup.Name, feature: true, st: settings.Static{Permissions: extlookup.Permissions}},
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 		{name: reports.Name, feature: true, st: settings.Static{Permissions: reports.Permissions, Capabilities: reports.Capabilities()}},
+		{name: quotes.Name, feature: true, offNote: quotes.OffNote(), st: settings.Static{Permissions: quotes.Permissions}},
 	}
 }
 

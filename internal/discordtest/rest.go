@@ -60,6 +60,10 @@ const (
 	MethodCreateDMChannel = "CreateDMChannel"
 	// MethodUpdateInteractionResponse edits an interaction's original response.
 	MethodUpdateInteractionResponse = "UpdateInteractionResponse"
+	// MethodGetInteractionResponse reads an interaction's original response.
+	MethodGetInteractionResponse = "GetInteractionResponse"
+	// MethodDeleteInteractionResponse deletes an interaction's original response.
+	MethodDeleteInteractionResponse = "DeleteInteractionResponse"
 	// MethodCreateFollowupMessage sends an interaction follow-up.
 	MethodCreateFollowupMessage = "CreateFollowupMessage"
 	// MethodLeaveGuild removes the bot from a guild.
@@ -135,6 +139,7 @@ type Rest struct {
 	fails   []failure
 	blocks  map[string]chan struct{}
 	nextID  snowflake.ID
+	answers map[string]snowflake.ID // the original responses read, by interaction token
 	nonces  map[string]snowflake.ID // the message each enforced nonce made
 	members map[snowflake.ID]discord.Member
 	users   map[snowflake.ID]discord.User
@@ -860,8 +865,48 @@ func (r *Rest) CreateDMChannel(userID snowflake.ID, opts ...rest.RequestOpt) (*d
 	return &ch, nil
 }
 
-// UpdateInteractionResponse records the edit of the original response.
-func (r *Rest) UpdateInteractionResponse(_ snowflake.ID, _ string, mu discord.MessageUpdate,
+// GetInteractionResponse records the read and returns the original response of the interaction token: a
+// message the fake holds from the first read on, with a new ID, until it is deleted.
+func (r *Rest) GetInteractionResponse(_ snowflake.ID, token string, opts ...rest.RequestOpt) (*discord.Message, error) {
+	if err := r.record(Call{Method: MethodGetInteractionResponse}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.answers[token]; !ok {
+		r.nextID++
+		if r.answers == nil {
+			r.answers = map[string]snowflake.ID{}
+		}
+		r.answers[token] = r.nextID
+		r.setMessageLocked(discord.Message{ID: r.nextID})
+	}
+	m, ok := r.msgs[r.answers[token]]
+	if !ok {
+		return nil, ErrUnknownMessage
+	}
+	return &m, nil
+}
+
+// DeleteInteractionResponse records the delete of the original response; one read before is gone from the
+// fake, and unknown when it was deleted already.
+func (r *Rest) DeleteInteractionResponse(_ snowflake.ID, token string, opts ...rest.RequestOpt) error {
+	if err := r.record(Call{Method: MethodDeleteInteractionResponse}, opts); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id, ok := r.answers[token]
+	if _, there := r.msgs[id]; ok && !there {
+		return ErrUnknownMessage
+	}
+	delete(r.msgs, id)
+	return nil
+}
+
+// UpdateInteractionResponse records the edit of the original response, which is unknown when it was read
+// before (GetInteractionResponse) and deleted.
+func (r *Rest) UpdateInteractionResponse(_ snowflake.ID, token string, mu discord.MessageUpdate,
 	opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
 	if err := r.record(Call{Method: MethodUpdateInteractionResponse}, opts); err != nil {
@@ -869,6 +914,11 @@ func (r *Rest) UpdateInteractionResponse(_ snowflake.ID, _ string, mu discord.Me
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if id, ok := r.answers[token]; ok {
+		if _, there := r.msgs[id]; !there {
+			return nil, ErrUnknownMessage
+		}
+	}
 	r.edits = append(r.edits, mu)
 	return &discord.Message{}, nil
 }

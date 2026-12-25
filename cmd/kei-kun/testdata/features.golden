@@ -54,28 +54,32 @@ reports off: stand-in
 reports off, invalid: stand-in
 reports on: module; jobs forget; gates command /report, command /Report to staff, component /reports/send/{token}, component /reports/done
 reports on, invalid: stand-in
+quotes off: stand-in
+quotes off, invalid: stand-in
+quotes on: module; events GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs remove expire; gates command /quotes, command /Quote, component /quotes/remove/{message}/{author}/{by}, component /quotes/refuse, component /quotes/allow
+quotes on, invalid: stand-in
 all off:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) botprofile status healthcheck permissions cmdsync dashboard
   chain *imagetext.Service
   takers 
   sections tags autoresp sticky levels antispam shadowlog settings
 all shadow:
-  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
   chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
   takers *autoresp.Module *github.Module
   sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
 all on:
-  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
   chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
   takers *autoresp.Module *github.Module
   sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
 all off, shared invalid:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) botprofile status healthcheck permissions cmdsync dashboard
   chain *imagetext.Service
   takers 
   sections tags autoresp sticky antispam shadowlog settings
 all on, shared invalid:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags autoresp sticky welcome extensions extannounce extlookup github levels(stand-in) mod(stand-in) emoji(stand-in) reports botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags autoresp sticky welcome extensions extannounce extlookup github levels(stand-in) mod(stand-in) emoji(stand-in) reports quotes botprofile status healthcheck permissions cmdsync dashboard
   chain *tags.Module *autoresp.Module *github.Module *imagetext.Service
   takers *autoresp.Module *github.Module
   sections tags autoresp sticky github antispam shadowlog settings

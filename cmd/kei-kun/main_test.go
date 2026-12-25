@@ -230,7 +230,7 @@ func TestBuildHost(t *testing.T) {
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "suggest-emoji", "Add emoji", "report", "Report to staff", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "suggest-emoji", "Add emoji", "report", "Report to staff", "quotes", "Quote", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())
@@ -242,7 +242,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "levels"}, []string{"autoresp", "github"})
@@ -375,7 +375,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)

@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji", "reports",
+		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji", "reports", "quotes",
 	}
 }
 
@@ -39,6 +39,9 @@ func accessReadExceptions() []string {
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
 		"reports/reports.go:Permissions: discord.Permission",
+		"quotes/quotes.go:Permissions: discord.Permission",
+		"quotes/quotes.go:needed: discord.Permission",           // the bot's in a channel, before a quote
+		"quotes/text.go:Channel: discord.Permission",            // everyone's: whether a channel's name may be drawn
 		"reports/reports.go:pingPermission: discord.Permission", // the bot's, named when it's missing
 		"sticky/item.go:missing: discord.Permission",            // what it lacks in a channel, found before a call
 		"welcome/welcome.go:placeProblem: discord.Permission",   // the same

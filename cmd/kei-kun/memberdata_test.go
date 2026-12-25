@@ -73,6 +73,11 @@ func memberRows() []memberRow {
 		{table: "github_filing_blocks", sql: `(guild_id, user_id, reason, blocked_by, blocked_at) VALUES ({g}, {id}, '{name}', 7, now())`, stays: []string{"user_id", "reason"}},
 		{table: "github_mentions", sql: `(guild_id, repo, number, channel_id, created_at, mentioned_at, pinged_id) VALUES ({k}, 'a/b', {k}, 5, now(), now(), {id})`},
 		{table: "github_asks", sql: `(guild_id, repo, number, channel_id, message_id, hint, asker_id, asked_at) VALUES ({k}, 'a/b', {k}, 5, {k}, false, {id}, now())`},
+		{table: "quotes", sql: `(guild_id, message_id, channel_id, author_id, quoted_by, quote_id, state, since, created_at) VALUES
+			({g}, {k}1, 5, {id}, 7, {k}2, 'up', now(), now()), ({g}, {k}3, 5, {id}, {id}, {k}4, 'up', now(), now()), ({g}, {k}5, 5, {id}, 7, NULL, 'gone', now(), now()),
+			({g}, {k}6, 5, 7, {id}, {k}7, 'up', now(), now())`},
+		// Without it others could quote them again.
+		{table: "quote_optouts", sql: `(guild_id, user_id) VALUES ({g}, {id})`, stays: []string{"user_id"}, staysAll: []string{"user_id"}},
 		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, content, attachments, action, shadow)
 			VALUES ({g}, {id}, '{name}', 'by {name}', '[]', 'ban', false)`, stays: []string{"user_id", "user_tag", "content"}},
 		// The temporary ban in force keeps its case and its end, whatever is ticked.

@@ -1654,6 +1654,42 @@
       "scopes": []
     },
     {
+      "name": "quotes",
+      "title": "Quotes",
+      "caps": [
+        {
+          "id": "settings.quotes",
+          "label": "Edit settings: Quotes",
+          "help": "Change the settings under Quotes, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "settings",
       "title": "Settings",
       "caps": [

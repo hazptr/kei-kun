@@ -180,6 +180,7 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /extlookup/post/{caller}/{embeds}", "component /github/post/{caller}/{embeds}", "component /levels/post/{caller}/{embeds}",
 		"component /tags/post/{caller}/{embeds}/{about}", "component /tags/post-tag/{caller}/{embeds}/{about}", "component /tags/post-list/{caller}/{embeds}",
 		"command /report", "command /suggest-emoji", "command /Report to staff", "component /reports/send/{token}",
+		"command /quotes", "command /Quote", "component /quotes/remove/{message}/{author}/{by}", "component /quotes/refuse", "component /quotes/allow",
 	}
 	for _, tt := range []struct {
 		mode     core.Mode
@@ -190,8 +191,9 @@ func TestEveryRouteGated(t *testing.T) {
 		{core.ModeShadow, []string{
 			"command /ext", "component /extlookup/post/{caller}/{embeds}",
 			"command /report", "command /suggest-emoji", "command /Report to staff", "component /reports/send/{token}",
+			"command /quotes", "command /Quote", "component /quotes/remove/{message}/{author}/{by}", "component /quotes/refuse", "component /quotes/allow",
 		}, []string{"antispam", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce"}},
-		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports", "quotes"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {
 			t.Parallel()

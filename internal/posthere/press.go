@@ -59,7 +59,7 @@ func (p *Poster) press(data discord.ButtonInteractionData, e *handler.ComponentE
 	if len(e.Message.Attachments) > 0 {
 		need |= discord.PermissionAttachFiles
 	}
-	if !mayPost(e.ComponentInteraction, need) {
+	if !MayPost(e.ComponentInteraction, need) {
 		return p.refuse(e, msgDenied())
 	}
 	if err := p.check(e.Vars["about"]); err != nil {
@@ -138,7 +138,7 @@ func (p *Poster) private(e *handler.ComponentEvent, msg core.Msg) discord.Messag
 
 // take starts the shared cooldown and the feature's own; nil while either runs, and when that ends.
 func (p *Poster) take(e *handler.ComponentEvent) (*Slot, time.Time) {
-	slot, until := p.s.take(e.ComponentInteraction)
+	slot, until := p.s.Start(e.ComponentInteraction)
 	if slot == nil || p.o.Cooldown == nil {
 		return slot, until
 	}

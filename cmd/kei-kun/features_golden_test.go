@@ -43,6 +43,8 @@ func invalidate(s *botSettings, name string) bool {
 		s.emoji.src, s.emoji.problems = nil, bad
 	case "reports":
 		s.reports.src, s.reports.problems = nil, bad
+	case "quotes":
+		s.quotes.src, s.quotes.problems = nil, bad
 	default:
 		return false
 	}

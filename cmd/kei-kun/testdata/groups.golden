@@ -737,6 +737,38 @@
               "items": [],
               "maxItems": 0,
               "when": null
+            },
+            {
+              "key": "quotes",
+              "kind": "enum",
+              "label": "Quotes",
+              "help": "Quote and /quotes.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "quote bot, make it a quote, screenshot",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": true,
+              "items": [],
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -3701,6 +3733,54 @@
               "search": "mentions, notify",
               "choices": [],
               "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
+      "name": "quotes",
+      "module": "quotes",
+      "title": "Quotes",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Quotes",
+          "fields": [
+            {
+              "key": "exempt_channels",
+              "kind": "channels",
+              "label": "Ignored channels",
+              "help": "No quotes here, nor in their threads.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "excluded, exempt, blacklist channels",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5,
+                15,
+                2,
+                13
+              ],
               "unsetOff": false,
               "protected": false,
               "readOnly": false,

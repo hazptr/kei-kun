@@ -404,7 +404,7 @@ func TestCLIConnection(t *testing.T) {
 	pool, get := cliDB(t)
 	load(t, pool)
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
-		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, modules, antispam, modlog, extensions, extannounce, extlookup, github, filing, tags, welcome, levels, mod, emoji, reports)\nusage:") {
+		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, modules, antispam, modlog, extensions, extannounce, extlookup, github, filing, tags, welcome, levels, mod, emoji, reports, quotes)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
 	}
 	u, err := url.Parse(get("DATABASE_URL"))

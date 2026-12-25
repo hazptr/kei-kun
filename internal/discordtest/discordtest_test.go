@@ -226,3 +226,33 @@ func TestRestCreateDMChannel(t *testing.T) {
 		t.Error("failed call returned no error")
 	}
 }
+
+// TestRestOriginalResponse: a response read once is a message until it is deleted, and unknown then.
+func TestRestOriginalResponse(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	first, err := r.GetInteractionResponse(1, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := r.GetInteractionResponse(1, "a")
+	if err != nil || again.ID != first.ID {
+		t.Errorf("read again: %+v, %v", again, err)
+	}
+	if other, err := r.GetInteractionResponse(1, "b"); err != nil || other.ID == first.ID {
+		t.Errorf("another interaction: %+v, %v", other, err)
+	}
+	if _, ok := r.Message(first.ID); !ok {
+		t.Error("not a message")
+	}
+	if err := r.DeleteInteractionResponse(1, "a"); err != nil {
+		t.Error(err)
+	}
+	_, get := r.GetInteractionResponse(1, "a")
+	_, edit := r.UpdateInteractionResponse(1, "a", discord.MessageUpdate{})
+	for what, err := range map[string]error{"get": get, "edit": edit, "delete": r.DeleteInteractionResponse(1, "a")} {
+		if !errors.Is(err, discordtest.ErrUnknownMessage) {
+			t.Errorf("%s after the delete: %v", what, err)
+		}
+	}
+}

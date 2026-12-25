@@ -55,6 +55,8 @@ in Go with Postgres, as one container.
   and free slots. Members can suggest emoji (`/suggest-emoji`), and staff can put them to a vote.
 - **Reports** ([docs](docs/reports.md)): members report a message (*Report to staff*) or a person (`/report`)
   in private; staff get one post with a copy of the message, the reports and a Done button. Off by default.
+- **Quotes** ([docs](docs/quotes.md)): members post a message as a picture (*Quote*). Its author can remove it and
+  refuse others' quotes. Off by default.
 - **Levels** ([docs](docs/levels.md)): XP for chatting, reward roles, level-up announcements, `/rank` and
   `/leaderboard`, in all or this week, as cards; members pick the look of their own; staff change XP with `/xp`. Imports
   Amari's leaderboard.
@@ -97,7 +99,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
-  [sticky messages](docs/sticky.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md),
+  [sticky messages](docs/sticky.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md), [quotes](docs/quotes.md),
   [text in images](docs/imagetext.md), [levels](docs/levels.md), their [cards](docs/cards.md), [GitHub](docs/github.md),
   [issue filing](docs/filing.md), [extensions](docs/extensions.md),
   [extension announcements](docs/extannounce.md) and the [shadow log](docs/shadowlog.md)

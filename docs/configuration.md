@@ -62,7 +62,7 @@ language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 ## Settings in the database
 
 - Each group (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`,
-  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`, `reports`) is one JSON document per guild in `guild_settings`, with a revision (a number each
+  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`, `reports`, `quotes`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   first start, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
@@ -489,6 +489,7 @@ is ignored; both are logged at start and listed on the Overview, and never stop 
 | `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank`, `/leaderboard` or `/xp` ([levels.md](levels.md#modes)). On, `levels.reward_roles` turns the role changes on and `levels.announce` the announcements. |
 | `modules` `emoji` | `off` | `off`, `on` | Emoji: `/emoji`, *Add emoji*, `/emoji-manage`, `/suggest-emoji` and the Emoji page ([emoji.md](emoji.md)). The bot's invite asks for Create Expressions, Manage Expressions and Create Polls for it ([setup.md](setup.md#permissions)). |
 | `modules` `reports` | `off` | `off`, `on` | Reports: `/report` and *Report to staff* ([reports.md](reports.md)). |
+| `modules` `quotes` | `off` | `off`, `on` | Quotes: *Quote* and `/quotes` ([quotes.md](quotes.md)). Off leaves the quotes up. |
 
 The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
 would have done is listed on the dashboard for 14 days ([shadowlog.md](shadowlog.md)); that has no settings.
@@ -545,6 +546,15 @@ its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 |---|---|---|---|
 | `reports` `channel` | none | a text channel; protected | Where reports are posted. Whoever can read it sees who reported. None, or one @everyone can read: no report is sent. |
 | `reports` `role` | none | | *Ping role*. Pinged by a new post, at most once in 5 minutes. |
+
+## Quotes
+
+The `quotes` group ([quotes.md](quotes.md)) starts at its defaults and is set with the [settings CLI](#settings-cli) or
+the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `quotes` `exempt_channels` | none | at most 25 | *Ignored channels*. Nothing is quoted there, nor in their threads. |
 
 ## Levels
 

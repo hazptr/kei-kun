@@ -80,12 +80,12 @@ The required set, for reference:
 
 | Permission | Modules | Used for |
 |---|---|---|
-| View Channels | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `reports`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
-| Send Messages | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `reports`, `sticky`, `tags`, `welcome` | log posts; reports; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock` |
+| View Channels | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `quotes`, `reports`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
+| Send Messages | `antispam`, `autoresp`, `emoji`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `quotes`, `reports`, `sticky`, `tags`, `welcome` | log posts; reports; answers; quotes; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock` |
 | Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `reports`, `sticky`, `tags`, `welcome` | the embeds of those messages |
-| Attach Files | `antispam`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `tags` | transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements |
-| Read Message History | `antispam`, `autoresp`, `emoji`, `github`, `logpost`, `mod`, `reports`, `sticky`, `tags` | replying to a message; finding a message's report, and the messages of `/purge`; the honeypot notice; the result of a vote on emoji |
-| Send Messages in Threads | `autoresp`, `extlookup`, `github`, `levels`, `mod`, `tags` | answers, tags, auto responses and announcements in threads; `/lock` |
+| Attach Files | `antispam`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `quotes`, `tags` | transcripts of bulk deletes; the honeypot notice's card; answers with files; quotes; long announcements |
+| Read Message History | `antispam`, `autoresp`, `emoji`, `github`, `logpost`, `mod`, `quotes`, `reports`, `sticky`, `tags` | replying to a message; finding a message's report, the messages of `/purge`, and the message of a quote; the honeypot notice; the result of a vote on emoji |
+| Send Messages in Threads | `autoresp`, `extlookup`, `github`, `levels`, `mod`, `quotes`, `tags` | answers, quotes, tags, auto responses and announcements in threads; `/lock` |
 | Create Public Threads | `mod` | `/lock`: a bot can only change the permissions it has |
 | Create Private Threads | `mod` | `/lock`, the same |
 | Create Polls | `emoji` | votes on suggested emoji |

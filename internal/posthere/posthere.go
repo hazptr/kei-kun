@@ -90,8 +90,9 @@ func New(d Deps) *Service {
 	}
 }
 
-// take starts the cooldown of i's member and channel; while it runs, nil and when it ends.
-func (s *Service) take(i discord.Interaction) (*Slot, time.Time) {
+// Start starts the cooldown of i's member and channel, for the bot's answer to i in the channel; while it
+// runs, nil and when it ends.
+func (s *Service) Start(i discord.Interaction) (*Slot, time.Time) {
 	st, until := s.limits.take(i.Channel().ID(), i.User().ID, s.now())
 	if st == nil {
 		return nil, until
@@ -109,9 +110,9 @@ func (s *Slot) Release() {
 	}
 }
 
-// mayPost reports whether i's member may write in its channel, and the bot too, with the
+// MayPost reports whether i's member may write in its channel, and the bot too, with the
 // permissions in need besides, by what Discord sent with i.
-func mayPost(i discord.Interaction, need discord.Permissions) bool {
+func MayPost(i discord.Interaction, need discord.Permissions) bool {
 	mem, app := i.Member(), i.AppPermissions()
 	if mem == nil || app == nil || !core.CanPostIn(i.Channel(), mem.Permissions) || !core.CanPostIn(i.Channel(), *app) {
 		return false
@@ -165,10 +166,10 @@ func (s *Service) Poster(module, route string, o Options) *Poster {
 // bot may write there and the cooldown has ended, which the answer then starts. Otherwise it goes
 // to the caller alone, with a button. The slot is given back (Slot.Release) when nothing was posted.
 func (p *Poster) Take(i discord.Interaction, a Answers) (*Slot, bool) {
-	if a != Public || !mayPost(i, 0) {
+	if a != Public || !MayPost(i, 0) {
 		return nil, false
 	}
-	slot, _ := p.s.take(i)
+	slot, _ := p.s.Start(i)
 	return slot, slot != nil
 }
 

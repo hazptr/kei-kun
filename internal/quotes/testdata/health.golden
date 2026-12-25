@@ -1,0 +1,13 @@
+== ok: ok
+queue Quotes to remove: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== removing: ok
+queue Quotes to remove: 3 of 0, 0 B, oldest 2026-12-25T11:59:00Z, dropped 0 (0 protected), failed 0, expired 0
+
+== stuck: degraded
+! degraded Quotes not removed
+queue Quotes to remove: 3 of 0, 0 B, oldest 2026-12-25T11:00:00Z, dropped 0 (0 protected), failed 0, expired 0
+
+== database down: degraded
+! degraded Status not available
+

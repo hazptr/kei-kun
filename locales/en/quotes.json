@@ -1,0 +1,190 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/quotes",
+  "settings.title": "Quotes",
+  "@settings.title": {
+    "description": "Settings form: heading of the quotes settings group."
+  },
+  "settings.section.quotes": "Quotes",
+  "@settings.section.quotes": {
+    "description": "Settings form: heading of the section about where members can quote messages."
+  },
+  "settings.exempt_channels.label": "Ignored channels",
+  "@settings.exempt_channels.label": {
+    "description": "Settings form: label of the channels where messages can't be quoted."
+  },
+  "settings.exempt_channels.help": "No quotes here, nor in their threads.",
+  "@settings.exempt_channels.help": {
+    "description": "Settings form: help under the channels where messages can't be quoted."
+  },
+  "settings.exempt_channels.search": "excluded, exempt, blacklist channels",
+  "@settings.exempt_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ignored channels, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "off_note": "Off leaves the quotes up.",
+  "@off_note": {
+    "description": "Note under the quotes module's mode control: switched Off, the bot deletes none of the quotes it posted."
+  },
+  "cmd_quote": "Quote",
+  "@cmd_quote": {
+    "description": "Discord message command name (right-click a message, Apps): posts the message as a picture. At most 32 characters.",
+    "x-max": 32
+  },
+  "cmd_quotes": "Choose if others can quote you",
+  "@cmd_quotes": {
+    "description": "Discord command description of /quotes.",
+    "x-discord": "description"
+  },
+  "button_original": "Original",
+  "@button_original": {
+    "description": "Button under a quote: a link to the quoted message.",
+    "x-max": 80
+  },
+  "button_remove": "Remove",
+  "@button_remove": {
+    "description": "Button under a quote: deletes the quote. For the quoted member and for who quoted them.",
+    "x-max": 80
+  },
+  "button_show": "Show",
+  "@button_show": {
+    "description": "Button under the answer that a message was quoted already: a link to that quote.",
+    "x-max": 80
+  },
+  "button_refuse": "Don't quote me",
+  "@button_refuse": {
+    "description": "Button: others can't quote this member any more. A short, everyday wish, said by the member.",
+    "x-max": 80
+  },
+  "button_allow": "Allow quotes",
+  "@button_allow": {
+    "description": "Button: others can quote this member again.",
+    "x-max": 80
+  },
+  "already": "Already quoted.",
+  "@already": {
+    "description": "Private answer to Quote: the message was quoted before."
+  },
+  "cooldown": "Too soon. Try again {until}.",
+  "@cooldown": {
+    "description": "Private answer to Quote: someone quoted a moment ago. {until} is a relative time as Discord shows it (\"in 20 seconds\").",
+    "placeholders": {
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "cant_quote": "Can't quote this.",
+  "@cant_quote": {
+    "description": "Private answer to Quote. It doesn't say why, on purpose: also when the author doesn't want to be quoted."
+  },
+  "no_text": "No text to quote.",
+  "@no_text": {
+    "description": "Private answer to Quote: the message has only pictures, stickers or spoilers."
+  },
+  "no_font": "Can't draw this text.",
+  "@no_font": {
+    "description": "Private answer to Quote: the bot has no font for a letter of the message."
+  },
+  "not_here": "Not in this channel.",
+  "@not_here": {
+    "description": "Private answer to Quote: messages in this channel can't be quoted."
+  },
+  "failed": "Failed. Try again.",
+  "@failed": {
+    "description": "Private answer to Quote: the picture couldn't be made or sent."
+  },
+  "removed": "Quote removed.",
+  "@removed": {
+    "description": "Private answer to the Remove button under a quote."
+  },
+  "refused": "Others can't quote you.",
+  "@refused": {
+    "description": "Private: this member said that others can't quote them."
+  },
+  "allowed": "Others can quote you.",
+  "@allowed": {
+    "description": "Private: whether this member can be quoted by others."
+  },
+  "alt": "Quote from {name}: {text}",
+  "@alt": {
+    "description": "The picture's description, for screen readers: who wrote the message, and the message. Nothing may follow {text}.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "spoiler": "[spoiler]",
+  "@spoiler": {
+    "description": "In the picture's description, in place of text the author hid as a spoiler."
+  },
+  "unknown": "unknown",
+  "@unknown": {
+    "description": "In the picture, after @ or #: a mentioned member, role or channel that is gone or hidden. As Discord shows it."
+  },
+  "page_customize": "Channels & Roles",
+  "@page_customize": {
+    "description": "In the picture, after #: the server's page of that name, as Discord calls it."
+  },
+  "page_browse": "Browse Channels",
+  "@page_browse": {
+    "description": "In the picture, after #: the server's page of that name, as Discord calls it."
+  },
+  "page_guide": "Server Guide",
+  "@page_guide": {
+    "description": "In the picture, after #: the server's page of that name, as Discord calls it."
+  },
+  "page_linked_roles": "Linked Roles",
+  "@page_linked_roles": {
+    "description": "In the picture, after #: the server's page of that name, as Discord calls it."
+  },
+  "health.queue": "Quotes to remove",
+  "@health.queue": {
+    "description": "Health: label of the queue of quotes the bot still has to delete."
+  },
+  "health.stuck": "Quotes not removed",
+  "@health.stuck": {
+    "description": "Health problem: quotes that should be deleted have waited for a while."
+  },
+  "privacy.reads": "Quotes reads a message someone quotes, to draw it.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. Quotes is the feature's name."
+  },
+  "privacy.seen": "A quote shows your message as a picture in the same channel.",
+  "@privacy.seen": {
+    "description": "Public privacy page, under who sees it."
+  },
+  "privacy.quotes.what": "Quotes: which messages were quoted, whose, and by whom, not their text",
+  "@privacy.quotes.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.quotes.why": "To remove a quote with its message, and to quote a message only once",
+  "@privacy.quotes.why": {
+    "description": "Public privacy page, table of what is kept, column Why: which messages were quoted, whose, and by whom."
+  },
+  "privacy.quotes.until": "{time} after the quote",
+  "@privacy.quotes.until": {
+    "description": "Public privacy page, table of what is kept, column How long: how long it is kept which messages were quoted.",
+    "placeholders": {
+      "time": {
+        "type": "Duration",
+        "format": "long"
+      }
+    }
+  },
+  "privacy.refused.what": "Quotes: that you don't want to be quoted",
+  "@privacy.refused.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.refused.why": "To respect it",
+  "@privacy.refused.why": {
+    "description": "Public privacy page, table of what is kept, column Why: that you don't want to be quoted."
+  },
+  "privacy.refused.until": "Until you allow quotes again, even if you ask to delete your data",
+  "@privacy.refused.until": {
+    "description": "Public privacy page, table of what is kept, column How long: that you don't want to be quoted."
+  }
+}

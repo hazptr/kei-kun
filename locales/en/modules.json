@@ -300,5 +300,25 @@
   "settings.reports.on": "On",
   "@settings.reports.on": {
     "description": "Settings form: the reports module's mode: running."
+  },
+  "settings.quotes.label": "Quotes",
+  "@settings.quotes.label": {
+    "description": "Settings form: label of the quotes module's mode (on the feature's page, in the menu and the settings history)."
+  },
+  "settings.quotes.help": "Quote and /quotes.",
+  "@settings.quotes.help": {
+    "description": "Settings form: help under the quotes module's mode: its message command Quote, which posts a message as a picture, and /quotes."
+  },
+  "settings.quotes.search": "quote bot, make it a quote, screenshot",
+  "@settings.quotes.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Quotes, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.quotes.off": "Off",
+  "@settings.quotes.off": {
+    "description": "Settings form: the quotes module's mode: not running; its pages are hidden."
+  },
+  "settings.quotes.on": "On",
+  "@settings.quotes.on": {
+    "description": "Settings form: the quotes module's mode: running."
   }
 }

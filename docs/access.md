@@ -212,6 +212,7 @@ that may change who is in it.
 | `settings.mod` | settings | Edit settings: Moderation | staff | – | – |
 | `settings.emoji` | settings | Edit settings: Emoji | staff | – | – |
 | `settings.reports` | settings | Edit settings: Reports | staff | – | – |
+| `settings.quotes` | settings | Edit settings: Quotes | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |
 
