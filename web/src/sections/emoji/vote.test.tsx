@@ -52,7 +52,7 @@ describe("suggestions", () => {
       `/members/${suggesters.ana}`,
     );
     const images = [...el.querySelectorAll("img")].map((i) => i.getAttribute("src"));
-    expect(images).toContain(suggestionImage(9));
+    expect(images).toContain(suggestionImage(suggestion({ id: 9 })));
     expect(screen.queryByText("No vote channel")).toBeNull();
   });
 

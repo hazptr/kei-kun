@@ -594,6 +594,10 @@ linters:
       - path: internal/emoji/fetch\.go
         linters: [gosec]
         text: G704
+      # An image's bytes, sent with an image type and nosniff. In some runs only, as above.
+      - path: internal/emoji/section\.go
+        linters: [gosec]
+        text: G705
 
 formatters:
   enable:

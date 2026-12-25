@@ -56,9 +56,10 @@ export const PathSuggestions = "/suggestions";
  */
 export const PathSuggestion = "/suggestions/{id}";
 /**
- * PathSuggestionImage is GET: its image, through the bot.
+ * PathSuggestionImage is GET: its image, through the bot. {hash} is Suggestion.Hash: browsers keep
+ * what an address answered.
  */
-export const PathSuggestionImage = "/suggestions/{id}/image";
+export const PathSuggestionImage = "/suggestions/{id}/image/{hash}";
 /**
  * The section's routes, under /api/m/emoji.
  */
@@ -386,11 +387,15 @@ export interface Roles {
  */
 export interface Suggestion {
   /**
-   * ID never comes again: a member's next suggestion has another.
+   * ID is this suggestion's: a member's next one has another.
    */
   id: number /* int64 */;
   name: string;
   animated: boolean;
+  /**
+   * Hash is the image's SHA-256, in hex.
+   */
+  hash: string;
   userId: string;
   at: string;
 }

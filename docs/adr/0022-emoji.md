@@ -160,11 +160,17 @@ page. It is there while the setting `vote_channel` names a channel.
 - **The same sources and checks as an add**, so that a suggestion can be added later. Only the free slots don't matter: the
   server is often full when members suggest. The rate-limit pause doesn't either, as nothing is written to Discord.
 - **The image is stored**, at most 256 KiB, not a link: what staff decide on is what the member sent, and the source may be gone
-  by then. It is served through the bot.
+  by then. It is served through the bot, at an address with the image's hash.
+- **At most 512 px a side**, which an add doesn't check: staff's browsers decode the file as it is, and a PNG of 31 KiB can
+  take over a gigabyte. The size is read from the file's own headers, for every source and format. 100 animations at the limit
+  leave the tab usable. An AVIF whose AV1 data is larger than its headers say gets past it; browsers decode it, but draw
+  it small, and the tab still works.
 - **Bounds**: 100 wait at most, one per member, each image once, for 30 days. A member has one try a minute, counted
   once the bot starts to work on it. A lock in the database makes the 100 and the comparisons hold for suggestions at the same moment.
 - **A place of their own**: one suggestion is worked on at a time, and it takes none of the three slots of the adds. The fetcher
-  has one request more for it. Members can't keep staff from adding.
+  has one request more for it, and the place is taken until the answer, which has the image too, is sent. Two pauses are
+  shared, as the address and the bot are the same: 7TV's backoff, which a member's 7TV link can start (30 s to 10 minutes
+  without 7TV), and Discord's rate-limit pause of emoji writes, which reading the server's emoji for a name can start.
 - **A new suggestion of a member is a new row.** Declining names the row, so it never takes one that staff haven't seen.
 - The member who left or was banned keeps their suggestion: staff decide on the image. *Delete data* deletes it, whatever the
   module's mode.

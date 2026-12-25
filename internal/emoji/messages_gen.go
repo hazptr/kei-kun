@@ -580,6 +580,15 @@ func msgOptSuggestEmoji() core.Msg {
 	}
 }
 
+// msgOptSuggestFile: "PNG, JPEG, GIF, WebP or AVIF, at most 256 KiB and {px, number} px"
+func msgOptSuggestFile(px int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_suggest_file",
+		Args:    []core.Arg{{Name: "px", Value: px}},
+		Pattern: "PNG, JPEG, GIF, WebP or AVIF, at most 256 KiB and {px, number} px",
+	}
+}
+
 // msgOptUploadName: "Name: 2–32 letters, digits or _"
 func msgOptUploadName() core.Msg {
 	return core.Msg{
@@ -865,6 +874,15 @@ func msgSuggestReplaced(name string) core.Msg {
 		ID:      "emoji.suggest_replaced",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "{name} suggested. It replaces your last one.",
+	}
+}
+
+// msgSuggestSide: "Over {px, number} px."
+func msgSuggestSide(px int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.suggest_side",
+		Args:    []core.Arg{{Name: "px", Value: px}},
+		Pattern: "Over {px, number} px.",
 	}
 }
 

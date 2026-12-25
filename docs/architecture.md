@@ -468,7 +468,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `mod`: actions taken outside the bot | a page of 100 audit log entries | 1 MiB |
 | `mod`: previews of purges and lockdowns | 50 each, for 10 minutes | 300 KiB |
 | `emoji`: adds in progress | 3 images of 256 KiB | 1.2 MiB |
-| `emoji`: the suggestion being worked on, and the limit | 1 image of 256 KiB, encoded once more for its answer; 1000 members | 1 MiB |
+| `emoji`: the suggestion being worked on, until its answer is sent, and the limit | 1 image of 256 KiB, encoded once more for its answer; 1000 members | 1 MiB |
 | `emoji`: the server's emoji list | 500 emoji and the managed ones | 1 MiB |
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |

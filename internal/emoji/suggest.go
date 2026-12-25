@@ -12,6 +12,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/answer"
@@ -69,7 +70,7 @@ func (m *Module) suggestCommand() core.Command {
 	}
 	cd, cdl := desc(msgCmdSuggest())
 	ed, edl := desc(msgOptSuggestEmoji())
-	fd, fdl := desc(msgOptFile())
+	fd, fdl := desc(msgOptSuggestFile(maxSide))
 	nd, ndl := desc(msgOptUploadName())
 	maxText, maxNameLen := MaxText, maxName
 	path := "/" + cmdSuggest
@@ -103,11 +104,9 @@ func (m *Module) slashSuggest(data discord.SlashCommandInteractionData, e *handl
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /suggest-emoji: %w", err)
 	}
-	mu, err := m.suggest(e.Ctx, e.User().ID, in, name, p)
-	if err != nil {
-		return err
-	}
-	return answer.Edit(e.UpdateInteractionResponse, mu, what)
+	return m.suggest(e.Ctx, e.User().ID, in, name, p, func(mu discord.MessageUpdate) error {
+		return answer.Edit(e.UpdateInteractionResponse, mu, what, rest.WithCtx(e.Ctx))
+	})
 }
 
 // suggested reads the command's options: the one emoji and its name as checkInput returns it.
@@ -140,14 +139,25 @@ func (m *Module) suggested(data discord.SlashCommandInteractionData) (Input, str
 	return in, name, ref.Msg
 }
 
-// suggest downloads in's image and stores it as user's suggestion. It holds the one place suggestions
-// have, never one of the adds'.
-func (m *Module) suggest(ctx context.Context, user snowflake.ID, in Input, name string, p *i18n.Printer) (discord.MessageUpdate, error) {
-	text := func(msg core.Msg) discord.MessageUpdate { return answer.Edited(p.Text(msg)) }
+// suggest suggests in for user and sends the answer. It holds the one place suggestions have, never one of
+// the adds', until the answer is sent: the answer has the image too.
+func (m *Module) suggest(
+	ctx context.Context, user snowflake.ID, in Input, name string, p *i18n.Printer, send func(discord.MessageUpdate) error,
+) error {
 	if !m.suggesting.TryAcquire(1) {
-		return text(msgBusy()), nil
+		return send(answer.Edited(p.Text(msgBusy())))
 	}
 	defer m.suggesting.Release(1)
+	mu, err := m.keep(ctx, user, in, name, p)
+	if err != nil {
+		return err
+	}
+	return send(mu)
+}
+
+// keep downloads in's image and stores it as user's suggestion, and returns the answer.
+func (m *Module) keep(ctx context.Context, user snowflake.ID, in Input, name string, p *i18n.Printer) (discord.MessageUpdate, error) {
+	text := func(msg core.Msg) discord.MessageUpdate { return answer.Edited(p.Text(msg)) }
 	if ref := m.tries.take(user, m.now()); ref.Kind != 0 {
 		return text(ref.Msg), nil
 	}
@@ -162,6 +172,11 @@ func (m *Module) suggest(ctx context.Context, user snowflake.ID, in Input, name 
 	}
 	if ref.Kind != 0 {
 		return text(ref.Msg), nil
+	}
+	if px, ok := side(l.image, l.sniff.Format); !ok {
+		return text(msgNotImage()), nil
+	} else if px > maxSide {
+		return text(msgSuggestSide(maxSide)), nil
 	}
 	res, err := m.suggestions.add(ctx, &suggestion{user: user, name: l.name, animated: l.sniff.Animated, image: l.image, at: m.now()})
 	if err != nil {

@@ -42,8 +42,9 @@ const (
 	// PathSuggestion is DELETE /suggestions/{id}: one declined (Declined), 404 once it is gone or its
 	// member replaced it.
 	PathSuggestion = "/suggestions/{id}"
-	// PathSuggestionImage is GET: its image, through the bot.
-	PathSuggestionImage = "/suggestions/{id}/image"
+	// PathSuggestionImage is GET: its image, through the bot. {hash} is Suggestion.Hash: browsers keep
+	// what an address answered.
+	PathSuggestionImage = "/suggestions/{id}/image/{hash}"
 )
 
 // The error codes the section adds to webapi's.
@@ -274,12 +275,14 @@ type Roles struct {
 
 // Suggestion is an emoji a member suggested.
 type Suggestion struct {
-	// ID never comes again: a member's next suggestion has another.
-	ID       int64        `json:"id"`
-	Name     string       `json:"name"`
-	Animated bool         `json:"animated"`
-	UserID   snowflake.ID `json:"userId"`
-	At       time.Time    `json:"at"`
+	// ID is this suggestion's: a member's next one has another.
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Animated bool   `json:"animated"`
+	// Hash is the image's SHA-256, in hex.
+	Hash   string       `json:"hash"`
+	UserID snowflake.ID `json:"userId"`
+	At     time.Time    `json:"at"`
 }
 
 // Suggestions is GET /suggestions: at most 100, oldest first.

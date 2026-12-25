@@ -56,10 +56,12 @@ func (e *suggestEnv) command(opts ...string) []discordtest.Response {
 // by is a suggestion of the emoji id, as the command makes it, and its answer.
 func (e *suggestEnv) by(user, id snowflake.ID, name string) discord.MessageUpdate {
 	e.t.Helper()
-	mu, err := e.m.suggest(e.t.Context(), user, discordInput(id, false, name), name, i18ntest.Catalog(e.t).Printer())
-	if err != nil {
+	mu := discord.MessageUpdate{Content: new(string)}
+	if err := e.m.suggest(e.t.Context(), user, discordInput(id, false, name), name, i18ntest.Catalog(e.t).Printer(), func(sent discord.MessageUpdate) error {
+		mu = sent
+		return nil
+	}); err != nil {
 		e.t.Error(err)
-		return discord.MessageUpdate{Content: new(string)}
 	}
 	return mu
 }
@@ -146,6 +148,9 @@ func TestSuggestAnswers(t *testing.T) {
 	if f := edits[len(edits)-1].Files; len(f) != 1 || f[0].Name != "_cat_.webp" {
 		t.Errorf("files %+v", f)
 	}
+	if list, err := e.m.suggestions.list(t.Context()); err != nil || len(list) != 1 || !list[0].animated {
+		t.Errorf("stored %+v, %v, want one animated", list, err)
+	}
 	for _, c := range []struct {
 		name   string
 		file   served
@@ -155,8 +160,11 @@ func TestSuggestAnswers(t *testing.T) {
 		{"a name in use", served{body: pngImage(300)}, "S7", msgNameInUse("<:s7:5007>").English()},
 		{"not an image", served{body: []byte("<html>")}, "page", msgNotImage().English()},
 		{"larger than it said", served{body: pngImage(maxImage + 1)}, "huge", msgTooLarge().English()},
+		{"one pixel over", served{body: pngSized(16, maxSide+1, 300)}, "big", msgSuggestSide(maxSide).English()},
+		{"of no size", served{body: pngSized(0, 0, 300)}, "none", msgNotImage().English()},
 		{"too slow", served{err: context.DeadlineExceeded}, "slow", msgDownloadFailed().English()},
 		{"gone", served{status: http.StatusNotFound}, "gone", msgNotFound().English()},
+		{"as large as it may be", served{body: pngSized(maxSide, maxSide, 300)}, "largest", msgSuggestReplaced("largest").English()},
 		{"another", served{body: pngImage(300)}, "dog", msgSuggestReplaced("dog").English()},
 		{"the same again", served{body: pngImage(300)}, "dog", msgSuggestKnown().English()},
 		{"with another name", served{body: pngImage(300)}, "puppy", msgSuggestReplaced("puppy").English()},
@@ -203,8 +211,8 @@ func TestSuggestPaused(t *testing.T) {
 	}
 }
 
-// TestSuggestAndAdds: a suggestion in work takes no place of the adds, nor they its own; a second one is
-// refused without using up the member's try.
+// TestSuggestAndAdds: a suggestion in work takes no place of the adds, a preview's or the like, nor they its
+// own; a second one is refused without using up the member's try.
 func TestSuggestAndAdds(t *testing.T) {
 	t.Parallel()
 	e := newSuggestEnv(t, envOpts{})
@@ -226,8 +234,22 @@ func TestSuggestAndAdds(t *testing.T) {
 			}
 		})
 	}
-	for range admissions + 1 {
-		<-e.http.started // all four at once
+	preview := sevenTVPreview(catID)[0]
+	e.http.serve(preview, served{body: pngImage(200), hold: hold})
+	wg.Go(func() {
+		if _, err := e.m.fetch.preview(t.Context(), preview); err != nil {
+			t.Errorf("preview: %v", err)
+		}
+	})
+	for i := range admissions + 2 {
+		select { // all of them at once
+		case <-e.http.started:
+		case <-time.After(5 * time.Second): // less than a fetch waits
+			t.Errorf("%d requests at once", i)
+			close(hold)
+			wg.Wait()
+			return
+		}
 	}
 	if got := *e.by(member(2), emojiA, "cat").Content; got != msgBusy().English() {
 		t.Errorf("the second %q", got)
@@ -237,6 +259,51 @@ func TestSuggestAndAdds(t *testing.T) {
 	e.http.serve(rendition(emojiB, false, 128), served{body: pngImage(500)})
 	if got := *e.by(member(2), emojiB, "fox").Content; got != "fox suggested." {
 		t.Errorf("the second's next try %q", got)
+	}
+}
+
+// TestSuggestSending: the place is taken until the answer is sent, and free after one that wasn't.
+func TestSuggestSending(t *testing.T) {
+	t.Parallel()
+	e := newSuggestEnv(t, envOpts{})
+	e.http.serve(rendition(emojiA, false, 128), served{body: pngImage(300)})
+	failed := errors.New("not sent")
+	err := e.m.suggest(t.Context(), member(1), discordInput(emojiA, false, "cat"), "cat", i18ntest.Catalog(t).Printer(), func(discord.MessageUpdate) error {
+		if got := *e.by(member(2), emojiA, "cat").Content; got != msgBusy().English() {
+			t.Errorf("while the answer is sent %q", got)
+		}
+		return failed
+	})
+	if got := *e.by(member(2), emojiA, "cat").Content; !errors.Is(err, failed) || got != msgSuggestKnown().English() {
+		t.Errorf("after it %q, %v", got, err)
+	}
+}
+
+// TestServerEmoji: the list is read again once a minute old, and the older one answers when that fails.
+func TestServerEmoji(t *testing.T) {
+	t.Parallel()
+	clk := newClock()
+	e := newEnv(t, envOpts{now: clk.now})
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		has   string
+		fail  error
+		want  string
+	}{
+		{"the first", 0, "a", nil, "a0"},
+		{"under a minute old", slotsFresh - time.Second, "b", nil, "a0"},
+		{"a minute old", time.Second, "b", nil, "b0"},
+		{"Discord fails", slotsFresh, "c", errors.New("down"), "b0"},
+	} {
+		clk.advance(c.after)
+		e.rest.SetEmojis(discordtest.GuildID, emojis(c.has, 1, false, 5000))
+		if c.fail != nil {
+			e.rest.Fail(discordtest.MethodGetEmojis, c.fail)
+		}
+		if list, ref := e.m.serverEmoji(t.Context()); ref.Kind != 0 || len(list) != 1 || list[0].Name != c.want {
+			t.Errorf("%s: %+v, %+v, want %s", c.name, list, ref, c.want)
+		}
 	}
 }
 
@@ -364,12 +431,13 @@ func TestSuggestionsJob(t *testing.T) {
 	}
 }
 
-// decline is DELETE /suggestions/{id}.
-func (e *suggestEnv) decline(id int64) *httptest.ResponseRecorder {
+// decline is DELETE /suggestions/{id}, and its audit summary.
+func (e *suggestEnv) decline(id int64) (*httptest.ResponseRecorder, string) {
 	e.t.Helper()
 	r := httptest.NewRequestWithContext(e.t.Context(), http.MethodDelete, "/api/m/emoji/suggestions/x", http.NoBody)
 	r.SetPathValue("id", fmt.Sprint(id))
-	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: actorID, Caps: []core.CapID{CapAdd}}))
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: actorID, Caps: []core.CapID{CapAdd}}))
+	r = r.WithContext(ctx)
 	rec := httptest.NewRecorder()
 	if err := e.endpoint(http.MethodDelete, PathSuggestion).Serve(rec, r); err != nil {
 		var we *webapi.Error
@@ -378,7 +446,12 @@ func (e *suggestEnv) decline(id int64) *httptest.ResponseRecorder {
 		}
 		webapi.WriteError(rec, i18ntest.Catalog(e.t).Printer(), we, "")
 	}
-	return rec
+	return rec, summary()
+}
+
+// imagePath is s's PathSuggestionImage.
+func imagePath(s Suggestion) string {
+	return strings.NewReplacer("{id}", fmt.Sprint(s.ID), "{hash}", s.Hash).Replace(PathSuggestionImage)
 }
 
 // TestSuggestionsPage: the list with its members, one who left too, each image as what it is, and
@@ -402,19 +475,32 @@ func TestSuggestionsPage(t *testing.T) {
 		t.Fatalf("list %+v", got)
 	}
 	cat, dance := got.Items[0].ID, got.Items[1].ID
-	rec := e.get(fmt.Sprintf("/suggestions/%d/image", dance), CapAdd)
+	catImage, danceImage := imagePath(got.Items[0]), imagePath(got.Items[1])
+	rec := e.get(danceImage, CapAdd)
 	if h := rec.Header(); rec.Code != http.StatusOK || h.Get("Content-Type") != "image/gif" || h.Get("X-Content-Type-Options") != "nosniff" ||
 		!bytes.Equal(rec.Body.Bytes(), gifImage(100)) {
 		t.Errorf("image %d %v", rec.Code, h)
 	}
 
 	e.mustStore(member(1), "kitten", 200) // while the page shows the first
-	errorOf(t, e.decline(cat), http.StatusNotFound, webapi.CodeNotFound)
-	errorOf(t, e.get(fmt.Sprintf("/suggestions/%d/image", cat), CapAdd), http.StatusNotFound, webapi.CodeNotFound)
-	if d := decode[Declined](t, e.decline(dance), http.StatusOK); d.ID != dance {
-		t.Errorf("declined %+v", d)
+	gone := func(id int64) {
+		t.Helper()
+		answered, summary := e.decline(id)
+		errorOf(t, answered, http.StatusNotFound, webapi.CodeNotFound)
+		if summary != "" {
+			t.Errorf("audit %q", summary)
+		}
 	}
-	errorOf(t, e.decline(dance), http.StatusNotFound, webapi.CodeNotFound)
+	gone(cat)
+	// Neither the first's address, nor one of an ID with another image's hash or none.
+	for _, path := range []string{catImage, strings.Replace(danceImage, got.Items[1].Hash, got.Items[0].Hash, 1), strings.Replace(danceImage, got.Items[1].Hash, "x", 1)} {
+		errorOf(t, e.get(path, CapAdd), http.StatusNotFound, webapi.CodeNotFound)
+	}
+	rec, summary := e.decline(dance)
+	if d := decode[Declined](t, rec, http.StatusOK); d.ID != dance || summary != msgAuditDecline("dance").English() {
+		t.Errorf("declined %+v, audit %q", d, summary)
+	}
+	gone(dance)
 	if got, want := e.waiting(), []string{member(1).String() + " kitten"}; !slices.Equal(got, want) {
 		t.Errorf("waiting %v, want %v", got, want)
 	}

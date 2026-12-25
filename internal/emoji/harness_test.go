@@ -45,9 +45,15 @@ func pad(b []byte, n int) []byte {
 	return b
 }
 
-func pngImage(n int) []byte  { return pad([]byte("\x89PNG\r\n\x1a\n"), n) }
+func pngImage(n int) []byte  { return pngSized(128, 96, n) }
 func jpegImage(n int) []byte { return pad([]byte{0xFF, 0xD8, 0xFF, 0xE0}, n) }
-func gifImage(n int) []byte  { return pad([]byte("GIF89a"), n) }
+func gifImage(n int) []byte  { return pad([]byte("GIF89a\x70\x00\x60\x00\x00\x00\x00;"), n) }
+
+// pngSized is a PNG of w by h pixels.
+func pngSized(w, h uint32, n int) []byte {
+	b := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	return pad(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(b, w), h), n)
+}
 
 // webpImage is a WebP whose chunks are VP8X, ANIM when animated, and one VP8 chunk filling it
 // to n bytes.

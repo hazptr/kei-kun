@@ -134,7 +134,7 @@ function SuggestionRow({
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <img
-        src={suggestionImage(s.id)}
+        src={suggestionImage(s)}
         alt=""
         loading="lazy"
         width={40}

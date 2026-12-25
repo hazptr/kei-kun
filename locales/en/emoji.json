@@ -591,6 +591,26 @@
     "description": "Discord option description: /suggest-emoji's emoji text.",
     "x-discord": "description"
   },
+  "opt_suggest_file": "PNG, JPEG, GIF, WebP or AVIF, at most 256 KiB and {px, number} px",
+  "@opt_suggest_file": {
+    "description": "Discord option description: /suggest-emoji's image file. px is the most pixels a side has.",
+    "x-discord": "description",
+    "example": { "px": 512 },
+    "placeholders": {
+      "px": {
+        "type": "int"
+      }
+    }
+  },
+  "suggest_side": "Over {px, number} px.",
+  "@suggest_side": {
+    "description": "Refusal: a side of the suggested image has more pixels than the bot takes. px is the most it takes.",
+    "placeholders": {
+      "px": {
+        "type": "int"
+      }
+    }
+  },
   "suggest_done": "{name} suggested.",
   "@suggest_done": {
     "description": "Result of /suggest-emoji: staff can see the emoji now; its image follows. name is the emoji's name.",

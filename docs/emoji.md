@@ -250,7 +250,8 @@ rate-limit pause, and is kept as it was downloaded, 256 KiB at most.
 | `Already suggested.` | The same image waits already, whoever suggested it. The member's own under another name replaces it. |
 | `Too many suggestions. Try again later.` | 100 are waiting. Replacing one's own still works. |
 | `One suggestion a minute.` | The member's last try is under a minute old. What is refused before any download (`Off.`, a bad name, a large file) is no try. |
-| `Busy.` | Another suggestion is being worked on: one at a time, apart from the adds. That is no try either. |
+| `Busy.` | Another suggestion is being worked on, or its answer sent: one at a time, apart from the adds. That is no try either. |
+| `Over 512 px.` | A side of the image is longer. 7TV's, BetterTTV's and Discord's are smaller; a file may not be. |
 | `Off.` | No vote channel is set, or the source is switched off. |
 | `One of emoji and file.`, `One emoji at a time.` | Both options or none; several emoji. |
 | an add's [refusals](#refusals) | `Name in use: <emoji>.`, `Over 256 KiB.`, `Image not found.` and the rest, as the add would. The server's emoji are read at most once a minute for it. |
@@ -305,8 +306,8 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name, baseName}` or `{roles, baseRoles}` (`[]` for everyone; both, neither or no base: `400` `bad_request`), the base being the name or the roles the edit started from → `200` `{emoji}`, also when `Unchanged.`; `404` `not_found` (`Emoji not found.`), `409` `conflict` when the emoji has another name or other roles than the base, `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
 | `POST /api/m/emoji/emoji/delete` | `emoji.manage` | `{ids}`: 1–25 distinct emoji IDs (else `400` `bad_request`) → `200` `{results: [{id, done, msg}]}` in the request's order; `503` `busy` while another management operation runs. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/roles` | `emoji.manage` | `roles`: the roles an emoji's roles may add ([above](#roles)), highest first; `fixed`: the other roles the bot sees but `@everyone`, which an emoji may hold and keep but not add. Under `emoji.manage`, since `settings.view` isn't implied. |
-| `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, member and time; `people` names the members; `open` is whether a vote channel is set. |
-| `GET /api/m/emoji/suggestions/{id}/image` | `emoji.add` | A suggestion's image, served as the previews are. |
+| `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, hash, member and time; `people` names the members; `open` is whether a vote channel is set. |
+| `GET /api/m/emoji/suggestions/{id}/image/{hash}` | `emoji.add` | A suggestion's image, served as the previews are; `404` `not_found` unless `hash` is the list's, the image's SHA-256. |
 | `DELETE /api/m/emoji/suggestions/{id}` | `emoji.add` | Declines it → `200` `{id}`; `404` `not_found` once it is gone or its member replaced it: the new one has another ID. Audit trail: `emoji <name>: suggestion declined`. |
 
 Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a

@@ -19,6 +19,7 @@ import {
   PeriodDay,
   PeriodMonth,
   PeriodWeek,
+  type Suggestion,
 } from "@/api/gen/emoji";
 import type { MessageId } from "@/app/strings";
 
@@ -161,8 +162,8 @@ export function suggestionPath(id: number): string {
 }
 
 /** A suggestion's image, through the bot. */
-export function suggestionImage(id: number): string {
-  return `${apiBase}${PathSuggestionImage.replace("{id}", String(id))}`;
+export function suggestionImage({ id, hash }: Pick<Suggestion, "id" | "hash">): string {
+  return `${apiBase}${PathSuggestionImage.replace("{id}", String(id)).replace("{hash}", hash)}`;
 }
 
 /** Where the vote channel is set. */

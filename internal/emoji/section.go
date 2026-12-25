@@ -266,7 +266,7 @@ func writeImage(w http.ResponseWriter, b []byte, format Format) error {
 	h.Set("Cache-Control", "private, max-age=86400")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(b); err != nil { //nolint:gosec // G705: an image type and nosniff are set above.
+	if _, err := w.Write(b); err != nil {
 		return fmt.Errorf("write emoji image: %w", err)
 	}
 	return nil

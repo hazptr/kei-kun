@@ -154,6 +154,7 @@ export function suggestion(over: Partial<Suggestion> = {}): Suggestion {
     id: 7,
     name: "foxnod",
     animated: false,
+    hash: "5e".repeat(32),
     userId: suggesters.ana,
     at: "2026-12-21T10:00:00Z",
     ...over,

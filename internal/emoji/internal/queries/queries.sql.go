@@ -114,7 +114,7 @@ func (q *Queries) InsertSuggestion(ctx context.Context, db DBTX, arg InsertSugge
 }
 
 const listSuggestions = `-- name: ListSuggestions :many
-SELECT id, user_id, name, animated, created_at FROM emoji_suggestions WHERE guild_id = $1 ORDER BY id
+SELECT id, user_id, name, animated, sha256, created_at FROM emoji_suggestions WHERE guild_id = $1 ORDER BY id
 `
 
 type ListSuggestionsRow struct {
@@ -122,6 +122,7 @@ type ListSuggestionsRow struct {
 	UserID    int64
 	Name      string
 	Animated  bool
+	Sha256    []byte
 	CreatedAt time.Time
 }
 
@@ -140,6 +141,7 @@ func (q *Queries) ListSuggestions(ctx context.Context, db DBTX, guildID int64) (
 			&i.UserID,
 			&i.Name,
 			&i.Animated,
+			&i.Sha256,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -164,16 +166,18 @@ func (q *Queries) LockSuggestions(ctx context.Context, db DBTX, guildID int64) e
 }
 
 const suggestionImage = `-- name: SuggestionImage :one
-SELECT image FROM emoji_suggestions WHERE guild_id = $1 AND id = $2
+SELECT image FROM emoji_suggestions WHERE guild_id = $1 AND id = $2 AND sha256 = $3
 `
 
 type SuggestionImageParams struct {
 	GuildID int64
 	ID      int64
+	Sha256  []byte
 }
 
+// By both, as an address with the ID alone could name another image after a restored dump.
 func (q *Queries) SuggestionImage(ctx context.Context, db DBTX, arg SuggestionImageParams) ([]byte, error) {
-	row := db.QueryRow(ctx, suggestionImage, arg.GuildID, arg.ID)
+	row := db.QueryRow(ctx, suggestionImage, arg.GuildID, arg.ID, arg.Sha256)
 	var image []byte
 	err := row.Scan(&image)
 	return image, err

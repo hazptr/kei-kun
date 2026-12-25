@@ -3,7 +3,7 @@
 -- +goose Up
 
 -- The emoji members suggested, until staff decide (ADR 0022 §13): one per member, and an image once.
--- A new suggestion of a member is a new row, so an ID never names another image.
+-- A new suggestion of a member is a new row, so that a decline of the last one doesn't take it.
 CREATE TABLE emoji_suggestions (
     id         BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     guild_id   BIGINT      NOT NULL,

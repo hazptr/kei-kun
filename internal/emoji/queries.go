@@ -15,13 +15,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/emoji/internal/queries"
 )
 
-// suggestion is a waiting suggestion; of a new one, image and not id.
+// suggestion is a waiting suggestion; of a new one, image and neither id nor hash.
 type suggestion struct {
 	id       int64
 	user     snowflake.ID
 	name     string
 	animated bool
 	image    []byte
+	hash     []byte // the image's SHA-256
 	at       time.Time
 }
 
@@ -114,7 +115,7 @@ func (s suggestionStore) list(ctx context.Context) ([]suggestion, error) {
 		rows, err := queries.New().ListSuggestions(ctx, q, db.ID64(s.guild))
 		out = make([]suggestion, len(rows))
 		for i, r := range rows {
-			out[i] = suggestion{id: r.ID, user: db.FromDB(r.UserID), name: r.Name, animated: r.Animated, at: r.CreatedAt}
+			out[i] = suggestion{id: r.ID, user: db.FromDB(r.UserID), name: r.Name, animated: r.Animated, hash: r.Sha256, at: r.CreatedAt}
 		}
 		return err //nolint:wrapcheck // wrapped below
 	})
@@ -124,9 +125,9 @@ func (s suggestionStore) list(ctx context.Context) ([]suggestion, error) {
 	return out, nil
 }
 
-// image is suggestion id's image; false without one.
-func (s suggestionStore) image(ctx context.Context, id int64) ([]byte, bool, error) {
-	b, err := queries.New().SuggestionImage(ctx, s.pool, queries.SuggestionImageParams{GuildID: db.ID64(s.guild), ID: id})
+// image is suggestion id's image, whose hash is hash; false without one.
+func (s suggestionStore) image(ctx context.Context, id int64, hash []byte) ([]byte, bool, error) {
+	b, err := queries.New().SuggestionImage(ctx, s.pool, queries.SuggestionImageParams{GuildID: db.ID64(s.guild), ID: id, Sha256: hash})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}

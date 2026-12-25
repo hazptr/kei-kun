@@ -1,6 +1,7 @@
 package emoji
 
 import (
+	"encoding/hex"
 	"net/http"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -21,19 +22,23 @@ func (m *Module) getSuggestions(r *http.Request) (Suggestions, error) {
 	for i := range list {
 		s := &list[i]
 		ids[i] = s.user
-		out.Items[i] = Suggestion{ID: s.id, Name: s.name, Animated: s.animated, UserID: s.user, At: s.at}
+		out.Items[i] = Suggestion{ID: s.id, Name: s.name, Animated: s.animated, Hash: hex.EncodeToString(s.hash), UserID: s.user, At: s.at}
 	}
 	out.People = m.people.Resolve(r.Context(), ids, nil)
 	return out, nil
 }
 
-// getSuggestionImage answers GET /suggestions/{id}/image.
+// getSuggestionImage answers GET /suggestions/{id}/image/{hash}.
 func (m *Module) getSuggestionImage(w http.ResponseWriter, r *http.Request) error {
 	id, err := webapi.PathNumber(r, "id")
 	if err != nil {
 		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	b, ok, err := m.suggestions.image(r.Context(), id)
+	hash, err := hex.DecodeString(r.PathValue("hash"))
+	if err != nil {
+		return webapi.NotFound()
+	}
+	b, ok, err := m.suggestions.image(r.Context(), id, hash)
 	if err != nil {
 		return err
 	}

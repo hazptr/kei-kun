@@ -142,7 +142,7 @@ func TestSectionRoutes(t *testing.T) {
 		"GET /emoji": webapi.CapUse, "POST /emoji/resolve": CapAdd, "POST /emoji": CapAdd, "POST /emoji/upload": CapAdd,
 		"GET /emoji/search": CapAdd, "GET /emoji/preview/{source}/{id}": CapAdd,
 		"PATCH /emoji/{id}": CapManage, "POST /emoji/delete": CapManage, "GET /emoji/roles": CapManage,
-		"GET /suggestions": CapAdd, "DELETE /suggestions/{id}": CapAdd, "GET /suggestions/{id}/image": CapAdd,
+		"GET /suggestions": CapAdd, "DELETE /suggestions/{id}": CapAdd, "GET /suggestions/{id}/image/{hash}": CapAdd,
 	} {
 		if got[route].Cap != want {
 			t.Errorf("%s: %s, want %s", route, got[route].Cap, want)
@@ -165,7 +165,7 @@ func TestSectionRoutes(t *testing.T) {
 	if ep := got["GET /emoji/preview/{source}/{id}"]; !ep.Files || ep.Kind != webapi.KindRead {
 		t.Errorf("preview route %+v", ep)
 	}
-	if ep := got["GET /suggestions/{id}/image"]; !ep.Files || ep.Kind != webapi.KindRead {
+	if ep := got["GET /suggestions/{id}/image/{hash}"]; !ep.Files || ep.Kind != webapi.KindRead {
 		t.Errorf("image route %+v", ep)
 	}
 }

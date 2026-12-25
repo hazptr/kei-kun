@@ -19,10 +19,11 @@ INSERT INTO emoji_suggestions (guild_id, user_id, name, animated, image, sha256,
 
 -- name: ListSuggestions :many
 -- Those waiting, oldest first, without their images.
-SELECT id, user_id, name, animated, created_at FROM emoji_suggestions WHERE guild_id = $1 ORDER BY id;
+SELECT id, user_id, name, animated, sha256, created_at FROM emoji_suggestions WHERE guild_id = $1 ORDER BY id;
 
 -- name: SuggestionImage :one
-SELECT image FROM emoji_suggestions WHERE guild_id = $1 AND id = $2;
+-- By both, as an address with the ID alone could name another image after a restored dump.
+SELECT image FROM emoji_suggestions WHERE guild_id = $1 AND id = $2 AND sha256 = $3;
 
 -- name: DeclineSuggestion :one
 DELETE FROM emoji_suggestions WHERE guild_id = $1 AND id = $2 RETURNING name;
