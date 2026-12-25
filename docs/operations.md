@@ -302,7 +302,7 @@ empty one: rename that):
 
 ```sh
 docker compose stop kei-kun
-docker compose up -d postgres
+docker compose up -d --wait postgres
 docker compose exec -T postgres psql -U keikun -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE keikun RENAME TO keikun_old' -c 'CREATE DATABASE keikun'
 ```
 
@@ -337,6 +337,8 @@ docker compose up -d kei-kun
   again with an end.
 - **Locked channels** stay locked: unlock them in Discord.
 - **The bot's own bans, kicks and timeouts** have no case: they are in the server's audit log, filtered by the bot.
+- **Bans, kicks and timeouts made by hand** since the dump, 7 days back at most, need nothing: the bot opens a case for each again,
+  with a new number, and posts it to the mod log again.
 - **Members' data deleted on request** is back: delete it again.
 - Settings, tags and auto responses changed since then are as they were.
 
