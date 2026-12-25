@@ -31,6 +31,7 @@ import {
   withoutDashboard,
 } from "./access-model";
 import { landingFrame } from "./landing";
+import { linkClass } from "./link";
 import { When } from "./list";
 import { useNewest } from "./list-data";
 import { PersonName } from "./people";
@@ -402,7 +403,10 @@ export function ScopeLine({
           ) : (
             <Link
               to={to}
-              className="underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+              className={cn(
+                linkClass,
+                "max-md:inline-flex max-md:min-h-11 max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center",
+              )}
             >
               {scope.label}
             </Link>

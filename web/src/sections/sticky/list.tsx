@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { Row, SetEnabled, Stickies, Sticky } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
+import { linkClass } from "@/app/link";
 import { When } from "@/app/list";
 import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
@@ -14,6 +15,7 @@ import { colorHex } from "@/components/embed-model";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import {
   capManage,
   channelName,
@@ -123,7 +125,7 @@ const StickyItem = memo(function StickyItem({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             to={stickyPage(r.post.channelId)}
-            className="inline-flex min-h-8 items-center break-all font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+            className={cn("inline-flex min-h-8 items-center break-all font-medium", linkClass)}
           >
             {name}
           </Link>

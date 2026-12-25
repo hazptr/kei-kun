@@ -18,8 +18,9 @@ import {
 } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
 import { pollEvery, slowPollMs } from "@/app/query";
-import { ErrorState, errorText, Loading } from "@/app/states";
+import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { Problem } from "@/components/form";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -636,7 +637,14 @@ function UploadPanel() {
           {t("emoji.add")}
         </Button>
       </div>
-      {large && <Problem message={t("emoji.tooLarge", { kib: maxImageKiB })} />}
+      {large && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden />
+          <AlertTitle className="whitespace-pre-wrap break-words">
+            {t("emoji.tooLarge", { kib: maxImageKiB })}
+          </AlertTitle>
+        </Alert>
+      )}
       {upload.isError && <Problem error={upload.error} />}
       {upload.isSuccess && (
         <p role="status" className="flex items-center gap-1.5 text-sm">
@@ -669,16 +677,4 @@ function usePreview(file: File | undefined): string | undefined {
     return () => reader.abort();
   }, [file]);
   return url;
-}
-
-/** A refusal or a failure, near its form: the server's message as it comes. */
-function Problem({ error, message }: { readonly error?: unknown; readonly message?: string }) {
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden />
-      <AlertTitle className="whitespace-pre-wrap break-words">
-        {message ?? errorText(error)}
-      </AlertTitle>
-    </Alert>
-  );
 }

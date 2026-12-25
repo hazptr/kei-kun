@@ -13,15 +13,15 @@ import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
 import { tagFills, useCaller } from "@/components/fill-ins";
 import { Counter } from "@/components/form";
-import { ListPicker, listStatus, RoleDot, rolesKind } from "@/components/picker";
+import { ListField } from "@/components/list-field";
+import { listStatus, RoleDot, roleName, rolesKind } from "@/components/picker";
 import { useChannelNames } from "@/components/post-text/mentions";
 import { type Offers, PostText } from "@/components/post-text/post-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useMentionLists } from "@/sections/settings/mention-lists";
-import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
+import { contentLength, nameLength, rolesKey, rolesPath } from "./model";
 import { fillEmbed, fillPlaceholders } from "./placeholders";
 
 // The tag forms' fields, and the allowed roles as badges.
@@ -207,7 +207,7 @@ export function useTagRoles(enabled = true) {
   });
 }
 
-/** A tag's allowed roles: the settings pages' role picker; none reads Everyone. */
+/** A tag's allowed roles; none reads Everyone. */
 export function RolesField({
   id,
   value,
@@ -217,59 +217,22 @@ export function RolesField({
   readonly value: readonly string[];
   readonly onChange: (v: readonly string[]) => void;
 }) {
-  const roles = useTagRoles();
-  const labelId = `${id}-label`;
-  const over = value.length > MaxAllowedRoles;
-  const known = roles.data?.roles ?? [];
-  const kind = rolesKind(known, listStatus(roles));
+  const query = useTagRoles();
+  const roles = query.data?.roles;
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span id={labelId} className="font-medium text-sm">
-          {t("tags.allowedRoles")}
-        </span>
-        {value.length === 0 ? (
-          <span id={`${id}-state`} className="text-muted-foreground text-xs">
-            {t("tags.everyone")}
-          </span>
-        ) : (
-          <Counter id={`${id}-state`} count={value.length} max={MaxAllowedRoles} />
-        )}
-      </div>
-      <ListPicker
-        id={id}
-        labelId={labelId}
-        label={t("tags.allowedRoles")}
-        value={value}
-        onChange={onChange}
-        invalid={over}
-        describedBy={`${id}-state`}
-        {...kind}
-        nameOf={(role) =>
-          roleNameOf(known, role) ?? (roles.data !== undefined ? t("tags.deletedRole") : role)
-        }
-      />
-    </div>
-  );
-}
-
-/** Whether a prefix call the tag answers is deleted: a checkbox. */
-export function DeleteCallField({
-  id,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly value: boolean;
-  readonly onChange: (v: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Checkbox id={id} checked={value} onCheckedChange={(v) => onChange(v === true)} />
-      <label htmlFor={id} className="font-medium text-sm">
-        {t("tags.deleteCall")}
-      </label>
-    </div>
+    <ListField
+      id={id}
+      label={t("tags.allowedRoles")}
+      empty={t("tags.everyone")}
+      max={MaxAllowedRoles}
+      kind={{
+        ...rolesKind(roles ?? [], listStatus(query)),
+        nameOf: (role) => roleName(roles, role),
+      }}
+      value={value}
+      errors={undefined}
+      onChange={onChange}
+    />
   );
 }
 
@@ -279,14 +242,14 @@ export function RoleBadges({ ids }: { readonly ids: readonly string[] }) {
   if (ids.length === 0) {
     return <span>{t("tags.everyone")}</span>;
   }
-  const list = roles.data?.roles ?? [];
+  const list = roles.data?.roles;
   return (
     <ul aria-label={t("tags.allowedRoles")} className="flex flex-wrap gap-1.5">
       {ids.map((id) => (
         <li key={id}>
           <Badge variant="outline" className="gap-1.5">
-            <RoleDot color={list.find((r) => r.id === id)?.color} />
-            {roleNameOf(list, id) ?? (roles.data !== undefined ? t("tags.deletedRole") : id)}
+            <RoleDot color={list?.find((r) => r.id === id)?.color} />
+            {roleName(list, id)}
           </Badge>
         </li>
       ))}

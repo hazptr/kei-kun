@@ -3,15 +3,18 @@ import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Person } from "@/api/gen/people";
 import type { Role, TagRow, Tags } from "@/api/gen/tags";
+import { linkClass } from "@/app/link";
 import { ListState, When } from "@/app/list";
 import { useSortedList } from "@/app/list-data";
 import { PersonName, usePagePeople } from "@/app/people";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { t } from "@/app/strings";
+import { roleName } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useTagRoles } from "./fields";
-import { exportPath, listKey, newPath, roleNameOf, tagPage, tagsQuery } from "./model";
+import { exportPath, listKey, newPath, tagPage, tagsQuery } from "./model";
 
 // The tag list: the search (in the URL), the tags by primary name, Load more.
 
@@ -77,7 +80,7 @@ function RolesBadges({
         <li key={id}>
           <Badge variant="outline" className="gap-1">
             <Lock aria-hidden />
-            {roles === undefined ? id : (roleNameOf(roles, id) ?? t("tags.deletedRole"))}
+            {roleName(roles, id)}
           </Badge>
         </li>
       ))}
@@ -101,7 +104,7 @@ const TagItem = memo(function TagItem({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link
           to={tagPage(r.id)}
-          className="inline-flex min-h-8 items-center break-all font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+          className={cn("inline-flex min-h-8 items-center break-all font-medium", linkClass)}
         >
           {r.name}
         </Link>

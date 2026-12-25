@@ -9,7 +9,6 @@ import {
   importBody,
   nameLength,
   nameOk,
-  roleNameOf,
   rolesOk,
   rolesPath,
   tagId,
@@ -85,12 +84,6 @@ describe("allowed roles", () => {
     expect(rolesOk([])).toBe(true);
     expect(rolesOk(Array.from({ length: 25 }, (_, i) => String(i + 1)))).toBe(true);
     expect(rolesOk(Array.from({ length: 26 }, (_, i) => String(i + 1)))).toBe(false);
-  });
-
-  it("names a role from the list, undefined for one it lacks", () => {
-    const roles = [{ id: "1", name: "Helper" }];
-    expect(roleNameOf(roles, "1")).toBe("Helper");
-    expect(roleNameOf(roles, "2")).toBeUndefined();
   });
 
   it("asks the section's roles", () => {

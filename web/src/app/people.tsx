@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { useApi } from "./api";
 import { personAvatarUrl } from "./avatar";
+import { linkClass } from "./link";
 import { isId } from "./list";
 import { t } from "./strings";
 
@@ -198,10 +199,7 @@ export function PersonName({ id, person, to, linkLabel, className }: PersonProps
       to={to}
       aria-label={linkLabel}
       title={person?.left ? t("people.left") : undefined}
-      className={cn(
-        base,
-        "underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground",
-      )}
+      className={cn(base, linkClass)}
     >
       {inner}
     </Link>

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useNow } from "./clock";
+import { linkClass } from "./link";
 import {
   type FileInfo,
   type FileView,
@@ -15,9 +16,6 @@ import {
 import { t } from "./strings";
 
 // The parts of a member's message wherever staff read one: its text, plain, and its attachments.
-
-export const linkClass =
-  "underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground";
 
 /** Phones get tap targets of at least 32 px; wider screens keep the compact sizes. */
 export const tapButton = "h-8 sm:h-6";

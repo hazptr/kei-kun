@@ -18,16 +18,9 @@ import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
 import { RuleFields } from "./fields";
 import {
@@ -291,22 +284,14 @@ function DeleteRule({ rule }: { readonly rule: Rule }) {
         <Trash2 aria-hidden />
         {t("autoresp.delete")}
       </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle className="break-all">
-            {t("autoresp.deleteTitle", { name: rule.name })}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("autoresp.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => remove.mutate()}
-            >
-              {t("autoresp.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirming}
+        title={t("autoresp.deleteTitle", { name: rule.name })}
+        confirm={t("autoresp.delete")}
+        destructive
+        onConfirm={() => remove.mutate()}
+        onOpenChange={setConfirming}
+      />
     </div>
   );
 }

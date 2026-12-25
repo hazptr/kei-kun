@@ -13,7 +13,7 @@ export function BlockedCard() {
   const list = useList<Block, Blocks>({
     key: [...blocksKey, "list"],
     path: blocksPath,
-    id: (b) => Number(b.userId),
+    id: (b) => b.userId,
     newer: (a, b) => Date.parse(a.at) > Date.parse(b.at),
   });
   const people = usePagePeople(list.pages);

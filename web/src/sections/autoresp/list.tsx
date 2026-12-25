@@ -13,6 +13,7 @@ import {
 } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
+import { linkClass } from "@/app/link";
 import { ListState } from "@/app/list";
 import { useSortedList } from "@/app/list-data";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
@@ -22,6 +23,7 @@ import { Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { useRoles } from "./fields";
 import {
   capManage,
@@ -128,7 +130,7 @@ const RuleItem = memo(function RuleItem({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             to={rulePage(r.id)}
-            className="inline-flex min-h-8 items-center break-all font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+            className={cn("inline-flex min-h-8 items-center break-all font-medium", linkClass)}
           >
             {r.name}
           </Link>

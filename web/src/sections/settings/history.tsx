@@ -10,6 +10,7 @@ import type {
 } from "@/api/gen/settingsapi";
 import { settingsTab, useSettingsPage } from "@/app/features";
 import { newer } from "@/app/form-base";
+import { linkClass } from "@/app/link";
 import {
   type Chip,
   DayInput,
@@ -293,7 +294,11 @@ function Entry({ entry: e, people, current }: EntryProps) {
                 {linked?.has(c.key) === true ? (
                   <Link
                     to={page(e.group, c.key)}
-                    className="pointer-coarse:inline-flex pointer-coarse:min-h-11 items-center underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground"
+                    className={cn(
+                      "pointer-coarse:inline-flex pointer-coarse:min-h-11 items-center",
+                      linkClass,
+                      "hover:text-foreground",
+                    )}
                   >
                     {c.label}
                   </Link>

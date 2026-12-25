@@ -123,11 +123,6 @@ export function levelOf(s: string): number | undefined {
   return n >= 1 && n <= MaxRewardLevel ? n : undefined;
 }
 
-/** A role colour (RGB) as CSS; undefined for none (0). */
-export function roleColor(color: number): string | undefined {
-  return color === 0 ? undefined : `#${color.toString(16).padStart(6, "0")}`;
-}
-
 /** The capability that runs the Amari import (levels.import). */
 export const capImport = "levels.import";
 

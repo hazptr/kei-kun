@@ -7,10 +7,10 @@ import { useApi } from "@/app/api";
 import { latest, useInstall } from "@/app/form-base";
 import { t } from "@/app/strings";
 import { trimEmbed } from "@/components/embed-model";
-import { Problem } from "@/components/form";
+import { Check, Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, EmbedPart, NameField, RolesField, TagPreview } from "./fields";
+import { BodyField, EmbedPart, NameField, RolesField, TagPreview } from "./fields";
 import { bodyOk, createPath, listKey, listPath, nameOk, rolesOk, tagKey, tagPage } from "./model";
 
 // A new tag: its name, body, embed, allowed roles and whether its prefix calls are deleted; the server's
@@ -63,7 +63,12 @@ export function NewTagPage() {
         <EmbedPart id={`${id}-embed`} value={embed} refused={create.isError} onChange={setEmbed} />
         <TagPreview content={content} embed={embed} />
         <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
-        <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
+        <Check
+          id={`${id}-delete`}
+          label={t("tags.deleteCall")}
+          value={deleteCall}
+          onChange={setDeleteCall}
+        />
         {create.isError && <Problem error={create.error} />}
         <div className="flex justify-end gap-2">
           <Button asChild variant="outline" size="sm">

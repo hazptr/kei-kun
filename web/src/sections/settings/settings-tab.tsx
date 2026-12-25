@@ -11,6 +11,7 @@ import {
   useFeaturePages,
   useSettingsPage,
 } from "@/app/features";
+import { linkClass } from "@/app/link";
 import { RestartNotice, useFeatureModule, useModules, waits } from "@/app/modes";
 import { useElsewhere } from "@/app/moved";
 import type { FeatureTabProps } from "@/app/sections";
@@ -20,6 +21,7 @@ import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { type CardAbout, GroupForm } from "./form";
 import { HistoryLink } from "./history-link";
 import { useReadOnly } from "./lists";
@@ -116,7 +118,11 @@ function Jump({ to, children }: { readonly to: string; readonly children: ReactN
   return (
     <Link
       to={to}
-      className="flex w-fit items-center gap-1 text-sm underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground max-md:min-h-11 pointer-coarse:min-h-11"
+      className={cn(
+        "flex w-fit items-center gap-1 text-sm",
+        linkClass,
+        "max-md:min-h-11 pointer-coarse:min-h-11",
+      )}
     >
       {children}
       <ChevronRight aria-hidden className="size-4 text-muted-foreground" />

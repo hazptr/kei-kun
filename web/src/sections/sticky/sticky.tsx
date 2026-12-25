@@ -19,17 +19,10 @@ import { pollEvery } from "@/app/query";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { withoutFields } from "@/components/field-errors";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
 import { ChannelField, StickyFields } from "./fields";
 import {
@@ -306,22 +299,14 @@ function DeleteSticky({ sticky }: { readonly sticky: Sticky }) {
         <Trash2 aria-hidden />
         {t("sticky.delete")}
       </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle className="break-all">
-            {t("sticky.deleteTitle", { name: channelName(sticky.post) })}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("sticky.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => remove.mutate()}
-            >
-              {t("sticky.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirming}
+        title={t("sticky.deleteTitle", { name: channelName(sticky.post) })}
+        confirm={t("sticky.delete")}
+        destructive
+        onConfirm={() => remove.mutate()}
+        onOpenChange={setConfirming}
+      />
     </div>
   );
 }

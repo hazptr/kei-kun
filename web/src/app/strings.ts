@@ -603,9 +603,11 @@ const messages = {
   "mod.cause.replaced": "replaced",
   "mod.cause.open": "still open",
 
+  "form.cancel": "Cancel",
   "form.count": "{count} / {max}",
   "form.changedElsewhere": "Changed elsewhere",
   "form.deleted": "Deleted",
+  "form.deletedRole": "Deleted role",
   "form.discardReload": "Discard and reload",
   "form.reloadFailed": "Reload failed",
 
@@ -708,7 +710,6 @@ const messages = {
   "autoresp.allChannels": "All channels",
   "autoresp.none": "None",
   "autoresp.notForRoles": "Not for roles",
-  "autoresp.deletedRole": "Deleted role",
   "autoresp.reply": "Send as reply",
   "autoresp.deleteMessage": "Delete message",
   "autoresp.imagesIn": "Read images in",
@@ -796,7 +797,6 @@ const messages = {
   "tags.removeAlias": "Remove alias {name}",
   "tags.allowedRoles": "Allowed roles",
   "tags.everyone": "Everyone",
-  "tags.deletedRole": "Deleted role",
   "tags.deleteCall": "Delete command message",
   "tags.deletesCall": "Deletes command",
   "tags.on": "On",
@@ -1252,7 +1252,6 @@ const messages = {
   "modes.restartTitle": "Restart the bot?",
   "modes.restarting": "Restarting",
   "modes.restartFailed": "Restart refused",
-  "modes.cancel": "Cancel",
   "modes.notSaved": "Not saved",
 
   "module.ok": "OK",

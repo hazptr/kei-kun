@@ -22,16 +22,9 @@ import {
 } from "@/app/form-base";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { ConflictNotice, Problem } from "@/components/form";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -329,20 +322,14 @@ function CardImage({
       )}
       {upload.isError && <Problem error={upload.error} />}
       {remove.isError && <Problem error={remove.error} />}
-      <AlertDialog open={removing} onOpenChange={setRemoving}>
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle>{t("levels.cards.removeTitle")}</AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => remove.mutate()}
-            >
-              {t("levels.removeConfirm")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={removing}
+        title={t("levels.cards.removeTitle")}
+        confirm={t("levels.removeConfirm")}
+        destructive
+        onConfirm={() => remove.mutate()}
+        onOpenChange={setRemoving}
+      />
     </div>
   );
 }

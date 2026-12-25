@@ -25,20 +25,14 @@ import {
 } from "@/api/gen/levels";
 import { useApi } from "@/app/api";
 import { useNow } from "@/app/clock";
+import { linkClass } from "@/app/link";
 import { pollEvery, sessionPollMs } from "@/app/query";
 import { useSession } from "@/app/session";
 import { type MessageId, relativeTime, t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { Problem } from "@/components/form";
+import { RoleDot } from "@/components/picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,7 +53,6 @@ import {
   type RewardCompare,
   rewardsDiffer,
   rewardsPage,
-  roleColor,
   tooLarge,
 } from "./model";
 import { ResyncButton } from "./resync";
@@ -69,9 +62,6 @@ import { ResyncButton } from "./resync";
 // choice drops the report, so the import always follows a dry run of what it sends. The last
 // import and what is still to do after it are the server's to say (ADR 0032 §5), so they are there
 // after leaving the page too. The cutover steps link the pages each needs.
-
-const linkClass =
-  "underline decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-foreground";
 
 /** /m/levels/import (levels.import). */
 export function ImportPage() {
@@ -124,7 +114,7 @@ function Cutover() {
 
 function StepLink({ to, text }: { readonly to: string; readonly text: MessageId }) {
   return (
-    <Link to={to} className={linkClass}>
+    <Link to={to} className={cn(linkClass, "hover:text-foreground")}>
       {t(text)}
     </Link>
   );
@@ -244,13 +234,12 @@ function ImportForm() {
       </form>
       <ImportStatus importing={run.isPending ? dry.data?.rows : undefined} />
       {report !== undefined && <ReportView report={report} />}
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        {dry.data !== undefined && (
-          <AlertDialogContent>
-            <AlertDialogTitle>
-              {t("levels.import.confirmTitle", { rows: dry.data.rows })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="tabular-nums">
+      {dry.data !== undefined && (
+        <ConfirmDialog
+          open={confirming}
+          title={t("levels.import.confirmTitle", { rows: dry.data.rows })}
+          text={
+            <span className="tabular-nums">
               {t("levels.import.confirmCounts", {
                 insert: dry.data.insert,
                 change: dry.data.change,
@@ -260,18 +249,13 @@ function ImportForm() {
                   {t("levels.import.rewardsDiffer", { count: rewardsDiffer(dry.data.rewards) })}
                 </span>
               )}
-            </AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => file !== undefined && run.mutate({ file, choices })}
-              >
-                {t("import.run")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        )}
-      </AlertDialog>
+            </span>
+          }
+          confirm={t("import.run")}
+          onConfirm={() => file !== undefined && run.mutate({ file, choices })}
+          onOpenChange={setConfirming}
+        />
+      )}
     </>
   );
 }
@@ -670,7 +654,10 @@ function RewardsTable({ report }: { readonly report: ImportReport }) {
       after={
         <Link
           to={rewardsPage}
-          className={cn(linkClass, "self-start text-muted-foreground text-sm")}
+          className={cn(
+            linkClass,
+            "self-start text-muted-foreground text-sm hover:text-foreground",
+          )}
         >
           {t("levels.rewards")}
         </Link>
@@ -678,7 +665,6 @@ function RewardsTable({ report }: { readonly report: ImportReport }) {
     >
       {report.rewards.map((r) => {
         const c = compareReward(r.amari, r.ours);
-        const css = roleColor(r.color);
         const state = (className: string) => (
           <Badge variant={c === "match" ? "secondary" : "destructive"} className={className}>
             {t(compareLabels[c])}
@@ -688,14 +674,7 @@ function RewardsTable({ report }: { readonly report: ImportReport }) {
           <tr key={r.role}>
             <Cell>
               <span className="flex min-w-0 items-center gap-2">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "inline-block size-2.5 shrink-0 rounded-full",
-                    css === undefined && "bg-muted-foreground",
-                  )}
-                  style={css === undefined ? undefined : { backgroundColor: css }}
-                />
+                <RoleDot color={r.color} />
                 <span className="flex min-w-0 flex-col items-start gap-1">
                   <span className="wrap-anywhere">
                     {r.name === "" ? t("levels.import.unknownRole", { id: r.role }) : r.name}

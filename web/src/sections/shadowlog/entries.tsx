@@ -3,9 +3,10 @@ import { memo, type ReactNode, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Detail, Entries, Feature, Row } from "@/api/gen/shadowlog";
 import { useFeaturePages } from "@/app/features";
+import { linkClass } from "@/app/link";
 import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
-import { linkClass, MessageText, Tag } from "@/app/message";
+import { MessageText, Tag } from "@/app/message";
 import { linkable } from "@/app/message-model";
 import {
   MemberPicker,

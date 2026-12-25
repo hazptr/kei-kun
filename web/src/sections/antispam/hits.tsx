@@ -2,9 +2,10 @@ import { memo, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Hit, Hits } from "@/api/gen/antispam";
 import type { Person } from "@/api/gen/people";
+import { linkClass } from "@/app/link";
 import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
-import { Files, linkClass, MessageText } from "@/app/message";
+import { Files, MessageText } from "@/app/message";
 import {
   MemberPicker,
   memberPath,

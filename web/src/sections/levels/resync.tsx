@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import {
   type Resynced,
@@ -13,7 +13,7 @@ import { useApi } from "@/app/api";
 import { useInstall } from "@/app/form-base";
 import { errorText } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -79,14 +79,7 @@ export function ResyncButton({
           </span>
         )}
       </div>
-      {resync.isError && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden />
-          <AlertTitle className="whitespace-pre-wrap break-words">
-            {errorText(resync.error)}
-          </AlertTitle>
-        </Alert>
-      )}
+      {resync.isError && <Problem error={resync.error} />}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         {confirming && <ResyncConfirm member={member} onConfirm={() => resync.mutate()} />}
       </AlertDialog>

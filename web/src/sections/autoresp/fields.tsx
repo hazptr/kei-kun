@@ -20,13 +20,8 @@ import { DurationInput } from "@/components/duration-input";
 import type { FieldErrors } from "@/components/field-errors";
 import { responseFills } from "@/components/fill-ins";
 import { Check, Counter, describe, Labelled } from "@/components/form";
-import {
-  channelsKind,
-  ListPicker,
-  listStatus,
-  type PickerKind,
-  rolesKind,
-} from "@/components/picker";
+import { ListField, type ListFieldProps } from "@/components/list-field";
+import { channelsKind, listStatus, roleName, rolesKind } from "@/components/picker";
 import { PostText } from "@/components/post-text/post-text";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -235,13 +230,6 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
   );
 }
 
-interface ListFieldProps {
-  readonly id: string;
-  readonly value: readonly string[];
-  readonly errors: readonly string[] | undefined;
-  readonly onChange: (v: string[]) => void;
-}
-
 /** The channels the viewer may see. */
 export function useChannels() {
   const api = useApi();
@@ -325,11 +313,9 @@ export function useRoles() {
     queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
     refetchInterval: pollEvery(slowPollMs),
   });
-  const { data } = query;
-  const roles = data?.roles ?? [];
-  const nameOf = (id: string) =>
-    roles.find((r) => r.id === id)?.name ?? (data === undefined ? id : t("autoresp.deletedRole"));
-  return { roles, status: listStatus(query), nameOf };
+  const roles = query.data?.roles;
+  const nameOf = (id: string) => roleName(roles, id);
+  return { roles: roles ?? [], status: listStatus(query), nameOf };
 }
 
 /** The roles a rule is not for. One deleted in Discord stays listed until it is removed. */
@@ -343,54 +329,5 @@ function RolesField(field: ListFieldProps) {
       max={MaxRoles}
       kind={{ ...rolesKind(roles, status), nameOf }}
     />
-  );
-}
-
-/** A list with the settings pages' picker: how many it has of `max`, or `empty` for none. */
-function ListField({
-  id,
-  label,
-  empty,
-  max,
-  kind,
-  addDisabled,
-  value,
-  errors,
-  onChange,
-}: ListFieldProps & {
-  readonly label: string;
-  readonly empty: string;
-  readonly max: number;
-  readonly kind: PickerKind;
-  readonly addDisabled?: boolean | undefined;
-}) {
-  return (
-    <Labelled
-      id={id}
-      group
-      label={label}
-      errors={errors}
-      aside={
-        value.length === 0 ? (
-          <span id={`${id}-aside`} className="text-muted-foreground text-xs">
-            {empty}
-          </span>
-        ) : (
-          <Counter id={`${id}-aside`} count={value.length} max={max} />
-        )
-      }
-    >
-      <ListPicker
-        id={id}
-        labelId={`${id}-label`}
-        label={label}
-        value={value}
-        onChange={(v) => onChange([...v])}
-        invalid={value.length > max || errors !== undefined}
-        describedBy={describe(id, errors)}
-        addDisabled={addDisabled}
-        {...kind}
-      />
-    </Labelled>
   );
 }

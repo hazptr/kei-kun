@@ -21,24 +21,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { colorHex } from "./embed-model";
 
 // The pickers the settings pages and the sections' forms share: one ID or a list of IDs, chosen
 // from grouped options in a searchable listbox; and a role and a channel picker's kinds over a
 // list of roles or channels.
 
+/** A role's color; grey for none. */
 export function RoleDot({ color }: { readonly color: number | undefined }) {
+  const css = colorHex(color);
   return (
     <span
       aria-hidden
       className={cn(
         "inline-block size-2.5 shrink-0 rounded-full",
-        (color ?? 0) === 0 && "bg-muted-foreground",
+        css === "" && "bg-muted-foreground",
       )}
-      style={
-        color !== undefined && color !== 0
-          ? { backgroundColor: `#${color.toString(16).padStart(6, "0")}` }
-          : undefined
-      }
+      style={css === "" ? undefined : { backgroundColor: css }}
     />
   );
 }
@@ -472,6 +471,14 @@ function OptionList(p: OptionListProps) {
       </div>
     </div>
   );
+}
+
+/** A role's name: Deleted role for one the server lacks, its ID until `roles` are read. */
+export function roleName(
+  roles: readonly { readonly id: string; readonly name: string }[] | undefined,
+  id: string,
+): string {
+  return roles === undefined ? id : (roles.find((r) => r.id === id)?.name ?? t("form.deletedRole"));
 }
 
 /** A role picker over `roles`, loaded as `status` says: an ID the list lacks shows bare. */

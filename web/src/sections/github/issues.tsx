@@ -2,6 +2,7 @@ import { memo, useId, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Entry, Filings } from "@/api/gen/filing";
 import type { Person } from "@/api/gen/people";
+import { linkClass } from "@/app/link";
 import { type Chip, Field, FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import {
@@ -162,7 +163,8 @@ export function FilingLink({
       to={`${issuesPath()}/${n}`}
       state={state}
       className={cn(
-        "inline-flex min-h-8 items-center whitespace-nowrap font-medium font-mono text-sm tabular-nums underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground",
+        "inline-flex min-h-8 items-center whitespace-nowrap font-medium font-mono text-sm tabular-nums",
+        linkClass,
         card && "after:absolute after:inset-0",
       )}
     >

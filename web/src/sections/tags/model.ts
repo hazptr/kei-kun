@@ -146,11 +146,3 @@ export function bodyOk(content: string, embed: Embed | null): boolean {
 export function rolesOk(roles: readonly string[]): boolean {
   return roles.length <= MaxAllowedRoles;
 }
-
-/** A role's name from `roles` (the GET /roles list), or undefined for one it lacks (deleted). */
-export function roleNameOf(
-  roles: readonly { readonly id: string; readonly name: string }[],
-  id: string,
-): string | undefined {
-  return roles.find((r) => r.id === id)?.name;
-}

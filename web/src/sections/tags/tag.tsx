@@ -10,22 +10,14 @@ import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { trimEmbed } from "@/components/embed-model";
-import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ChangedBy, Check, ConflictNotice, Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
 import {
   BodyField,
-  DeleteCallField,
   EmbedPart,
   NameField,
   RoleBadges,
@@ -197,22 +189,14 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
           </Row>
         )}
       </dl>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle className="break-all">
-            {t("tags.deleteTitle", { name: tag.name })}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("tags.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => remove.mutate()}
-            >
-              {t("tags.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirming}
+        title={t("tags.deleteTitle", { name: tag.name })}
+        confirm={t("tags.delete")}
+        destructive
+        onConfirm={() => remove.mutate()}
+        onOpenChange={setConfirming}
+      />
     </div>
   );
 }
@@ -299,8 +283,9 @@ function EditTagForm({
         />
         <TagPreview content={content} embed={embed} people={tag.people} />
         <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
-        <DeleteCallField
+        <Check
           id={`${id}-delete`}
+          label={t("tags.deleteCall")}
           value={deleteCall}
           onChange={(v) => form.change({ deleteCall: v })}
         />

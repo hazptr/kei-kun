@@ -9,15 +9,8 @@ import {
   PathRestart,
 } from "@/api/gen/dashboard";
 import { type Patch, PathGroup } from "@/api/gen/settingsapi";
+import { ConfirmDialog } from "@/components/confirm";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -119,29 +112,6 @@ function useRestarting(): boolean {
   return before !== null && !back;
 }
 
-/** The confirmation every restart goes through. */
-function ConfirmRestart({
-  open,
-  onOpenChange,
-  onConfirm,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onConfirm: () => void;
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent aria-describedby={undefined}>
-        <AlertDialogTitle>{t("modes.restartTitle")}</AlertDialogTitle>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("modes.cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{t("modes.restart")}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 /** A feature whose saved mode isn't the one it runs in. */
 export const waits = (f: FeatureModule): boolean => f.stored !== f.running;
 
@@ -211,7 +181,13 @@ export function RestartNotice({ needed = false }: { readonly needed?: boolean })
           </Button>
         </AlertAction>
       )}
-      <ConfirmRestart open={confirm} onOpenChange={setConfirm} onConfirm={() => restart.mutate()} />
+      <ConfirmDialog
+        open={confirm}
+        title={t("modes.restartTitle")}
+        confirm={t("modes.restart")}
+        onConfirm={() => restart.mutate()}
+        onOpenChange={setConfirm}
+      />
     </Alert>
   );
 }

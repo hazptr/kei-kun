@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import {
   type AddReward,
@@ -21,19 +21,13 @@ import { hasSection, settingsTab } from "@/app/features";
 import { useInstall } from "@/app/form-base";
 import { pollEvery, pollMs } from "@/app/query";
 import { useSession } from "@/app/session";
-import { ErrorState, errorText, Loading } from "@/app/states";
+import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
-import { Alert, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmDialog } from "@/components/confirm";
+import { Problem } from "@/components/form";
+import { RoleDot } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
@@ -48,7 +42,6 @@ import {
   rewardSettings,
   rewardsKey,
   rewardsPath,
-  roleColor,
   waiting,
 } from "./model";
 import { ResyncButton } from "./resync";
@@ -162,25 +155,16 @@ function RewardsView({ rewards }: { readonly rewards: Rewards }) {
           ))}
         </ul>
       )}
-      <AlertDialog
+      <ConfirmDialog
         open={removing !== undefined}
+        title={t("levels.removeTitle", {
+          name: removing === undefined ? "" : rewardName(removing),
+        })}
+        confirm={t("levels.removeConfirm")}
+        destructive
+        onConfirm={() => removing !== undefined && remove.mutate(removing.role)}
         onOpenChange={(open) => !open && setRemoving(undefined)}
-      >
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogTitle className="break-all">
-            {t("levels.removeTitle", { name: removing === undefined ? "" : rewardName(removing) })}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("levels.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => removing !== undefined && remove.mutate(removing.role)}
-            >
-              {t("levels.removeConfirm")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }
@@ -268,20 +252,6 @@ function RewardItem({
         </Button>
       )}
     </li>
-  );
-}
-
-function RoleDot({ color }: { readonly color: number }) {
-  const css = roleColor(color);
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-block size-2.5 shrink-0 rounded-full",
-        css === undefined && "bg-muted-foreground",
-      )}
-      style={css === undefined ? undefined : { backgroundColor: css }}
-    />
   );
 }
 
@@ -379,15 +349,5 @@ function AddForm({ rewards }: { readonly rewards: Rewards }) {
       </div>
       {add.isError && <Problem error={add.error} />}
     </form>
-  );
-}
-
-/** A change that failed: the server's message as it comes (a refusal), near its form. */
-function Problem({ error }: { readonly error: unknown }) {
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden />
-      <AlertTitle className="whitespace-pre-wrap break-words">{errorText(error)}</AlertTitle>
-    </Alert>
   );
 }

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { type CaseRow, type Cases, CodeQueryShort, MaxFilterIDs } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useNow } from "@/app/clock";
+import { linkClass } from "@/app/link";
 import { type Chip, DayInput, dayLabel, Field, FilterBar, ListState, When } from "@/app/list";
 import { useList } from "@/app/list-data";
 import {
@@ -353,7 +354,8 @@ export function CaseLink({
       state={state}
       aria-label={t("mod.case", { number: n })}
       className={cn(
-        "inline-flex min-h-8 items-center font-medium font-mono text-sm tabular-nums underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground",
+        "inline-flex min-h-8 items-center font-medium font-mono text-sm tabular-nums",
+        linkClass,
         card === true && "after:absolute after:inset-0",
       )}
     >

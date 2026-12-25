@@ -12,6 +12,7 @@ import {
   plainText,
   type TimeStyle,
 } from "./discord-markdown-model";
+import { colorHex } from "./embed-model";
 
 // Discord's Markdown as Discord shows it, for the previews. The text becomes elements through its
 // tree, so no HTML in it is ever read as such.
@@ -182,17 +183,17 @@ function named(list: readonly Named[] | undefined, id: string): string {
 
 /** `color` is a role's (RGB); its text leans to the page's so that it can be read on it. */
 function Mention({
-  color = 0,
+  color,
   children,
 }: {
   readonly color?: number | undefined;
   readonly children: string;
 }) {
-  const rgb = `#${color.toString(16).padStart(6, "0")}`;
+  const rgb = colorHex(color);
   return (
     <span
       style={
-        color === 0
+        rgb === ""
           ? undefined
           : {
               color: `color-mix(in oklab, ${rgb} 40%, var(--foreground))`,

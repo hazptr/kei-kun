@@ -26,20 +26,12 @@ import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { ConflictNotice, Problem } from "@/components/form";
 import { ListPicker, listStatus, rolesKind } from "@/components/picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -183,13 +175,16 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
           </div>
         </div>
       )}
-      <DeleteDialog
+      <ConfirmDialog
         open={dialog?.kind === "delete" || dialog?.kind === "deleteMany"}
         title={
           dialog?.kind === "delete"
             ? t("emoji.deleteOne", { name: dialog.emoji.name })
             : t("emoji.deleteMany", { count: selected.length.toLocaleString() })
         }
+        text={t("emoji.cantUndo")}
+        confirm={t("emoji.delete")}
+        destructive
         onOpenChange={(open) => {
           if (!open) {
             setDialog(undefined);
@@ -567,37 +562,6 @@ function RolesSheet({ emoji, gone, onClose }: EditProps & { readonly onClose: ()
         </SheetFooter>
       </SheetContent>
     </Sheet>
-  );
-}
-
-/** Delete's dialog, one emoji or the selection. */
-function DeleteDialog({
-  open,
-  title,
-  onOpenChange,
-  onConfirm,
-}: {
-  readonly open: boolean;
-  readonly title: string;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onConfirm: () => void;
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogTitle className="break-all">{title}</AlertDialogTitle>
-        <AlertDialogDescription>{t("emoji.cantUndo")}</AlertDialogDescription>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("emoji.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            className={buttonVariants({ variant: "destructive" })}
-            onClick={onConfirm}
-          >
-            {t("emoji.delete")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 

@@ -11,6 +11,7 @@ import {
   type MemberEvent,
   type MemberNames,
 } from "@/api/gen/modlog";
+import { linkClass } from "@/app/link";
 import { ListError, ListState, When } from "@/app/list";
 import { useList, useNewest } from "@/app/list-data";
 import { memberPath, type People, PersonAvatar, PersonName, usePagePeople } from "@/app/people";
@@ -182,10 +183,7 @@ function EventItem({ event: e, people, cases }: EventProps) {
         {e.pending && <Badge variant="outline">{t("member.pending")}</Badge>}
         {e.case !== null &&
           (cases ? (
-            <Link
-              to={`/m/mod/cases/${e.case}`}
-              className="text-sm underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-            >
+            <Link to={`/m/mod/cases/${e.case}`} className={cn("text-sm", linkClass)}>
               {t("member.case", { number: e.case })}
             </Link>
           ) : (
