@@ -91,8 +91,7 @@ A feature reaches Discord only through small interfaces it declares itself, give
 ## Packages
 
 All are under `internal/` unless the name says otherwise. Packages only their parent can
-import aren't listed: the generated queries (`<package>/internal/queries`), `extindex/internal/search` and
-`levels/internal/card`.
+import aren't listed: the generated queries (`<package>/internal/queries`) and `extindex/internal/search`.
 
 **Commands**
 
@@ -160,6 +159,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | `addrfilter` | Refuses connections to private and reserved IP addresses. |
 | `answer` | Answers an interaction with a message only its user sees. |
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
+| `card` | Draws the cards: pictures with a member's name, avatar and texts on a background ([cards.md](cards.md)). |
 | `carl` | Reads Carl-bot's exports, for the imports. |
 | `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |
 | `db` | The connection pool, the migrations, transactions, and the time limits for reads and handlers. |

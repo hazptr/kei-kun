@@ -12,10 +12,10 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
-	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
-	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )

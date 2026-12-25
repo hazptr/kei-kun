@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/semaphore"
 
+	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n"
-	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/levels/internal/queries"
 )
 

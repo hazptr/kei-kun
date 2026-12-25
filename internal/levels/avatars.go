@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
-	"github.com/hazptr/kei-kun/internal/levels/internal/card"
+	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 

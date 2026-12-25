@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/hazptr/kei-kun/internal/levels/internal/card"
+	"github.com/hazptr/kei-kun/internal/card"
 )
 
 func newTestAvatars(cdn *fakeCDN, now func() time.Time) *avatars {

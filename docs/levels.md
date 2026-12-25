@@ -545,7 +545,7 @@ written, its role sync only logged and its mod-log post not sent.
 ## Cards
 
 `/rank` and `/leaderboard` answer with PNG images the bot draws itself (`cards.go`,
-`internal/levels/internal/card`), 840 pixels wide for the ~400 Discord gives an image on a phone,
+`internal/card`), 840 pixels wide for the ~400 Discord gives an image on a phone,
 where the smallest text is 12 pixels. They are dark cards that read on both of Discord's themes,
 in shades of one accent color, which is lightened or darkened where it wouldn't be legible. The
 leaderboard gives the first three places a larger row in gold, silver and bronze, and marks the row
@@ -578,7 +578,7 @@ of the member who ran the command.
   drawn, and stored as a new JPEG: nothing else of the file is kept.
 
 The fonts (Inter, Noto and Twemoji, 8.4 MiB) are in the binary, with their licences and sources in
-`internal/levels/internal/card/fonts`; `scripts/card-fonts.py` builds them.
+`internal/card/fonts`; `scripts/card-fonts.py` builds them.
 
 Level-up announcements stay text ([ADR 0015](adr/0015-levels.md) §16): one line
 per member in one message per channel, which an image each would drown out.
