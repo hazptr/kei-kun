@@ -1,0 +1,82 @@
+mod off: stand-in
+mod off, invalid: stand-in
+mod on: module; step; section; events GuildAuditLogEntryCreate; jobs unban actions saved-commands interrupted locks native native-posts; gates command /case, command /history, command /reason, command /note, command /warn, command /timeout, command /untimeout, command /kick, command /ban, command /tempban, command /softban, command /unban, command /purge, command /slowmode, command /lock, command /unlock, command /lockdown/start, command /lockdown/end, command /Purge to here, component /mod/history/{user}/{page}, component /mod/purge/{token}, component /mod/lockdown/{token}
+mod on, invalid: stand-in
+modlog off: stand-in
+modlog off, invalid: stand-in
+modlog on: module; section; events GuildAuditLogEntryCreate GuildMemberJoin GuildMemberLeave GuildMemberUpdate GuildMessageCreate GuildMessageDelete GuildMessageDeleteBulk GuildMessageUpdate; jobs purge settle copies uploads copy-1 copy-2 copy-3
+modlog on, invalid: stand-in
+antispam off: stand-in; section
+antispam off, invalid: stand-in; section
+antispam shadow: module; step; section; events GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs actions notice leftovers
+antispam on: module; step; section; events GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs actions notice leftovers
+antispam on, invalid: stand-in; section
+tags off: stand-in; section
+tags off, invalid: stand-in
+tags shadow: module; step; section; jobs index actions
+tags on: module; step; section; jobs index actions; gates command /tag, command /tags/create, command /tags/edit, command /tags/delete, command /tags/alias, command /tags/info, command /tags/list, command /tags/export, component /tags/post/{caller}/{embeds}/{about}, component /tags/post-tag/{caller}/{embeds}/{about}, component /tags/post-list/{caller}/{embeds}, component /tags/create, component /tags/edit/{id}/{since}
+tags on, invalid: stand-in
+autoresp off: stand-in; section
+autoresp shadow: module; step; section; jobs rules actions
+autoresp on: module; step; section; jobs rules actions
+sticky off: stand-in; section
+sticky shadow: module; section; events GuildMessageCreate GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs due actions
+sticky on: module; section; events GuildMessageCreate GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs due actions
+welcome off: stand-in
+welcome off, invalid: stand-in
+welcome shadow: module; events GuildMemberJoin GuildMemberUpdate; jobs actions
+welcome on: module; events GuildMemberJoin GuildMemberUpdate; jobs actions
+welcome on, invalid: stand-in
+levels off: stand-in; section
+levels off, invalid: stand-in
+levels shadow: module; step; section; events GuildMemberJoin GuildMemberLeave GuildReady; jobs flush reconcile rolesync role-actions actions
+levels on: module; step; section; events GuildMemberJoin GuildMemberLeave GuildReady; jobs flush reconcile rolesync role-actions actions; gates command /rank, command /leaderboard, command /xp/set, command /xp/add, command /xp/remove, component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}, component /levels/lb-member, component /levels/post/{caller}/{embeds}
+levels on, invalid: stand-in
+github off: stand-in
+github off, invalid: stand-in
+github shadow: module; step; section; jobs filing sync actions catalog fixes
+github on: module; step; section; jobs filing filing-send sync actions catalog fixes; gates command /issue/search, command /issue/new, command /issue/mine, component /github/dismiss/{author}/{thread}, component /github/post/{caller}/{embeds}, component /github/filing/start, component /github/filing/open/{draft}/{page}, component /github/filing/card/{draft}, component /github/filing/this/{draft}/{number}, component /github/filing/next/{draft}, component /github/filing/pass/{draft}, component /github/filing/drop/{draft}, component /github/filing/send/{draft}/{hash}, component /github/filing/pick/{n}, component /github/filing/page/{draft}/{ref}/{page}
+github on, invalid: stand-in
+extannounce off: stand-in
+extannounce off, invalid: stand-in
+extannounce shadow: module; jobs send
+extannounce on: module; jobs send; gates component /extannounce/open/{post}, component /extannounce/page/{post}/{lang}/{nav}/{page}, component /extannounce/lang/{post}
+extannounce on, invalid: stand-in
+extlookup off: stand-in
+extlookup off, invalid: stand-in
+extlookup on: module; gates command /ext, component /extlookup/post/{caller}/{embeds}
+extlookup on, invalid: stand-in
+emoji off: stand-in
+emoji off, invalid: stand-in
+emoji on: module; section; gates command /emoji/add, command /emoji/upload, command /emoji/7tv, command /emoji-manage/rename, command /emoji-manage/delete, command /Add emoji, component /emoji/steal/{kind}/{id}, component /emoji/pick, component /emoji/add/7tv/{id}/{name}, component /emoji/manage/delete/{id}
+emoji on, invalid: stand-in
+reports off: stand-in
+reports off, invalid: stand-in
+reports on: module; jobs forget; gates command /report, command /Report to staff, component /reports/send/{token}, component /reports/done
+reports on, invalid: stand-in
+all off:
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  chain *imagetext.Service
+  takers 
+  sections tags autoresp sticky levels antispam shadowlog settings
+all shadow:
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports botprofile status healthcheck permissions cmdsync dashboard
+  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
+  takers *autoresp.Module *github.Module
+  sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
+all on:
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports botprofile status healthcheck permissions cmdsync dashboard
+  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
+  takers *autoresp.Module *github.Module
+  sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
+all off, shared invalid:
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  chain *imagetext.Service
+  takers 
+  sections tags autoresp sticky antispam shadowlog settings
+all on, shared invalid:
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags autoresp sticky welcome extensions extannounce extlookup github levels(stand-in) mod(stand-in) emoji(stand-in) reports botprofile status healthcheck permissions cmdsync dashboard
+  chain *tags.Module *autoresp.Module *github.Module *imagetext.Service
+  takers *autoresp.Module *github.Module
+  sections tags autoresp sticky github antispam shadowlog settings
+
