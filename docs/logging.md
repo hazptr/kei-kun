@@ -338,10 +338,11 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   message past the queue, when the edit takes long (`EditNow`): Logging does both for [files](#files-in-the-log-channel).
 - Each message has 30 seconds, including any wait for its channel's rate limit. One that fails for the
   moment (a 5xx, the network, a rate limit, out of time) is sent once more 2 seconds later, ahead of the posts
-  behind it. The first may have landed all the same, so a post can show twice.
+  behind it. If the first landed all the same, Discord recognises the second by its nonce and the post shows once.
 - While Discord's global rate limit holds, nothing is sent and the posts wait
   ([operations.md](operations.md#discord-rate-limits)).
-- Health names each channel whose latest message failed in the last day.
+- Health names each log channel set now whose latest message failed in the last day; posts that features send
+  to other channels are only logged.
 - At shutdown the bot first lets the modules finish (up to 10 s), then sends what is still queued (up
   to 5 s); what is left after that is discarded and the number logged. While it drains, a channel's
   sender still takes the follow-ups its own posts queue (a case post's catch-up edit), within the same
@@ -387,7 +388,7 @@ The `modlog` settings group, and `shared.log_mod`. Keys, defaults and limits:
   happened (Postgres may finish the statement after the bot stops waiting), so the database stays
   consistent and only the post may say less than the message log holds. A failed create's cache write is logged. A failed member history row (a join's,
   leave's, name change's or mod action's) is logged; the event is still posted.
-- A failed post is logged at error level (with the channel) and not retried. All failures of one event
+- A failed post is logged at error level (with the channel), after its [second try](#posting). All failures of one event
   are logged together, once.
 - A failed purge of any table (message cache, message log, member history) is logged, except during
   shutdown; the tables after it are still purged and the next run tries again.

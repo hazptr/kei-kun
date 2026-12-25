@@ -93,7 +93,10 @@ func TestEnqueue(t *testing.T) {
 				if len(got.Files) != wantFiles {
 					t.Errorf("message %d has %d files, want %d", i, len(got.Files), wantFiles)
 				}
-				got.Files = nil
+				if len(got.Nonce) != 25 || !got.EnforceNonce {
+					t.Errorf("message %d: nonce %q, enforced %v", i, got.Nonce, got.EnforceNonce)
+				}
+				got.Files, got.Nonce, got.EnforceNonce = nil, "", false
 				if !reflect.DeepEqual(got, tt.want[i]) {
 					t.Errorf("message %d:\n got %+v\nwant %+v", i, got, tt.want[i])
 				}
@@ -526,6 +529,27 @@ func TestHealth(t *testing.T) {
 		{Name: "a post dropped", Health: dropping},
 		{Name: "a post waiting", Health: p.Health(t.Context())},
 	})
+}
+
+// TestHealthLogChannels: a failure in a chat channel, or in a log channel until it isn't one any more, is no
+// problem of the logs'.
+func TestHealthLogChannels(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	r.Fail(discordtest.MethodCreateMessage, errors.New("boom"))
+	p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+	logs := []snowflake.ID{5}
+	p.LogChannels(func() []snowflake.ID { return logs })
+	p.Enqueue(t.Context(), 5, logpost.Post{Content: "log"})
+	p.Enqueue(t.Context(), 6, logpost.Post{Content: "chat"})
+	p.Flush(t.Context())
+	if h := p.Health(t.Context()); healthtest.Problems(&h) != "channel 5: The last log post couldn't be sent" {
+		t.Errorf("problems %q, want the log channel's only", healthtest.Problems(&h))
+	}
+	logs = []snowflake.ID{7}
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK {
+		t.Errorf("another log channel set: %+v", h)
+	}
 }
 
 // TestEnqueueEdit: an edit waits behind the posts queued before it, is never coalesced with

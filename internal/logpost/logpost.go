@@ -23,6 +23,7 @@ package logpost
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -77,6 +78,8 @@ const (
 	// last try.
 	retryAfter = 2 * time.Second
 	warnEvery  = time.Minute
+	// maxNonce is Discord's limit on a nonce's length.
+	maxNonce = 25
 	// failingFor is how long a channel whose latest message failed counts as failing: a channel
 	// nothing is posted to any more has no later message to end it.
 	failingFor = 24 * time.Hour
@@ -222,7 +225,8 @@ type Poster struct {
 	rest   sender
 	now    func() time.Time
 	log    *slog.Logger
-	global GlobalLimit // nil: none is waited for
+	global GlobalLimit           // nil: none is waited for
+	logs   func() []snowflake.ID // the log channels as set now; nil: every channel posted to is one
 
 	mu       sync.Mutex
 	chans    map[snowflake.ID]*channel
@@ -267,6 +271,10 @@ func New(r sender, now func() time.Time, log *slog.Logger) *Poster {
 // HoldBy makes the senders wait while global's reset is pending, so a wait longer than a message's 30
 // seconds costs no post. Call it before the first post.
 func (p *Poster) HoldBy(global GlobalLimit) { p.global = global }
+
+// LogChannels makes health report failures in the log channels as set now only: features post elsewhere
+// too, and a channel no longer set gets no post that could end its failure. Call it before the first post.
+func (p *Poster) LogChannels(now func() []snowflake.ID) { p.logs = now }
 
 // hold waits until no global reset is pending, or ctx ends.
 func (p *Poster) hold(ctx context.Context) {
@@ -574,6 +582,7 @@ func (p *Poster) sendMessage(ctx context.Context, channelID snowflake.ID, mc dis
 			ok = false
 		}
 	}()
+	mc.Nonce, mc.EnforceNonce = rand.Text()[:maxNonce], true
 	err := p.try(ctx, channelID, mc.Files, func(ctx context.Context) error {
 		msg, err := p.rest.CreateMessage(channelID, mc, rest.WithCtx(ctx))
 		if err == nil && onPosted != nil {
@@ -591,7 +600,8 @@ func (p *Poster) sendMessage(ctx context.Context, channelID snowflake.ID, mc dis
 }
 
 // try makes one message's call within sendTimeout, and once more, later, if it failed for the moment (a 5xx, the
-// network, a rate limit, out of time). The first may have landed all the same, so a post can show twice.
+// network, a rate limit, out of time). The first may have landed all the same: a new message has a nonce, by which
+// Discord then answers with the one it has.
 func (p *Poster) try(ctx context.Context, channelID snowflake.ID, files []*discord.File, call func(ctx context.Context) error) error {
 	once := func() error {
 		cctx, cancel := context.WithTimeout(ctx, sendTimeout)
@@ -776,8 +786,13 @@ func (p *Poster) discard() int {
 // Health implements core.Reporter: messages sent, and the queues of all channels as one, each of
 // which has bounds of its own (a post can take several messages, several coalesced posts one; an
 // edit counts as one, and waiting and dropped edits count as posts). Degraded while posts were
-// dropped in the last minute, and for each channel whose latest message failed; the log says why.
+// dropped in the last minute, and for each log channel (LogChannels) whose latest message failed; the log
+// says why.
 func (p *Poster) Health(ctx context.Context) core.Health {
+	var logs []snowflake.ID
+	if p.logs != nil {
+		logs = p.logs()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -800,6 +815,9 @@ func (p *Poster) Health(ctx context.Context) core.Health {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDropping()})
 	}
 	for _, id := range p.order {
+		if p.logs != nil && !slices.Contains(logs, id) {
+			continue
+		}
 		if at := p.chans[id].failedAt; !at.IsZero() && now.Sub(at) < failingFor {
 			h.Add(core.Problem{State: core.StateDegraded, Subject: core.ChannelID(id), Text: msgHealthLastFailed()})
 		}

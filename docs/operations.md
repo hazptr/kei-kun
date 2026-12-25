@@ -153,8 +153,8 @@ whose own time ends before the wait fails without being sent. A command reply he
 3-second window is sent late and refused (`Unknown interaction`). Route 429s are disgo's, per
 bucket, and stop only their route.
 
-Action queues (anti-spam's actions, github's reference replies) start nothing while a reset is
-pending: their items stay queued in order, and the module is Degraded, with when the wait ends ([antispam.md](antispam.md#action-queue), [github.md](github.md#references)).
+Action queues (anti-spam's actions, github's reference replies) and [log posts](logging.md#posting) start
+nothing while a reset is pending: they stay queued in order, and an action queue's module is Degraded, with when the wait ends ([antispam.md](antispam.md#action-queue), [github.md](github.md#references)).
 
 Not held: the application check in setup mode, which calls Discord's API on its own client (when
 the guard starts, once a minute, and once per server it decides on, 5 s each, no retry); a 429

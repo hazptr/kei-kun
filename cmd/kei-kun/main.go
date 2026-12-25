@@ -455,10 +455,11 @@ type builtHost struct {
 	started func(ctx context.Context)
 }
 
-// newPosts is the log posts' sender, waiting out global's resets.
-func newPosts(client *bot.Client, global actionq.GlobalLimit, log *slog.Logger) *logpost.Poster {
+// newPosts is the log posts' sender, waiting out global's resets, its health about the channels logs gives.
+func newPosts(client *bot.Client, global actionq.GlobalLimit, logs func() []snowflake.ID, log *slog.Logger) *logpost.Poster {
 	posts := logpost.New(client.Rest, time.Now, log)
 	posts.HoldBy(global)
+	posts.LogChannels(logs)
 	return posts
 }
 
@@ -478,7 +479,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	log *slog.Logger, ops hostOps,
 ) (builtHost, error) {
 	started := time.Now()
-	posts := newPosts(client, global, log)
+	posts := newPosts(client, global, set.logChannels(), log)
 	acc, err := newAccess(catalog, guild, set, log)
 	if err != nil {
 		return builtHost{}, err

@@ -91,6 +91,42 @@ func TestTriedAgain(t *testing.T) {
 	}
 }
 
+// lostAnswer is Discord taking the first message, its answer lost.
+type lostAnswer struct {
+	discordtest.Rest
+
+	tries int
+}
+
+func (r *lostAnswer) CreateMessage(channel snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error) {
+	r.tries++
+	msg, err := r.Rest.CreateMessage(channel, mc, opts...)
+	if r.tries == 1 {
+		return nil, status(http.StatusBadGateway)
+	}
+	return msg, err
+}
+
+// TestTriedAgainOnce: a post whose first try landed without an answer shows once, its ID known; the next
+// post, the same text, is one of its own.
+func TestTriedAgainOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &lostAnswer{}
+		p := logpost.New(r, time.Now, slog.New(slog.DiscardHandler))
+		var posted []snowflake.ID
+		for range 2 {
+			p.Enqueue(t.Context(), 5, logpost.Post{
+				Content: "a", OnPosted: func(_ context.Context, id snowflake.ID) { posted = append(posted, id) },
+			})
+		}
+		p.Flush(t.Context())
+		if r.tries != 3 || !slices.Equal(posted, []snowflake.ID{1, 2}) {
+			t.Errorf("%d tries, messages %v; want 3 and two messages", r.tries, posted)
+		}
+	})
+}
+
 // limit is a global reset until a time.
 type limit struct{ at atomic.Pointer[time.Time] }
 

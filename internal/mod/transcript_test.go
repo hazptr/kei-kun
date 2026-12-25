@@ -243,6 +243,11 @@ var embedTime = regexp.MustCompile(`"timestamp":"[^"]*"`)
 
 func jsonLine(t *testing.T, v any) string {
 	t.Helper()
+	if mc, ok := v.(*discord.MessageCreate); ok && mc != nil { // a log post's nonce is random
+		c := *mc
+		c.Nonce, c.EnforceNonce = "", false
+		v = c
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
