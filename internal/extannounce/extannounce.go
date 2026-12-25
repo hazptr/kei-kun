@@ -341,14 +341,15 @@ func (m *Module) report(ctx context.Context, h *core.Health) error {
 		h.Figure(msgHealthUnusedRoutes(), core.NewList(unused))
 	}
 	h.AddAll(noChannel)
-	waitingHealth(h, channelHeads(heads, chans))
+	waitingHealth(h, channelHeads(heads, chans), s.Channel)
 	m.lossHealth(h)
 	return nil
 }
 
 // waitingHealth adds a group per channel whose next post waits after a failed attempt, and a problem
-// for one whose own fault it is (channelReason), or from the third attempt.
-func waitingHealth(h *core.Health, chans []chanHead) {
+// for one whose own fault it is (channelReason), or from the third attempt. The problem leads to the setting
+// the channel is in: channel for common, the one of all repositories, else routes.
+func waitingHealth(h *core.Health, chans []chanHead, common snowflake.ID) {
 	var groups []core.Group
 	var problems []core.Problem
 	for _, c := range chans {
@@ -367,9 +368,12 @@ func waitingHealth(h *core.Health, chans []chanHead) {
 			{Label: msgHealthNext(), Value: core.At(c.head.NextAt)},
 		}})
 		if channelReason(c.head.LastError) || c.head.Attempts >= degradedAfter {
+			fix := core.FixSetting(Name, keyRoutes)
+			if ch == core.ChannelID(common) {
+				fix = core.FixSetting(Name, keyChannel)
+			}
 			problems = append(problems, core.Problem{
-				State: core.StateDegraded, Subject: ch, Text: reason, Retry: c.head.NextAt,
-				Fix: core.FixSetting(Name, "channel"),
+				State: core.StateDegraded, Subject: ch, Text: reason, Retry: c.head.NextAt, Fix: fix,
 			})
 		}
 	}

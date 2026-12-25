@@ -29,6 +29,15 @@ Unsent posts: 1
   Attempts: 1
   Next try: 2026-12-01T12:02:00Z
 
+== a repository's own channel's: degraded
+! degraded channel 5: Missing permissions, retry 2026-12-01T12:02:00Z
+  fix: extannounce/routes
+[channel 5] degraded
+  Unsent posts: 2
+  Error: Missing permissions
+  Attempts: 1
+  Next try: 2026-12-01T12:02:00Z
+
 == a failure of Discord's: ok
 [channel 5] degraded
   Unsent posts: 2

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
@@ -16,13 +18,14 @@ func healthNow() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC
 // was dropped or came too late within the hour.
 func TestHealth(t *testing.T) {
 	t.Parallel()
-	waiting := func(attempts int, reason string) core.Health {
+	waitingFor := func(common snowflake.ID, attempts int, reason string) core.Health {
 		var h core.Health
 		waitingHealth(&h, []chanHead{{
 			channel: 5, pending: 2, head: head{Attempts: attempts, LastError: reason, NextAt: healthNow().Add(2 * time.Minute)},
-		}})
+		}}, common)
 		return h
 	}
+	waiting := func(attempts int, reason string) core.Health { return waitingFor(5, attempts, reason) }
 	lost := func(ago time.Duration) core.Health {
 		m := &Module{now: healthNow}
 		at := healthNow().Add(-ago)
@@ -50,6 +53,7 @@ func TestHealth(t *testing.T) {
 		{Name: "database down", Health: e.m.Health(ctx)},
 		{Name: "none waiting", Health: waiting(0, "")},
 		{Name: "the channel's own problem", Health: waiting(1, reasonMissingAccess)},
+		{Name: "a repository's own channel's", Health: waitingFor(6, 1, reasonMissingAccess)},
 		{Name: "a failure of Discord's", Health: waiting(2, "HTTP 502")},
 		{Name: "its third", Health: waiting(3, "HTTP 502")},
 		{Name: "posts lost", Health: lost(59 * time.Minute)},
