@@ -21,8 +21,9 @@ How the modes work in code is in [architecture.md](../architecture.md#module-mod
 - **Where the mode lives**: a key in each module's settings group fails for modules without one, and an invalid group would
   hide its own mode. Chosen: one group, `modules`, with a key per feature.
 - **When a change applies**: switching live means starting and stopping jobs, queues, commands and routes at run time, and
-  every check made at the start becomes state. Chosen: at the next start. Off is then true by construction, and the price is
-  about ten seconds without events.
+  every check made at the start becomes state. Only Shadow and On live would be two paths, and that switch changes the
+  commands too. Chosen: at the next start. Off is then true by construction, and the price is about ten seconds without
+  events.
 - **Commands in Shadow**: if they answer, members see half a feature, and the old bot's commands are the live ones. Chosen:
   Shadow registers none.
 
@@ -84,5 +85,6 @@ allowed to read the settings.
 
 - One place says what is live.
 - Every change of a mode costs a restart. Settings inside a running module stay live.
-- A new feature module declares whether it offers Shadow, and the build fails if it doesn't implement what it declares.
+- A new feature module declares whether it offers Shadow, and a test fails if it doesn't implement what it declares; so does
+  the start with Shadow set.
 - What a module does while it is Off or Down is missed: XP isn't counted, and messages aren't logged.

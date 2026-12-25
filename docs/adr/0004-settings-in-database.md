@@ -22,8 +22,8 @@ How the pieces work is in [architecture.md](../architecture.md#settings); every 
 - **How a module learns of a change**: a subscription for consumers that don't exist. Chosen: it reads the value at each use.
 - **The environment**: as an override it is a second source of truth, and an edit on the dashboard is undone by a file.
   Chosen: the database only.
-- **Changes from another process**: notifications between processes, for a second live writer that doesn't exist. Chosen:
-  they apply at the next start.
+- **Changes from another process**: notifications between processes need reconnects and a resync, for a second live writer
+  that doesn't exist. Chosen: they apply at the next start.
 
 ## Decision
 
@@ -47,6 +47,7 @@ invalid only that part is off (`filing` in `github`).
 - **A write changes only the keys it names**, in one transaction that locks the row, decodes and validates the whole document
   and adds the version. A write that changes no value adds none. Clearing a value and resetting it to its default are two
   things: a reset removes the key, and it follows the default from then on.
+- **Values are compared as decoded**, so writing one in another form (`60m`, `1h`) is no change.
 - **A write names the version it was made on.** If another came first it is a conflict, for the whole group.
 - **A migration that changes a key's shape or meaning rewrites every stored version**, because old ones can be restored and
   must mean what they meant. One that only removes or moves a key adds a version and leaves the old ones as they were.

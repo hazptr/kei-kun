@@ -46,8 +46,9 @@ the network nor Discord.
 - **The dialog shows whose token it is** before it is stored, because the person may be signed in as himself. The server checks
   the account again when it stores it.
 - Classic tokens are refused, and so is the token the bot reads GitHub with. The two never stand in for each other.
-- **A replaced or disconnected token is revoked**, and the bot asks until GitHub refuses it. Until then the old one stays
-  encrypted, since that copy is the only one. If it can't be revoked, health says so until staff dismiss it.
+- **A replaced token is revoked**, and a disconnected one unless staff untick it. The bot asks until GitHub takes the
+  request. Until then the old one stays encrypted, since that copy is the only one. A token that still works ten minutes
+  later counts as not revoked, and health says so until staff dismiss it.
 - **What the check can't see** is a token with more rights than asked for: GitHub tells nobody. The account's role is then
   the limit, so the steps ask for *Triage*, which can't push.
 
@@ -95,8 +96,9 @@ heading stand the filing's mark, 128 random bits in a comment, and its number.
 - **The reporter's name is left out by default**: on a public page it is indexed and outlives their stay. The number leads
   staff to the member.
 - **What members type is made harmless** with a zero-width space where something would act: mentions, references to issues
-  and commits, commands to bots and workflows, and text that poses as another section of the form. A fenced code block is
-  left alone but for commands and section headings, so that logs stay intact.
+  and commits, commands to bots and workflows, and text that poses as another section of the form or as a filing's mark,
+  which the search for an unclear one relies on (§9). A fenced code block is left alone but for commands and section
+  headings, so that logs stay intact.
 - GitHub's Markdown and the bot's parser differ in corners. So only structures they agree on stay, each answer must end in its
   own section, and the whole is read once more at the end. If anything is left, all of it is written flat. The tests render
   the result with GitHub's own parser.
@@ -130,9 +132,10 @@ A queue where staff approve each issue was considered and isn't built.
 - **An unclear one is looked for before anything is sent again**: by its mark, in the repository's issues by that account, up
   to five minutes after the request. GitHub ends a request after ten seconds, so an issue still missing wasn't created. Then
   it is sent once more; unclear again and still missing, it has failed. A search that fails decides nothing.
-- **Everything is asked again right before sending**, as an issue may have waited for days. What staff may turn back holds it
-  (the mode, the account, a limit). What concerns the member ends it (a block, having left the server): their issue would be
-  a surprise by then.
+- **What the server allows is asked again right before sending**, as an issue may have waited for days. The mode, the
+  account's state and the server's limits hold it. A form switched off, a repository removed or another account connected
+  fails it, with *Retry*. A block, having left the server or no longer being allowed to file ends it: the issue would be a
+  surprise by then. The member's own limits count at *Submit* only.
 - What holds one issue holds no other, unless it concerns them all.
 
 ### 10. After filing

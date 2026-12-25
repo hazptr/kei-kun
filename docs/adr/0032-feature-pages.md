@@ -52,7 +52,8 @@ the form, the API and the health check follow the same rule.
 
 - **Hidden keeps its value.** Nothing is reset, and it is back with the choice.
 - **Nothing is saved or wrong unseen**: a hidden setting with an edit or a problem shows anyway.
-- **A link to a hidden setting lands on the choice that hides it.** Nothing is switched by following a link.
+- **A link to a hidden setting lands on the choice that hides it.** Nothing is switched by following a link. The focus goes
+  to the setting's name and not into its field, where it would open a phone's keyboard over it.
 - **The page holds still** under the control someone just used.
 
 A choice that also matters elsewhere isn't hidden, even when its own part is off: the names issue hints ignore count for
@@ -109,6 +110,8 @@ tags, messages, cases or issues say; their pages do that.
   texts.
 - **It is built in the browser** from what the viewer may read anyway. So it needs no endpoint and can't show a page someone
   can't open.
+- **Members come last**, because their answer arrives later and must move nothing.
+- **Plurals are tried only when nothing matches**: "kick members" isn't "kick member".
 - A result says where it is and whether its feature is Off or in Shadow.
 
 ## Consequences

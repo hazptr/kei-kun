@@ -23,7 +23,7 @@ staff is in [commands.md](../commands.md#saved-commands).
   Off, as if they were timed out. Refusing the name on save needs checks in both features. Chosen: the name is taken from
   typed tags, whatever Moderation's mode.
 - **Who may save one**: whoever may edit Moderation's settings is Staff by default, who could give themselves timeouts.
-  Chosen: a protected setting that also takes the capability of the action itself.
+  Chosen: a protected setting that also takes the capabilities [ADR 0035](0035-saved-commands.md) §2 names.
 - **An option of `/timeout`** wouldn't help, since that command requires Moderate Members.
 
 ## Decision
@@ -32,9 +32,9 @@ staff is in [commands.md](../commands.md#saved-commands).
 
 - **Who may use one**: the roles picked for it, and whoever holds the action's capability, as they could do the same with the
   slash command. The picked roles are a second way to the action, on purpose.
-- **Who may add, change or remove one** needs the protected settings and the capability of the action, with its Discord
-  permission. Nobody hands out what they couldn't do. A reset and a restore are checked as well. The command line checks no
-  capability: shell access is the owner's.
+- **Who may add, change or remove one** needs the protected settings and the capabilities [ADR 0035](0035-saved-commands.md)
+  §2 names, with their Discord permissions. Nobody hands out what they couldn't do. A reset and a restore are checked as
+  well. The command line checks no capability: shell access is the owner's.
 - **What caps it** is the saved length. The caller chooses the member and nothing else.
 - **Who is never a target**: whoever the slash command refuses, and a member who may use the same command.
 - **The caller's own highest role isn't compared** for a timeout. Highest roles include cosmetic ones, so a color role above

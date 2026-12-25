@@ -28,17 +28,19 @@ How to write a query is in [development.md](../development.md#writing-a-query), 
 ## Decision
 
 - **The migrations are the schema.** There is no second schema file.
-- **Generated code stays inside its package**: in `internal/<package>/internal/queries`, which Go lets nobody else import. The
-  package wraps it in its own functions and types, so generated types never appear in what a package exports.
+- **Generated code stays inside its package**: in `internal/<package>/internal/queries`, which Go lets nobody else import.
+  The package wraps it in its own functions and types, so generated types never appear in what a package exports. Generated
+  into the package itself they would: sqlc always exports them, and its `New` clashes with the module's.
 - **Each call takes the connection**, so the generated code fits the rule that the caller owns the transaction.
 - **IDs stay `int64` in generated code**, and the wrapper converts them with `db.ID64` and `db.FromDB`. IDs, counters and XP
   share a column type, so an override would have to be listed per column, and a missed one would be the wrong type unnoticed.
 - **Generated files are committed.** CI fails when they are stale.
-- **sqlc runs through `go run` at a pinned version, without cgo.** With cgo it is faster, but every contributor would need a C
-  compiler. As a tool in `go.mod` it would bring about a hundred modules into the bot's module graph.
-- **All SQL of a package that owns tables goes through sqlc**, except where sqlc can't run it, such as the lock around migrations,
-  schemas made for tests, and queries whose shape is known only at run time. Tests set up and read rows with plain SQL,
-  independent of the code under test.
+- **sqlc runs through `go run` at a pinned version, without cgo.** With cgo it is faster, but every contributor would need a
+  C compiler. As a tool in `go.mod` it would bring about a hundred modules into the bot's module graph, and as a container it
+  would make Docker a need for linting.
+- **All SQL of a package that owns tables goes through sqlc**, except where sqlc can't run it, such as the lock around
+  migrations, schemas made for tests, and queries whose shape is known only at run time. Tests set up and read rows with
+  plain SQL, independent of the code under test.
 
 ## Consequences
 

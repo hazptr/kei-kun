@@ -100,13 +100,13 @@ with it. `/ban` makes such a ban permanent.
 - **One queue, keyed by channel**, for purges and lock work, so two never overlap in one channel. The answer waits a while
   for the result and otherwise says that it is queued.
 - **The moderator and the bot both need the permission in that channel**, overwrites included. A thread is judged by its
-  parent, and a private one also needs Manage Threads, because its members aren't cached. A lockdown acts on the whole
-  server, so its capability alone decides.
+  parent, and a private one also needs Manage Threads unless the command is used in it, because its members aren't cached. A
+  lockdown acts on the whole server, so its capability alone decides.
 
 ### 5. Purge
 
 - **What is deleted is fixed before anyone confirms it**: collecting picks message IDs, deleting takes those and no others.
-  More than 50, and every purge from the dashboard, are shown first.
+  More than 50, *Purge to here* and every purge from the dashboard are shown first.
 - When its turn comes the purge checks the permissions and the pins again. If either can't be read, it deletes nothing.
 - It never takes pinned messages, a forum post's opening message, anything in the log channels, or messages near the 14 days
   after which Discord refuses a bulk delete.
@@ -118,9 +118,11 @@ One call, made where it was asked for, like a ban. It isn't on the queue.
 
 ### 7. Locks
 
-A lock takes the four permissions to write and to open threads. In this order: the exempt roles (the scope
-`mod.lock_exempt`, Staff by default) and the bot get an allow of what they had; `@everyone` is denied; every other role the
-channel allows is set to neutral. Unlocking goes the other way round, so staff can write throughout.
+A lock takes the four permissions to write and to open threads. In this order: the exempt roles (the scope `mod.lock_exempt`,
+Staff by default) get an allow of what they or anyone the lock is for had, since staff may write through a member role that
+the lock closes, and the bot of what it had; `@everyone` is denied; every other role the channel allows is set to neutral.
+Unlocking gives back the other roles first, then `@everyone`, the exempt roles and the bot last, so staff can write
+throughout.
 
 - **The plan is stored before the first change**: for each overwrite and permission, the state before and the state set.
   Applying changes only what is still at its state before, lifting only what is still as the bot set it. So both can be
@@ -131,10 +133,14 @@ channel allows is set to neutral. Unlocking goes the other way round, so staff c
 - **Commands only record what is wanted.** A lock is `applying`, `active`, `lifting` or `ended`. The feeder alone puts work on
   the queue and an item makes what is missing, so a lock is never refused because the bot is busy, and one that stopped
   anywhere is simply run again.
-- **Only a refusal rolls back.** After a rate limit, an error or no answer the lock is tried again. A lift is tried without
-  end: giving up would leave the channel closed.
+- **Only a refusal rolls back**, to what it was before: a lock made anew stays the lock it was. After a rate limit, an error
+  or no answer the lock is tried again. A lift is tried without end: giving up would leave the channel closed.
 - **A change without a clear answer may still land later**, even after its opposite. So a lock counts as made or ended only
   after a read at least a minute later.
+- **What Discord allows, seen live**, is why the bot's own overwrite is set before the denies and taken back last. It refuses
+  (403, 50013) dropping or deleting an overwrite that carries a permission the bot lacks. With Connect denied to the bot it
+  can't change a voice channel's overwrites (403, 50001).
+- Members without Manage Threads can't write in a locked thread, so for a thread Discord's own lock is enough.
 - Discord takes an overwrite only whole. An edit of the same overwrite in the 100 ms or so between the bot's read and its
   write is lost.
 
@@ -170,8 +176,9 @@ A ban, unban, kick or timeout by a person or another bot opens a case with the a
   can't be read, the action is refused. For a channel action or a case's reason the session's member is enough, at most 30 s
   old.
 - **While timed out, a viewer can change nothing**, as Discord refuses their commands.
-- **Every dialog carries an ID and its action is done once.** Sending it again repeats the answer, also when there was no clear
-  one.
+- **The dialog of an action about a person carries an ID, and its action is done once.** Sending it again repeats the answer,
+  also when there was no clear one. Only what Discord refused may be tried again. The IDs are in memory, the last 256, and
+  gone after a restart. A purge is safe by its preview instead, a lockdown by its version.
 - What concerns a channel the viewer can't see is left out of every list, or is a number only.
 
 ### 11. Capabilities

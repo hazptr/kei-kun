@@ -28,7 +28,8 @@ build a page in [development.md](../development.md#edit-forms).
 ### 1. Asking again
 
 The interval is one setting of the query client. What changes rarely or costs more is asked for less often, and something
-under way more often; each such interval sits on its query.
+under way more often; each such interval sits on its query. A test counts what every page asks in a minute: five tabs of one
+must stay under the server's limit for a person.
 
 - **A hidden tab asks nothing**, and reads what is old when it is visible again.
 - **A page shows the data it has.** A failed refresh never replaces it with an error.
@@ -55,16 +56,17 @@ it, never what was loaded since. All edit forms share one implementation (`web/s
 
 - **The server refuses a stale base**; the notice only comes earlier. So every route that replaces what someone else may have
   changed takes a base.
-- Only a newer version counts as changed. An old answer that arrives late raises nothing.
+- Only a newer version counts as changed. An old answer that arrives late raises nothing, and a save cancels its page's
+  running read, which would put the old data back.
 - Where one document holds many records, such as grants, only a change of the record being edited is a conflict.
 
 ### 4. Lists
 
 A list shows new rows and never moves what someone is reading.
 
-- **Newest first**: rows on screen change in place. New rows go in when nobody is reading; else a button says how many there
-  are and shows them. Someone is reading when the top is out of view, or when the list has the focus, a selection or an open
-  menu.
+- **Newest first**: only the first page is asked for again, since the interval would read every loaded page. Rows on screen
+  change in place. New rows go in when nobody is reading; else a button says how many there are and shows them. Someone is
+  reading when the top is out of view, or when the list has the focus, a selection or an open menu.
 - **By name**: every loaded page is refreshed in place, since these lists change by hand and seldom.
 
 ## Consequences

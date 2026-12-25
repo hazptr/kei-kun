@@ -80,7 +80,8 @@ repository is Unknown, and hints and `/ext` go on with the stored data.
 - **One row per changed index**, written in the transaction that stores the packages. The first read of a repository writes
   none, so a new repository announces nothing.
 - **A consumer moves rows into its own tables and its cursor in one transaction.** A crash leaves both as they were, so
-  nothing is lost or doubled between the two.
+  nothing is lost or doubled between the two. The outbox has no foreign key to the index, since a feature depends on the
+  service's calls and not on its tables.
 - **A cursor by ID skips nothing because there is one writer.** IDs are taken at the insert, not at the commit: with two
   writers a lower ID could appear after the cursor has passed it. Polls run one at a time, and a test pins that nothing else
   writes the log. A second writer must take the same lock, or the consumers must stop relying on the order.

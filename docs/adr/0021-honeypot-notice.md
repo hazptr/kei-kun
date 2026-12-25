@@ -71,13 +71,14 @@ only writer of the message and its row.
 
 - **Off** leaves a posted notice in place, and the mode control says so. Deleting it while the bot stops has no second try,
   and the running bot doesn't see a mode set by the CLI.
-- **Shadow** reads and writes nothing on Discord, and shows what it would do. It writes a row only for a message it adopts, so
+- **Shadow** changes nothing on Discord; it reads, and shows what it would do. It writes a row only for a message it adopts, so
   going On edits that one instead of posting a second.
 
 ### 5. Status
 
 The notice's state is part of anti-spam's health, with the missing permissions by name where they are known. A refusal, a
-deleted channel, a log channel or a forum as the honeypot degrades the module; a retry alone doesn't.
+deleted channel or a log channel as the honeypot degrades the module. A retry alone doesn't, and a forum only shows as
+unsupported.
 
 ### 6. Permissions
 

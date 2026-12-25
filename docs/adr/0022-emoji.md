@@ -79,8 +79,8 @@ log doesn't. A second try finds the name in use, so there is no duplicate.
 
 ### 4. Which file is taken
 
-The largest that fits 256 KiB, up to 128 px, and at one size the format that compresses best. An attachment is taken as sent.
-No image is decoded: the module reads headers only.
+The largest that fits 256 KiB, up to 128 px, and at one size WebP first (animated: then AVIF, GIF; static: then PNG, AVIF).
+An attachment is taken as sent. No image is decoded: the module reads headers only.
 
 ### 5. Settings
 
@@ -104,16 +104,18 @@ so they send none.
 
 ### 8. Outbound HTTP
 
-`internal/outbound` builds the client of every feature that fetches from the web: `https` only, no proxy, no cookies, and
-every address checked at the socket, so no name can lead to a private address. Each caller chooses its hosts, whether other
-ports than 443 are allowed, how redirects are treated, and whether all addresses are resolved and checked before dialling. By
-default a redirect is refused. A cap on a body counts decompressed bytes.
+`internal/outbound` builds the client of the features that fetch from addresses others name: `https` only, no proxy, no
+cookies, and every address checked at the socket, so no name can lead to a private address, unless the caller allows private
+ones, as the extension index can. Each caller chooses its hosts, whether other ports than 443 are allowed, how redirects are
+treated, and whether all addresses are resolved and checked before dialling. By default a redirect is refused. A cap on a
+body counts decompressed bytes.
 
 The emoji module reaches the 7TV API, the 7TV and BTTV CDNs and Discord's two CDN hosts, only at the paths it needs.
 
 **7TV's budget.** Search results are cached for ten minutes, the hot lists for an hour, because they move over hours. Nothing
 is fetched ahead. When ten searches or fewer are left, searching stops until the reset, so the bot never runs into the limit.
-Reading one emote and downloading go on. Failures pause every 7TV request for a growing time.
+Reading one emote and downloading go on. Failures of the API pause every 7TV request for a growing time; a failed download
+doesn't.
 
 Without a query, the search shows what is hot this week. The list of the day is short and swings within hours, and that of
 the month is mostly new uploads.

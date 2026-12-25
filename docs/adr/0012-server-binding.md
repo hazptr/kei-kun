@@ -21,7 +21,8 @@ The mechanics of the guard are in [architecture.md](../architecture.md#server-bi
 ## Options
 
 - **Where the server comes from**: the environment, or the database with the environment as an override. Both need the ID
-  typed by hand, and the override wins silently. Chosen: the database only, written by the first eligible join.
+  typed by hand, and the override wins silently. Chosen: the database only, written by the first eligible join, or by a
+  command on the host for a server the bot is already in.
 - **From setup to running**: a restart was ruled out; replacing the process is a restart in all but name. One host that
   registers modules later loses the checks at the start. Modules that ask for the server at each use all have to handle "no
   server". Chosen: two hosts, one after the other.
@@ -31,6 +32,7 @@ The mechanics of the guard are in [architecture.md](../architecture.md#server-bi
   - The server's owner must be the application's owner: this refuses administrators who don't own their server, and catches
     nobody Discord lets through.
   - The one who added it, from the audit log: repeats Discord's own rule and needs a permission more.
+  - A sign-in on the invite that names the chosen server: useless with the dashboard off.
   - Chosen: the application is private, and the bot joined after it was seen to be private.
 - **A join that isn't bound**: ignored, the bot would stay in a stranger's server and receive its messages. Chosen: leave.
 - **Changing the server**: a command that names the new one skips the check above, and a route on the dashboard must not move
@@ -45,7 +47,7 @@ The mechanics of the guard are in [architecture.md](../architecture.md#server-bi
 One row at most, in a table of `internal/binding`, and a log of every bind and unbind. **The server never changes while the
 process runs**, so modules get its ID at construction. 0 is never a server; it means unbound everywhere.
 
-The value `adopt` in both tables is from versions that took the server from the environment. Nothing writes it any more.
+Servers the bot leaves aren't in that log: they are strangers' servers, and only lines in the technical log.
 
 ### 2. The guard
 
@@ -59,11 +61,13 @@ listener only takes notes and wakes a job; the job calls Discord.
 3. the binding could be stored.
 
 Otherwise the bot leaves, and the log says why. The time of the private answer is Discord's own, from the answer's `Date`,
-because a clock that is off would let an earlier join in. A failed check ends the run, and so does a gap between two
-answers. If the database fails, nothing is decided and the bot leaves no server.
+because a clock that is off would let an earlier join in. Three seconds are added, since `Date` has whole seconds and
+rounding up never admits an earlier join. A failed check ends the run, and so does a gap between two answers. If the database
+fails, nothing is decided and the bot leaves no server.
 
 **Every server the bot was in before the setup is left too.** Kept, it could never be bound, since adding the bot to it again
-sends no event.
+sends no event. For a server the bot must stay in, `kei-kun bind <server ID>` on the host stores the binding before the bot
+starts, for example after its database was lost. It skips the check above, which is why it takes the host.
 
 **Bound**, it leaves every other server. If the bound server removes the bot, the binding stays, and the invite link names
 that server again.
@@ -113,8 +117,8 @@ So every query on a table with a `guild_id` filters by it, or says why it needn'
 - First-time setup needs the bot's token and the database, and nothing about the server.
 - The bot is in one server at most. A new deployment leaves every server its application is in, so it needs an application of
   its own.
-- **An empty or wrong database looks like a new deployment**: the bot leaves its server. Restore the database before starting
-  ([operations.md](../operations.md)).
+- **An empty or wrong database looks like a new deployment**: the bot leaves its server. Restore the database before
+  starting, or bind the server with the command ([operations.md](../operations.md)).
 - Any member of the application's team can bind an unbound bot to a server they manage. Being on the team is trust in the
   deployment.
 - A gap remains: if the application is made public and private again between two checks, a stranger's join in that minute can
