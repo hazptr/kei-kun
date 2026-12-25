@@ -209,3 +209,10 @@ func TestAwardStorm(t *testing.T) {
 		t.Errorf("entry %+v, %d held; want 1000 messages, one award, one entry", e, h.m.buf.held())
 	}
 }
+
+// held is the number of members held.
+func (b *buffer) held() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.m)
+}

@@ -81,10 +81,3 @@ func (l *leftUsers) person(userID snowflake.ID, now time.Time) (person, bool) {
 	}
 	return u.who, true
 }
-
-// len is the number of users held.
-func (l *leftUsers) len() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.order.Len()
-}

@@ -103,3 +103,11 @@ func TestNorms(t *testing.T) {
 		t.Errorf("not emptied after normsRefresh: %d entries, %d bytes", len(c.m), c.bytes)
 	}
 }
+
+// len is the number of entries, expired ones included until a get drops them or they're
+// evicted.
+func (c *lru) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ll.Len()
+}

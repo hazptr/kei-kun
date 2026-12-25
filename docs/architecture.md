@@ -906,7 +906,7 @@ settings (`antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `githu
   field knows are reported and kept: writes patch the stored document.
 - **Validation.** `Validate` returns `core.FieldError`s (values) by key, joined; a cross-field rule names the
   field to change. Its message is a catalog ID with named arguments (`core.ErrBetween(key, low,
-  high)`, `core.ErrAboveZeroWhen(key, setting, value)`, `core.ErrRequiredWithout(key, setting)`, …): the CLI shows keys and values
+  high)`, `core.ErrAboveZeroWhen(key, setting, value)`, …): the CLI shows keys and values
   (`err.Error()`), the dashboard labels, choice labels and role names (`settings.FormMessage`). Any other error is about the group as a whole. Bounds live only in `Validate`. A
   stored document's problems are reported in one list: the values that don't decode, then
   `Validate`'s on the rest (fields that didn't decode keep their defaults for it, and its problems

@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
 func fixedNow() time.Time { return time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC) }
@@ -611,4 +613,13 @@ func TestDialFilterWiring(t *testing.T) {
 			t.Errorf("%s allowPrivate=%v: error = %v, want ok=%v", tt.addr, tt.allowPrivate, err, tt.ok)
 		}
 	}
+}
+
+// newHTTPClient is NewHTTPClient with control checking each dial and tlsConf, nil for the system
+// roots. The dialer has no timeout of its own: the fetch's context
+// bounds it.
+func newHTTPClient(control func(network, address string, c syscall.RawConn) error, tlsConf *tls.Config) *http.Client {
+	return outbound.NewClient(outbound.Options{
+		CheckRedirect: checkRedirect, Hooks: outbound.Hooks{TLS: tlsConf, Control: control},
+	})
 }

@@ -27,23 +27,10 @@ type Declarer struct {
 	Scopes []core.Scope
 }
 
-// Of is m's declarations: its Capabilities and Scopes when it is core.Capable or core.Scoped.
-func Of(m core.Module) Declarer {
-	d := Declarer{Name: m.Name()}
-	if c, ok := m.(core.Capable); ok {
-		d.Caps = c.Capabilities()
-	}
-	if s, ok := m.(core.Scoped); ok {
-		d.Scopes = s.Scopes()
-	}
-	return d
-}
-
 // Catalog is every declared capability and scope, checked, in declaration order: a capability's
 // index is its bit.
 type Catalog struct {
 	caps      []core.Capability
-	capOwner  []string
 	capIdx    map[core.CapID]int
 	scopes    []core.Scope // Editor resolved
 	scopeIdx  map[core.ScopeID]int
@@ -106,7 +93,6 @@ func (c *Catalog) addCaps(d Declarer) []error {
 		}
 		c.capIdx[cp.ID] = len(c.caps)
 		c.caps = append(c.caps, *cp)
-		c.capOwner = append(c.capOwner, d.Name)
 	}
 	return errs
 }
@@ -181,9 +167,6 @@ func (c *Catalog) addScope(owner string, sc core.Scope) error {
 
 // Capabilities returns every declared capability, in declaration order.
 func (c *Catalog) Capabilities() []core.Capability { return slices.Clone(c.caps) }
-
-// Scopes returns every declared scope with its editor resolved, in declaration order.
-func (c *Catalog) Scopes() []core.Scope { return slices.Clone(c.scopes) }
 
 // Declarers returns the declarers, in order.
 func (c *Catalog) Declarers() []Declarer { return slices.Clone(c.declarers) }

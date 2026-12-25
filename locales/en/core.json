@@ -225,11 +225,6 @@
     "description": "Field error: the setting has no value and needs one while another setting has the value named.",
     "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
   },
-  "required_without": "{field}: must be set when {setting} is unset",
-  "@required_without": {
-    "description": "Field error: the setting has no value, and neither has the other setting named; one of the two must be set.",
-    "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" } }
-  },
   "unknown_placeholder": "{field}: contains the unknown placeholder {input}",
   "@unknown_placeholder": {
     "description": "Field error: a template names a placeholder that doesn't exist; input is the placeholder as written, braces included.",

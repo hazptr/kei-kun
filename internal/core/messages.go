@@ -341,12 +341,6 @@ func ErrRequiredWhen(key, setting, value string) FieldError {
 	return FieldError{key, MsgRequiredWhen(KeyRef(key), KeyRef(setting), ValueRef(setting, value))}
 }
 
-// ErrRequiredWithout reports that the value must be set while the other setting is unset: one
-// of the two is needed.
-func ErrRequiredWithout(key, setting string) FieldError {
-	return FieldError{key, MsgRequiredWithout(KeyRef(key), KeyRef(setting))}
-}
-
 // ErrUnknownPlaceholder reports that a template names a placeholder that doesn't exist; input is
 // the placeholder as written ("{name}").
 func ErrUnknownPlaceholder(key, input string) FieldError {

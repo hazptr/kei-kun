@@ -65,11 +65,3 @@ func (c *lru) put(id snowflake.ID, p Person, until time.Time) {
 		delete(c.byID, e.p.ID)
 	}
 }
-
-// len is the number of entries, expired ones included until a get drops them or they're
-// evicted.
-func (c *lru) len() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.ll.Len()
-}

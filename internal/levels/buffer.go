@@ -149,10 +149,3 @@ func (b *buffer) unsavedCounts(user snowflake.ID) (xp, msgs int32) {
 
 // unsavedMembers is the number of members with unsaved counts.
 func (b *buffer) unsavedMembers() int { return int(b.unsaved.Load()) }
-
-// held is the number of members held.
-func (b *buffer) held() int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return len(b.m)
-}

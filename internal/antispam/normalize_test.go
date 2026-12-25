@@ -10,7 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// wholeNormalize is Normalize as it was before the cut at maxTextRunes: NFKC over the whole
+// wholeNormalize is normalize as it was before the cut at maxTextRunes: NFKC over the whole
 // text, then the same folding. Texts it maps to at most maxTextRunes runes must keep their key.
 func wholeNormalize(s string) string {
 	s = norm.NFKC.String(s)
@@ -95,8 +95,8 @@ func TestNormalizeKeepsTodaysKey(t *testing.T) {
 			continue
 		}
 		checked++
-		if got := Normalize(s); got != want {
-			t.Errorf("Normalize(%q) = %q, want %q", s, got, want)
+		if got := normalized(s); got != want {
+			t.Errorf("normalize(%q) = %q, want %q", s, got, want)
 		}
 		wantKey := []string(nil)
 		if want != "" {
@@ -128,8 +128,8 @@ func TestTextKeyCut(t *testing.T) {
 	if prefix := "text:" + wholeNormalize(long)[:maxTextRunes] + ":"; !strings.HasPrefix(base, prefix) || len(base) <= len(prefix) {
 		t.Fatalf("key = %q, want the %d-rune prefix and a hash", base, maxTextRunes)
 	}
-	if got := Normalize(long); got != wholeNormalize(long)[:maxTextRunes] {
-		t.Errorf("Normalize = %q, want the prefix", got)
+	if got := normalized(long); got != wholeNormalize(long)[:maxTextRunes] {
+		t.Errorf("normalize = %q, want the prefix", got)
 	}
 	same := []struct{ name, text string }{
 		{"identical copy", long},
@@ -182,4 +182,10 @@ func BenchmarkNormalizeAdversarial(b *testing.B) {
 			}
 		})
 	}
+}
+
+// normalized is normalize's text.
+func normalized(s string) string {
+	t, _, _ := normalize(s)
+	return t
 }

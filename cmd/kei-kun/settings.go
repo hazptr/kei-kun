@@ -76,13 +76,10 @@ type group[T core.Settings] struct {
 
 // settingsGroup is one entry of the settings list, its type erased.
 type settingsGroup interface {
-	name() string
 	// register registers the group into its botSettings field.
 	register(ctx context.Context, reg *settings.Registry, log *slog.Logger) error
 	// describe adds the group to reg without touching the database: the CLI's way in.
 	describe(reg *settings.Registry) error
-	// messageIDs are the IDs of the group's text (settings.MessageIDs).
-	messageIDs() []core.MsgID
 }
 
 // settingsList is every settings group the bot has, in registration order, with the field of s it
@@ -124,10 +121,6 @@ type entry[T core.Settings] struct {
 	spec settings.Spec[T]
 	dst  *group[T]
 }
-
-func (e *entry[T]) name() string { return e.spec.Name }
-
-func (e *entry[T]) messageIDs() []core.MsgID { return settings.MessageIDs(e.spec) }
 
 func (e *entry[T]) describe(reg *settings.Registry) error {
 	if _, err := settings.Describe(reg, e.spec); err != nil {

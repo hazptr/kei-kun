@@ -7,8 +7,7 @@ VALUES (sqlc.arg(token_hash), sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(di
 
 -- name: GetSession :one
 -- A live session: before its absolute end and seen since idle_since.
-SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, username, timeout_until, created_at, seen_at,
-       checked_at, expires_at
+SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, username, timeout_until, seen_at, checked_at
 FROM dashboard_sessions
 WHERE token_hash = sqlc.arg(token_hash) AND guild_id = sqlc.arg(guild_id)
   AND expires_at > sqlc.arg(now) AND seen_at > sqlc.arg(idle_since);

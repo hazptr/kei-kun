@@ -48,14 +48,7 @@ func handlerConfig() handlercheck.Config {
 		},
 		// Waiting for queued work to finish.
 		Blocking: []string{"(*" + module + "/internal/actionq.Queue).Drain"},
-		Allow:    handlerAllow(),
 	}
-}
-
-// handlerAllow lists the blocking calls handlers may reach, each with its ADR. Empty since ADR
-// 0014 G2; an entry needs its own gate, like the seam test's discordtest.Allow.
-func handlerAllow() []handlercheck.Allowed {
-	return nil
 }
 
 // typedNilConfig is the typed-nil check's exemptions (ADR 0014 G20).

@@ -212,3 +212,10 @@ func TestBackoffSizeBound(t *testing.T) {
 		t.Errorf("only blocks: ended kept %t, b0 kept %t, b%d kept %t, %d addresses", endedKept, b0Kept, evictBatch-1, lastKept, b.size())
 	}
 }
+
+// size is how many addresses are kept.
+func (b *backoff) size() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.addrs)
+}

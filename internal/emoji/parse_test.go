@@ -2,6 +2,7 @@ package emoji
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -206,3 +207,5 @@ func TestParseSourceLinks(t *testing.T) {
 		}
 	}
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }

@@ -476,3 +476,9 @@ func TestFields(t *testing.T) {
 		t.Error("Fields with an empty English: nil error")
 	}
 }
+
+// load is loadAs, not lenient.
+func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
+	v, unknown, dropped, _, problems = loadAs(s, doc, false)
+	return v, unknown, dropped, problems
+}

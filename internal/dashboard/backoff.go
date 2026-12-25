@@ -167,13 +167,6 @@ func (b *backoff) evictionOrder(now time.Time) []string {
 	return out
 }
 
-// size is how many addresses are kept.
-func (b *backoff) size() int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return len(b.addrs)
-}
-
 // isFailure reports whether a callback landing on loc may count against its address: denied
 // (not staff) and expired (once the cookie opened and held the state: a reused state, a missing
 // code, a code Discord refused). Cancelled, busy, unavailable and blocked don't.

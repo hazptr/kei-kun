@@ -111,18 +111,12 @@ type staleValue struct{ err error }
 func (e staleValue) Error() string { return e.err.Error() }
 func (e staleValue) Unwrap() error { return e.err }
 
-// load decodes doc and validates the result, so one look shows everything to repair. Fields
+// loadAs decodes doc and validates the result, so one look shows everything to repair. Fields
 // that don't decode keep their defaults for Validate, and its problems about those settings are
 // dropped: the decode problem stands for them. Settings compare by core.SettingKey, so a
 // records value that fails in one item suppresses Validate's problems about any of it, and the
 // decode problem keeps its item's name. v is usable only when problems is empty. A stale value
-// is a problem, as in decode: loadAs is the reading that forgives it.
-func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
-	v, unknown, dropped, _, problems = loadAs(s, doc, false)
-	return v, unknown, dropped, problems
-}
-
-// loadAs is load, lenient as decodeAs is: a stale value reads as the default, its problem in
+// is a problem, as in decode; lenient, as decodeAs is, it reads as the default, its problem in
 // stale.
 func loadAs[T core.Settings](s Spec[T], doc map[string]json.RawMessage, lenient bool) (
 	v T, unknown, dropped []string, stale, problems []core.FieldError,

@@ -40,10 +40,8 @@ type sessionRow struct {
 	// username and timeoutUntil (zero: none) are too.
 	username     string
 	timeoutUntil time.Time
-	createdAt    time.Time
 	seenAt       time.Time
 	checkedAt    time.Time
-	expiresAt    time.Time
 }
 
 func ids64(ids []snowflake.ID) []int64 {
@@ -121,7 +119,7 @@ func (s *store) liveSession(ctx context.Context, hash []byte, now, idleSince tim
 		userID: db.FromDB(r.UserID), name: r.DisplayName, avatar: deref(r.Avatar), admin: r.Admin,
 		roleIDs: fromIDs64(r.RoleIds), permissions: discord.Permissions(r.Permissions), owner: r.Owner,
 		username: r.Username, timeoutUntil: derefTime(r.TimeoutUntil),
-		createdAt: r.CreatedAt, seenAt: r.SeenAt, checkedAt: r.CheckedAt, expiresAt: r.ExpiresAt,
+		seenAt: r.SeenAt, checkedAt: r.CheckedAt,
 	}, true, nil
 }
 

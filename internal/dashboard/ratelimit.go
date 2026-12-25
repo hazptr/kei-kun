@@ -149,13 +149,6 @@ func (c *userCounts) markLogged(i int) bool {
 	return true
 }
 
-// counted is how many users have counts of their own in the window.
-func (l *userLimiter) counted() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.users)
-}
-
 // takeUser counts a signed-in request of userID, of kind k, against its bucket (bucketFor with
 // the route's file flag), reporting the 429 rate_limited refusal when it is spent; the wait
 // goes in the request's state for Retry-After. The first refusal of a user and bucket in a

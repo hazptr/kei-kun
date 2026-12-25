@@ -76,8 +76,8 @@ func TestNormalize(t *testing.T) {
 		{"mathematical bold", "𝐟𝐫𝐞𝐞", "free"},
 	}
 	for _, c := range cases {
-		if got := Normalize(c.in); got != c.want {
-			t.Errorf("%s: Normalize(%q) = %q, want %q", c.name, c.in, got, c.want)
+		if got := normalized(c.in); got != c.want {
+			t.Errorf("%s: normalize(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
 	}
 }

@@ -569,3 +569,6 @@ func TestAutocompleteBudget(t *testing.T) {
 		}
 	})
 }
+
+// len is the number of entries held.
+func (c *searchCache) len() int { return c.order.Len() }

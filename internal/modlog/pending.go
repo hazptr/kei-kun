@@ -93,13 +93,6 @@ func (q *pendingActions) close() []parked {
 	return out
 }
 
-// len is the number of parked actions.
-func (q *pendingActions) len() int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.order.Len()
-}
-
 func (q *pendingActions) removeLocked(el *list.Element) parked {
 	p, _ := q.order.Remove(el).(parked) // the list holds only parked
 	delete(q.byID, p.action.TargetID)

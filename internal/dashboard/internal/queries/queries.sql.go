@@ -192,8 +192,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, db DBTX, arg DeleteUse
 }
 
 const getSession = `-- name: GetSession :one
-SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, username, timeout_until, created_at, seen_at,
-       checked_at, expires_at
+SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, username, timeout_until, seen_at, checked_at
 FROM dashboard_sessions
 WHERE token_hash = $1 AND guild_id = $2
   AND expires_at > $3 AND seen_at > $4
@@ -216,10 +215,8 @@ type GetSessionRow struct {
 	Owner        bool
 	Username     string
 	TimeoutUntil *time.Time
-	CreatedAt    time.Time
 	SeenAt       time.Time
 	CheckedAt    time.Time
-	ExpiresAt    time.Time
 }
 
 // A live session: before its absolute end and seen since idle_since.
@@ -241,10 +238,8 @@ func (q *Queries) GetSession(ctx context.Context, db DBTX, arg GetSessionParams)
 		&i.Owner,
 		&i.Username,
 		&i.TimeoutUntil,
-		&i.CreatedAt,
 		&i.SeenAt,
 		&i.CheckedAt,
-		&i.ExpiresAt,
 	)
 	return i, err
 }

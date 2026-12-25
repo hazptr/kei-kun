@@ -566,6 +566,3 @@ func (c *searchCache) put(key string, res searchResult, now time.Time, ttl time.
 		delete(c.byKey, e.key)
 	}
 }
-
-// len is the number of entries held.
-func (c *searchCache) len() int { return c.order.Len() }

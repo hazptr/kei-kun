@@ -48,16 +48,10 @@ func HoneypotDecision(honeypotChannel, channelID snowflake.ID, author Author, ac
 // long text that NFKC expands (U+FDFA becomes 18 runes) costs no more than a short one.
 const maxTextRunes = 1024
 
-// Normalize folds text so trivially varied copies compare equal: NFKC, lower case, no
+// normalize folds s so trivially varied copies compare equal: NFKC, lower case, no
 // invisible format characters, whitespace collapsed. It stops before passing maxTextRunes runes,
-// returning the output of the whole normalisation segments up to there.
-func Normalize(s string) string {
-	t, _, _ := normalize(s)
-	return t
-}
-
-// normalize is Normalize, also reporting whether it stopped early and, if so, where the rest of
-// s begins: at the start of the normalisation segment that would have overflowed. That segment
+// text being the output of the whole normalisation segments up to there, and cut whether it did; rest is where the
+// rest of s begins: at the start of the normalisation segment that would have overflowed. That segment
 // is in the rest only, its partial output dropped from text, so the key is exact. Trailing
 // whitespace and invisible characters past maxTextRunes are dropped as usual and cut nothing.
 func normalize(s string) (text string, cut bool, rest string) {

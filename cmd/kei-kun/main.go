@@ -485,7 +485,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	// have none and use the client's (a fake).
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
-		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
+		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: noRetry, log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), postHere: newPostHere(client, pick, log),
 	})
@@ -556,7 +556,6 @@ type featureDeps struct {
 	set    botSettings
 	pool   *pgxpool.Pool
 	client *bot.Client
-	posts  *logpost.Poster
 	acc    *access.Service
 	cs     *cases.Service
 	ppl    *people.Resolver

@@ -229,3 +229,10 @@ func TestUserLimiterFirstRefusal(t *testing.T) {
 		t.Error("overflow's second user logged again in the window")
 	}
 }
+
+// counted is how many users have counts of their own in the window.
+func (l *userLimiter) counted() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.users)
+}

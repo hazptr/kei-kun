@@ -453,15 +453,7 @@ func showGroup(ctx context.Context, p *printer, ed Editor) error {
 	if err != nil {
 		return fmt.Errorf("defaults of settings group %s: %w", ed.Name(), err)
 	}
-	last, ok, err := lastChange(ctx, ed, doc)
-	if err != nil {
-		return err
-	}
-	via := ""
-	if ok {
-		via = last.Via
-	}
-	p.printf("%s\n", showHeader(ed, doc, via))
+	p.printf("%s\n", showHeader(ed, doc))
 	table, err := fieldTable(ed.Fields(), doc, defaults)
 	if err != nil {
 		return fmt.Errorf("format settings group %s: %w", ed.Name(), err)
@@ -479,22 +471,6 @@ func showGroup(ctx context.Context, p *printer, ed Editor) error {
 		}
 	}
 	return nil
-}
-
-// lastChange is the audit row of doc's version, for its via; false when doc isn't stored (or a
-// write came between the two reads).
-func lastChange(ctx context.Context, ed Editor, doc settings.Doc) (settings.Change, bool, error) {
-	if !doc.Exists {
-		return settings.Change{}, false, nil
-	}
-	hist, err := ed.History(ctx, 0, 1)
-	if err != nil {
-		return settings.Change{}, false, fmt.Errorf("history of settings group %s: %w", ed.Name(), err)
-	}
-	if len(hist) == 1 && hist[0].Version == doc.Version {
-		return hist[0], true, nil
-	}
-	return settings.Change{}, false, nil
 }
 
 // fieldTable is show's table: a row per field (key, value, type, and "invalid" when it has a
@@ -528,15 +504,15 @@ func fieldTable(fields []settings.FieldInfo, doc settings.Doc, defaults map[stri
 	return table.String(), nil
 }
 
-// showHeader is show's first line for a group; via is how its version was written, if known.
-func showHeader(ed Editor, doc settings.Doc, via string) string {
+// showHeader is show's first line for a group.
+func showHeader(ed Editor, doc settings.Doc) string {
 	head := ed.Name() + " (" + ed.Title().English() + "): "
 	if !doc.Exists {
 		return head + "not stored; defaults:"
 	}
 	head += fmt.Sprintf("revision %d, ", doc.Version)
-	if via != "" {
-		head += via + " "
+	if doc.Via != "" {
+		head += doc.Via + " "
 	}
 	if doc.UpdatedBy != 0 {
 		head += "by " + doc.UpdatedBy.String() + " "

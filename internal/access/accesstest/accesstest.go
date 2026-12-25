@@ -78,7 +78,7 @@ func catalog(mods []core.Module) (*access.Catalog, error) {
 	}
 	var groups []string
 	for _, m := range mods {
-		d := access.Of(m)
+		d := Of(m)
 		ds = append(ds, d)
 		for i := range d.Scopes {
 			sc := &d.Scopes[i]
@@ -166,4 +166,16 @@ func Invalid(tb testing.TB, mods ...core.Module) *access.Service {
 		tb.Fatal(err)
 	}
 	return access.New(cat, nil, []core.FieldError{core.TextError("invalid for the test")}, slog.New(slog.DiscardHandler))
+}
+
+// Of is m's declarations: its Capabilities and Scopes when it is core.Capable or core.Scoped.
+func Of(m core.Module) access.Declarer {
+	d := access.Declarer{Name: m.Name()}
+	if c, ok := m.(core.Capable); ok {
+		d.Caps = c.Capabilities()
+	}
+	if s, ok := m.(core.Scoped); ok {
+		d.Scopes = s.Scopes()
+	}
+	return d
 }

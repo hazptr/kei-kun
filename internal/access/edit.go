@@ -266,9 +266,6 @@ func BuiltinName(g core.GroupID) (core.Msg, bool) {
 	return core.Msg{}, false
 }
 
-// Guild is the bound server's ID, @everyone's, as the document was built for it.
-func (s Settings) Guild() snowflake.ID { return s.guild }
-
 // Why says how a member holds a capability: as the owner or an Administrator, or through the
 // grant in force (its groups the member is in, its roles they hold, @everyone, the hand
 // permission). Empty for a capability they don't hold.

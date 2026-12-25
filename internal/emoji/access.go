@@ -1,8 +1,6 @@
 package emoji
 
 import (
-	"strconv"
-
 	"github.com/disgoorg/disgo/discord"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -34,5 +32,3 @@ func Capabilities() []core.Capability {
 
 // Capabilities implements core.Capable.
 func (*Module) Capabilities() []core.Capability { return Capabilities() }
-
-func itoa(n int) string { return strconv.Itoa(n) }

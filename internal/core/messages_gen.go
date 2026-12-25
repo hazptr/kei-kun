@@ -535,15 +535,6 @@ func MsgRequiredWhen(field, setting, value Ref) Msg {
 	}
 }
 
-// MsgRequiredWithout: "{field}: must be set when {setting} is unset"
-func MsgRequiredWithout(field, setting Ref) Msg {
-	return Msg{
-		ID:      "core.required_without",
-		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}},
-		Pattern: "{field}: must be set when {setting} is unset",
-	}
-}
-
 // MsgSameKey: "{field}: is the same as in item {n}"
 func MsgSameKey(field Ref, n int) Msg {
 	return Msg{

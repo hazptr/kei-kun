@@ -230,13 +230,12 @@ func TestShowOutput(t *testing.T) {
 	tests := []struct {
 		name string
 		doc  settings.Doc
-		hist []settings.Change
 		want string
 	}{
 		{"stored", settings.Doc{
-			Exists: true, Version: 3, UpdatedAt: at, UpdatedBy: 42,
+			Exists: true, Version: 3, UpdatedAt: at, UpdatedBy: 42, Via: settings.ViaCLI,
 			Values: values(t, `{"shadow": false, "name": "it's \"x\"\nok", "room": "40", "rooms": ["1","2"], "wait": "1m0s"}`),
-		}, []settings.Change{{Version: 3, Via: settings.ViaCLI, ActorID: 42, At: at}}, `sample (Sample): revision 3, cli by 42 at 2026-12-12 10:04:05 UTC
+		}, `sample (Sample): revision 3, cli by 42 at 2026-12-12 10:04:05 UTC
   shadow  false             bool
   name    $'it\'s "x"\nok'  string
   mode    a                 a|b       default
@@ -251,7 +250,7 @@ func TestShowOutput(t *testing.T) {
 			Problems: []core.FieldError{
 				core.ErrText("count", "must be a whole number"), core.ErrText("room", "must be set with mode b"),
 			},
-		}, []settings.Change{{Version: 1, Via: settings.ViaSeed, At: at}}, `sample (Sample): revision 2, at 2026-12-12 10:04:05 UTC
+		}, `sample (Sample): revision 2, at 2026-12-12 10:04:05 UTC
   shadow   true   bool      default
   name     'a b'  string
   mode     b      a|b
@@ -264,7 +263,7 @@ func TestShowOutput(t *testing.T) {
     count: must be a whole number
     room: must be set with mode b
 `},
-		{"not stored", settings.Doc{}, nil, `sample (Sample): not stored; defaults:
+		{"not stored", settings.Doc{}, `sample (Sample): not stored; defaults:
   shadow  true   bool      default
   name    hello  string    default
   mode    a      a|b       default
@@ -278,7 +277,7 @@ func TestShowOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ed := newFake(t)
-			ed.doc, ed.hist = tt.doc, tt.hist
+			ed.doc = tt.doc
 			if !ed.doc.Exists {
 				d, err := ed.Defaults()
 				if err != nil {
@@ -334,13 +333,11 @@ revision 1, seed at 2026-12-12 10:04:05 UTC
 	}
 }
 
-// TestShowHeaderWithoutVia: a history row of another version (a write between the reads) gives
-// no via.
+// TestShowHeaderWithoutVia: a document whose history row is missing has no via.
 func TestShowHeaderWithoutVia(t *testing.T) {
 	t.Parallel()
 	ed := newFake(t)
 	ed.doc = settings.Doc{Exists: true, Version: 3, UpdatedAt: at, Values: values(t, `{}`)}
-	ed.hist = []settings.Change{{Version: 4, Via: settings.ViaDashboard, At: at}}
 	if _, out, _ := runOn(t, []string{"show"}, ed); !strings.HasPrefix(out, "sample (Sample): revision 3, at 2026-12-12 10:04:05 UTC\n") {
 		t.Errorf("out:\n%s", out)
 	}

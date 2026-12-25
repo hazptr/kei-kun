@@ -108,3 +108,17 @@ func TestLeftUsersConcurrent(t *testing.T) {
 
 // leftAs is a person known by username only.
 func leftAs(username string) person { return person{Names: memberNames{Username: username}} }
+
+// len is the number of users held.
+func (l *leftUsers) len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.order.Len()
+}
+
+// len is the number of parked actions.
+func (q *pendingActions) len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.order.Len()
+}

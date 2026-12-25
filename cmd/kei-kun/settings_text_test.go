@@ -62,7 +62,11 @@ func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
 	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t), testGuild) {
-		for _, id := range g.messageIDs() {
+		texts, ok := g.(interface{ messageIDs() []core.MsgID })
+		if !ok {
+			t.Fatalf("%T has no messageIDs", g)
+		}
+		for _, id := range texts.messageIDs() {
 			named[id] = true
 		}
 	}
@@ -172,7 +176,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		// Not a duration: durations render as duration.Format writes them until they are messages.
 		"modlog":      {core.ErrBetween("attachment_max_size", 1, 25)},
 		"extensions":  {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
-		"extannounce": {core.ErrRequiredWithout("channel", "routes")},
+		"extannounce": {core.ErrListedTwice("routes", 5)},
 		"extlookup":   {core.ErrNotString("answers")},
 		"github":      {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
 		"filing":      {core.ErrNotIssueForm(core.ItemField("forms", 1, "form"))},
@@ -271,7 +275,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Delete messages: must be above 0 when Honeypot action is Softban.",
 		"Largest file: must be between 1 and 25.",
 		"Repositories 1: Page URL: must be set when Repositories 1: Link is Page.",
-		"Default channel: must be set when Channel per repository is unset.",
+		"Channel per repository: lists 5 twice.",
 		"Answers: must be a string.",
 		"Issue hint channels: must be set when Issue hints is Shadow.",
 		"Forms 1: Form: must be an issue form as owner/name/file.yml.",
@@ -298,3 +302,6 @@ type noPeople struct{}
 func (noPeople) Resolve(context.Context, []snowflake.ID, map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
 	return map[snowflake.ID]people.Person{}
 }
+
+// messageIDs are the IDs of the group's text.
+func (e *entry[T]) messageIDs() []core.MsgID { return settings.MessageIDs(e.spec) }

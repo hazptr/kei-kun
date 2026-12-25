@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
@@ -345,15 +344,6 @@ func NewHTTPClient(allowPrivate bool) *http.Client {
 // addresses judged as the IPv4 address they carry.
 func dialFilter(allowPrivate bool) addrfilter.Filter {
 	return addrfilter.New(addrfilter.Options{AllowPrivate: allowPrivate})
-}
-
-// newHTTPClient is NewHTTPClient with control checking each dial and tlsConf, nil for the system
-// roots; tests pass their own of both. The dialer has no timeout of its own: the fetch's context
-// bounds it.
-func newHTTPClient(control func(network, address string, c syscall.RawConn) error, tlsConf *tls.Config) *http.Client {
-	return outbound.NewClient(outbound.Options{
-		CheckRedirect: checkRedirect, Hooks: outbound.Hooks{TLS: tlsConf, Control: control},
-	})
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {

@@ -41,8 +41,6 @@ type Service struct {
 	cat *Catalog
 	src core.Source[Settings] // nil: no valid document stored
 	log *slog.Logger
-	// problems are the stored document's, when src is nil.
-	problems []core.FieldError
 
 	snap   atomic.Pointer[snapshot]
 	mu     sync.Mutex // serialises rebuilds
@@ -60,7 +58,7 @@ var (
 // until a restart with a valid one (ADR 0004 decision 2). It logs each declarer's capabilities
 // and scopes.
 func New(cat *Catalog, src core.Source[Settings], problems []core.FieldError, log *slog.Logger) *Service {
-	s := &Service{cat: cat, src: src, log: log.With(slog.String("module", Name)), problems: problems}
+	s := &Service{cat: cat, src: src, log: log.With(slog.String("module", Name))}
 	if src == nil {
 		s.snap.Store(fallback(cat))
 		s.log.Error("access settings invalid: owner and Administrators only", slog.Any("problems", problems))

@@ -18,9 +18,6 @@ const (
 	ModeOn Mode = "on"
 )
 
-// Modes are the modes in the order forms list them.
-func Modes() []Mode { return []Mode{ModeOff, ModeShadow, ModeOn} }
-
 // Shadowable is a feature module that offers Shadow. The bot calls EnterShadow once, before
 // registering it, when the module runs in Shadow.
 type Shadowable interface{ EnterShadow() }

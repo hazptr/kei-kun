@@ -17,6 +17,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/access/accessapi"
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -251,7 +252,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 		if !capable && !scoped {
 			continue
 		}
-		got, want := access.Of(mod), declarers[mod.Name()]
+		got, want := accesstest.Of(mod), declarers[mod.Name()]
 		if capable && !reflect.DeepEqual(ids(c.Capabilities()), ids(want.Caps)) || scoped && len(s.Scopes()) != len(want.Scopes) {
 			t.Errorf("module %s declares %+v, the catalog holds %+v", mod.Name(), got, want)
 		}
