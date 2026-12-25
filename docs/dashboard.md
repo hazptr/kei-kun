@@ -443,7 +443,7 @@ Every field whose text the bot posts works the same way.
 
 - What is typed is what is stored. The limit counts all of it and never cuts it; the form refuses instead.
 - **Emoji**: a button with a search, or `:` and two letters in the text. The server's own emoji are offered only where Discord
-  shows them, so not in an embed's author and footer, nor in reasons.
+  shows them, so not in an embed's author and footer, nor in reasons or the bot's status.
 - **`@` and `#`** with a letter list roles and channels. A role's mention never pings.
 - **Placeholders**: the `{ }` button, or a typed `{`, lists those the field fills, with what each becomes. One that isn't known there is
   named under the field: "Sent as written: {usr}".

@@ -30,6 +30,9 @@ async function open(
         if (path === descriptionPath) {
           return { description: await asked() } as T;
         }
+        if (path === "/api/emoji") {
+          return { emoji: [{ id: "71", name: "partycat", animated: false }] } as T;
+        }
         expect(path).toBe(groupsPath);
         return { groups: [g] } as T;
       },
@@ -101,17 +104,21 @@ describe("the bot's description", () => {
   });
 });
 
-it("offers the standard emoji in the status text and the description, without asking for the server's", async () => {
-  // open's API refuses any other path than the page's own.
+it("offers the server's emoji in the description, only the standard ones in the status text", async () => {
   const { user } = await open({ bot_status_type: "watching" });
-  for (const name of ["Status text", "Description"]) {
-    const field = screen.getByRole<HTMLInputElement>("textbox", { name });
-    await user.type(field, ":thumbs");
-    await user.click(await screen.findByRole("option", { name: ":thumbsup:" }));
-    expect(field.value).toBe("👍");
-  }
-  expect(screen.getAllByRole("button", { name: pseudo("Emoji") })).toHaveLength(2);
-  expect(screen.queryByText(pseudo("Server emoji unavailable"))).toBeNull();
+  const status = screen.getByRole<HTMLInputElement>("textbox", { name: "Status text" });
+  await user.type(status, ":thumbs");
+  await user.click(await screen.findByRole("option", { name: ":thumbsup:" }));
+  expect(status.value).toBe("👍");
+  await user.type(status, " :party");
+  await screen.findByRole("option", { name: ":partying_face:" });
+  expect(screen.queryByRole("option", { name: ":partycat:" })).toBeNull();
+  await user.keyboard("{Escape}");
+
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+  await user.type(field, ":party");
+  await user.click(await screen.findByRole("option", { name: ":partycat:" }));
+  expect(field.value).toBe("<:partycat:71>");
 });
 
 describe("the bot's status", () => {

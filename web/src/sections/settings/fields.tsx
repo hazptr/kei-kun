@@ -4,7 +4,7 @@ import { landingFrame } from "@/app/landing";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import type { PickerKind } from "@/components/picker";
-import { PostText } from "@/components/post-text/post-text";
+import { type Offers, PostText } from "@/components/post-text/post-text";
 import { describedBy, ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -259,11 +259,15 @@ interface InputProps extends FieldRowProps {
   readonly describedBy: string | undefined;
 }
 
-/** The texts Discord shows on the bot's profile. */
-const withEmoji: ReadonlySet<string> = new Set(["bot_status_text", "bot_description"]);
+/** The texts Discord shows on the bot's profile, and the emoji each shows: a custom one in the status is text. */
+const withEmoji: ReadonlyMap<string, Offers> = new Map([
+  ["bot_status_text", { emoji: "standard" }],
+  ["bot_description", { emoji: "all" }],
+]);
 
 function FieldInput(p: InputProps) {
   const { field, value, onChange, invalid, pickers } = p;
+  const offers = withEmoji.get(field.key);
   const id = ids.input(field.key);
   const aria = {
     "aria-invalid": invalid || undefined,
@@ -309,13 +313,13 @@ function FieldInput(p: InputProps) {
         />
       );
     case "string":
-      if (withEmoji.has(field.key)) {
+      if (offers !== undefined) {
         return (
           <PostText
             id={id}
             value={String(value ?? "")}
             onChange={onChange}
-            offers={{ emoji: "standard" }}
+            offers={offers}
             multiline={field.multiline}
             className={field.multiline ? "min-h-24" : ""}
             aria-invalid={invalid}
