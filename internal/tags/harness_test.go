@@ -221,7 +221,7 @@ func (e *env) actor(user snowflake.ID) Actor {
 }
 
 // managers is the access document whose tags.manage is Staff and mgrRole, the hand grant off:
-// ADR 0016's "a manager role set".
+// ADR 0016 §3's "a manager role set".
 func managers() accesstest.Settings {
 	doc := accesstest.Roles([]snowflake.ID{staffRole}, nil)
 	doc.Grants = []accesstest.GrantRecord{{Capability: string(CapManage), Groups: []string{"staff"}, Roles: []snowflake.ID{mgrRole}}}

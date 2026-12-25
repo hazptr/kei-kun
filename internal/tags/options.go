@@ -10,7 +10,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// The per-tag options (ADR 0016 amendment tags-options): who may use a tag, and whether a prefix
+// The per-tag options (ADR 0016 §4): who may use a tag, and whether a prefix
 // call it answered is deleted.
 
 // Options are a tag's options.

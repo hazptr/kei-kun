@@ -92,15 +92,14 @@ func accessReadExceptions() []string {
 		"levels/rank.go:memberOf: RoleIDs",
 		// A member's channel permissions before a public answer in their name (core.CanPostIn).
 		"tags/commands.go:slashTag: Permissions",
-		// A tag's allowed roles (ADR 0016 amendment tags-options): Discord roles picked per tag,
+		// A tag's allowed roles (ADR 0016 §4): Discord roles picked per tag,
 		// a deliberate exception to ADR 0018 §5's scopes.
 		"tags/options.go:may: RoleIDs",
 		// Who may use a saved command (ADR 0034 §2): the roles picked per command, the same exception,
 		// kept in the setting that names them.
 		"mod/settings.go:SettingsSpec: settings.Roles",
 		"mod/saved.go:mayUse: RoleIDs",
-		// The dashboard applies the same rule to the session's roles (ADR 0016 amendment
-		// tags-options).
+		// The dashboard applies the same rule to the session's roles (ADR 0016 §4).
 		"tags/section.go:viewerOf: RoleIDs",
 		// The roles an auto response is not for (ADR 0023): picked per rule, the same exception.
 		"autoresp/step.go:placeOf: RoleIDs",

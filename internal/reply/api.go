@@ -1,6 +1,6 @@
 package reply
 
-// The embed a reply may carry (ADR 0016 amendment tags-carl): its wire type, shared by the modules
+// The embed a reply may carry (ADR 0016 §7): its wire type, shared by the modules
 // that store one and their dashboard sections. tygo turns this file into web/src/api/gen/reply.ts
 // (tygo.yaml); it holds only types and constants that go on the wire.
 

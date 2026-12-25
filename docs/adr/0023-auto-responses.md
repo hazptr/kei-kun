@@ -66,7 +66,7 @@ the member-text check, the shown name, the link check) moves to a shared non-fea
   it isn't allowed in, and a later rule may answer. A server's real triggers differ in the roles
   they leave out, which the module-wide scope can't say. The roles are Discord's, picked on the
   rule: **the same deliberate exception to [ADR 0018](0018-access-control.md) §5 as tags' allowed
-  roles** ([ADR 0016](0016-tags.md), amendment `tags-options`), as a group per rule would fill the
+  roles** ([ADR 0016](0016-tags.md) §4), as a group per rule would fill the
   custom groups with sets nobody reads as people, and the choice belongs to who edits the rule.
   Checked against the event's member, no REST; `autoresp/step.go:OnMessage` joins the documented
   role reads. A role deleted in Discord stays on the rule until someone removes it.

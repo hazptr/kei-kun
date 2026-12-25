@@ -8,7 +8,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
-// A tag's embed (ADR 0016 amendment tags-carl): one per tag, reply.Embed, validated against
+// A tag's embed (ADR 0016 §7): one per tag, reply.Embed, validated against
 // Discord's limits on save; the placeholders fill its texts and links as they fill the body
 // (render).
 

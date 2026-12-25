@@ -8,11 +8,11 @@ import (
 
 // CapManage creates, edits, deletes, aliases and exports tags: the commands, their
 // modals and name autocomplete, and the dashboard's changes (ADR 0018 §13). Staff, and members
-// holding Manage Messages (a hand grant); turning the hand grant off is ADR 0016's "a manager
+// holding Manage Messages (a hand grant); turning the hand grant off is ADR 0016 §3's "a manager
 // role set".
 const CapManage core.CapID = "tags.manage"
 
-// CapImport imports a tags file on the dashboard (ADR 0016 tags-io, ADR 0018's catalog): owner and
+// CapImport imports a tags file on the dashboard (ADR 0016 §8, ADR 0018's catalog): owner and
 // Administrators only, dangerous, since a replacing import overwrites bodies. The CLI import needs
 // no capability: it runs with the database's credentials.
 const CapImport core.CapID = "tags.import"

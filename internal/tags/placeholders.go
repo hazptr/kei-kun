@@ -13,14 +13,14 @@ import (
 )
 
 // The placeholders a body and its embed may use (ADR 0016); any other brace text is sent as
-// written. Those after phAvatar came with the amendment tags-placeholders: a tag flagged for
+// written. Those after phAvatar came later (ADR 0016 §5): a tag flagged for
 // review doesn't read them (filler.asWritten), as its text was written before they meant anything.
 const (
 	phUser    = "{user}"
 	phMention = "{mention}"
 	phChannel = "{channel}"
 	phArgs    = "{args}"
-	phAvatar  = "{avatar}" // amendment tags-carl: the caller's avatar link
+	phAvatar  = "{avatar}" // the caller's avatar link
 
 	// {date} is today; {date:format} is it in a format (tagdate), other text after the colon stays as written.
 	openDate = "{date:"

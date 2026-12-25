@@ -17,7 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The dashboard's import and export (ADR 0016 tags-io): the import reads the same formats as the
+// The dashboard's import and export (ADR 0016 §8): the import reads the same formats as the
 // CLI through the same core (Import), the export is /tags export's file.
 
 // importTimeout bounds an import or export request: one transaction over at most 1,000 tags.

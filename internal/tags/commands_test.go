@@ -288,7 +288,7 @@ func TestAutocomplete(t *testing.T) {
 const notAllowed = "Not allowed."
 
 // TestManageCapability: tags.manage is Staff and, by hand, Manage Messages; an override naming a
-// manager role with the hand grant off is ADR 0016's manager roles. The gate refuses the rest,
+// manager role with the hand grant off is ADR 0016 §3's manager role. The gate refuses the rest,
 // before the handler.
 func TestManageCapability(t *testing.T) {
 	t.Parallel()

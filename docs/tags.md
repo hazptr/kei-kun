@@ -198,8 +198,8 @@ subcommands only for holders (others get no choices). Without the capability a s
 
 **Editing**: the edit modal remembers when the tag it shows was last changed. If someone else
 saved the tag in between, the save is refused ("Tag changed since you opened it") and nothing is
-written. The dashboard's edit has no such check yet: a save there overwrites a newer body and
-options.
+written. The dashboard refuses such a save too and
+[keeps the edit](dashboard.md#changed-elsewhere).
 
 **Names** are trimmed and NFC-normalised, and keep their case. They are compared without case, in
 one name space per server: a name or alias can't be another tag's name or alias. A name is 1 to 32
