@@ -36,7 +36,7 @@ const (
 	PathImageReader = "/image-reader"
 	// PathChannels is GET: the channels a rule may name that the viewer may see (pickers.Channels).
 	PathChannels = "/channels"
-	// PathRoles is GET: the roles a rule may be kept from (Roles).
+	// PathRoles is GET: the roles a rule may be kept from (pickers.Roles).
 	PathRoles = "/roles"
 	// PathTags is GET: the tags the viewer may have a rule answer with (Tags).
 	PathTags = "/tags"
@@ -258,19 +258,6 @@ type Capture struct {
 	Value string   `json:"value"`
 	// Took is false for a group that took no part in the match: its placeholder is empty.
 	Took bool `json:"took"`
-}
-
-// Roles is GET /roles: the server's roles but @everyone, highest first.
-type Roles struct {
-	Roles []Role `json:"roles"`
-}
-
-// Role is one role of Roles.
-type Role struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Color    int          `json:"color"` // 0: none
-	Position int          `json:"position"`
 }
 
 // TagState is whether a tag can answer.

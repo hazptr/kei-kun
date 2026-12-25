@@ -2,6 +2,8 @@
 import type * as people from "./people";
 import type * as webapi from "./webapi";
 
+export type { Channel, Channels } from "./pickers";
+
 //////////
 // source: api.go
 
@@ -14,7 +16,7 @@ export const PathGroups = "/groups";
  */
 export const PathGroup = "/groups/{group}";
 /**
- * PathChannels is GET: the channel picker (Channels).
+ * PathChannels is GET: the channel picker (pickers.Channels), the channels the viewer may see.
  */
 export const PathChannels = "/guild/channels";
 /**
@@ -286,27 +288,6 @@ export interface Patch {
   baseVersion: number /* int64 */;
   values: { [key: string]: unknown};
   reset: string[];
-}
-/**
- * Channels is GET /api/m/settings/guild/channels: the server's channels from the bot's cache
- * that the viewer may see (an Admin every one, other staff those they have View Channel on),
- * threads aside, for pickers.
- */
-export interface Channels {
-  channels: Channel[];
-}
-/**
- * Channel is one channel.
- */
-export interface Channel {
-  id: string;
-  name: string;
-  type: number /* int */; // Discord's channel type number
-  position: number /* int */;
-  /**
-   * ParentID is the channel's category; null for none.
-   */
-  parentId: string | null;
 }
 /**
  * Roles is GET /api/m/settings/guild/roles: the server's roles from the bot's cache, for

@@ -174,7 +174,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | `memsize` | Estimates how much memory a value holds. |
 | `msgfmt` | Parses and renders the ICU message format. |
 | `outbound` | Builds the HTTP clients for fetching from the web. |
-| `pickers` | Lists the channels a dashboard viewer may see. |
+| `pickers` | Lists the channels a dashboard viewer may see, and the server's roles. |
 | `readback` | Reads back once whether a ban, a timeout or their end without a clear answer was done, for `mod` and `antispam`. |
 | `redact` | Removes secrets from the log. |
 | `reply` | What modules that answer messages share: cooldowns, pauses, names after a prefix. |

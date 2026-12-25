@@ -169,3 +169,26 @@ func TestPlacesFor(t *testing.T) {
 		}
 	}
 }
+
+// TestRolesFor: highest first, ties by ID, @everyone left out; an empty list without roles.
+func TestRolesFor(t *testing.T) {
+	t.Parallel()
+	g := discordtest.GuildID
+	c := discordtest.Caches()
+	if out := RolesFor(c, g); out.Roles == nil || len(out.Roles) != 0 {
+		t.Errorf("no roles: %+v", out)
+	}
+	for _, r := range []discord.Role{
+		{ID: g, Name: "@everyone"},
+		{ID: 32, Name: "b", Position: 1},
+		{ID: 31, Name: "a", Position: 1},
+		{ID: 33, Name: "top", Position: 2, Color: 0xff0000},
+	} {
+		r.GuildID = g
+		c.AddRole(r)
+	}
+	want := []Role{{ID: 33, Name: "top", Position: 2, Color: 0xff0000}, {ID: 31, Name: "a", Position: 1}, {ID: 32, Name: "b", Position: 1}}
+	if got := RolesFor(c, g).Roles; !slices.Equal(got, want) {
+		t.Errorf("roles %+v, want %+v", got, want)
+	}
+}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -314,7 +315,7 @@ func TestSectionOff(t *testing.T) {
 	if l := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "", nil, staffID), http.StatusOK); len(l.Items) != 3 {
 		t.Errorf("list %+v", l)
 	}
-	decode[Roles](t, e.serve(http.MethodGet, PathRoles, nil, "", nil, staffID), http.StatusOK)
+	decode[pickers.Roles](t, e.serve(http.MethodGet, PathRoles, nil, "", nil, staffID), http.StatusOK)
 	if rec := e.serve(http.MethodGet, PathExport, nil, "", nil, staffID); rec.Code != http.StatusOK {
 		t.Errorf("export %d", rec.Code)
 	}

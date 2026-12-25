@@ -359,6 +359,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Keep a copy in memory | One writer. Reload after the commit, on a context the browser can't cancel. | [`write`](../internal/autoresp/autoresp.go), [`load`](../internal/autoresp/autoresp.go) |
 | Serve a page | Typed routes under `r.Need`. The errors turn into a status in one place. | [`API`](../internal/autoresp/section.go), [`answer`](../internal/autoresp/section.go) |
 | Read a request | `webapi`'s readers: `Params`, `Once`, `Limit`, `Text`, `ID`, `IDs`, `Range` for the query, `PathID` and `PathNumber` for the path, `Changer` for who makes a change. | [`parseCaseFilter`](../internal/mod/section.go), [`changer`](../internal/tags/section.go) |
+| Offer channels or roles | `pickers.ChannelsFor` for the channels the viewer may see, `pickers.RolesFor` for the roles. | [`channels`](../internal/autoresp/section.go), [`roles`](../internal/autoresp/section.go) |
 | Take an upload | `webapi.Raw`, the form read by `webapi.ReadForm`, `ReadPart` and `ReadFlag`. The handler returns its error like a typed one. | [`importTags`](../internal/tags/io.go), [`read`](../internal/tags/io.go) |
 | Allow a slow route | `r.Need(cap).Within(limit)`. | [`API`](../internal/emoji/section.go) |
 | Declare access | Capabilities and scopes as static lists. | [`Capabilities`](../internal/sticky/access.go) |

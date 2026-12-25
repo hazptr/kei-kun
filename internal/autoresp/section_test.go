@@ -416,7 +416,7 @@ func TestSectionTest(t *testing.T) {
 func TestSectionRoles(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	out, _ := get[Roles](e, request{method: http.MethodGet, pattern: PathRoles})
+	out, _ := get[pickers.Roles](e, request{method: http.MethodGet, pattern: PathRoles})
 	ids := make([]snowflake.ID, 0, len(out.Roles))
 	for _, r := range out.Roles {
 		ids = append(ids, r.ID)

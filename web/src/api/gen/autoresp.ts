@@ -2,6 +2,8 @@
 import type * as people from "./people";
 import type * as reply from "./reply";
 
+export type { Roles } from "./pickers";
+
 //////////
 // source: api.go
 
@@ -42,7 +44,7 @@ export const PathImageReader = "/image-reader";
  */
 export const PathChannels = "/channels";
 /**
- * PathRoles is GET: the roles a rule may be kept from (Roles).
+ * PathRoles is GET: the roles a rule may be kept from (pickers.Roles).
  */
 export const PathRoles = "/roles";
 /**
@@ -352,21 +354,6 @@ export interface Capture {
    * Took is false for a group that took no part in the match: its placeholder is empty.
    */
   took: boolean;
-}
-/**
- * Roles is GET /roles: the server's roles but @everyone, highest first.
- */
-export interface Roles {
-  roles: Role[];
-}
-/**
- * Role is one role of Roles.
- */
-export interface Role {
-  id: string;
-  name: string;
-  color: number /* int */; // 0: none
-  position: number /* int */;
 }
 /**
  * TagState is whether a tag can answer.

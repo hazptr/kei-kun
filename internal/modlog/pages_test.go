@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -616,11 +617,11 @@ func TestChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got Channels
+	var got pickers.Channels
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := Channels{Channels: []Channel{
+	want := pickers.Channels{Channels: []pickers.Channel{
 		{ID: 1215000000000000083, Name: "voice", Type: int(discord.ChannelTypeGuildVoice), Position: 0},
 		{ID: 1215000000000000081, Name: "news", Type: int(discord.ChannelTypeGuildNews), Position: 1},
 		{ID: 1215000000000000082, Name: "forum", Type: int(discord.ChannelTypeGuildForum), Position: 1},

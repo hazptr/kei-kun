@@ -1,11 +1,9 @@
 package autoresp
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"net/http"
 	"slices"
 	"strconv"
@@ -36,7 +34,7 @@ const maxPreview = 200
 // pickerCache is what the channel and role pickers read from the gateway caches.
 type pickerCache interface {
 	pickers.ChannelCache
-	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
+	pickers.RoleCache
 }
 
 var _ webapi.Provider = (*Module)(nil)
@@ -305,18 +303,8 @@ func (m *Module) channels(r *http.Request) (pickers.Channels, error) {
 
 // roles answers GET /roles: the cached roles but @everyone, highest first. For display only: a
 // saved ID is checked like any value.
-func (m *Module) roles(*http.Request) (Roles, error) {
-	out := Roles{Roles: []Role{}}
-	for r := range m.caches.Roles(m.guild) {
-		if r.ID == m.guild {
-			continue
-		}
-		out.Roles = append(out.Roles, Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position})
-	}
-	slices.SortFunc(out.Roles, func(x, y Role) int {
-		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID))
-	})
-	return out, nil
+func (m *Module) roles(*http.Request) (pickers.Roles, error) {
+	return pickers.RolesFor(m.caches, m.guild), nil
 }
 
 // answer is err as the viewer gets it: refusals 422 validation with their fields, a stale edit 409

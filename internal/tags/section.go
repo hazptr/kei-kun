@@ -1,7 +1,6 @@
 package tags
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -57,18 +57,8 @@ func (m *Module) API(r *webapi.Router) {
 
 // roles answers GET /roles: the cached roles but @everyone (every member: no allowed roles
 // says that), highest first.
-func (m *Module) roles(*http.Request) (Roles, error) {
-	out := Roles{Roles: []Role{}}
-	for r := range m.caches.Roles(m.guild) {
-		if r.ID == m.guild {
-			continue
-		}
-		out.Roles = append(out.Roles, Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position})
-	}
-	slices.SortFunc(out.Roles, func(x, y Role) int {
-		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID))
-	})
-	return out, nil
+func (m *Module) roles(*http.Request) (pickers.Roles, error) {
+	return pickers.RolesFor(m.caches, m.guild), nil
 }
 
 // wireRoles is roles for the wire: never null.

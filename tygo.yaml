@@ -1,7 +1,8 @@
 # tygo: TypeScript declarations of the dashboard API's wire types (ADR 0006 §12), into
 # web/src/api/gen/. Run `make generate` after editing an api.go listed here; CI fails if the
 # output is stale (`make generate-check`). Each package's api.go holds its wire types and
-# endpoint paths, and only that file is read. A new section adds its package here.
+# endpoint paths, and only that file is read. A new section adds its package here. An `export type`
+# in a frontmatter keeps a type that moved to a shared package importable from its old file.
 packages:
   - path: github.com/hazptr/kei-kun/internal/webapi
     include_files: [api.go]
@@ -36,6 +37,8 @@ packages:
     frontmatter: |
       import type * as people from "./people";
       import type * as webapi from "./webapi";
+
+      export type { Channel, Channels } from "./pickers";
   - path: github.com/hazptr/kei-kun/internal/access/accessapi
     include_files: [api.go]
     output_path: web/src/api/gen/accessapi.ts
@@ -54,6 +57,8 @@ packages:
       people.Person: people.Person
     frontmatter: |
       import type * as people from "./people";
+
+      export type { Channel, Channels } from "./pickers";
   - path: github.com/hazptr/kei-kun/internal/mod
     include_files: [api.go]
     output_path: web/src/api/gen/mod.ts
@@ -80,6 +85,8 @@ packages:
     frontmatter: |
       import type * as people from "./people";
       import type * as reply from "./reply";
+
+      export type { Role, Roles } from "./pickers";
   - path: github.com/hazptr/kei-kun/internal/autoresp
     include_files: [api.go]
     output_path: web/src/api/gen/autoresp.ts
@@ -92,6 +99,8 @@ packages:
     frontmatter: |
       import type * as people from "./people";
       import type * as reply from "./reply";
+
+      export type { Roles } from "./pickers";
   - path: github.com/hazptr/kei-kun/internal/sticky
     include_files: [api.go]
     output_path: web/src/api/gen/sticky.ts
@@ -117,7 +126,13 @@ packages:
     output_path: web/src/api/gen/emoji.ts
     # Typed constant groups (Period) become a TypeScript union.
     enum_style: union
-    type_mappings: *types
+    type_mappings:
+      <<: *types
+      pickers.Role: pickers.Role
+    frontmatter: |
+      import type * as pickers from "./pickers";
+
+      export type { Role } from "./pickers";
   - path: github.com/hazptr/kei-kun/internal/antispam
     include_files: [api.go]
     output_path: web/src/api/gen/antispam.ts

@@ -22,3 +22,18 @@ export interface Channel {
    */
   parentId: string | null;
 }
+/**
+ * Roles are the server's roles but @everyone, highest first.
+ */
+export interface Roles {
+  roles: Role[];
+}
+/**
+ * Role is one role.
+ */
+export interface Role {
+  id: string;
+  name: string;
+  color: number /* int */; // RGB; 0 is none
+  position: number /* int */;
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -674,7 +675,7 @@ func TestSectionOptions(t *testing.T) {
 	if body.Message != english(msgRolesEveryone()) {
 		t.Errorf("refusal %q", body.Message)
 	}
-	roles := decode[Roles](t, e.serve(http.MethodGet, PathRoles, nil, "", nil, memberID), http.StatusOK)
+	roles := decode[pickers.Roles](t, e.serve(http.MethodGet, PathRoles, nil, "", nil, memberID), http.StatusOK)
 	ids := make([]snowflake.ID, 0, len(roles.Roles))
 	for _, r := range roles.Roles {
 		ids = append(ids, r.ID)

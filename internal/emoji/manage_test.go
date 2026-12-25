@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -588,7 +589,7 @@ func TestRolesRoute(t *testing.T) {
 	e := newEnv(t)
 	e.cachedRoles()
 	got := decode[Roles](t, e.get("/emoji/roles", CapManage), http.StatusOK)
-	names := func(rs []Role) string {
+	names := func(rs []pickers.Role) string {
 		out := make([]string, len(rs))
 		for i, r := range rs {
 			out[i] = r.Name

@@ -2,6 +2,8 @@
 import type * as people from "./people";
 import type * as reply from "./reply";
 
+export type { Role, Roles } from "./pickers";
+
 //////////
 // source: api.go
 
@@ -26,7 +28,7 @@ export const PathAliases = "/tags/{id}/aliases";
  */
 export const PathAlias = "/tags/{id}/aliases/{name}";
 /**
- * PathRoles is GET: the roles a tag's allowed roles may name (Roles).
+ * PathRoles is GET: the roles a tag's allowed roles may name (pickers.Roles).
  */
 export const PathRoles = "/roles";
 /**
@@ -204,21 +206,6 @@ export interface EditTag {
  */
 export interface AddAlias {
   alias: string;
-}
-/**
- * Roles is GET /roles: the server's roles but @everyone, highest first.
- */
-export interface Roles {
-  roles: Role[];
-}
-/**
- * Role is one role of Roles.
- */
-export interface Role {
-  id: string;
-  name: string;
-  color: number /* int */;
-  position: number /* int */;
 }
 /**
  * Deleted is DELETE /tags/{id}: the tag removed.

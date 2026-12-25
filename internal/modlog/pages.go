@@ -1,7 +1,6 @@
 package modlog
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -186,31 +186,18 @@ func messageFiles(atts []Attachment, now time.Time) []MessageFile {
 
 // channels answers GET /channels: the logged channels that hold messages (text, announcement,
 // forum, media, and voice and stage channels for their text chat), by position.
-func (s *Module) channels(*http.Request) (Channels, error) {
+func (s *Module) channels(*http.Request) (pickers.Channels, error) {
 	set := s.settings.Current()
 	logs := s.logChannels(&set)
-	out := Channels{Channels: []Channel{}}
-	for c := range s.caches.ChannelsForGuild(s.pages.GuildID) {
+	return pickers.ChannelList(s.caches.ChannelsForGuild(s.pages.GuildID), func(c discord.GuildChannel) bool {
 		switch c.Type() {
 		case discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum,
 			discord.ChannelTypeGuildMedia, discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice:
+			return messageLogged(logs, set.IgnoredChannels, c.ID(), 0)
 		default: // categories, directories and threads (found under their channel)
-			continue
+			return false
 		}
-		if !messageLogged(logs, set.IgnoredChannels, c.ID(), 0) {
-			continue
-		}
-		ch := Channel{ID: c.ID(), Name: c.Name(), Type: int(c.Type()), Position: c.Position()}
-		if p := c.ParentID(); p != nil && *p != 0 {
-			parent := *p
-			ch.ParentID = &parent
-		}
-		out.Channels = append(out.Channels, ch)
-	}
-	slices.SortFunc(out.Channels, func(x, y Channel) int {
-		return cmp.Or(cmp.Compare(x.Position, y.Position), cmp.Compare(x.ID, y.ID))
-	})
-	return out, nil
+	}), nil
 }
 
 // parseMessages reads GET /messages' parameters into a filter: what it selects, then the date

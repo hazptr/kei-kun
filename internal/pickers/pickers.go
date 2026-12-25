@@ -1,5 +1,5 @@
 // Package pickers answers what a dashboard section's pickers offer a viewer: the server's
-// channels they may see, from the gateway caches (ADR 0024).
+// channels they may see and its roles, from the gateway caches (ADR 0024).
 package pickers
 
 import (
@@ -19,6 +19,11 @@ type ChannelCache interface {
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
+}
+
+// RoleCache is what the role picker reads from the gateway caches (the client's Caches).
+type RoleCache interface {
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 }
 
 // Sees reports for each channel of the server guild whether v may see it: every one for the owner and
@@ -106,9 +111,16 @@ func PlacesFor(c ChannelCache, guild snowflake.ID, v webapi.Viewer) Places {
 // position.
 func ChannelsFor(c ChannelCache, guild snowflake.ID, v webapi.Viewer) Channels {
 	sees := Sees(c, guild, v)
+	return ChannelList(c.ChannelsForGuild(guild), func(ch discord.GuildChannel) bool {
+		return !core.IsThread(ch.Type()) && sees(ch)
+	})
+}
+
+// ChannelList are the channels that keep reports true for, by position.
+func ChannelList(channels iter.Seq[discord.GuildChannel], keep func(ch discord.GuildChannel) bool) Channels {
 	out := Channels{Channels: []Channel{}}
-	for ch := range c.ChannelsForGuild(guild) {
-		if core.IsThread(ch.Type()) || !sees(ch) {
+	for ch := range channels {
+		if !keep(ch) {
 			continue
 		}
 		w := Channel{ID: ch.ID(), Name: ch.Name(), Type: int(ch.Type()), Position: ch.Position()}
@@ -120,6 +132,20 @@ func ChannelsFor(c ChannelCache, guild snowflake.ID, v webapi.Viewer) Channels {
 	}
 	slices.SortFunc(out.Channels, func(x, y Channel) int {
 		return cmp.Or(cmp.Compare(x.Position, y.Position), cmp.Compare(x.ID, y.ID))
+	})
+	return out
+}
+
+// RolesFor are the cached roles of the server guild but @everyone, highest first.
+func RolesFor(c RoleCache, guild snowflake.ID) Roles {
+	out := Roles{Roles: []Role{}}
+	for r := range c.Roles(guild) {
+		if r.ID != guild {
+			out.Roles = append(out.Roles, Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position})
+		}
+	}
+	slices.SortFunc(out.Roles, func(x, y Role) int {
+		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID))
 	})
 	return out
 }

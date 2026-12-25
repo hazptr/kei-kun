@@ -22,7 +22,7 @@ const PathGroups = "/groups"
 // PathGroup is PATCH: a change to one group (Patch).
 const PathGroup = "/groups/{group}"
 
-// PathChannels is GET: the channel picker (Channels).
+// PathChannels is GET: the channel picker (pickers.Channels), the channels the viewer may see.
 const PathChannels = "/guild/channels"
 
 // PathRoles is GET: the role picker (Roles).
@@ -208,23 +208,6 @@ type Patch struct {
 	BaseVersion int64                     `json:"baseVersion"`
 	Values      map[string]jsontext.Value `json:"values"`
 	Reset       []string                  `json:"reset"`
-}
-
-// Channels is GET /api/m/settings/guild/channels: the server's channels from the bot's cache
-// that the viewer may see (an Admin every one, other staff those they have View Channel on),
-// threads aside, for pickers.
-type Channels struct {
-	Channels []Channel `json:"channels"`
-}
-
-// Channel is one channel.
-type Channel struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Type     int          `json:"type"` // Discord's channel type number
-	Position int          `json:"position"`
-	// ParentID is the channel's category; null for none.
-	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
 }
 
 // Roles is GET /api/m/settings/guild/roles: the server's roles from the bot's cache, for

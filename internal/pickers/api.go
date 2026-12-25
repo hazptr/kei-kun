@@ -2,7 +2,7 @@ package pickers
 
 import "github.com/disgoorg/snowflake/v2"
 
-// The channel picker's answer, shared by the sections whose forms name channels. tygo turns this
+// The channel and role pickers' answers, shared by the sections whose forms name channels or roles. tygo turns this
 // file into web/src/api/gen/pickers.ts (tygo.yaml); it holds only types that go on the wire.
 
 // Channels are the channels a viewer may pick, by position.
@@ -18,4 +18,17 @@ type Channel struct {
 	Position int          `json:"position"`
 	// ParentID is the channel's category; null for none.
 	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
+}
+
+// Roles are the server's roles but @everyone, highest first.
+type Roles struct {
+	Roles []Role `json:"roles"`
+}
+
+// Role is one role.
+type Role struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Color    int          `json:"color"` // RGB; 0 is none
+	Position int          `json:"position"`
 }

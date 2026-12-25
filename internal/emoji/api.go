@@ -2,6 +2,8 @@ package emoji
 
 import (
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/pickers"
 )
 
 // The Emoji section's API (ADR 0022 §7): paths and wire types. tygo turns this file into
@@ -252,18 +254,10 @@ type DeleteResults struct {
 	Results []DeleteResult `json:"results"`
 }
 
-// Role is one of the server's roles.
-type Role struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Color    int          `json:"color"`
-	Position int          `json:"position"`
-}
-
 // Roles is GET /emoji/roles: the roles an emoji's roles may add (not @everyone, an
 // integration's, a bot's or a subscription role), and the other cached roles an emoji may
 // already hold, which keep but can't be added; each highest first.
 type Roles struct {
-	Roles []Role `json:"roles"`
-	Fixed []Role `json:"fixed"`
+	Roles []pickers.Role `json:"roles"`
+	Fixed []pickers.Role `json:"fixed"`
 }

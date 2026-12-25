@@ -1,14 +1,13 @@
 package emoji
 
 import (
-	"cmp"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -107,21 +106,14 @@ func hasRepeat(ids []snowflake.ID) bool {
 // getRoles answers GET /emoji/roles: the cached roles an emoji's roles may add, and the others
 // but @everyone (an emoji may hold them; they keep but can't be added), each highest first.
 func (m *Module) getRoles(*http.Request) (Roles, error) {
-	out := Roles{Roles: []Role{}, Fixed: []Role{}}
-	for r := range m.caches.Roles(m.guild) {
-		if r.ID == m.guild {
-			continue
-		}
-		role := Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position}
-		if addableRole(m.guild, r) {
-			out.Roles = append(out.Roles, role)
+	out := Roles{Roles: []pickers.Role{}, Fixed: []pickers.Role{}}
+	for _, w := range pickers.RolesFor(m.caches, m.guild).Roles {
+		if r, ok := m.caches.Role(m.guild, w.ID); ok && addableRole(m.guild, r) {
+			out.Roles = append(out.Roles, w)
 		} else {
-			out.Fixed = append(out.Fixed, role)
+			out.Fixed = append(out.Fixed, w)
 		}
 	}
-	byRank := func(x, y Role) int { return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID)) }
-	slices.SortFunc(out.Roles, byRank)
-	slices.SortFunc(out.Fixed, byRank)
 	return out, nil
 }
 

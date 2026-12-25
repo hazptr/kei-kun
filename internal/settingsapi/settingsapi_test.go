@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -999,19 +1000,19 @@ func TestChannelsRoles(t *testing.T) {
 	staff, admin := viewers()
 	a := newAPI(t, english(t))
 	parent := snowflake.ID(10)
-	category := settingsapi.Channel{ID: 10, Name: "Text", Type: int(discord.ChannelTypeGuildCategory), Position: 0}
-	rules := settingsapi.Channel{ID: 11, Name: "rules", Type: int(discord.ChannelTypeGuildText), Position: 1, ParentID: &parent}
-	general := settingsapi.Channel{ID: 12, Name: "general", Type: int(discord.ChannelTypeGuildText), Position: 2, ParentID: &parent}
+	category := pickers.Channel{ID: 10, Name: "Text", Type: int(discord.ChannelTypeGuildCategory), Position: 0}
+	rules := pickers.Channel{ID: 11, Name: "rules", Type: int(discord.ChannelTypeGuildText), Position: 1, ParentID: &parent}
+	general := pickers.Channel{ID: 12, Name: "general", Type: int(discord.ChannelTypeGuildText), Position: 2, ParentID: &parent}
 	for _, tt := range []struct {
 		v    webapi.Viewer
-		want []settingsapi.Channel
+		want []pickers.Channel
 	}{
-		{admin, []settingsapi.Channel{category, rules, general}},
-		{staff, []settingsapi.Channel{category, general}},                                    // no View Channel on rules
-		{viewer(999, nil, 0, settingsapi.CapView), []settingsapi.Channel{category, general}}, // no roles: @everyone's view
+		{admin, []pickers.Channel{category, rules, general}},
+		{staff, []pickers.Channel{category, general}},                                    // no View Channel on rules
+		{viewer(999, nil, 0, settingsapi.CapView), []pickers.Channel{category, general}}, // no roles: @everyone's view
 	} {
 		rec, _ := call(t, a, tt.v, http.MethodGet, settingsapi.PathChannels, "", "")
-		if chs := decode[settingsapi.Channels](t, rec).Channels; !reflect.DeepEqual(chs, tt.want) {
+		if chs := decode[pickers.Channels](t, rec).Channels; !reflect.DeepEqual(chs, tt.want) {
 			t.Errorf("viewer %d: channels = %+v, want %+v", tt.v.UserID, chs, tt.want)
 		}
 		if tt.v.Admin && !strings.Contains(rec.Body.String(), `"parentId":null`) {

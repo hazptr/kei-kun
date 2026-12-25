@@ -16,7 +16,9 @@ import (
 // PathMessages is GET: the deleted and edited messages (Messages).
 const PathMessages = "/messages"
 
-// PathChannels is GET: the logged channels, for the channel filter (Channels).
+// PathChannels is GET: the server's text, announcement and forum channels from the bot's cache
+// whose messages are logged (log channels and ignored channels left out), for the channel filter
+// (pickers.Channels). Every staff member sees every logged channel (ADR 0013 §4).
 const PathChannels = "/channels"
 
 // CodeRangeTooLong refuses a date range longer than message_log_ttl, or than MaxTextRangeDays
@@ -126,23 +128,6 @@ const PathRemoveFile = "/files/{attachment}/remove"
 // FileRemoved is the answer to PathRemoveFile.
 type FileRemoved struct {
 	Copies int64 `json:"copies"` // how many posted files shared it
-}
-
-// Channels is GET /api/m/modlog/channels: the server's text, announcement and forum channels
-// from the bot's cache whose messages are logged (log channels and ignored channels left out),
-// by position. Every staff member sees every logged channel (ADR 0013 §4).
-type Channels struct {
-	Channels []Channel `json:"channels"`
-}
-
-// Channel is one logged channel.
-type Channel struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Type     int          `json:"type"` // Discord's channel type number
-	Position int          `json:"position"`
-	// ParentID is the channel's category; null for none.
-	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
 }
 
 // PathPerson is GET: one person's profile and member history ({id}: their user ID), Profile; 404

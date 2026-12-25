@@ -26,7 +26,7 @@ const (
 	PathAliases = "/tags/{id}/aliases"
 	// PathAlias removes the alias {name} from the tag (DELETE), answered with the Tag.
 	PathAlias = "/tags/{id}/aliases/{name}"
-	// PathRoles is GET: the roles a tag's allowed roles may name (Roles).
+	// PathRoles is GET: the roles a tag's allowed roles may name (pickers.Roles).
 	PathRoles = "/roles"
 	// PathImport imports a tags file (POST, multipart: ImportFile, ImportFormat, ImportDryRun and
 	// ImportReplace parts), answered with ImportReport; under tags.import.
@@ -152,19 +152,6 @@ type EditTag struct {
 // AddAlias is POST /tags/{id}/aliases.
 type AddAlias struct {
 	Alias string `json:"alias"`
-}
-
-// Roles is GET /roles: the server's roles but @everyone, highest first.
-type Roles struct {
-	Roles []Role `json:"roles"`
-}
-
-// Role is one role of Roles.
-type Role struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Color    int          `json:"color"`
-	Position int          `json:"position"`
 }
 
 // Deleted is DELETE /tags/{id}: the tag removed.
