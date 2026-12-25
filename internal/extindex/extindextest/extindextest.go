@@ -47,17 +47,16 @@ type source struct {
 }
 
 type row struct {
-	Pkg       string           `json:"pkg"`
-	Name      string           `json:"name"`
-	Code      int64            `json:"code"`
-	Version   string           `json:"version"`
-	Langs     []string         `json:"langs"`
-	Content   extindex.Content `json:"content"`
-	APK       string           `json:"apk"`
-	Icon      *string          `json:"icon"`
-	Lib       *string          `json:"lib"`
-	Sources   []source         `json:"sources"`
-	SourceIDs []int64          `json:"source_ids"`
+	Pkg     string           `json:"pkg"`
+	Name    string           `json:"name"`
+	Code    int64            `json:"code"`
+	Version string           `json:"version"`
+	Langs   []string         `json:"langs"`
+	Content extindex.Content `json:"content"`
+	APK     string           `json:"apk"`
+	Icon    *string          `json:"icon"`
+	Lib     *string          `json:"lib"`
+	Sources []source         `json:"sources"`
 	search.Cols
 }
 
@@ -79,14 +78,14 @@ func Store(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, url string, no
 		p := &pkgs[i]
 		r := row{
 			Pkg: p.Pkg, Name: p.Name, Code: p.Code, Version: p.Version, Langs: p.Langs, Content: p.Content, APK: p.APK,
-			Icon: orNil(p.Icon), Lib: orNil(p.Lib), Sources: make([]source, len(p.Sources)), SourceIDs: make([]int64, len(p.Sources)),
+			Icon: orNil(p.Icon), Lib: orNil(p.Lib), Sources: make([]source, len(p.Sources)),
 		}
 		if r.Langs == nil {
 			r.Langs = []string{}
 		}
 		names := make([]string, len(p.Sources))
 		for j, s := range p.Sources {
-			r.Sources[j], r.SourceIDs[j], names[j] = source(s), s.ID, s.Name
+			r.Sources[j], names[j] = source(s), s.Name
 		}
 		r.Cols = search.NewCols(p.Name, p.Pkg, names)
 		rows[i] = r

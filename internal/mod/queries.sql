@@ -49,7 +49,7 @@ SET case_id = sqlc.arg(case_id)::bigint, run_at = sqlc.arg(new_run_at)::timestam
 WHERE id = sqlc.arg(id) AND state = 'pending' AND run_at = sqlc.arg(run_at);
 
 -- name: EndUnban :execrows
-UPDATE scheduled_actions SET state = sqlc.arg(state), finished_at = sqlc.arg(now)::timestamptz
+UPDATE scheduled_actions SET state = sqlc.arg(state)
 WHERE id = sqlc.arg(id) AND state = 'pending' AND run_at = sqlc.arg(run_at);
 
 -- name: StartUnban :execrows

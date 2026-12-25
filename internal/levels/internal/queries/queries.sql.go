@@ -11,16 +11,13 @@ import (
 )
 
 const addXP = `-- name: AddXP :many
-INSERT INTO xp AS x (guild_id, user_id, xp, messages, last_award_at)
+INSERT INTO xp AS x (guild_id, user_id, xp, messages)
 SELECT $1::bigint, u.user_id, LEAST(($2::bigint[])[u.n], $3::bigint),
-       ($4::bigint[])[u.n],
-       CASE WHEN ($5::bigint[])[u.n] = 0 THEN NULL
-            ELSE to_timestamp(($5::bigint[])[u.n] / 1000.0) END
-FROM unnest($6::bigint[]) WITH ORDINALITY AS u (user_id, n)
+       ($4::bigint[])[u.n]
+FROM unnest($5::bigint[]) WITH ORDINALITY AS u (user_id, n)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET xp            = LEAST(x.xp + EXCLUDED.xp, $3::bigint),
-    messages      = x.messages + EXCLUDED.messages,
-    last_award_at = GREATEST(x.last_award_at, EXCLUDED.last_award_at)
+SET xp       = LEAST(x.xp + EXCLUDED.xp, $3::bigint),
+    messages = x.messages + EXCLUDED.messages
 RETURNING x.user_id, x.xp
 `
 
@@ -29,7 +26,6 @@ type AddXPParams struct {
 	Xps     []int64
 	MaxXp   int64
 	Msgs    []int64
-	LastMs  []int64
 	UserIds []int64
 }
 
@@ -38,16 +34,14 @@ type AddXPRow struct {
 	Xp     int64
 }
 
-// One batch's rows, sorted by user_id: each member's XP, capped at max_xp, messages and last award
-// (unix milliseconds, 0: none in memory) added to their row. Returns each member's new XP, from
-// which the flush finds the level-ups.
+// One batch's rows, sorted by user_id: each member's XP, capped at max_xp, and messages added
+// to their row. Returns each member's new XP, from which the flush finds the level-ups.
 func (q *Queries) AddXP(ctx context.Context, db DBTX, arg AddXPParams) ([]AddXPRow, error) {
 	rows, err := db.Query(ctx, addXP,
 		arg.GuildID,
 		arg.Xps,
 		arg.MaxXp,
 		arg.Msgs,
-		arg.LastMs,
 		arg.UserIds,
 	)
 	if err != nil {
@@ -1198,7 +1192,7 @@ func (q *Queries) Rejoin(ctx context.Context, db DBTX, arg RejoinParams) (int64,
 
 const removeCardImage = `-- name: RemoveCardImage :execrows
 UPDATE level_cards
-SET image = NULL, image_rev = image_rev + 1, updated_at = now(),
+SET image = NULL, image_rev = image_rev + 1,
     background = CASE WHEN background = 'custom' THEN $2::text ELSE background END
 WHERE guild_id = $1 AND image IS NOT NULL
 `
@@ -1333,7 +1327,7 @@ func (q *Queries) Rewards(ctx context.Context, db DBTX, guildID int64) ([]Reward
 const saveCardImage = `-- name: SaveCardImage :exec
 INSERT INTO level_cards AS c (guild_id, accent, background, image, image_rev) VALUES ($1, $2, $3, $4, 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET image = EXCLUDED.image, image_rev = c.image_rev + 1, updated_at = now()
+SET image = EXCLUDED.image, image_rev = c.image_rev + 1
 `
 
 type SaveCardImageParams struct {
@@ -1358,7 +1352,7 @@ const saveCardLook = `-- name: SaveCardLook :execrows
 INSERT INTO level_cards AS c (guild_id, accent, background, version)
 VALUES ($1, $2, $3, 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1, updated_at = now()
+SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1
 WHERE c.version = $4::bigint
 `
 
@@ -1385,7 +1379,7 @@ func (q *Queries) SaveCardLook(ctx context.Context, db DBTX, arg SaveCardLookPar
 }
 
 const saveCustomCardLook = `-- name: SaveCustomCardLook :execrows
-UPDATE level_cards SET accent = $1, background = 'custom', version = version + 1, updated_at = now()
+UPDATE level_cards SET accent = $1, background = 'custom', version = version + 1
 WHERE guild_id = $2 AND image IS NOT NULL AND version = $3::bigint
 `
 

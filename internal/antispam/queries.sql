@@ -1,7 +1,7 @@
 -- name: RecordHoneypotHit :exec
-INSERT INTO honeypot_hits (guild_id, user_id, user_tag, channel_id, message_id, content, attachments,
+INSERT INTO honeypot_hits (guild_id, user_id, user_tag, content, attachments,
                            action, shadow, error, case_id, app_id, delete_error)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: HoneypotNotice :one
 SELECT channel_id, message_id, card FROM honeypot_notice WHERE guild_id = $1;
@@ -10,7 +10,7 @@ SELECT channel_id, message_id, card FROM honeypot_notice WHERE guild_id = $1;
 INSERT INTO honeypot_notice (guild_id, channel_id, message_id, card)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, message_id = excluded.message_id,
-                                     card = excluded.card, updated_at = now();
+                                     card = excluded.card;
 
 -- name: HoneypotBans :one
 -- The hits whose ban went through: a failed ban has an error and no case, a softban whose unban

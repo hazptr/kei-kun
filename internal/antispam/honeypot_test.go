@@ -156,8 +156,7 @@ func TestHoneypot(t *testing.T) {
 					errText = &tt.wantError
 				}
 				wantHits = append(wantHits, hitRow{
-					GuildID: int64(guildID), UserID: int64(userID), UserTag: username, ChannelID: int64(honeypotCh),
-					MessageID: int64(m.ID), Content: spamText, Attachments: "[]", Action: string(action),
+					GuildID: int64(guildID), UserID: int64(userID), UserTag: username, Content: spamText, Attachments: "[]", Action: string(action),
 					Shadow: tt.shadow, Error: errText, CaseID: caseID,
 				})
 			}

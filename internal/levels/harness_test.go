@@ -69,7 +69,6 @@ type fakeDB struct {
 	seq     int64
 	xp      map[snowflake.ID]int64
 	msgs    map[snowflake.ID]int64
-	last    map[snowflake.ID]int64
 	landed  []int64 // the batches committed, in order
 	txs     int     // transactions begun
 	faults  []fault
@@ -91,7 +90,7 @@ type fakeSync struct {
 
 func newFakeDB() *fakeDB {
 	return &fakeDB{
-		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{}, last: map[snowflake.ID]int64{},
+		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{},
 		syncs: map[snowflake.ID]*fakeSync{},
 	}
 }
@@ -158,7 +157,6 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 	for _, r := range tx.rows {
 		f.xp[r.user] = min(f.xp[r.user]+int64(r.xp), MaxXP)
 		f.msgs[r.user] += int64(r.msgs)
-		f.last[r.user] = max(f.last[r.user], r.last)
 	}
 	f.adds += tx.adds
 	f.rowsAdd += len(tx.rows)

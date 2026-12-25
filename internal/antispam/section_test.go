@@ -39,7 +39,7 @@ func TestPageNotice(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	for _, g := range []honeypotHit{{GuildID: guildID, Action: "ban"}, {GuildID: guildID, Action: "ban", Shadow: true}} {
-		g.UserID, g.ChannelID, g.MessageID = 5, honeypotCh, 1
+		g.UserID = 5
 		if err := recordHoneypotHit(t.Context(), pool, g); err != nil {
 			t.Fatal(err)
 		}

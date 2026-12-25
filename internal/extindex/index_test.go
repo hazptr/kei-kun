@@ -35,7 +35,6 @@ func TestParse(t *testing.T) {
 		want Index
 	}{
 		{"v1.json", Index{
-			Format:  1,
 			Entries: 11,
 			Packages: []Package{
 				{
@@ -76,7 +75,6 @@ func TestParse(t *testing.T) {
 			Bad:      BadEntries{Pkg: 3, Code: 2, Duplicate: 1, Source: 2},
 		}},
 		{"v2.json", Index{
-			Format:  2,
 			Name:    "Example Repo",
 			Entries: 5,
 			Packages: []Package{
@@ -102,7 +100,6 @@ func TestParse(t *testing.T) {
 			Bad:      BadEntries{Code: 1, Content: 1},
 		}},
 		{"v1-stub.json", Index{
-			Format:  1,
 			Entries: 2,
 			Packages: []Package{
 				{
@@ -434,7 +431,7 @@ func TestParseV2Empty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse(%q): %v", body, err)
 		}
-		if want := (Index{Format: 2, Name: "Empty"}); !reflect.DeepEqual(idx, want) {
+		if want := (Index{Name: "Empty"}); !reflect.DeepEqual(idx, want) {
 			t.Errorf("Parse(%q) = %+v, want %+v", body, idx, want)
 		}
 	}
@@ -496,7 +493,7 @@ func TestParseHugeSources(t *testing.T) {
 func TestParseV2UnnamedList(t *testing.T) {
 	t.Parallel()
 	idx, err := Parse(strings.NewReader(`{"extensionList": {"extensions": []}}`), indexURL)
-	if err != nil || !reflect.DeepEqual(idx, Index{Format: 2}) {
+	if err != nil || !reflect.DeepEqual(idx, Index{}) {
 		t.Errorf("Parse = %+v, %v; want an empty v2 index", idx, err)
 	}
 }

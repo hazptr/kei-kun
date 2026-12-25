@@ -48,18 +48,17 @@ type ModChannelLock struct {
 }
 
 type ScheduledAction struct {
-	ID         int64
-	GuildID    int64
-	CaseID     *int64
-	Action     string
-	TargetID   int64
-	Payload    []byte
-	RunAt      time.Time
-	CreatedAt  time.Time
-	State      string
-	FinishedAt *time.Time
-	Attempts   int32
-	LastError  *string
-	WakeAt     time.Time
-	StartedAt  *time.Time
+	ID        int64
+	GuildID   int64
+	CaseID    *int64
+	Action    string
+	TargetID  int64
+	Payload   []byte
+	RunAt     time.Time
+	CreatedAt time.Time
+	State     string
+	Attempts  int32
+	LastError *string
+	WakeAt    time.Time
+	StartedAt *time.Time
 }

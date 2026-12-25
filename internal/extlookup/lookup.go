@@ -166,7 +166,6 @@ func interactionTag(l discord.Locale) language.Tag {
 // choiceRow is a package autocomplete offers.
 type choiceRow struct {
 	id       int64
-	url      string
 	rank     int
 	pkg      extindex.Package // Pkg, Name, Version, Code, Langs
 	repoName string           // the index's name, else the URL's host and path
@@ -177,7 +176,7 @@ func choiceRows(found []extindex.Found) []choiceRow {
 	out := make([]choiceRow, len(found))
 	for i := range found {
 		f := &found[i]
-		out[i] = choiceRow{id: f.ID, url: f.Repo.URL, rank: f.Rank, pkg: f.Package, repoName: extindex.ShownRepo(f.Repo)}
+		out[i] = choiceRow{id: f.ID, rank: f.Rank, pkg: f.Package, repoName: extindex.ShownRepo(f.Repo)}
 	}
 	return out
 }

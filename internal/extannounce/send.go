@@ -276,7 +276,7 @@ func (m *Module) sendRow(ctx, budget context.Context, c chanHead, rp extindex.Re
 	case err != nil:
 		return true, m.delay(ctx, c, classifySend(err))
 	}
-	return true, markSent(ctx, m.pool, m.guild, h.ID, m.now(), msg.ID, hasButton(msg, openID(h.ID)))
+	return true, markSent(ctx, m.pool, m.guild, h.ID, m.now(), hasButton(msg, openID(h.ID)))
 }
 
 // message is post p of row id and its changes.md. A partial post has the button to the rest in a

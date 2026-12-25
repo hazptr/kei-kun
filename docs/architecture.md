@@ -700,11 +700,19 @@ migrations, by number:
 | `00069_attachment_files.sql` | `modlog` | `attachment_files` | the copied files, each once by its SHA-256; not in the backup ([operations.md](operations.md#backups)) |
 | `00070_member_events_names.sql` | `modlog` | `member_events` | `names_folded` is never NULL, and the index of the rows without it goes |
 | `00071_filing_reason.sql` | `github` | `github_filings` | no column: the reason `untrusted`, stored until 00068, becomes `not_allowed` |
+| `00072_modlog_unread.sql` | `modlog` | `message_cache`, `attachment_copies` | lose `edited_at` and `fetched_at`, which nothing read; a cached message without its author's name gets the tag |
+| `00073_antispam_unread.sql` | `antispam` | `honeypot_hits`, `honeypot_notice` | lose `channel_id` and `message_id`, and `updated_at` |
+| `00074_levels_unread.sql` | `levels` | `xp`, `level_cards` | lose `last_award_at` and `updated_at` |
+| `00075_extindex_unread.sql` | `extindex` | `extindex_feeds`, `extindex_packages` | lose `checked_at` and `changed_at`, `source_ids` and `updated_at` |
+| `00076_extannounce_unread.sql` | `extannounce` | `extannounce_posts` | loses `message_id` |
+| `00077_binding_unread.sql` | `binding` | `binding` | loses `bound_at`: `binding_log` has it |
+| `00078_mod_unread.sql` | `mod` | `scheduled_actions` | loses `finished_at` |
+| `00079_retired_settings.sql` | `settings` | `guild_settings`, `guild_settings_audit` | no column: the keys no setting has any more go (`shared.staff_roles`, `antispam.exempt_roles` and `shadow`, `levels.enabled` and `exempt_roles`, `github.hint_exempt_roles`, `tags.manager_roles`), revisions by `upgrade` |
 
 Rules the tables carry (the migrations' tests in `internal/db` pin them):
 
 - **Scheduled actions** (`scheduled_actions`): one row per temporary ban, `pending` until it ends as
-  `done` or `cancelled`, with `finished_at` set. A user has at most one pending row (a partial unique
+  `done` or `cancelled`. A user has at most one pending row (a partial unique
   index), so a stale unban never lifts a later ban. How a row is written, looked at and ended:
   [Temporary bans](#temporary-bans).
 - **Tag names** (`tag_names`, key `(guild_id, name)`): a tag's primary name and its aliases share one

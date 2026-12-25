@@ -288,7 +288,6 @@ func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 		Content:      content,
 		Attachments:  atts,
 		CreatedAt:    created,
-		EditedAt:     m.EditedTimestamp,
 	}
 }
 

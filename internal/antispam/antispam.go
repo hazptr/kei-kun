@@ -593,8 +593,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	reason := honeypotReason
 	text, atts := contentOf(m), attachmentsOf(m)
 	hit := honeypotHit{
-		GuildID: guildID, UserID: who.User.ID, UserTag: who.User.Username, ChannelID: m.ChannelID,
-		MessageID: m.ID, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: s.shadow,
+		GuildID: guildID, UserID: who.User.ID, UserTag: who.User.Username, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: s.shadow,
 		App: who.App,
 	}
 	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.String("action", string(act)), slog.Bool("shadow", s.shadow))

@@ -81,7 +81,6 @@ type BadEntries struct {
 
 // Index is a parsed index.
 type Index struct {
-	Format   int    // 1 or 2
 	Name     string // the repository's name (v2), "" for v1
 	Entries  int    // entries read, bad ones included
 	Packages []Package
@@ -120,7 +119,6 @@ func decodeOpts() []json.Options {
 type parser struct {
 	base    *url.URL // the index URL's directory; nil when the index URL isn't absolute https
 	dec     *jsontext.Decoder
-	format  int
 	name    string
 	entries int
 	byPkg   map[string]*Package
@@ -131,12 +129,10 @@ type parser struct {
 func (p *parser) parse() error {
 	switch p.dec.PeekKind() {
 	case '[':
-		p.format = 1
 		if err := p.array(p.v1Entry); err != nil {
 			return err
 		}
 	case '{':
-		p.format = 2
 		if err := p.v2Index(); err != nil {
 			return err
 		}
@@ -447,7 +443,7 @@ func (p *parser) add(pkg Package, rawCode jsontext.Value, knownContent bool) {
 }
 
 func (p *parser) index() Index {
-	idx := Index{Format: p.format, Name: p.name, Entries: p.entries, Bad: p.bad}
+	idx := Index{Name: p.name, Entries: p.entries, Bad: p.bad}
 	for _, pkg := range p.byPkg {
 		idx.Packages = append(idx.Packages, *pkg)
 	}

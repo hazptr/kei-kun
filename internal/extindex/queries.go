@@ -29,8 +29,6 @@ type feed struct {
 	BodyHash   []byte // SHA-256 of the last body stored (applied, or invalid); nil before the first
 	State      feedState
 	SeededAt   *time.Time
-	CheckedAt  *time.Time // last fetch that reached the server
-	ChangedAt  *time.Time // last body applied
 	NextAt     *time.Time // nil: due now
 	Failures   int
 	LastError  string
@@ -85,7 +83,7 @@ func listFeeds(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]feed,
 		r := &rows[i]
 		f := feed{
 			URL: r.Url, Validators: Validators{ETag: r.Etag, LastModified: r.LastModified}, BodyHash: r.BodyHash,
-			State: feedState(r.State), SeededAt: r.SeededAt, CheckedAt: r.CheckedAt, ChangedAt: r.ChangedAt,
+			State: feedState(r.State), SeededAt: r.SeededAt,
 			NextAt: r.NextAt, Failures: int(r.Failures), LastError: r.LastError, RetryAfter: r.RetryAfter, RepoName: r.RepoName,
 			DowngradeHash: r.DowngradeHash, read: r.BodyHash,
 		}
@@ -135,8 +133,8 @@ func updateFeed(ctx context.Context, q queries.DBTX, guild snowflake.ID, f *feed
 	}
 	n, err := queries.New().UpdateFeed(ctx, q, queries.UpdateFeedParams{
 		GuildID: db.ID64(guild), Url: f.URL, Etag: f.Validators.ETag, LastModified: f.Validators.LastModified,
-		BodyHash: f.BodyHash, State: string(f.State), Seed: f.seed, Current: f.current, CheckedAt: f.CheckedAt,
-		ChangedAt: f.ChangedAt, NextAt: f.NextAt, Failures: int32(min(f.Failures, 1<<30)), //nolint:gosec // bounded
+		BodyHash: f.BodyHash, State: string(f.State), Seed: f.seed, Current: f.current,
+		NextAt: f.NextAt, Failures: int32(min(f.Failures, 1<<30)), //nolint:gosec // bounded
 		LastError: f.LastError, LastStatus: status, RetryAfter: f.RetryAfter, RepoName: f.RepoName, DowngradeHash: f.DowngradeHash,
 		BadEntries: bad, OldHash: f.read,
 	})
@@ -186,17 +184,16 @@ func listPackages(ctx context.Context, q queries.DBTX, guild snowflake.ID, url s
 
 // storedRow is a package as StorePackages reads it from its JSON array.
 type storedRow struct {
-	Pkg       string         `json:"pkg"`
-	Name      string         `json:"name"`
-	Code      int64          `json:"code"`
-	Version   string         `json:"version"`
-	Langs     []string       `json:"langs"`
-	Content   Content        `json:"content"`
-	APK       string         `json:"apk"`
-	Icon      *string        `json:"icon"`
-	Lib       *string        `json:"lib"`
-	Sources   []storedSource `json:"sources"`
-	SourceIDs []int64        `json:"source_ids"`
+	Pkg     string         `json:"pkg"`
+	Name    string         `json:"name"`
+	Code    int64          `json:"code"`
+	Version string         `json:"version"`
+	Langs   []string       `json:"langs"`
+	Content Content        `json:"content"`
+	APK     string         `json:"apk"`
+	Icon    *string        `json:"icon"`
+	Lib     *string        `json:"lib"`
+	Sources []storedSource `json:"sources"`
 	search.Cols
 }
 
@@ -214,14 +211,14 @@ func storePackages(ctx context.Context, q queries.DBTX, guild snowflake.ID, url 
 		r := storedRow{
 			Pkg: p.Pkg, Name: p.Name, Code: p.Code, Version: p.Version, Langs: p.Langs, Content: p.Content,
 			APK: p.APK, Icon: orNil(p.Icon), Lib: orNil(p.Lib),
-			Sources: make([]storedSource, len(p.Sources)), SourceIDs: make([]int64, len(p.Sources)),
+			Sources: make([]storedSource, len(p.Sources)),
 		}
 		if r.Langs == nil {
 			r.Langs = []string{}
 		}
 		names := make([]string, len(p.Sources))
 		for j, s := range p.Sources {
-			r.Sources[j], r.SourceIDs[j], names[j] = storedSource(s), s.ID, s.Name
+			r.Sources[j], names[j] = storedSource(s), s.Name
 		}
 		r.Cols = search.NewCols(p.Name, p.Pkg, names)
 		rows[i] = r

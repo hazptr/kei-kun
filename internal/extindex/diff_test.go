@@ -28,7 +28,7 @@ func listed(pkgs ...Package) []Stored {
 
 func tombstone(p Package) Stored { return Stored{Package: p, Removed: true} }
 
-func index(pkgs ...Package) Index { return Index{Format: 2, Packages: pkgs} }
+func index(pkgs ...Package) Index { return Index{Packages: pkgs} }
 
 // lines renders changes one per line: kind, names and versions.
 func lines(changes []Change) []string {

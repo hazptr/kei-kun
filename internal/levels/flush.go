@@ -115,7 +115,7 @@ func (m *Module) flushBuffer(ctx context.Context) ([]levelUp, error) {
 		m.testBeforeTake()
 	}
 	now := m.mono()
-	b := m.buf.take(now.UnixMilli(), m.now().UnixMilli(), m.settings.Current().Cooldown.Milliseconds())
+	b := m.buf.take(now.UnixMilli(), m.settings.Current().Cooldown.Milliseconds())
 	if len(b.rows) == 0 {
 		return nil, nil
 	}
@@ -399,7 +399,7 @@ func (m *Module) Drain(ctx context.Context) error {
 // drain is Drain's write, then the pending leaves are marked. Without the flush state (a flush run
 // still holding it at the cut) it notes the final batch's members alone.
 func (m *Module) drain(ctx context.Context) error {
-	final := m.buf.take(m.mono().UnixMilli(), m.now().UnixMilli(), 0)
+	final := m.buf.take(m.mono().UnixMilli(), 0)
 	if !m.acquire(ctx) {
 		m.noteLost(final)
 		return fmt.Errorf("drain: %w", context.Cause(ctx))

@@ -129,7 +129,7 @@ func TestChangeOps(t *testing.T) {
 		if got := h.change(t, e); got.old != 500 || got.new != c.want || got.created || got.again {
 			t.Errorf("%s %d = %+v, want 500 to %d", c.op, c.amount, got, c.want)
 		}
-		if r, _ := storedXP(t, pool, discordtest.GuildID, user); r.xp != c.want || r.messages != 7 || r.last != nil {
+		if r, _ := storedXP(t, pool, discordtest.GuildID, user); r.xp != c.want || r.messages != 7 {
 			t.Errorf("%s %d: row %+v, want %d XP, 7 messages", c.op, c.amount, r, c.want)
 		}
 		var (

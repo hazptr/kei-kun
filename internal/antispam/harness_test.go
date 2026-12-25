@@ -323,8 +323,6 @@ type hitRow struct {
 	GuildID     int64
 	UserID      int64
 	UserTag     string
-	ChannelID   int64
-	MessageID   int64
 	Content     string
 	Attachments string
 	Action      string
@@ -338,7 +336,7 @@ type hitRow struct {
 func (h *harness) hits(tb testing.TB) []hitRow {
 	tb.Helper()
 	rows, err := h.db.Query(tb.Context(), `
-		SELECT guild_id, user_id, user_tag, channel_id, message_id, content, attachments::text,
+		SELECT guild_id, user_id, user_tag, content, attachments::text,
 		       action, shadow, error, case_id, app_id, delete_error
 		FROM honeypot_hits ORDER BY id`)
 	if err != nil {

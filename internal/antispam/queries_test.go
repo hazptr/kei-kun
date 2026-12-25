@@ -28,13 +28,13 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 	caseID := c.ID
 	atts := []hitAttachment{{ID: 4, Filename: "x.png", URL: "https://cdn/x.png", Size: 3}}
 	if err = recordHoneypotHit(ctx, pool, honeypotHit{
-		GuildID: 1, UserID: 5, UserTag: "spammer", ChannelID: 2, MessageID: 3,
+		GuildID: 1, UserID: 5, UserTag: "spammer",
 		Content: "buy now", Attachments: atts, Action: "ban", CaseID: caseID,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err = recordHoneypotHit(ctx, pool, honeypotHit{
-		GuildID: 1, UserID: 5, ChannelID: 2, MessageID: 4,
+		GuildID: 1, UserID: 5,
 		Action: "softban", Shadow: true, Error: "403 Missing Permissions",
 	}); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 		caseID               *int64
 	}
 	rows, err := pool.Query(ctx, `SELECT user_tag, content, action, attachments, shadow, error, case_id
-		FROM honeypot_hits WHERE guild_id = 1 AND user_id = 5 ORDER BY message_id`)
+		FROM honeypot_hits WHERE guild_id = 1 AND user_id = 5 ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 	}
 
 	if err := recordHoneypotHit(ctx, pool, honeypotHit{
-		GuildID: 1, UserID: 5, ChannelID: 2, MessageID: 5,
+		GuildID: 1, UserID: 5,
 		Action: "timeout",
 	}); err == nil {
 		t.Error("action outside ban/softban: want a check constraint error")
@@ -163,7 +163,7 @@ func TestQueryHoneypotBans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, h := range []honeypotHit{
+	for _, h := range []honeypotHit{
 		{GuildID: 1, Action: "ban", CaseID: c.ID},
 		{GuildID: 1, Action: "softban"},
 		{GuildID: 1, Action: "ban", CaseID: c.ID, Error: "lift ban: 500"},
@@ -171,7 +171,7 @@ func TestQueryHoneypotBans(t *testing.T) {
 		{GuildID: 1, Action: "ban", Shadow: true},
 		{GuildID: 9, Action: "ban"},
 	} {
-		h.UserID, h.ChannelID, h.MessageID = 5, 2, snowflake.ID(i+1)
+		h.UserID = 5
 		if err := recordHoneypotHit(ctx, pool, h); err != nil {
 			t.Fatal(err)
 		}

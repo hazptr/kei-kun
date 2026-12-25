@@ -70,7 +70,7 @@ SELECT url, diff FROM extannounce_posts WHERE guild_id = $1 AND id = $2;
 -- name: MarkPostSent :exec
 -- The diff stays only for a message whose button lists it: emptied, the row keeps only its IDs.
 UPDATE extannounce_posts
-SET sent_at = sqlc.arg(at)::timestamptz, message_id = sqlc.arg(message_id)::bigint, last_error = '',
+SET sent_at = sqlc.arg(at)::timestamptz, last_error = '',
     wait_channel = NULL, diff = CASE WHEN sqlc.arg(keep_diff)::boolean THEN diff ELSE '{}'::jsonb END
 WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL;
 

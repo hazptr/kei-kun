@@ -152,8 +152,8 @@ func moveUnban(ctx context.Context, q db.DBTX, u unban, runAt time.Time, caseID 
 }
 
 // endUnban ends u as state.
-func endUnban(ctx context.Context, q db.DBTX, u unban, state string, now time.Time) error {
-	n, err := queries.New().EndUnban(ctx, q, queries.EndUnbanParams{ID: u.id, RunAt: u.runAt, State: state, Now: now})
+func endUnban(ctx context.Context, q db.DBTX, u unban, state string) error {
+	n, err := queries.New().EndUnban(ctx, q, queries.EndUnbanParams{ID: u.id, RunAt: u.runAt, State: state})
 	return changedOne(n, err, "end", u)
 }
 

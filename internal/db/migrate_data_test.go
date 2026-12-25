@@ -81,3 +81,40 @@ func TestMigrateFilingReason(t *testing.T) {
 			wantText(t, pool, `SELECT string_agg(reason, ',' ORDER BY number) FROM github_filings`, "not_allowed,offline,")
 		})
 }
+
+// TestMigrateModlogNames (00072): a message cached without its author's name gets the tag; another keeps its name.
+func TestMigrateModlogNames(t *testing.T) {
+	t.Parallel()
+	testDataMigration(t, 72, `
+		INSERT INTO message_cache (message_id, guild_id, channel_id, author_id, author_tag, author_name, author_bot, content, created_at) VALUES
+			(1, 1, 2, 3, 'anna', '', false, 'a', now()),
+			(2, 1, 2, 3, 'anna', 'Anna', false, 'b', now())`,
+		func(t *testing.T, pool *pgxpool.Pool) {
+			t.Helper()
+			wantText(t, pool, `SELECT string_agg(author_name, ',' ORDER BY message_id) FROM message_cache`, "anna,Anna")
+		})
+}
+
+// TestMigrateRetiredSettings (00079): a group loses its retired keys in one revision by upgrade; a key of the
+// same name in another group stays, and a group without a retired key gets no revision.
+func TestMigrateRetiredSettings(t *testing.T) {
+	t.Parallel()
+	testDataMigration(t, 79, `
+		INSERT INTO guild_settings (guild_id, grp, value, version, updated_by) VALUES
+			(1, 'antispam', '{"exempt_roles": ["5"], "shadow": true, "window": "10s"}', 3, 9),
+			(1, 'levels', '{"min_xp": 15}', 2, 9),
+			(1, 'modlog', '{"shadow": true}', 1, NULL),
+			(2, 'shared', '{"staff_roles": ["5"]}', 1, NULL);
+		INSERT INTO guild_settings_audit (guild_id, grp, version, value, actor_id, via) VALUES
+			(1, 'antispam', 3, '{"exempt_roles": ["5"], "shadow": true, "window": "10s"}', 9, 'dashboard')`,
+		func(t *testing.T, pool *pgxpool.Pool) {
+			t.Helper()
+			wantText(t, pool, `SELECT string_agg(concat_ws(' ', guild_id, grp, version, value, updated_by), '; ' ORDER BY guild_id, grp)
+				FROM guild_settings`,
+				`1 antispam 4 {"window": "10s"}; 1 levels 2 {"min_xp": 15} 9; 1 modlog 1 {"shadow": true}; 2 shared 2 {}`)
+			wantText(t, pool, `SELECT string_agg(concat_ws(' ', guild_id, grp, version, value, actor_id, via), '; ' ORDER BY guild_id, grp, version)
+				FROM guild_settings_audit`,
+				`1 antispam 3 {"shadow": true, "window": "10s", "exempt_roles": ["5"]} 9 dashboard; `+
+					`1 antispam 4 {"window": "10s"} upgrade; 2 shared 2 {} upgrade`)
+		})
+}

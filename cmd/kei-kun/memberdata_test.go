@@ -74,17 +74,17 @@ func memberRows() []memberRow {
 		{table: "github_mentions", sql: `(guild_id, repo, number, channel_id, created_at, mentioned_at, pinged_id) VALUES ({k}, 'a/b', {k}, 5, now(), now(), {id})`},
 		{table: "github_asks", sql: `(guild_id, repo, number, channel_id, message_id, hint, asker_id, asked_at) VALUES ({k}, 'a/b', {k}, 5, {k}, false, {id}, now())`},
 		{table: "github_hint_dismissals", sql: `(guild_id, thread_id, dismissed_at, dismissed_by) VALUES ({g}, {k}, now(), {id})`},
-		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, channel_id, message_id, content, attachments, action, shadow)
-			VALUES ({g}, {id}, '{name}', 5, {k}, 'by {name}', '[]', 'ban', false)`, stays: []string{"user_id", "user_tag", "content"}},
+		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, content, attachments, action, shadow)
+			VALUES ({g}, {id}, '{name}', 'by {name}', '[]', 'ban', false)`, stays: []string{"user_id", "user_tag", "content"}},
 		// The temporary ban in force keeps its case and its end, whatever is ticked.
 		{
 			table: "cases", sql: `(id, guild_id, number, action, target_id, moderator_id, reason, active, expires_at) VALUES
 			({k}1, {g}, {k}1, 'warn', {id}, 7, '{name}', false, NULL), ({k}3, {g}, {k}3, 'ban', {id}, 7, 'a later ban', false, NULL), ({k}2, {g}, {k}2, 'tempban', {id}, 7, 'a reason', true, now() + interval '1 day')`,
 			stays: []string{"target_id", "reason"}, staysAll: []string{"target_id"},
 		},
-		{table: "scheduled_actions", sql: `(guild_id, case_id, action, target_id, run_at, wake_at, state, finished_at) VALUES
-			({g}, {k}2, 'unban', {id}, now() + interval '1 day', now() + interval '1 day', 'pending', NULL),
-			({g}, {k}1, 'unban', {id}, now(), now(), 'done', now())`, stays: []string{"target_id"}, staysAll: []string{"target_id"}},
+		{table: "scheduled_actions", sql: `(guild_id, case_id, action, target_id, run_at, wake_at, state) VALUES
+			({g}, {k}2, 'unban', {id}, now() + interval '1 day', now() + interval '1 day', 'pending'),
+			({g}, {k}1, 'unban', {id}, now(), now(), 'done')`, stays: []string{"target_id"}, staysAll: []string{"target_id"}},
 		{table: "mod_channel_actions", sql: `(guild_id, channel_id, action, moderator_id, source, state, finished_at, details) VALUES
 			({g}, 5, 'purge', 7, 'bot', 'done', now(), '{"purge": {"asked": 2, "filters": {"count": 2, "member": "{id}", "contains": "{name}"}}}')`},
 	}, staffRows()...)

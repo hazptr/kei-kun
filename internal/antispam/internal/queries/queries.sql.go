@@ -130,17 +130,15 @@ func (q *Queries) HoneypotNotice(ctx context.Context, db DBTX, guildID int64) (H
 }
 
 const recordHoneypotHit = `-- name: RecordHoneypotHit :exec
-INSERT INTO honeypot_hits (guild_id, user_id, user_tag, channel_id, message_id, content, attachments,
+INSERT INTO honeypot_hits (guild_id, user_id, user_tag, content, attachments,
                            action, shadow, error, case_id, app_id, delete_error)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type RecordHoneypotHitParams struct {
 	GuildID     int64
 	UserID      int64
 	UserTag     string
-	ChannelID   int64
-	MessageID   int64
 	Content     string
 	Attachments []byte
 	Action      string
@@ -156,8 +154,6 @@ func (q *Queries) RecordHoneypotHit(ctx context.Context, db DBTX, arg RecordHone
 		arg.GuildID,
 		arg.UserID,
 		arg.UserTag,
-		arg.ChannelID,
-		arg.MessageID,
 		arg.Content,
 		arg.Attachments,
 		arg.Action,
@@ -174,7 +170,7 @@ const saveHoneypotNotice = `-- name: SaveHoneypotNotice :exec
 INSERT INTO honeypot_notice (guild_id, channel_id, message_id, card)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, message_id = excluded.message_id,
-                                     card = excluded.card, updated_at = now()
+                                     card = excluded.card
 `
 
 type SaveHoneypotNoticeParams struct {

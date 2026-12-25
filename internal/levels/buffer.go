@@ -30,7 +30,6 @@ func (e *entry) unsaved() bool { return e.xp != 0 || e.msgs != 0 }
 // row is one member's counts in a batch.
 type row struct {
 	user snowflake.ID
-	last int64 // the last award, unix milliseconds (wall clock); 0: none
 	ch   snowflake.ID
 	xp   int32
 	msgs int32
@@ -106,9 +105,8 @@ func addSat(a, d int32) int32 {
 
 // take moves every entry's unsaved counts into a batch sorted by user, zeroing them in the map,
 // after evicting the entries with nothing unsaved whose cooldown (ms) has passed at now (steady
-// ms). wall is the wall clock at now (unix ms): a row's last award is converted to it. It returns
-// a batch with no rows when nothing is unsaved. The sort runs after the lock is released.
-func (b *buffer) take(now, wall, cooldown int64) *batch {
+// ms). It returns a batch with no rows when nothing is unsaved. The sort runs after the lock is released.
+func (b *buffer) take(now, cooldown int64) *batch {
 	b.mu.Lock()
 	n := 0
 	for user, e := range b.m {
@@ -124,7 +122,7 @@ func (b *buffer) take(now, wall, cooldown int64) *batch {
 		if !e.unsaved() {
 			continue
 		}
-		out.rows = append(out.rows, row{user: user, last: wall - (now - e.last), ch: e.ch, xp: e.xp, msgs: e.msgs})
+		out.rows = append(out.rows, row{user: user, ch: e.ch, xp: e.xp, msgs: e.msgs})
 		e.xp, e.msgs = 0, 0
 		b.m[user] = e
 	}

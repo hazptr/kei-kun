@@ -233,7 +233,6 @@ func (s *Service) check(ctx, budget context.Context, r repo, f *feed, interval t
 // unchanged records a 304, or a 200 whose body is the stored one (its validators v stored).
 // While the stored body is invalid, the state, the failures and the backoff stay.
 func (s *Service) unchanged(ctx context.Context, f *feed, v *Validators, interval time.Duration, now time.Time) {
-	f.CheckedAt = &now
 	f.DowngradeHash = nil
 	if v != nil {
 		f.Validators = *v
@@ -261,7 +260,7 @@ func (s *Service) changed(ctx context.Context, r repo, f *feed, got *Fetched, in
 		idx, perr = Parse(bytes.NewReader(got.Body), r.url)
 	}
 	if perr != nil {
-		f.Validators, f.BodyHash, f.State, f.CheckedAt = got.Validators, got.Hash[:], stateInvalid, &now
+		f.Validators, f.BodyHash, f.State = got.Validators, got.Hash[:], stateInvalid
 		s.failed(ctx, f, failure{reason: invalidReason + ": " + perr.Error(), newBody: true}, interval, now)
 		return updateFeed(ctx, s.pool, s.guild, f)
 	}
@@ -276,7 +275,7 @@ func (s *Service) changed(ctx context.Context, r repo, f *feed, got *Fetched, in
 	if d.Wait && !bytes.Equal(f.DowngradeHash, got.Hash[:]) {
 		// Held for one poll: the validators stay, so the next poll fetches the body again.
 		s.log.InfoContext(ctx, "downgrade held", slog.String("url", f.URL))
-		f.DowngradeHash, f.CheckedAt = got.Hash[:], &now
+		f.DowngradeHash = got.Hash[:]
 		if f.State == stateOK {
 			s.recovered(ctx, f)
 		}
@@ -328,7 +327,6 @@ func (s *Service) seed(ctx context.Context, f *feed, idx *Index, got *Fetched, i
 // stored sets f to an applied body: its validators, hash and index fields, the state ok.
 func (s *Service) stored(ctx context.Context, f *feed, idx *Index, got *Fetched, interval time.Duration, now time.Time) {
 	f.Validators, f.BodyHash, f.State = got.Validators, got.Hash[:], stateOK
-	f.CheckedAt, f.ChangedAt = &now, &now
 	f.RepoName, f.Bad, f.DowngradeHash = idx.Name, newStoredBad(idx), nil
 	f.current = true
 	s.recovered(ctx, f)

@@ -137,15 +137,14 @@ type postRow struct {
 	lastError string
 	nextAt    time.Time
 	sentAt    *time.Time
-	messageID *int64
 }
 
 // row reads outbox row id; false when it is gone.
 func (h *harness) row(id int64) (postRow, bool) {
 	h.t.Helper()
 	var r postRow
-	err := h.pool.QueryRow(h.ctx, `SELECT attempts, last_error, next_at, sent_at, message_id FROM extannounce_posts WHERE id = $1`, id).
-		Scan(&r.attempts, &r.lastError, &r.nextAt, &r.sentAt, &r.messageID)
+	err := h.pool.QueryRow(h.ctx, `SELECT attempts, last_error, next_at, sent_at FROM extannounce_posts WHERE id = $1`, id).
+		Scan(&r.attempts, &r.lastError, &r.nextAt, &r.sentAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return postRow{}, false
 	}
@@ -252,7 +251,7 @@ func TestSendMessage(t *testing.T) {
 		t.Errorf("message = %+v", mc)
 	}
 	r, ok := h.row(id)
-	if !ok || r.sentAt == nil || !r.sentAt.Equal(h.clock.t) || r.messageID == nil || *r.messageID != int64(sent[0].id) {
+	if !ok || r.sentAt == nil || !r.sentAt.Equal(h.clock.t) {
 		t.Errorf("row = %+v", r)
 	}
 	// Sent rows aren't sent again.
@@ -301,7 +300,7 @@ func TestSendCrashAfterAnswer(t *testing.T) {
 	h.poll(time.Minute)
 	sent := h.dc.sent()
 	r, _ := h.row(id)
-	if len(sent) != 1 || h.dc.callCount() != 2 || r.sentAt == nil || r.messageID == nil || *r.messageID != int64(sent[0].id) {
+	if len(sent) != 1 || h.dc.callCount() != 2 || r.sentAt == nil {
 		t.Errorf("%d messages, %d calls, row %+v", len(sent), h.dc.callCount(), r)
 	}
 }

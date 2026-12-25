@@ -1,11 +1,10 @@
 -- name: UpsertMessage :exec
 INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
-                           author_avatar, author_bot, content, attachments, created_at, edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                           author_avatar, author_bot, content, attachments, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (message_id) DO UPDATE SET
     content = EXCLUDED.content,
     attachments = EXCLUDED.attachments,
-    edited_at = EXCLUDED.edited_at,
     author_tag = EXCLUDED.author_tag,
     author_name = EXCLUDED.author_name,
     author_avatar = EXCLUDED.author_avatar,
@@ -19,20 +18,18 @@ ON CONFLICT (message_id) DO UPDATE SET
 -- copied is DeleteMessage's.
 WITH old AS (
     SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-           author_bot, content, attachments, created_at, edited_at
+           author_bot, content, attachments, created_at
     FROM message_cache
     WHERE message_cache.message_id = sqlc.arg(message_id)
 ), up AS (
     INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
-                               author_avatar, author_bot, content, attachments, created_at, edited_at)
+                               author_avatar, author_bot, content, attachments, created_at)
     VALUES (sqlc.arg(message_id), sqlc.arg(guild_id), sqlc.arg(channel_id), sqlc.narg(parent_id),
             sqlc.arg(author_id), sqlc.arg(author_tag), sqlc.arg(author_name), sqlc.narg(author_avatar),
-            sqlc.arg(author_bot), sqlc.arg(content), sqlc.arg(attachments), sqlc.arg(created_at),
-            sqlc.narg(edited_at))
+            sqlc.arg(author_bot), sqlc.arg(content), sqlc.arg(attachments), sqlc.arg(created_at))
     ON CONFLICT (message_id) DO UPDATE SET
         content = EXCLUDED.content,
         attachments = EXCLUDED.attachments,
-        edited_at = EXCLUDED.edited_at,
         author_tag = EXCLUDED.author_tag,
         author_name = EXCLUDED.author_name,
         author_avatar = EXCLUDED.author_avatar,
@@ -55,7 +52,7 @@ WITH old AS (
     WHERE sqlc.arg(record)::boolean AND sqlc.arg(fresh)::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at,
+       author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old;
 
@@ -68,7 +65,7 @@ WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = sqlc.arg(message_id)
     RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-              author_bot, content, attachments, created_at, edited_at
+              author_bot, content, attachments, created_at
 ), logged AS (
     INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
                              author_avatar, cached, content, attachments, sent_at)
@@ -85,7 +82,7 @@ WITH gone AS (
     WHERE sqlc.arg(record)::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at,
+       author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone;
 
@@ -97,7 +94,7 @@ WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = ANY(sqlc.arg(ids)::bigint[])
     RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-              author_bot, content, attachments, created_at, edited_at
+              author_bot, content, attachments, created_at
 ), logged AS (
     INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
                              author_avatar, cached, bulk, content, attachments, sent_at)
@@ -115,7 +112,7 @@ WITH gone AS (
     WHERE sqlc.arg(record)::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at, false::boolean AS copied
+       author_bot, content, attachments, created_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id;
 

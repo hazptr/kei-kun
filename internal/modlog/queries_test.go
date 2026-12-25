@@ -40,13 +40,13 @@ func TestQueryUpsertAndDelete(t *testing.T) {
 	if err := upsertMessage(ctx, pool, m); err != nil {
 		t.Fatal(err)
 	}
-	// A repeated create replaces content, attachments, edited_at and the author's names, and
+	// A repeated create replaces content, attachments and the author's names, and
 	// nothing else.
 	edited := ts(time.Now())
 	upd := m
 	upd.ChannelID, upd.ParentID, upd.AuthorID, upd.AuthorBot, upd.CreatedAt = 20, 0, 30, false, edited
 	upd.AuthorTag, upd.AuthorName, upd.AuthorAvatar = "after", "After", ""
-	upd.Content, upd.Attachments, upd.EditedAt = "edited", nil, &edited
+	upd.Content, upd.Attachments = "edited", nil
 	if err := upsertMessage(ctx, pool, upd); err != nil {
 		t.Fatal(err)
 	}
@@ -55,13 +55,9 @@ func TestQueryUpsertAndDelete(t *testing.T) {
 		t.Fatalf("delete: ok=%v err=%v", ok, err)
 	}
 	got.CreatedAt = got.CreatedAt.UTC()
-	if got.EditedAt != nil {
-		e := got.EditedAt.UTC()
-		got.EditedAt = &e
-	}
 	want := m
 	want.AuthorTag, want.AuthorName, want.AuthorAvatar = "after", "After", ""
-	want.Content, want.Attachments, want.EditedAt = "edited", []Attachment{}, &edited
+	want.Content, want.Attachments = "edited", []Attachment{}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("read back:\n got %+v\nwant %+v", got, want)
 	}

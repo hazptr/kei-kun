@@ -251,17 +251,16 @@ func (q *Queries) ListedPost(ctx context.Context, db DBTX, arg ListedPostParams)
 
 const markPostSent = `-- name: MarkPostSent :exec
 UPDATE extannounce_posts
-SET sent_at = $3::timestamptz, message_id = $4::bigint, last_error = '',
-    wait_channel = NULL, diff = CASE WHEN $5::boolean THEN diff ELSE '{}'::jsonb END
+SET sent_at = $3::timestamptz, last_error = '',
+    wait_channel = NULL, diff = CASE WHEN $4::boolean THEN diff ELSE '{}'::jsonb END
 WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL
 `
 
 type MarkPostSentParams struct {
-	GuildID   int64
-	ID        int64
-	At        time.Time
-	MessageID int64
-	KeepDiff  bool
+	GuildID  int64
+	ID       int64
+	At       time.Time
+	KeepDiff bool
 }
 
 // The diff stays only for a message whose button lists it: emptied, the row keeps only its IDs.
@@ -270,7 +269,6 @@ func (q *Queries) MarkPostSent(ctx context.Context, db DBTX, arg MarkPostSentPar
 		arg.GuildID,
 		arg.ID,
 		arg.At,
-		arg.MessageID,
 		arg.KeepDiff,
 	)
 	return err

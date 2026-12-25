@@ -660,7 +660,7 @@ or `import`; nothing writes `cli` yet), indexed by `(guild_id, user_id, id DESC)
 `00054_levels_change_request.sql` adds its `request`, the interaction or dialog that asked, unique
 per actor (NULL for the import). Changes are kept.
 Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
-version, updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
+version)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
 Migration `00066_levels_imports.sql` adds `levels_imports (guild_id, imported_at, inserted, changed, marked_at,
 synced_at)`, the last import and whether members who left were marked, and all roles synced, since (by
 a sync that began after it).

@@ -200,7 +200,7 @@ func (m *Module) finishUnban(ctx context.Context, row unban) error {
 // closed as how, by next. The posts follow it.
 func (m *Module) closeUnban(ctx context.Context, row unban, state, how string, next *cases.New) error {
 	c, err := m.replaceUnban(ctx, row, how, next, func(tx pgx.Tx, _ cases.Case) error {
-		return endUnban(ctx, tx, row, state, m.now())
+		return endUnban(ctx, tx, row, state)
 	})
 	if err != nil {
 		return err
@@ -424,7 +424,7 @@ func (m *Module) moveEnd(ctx context.Context, a memberAct, row unban, d time.Dur
 // makePermanent makes row's temporary ban a ban: Discord has it already.
 func (m *Module) makePermanent(ctx context.Context, a memberAct, row unban) (Outcome, core.Msg, error) {
 	c, err := m.replaceUnban(ctx, row, cases.EndPermanent, a.newCase(cmdBan, nil), func(tx pgx.Tx, _ cases.Case) error {
-		return endUnban(ctx, tx, row, unbanCancelled, m.now())
+		return endUnban(ctx, tx, row, unbanCancelled)
 	})
 	if err != nil {
 		return Outcome{}, core.Msg{}, err
@@ -438,7 +438,7 @@ func (m *Module) makePermanent(ctx context.Context, a memberAct, row unban) (Out
 func (m *Module) liftTempban(ctx context.Context, a memberAct, row unban) (Outcome, core.Msg, error) {
 	a.record = func(ctx context.Context, c cases.New) (cases.Case, error) {
 		return m.replaceUnban(ctx, row, cases.EndLifted, &c, func(tx pgx.Tx, _ cases.Case) error {
-			return endUnban(ctx, tx, row, unbanCancelled, m.now())
+			return endUnban(ctx, tx, row, unbanCancelled)
 		})
 	}
 	out, refusal, err := m.act(ctx, a)

@@ -57,7 +57,6 @@ type CachedMessage struct {
 	Content      string
 	Attachments  []Attachment
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 	Copied       bool // a file of it has a stored copy; read by editMessage and deleteMessage
 }
 
@@ -104,7 +103,7 @@ func upsertMessage(ctx context.Context, q db.DBTX, m CachedMessage) error {
 		MessageID: db.ID64(m.MessageID), GuildID: db.ID64(m.GuildID), ChannelID: db.ID64(m.ChannelID),
 		ParentID: optionalID(m.ParentID), AuthorID: db.ID64(m.AuthorID), AuthorTag: m.AuthorTag,
 		AuthorName: m.AuthorName, AuthorAvatar: optionalText(m.AuthorAvatar), AuthorBot: m.AuthorBot,
-		Content: m.Content, Attachments: att, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
+		Content: m.Content, Attachments: att, CreatedAt: m.CreatedAt,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert message %d: %w", m.MessageID, err)
@@ -118,7 +117,7 @@ func fromRow(r queries.DeleteMessageRow) (CachedMessage, error) {
 	m := CachedMessage{
 		MessageID: db.FromDB(r.MessageID), GuildID: db.FromDB(r.GuildID), ChannelID: db.FromDB(r.ChannelID),
 		AuthorID: db.FromDB(r.AuthorID), AuthorTag: r.AuthorTag, AuthorName: r.AuthorName, AuthorBot: r.AuthorBot, Copied: r.Copied,
-		Content: r.Content, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt,
+		Content: r.Content, CreatedAt: r.CreatedAt,
 	}
 	if r.ParentID != nil {
 		m.ParentID = db.FromDB(*r.ParentID)
@@ -160,7 +159,7 @@ func editMessage(ctx context.Context, q db.DBTX, cur CachedMessage, rec record, 
 		MessageID: db.ID64(cur.MessageID), GuildID: db.ID64(cur.GuildID), ChannelID: db.ID64(cur.ChannelID),
 		ParentID: optionalID(cur.ParentID), AuthorID: db.ID64(cur.AuthorID), AuthorTag: cur.AuthorTag,
 		AuthorName: cur.AuthorName, AuthorAvatar: optionalText(cur.AuthorAvatar), AuthorBot: cur.AuthorBot,
-		Content: cur.Content, Attachments: att, CreatedAt: cur.CreatedAt, EditedAt: cur.EditedAt,
+		Content: cur.Content, Attachments: att, CreatedAt: cur.CreatedAt,
 		Record: rec.on, Fresh: fresh,
 	})
 	m, ok, err := oneMessage(queries.DeleteMessageRow(r), err)

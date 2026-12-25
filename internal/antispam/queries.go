@@ -28,8 +28,6 @@ type honeypotHit struct {
 	GuildID     snowflake.ID
 	UserID      snowflake.ID
 	UserTag     string
-	ChannelID   snowflake.ID
-	MessageID   snowflake.ID
 	Content     string
 	Attachments []hitAttachment
 	Action      string
@@ -59,8 +57,7 @@ func recordHoneypotHit(ctx context.Context, q db.DBTX, h honeypotHit) error {
 		return fmt.Errorf("encode attachments: %w", err)
 	}
 	err = queries.New().RecordHoneypotHit(ctx, q, queries.RecordHoneypotHitParams{
-		GuildID: db.ID64(h.GuildID), UserID: db.ID64(h.UserID), UserTag: h.UserTag, ChannelID: db.ID64(h.ChannelID),
-		MessageID: db.ID64(h.MessageID), Content: h.Content, Attachments: att,
+		GuildID: db.ID64(h.GuildID), UserID: db.ID64(h.UserID), UserTag: h.UserTag, Content: h.Content, Attachments: att,
 		Action: h.Action, Shadow: h.Shadow, Error: orNull(h.Error), CaseID: orNull(h.CaseID),
 		AppID: orNull(db.ID64(h.App)), DeleteError: orNull(h.DeleteError),
 	})

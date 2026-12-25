@@ -1,5 +1,5 @@
 -- name: ListFeeds :many
-SELECT url, etag, last_modified, body_hash, state, seeded_at, checked_at, changed_at, next_at, failures,
+SELECT url, etag, last_modified, body_hash, state, seeded_at, next_at, failures,
        last_error, last_status, retry_after, repo_name, downgrade_hash, bad_entries
 FROM extindex_feeds
 WHERE guild_id = $1;
@@ -25,7 +25,7 @@ UPDATE extindex_feeds
 SET etag = sqlc.arg(etag), last_modified = sqlc.arg(last_modified), body_hash = sqlc.narg(body_hash), state = sqlc.arg(state),
     seeded_at = CASE WHEN sqlc.arg(seed)::boolean THEN coalesce(seeded_at, now()) ELSE seeded_at END,
     current_at = CASE WHEN sqlc.arg(current)::boolean THEN now() ELSE current_at END,
-    checked_at = sqlc.narg(checked_at), changed_at = sqlc.narg(changed_at), next_at = sqlc.narg(next_at),
+    next_at = sqlc.narg(next_at),
     failures = sqlc.arg(failures), last_error = sqlc.arg(last_error), last_status = sqlc.narg(last_status),
     retry_after = sqlc.arg(retry_after), repo_name = sqlc.arg(repo_name), downgrade_hash = sqlc.narg(downgrade_hash),
     bad_entries = sqlc.arg(bad_entries)
@@ -44,15 +44,15 @@ WHERE guild_id = $1 AND url = $2;
 -- feed's current_at, read before UpdateFeed moves it. first_at is a new row's
 -- alone, by its default.
 INSERT INTO extindex_packages AS e (guild_id, url, pkg, name, code, top_code, version, langs, content, apk, icon, lib, sources,
-                              source_ids, updated_at, version_at, top_at, top_since, name_key, keys, search)
+                              version_at, top_at, top_since, name_key, keys, search)
 SELECT sqlc.arg(guild_id), sqlc.arg(url), p.pkg, p.name, p.code, p.code, p.version, p.langs, p.content, p.apk, p.icon,
-       p.lib, p.sources, p.source_ids, sqlc.arg(at)::timestamptz, sqlc.narg(version_at)::timestamptz,
+       p.lib, p.sources, sqlc.narg(version_at)::timestamptz,
        CASE WHEN sqlc.narg(version_at)::timestamptz IS NOT NULL THEN now() END,
        (SELECT f.current_at FROM extindex_feeds f WHERE f.guild_id = sqlc.arg(guild_id) AND f.url = sqlc.arg(url)),
        p.name_key, p.keys, p.search
 FROM jsonb_to_recordset(sqlc.arg(packages)::jsonb)
     AS p (pkg text, name text, code bigint, version text, langs text[], content text, apk text, icon text,
-          lib text, sources jsonb, source_ids bigint[], name_key text, keys text[], search text)
+          lib text, sources jsonb, name_key text, keys text[], search text)
 ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     name = EXCLUDED.name,
     code = EXCLUDED.code,
@@ -64,14 +64,12 @@ ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
     icon = EXCLUDED.icon,
     lib = EXCLUDED.lib,
     sources = EXCLUDED.sources,
-    source_ids = EXCLUDED.source_ids,
     name_key = EXCLUDED.name_key,
     keys = EXCLUDED.keys,
     search = EXCLUDED.search,
-    updated_at = EXCLUDED.updated_at,
     version_at = CASE
         WHEN e.code <> EXCLUDED.code OR e.removed_at IS NOT NULL
-        THEN EXCLUDED.updated_at
+        THEN sqlc.arg(at)::timestamptz
         ELSE e.version_at
     END,
     top_at = CASE WHEN EXCLUDED.code > e.top_code THEN EXCLUDED.top_at ELSE e.top_at END,
@@ -80,7 +78,7 @@ ON CONFLICT (guild_id, url, pkg) DO UPDATE SET
 
 -- name: MarkRemoved :exec
 UPDATE extindex_packages
-SET removed_at = sqlc.arg(at)::timestamptz, updated_at = sqlc.arg(at)::timestamptz
+SET removed_at = sqlc.arg(at)::timestamptz
 WHERE guild_id = $1 AND url = $2 AND pkg = ANY(sqlc.arg(pkgs)::text[]) AND removed_at IS NULL;
 
 -- name: CountListed :many

@@ -323,24 +323,18 @@ func (q *Queries) EndDueLocks(ctx context.Context, db DBTX, arg EndDueLocksParam
 }
 
 const endUnban = `-- name: EndUnban :execrows
-UPDATE scheduled_actions SET state = $1, finished_at = $2::timestamptz
-WHERE id = $3 AND state = 'pending' AND run_at = $4
+UPDATE scheduled_actions SET state = $1
+WHERE id = $2 AND state = 'pending' AND run_at = $3
 `
 
 type EndUnbanParams struct {
 	State string
-	Now   time.Time
 	ID    int64
 	RunAt time.Time
 }
 
 func (q *Queries) EndUnban(ctx context.Context, db DBTX, arg EndUnbanParams) (int64, error) {
-	result, err := db.Exec(ctx, endUnban,
-		arg.State,
-		arg.Now,
-		arg.ID,
-		arg.RunAt,
-	)
+	result, err := db.Exec(ctx, endUnban, arg.State, arg.ID, arg.RunAt)
 	if err != nil {
 		return 0, err
 	}
@@ -456,7 +450,7 @@ func (q *Queries) GetChannelLock(ctx context.Context, db DBTX, arg GetChannelLoc
 }
 
 const getPendingUnban = `-- name: GetPendingUnban :one
-SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at FROM scheduled_actions
+SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, attempts, last_error, wake_at, started_at FROM scheduled_actions
 WHERE guild_id = $1 AND target_id = $2 AND action = 'unban' AND state = 'pending'
 `
 
@@ -478,7 +472,6 @@ func (q *Queries) GetPendingUnban(ctx context.Context, db DBTX, arg GetPendingUn
 		&i.RunAt,
 		&i.CreatedAt,
 		&i.State,
-		&i.FinishedAt,
 		&i.Attempts,
 		&i.LastError,
 		&i.WakeAt,
@@ -661,7 +654,7 @@ SELECT next.id, $1::bigint, 'unban', $2::bigint,
        $3::jsonb || jsonb_build_object('marker', $4::text || ' ' || next.id::text),
        $5::timestamptz, $6::timestamptz
 FROM next
-RETURNING id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at
+RETURNING id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, attempts, last_error, wake_at, started_at
 `
 
 type InsertUnbanParams struct {
@@ -696,7 +689,6 @@ func (q *Queries) InsertUnban(ctx context.Context, db DBTX, arg InsertUnbanParam
 		&i.RunAt,
 		&i.CreatedAt,
 		&i.State,
-		&i.FinishedAt,
 		&i.Attempts,
 		&i.LastError,
 		&i.WakeAt,
@@ -974,7 +966,7 @@ func (q *Queries) ListChannelLocks(ctx context.Context, db DBTX, arg ListChannel
 }
 
 const listUnbans = `-- name: ListUnbans :many
-SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at FROM scheduled_actions
+SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, attempts, last_error, wake_at, started_at FROM scheduled_actions
 WHERE guild_id = $1 AND action = 'unban' AND state = 'pending'
   AND ($2::bigint IS NULL OR target_id = $2::bigint)
   AND (run_at, id) > ($3::timestamptz, $4::bigint)
@@ -1016,7 +1008,6 @@ func (q *Queries) ListUnbans(ctx context.Context, db DBTX, arg ListUnbansParams)
 			&i.RunAt,
 			&i.CreatedAt,
 			&i.State,
-			&i.FinishedAt,
 			&i.Attempts,
 			&i.LastError,
 			&i.WakeAt,
@@ -1155,7 +1146,7 @@ func (q *Queries) MoveUnban(ctx context.Context, db DBTX, arg MoveUnbanParams) (
 }
 
 const nextUnban = `-- name: NextUnban :one
-SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at FROM scheduled_actions
+SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, attempts, last_error, wake_at, started_at FROM scheduled_actions
 WHERE guild_id = $1 AND action = 'unban' AND state = 'pending' AND wake_at <= $2::timestamptz
 ORDER BY run_at > $2::timestamptz, wake_at, id
 LIMIT 1
@@ -1180,7 +1171,6 @@ func (q *Queries) NextUnban(ctx context.Context, db DBTX, arg NextUnbanParams) (
 		&i.RunAt,
 		&i.CreatedAt,
 		&i.State,
-		&i.FinishedAt,
 		&i.Attempts,
 		&i.LastError,
 		&i.WakeAt,
@@ -1600,7 +1590,7 @@ const setUnbanCase = `-- name: SetUnbanCase :one
 UPDATE scheduled_actions
 SET case_id = $1::bigint, wake_at = CASE WHEN wake_at = $2 THEN run_at ELSE wake_at END
 WHERE id = $3 AND state = 'pending' AND case_id IS NULL
-RETURNING id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at
+RETURNING id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, attempts, last_error, wake_at, started_at
 `
 
 type SetUnbanCaseParams struct {
@@ -1624,7 +1614,6 @@ func (q *Queries) SetUnbanCase(ctx context.Context, db DBTX, arg SetUnbanCasePar
 		&i.RunAt,
 		&i.CreatedAt,
 		&i.State,
-		&i.FinishedAt,
 		&i.Attempts,
 		&i.LastError,
 		&i.WakeAt,

@@ -81,7 +81,6 @@ func addHits(t *testing.T, pool *pgxpool.Pool, hs ...honeypotHit) {
 		if h.GuildID == 0 {
 			h.GuildID = guildID
 		}
-		h.ChannelID, h.MessageID = honeypotCh, snowflake.ID(i+1)
 		if err := recordHoneypotHit(t.Context(), pool, h); err != nil {
 			t.Fatal(err)
 		}
@@ -277,7 +276,7 @@ func TestScaleHoneypotHits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cols := []string{"guild_id", "user_id", "channel_id", "message_id", "content", "action", "case_id", "created_at"}
+	cols := []string{"guild_id", "user_id", "content", "action", "case_id", "created_at"}
 	testdb.Seed(t, pool, "honeypot_hits", cols, rows, func(i int) []any {
 		var caseID *int64
 		if i == 0 {
@@ -288,7 +287,7 @@ func TestScaleHoneypotHits(t *testing.T) {
 			user = rows + 1
 		}
 		return []any{
-			int64(guildID), user, int64(honeypotCh), int64(i + 1), "spam", "ban", caseID,
+			int64(guildID), user, "spam", "ban", caseID,
 			newest.Add(time.Duration(i-rows) * 11 * time.Minute),
 		}
 	})

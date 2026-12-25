@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -79,14 +78,6 @@ func TestBindOneTransaction(t *testing.T) {
 	}
 	if got := logRows(t, pool); !slices.Equal(got, []logRow{{actionBound, 7}}) {
 		t.Errorf("log = %+v", got)
-	}
-	// now() is the transaction's start: equal times mean one transaction.
-	var boundAt, at time.Time
-	if err := pool.QueryRow(t.Context(), `SELECT b.bound_at, l.at FROM binding b, binding_log l`).Scan(&boundAt, &at); err != nil {
-		t.Fatal(err)
-	}
-	if !boundAt.Equal(at) {
-		t.Errorf("bound_at %v, log at %v: not one transaction", boundAt, at)
 	}
 }
 

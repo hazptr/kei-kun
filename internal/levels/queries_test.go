@@ -37,14 +37,13 @@ func storedSeq(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID) int64 {
 
 type xpRow struct {
 	xp, messages int64
-	last         *time.Time
 }
 
 func storedXP(t *testing.T, pool *pgxpool.Pool, guild, user snowflake.ID) (xpRow, bool) {
 	t.Helper()
 	var r xpRow
-	err := pool.QueryRow(t.Context(), `SELECT xp, messages, last_award_at FROM xp WHERE guild_id = $1 AND user_id = $2`,
-		db.ID64(guild), db.ID64(user)).Scan(&r.xp, &r.messages, &r.last)
+	err := pool.QueryRow(t.Context(), `SELECT xp, messages FROM xp WHERE guild_id = $1 AND user_id = $2`,
+		db.ID64(guild), db.ID64(user)).Scan(&r.xp, &r.messages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false
 	}
@@ -103,15 +102,12 @@ func TestFlushQueries(t *testing.T) {
 	}
 }
 
-// TestAddXP: rows insert, then add up; XP is capped; the last award only moves forward and 0
-// leaves it unset; batches past upsertRows take several statements; other guilds' rows stay.
+// TestAddXP: rows insert, then add up; XP is capped; batches past upsertRows take several statements; other guilds' rows stay.
 // Each statement returns every member's XP after it.
 func TestAddXP(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	f := pgFlush{pool: pool, guild: discordtest.GuildID}
-	t1 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	ms := func(t time.Time) int64 { return t.UnixMilli() }
 	add := func(rows ...row) map[snowflake.ID]int64 {
 		t.Helper()
 		var got []stored
@@ -129,16 +125,16 @@ func TestAddXP(t *testing.T) {
 		}
 		return out
 	}
-	add(row{user: member1, last: ms(t1), xp: 20, msgs: 3}, row{user: member2, msgs: 1})
-	got := add(row{user: member1, last: ms(t1.Add(-time.Hour)), xp: 15, msgs: 1}, row{user: member2, last: ms(t1), xp: 25, msgs: 2})
+	add(row{user: member1, xp: 20, msgs: 3}, row{user: member2, msgs: 1})
+	got := add(row{user: member1, xp: 15, msgs: 1}, row{user: member2, xp: 25, msgs: 2})
 	if got[member1] != 35 || got[member2] != 25 {
 		t.Errorf("returned %v, want member 1 at 35, member 2 at 25", got)
 	}
-	if r, _ := storedXP(t, pool, discordtest.GuildID, member1); r.xp != 35 || r.messages != 4 || r.last == nil || !r.last.Equal(t1) {
-		t.Errorf("member 1 = %+v, want 35 XP, 4 messages, last %v (not moved back)", r, t1)
+	if r, _ := storedXP(t, pool, discordtest.GuildID, member1); r.xp != 35 || r.messages != 4 {
+		t.Errorf("member 1 = %+v, want 35 XP, 4 messages", r)
 	}
-	if r, _ := storedXP(t, pool, discordtest.GuildID, member2); r.xp != 25 || r.messages != 3 || r.last == nil || !r.last.Equal(t1) {
-		t.Errorf("member 2 = %+v, want 25 XP, 3 messages, last %v", r, t1)
+	if r, _ := storedXP(t, pool, discordtest.GuildID, member2); r.xp != 25 || r.messages != 3 {
+		t.Errorf("member 2 = %+v, want 25 XP, 3 messages", r)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE xp SET xp = $1 WHERE user_id = $2`, MaxXP-10, db.ID64(member1)); err != nil {
 		t.Fatal(err)
@@ -150,8 +146,8 @@ func TestAddXP(t *testing.T) {
 	if r, _ := storedXP(t, pool, discordtest.GuildID, member1); r.xp != MaxXP {
 		t.Errorf("member 1 XP = %d, want the cap", r.xp)
 	}
-	if r, _ := storedXP(t, pool, discordtest.GuildID, member3); r.last != nil || r.xp != 1000 {
-		t.Errorf("member 3 = %+v, want 1000 XP, no last award", r)
+	if r, _ := storedXP(t, pool, discordtest.GuildID, member3); r.xp != 1000 {
+		t.Errorf("member 3 = %+v, want 1000 XP", r)
 	}
 	// 5,001 rows: two statements, every row written.
 	rows := make([]row, upsertRows+1)
@@ -222,8 +218,8 @@ func TestRestart(t *testing.T) {
 				t.Fatalf("seq = %d, kept %v; want %d landed", seq, h.m.kept, tt.first)
 			}
 			r, ok := storedXP(t, pool, discordtest.GuildID, member1)
-			if !ok || r.xp < 15 || r.xp > 25 || r.messages != 1 || r.last == nil || !r.last.Equal(clk.now()) {
-				t.Errorf("member 1 = %+v (stored %v), want one award at %v", r, ok, clk.now())
+			if !ok || r.xp < 15 || r.xp > 25 || r.messages != 1 {
+				t.Errorf("member 1 = %+v (stored %v), want one award", r, ok)
 			}
 			clk.add(time.Minute)
 			h.say(t, member2, chanA)

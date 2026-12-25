@@ -44,11 +44,11 @@ func TestScaleBufferMemory(t *testing.T) { //nolint:paralleltest // measures the
 	mapEst := sizer.Of(b.m)
 
 	before = heapAfterGC()
-	kept := b.take(2, 2, 60_000)
+	kept := b.take(2, 60_000)
 	for i := range maxHeld { // every member earns again after the cooldown
 		b.observe(snowflake.ID(1<<40+i), chanA, 60_002, 60_000, 15, 25)
 	}
-	final := b.take(60_003, 60_003, 60_000)
+	final := b.take(60_003, 60_000)
 	batchHeap := int64(heapAfterGC() - before)
 	batchEst := sizer.Of(kept) + sizer.Of(final)
 	if len(kept.rows) != maxHeld || len(final.rows) != maxHeld || len(b.m) != maxHeld {

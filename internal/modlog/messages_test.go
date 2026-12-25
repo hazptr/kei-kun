@@ -28,7 +28,6 @@ func TestCacheOnCreate(t *testing.T) {
 	t.Parallel()
 	webhook := snowflake.ID(1215000000000000099)
 	ct := "image/png"
-	edited := sentAt(5)
 	tests := []struct {
 		name   string
 		modify func(m *discord.Message)
@@ -61,7 +60,6 @@ func TestCacheOnCreate(t *testing.T) {
 		{"empty nickname", func(m *discord.Message) {
 			m.Member = &discord.Member{Nick: strPtr("")}
 		}, func(*cachedRow) {}},
-		{"edited", func(m *discord.Message) { m.EditedTimestamp = &edited }, func(r *cachedRow) { r.EditedAt = &edited }},
 		{"forwarded", func(m *discord.Message) {
 			m.Content = ""
 			m.Flags = discord.MessageFlagHasSnapshot
@@ -248,8 +246,8 @@ func TestEdit(t *testing.T) {
 				return
 			}
 			// The edit refreshes the cache.
-			if len(got) != 1 || got[0].Content != cur.Content || !reflect.DeepEqual(got[0].EditedAt, cur.EditedTimestamp) {
-				t.Errorf("cache after edit = %+v, want content %q edited %v", got, cur.Content, cur.EditedTimestamp)
+			if len(got) != 1 || got[0].Content != cur.Content {
+				t.Errorf("cache after edit = %+v, want content %q", got, cur.Content)
 			}
 		})
 	}
@@ -271,7 +269,7 @@ func TestEditRefreshesCachedRow(t *testing.T) {
 		MessageID: int64(cur.ID), GuildID: int64(guildID), ChannelID: int64(chanA), AuthorID: int64(authorID),
 		AuthorTag: "renamed", AuthorName: "renamed", Content: "new text",
 		Attachments: `[{"id": "7", "url": "https://cdn.example/c.txt", "size": 1, "filename": "c.txt"}]`,
-		CreatedAt:   sentAt(1), EditedAt: &edited,
+		CreatedAt:   sentAt(1),
 	}
 	if got := h.cached(t); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("cache:\n got %+v\nwant [%+v]", got, want)

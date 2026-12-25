@@ -257,14 +257,13 @@ type cachedRow struct {
 	Content      string
 	Attachments  string
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 }
 
 func (h *harness) cached(tb testing.TB) []cachedRow {
 	tb.Helper()
 	rows, err := h.db.Query(tb.Context(), `
 		SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-		       author_bot, content, attachments::text, created_at, edited_at
+		       author_bot, content, attachments::text, created_at
 		FROM message_cache ORDER BY message_id`)
 	if err != nil {
 		tb.Fatalf("read message cache: %v", err)
@@ -275,10 +274,6 @@ func (h *harness) cached(tb testing.TB) []cachedRow {
 	}
 	for i := range out {
 		out[i].CreatedAt = out[i].CreatedAt.UTC()
-		if out[i].EditedAt != nil {
-			u := out[i].EditedAt.UTC()
-			out[i].EditedAt = &u
-		}
 	}
 	return out
 }

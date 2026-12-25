@@ -98,11 +98,11 @@ func TestPollChangeRow(t *testing.T) {
 		t.Errorf("update = %+v", c)
 	}
 	// The row is stamped by the database's clock, not the service's (ADR 0017 §5).
-	f := h.feed(testURL)
+	at := h.clock.t
 	if n := h.count(`SELECT count(*) FROM extindex_changes WHERE created_at > now() - interval '1 minute' AND created_at <= now()`); n != 1 {
 		t.Errorf("change row not stamped by the database's clock")
 	}
-	if n := h.count(`SELECT count(*) FROM extindex_packages WHERE version_at = $1`, *f.ChangedAt); n != 2 {
+	if n := h.count(`SELECT count(*) FROM extindex_packages WHERE version_at = $1`, at); n != 2 {
 		t.Errorf("version_at set on %d packages, want the updated and the added one", n)
 	}
 	// A name change without a new code is stored without a change row.
@@ -115,7 +115,7 @@ func TestPollChangeRow(t *testing.T) {
 	if p := h.packages(testURL)["org.example.alpha"]; p.Name != "Alpha 2" {
 		t.Errorf("name not stored: %+v", p)
 	}
-	if n := h.count(`SELECT count(*) FROM extindex_packages WHERE version_at = $1`, *f.ChangedAt); n != 2 {
+	if n := h.count(`SELECT count(*) FROM extindex_packages WHERE version_at = $1`, at); n != 2 {
 		t.Errorf("a stored-only change moved version_at")
 	}
 }
@@ -126,13 +126,13 @@ func TestPollEqualHashIsNotModified(t *testing.T) {
 	h.srv.ignoreETag = true
 	h.serve(testURL, v2Body("Repo", pkgAlpha5()))
 	h.poll(0)
-	before := h.feed(testURL)
+	before, pkgs := h.feed(testURL), h.packages(testURL)
 	h.due()
 	after := h.feed(testURL)
 	if after.Validators.ETag == before.Validators.ETag {
 		t.Errorf("validators not stored: %q", after.Validators.ETag)
 	}
-	if !after.ChangedAt.Equal(*before.ChangedAt) || !after.CheckedAt.After(*before.CheckedAt) {
+	if !after.NextAt.After(*before.NextAt) || !reflect.DeepEqual(h.packages(testURL), pkgs) {
 		t.Errorf("an equal body counted as a change: before %+v after %+v", before, after)
 	}
 	if n := h.count(`SELECT count(*) FROM extindex_changes`); n != 0 {
@@ -502,7 +502,7 @@ func TestPollContextEndsMidFetch(t *testing.T) {
 	if err := h.m.poll(ctx); err != nil {
 		t.Fatalf("poll = %v", err)
 	}
-	if f := h.feed(testURL); f.Failures != 0 || f.CheckedAt != nil || f.NextAt != nil || f.LastError != "" {
+	if f := h.feed(testURL); f.Failures != 0 || f.NextAt != nil || f.LastError != "" {
 		t.Errorf("feed = %+v", f)
 	}
 	if !h.m.purged.IsZero() {
@@ -589,7 +589,7 @@ func TestPollApplyIsOneTransaction(t *testing.T) {
 	}
 	after := h.feed(testURL)
 	if !bytes.Equal(after.BodyHash, before.BodyHash) || after.Validators != before.Validators ||
-		!after.ChangedAt.Equal(*before.ChangedAt) || !reflect.DeepEqual(h.packages(testURL), pkgs) {
+		!reflect.DeepEqual(h.packages(testURL), pkgs) {
 		t.Errorf("partly applied: feed %+v → %+v, packages %v", before, after, h.packages(testURL))
 	}
 	exec(`DROP TRIGGER refuse_post ON extindex_changes`)

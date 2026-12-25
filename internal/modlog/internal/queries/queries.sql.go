@@ -170,7 +170,7 @@ WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = $1
     RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-              author_bot, content, attachments, created_at, edited_at
+              author_bot, content, attachments, created_at
 ), logged AS (
     INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
                              author_avatar, cached, content, attachments, sent_at)
@@ -187,7 +187,7 @@ WITH gone AS (
     WHERE $3::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at,
+       author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone
 `
@@ -215,7 +215,6 @@ type DeleteMessageRow struct {
 	Content      string
 	Attachments  []byte
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 	Copied       bool
 }
 
@@ -247,7 +246,6 @@ func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageP
 		&i.Content,
 		&i.Attachments,
 		&i.CreatedAt,
-		&i.EditedAt,
 		&i.Copied,
 	)
 	return i, err
@@ -258,7 +256,7 @@ WITH gone AS (
     DELETE FROM message_cache
     WHERE message_cache.message_id = ANY($1::bigint[])
     RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-              author_bot, content, attachments, created_at, edited_at
+              author_bot, content, attachments, created_at
 ), logged AS (
     INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
                              author_avatar, cached, bulk, content, attachments, sent_at)
@@ -276,7 +274,7 @@ WITH gone AS (
     WHERE $3::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at, false::boolean AS copied
+       author_bot, content, attachments, created_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id
 `
@@ -304,7 +302,6 @@ type DeleteMessagesRow struct {
 	Content      string
 	Attachments  []byte
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 	Copied       bool
 }
 
@@ -341,7 +338,6 @@ func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessage
 			&i.Content,
 			&i.Attachments,
 			&i.CreatedAt,
-			&i.EditedAt,
 			&i.Copied,
 		); err != nil {
 			return nil, err
@@ -384,20 +380,18 @@ func (q *Queries) DeleteUnnamedFiles(ctx context.Context, db DBTX, lim *int64) (
 const editMessage = `-- name: EditMessage :one
 WITH old AS (
     SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-           author_bot, content, attachments, created_at, edited_at
+           author_bot, content, attachments, created_at
     FROM message_cache
     WHERE message_cache.message_id = $1
 ), up AS (
     INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
-                               author_avatar, author_bot, content, attachments, created_at, edited_at)
+                               author_avatar, author_bot, content, attachments, created_at)
     VALUES ($1, $2, $3, $4,
             $5, $6, $7, $8,
-            $9, $10, $11, $12,
-            $13)
+            $9, $10, $11, $12)
     ON CONFLICT (message_id) DO UPDATE SET
         content = EXCLUDED.content,
         attachments = EXCLUDED.attachments,
-        edited_at = EXCLUDED.edited_at,
         author_tag = EXCLUDED.author_tag,
         author_name = EXCLUDED.author_name,
         author_avatar = EXCLUDED.author_avatar,
@@ -409,7 +403,7 @@ WITH old AS (
            $5, $7, $8, true, old.content,
            old.attachments, $10, $11, $12
     FROM old
-    WHERE $14::boolean AND (old.content <> $10 OR EXISTS (
+    WHERE $13::boolean AND (old.content <> $10 OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(old.attachments) AS o
         WHERE NOT coalesce((o ->> 'forwarded')::boolean, false)
           AND NOT $11::jsonb @> jsonb_build_array(jsonb_build_object('id', o ->> 'id'))))
@@ -417,10 +411,10 @@ WITH old AS (
     SELECT $2, 'edited', $1, $3, $4,
            $5, $7, $8, false, '', '[]'::jsonb,
            $10, $11, $12
-    WHERE $14::boolean AND $15::boolean AND NOT EXISTS (SELECT 1 FROM old)
+    WHERE $13::boolean AND $14::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
 SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, edited_at,
+       author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old
 `
@@ -438,7 +432,6 @@ type EditMessageParams struct {
 	Content      string
 	Attachments  []byte
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 	Record       bool
 	Fresh        bool
 }
@@ -456,7 +449,6 @@ type EditMessageRow struct {
 	Content      string
 	Attachments  []byte
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 	Copied       bool
 }
 
@@ -479,7 +471,6 @@ func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParam
 		arg.Content,
 		arg.Attachments,
 		arg.CreatedAt,
-		arg.EditedAt,
 		arg.Record,
 		arg.Fresh,
 	)
@@ -497,7 +488,6 @@ func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParam
 		&i.Content,
 		&i.Attachments,
 		&i.CreatedAt,
-		&i.EditedAt,
 		&i.Copied,
 	)
 	return i, err
@@ -1598,12 +1588,11 @@ func (q *Queries) UncopiedMessages(ctx context.Context, db DBTX, arg UncopiedMes
 
 const upsertMessage = `-- name: UpsertMessage :exec
 INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
-                           author_avatar, author_bot, content, attachments, created_at, edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                           author_avatar, author_bot, content, attachments, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (message_id) DO UPDATE SET
     content = EXCLUDED.content,
     attachments = EXCLUDED.attachments,
-    edited_at = EXCLUDED.edited_at,
     author_tag = EXCLUDED.author_tag,
     author_name = EXCLUDED.author_name,
     author_avatar = EXCLUDED.author_avatar,
@@ -1623,7 +1612,6 @@ type UpsertMessageParams struct {
 	Content      string
 	Attachments  []byte
 	CreatedAt    time.Time
-	EditedAt     *time.Time
 }
 
 func (q *Queries) UpsertMessage(ctx context.Context, db DBTX, arg UpsertMessageParams) error {
@@ -1640,7 +1628,6 @@ func (q *Queries) UpsertMessage(ctx context.Context, db DBTX, arg UpsertMessageP
 		arg.Content,
 		arg.Attachments,
 		arg.CreatedAt,
-		arg.EditedAt,
 	)
 	return err
 }

@@ -62,11 +62,9 @@ func TestScheduledActionsConstraints(t *testing.T) {
 		{"no next look", unban + `(1, 'unban', 12, now(), NULL)`, notNullViolation},
 		{"unlock is not scheduled here", unban + `(1, 'unlock', 12, now(), now())`, checkViolation},
 		{"untimeout is not scheduled", unban + `(1, 'untimeout', 12, now(), now())`, checkViolation},
-		{"cancel the pending unban", `UPDATE scheduled_actions SET state = 'cancelled', finished_at = now()
+		{"cancel the pending unban", `UPDATE scheduled_actions SET state = 'cancelled'
 			WHERE guild_id = 1 AND target_id = 10 AND action = 'unban' AND state = 'pending'`, ""},
 		{"new pending unban after the cancel", unban + `(1, 'unban', 10, now(), now())`, ""},
-		{"finished without finished_at", `UPDATE scheduled_actions SET state = 'done' WHERE target_id = 11`, checkViolation},
-		{"pending with finished_at", `UPDATE scheduled_actions SET finished_at = now() WHERE target_id = 11`, checkViolation},
 		{"unknown state", `UPDATE scheduled_actions SET state = 'running' WHERE target_id = 11`, checkViolation},
 	})
 }

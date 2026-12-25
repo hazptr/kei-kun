@@ -236,11 +236,11 @@ func readListed(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (u
 	return row.Url, row.Diff, true, nil
 }
 
-// markSent records a row's message, unless it is already marked sent; its diff stays when
+// markSent records that a row's message is up, unless it already does; its diff stays when
 // keepDiff (the message has the button that lists it), else it is emptied.
-func markSent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, at time.Time, msg snowflake.ID, keepDiff bool) error {
+func markSent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, at time.Time, keepDiff bool) error {
 	err := queries.New().MarkPostSent(ctx, q, queries.MarkPostSentParams{
-		GuildID: db.ID64(guild), ID: id, At: at, MessageID: db.ID64(msg), KeepDiff: keepDiff,
+		GuildID: db.ID64(guild), ID: id, At: at, KeepDiff: keepDiff,
 	})
 	if err != nil {
 		return fmt.Errorf("mark post %d sent: %w", id, err)

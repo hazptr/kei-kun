@@ -38,19 +38,17 @@ func SeedCatalog(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, repos, n
 ) []string {
 	tb.Helper()
 	urls := scaleURLs(tb, pool, guild, repos)
-	now := time.Now()
 	cols := []string{
-		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources", "source_ids", "updated_at",
+		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources",
 		"name_key", "keys", "search",
 	}
 	seedPackages(tb, pool, cols, repos*n, func(i int) []any {
 		r, p := i/n, i%n
 		src := make([]source, sources)
-		ids := make([]int64, sources)
 		names := make([]string, sources)
 		for s := range src {
-			ids[s], names[s] = int64(p*sources+s+1), name(r, p, s)
-			src[s] = source{ID: ids[s], Name: names[s], Lang: "en"}
+			names[s] = name(r, p, s)
+			src[s] = source{ID: int64(p*sources + s + 1), Name: names[s], Lang: "en"}
 		}
 		pkg := fmt.Sprintf("eu.example.p%06d", p)
 		c := search.NewCols(names[0], pkg, names)
@@ -61,7 +59,7 @@ func SeedCatalog(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, repos, n
 		return []any{
 			db.ID64(guild), urls[r], pkg, names[0], int64(1), int64(1), "1.4.1",
 			[]string{"en"},
-			"safe", "", raw, ids, now,
+			"safe", "", raw,
 			c.NameKey, c.Keys, c.Search,
 		}
 	})
@@ -103,8 +101,8 @@ func SeedExt(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) []string {
 	}
 	now := time.Now()
 	cols := []string{
-		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources", "source_ids",
-		"updated_at", "removed_at", "name_key", "keys", "search",
+		"guild_id", "url", "pkg", "name", "code", "top_code", "version", "langs", "content", "apk", "sources",
+		"removed_at", "name_key", "keys", "search",
 	}
 	seedPackages(tb, pool, cols, ScaleRepos*ScalePackages, func(i int) []any {
 		r, p := i/ScalePackages, i%ScalePackages
@@ -126,10 +124,9 @@ func SeedExt(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) []string {
 		for k := range h % 4 {
 			src = append(src, source{ID: int64(i*4 + 2 + k), Name: name + " " + ScaleWord(h+k), Lang: langs[k]})
 		}
-		ids := make([]int64, len(src))
 		names := make([]string, len(src))
 		for k := range src {
-			ids[k], names[k] = src[k].ID, src[k].Name
+			names[k] = src[k].Name
 		}
 		raw, err := json.Marshal(src)
 		if err != nil {
@@ -143,7 +140,7 @@ func SeedExt(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) []string {
 		return []any{
 			db.ID64(guild), urls[r], pkg, name, int64(h % 100), int64(h % 100), "1.4." + strconv.Itoa(h%100),
 			[]string{lang},
-			string(contents[h%len(contents)]), "https://repo.example.org/apk/" + pkg + ".apk", raw, ids, now, removed,
+			string(contents[h%len(contents)]), "https://repo.example.org/apk/" + pkg + ".apk", raw, removed,
 			c.NameKey, c.Keys, c.Search,
 		}
 	})

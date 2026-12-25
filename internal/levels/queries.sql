@@ -14,19 +14,15 @@ UPDATE levels_flush SET seq = sqlc.arg(seq)::bigint
 WHERE guild_id = $1 AND seq = sqlc.arg(seq)::bigint - 1;
 
 -- name: AddXP :many
--- One batch's rows, sorted by user_id: each member's XP, capped at max_xp, messages and last award
--- (unix milliseconds, 0: none in memory) added to their row. Returns each member's new XP, from
--- which the flush finds the level-ups.
-INSERT INTO xp AS x (guild_id, user_id, xp, messages, last_award_at)
+-- One batch's rows, sorted by user_id: each member's XP, capped at max_xp, and messages added
+-- to their row. Returns each member's new XP, from which the flush finds the level-ups.
+INSERT INTO xp AS x (guild_id, user_id, xp, messages)
 SELECT sqlc.arg(guild_id)::bigint, u.user_id, LEAST((sqlc.arg(xps)::bigint[])[u.n], sqlc.arg(max_xp)::bigint),
-       (sqlc.arg(msgs)::bigint[])[u.n],
-       CASE WHEN (sqlc.arg(last_ms)::bigint[])[u.n] = 0 THEN NULL
-            ELSE to_timestamp((sqlc.arg(last_ms)::bigint[])[u.n] / 1000.0) END
+       (sqlc.arg(msgs)::bigint[])[u.n]
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET xp            = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
-    messages      = x.messages + EXCLUDED.messages,
-    last_award_at = GREATEST(x.last_award_at, EXCLUDED.last_award_at)
+SET xp       = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
+    messages = x.messages + EXCLUDED.messages
 RETURNING x.user_id, x.xp;
 
 -- name: QueueLevelUps :execrows
@@ -386,25 +382,25 @@ SELECT image FROM level_cards WHERE guild_id = $1 AND image IS NOT NULL;
 INSERT INTO level_cards AS c (guild_id, accent, background, version)
 VALUES (sqlc.arg(guild_id), sqlc.arg(accent), sqlc.arg(background), 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1, updated_at = now()
+SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1
 WHERE c.version = sqlc.arg(base)::bigint;
 
 -- name: SaveCustomCardLook :execrows
 -- The cards' accent on the uploaded image: 0 rows without one, or when the look isn't at version
 -- base any more.
-UPDATE level_cards SET accent = sqlc.arg(accent), background = 'custom', version = version + 1, updated_at = now()
+UPDATE level_cards SET accent = sqlc.arg(accent), background = 'custom', version = version + 1
 WHERE guild_id = sqlc.arg(guild_id) AND image IS NOT NULL AND version = sqlc.arg(base)::bigint;
 
 -- name: SaveCardImage :exec
 -- The uploaded background, in place of an earlier one; accent and background are a new row's.
 INSERT INTO level_cards AS c (guild_id, accent, background, image, image_rev) VALUES ($1, $2, $3, $4, 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET image = EXCLUDED.image, image_rev = c.image_rev + 1, updated_at = now();
+SET image = EXCLUDED.image, image_rev = c.image_rev + 1;
 
 -- name: RemoveCardImage :execrows
 -- Drops the uploaded background, cards using it going to builtin; 0 rows without one.
 UPDATE level_cards
-SET image = NULL, image_rev = image_rev + 1, updated_at = now(),
+SET image = NULL, image_rev = image_rev + 1,
     background = CASE WHEN background = 'custom' THEN sqlc.arg(builtin)::text ELSE background END
 WHERE guild_id = $1 AND image IS NOT NULL;
 
