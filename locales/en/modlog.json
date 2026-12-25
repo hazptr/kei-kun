@@ -190,6 +190,18 @@
   "@post_files_off": {
     "description": "Mod log: heading over the files an edit took off a message."
   },
+  "audit_file_removed": "file {id}: removed ({copies, plural, one {# copy} other {# copies}})",
+  "@audit_file_removed": {
+    "description": "Dashboard audit summary of a copied file removed for good: its Discord ID, and how many posted files shared the copy.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      },
+      "copies": {
+        "type": "int"
+      }
+    }
+  },
   "cap_remove_files": "Remove copied files",
   "@cap_remove_files": {
     "description": "Capability label (modlog.files.remove): delete the copy of a file for good."

@@ -361,7 +361,7 @@ func (m *Module) add(w http.ResponseWriter, r *http.Request, in Input, name stri
 	if refusal.Kind != 0 {
 		return refusalError(refusal)
 	}
-	webapi.SetAuditSummary(r, "emoji "+res.Emoji.Name+": add ("+string(in.Kind)+")")
+	webapi.SetAuditSummary(r, m.locales.ForServer().Text(msgAuditAdd(res.Emoji.Name, sourceLabel(in.Kind))))
 	return webapi.WriteJSON(w, http.StatusCreated, Added{Emoji: wireEmoji(res.Emoji)}) //nolint:wrapcheck // names the write
 }
 

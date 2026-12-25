@@ -53,11 +53,11 @@ func (m *Module) patchEmoji(r *http.Request, req EditEmoji) (Edited, error) {
 		return Edited{}, manageError(ref)
 	}
 	if !out.Unchanged {
-		summary := "emoji " + out.Emoji.Name + ": roles"
+		summary := msgAuditRoles(out.Emoji.Name)
 		if c.Kind == ChangeRename {
-			summary = "emoji " + out.Emoji.Name + ": rename (" + out.Before.Name + ")"
+			summary = msgAuditRename(out.Emoji.Name, out.Before.Name)
 		}
-		webapi.SetAuditSummary(r, summary)
+		webapi.SetAuditSummary(r, m.locales.ForServer().Text(summary))
 	}
 	return Edited{Emoji: wireEmoji(out.Emoji)}, nil
 }

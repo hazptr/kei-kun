@@ -13,12 +13,39 @@ func msgAdded(emoji string) core.Msg {
 	}
 }
 
+// msgAuditAdd: "emoji {name}: add ({source})"
+func msgAuditAdd(name string, source core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_add",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "source", Value: source}},
+		Pattern: "emoji {name}: add ({source})",
+	}
+}
+
 // msgAuditDelete: "emoji delete: {names} ({done, number} of {total, number})"
 func msgAuditDelete(names string, done, total int) core.Msg {
 	return core.Msg{
 		ID:      "emoji.audit_delete",
 		Args:    []core.Arg{{Name: "names", Value: names}, {Name: "done", Value: done}, {Name: "total", Value: total}},
 		Pattern: "emoji delete: {names} ({done, number} of {total, number})",
+	}
+}
+
+// msgAuditRename: "emoji {name}: rename ({old})"
+func msgAuditRename(name, old string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_rename",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "old", Value: old}},
+		Pattern: "emoji {name}: rename ({old})",
+	}
+}
+
+// msgAuditRoles: "emoji {name}: roles"
+func msgAuditRoles(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_roles",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "emoji {name}: roles",
 	}
 }
 

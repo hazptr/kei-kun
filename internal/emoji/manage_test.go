@@ -16,9 +16,11 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/restlimit"
@@ -541,6 +543,59 @@ func TestManageRoutes(t *testing.T) {
 	if code, body, _ := patch(emojiB, `{"name":"later","baseName":"Party"}`); code != http.StatusServiceUnavailable || !strings.Contains(body, `"paused"`) ||
 		!strings.Contains(body, `"pausedUntil"`) {
 		t.Errorf("paused %d %s", code, body)
+	}
+}
+
+// serverIn is testLocales with another language for the server than for the viewer.
+type serverIn struct {
+	testLocales
+	server *i18n.Printer
+}
+
+func (l serverIn) ForServer() *i18n.Printer { return l.server }
+
+// TestAuditLanguage: the audit summaries of an add, a rename and a roles change are in the server's
+// language, whatever the viewer's; in English they name the source and the old name.
+func TestAuditLanguage(t *testing.T) {
+	t.Parallel()
+	german := i18ntest.Translated(t, "de", map[string]string{
+		"emoji.audit_add": "Emoji {name}: neu ({source})", "emoji.audit_rename": "Emoji {name}: umbenannt ({old})",
+		"emoji.audit_roles": "Emoji {name}: Rollen", "emoji.source_bttv": "BTTV-Emote",
+	}).Printer(language.German)
+	english := i18ntest.Catalog(t).Printer()
+	for _, tt := range []struct {
+		name   string
+		server *i18n.Printer
+		want   []string
+	}{
+		{"English", english, []string{"emoji feels: add (BTTV)", "emoji renamed: rename (blob)", "emoji renamed: roles"}},
+		{"German", german, []string{"Emoji feels: neu (BTTV-Emote)", "Emoji renamed: umbenannt (blob)", "Emoji renamed: Rollen"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.server()
+			e.cachedRoles()
+			e.m.locales = serverIn{testLocales{i18ntest.Fixed{Printer: english}}, tt.server}
+			e.http.serve(bttvFileURL("3x.webp"), served{body: webpImage(true, 500)})
+			got := make([]string, 0, len(tt.want))
+			for _, c := range []struct{ method, route, path, body string }{
+				{http.MethodPost, PathEmoji, PathEmoji, fmt.Sprintf(`{"source":%q,"ref":%q,"name":"feels"}`, SourceBTTV, bttvA)},
+				{http.MethodPatch, PathEmojiID, "/emoji/" + emojiA.String(), `{"name":"renamed","baseName":"blob"}`},
+				{http.MethodPatch, PathEmojiID, "/emoji/" + emojiA.String(), fmt.Sprintf(`{"roles":["%d"],"baseRoles":[]}`, rolePlain)},
+			} {
+				r := e.request(c.method, c.path, c.body)
+				r.SetPathValue("id", emojiA.String())
+				code, body, summary := e.serveAudited(c.method, c.route, r)
+				if code != http.StatusOK && code != http.StatusCreated {
+					t.Errorf("%s: %d %s", c.body, code, body)
+				}
+				got = append(got, summary)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("summaries %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

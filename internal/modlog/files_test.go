@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/language"
+
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -246,6 +250,37 @@ func TestRemoveFile(t *testing.T) {
 	var by int64
 	if err := h.db.QueryRow(t.Context(), `SELECT removed_by FROM attachment_removed`).Scan(&by); err != nil || by != int64(moderatorID) {
 		t.Errorf("removed by %d, %v", by, err)
+	}
+}
+
+// TestRemoveFileAudited: the audit summary names the file and its copies, in the server's language.
+func TestRemoveFileAudited(t *testing.T) {
+	t.Parallel()
+	german := i18ntest.Translated(t, "de", map[string]string{
+		"modlog.audit_file_removed": "Datei {id}: entfernt ({copies, plural, one {# Kopie} other {# Kopien}})",
+	}).Printer(language.German)
+	h := newCopyHarness(t)
+	h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1))))
+	h.create(withFiles(message(2, chanA, "b"), h.file(2, pngBytes(2))))
+	h.create(withFiles(message(3, chanA, "c"), h.file(3, pngBytes(2))))
+	h.drain(t)
+	h.deleteMessage(chanA, 1)
+	h.deleteMessage(chanA, 2)
+	for _, tt := range []struct {
+		file, want string
+		server     *i18n.Printer
+	}{
+		{"1", "file 1: removed (1 copy)", i18ntest.Catalog(t).Printer()},
+		{"2", "file 2: removed (2 copies)", i18ntest.Catalog(t).Printer()},
+		{"2", "Datei 2: entfernt (0 Kopien)", german},
+	} {
+		h.m.pages.Locales = i18ntest.Fixed{Printer: tt.server}
+		ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(t.Context(), webapi.Viewer{UserID: moderatorID}))
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", http.NoBody)
+		r.SetPathValue("attachment", tt.file)
+		if _, err := h.m.removeFile(r, struct{}{}); err != nil || summary() != tt.want {
+			t.Errorf("file %s: %q (%v), want %q", tt.file, summary(), err, tt.want)
+		}
 	}
 }
 

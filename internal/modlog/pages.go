@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -49,6 +50,12 @@ type Pages struct {
 	Read    reader
 	People  namer
 	Cases   caseFinder
+	Locales serverLocale // the audit summaries'
+}
+
+// serverLocale picks the printer of the server's language (i18n.Locales).
+type serverLocale interface {
+	ForServer() *i18n.Printer
 }
 
 // The date ranges of the list as durations (ADR 0013 §6).

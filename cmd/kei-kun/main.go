@@ -614,7 +614,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	var ml *modlog.Module
 	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
 		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, native, time.Now,
-			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs}, modlog.CopyConfig{
+			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs, Locales: d.pick}, modlog.CopyConfig{
 				DB: d.pool, Dashboard: d.cfg.Dashboard.BaseURL,
 				OnSince: func(ctx context.Context) (time.Time, error) {
 					return d.set.registry.Since(ctx, "modlog", modlog.KeyAttachmentCopies)

@@ -8,6 +8,15 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
+// msgAuditFileRemoved: "file {id}: removed ({copies, plural, one {# copy} other {# copies}})"
+func msgAuditFileRemoved(id string, copies int) core.Msg {
+	return core.Msg{
+		ID:      "modlog.audit_file_removed",
+		Args:    []core.Arg{{Name: "id", Value: id}, {Name: "copies", Value: copies}},
+		Pattern: "file {id}: removed ({copies, plural, one {# copy} other {# copies}})",
+	}
+}
+
 // msgCapMessages: "View logged messages"
 func msgCapMessages() core.Msg {
 	return core.Msg{

@@ -182,6 +182,6 @@ func (s *Module) removeFile(r *http.Request, _ struct{}) (FileRemoved, error) {
 	if err != nil {
 		return FileRemoved{}, err
 	}
-	webapi.SetAuditSummary(r, fmt.Sprintf("file %d: removed (%d copies)", id, n))
+	webapi.SetAuditSummary(r, s.pages.Locales.ForServer().Text(msgAuditFileRemoved(id.String(), int(n))))
 	return FileRemoved{Copies: n}, nil
 }

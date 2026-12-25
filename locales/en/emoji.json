@@ -533,6 +533,39 @@
       }
     }
   },
+  "audit_add": "emoji {name}: add ({source})",
+  "@audit_add": {
+    "description": "Dashboard audit summary of an emoji added: its name and the source label (upload, 7TV, BTTV, Discord emoji).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "source": {
+        "type": "Msg"
+      }
+    }
+  },
+  "audit_rename": "emoji {name}: rename ({old})",
+  "@audit_rename": {
+    "description": "Dashboard audit summary of an emoji renamed: its new and its old name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "old": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_roles": "emoji {name}: roles",
+  "@audit_roles": {
+    "description": "Dashboard audit summary of a change to the roles that may use an emoji.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "audit_delete": "emoji delete: {names} ({done, number} of {total, number})",
   "@audit_delete": {
     "description": "Dashboard audit summary of a delete of several emoji: the names deleted, how many of how many asked.",
