@@ -104,7 +104,7 @@ failure and when the kind of failure changes.
 ## The post
 
 One embed per kind of change, in the order New, Renamed, Removed, Updated, each titled with its count
-([ADR 0010](adr/0010-extension-repository-announcements.md), the 2026-12-22 amendment). It pings
+([ADR 0010](adr/0010-extension-repository-announcements.md) §9). It pings
 nobody.
 
 - **Up to 25 updates** are listed like the other kinds, a line each.

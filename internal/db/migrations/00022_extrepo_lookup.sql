@@ -6,7 +6,7 @@
 -- another owner's index may use it.
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 
--- /ext (ADR 0010, amendment for extrepos-lookup): each package's names as extmatch normalises
+-- /ext (ADR 0010 §13): each package's names as extmatch normalises
 -- them, written by the module with the package. NULL until written: the poll job fills rows
 -- stored before this migration a batch per run.
 --   name_key  the shown name (the name, else the pkg), normalised: the sort key

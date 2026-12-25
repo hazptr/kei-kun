@@ -206,7 +206,7 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
-// Search is /ext's autocomplete (ADR 0010's lookup amendment): the listed packages of the
+// Search is /ext's autocomplete (ADR 0010 §13): the listed packages of the
 // configured repositories that pass in.Filter and whose words start with each typed word
 // (names, source names, the pkg's last segment), or have the typed words joined, or whose pkg
 // starts with the text; best first (rank, then name key), at most in.Limit.

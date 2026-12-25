@@ -1,4 +1,4 @@
-// Package extlookup answers /ext (ADR 0010's lookup amendment, ADR 0017 §1): autocomplete and
+// Package extlookup answers /ext (ADR 0010 §13, ADR 0017 §1): autocomplete and
 // answers over the extension index, read through extindex's calls, with the open issues field
 // from the shared snapshot (extissues).
 package extlookup
@@ -25,7 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/posthere"
 )
 
-// /ext (ADR 0010, the lookup amendment). Command and option names are also the interaction
+// /ext (ADR 0010 §13). Command and option names are also the interaction
 // paths and data keys; descriptions are localised with the module's i18n slice.
 const (
 	cmdExt      = "ext"
@@ -128,8 +128,8 @@ func (m *Module) Commands() []core.Command {
 // typed is the name option as matched: NULs removed (Postgres refuses them in text), trimmed.
 func typed(opt string) string { return strings.TrimSpace(strings.ReplaceAll(opt, "\x00", "")) }
 
-// autocomplete offers the listed packages the typed name matches, at most 25 (ADR 0010's lookup
-// amendment): none without repositories (extindex.Service.Search).
+// autocomplete offers the listed packages the typed name matches, at most 25 (ADR 0010
+// §13): none without repositories (extindex.Service.Search).
 func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
 	choices := []discord.AutocompleteChoice{}
 	if e.Data.Focused().Name == optName {

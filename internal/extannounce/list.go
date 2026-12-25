@@ -11,7 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
-// The list of all changes (ADR 0010, ext-bulk §2).
+// The list of all changes (ADR 0010 §12).
 const (
 	listPageLines = 15
 	// listLineUnits is a line's room: 15 of them with every section's heading and the last line's

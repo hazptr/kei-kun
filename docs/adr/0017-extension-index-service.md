@@ -23,7 +23,7 @@ each repository requires an announcement channel. The maintainer called it "pret
 - `extrepos.Settings.Validate` refuses a repository without a channel (its own, or the module's
   `channel`). So nobody can configure the catalog without configuring announcements.
 - `extrepos`' one `poll` job matches the repositories to the settings, sends the outbox, fetches,
-  fills the search columns and purges (ADR 0010, 3d amendment: "A run's order"). The outbox row is
+  fills the search columns and purges (ADR 0010 §7). The outbox row is
   written in the same transaction as the packages (ADR 0010 §7). That is where the "no missed post"
   guarantee comes from.
 - `/ext` (`lookup.go`, `answer.go`, `search.go`) lives in `extrepos`. It uses the `content` and
@@ -200,7 +200,7 @@ func (s *Service) Repository(ctx context.Context, q db.DBTX, url string) (r Repo
 func (s *Service) Filter() Filter
 // Extensions is the catalog (ADR 0011 §8 as amended: bounded while read, filters not applied).
 func (s *Service) Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
-// Search, Exact and Row are /ext's reads (ADR 0010's lookup amendment), over the configured
+// Search, Exact and Row are /ext's reads (ADR 0010 §13), over the configured
 // repositories, the filter given applied in SQL.
 func (s *Service) Search(ctx context.Context, q db.DBTX, in SearchQuery) ([]Found, error)
 func (s *Service) Exact(ctx context.Context, q db.DBTX, in ExactQuery) ([]Found, error)
@@ -496,8 +496,8 @@ one index fetch (~32 MiB body + ~20 MiB model while a poll runs), `/ext`'s limit
 catalog read (≤ 2 MiB measured, `TestScaleCatalog`), `/ext` speed (`TestScaleExtLookup`). The
 `github` map is unchanged. The changes:
 
-- **The handoff** holds at most 5 change sets at once, each capped at 2 MiB of JSON (ADR 0010's
-  3c amendment): ≤ 10 MiB while it runs, a few KiB for real publishes. New row in the memory table.
+- **The handoff** holds at most 5 change sets at once, each capped at 2 MiB of JSON (ADR 0010
+  §6): ≤ 10 MiB while it runs, a few KiB for real publishes. New row in the memory table.
 - **Storage**: every diff is stored twice, in the log for 7 days and in the outbox (unsent ≤ 7
   days, sent 30 days). At ADR 0010's bound (10 repositories, one row per poll), the log at most
   doubles the outbox's unsent rows. Real repositories publish a few times a day, which comes to
@@ -695,7 +695,7 @@ package table can't tell later: a post may be sent after further polls.
   button. Kept ones go with their row, after 30 days or past the newest 500 that keep one.
 - **§5's cursor, order and one row per change set are unchanged.** Nothing is combined at the
   handoff; publishes between two polls are one change set, as before.
-- *Done* in ADR 0010's slice: `Listed` after a poll with additions, removals, re-adds, a rename and
+- *Done*: `Listed` after a poll with additions, removals, re-adds, a rename and
   an unparsed entry; an old row without it.
 
 ## Amendment (2026-12-22): open issues as a shared snapshot

@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// The /ext scale test's bounds (ADR 0010's lookup amendment): 10 repositories of 20 000
+// The /ext scale test's bounds (ADR 0010 §13): 10 repositories of 20 000
 // packages, autocomplete under 2 s and an answer under 1 s, each the slowest of scaleExtRuns.
 const (
 	scaleExtRuns     = 6

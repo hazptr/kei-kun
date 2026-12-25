@@ -32,7 +32,7 @@ CREATE TABLE extindex_feeds (
 );
 
 -- Each repository's packages: listed ones, and tombstones (removed_at set) so a re-add shows its
--- old version. The search columns (/ext, ADR 0010's lookup amendment) are the names as extmatch
+-- old version. The search columns (/ext, ADR 0010 §13) are the names as extmatch
 -- normalises them:
 --   name_key  the shown name (the name, else the pkg), normalised: the sort key
 --   keys      the forms a free-text answer matches exactly: the name and its "App: Name" part,

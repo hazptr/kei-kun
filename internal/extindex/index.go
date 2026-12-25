@@ -476,7 +476,7 @@ func (p *parser) v1Link(name string) string {
 	return link(p.base.ResolveReference(&url.URL{Path: "apk/" + name}).String())
 }
 
-// v1Icon is a v1 package's icon: the index's icon/ directory plus pkg.png (ADR 0011). pkg must
+// v1Icon is a v1 package's icon: the index's icon/ directory plus pkg.png (ADR 0010 §3). pkg must
 // already pass its rule, which keeps it a plain file name.
 func (p *parser) v1Icon(pkg string) string {
 	if p.base == nil || !validPkg(pkg) {

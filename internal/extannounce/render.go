@@ -14,7 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
-// Limits of a post (ADR 0010, ext-bulk §1): Discord's, in UTF-16 code units, and the post's own.
+// Limits of a post (ADR 0010 §9): Discord's, in UTF-16 code units, and the post's own.
 const (
 	maxEmbedsTotal = 6000
 	maxDescription = 4096

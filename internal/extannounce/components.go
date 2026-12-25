@@ -21,7 +21,7 @@ const (
 )
 
 // Components implements core.Interactive: a post's All changes button, and its private list's
-// page buttons and language menu (ADR 0010, ext-bulk §2).
+// page buttons and language menu (ADR 0010 §12).
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent(patternOpen, m.openList)
 	r.ButtonComponent(patternPage, m.turnPage)

@@ -14,7 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 )
 
-// Bounds of /ext's answers (ADR 0010's lookup amendment), in UTF-16 code units unless named
+// Bounds of /ext's answers (ADR 0010 §13), in UTF-16 code units unless named
 // otherwise.
 const (
 	maxField        = 1024 // Discord's limit on a field's value

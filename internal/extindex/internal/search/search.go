@@ -1,5 +1,5 @@
 // Package search computes the extension index's search columns and reads typed queries (ADR
-// 0010's lookup amendment), for extindex and its test support.
+// 0010 §13), for extindex and its test support.
 package search
 
 import (
@@ -10,7 +10,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
-// Bounds of a package's search columns (/ext, ADR 0010's lookup amendment): a name's words take
+// Bounds of a package's search columns (/ext, ADR 0010 §13): a name's words take
 // at most maxSearchName bytes of search, the source and pkg words fill it to MaxSearch; a key
 // over MaxKey bytes (NFKC can lengthen a 100-rune name many times) isn't kept, so the GIN index
 // over keys stays far under Postgres's entry limit.
