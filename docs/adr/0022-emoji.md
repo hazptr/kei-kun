@@ -173,7 +173,7 @@ no flag from a client (animated or static, a name, "already checked") is believe
 
 | Kind | From | Default name |
 |---|---|---|
-| `discord` | `<:name:id>`, `<a:name:id>`, `cdn.discordapp.com/emojis/<id>.<ext>` | the emoji's (a link: required) |
+| `discord` | `<:name:id>`, `<a:name:id>`, `cdn.discordapp.com/emojis/<id>.<ext>` | the emoji's, or the link's `?name=` (else required) |
 | `attachment` | `/emoji upload`, the dashboard upload | required |
 | `7tv` | `7tv:<id>` (autocomplete, button), `7tv.app/emotes/<id>`, `cdn.7tv.app/emote/<id>/…` | `defaultName` |
 | `bttv` | `betterttv.com/emotes/<id>`, `cdn.betterttv.net/emote/<id>/…` | required (the anonymous API has no metadata) |
@@ -803,3 +803,7 @@ description; `docs/emoji.md` (a Managing section, the routes, the log lines, `Ou
   the lock on a list read for it, not on the slot cache. On the dashboard this replaces *Changed
   meanwhile*'s last-writer-wins, up to the moment between that read and the write. `/emoji-manage`
   sends no base.
+- 2026-12-25, **emoji sent as links** (§3, §6): modified clients send emoji the account can't use as
+  Discord CDN links, `[name](https://cdn.discordapp.com/emojis/<id>.webp?size=48&name=<name>…)`.
+  *Add emoji* reads them, and in `/emoji add` and Paste a link with a name counts as a custom emoji.
+  The name is input like any other: cleaned, and dropped when nothing valid is left.

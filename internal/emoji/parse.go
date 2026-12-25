@@ -51,8 +51,8 @@ type Candidate struct {
 	// renditions are tried, never the slot, which the bytes decide (§3 step 5). A 7TV emote's
 	// comes from its emote(id) read.
 	Animated bool
-	// Name is the default name: the emoji's own; "" for a link, which has none (a 7TV emote's
-	// comes from its read).
+	// Name is the default name: the emoji's own, or the one a link carries (?name=); else "" (a 7TV
+	// emote's comes from its read).
 	Name string
 }
 
@@ -84,9 +84,11 @@ func ParseSevenTV(v string) (string, bool) {
 	return v, sevenTVID().MatchString(v)
 }
 
-// emojiTag matches a custom emoji as Discord writes it in a message.
-func emojiTag() *regexp.Regexp {
-	return regexp.MustCompile(`<(a?):(\w{1,32}):(\d{1,20})>`)
+// emojiRef matches a custom emoji in a message: as Discord writes it, or its Discord CDN link, bare
+// or as a masked link, which is how modified clients send emoji the account can't use.
+func emojiRef() *regexp.Regexp {
+	return regexp.MustCompile(`<(a?):(\w{1,32}):(\d{1,20})>` +
+		`|(?:\[[^\[\]\n]*\]\()?<?(https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/emojis/\d{1,20}\.\w+(?:\?[\w%.~=&+-]*)?)>?\)?`)
 }
 
 // cdnPath matches the path of a custom emoji on Discord's CDN.
@@ -94,16 +96,23 @@ func cdnPath() *regexp.Regexp {
 	return regexp.MustCompile(`^/emojis/(\d{1,20})\.(webp|png|gif|jpg|jpeg|avif)$`)
 }
 
-// Parse reads typed text: up to maxAdd custom emoji (distinct by ID, in order), or one emoji
-// link. A refusal is a non-zero Msg.
+// Parse reads typed text: up to maxAdd custom emoji (distinct by ID, in order; their links too when
+// they carry a name), or one emoji link. A refusal is a non-zero Msg.
 func Parse(text string) ([]Candidate, core.Msg) {
-	tags := emojiTag()
+	refs := emojiRef()
 	var out []Candidate
 	seen := map[string]bool{}
-	rest := tags.ReplaceAllStringFunc(text, func(tag string) string {
-		if c, ok := tagCandidate(tags.FindStringSubmatch(tag)); ok && !seen[c.key()] {
+	nameless := false
+	rest := refs.ReplaceAllStringFunc(text, func(ref string) string {
+		m := refs.FindStringSubmatch(ref)
+		c, ok := refCandidate(m)
+		if !ok && m[4] != "" {
+			return ref // quoted back below
+		}
+		if ok && !seen[c.key()] {
 			seen[c.key()] = true
 			out = append(out, c)
+			nameless = nameless || c.Name == ""
 		}
 		return " "
 	})
@@ -117,11 +126,10 @@ func Parse(text string) ([]Candidate, core.Msg) {
 			out = append(out, c)
 		}
 	}
-	links := len(strings.Fields(rest))
 	switch {
 	case len(out) == 0:
 		return nil, msgNoInput()
-	case links > 0 && len(out) > 1:
+	case (nameless || strings.TrimSpace(rest) != "") && len(out) > 1:
 		return nil, msgOneLink()
 	case len(out) > maxAdd:
 		return nil, msgTooMany(maxAdd)
@@ -130,16 +138,19 @@ func Parse(text string) ([]Candidate, core.Msg) {
 }
 
 // MessageEmoji are the custom emoji in content, distinct by ID in order, at most maxPick (the
-// message command's choice; links in a message aren't read).
+// message command's choice), their CDN links included; one without a name is offered as emoji_<id>.
 func MessageEmoji(contents ...string) []Candidate {
-	tags := emojiTag()
+	refs := emojiRef()
 	var out []Candidate
 	seen := map[snowflake.ID]bool{}
 	for _, content := range contents {
-		for _, m := range tags.FindAllStringSubmatch(content, -1) {
-			c, ok := tagCandidate(m)
+		for _, m := range refs.FindAllStringSubmatch(content, -1) {
+			c, ok := refCandidate(m)
 			if !ok || seen[c.ID] {
 				continue
+			}
+			if c.Name == "" {
+				c.Name = "emoji_" + c.ID.String()
 			}
 			seen[c.ID] = true
 			out = append(out, c)
@@ -151,10 +162,10 @@ func MessageEmoji(contents ...string) []Candidate {
 	return out
 }
 
-// tagCandidate is the candidate of an emojiTag match.
-func tagCandidate(m []string) (Candidate, bool) {
-	if len(m) != 4 {
-		return Candidate{}, false
+// refCandidate is the candidate of an emojiRef match.
+func refCandidate(m []string) (Candidate, bool) {
+	if m[4] != "" {
+		return linkCandidate(m[4])
 	}
 	id, err := snowflake.Parse(m[3])
 	if err != nil || id == 0 {
@@ -165,7 +176,7 @@ func tagCandidate(m []string) (Candidate, bool) {
 
 // linkCandidate reads an emoji link: https, no port or user info, and one of the fixed hosts and
 // paths (§3): a custom emoji on Discord's CDN (/emojis/<id>.<ext>; a .gif link or
-// ?animated=true says animated), a 7TV emote's page or CDN file, a BTTV emote's page or CDN file.
+// ?animated=true says animated, ?name= is its name), a 7TV emote's page or CDN file, a BTTV emote's page or CDN file.
 func linkCandidate(raw string) (Candidate, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
@@ -188,7 +199,12 @@ func linkCandidate(raw string) (Candidate, bool) {
 	if err != nil || id == 0 {
 		return Candidate{}, false
 	}
-	return Candidate{Kind: KindDiscord, ID: id, Animated: m[2] == "gif" || u.Query().Get("animated") == "true"}, true
+	q := u.Query()
+	name, _, _ := strings.Cut(q.Get("name"), "~") // clients number emoji of the same name: cat~1
+	if name = CleanName(name); !ValidName(name) {
+		name = ""
+	}
+	return Candidate{Kind: KindDiscord, ID: id, Animated: m[2] == "gif" || q.Get("animated") == "true", Name: name}, true
 }
 
 // The 7TV and BTTV link paths: an emote's page and its CDN files; the first group is the ID.

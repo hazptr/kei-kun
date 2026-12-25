@@ -16,6 +16,7 @@ func TestParse(t *testing.T) {
 	d := func(id uint64, animated bool, name string) Candidate {
 		return Candidate{Kind: KindDiscord, ID: snowflake.ID(id), Animated: animated, Name: name}
 	}
+	const cdn = "https://cdn.discordapp.com/emojis/"
 	tags11 := ""
 	for i := range 11 {
 		tags11 += "<:e" + itoa(i) + ":" + itoa(100+i) + "> "
@@ -37,6 +38,18 @@ func TestParse(t *testing.T) {
 		{"media webp animated", "https://media.discordapp.net/emojis/789.webp?size=96&animated=true", []Candidate{d(789, true, "")}, core.Msg{}},
 		{"link and emoji", "https://cdn.discordapp.com/emojis/789.png <:a:1>", nil, msgOneLink()},
 		{"two links", "https://cdn.discordapp.com/emojis/1.png https://cdn.discordapp.com/emojis/2.png", nil, msgOneLink()},
+		{"named link", cdn + "789.webp?size=48&name=SideEye&lossless=true", []Candidate{d(789, false, "SideEye")}, core.Msg{}},
+		{
+			"masked links, touching", "[cat](" + cdn + "1.webp?size=48&animated=true&name=cat~1&lossless=true)[dog](<" + cdn + "2.gif?name=dog>)",
+			[]Candidate{d(1, true, "cat"), d(2, true, "dog")},
+			core.Msg{},
+		},
+		{"named link and emoji", "<:a1:1> " + cdn + "2.png?name=b2 [a1](" + cdn + "1.png?name=a1)", []Candidate{d(1, false, "a1"), d(2, false, "b2")}, core.Msg{}},
+		{"named and nameless link", cdn + "1.png?name=a1 " + cdn + "2.png", nil, msgOneLink()},
+		{"masked link without a name", "[x](" + cdn + "1.png)", []Candidate{d(1, false, "")}, core.Msg{}},
+		{"unusable name", cdn + "1.png?name=%F0%9F%98%80a", []Candidate{d(1, false, "")}, core.Msg{}},
+		{"name with markup in a link", cdn + "1.png?name=%3C%40%261%3Eab", []Candidate{d(1, false, "1ab")}, core.Msg{}},
+		{"masked link elsewhere", "[a](https://evil.test/emojis/1.png)", nil, unrec("[a](https://evil.test/emojis/1.png)")},
 		{"empty", "   ", nil, msgNoInput()},
 		{"unicode emoji", "😀", nil, unrec("😀")},
 		{"plain word", "<:a:1> hello", nil, unrec("hello")},
@@ -73,14 +86,17 @@ func TestParse(t *testing.T) {
 func unrec(text string) core.Msg { return msgUnrecognised(core.Quoted(cut(text))) }
 
 // TestMessageEmoji: Add emoji reads the custom emoji of the message and its snapshots, distinct
-// by ID, at most 25; links in a message aren't read.
+// by ID, at most 25, and those sent as links.
 func TestMessageEmoji(t *testing.T) {
 	t.Parallel()
-	got := MessageEmoji("look <:a1:1> and <a:b2:2> https://cdn.discordapp.com/emojis/9.png", "fwd <:a1:1> <:c3:3>")
+	got := MessageEmoji("look <:a1:1> and <a:b2:2> https://cdn.discordapp.com/emojis/9.png, https://cdn.discordapp.com/emojis/1.svg",
+		"fwd <:a1:1> <:c3:3>[SideEye](https://cdn.discordapp.com/emojis/4.webp?size=48&animated=true&name=SideEye&lossless=true) hi")
 	want := []Candidate{
 		{Kind: KindDiscord, ID: 1, Name: "a1"},
 		{Kind: KindDiscord, ID: 2, Animated: true, Name: "b2"},
+		{Kind: KindDiscord, ID: 9, Name: "emoji_9"},
 		{Kind: KindDiscord, ID: 3, Name: "c3"},
+		{Kind: KindDiscord, ID: 4, Animated: true, Name: "SideEye"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("MessageEmoji = %+v, want %+v", got, want)

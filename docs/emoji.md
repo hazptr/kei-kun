@@ -17,8 +17,9 @@ All answers are ephemeral and ping nobody; everything needs `emoji.add` ([access
   `media.discordapp.net`), to a 7TV emote (`https://7tv.app/emotes/<id>`,
   `https://cdn.7tv.app/emote/<id>/<file>`) or to a BTTV emote (`https://betterttv.com/emotes/<id>`,
   `https://cdn.betterttv.net/emote/<id>/<1x|2x|3x>[.webp|.png|.gif]`). Each emoji keeps its own
-  name; `name` renames it and is allowed only with one emoji. A Discord or BTTV link has no name:
-  `name` is required for it; a 7TV emote's default is its 7TV name. The answer comes after the
+  name; `name` renames it and is allowed only with one emoji. A Discord link that carries the emoji's
+  name (`?name=`, masked or bare, as modified clients send emoji the account can't use) counts as a
+  custom emoji. Any other Discord link and a BTTV link have no name: `name` is required; a 7TV emote's default is its 7TV name. The answer comes after the
   adds, one line per emoji when there are several.
 - **`/emoji 7tv emote:<text> [name]`**: searches 7TV as you type (25 choices, `name · animated`);
   with nothing typed, the choices are 7TV's hot list of the week ([below](#7tv)). A choice, or
@@ -29,7 +30,8 @@ All answers are ephemeral and ping nobody; everything needs `emoji.add` ([access
 - **`/emoji upload file:<attachment> name:<text>`**: a PNG, JPEG, GIF, WebP or AVIF file of at most
   256 KiB. A larger file is refused at once, before anything is downloaded.
 - **Add emoji** (right-click a message → Apps): the custom emoji in the message and in a forwarded
-  message's text (not stickers or reactions). None: `No custom emoji.` One: a form with its name to
+  message's text, also those sent as links to Discord's CDN (one whose link has no name is offered
+  as `emoji_<id>`), not stickers or reactions. None: `No custom emoji.` One: a form with its name to
   edit. Several (at most 25 offered): a form to pick up to 10, added under their own names. The
   form works after a restart: everything it needs rides in it.
 - **The dashboard's Emoji page** ([below](#dashboard)).
