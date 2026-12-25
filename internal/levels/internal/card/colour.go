@@ -23,15 +23,17 @@ func mix(a, b color.RGBA, t float64) color.RGBA {
 }
 
 // luminance is WCAG's relative luminance.
-func luminance(c color.RGBA) float64 {
-	f := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
+func luminance(c color.RGBA) float64 { return luminanceOf(linearOf(c.R), linearOf(c.G), linearOf(c.B)) }
+
+func luminanceOf(r, g, b float64) float64 { return 0.2126*r + 0.7152*g + 0.0722*b }
+
+// linearOf is the light of a colour value, 0 to 1.
+func linearOf(v uint8) float64 {
+	s := float64(v) / 255
+	if s <= 0.04045 {
+		return s / 12.92
 	}
-	return 0.2126*f(c.R) + 0.7152*f(c.G) + 0.0722*f(c.B)
+	return math.Pow((s+0.055)/1.055, 2.4)
 }
 
 // contrast is WCAG's contrast ratio of two colours, 1 to 21.

@@ -144,8 +144,11 @@ type Module struct {
 	cardTimeout time.Duration
 	cards       *cards
 	people      namer
-	previews    *semaphore.Weighted
-	uploading   atomic.Bool
+	// styles keeps the looks members pick for their own cards (style.go).
+	styles     styleDB
+	styleTurns styleTurns
+	previews   *semaphore.Weighted
+	uploading  atomic.Bool
 
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
@@ -273,6 +276,7 @@ type deps struct {
 	imports  importDB
 	changes  changeDB
 	cards    cardsDB
+	styles   styleDB
 	draw     cardDrawer
 	seed     uint64 // the awards' random source
 	maxHeld  int    // the buffer's bound
@@ -286,7 +290,8 @@ func New(d Deps) *Module {
 		Deps: d, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
 		imports: pgImport{pool: pool, guild: guild}, changes: pgChanges{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: card.NewRenderer(), seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
+		styles: pgStyles{pool: pool, guild: guild},
+		draw:   card.NewRenderer(), seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
 
@@ -304,6 +309,7 @@ func newModule(d deps) *Module {
 		rankDB: d.rank, board: d.board, postHere: d.PostHere.Poster("levels", "/post", posthere.Options{}),
 		cards:       &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.HTTP, d.Version, d.Now, log)},
 		cardTimeout: cmp.Or(d.CardTimeout, cardTimeout), wouldLog: d.Would, people: d.People, previews: semaphore.NewWeighted(1),
+		styles: d.styles, styleTurns: newStyleTurns(),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)

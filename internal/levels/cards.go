@@ -211,9 +211,12 @@ func (c *cards) inLook(ctx context.Context, draw func(look *cardLook) ([]byte, e
 	return draw(&look)
 }
 
-// rank draws v in the server's look.
+// rank draws v in the look the member picked, over the server's.
 func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discord.File, error) {
-	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) { return c.rankImage(ctx, p, look, v) })
+	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) {
+		own := v.Style.over(*look, v.Level)
+		return c.rankImage(ctx, p, &own, v)
+	})
 	if err != nil {
 		return nil, err
 	}

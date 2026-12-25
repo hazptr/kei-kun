@@ -28,6 +28,7 @@ type fakeDrawer struct {
 	boards []card.Board
 	themes []card.Theme
 	err    error
+	hold   chan struct{} // when set, each card waits for one value
 }
 
 func (f *fakeDrawer) record(ctx context.Context, t card.Theme, add func()) ([]byte, error) {
@@ -35,6 +36,9 @@ func (f *fakeDrawer) record(ctx context.Context, t card.Theme, add func()) ([]by
 		if _, err := t.Custom(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if f.hold != nil {
+		<-f.hold
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

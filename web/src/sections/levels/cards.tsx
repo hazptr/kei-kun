@@ -164,6 +164,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
         aria-label={t("levels.cards.look")}
         className="flex h-fit min-w-0 flex-col gap-5 rounded-lg border p-4"
       >
+        <p className="text-muted-foreground text-sm">{t("levels.cards.own")}</p>
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-accent`} className="font-medium text-sm">
             {t("levels.cards.accent")}

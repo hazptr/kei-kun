@@ -477,7 +477,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `levels`: the announcement queue | 200 items, 256 KiB; 1000 channels | 0.5 MiB |
 | `levels`: the role queue | 1000 items, 1 MiB | 1.2 MiB |
 | `levels`: the cards' avatars | 8 MiB of pixels, for an hour | 8 MiB |
-| `levels`: the cards' fonts and backgrounds | 27 fonts, 4 backgrounds | 33 MiB (fonts measured at 22) |
+| `levels`: the cards' fonts and backgrounds | 27 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
 | `levels`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
 | `levels`: a card background being decoded | one, 4 MiB and 4 megapixels | 120 MiB, measured, usually under a second |
 | `imagetext`: the image being read, and those waiting | one of 8 MiB; 20 waiting | 24 MiB |

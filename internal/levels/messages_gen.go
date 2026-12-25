@@ -837,19 +837,19 @@ func msgPrivacySeen() core.Msg {
 	}
 }
 
-// msgPrivacyXpWhat: "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left"
+// msgPrivacyXpWhat: "Your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card"
 func msgPrivacyXpWhat() core.Msg {
 	return core.Msg{
 		ID:      "levels.privacy.xp.what",
-		Pattern: "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left",
+		Pattern: "Your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card",
 	}
 }
 
-// msgPrivacyXpWhy: "For levels and the leaderboard, and to give your level back when you return"
+// msgPrivacyXpWhy: "For levels and the leaderboard, and to give your level and card back when you return"
 func msgPrivacyXpWhy() core.Msg {
 	return core.Msg{
 		ID:      "levels.privacy.xp.why",
-		Pattern: "For levels and the leaderboard, and to give your level back when you return",
+		Pattern: "For levels and the leaderboard, and to give your level and card back when you return",
 	}
 }
 
@@ -983,6 +983,184 @@ func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "levels.section.title",
 		Pattern: "Levels",
+	}
+}
+
+// msgStyleBackground: "Background"
+func msgStyleBackground() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background",
+		Pattern: "Background",
+	}
+}
+
+// msgStyleBackgroundAurora: "Aurora"
+func msgStyleBackgroundAurora() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_aurora",
+		Pattern: "Aurora",
+	}
+}
+
+// msgStyleBackgroundDots: "Dots"
+func msgStyleBackgroundDots() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_dots",
+		Pattern: "Dots",
+	}
+}
+
+// msgStyleBackgroundGlow: "Glow"
+func msgStyleBackgroundGlow() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_glow",
+		Pattern: "Glow",
+	}
+}
+
+// msgStyleBackgroundLines: "Lines"
+func msgStyleBackgroundLines() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_lines",
+		Pattern: "Lines",
+	}
+}
+
+// msgStyleBackgroundPlain: "Plain"
+func msgStyleBackgroundPlain() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_plain",
+		Pattern: "Plain",
+	}
+}
+
+// msgStyleBackgroundRings: "Rings"
+func msgStyleBackgroundRings() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_rings",
+		Pattern: "Rings",
+	}
+}
+
+// msgStyleBackgroundServer: "Server background"
+func msgStyleBackgroundServer() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_server",
+		Pattern: "Server background",
+	}
+}
+
+// msgStyleBackgroundWaves: "Waves"
+func msgStyleBackgroundWaves() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.background_waves",
+		Pattern: "Waves",
+	}
+}
+
+// msgStyleButton: "Style"
+func msgStyleButton() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.button",
+		Pattern: "Style",
+	}
+}
+
+// msgStyleColor: "Color"
+func msgStyleColor() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color",
+		Pattern: "Color",
+	}
+}
+
+// msgStyleColorBlossom: "Blossom"
+func msgStyleColorBlossom() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_blossom",
+		Pattern: "Blossom",
+	}
+}
+
+// msgStyleColorBlue: "Blue"
+func msgStyleColorBlue() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_blue",
+		Pattern: "Blue",
+	}
+}
+
+// msgStyleColorGreen: "Green"
+func msgStyleColorGreen() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_green",
+		Pattern: "Green",
+	}
+}
+
+// msgStyleColorLime: "Lime"
+func msgStyleColorLime() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_lime",
+		Pattern: "Lime",
+	}
+}
+
+// msgStyleColorPink: "Pink"
+func msgStyleColorPink() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_pink",
+		Pattern: "Pink",
+	}
+}
+
+// msgStyleColorRed: "Red"
+func msgStyleColorRed() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_red",
+		Pattern: "Red",
+	}
+}
+
+// msgStyleColorServer: "Server color"
+func msgStyleColorServer() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_server",
+		Pattern: "Server color",
+	}
+}
+
+// msgStyleColorTeal: "Teal"
+func msgStyleColorTeal() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_teal",
+		Pattern: "Teal",
+	}
+}
+
+// msgStyleColorViolet: "Violet"
+func msgStyleColorViolet() core.Msg {
+	return core.Msg{
+		ID:      "levels.style.color_violet",
+		Pattern: "Violet",
+	}
+}
+
+// msgStyleList: "{head}, {tail}"
+func msgStyleList(head, tail core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.style.list",
+		Args:    []core.Arg{{Name: "head", Value: head}, {Name: "tail", Value: tail}},
+		Pattern: "{head}, {tail}",
+	}
+}
+
+// msgStyleNext: "Next: {styles} at level {level, number}"
+func msgStyleNext(styles core.Msg, level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.style.next",
+		Args:    []core.Arg{{Name: "styles", Value: styles}, {Name: "level", Value: level}},
+		Pattern: "Next: {styles} at level {level, number}",
 	}
 }
 

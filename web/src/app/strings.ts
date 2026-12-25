@@ -1076,6 +1076,7 @@ const messages = {
   "levels.resynced": "Queued: {count}",
   "levels.cards": "Cards",
   "levels.cards.look": "Look",
+  "levels.cards.own": "Members can pick their own.",
   "levels.cards.accent": "Accent color",
   "levels.cards.picker": "Pick a color",
   "levels.cards.background": "Background",

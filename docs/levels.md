@@ -405,7 +405,8 @@ The answer is an image, the member's [card](#cards): their avatar and display na
 first), `Level <level>`, their place (`#<rank>`, gold, silver or bronze for the first three), a bar
 of their progress through the level with `<into> / <need> XP` (at the top level, 838, a full bar and
 `Max level`), all their XP, [this week's](#saving-xp) (`1,240 XP this week`, left out when there is none), and the reward role of the highest level among those they hold now, with
-its colour. Its description (alt text) says the same in words. Numbers are in the reader's language.
+its colour. Its description (alt text) says the same in words. Numbers are in the reader's language. Under it is the
+button [*Style*](#style).
 
 - **XP**, in all and this week's, is the stored count plus what the buffer holds unsaved, so a message's award
   shows at once. **The rank** is by stored XP, up to 10 s behind: one plus the number of members in
@@ -421,6 +422,36 @@ its colour. Its description (alt text) says the same in words. Numbers are in th
   anything is posted gives the cooldown back; one whose card fails later shows an error in the channel, which counts.
 - It pings nobody (`allowed_mentions` empty). One database read (2 s at most) finds the member's XP;
   then it defers, and the card follows, usually well within a second and in 15 s at most.
+
+### Style
+
+The button *Style* under every rank card, a posted one too, is for everyone (`core.Public`) and answers whoever presses it,
+ephemerally, with **their own** card and two menus, the background and the color of it. A menu lists what the member has at
+their level, the one in use selected; above the card is what comes next (`Next: Dots at level 10`). A pick is saved at once
+and the card drawn again, one at a time for each member: after two quick picks it shows both.
+
+| Level | Background | Color |
+|---|---|---|
+| 0 | Server background, Plain, Glow | Server color, Blue, Green, Red |
+| 1 | Waves | Teal |
+| 2 | | Pink |
+| 3 | Rings | Violet |
+| 5 | Aurora | Lime |
+| 10 | Dots | |
+| 15 | | Blossom |
+| 20 | Lines | |
+
+- **Where it shows**: on the member's rank card, whoever opens it. The leaderboard keeps the server's look, and a card
+  posted before keeps the one it was drawn in.
+- **Server**, the default, is the look staff set on the [Cards page](#dashboard), a later change included. Each menu has its
+  own: a color of one's own on the server's background draws an uploaded image with that color for the level, the bar and
+  the ring.
+- **The level is checked when picking and when drawing.** After `/xp` lowers it, a look above it is drawn as the server's
+  and is back with the level. A menu opened before refuses it and comes back without it.
+- **XP isn't touched.** A member whose first XP isn't saved yet gets their row with the pick, without XP, and the next save
+  adds to it.
+- Someone without XP gets `No XP yet.`
+- There is no setting for it, and no gold, silver or orange, which are the first three places'.
 
 ### /leaderboard
 
@@ -519,8 +550,13 @@ of the member who ran the command.
 - **Limits**: two cards are drawn at once, the others wait; the whole answer has 15 s, after which
   it says it failed. Measured on a desktop processor (Ryzen 7 5800XT): 9 ms and 1.6 MB allocated for
   a rank card, 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
-  make it 500).
-- **The look** is the server's, set on the dashboard's [Cards page](#dashboard). An uploaded
+  make it 500). A rank card on a background not drawn lately takes 12 to 21 ms more (Plain 1); up to eleven are kept, 11 MiB at
+  most with the leaderboard's.
+- **Contrast**: a built-in background is darkened, softly, wherever it is brighter than the texts allow, whatever the color:
+  names and the small grey texts have at least 4.5:1 on every pixel, the large level 3:1 (WCAG AA), which a test holds. On an
+  uploaded image a rank card has a dark panel for the same.
+- **The look** is the server's, set on the dashboard's [Cards page](#dashboard), and on a rank card what its member
+  [picked](#style) instead. An uploaded
   background is decoded within its limits, cut to the cards' shape, darkened under the text when
   drawn, and stored as a new JPEG: nothing else of the file is kept.
 
@@ -558,7 +594,7 @@ The Levels [page](dashboard.md#feature-pages)'s tabs besides Settings, under `da
   draw them in the look being edited, redrawn as it changes: the viewer's own rank card with made-up
   numbers, and a page of made-up members around them. **Save** puts the look in use from the next
   card on; an uploaded image is kept at once and picked in the form, and replaces the one in use if
-  *Image* already was. Cards posted before keep their look. A look someone else saved since the edit
+  *Image* already was. Members pick [their own](#style) for their rank card. Cards posted before keep their look. A look someone else saved since the edit
   began isn't overwritten: the page says [Changed elsewhere](dashboard.md#changed-elsewhere), and
   **Reload** takes it with the edits made here kept over it.
 
@@ -665,6 +701,8 @@ synced_at)`, the last import and whether members who left were marked, and all r
 a sync that began after it).
 Migration `00080_levels_week.sql` adds `xp.week_start` (a Monday, NULL before the member's first award since) and `xp.week_xp`, and
 `xp_week_idx (guild_id, week_start, week_xp DESC, user_id) WHERE left_at IS NULL AND week_xp > 0`.
+Migration `00081_levels_styles.sql` adds `xp.background` and `xp.color`, the names of what the member picked for their card
+(NULL: the server's).
 
 ## Permissions
 

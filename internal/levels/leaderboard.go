@@ -457,22 +457,26 @@ const (
 )
 
 // Components implements core.Interactive: the leaderboards' page buttons (lbID), those from one to the
-// other, the menu of members, and the cards' Post here.
+// other, the menu of members, the rank cards' Style with its menus, and the cards' Post here.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent(lbPattern, m.leaderboardPage)
 	r.ButtonComponent(weekPattern, m.leaderboardPage)
 	r.ButtonComponent(lbOpenPattern, m.leaderboardOpen(false))
 	r.ButtonComponent(weekOpenPattern, m.leaderboardOpen(true))
 	r.SelectMenuComponent(lbMemberPath, m.leaderboardMember)
+	r.ButtonComponent(stylePath, m.styleOpen)
+	r.SelectMenuComponent(backgroundPath, m.stylePick(styleBackgrounds, m.styles.pickBackground))
+	r.SelectMenuComponent(colorPath, m.stylePick(styleColors, m.styles.pickColor))
 	m.postHere.Mount(r)
 }
 
 // ComponentCaps implements core.Interactive: the leaderboards' buttons are public at the gate, their handler
-// answering only the member who ran the command, as Post here does; the menu answers anyone,
-// ephemerally.
+// answering only the member who ran the command, as Post here does; the menu of members answers anyone,
+// ephemerally, as Style does with the presser's own card.
 func (m *Module) ComponentCaps() map[string]core.CapID {
 	caps := map[string]core.CapID{
 		lbPattern: core.Public, weekPattern: core.Public, lbOpenPattern: core.Public, weekOpenPattern: core.Public, lbMemberPath: core.Public,
+		stylePath: core.Public, backgroundPath: core.Public, colorPath: core.Public,
 	}
 	m.postHere.Caps(caps)
 	return caps

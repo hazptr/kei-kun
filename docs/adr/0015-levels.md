@@ -198,6 +198,19 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [levels.md](.
 - **A page button carries its week**, so a press after the turn finds the new week's first page, not a mix of both.
 - On the rank card it stands where the messages stood, which were blank for everyone whose XP was imported.
 
+### 19. Styles
+
+- **Two columns on the member's row**, a background and a color by name. Leaving, returning and *Delete data* then cover them
+  without code.
+- **A pick inserts the row when there is none**: a new member's first XP is in memory for up to 10 seconds, and an update
+  alone would lose the pick. It writes no XP, so it needs neither the flush's lock nor its batch number.
+- **Unlocked by level, checked when picked and when drawn**, never awarded. So nothing is back-filled after an import, nothing
+  is announced, and a level that comes back brings the look with it.
+- **The ladder is code and ends at level 20**: most members are at levels 0 to 5. Two short menus give more looks than one list
+  of whole designs. No own images or free colors: somebody would have to moderate them.
+- **Contrast is a rule of the drawing, not of the choice**: every built-in background is held to the light a rank card's texts allow, the
+  server's own look too, so no combination has to be left out.
+
 ## Consequences
 
 - A crash costs up to 10 seconds of XP. A crash during a database outage costs everything since the outage began.

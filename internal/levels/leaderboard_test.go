@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -73,6 +74,18 @@ type boardPress struct {
 // press sends p and returns its answer: an update's when updated, else a new message's.
 func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	e.t.Helper()
+	ev, got := e.pressed(p)
+	before := len(e.h.rest.Edits())
+	e.host.OnEvent(ev)
+	resp := got.All()
+	if len(resp) != 1 {
+		e.t.Fatalf("responses = %+v, want one", resp)
+	}
+	return e.answerSince(resp[0], e.h.rest.Edits()[before:]), resp[0].Type == discord.InteractionResponseTypeDeferredUpdateMessage
+}
+
+// pressed is p as Discord sends it, and what will have been answered.
+func (e *rankEnv) pressed(p boardPress) (*events.InteractionCreate, *discordtest.Responses) {
 	if p.locale == "" {
 		p.locale = "en-US"
 	}
@@ -88,7 +101,7 @@ func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	if p.ephemeral {
 		flags = int(discord.MessageFlagEphemeral)
 	}
-	ev, got := discordtest.Interaction(e.h.client, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
+	return discordtest.Interaction(e.h.client, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
 		"guild_id":"%d","channel_id":"%d","channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
 		"message":{"id":"9","channel_id":"%d","type":20,"content":%q,"flags":%d,"attachments":%s,"timestamp":"2026-12-13T00:00:00Z",
@@ -97,13 +110,6 @@ func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 		"data":%s}`,
 		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, p.content, flags, files,
 		p.id, data))
-	before := len(e.h.rest.Edits())
-	e.host.OnEvent(ev)
-	resp := got.All()
-	if len(resp) != 1 {
-		e.t.Fatalf("responses = %+v, want one", resp)
-	}
-	return e.answerSince(resp[0], e.h.rest.Edits()[before:]), resp[0].Type == discord.InteractionResponseTypeDeferredUpdateMessage
 }
 
 // page is a leaderboard page as shown.

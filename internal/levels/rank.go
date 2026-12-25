@@ -56,6 +56,8 @@ type RankView struct {
 	// (0xRRGGBB, 0 for none).
 	Role      string
 	RoleColor int
+	// Style is the look the member picked, as stored: what they have of it at Level is drawn.
+	Style style
 }
 
 // rankDB reads a member's stored XP and rank.
@@ -71,6 +73,7 @@ type storedRank struct {
 	inServer     bool
 	imported     bool  // an import set their XP
 	rank         int64 // 0: not ranked (left, or no XP)
+	style        style
 }
 
 // pgRank is rankDB over the pool, for guild: one statement in one db.Read.
@@ -92,7 +95,10 @@ func (p pgRank) rank(ctx context.Context, user snowflake.ID, w week) (storedRank
 	if err != nil {
 		return storedRank{}, false, fmt.Errorf("read rank: %w", err)
 	}
-	return storedRank{xp: r.Xp, messages: r.Messages, week: r.WeekXp, inServer: r.InServer, imported: r.Imported, rank: r.Rank}, true, nil
+	return storedRank{
+		xp: r.Xp, messages: r.Messages, week: r.WeekXp, inServer: r.InServer, imported: r.Imported, rank: r.Rank,
+		style: style{background: r.Background, color: r.Color},
+	}, true, nil
 }
 
 // answerLocales pick the printer of each output (i18n.Locales): the member's for what only they
@@ -201,24 +207,29 @@ func (m *Module) rankView(who *rankMember, stored storedRank, w week) RankView {
 	return RankView{
 		Member: id, Name: cmp.Or(who.person.Name, id.String()), Username: cmp.Or(who.username, id.String()), Avatar: who.person.Avatar,
 		Level: level, XP: total, Week: inWeek, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
-		Messages: stored.messages + int64(e.msgs), Imported: stored.imported,
+		Messages: stored.messages + int64(e.msgs), Imported: stored.imported, Style: stored.style,
 	}
 }
 
-// rankCard is the message of v's card, with who's reward role.
+// rankCard is the message of v's card, with the Style button.
 func (m *Module) rankCard(ctx context.Context, p *i18n.Printer, v RankView, who *rankMember) (discord.MessageUpdate, error) {
-	rewards, err := m.roles.rewards(ctx)
+	f, err := m.rankFile(ctx, p, v, who)
 	if err != nil {
 		return discord.MessageUpdate{}, err
+	}
+	return discord.MessageUpdate{Files: []*discord.File{f}, Components: &[]discord.LayoutComponent{styleButton(p)}}, nil
+}
+
+// rankFile is v's card, with who's reward role.
+func (m *Module) rankFile(ctx context.Context, p *i18n.Printer, v RankView, who *rankMember) (*discord.File, error) {
+	rewards, err := m.roles.rewards(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if role, ok := m.rewardHeld(rewards, who.roles); ok {
 		v.Role, v.RoleColor = role.Name, role.Color
 	}
-	f, err := m.cards.rank(ctx, p, &v)
-	if err != nil {
-		return discord.MessageUpdate{}, err
-	}
-	return discord.MessageUpdate{Files: []*discord.File{f}}, nil
+	return m.cards.rank(ctx, p, &v)
 }
 
 // rewardHeld is the reward role of the highest level among held, the higher role where a level has

@@ -356,8 +356,8 @@ func TestRankPostHere(t *testing.T) {
 	posts := h.rest.Created()
 	if len(posts) != 1 || posts[0].ChannelID != chanA || posts[0].Message.Content != "-# Asked by user101" ||
 		len(posts[0].Files) != 1 || posts[0].Files[0].Content != "the card" || posts[0].Message.Files[0].Description != a.alt ||
-		len(posts[0].Message.Components) != 0 {
-		t.Fatalf("posts %+v, want the shown card alone", posts)
+		fmt.Sprint(customIDs(posts[0].Message.Components)) != "[/levels/style]" {
+		t.Fatalf("posts %+v, want the shown card with its Style button", posts)
 	}
 	if ranks, _, _ := h.draw.take(); len(ranks) != 0 {
 		t.Error("the press drew a new card")

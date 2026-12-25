@@ -153,25 +153,117 @@ func TestNameFallback(t *testing.T) {
 	}
 }
 
-// TestContrast: whatever the accent, its text reads on every built-in background's darkest and
-// lightest shade, and so do the white and grey texts.
+func allBuiltins() []Background {
+	return []Background{
+		BackgroundPlain, BackgroundGlow, BackgroundAurora, BackgroundWaves, BackgroundRings, BackgroundDots, BackgroundLines,
+	}
+}
+
+type namedColor struct {
+	name string
+	rgb  int
+}
+
+// memberColors are those members pick (levels.styleColors).
+func memberColors() []namedColor {
+	return []namedColor{
+		{"blue", 0x3fa2ff},
+		{"green", 0x35c46a},
+		{"red", 0xff5a67},
+		{"teal", 0x14b8a6},
+		{"pink", 0xff6fb5},
+		{"violet", 0xa66bff},
+		{"lime", 0xb5e33b},
+		{"blossom", 0xffc2dc},
+	}
+}
+
+// brightestOf is the brightest colour of img's pixels.
+func brightestOf(img *image.RGBA) color.RGBA {
+	var most color.RGBA
+	light := -1.0
+	for i := 0; i < len(img.Pix); i += 4 {
+		p := color.RGBA{R: img.Pix[i], G: img.Pix[i+1], B: img.Pix[i+2], A: 255}
+		if l := luminance(p); l > light {
+			most, light = p, l
+		}
+	}
+	return most
+}
+
+// leastContrasts are the contrasts of the texts in accent on the brightest pixel of a background.
+func leastContrasts(accent, bg color.RGBA) (name, grey, level float64) {
+	return contrast(white(), bg), contrast(muted(), bg), contrast(vivid(accent), bg)
+}
+
+// TestContrast: whatever the accent, the texts read on every pixel of every built-in background, by
+// WCAG AA: 4.5, and 3 for the level, large and bold; the place reads on its pill.
 func TestContrast(t *testing.T) {
 	t.Parallel()
+	accents := []color.RGBA{rgb(0xffffff), rgb(0), rgb(0xffe600), rgb(0xffff00), rgb(0x0000ff), rgb(0x00ff00), rgb(0x6d7cff)}
+	for _, c := range memberColors() {
+		accents = append(accents, rgb(c.rgb))
+	}
 	for v := 0; v <= 0xffffff; v += 0x0b0d11 {
-		accent := rgb(v)
-		dark := base(accent)
-		if c := contrast(vivid(accent), dark); c < 4.4 {
-			t.Errorf("accent %06x: %.1f on its background", v, c)
+		accents = append(accents, rgb(v))
+	}
+	for v := 0; v <= 0xffffff; v += 0x010307 { // any other: what calm holds its backgrounds to
+		if l := brightest(rgb(v)); l <= luminance(ink()) || luminance(vivid(rgb(v)))+0.05 < 3*(l+0.05) {
+			t.Errorf("accent %06x: a background may be as bright as %.3f", v, l)
 		}
-		for _, bg := range []Background{BackgroundPlain, BackgroundGlow, BackgroundAurora, BackgroundWaves, BackgroundRings} {
-			img := builtin(bg, accent, 105, 36, 0.25)
-			for i := 0; i < len(img.Pix); i += 4 * 7 {
-				p := color.RGBA{R: img.Pix[i], G: img.Pix[i+1], B: img.Pix[i+2], A: 255}
-				if w, g := contrast(white(), p), contrast(muted(), p); w < 5 || g < 2.9 {
-					t.Fatalf("accent %06x on %s: white text %.1f, grey %.1f on %v", v, bg, w, g, p)
-				}
+	}
+	for _, accent := range accents {
+		if c := contrast(vivid(accent), base(accent)); c < 4.4 {
+			t.Errorf("accent %v: %.1f on its background", accent, c)
+		}
+		if c := contrast(ink(), vivid(accent)); c < 4.5 {
+			t.Errorf("accent %v: the place %.1f on its pill", accent, c)
+		}
+		for _, bg := range allBuiltins() {
+			// The whole picture, not only under the texts.
+			p := brightestOf(builtin(bg, accent, cardWidth/2, rankHeight/2, 0.5))
+			if name, grey, level := leastContrasts(accent, p); name < 4.5 || grey < 4.5 || level < 3 {
+				t.Errorf("accent %v on %s: name %.2f, grey %.2f, level %.2f on %v", accent, bg, name, grey, level, p)
 			}
 		}
+	}
+}
+
+// TestContrastImage: the texts read as well over the panel on an uploaded image, a white one even.
+func TestContrastImage(t *testing.T) {
+	t.Parallel()
+	src := paint(300, 300, 1, func(float64, float64) color.RGBA { return rgb(0xffffff) })
+	c := &canvas{img: custom(src, pixels(cardWidth), pixels(rankHeight)), scale: Scale, pen: &pen{}}
+	(&brush{canvas: c}).panel(BackgroundCustom)
+	p := c.img.RGBAAt(pixels(cardWidth/2), pixels(rankHeight/2))
+	for v := 0; v <= 0xffffff; v += 0x030507 {
+		if name, grey, level := leastContrasts(rgb(v), p); name < 4.5 || grey < 4.5 || level < 3 {
+			t.Fatalf("accent %06x: name %.2f, grey %.2f, level %.2f on %v", v, name, grey, level, p)
+		}
+	}
+}
+
+// TestCalm: a background within what the texts allow stays as it is; brighter, it is darkened to it,
+// a brighter pixel never below a darker one.
+func TestCalm(t *testing.T) {
+	t.Parallel()
+	accent := rgb(0x3fa2ff)
+	img := image.NewRGBA(image.Rect(0, 0, 256, 1))
+	for v := range 256 {
+		img.SetRGBA(v, 0, color.RGBA{R: uint8(v), G: uint8(v), B: uint8(v), A: 255})
+	}
+	calm(img, accent)
+	before, top := -1.0, brightest(accent)
+	for v := range 256 {
+		c := img.RGBAAt(v, 0)
+		l := luminance(c)
+		if l > top || l < before || c.A != 255 {
+			t.Errorf("%d became %v: light %.4f after %.4f, at most %.4f", v, c, l, before, top)
+		}
+		if grey := (color.RGBA{R: uint8(v), G: uint8(v), B: uint8(v), A: 255}); luminance(grey) <= 0.6*top && c != grey {
+			t.Errorf("%d became %v, want it unchanged", v, c)
+		}
+		before = l
 	}
 }
 
@@ -213,7 +305,7 @@ func TestConcurrent(t *testing.T) {
 }
 
 // TestBackgroundsKept: a drawn background is used again, a custom one loaded once per version;
-// keptBackgrounds are kept at most; one that can't be loaded fails the card and isn't kept.
+// as many as fit in keptBackgrounds are kept; one that can't be loaded fails the card and isn't kept.
 func TestBackgroundsKept(t *testing.T) {
 	t.Parallel()
 	r := NewRenderer()
@@ -239,13 +331,13 @@ func TestBackgroundsKept(t *testing.T) {
 	if err := draw(th); err != nil || loads.Load() != 2 {
 		t.Errorf("a new version: %v, loaded %d times", err, loads.Load())
 	}
-	for i := range 10 {
+	for i := range 12 {
 		if err := draw(Theme{Accent: rgb(i * 1000), Background: BackgroundPlain}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n := len(r.backgrounds); n != keptBackgrounds {
-		t.Errorf("%d kept, want %d", n, keptBackgrounds)
+	if n := len(r.backgrounds); n != 11 {
+		t.Errorf("%d kept, want 11", n)
 	}
 	gone := errors.New("gone")
 	broken := Theme{Background: BackgroundCustom, CustomID: 3, Custom: func(context.Context) (image.Image, error) { return nil, gone }}
@@ -384,9 +476,10 @@ func TestDecodeEnds(t *testing.T) {
 func TestBackgroundsDropped(t *testing.T) {
 	t.Parallel()
 	r := NewRenderer()
-	imgs := make([]weak.Pointer[image.RGBA], 4*keptBackgrounds)
+	const fit = 4 // the leaderboards'
+	imgs := make([]weak.Pointer[image.RGBA], 4*fit)
 	for i := range imgs {
-		img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+		img := image.NewRGBA(image.Rect(0, 0, pixels(cardWidth), pixels(boardMaxHeight)))
 		imgs[i] = weak.Make(img)
 		r.keep(backgroundKey{custom: int64(i)}, img)
 	}
@@ -399,12 +492,12 @@ func TestBackgroundsDropped(t *testing.T) {
 				held++
 			}
 		}
-		if held == keptBackgrounds {
+		if held == fit {
 			break
 		}
 	}
-	if held != keptBackgrounds {
-		t.Errorf("%d held, want %d", held, keptBackgrounds)
+	if held != fit {
+		t.Errorf("%d held, want %d", held, fit)
 	}
 	runtime.KeepAlive(r)
 }

@@ -24,9 +24,9 @@ const (
 	cardWidth = 420
 	// Concurrent is how many cards are drawn at once; the others wait.
 	Concurrent = 2
-	// keptBackgrounds is how many drawn backgrounds are kept: both cards' under the appearance in
-	// use and under one being tried on the dashboard. 2.6 MiB at most each.
-	keptBackgrounds = 4
+	// keptBackgrounds is how many bytes of drawn backgrounds are kept: four leaderboards' (2.6 MiB
+	// each), or eleven rank cards' (0.9 MiB), or some of both.
+	keptBackgrounds = 11 << 20
 )
 
 func pixels(units float64) int { return int(units * Scale) }
@@ -175,8 +175,13 @@ func (r *Renderer) kept(k backgroundKey) (*image.RGBA, bool) {
 func (r *Renderer) keep(k backgroundKey, img *image.RGBA) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.backgrounds) >= keptBackgrounds {
-		r.backgrounds = slices.Delete(r.backgrounds, 0, 1) // clears the place left, freeing the image
-	}
 	r.backgrounds = append(r.backgrounds, keptBackground{key: k, img: img})
+	size, drop := 0, 0
+	for i := len(r.backgrounds) - 1; i >= 0; i-- { // the last used first
+		if size += len(r.backgrounds[i].img.Pix); size > keptBackgrounds {
+			drop = i + 1
+			break
+		}
+	}
+	r.backgrounds = slices.Delete(r.backgrounds, 0, drop) // clears the places left, freeing the images
 }

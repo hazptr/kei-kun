@@ -179,7 +179,8 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 		db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, imports: pgImport{pool: pool, guild: guild},
 		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
 		changes: pgChanges{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
-		draw: h.draw, seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
+		styles: pgStyles{pool: pool, guild: guild},
+		draw:   h.draw, seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
 	})
 	return h
 }

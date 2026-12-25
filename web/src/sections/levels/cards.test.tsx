@@ -49,6 +49,7 @@ describe("level cards page", () => {
     render();
     const accent = await screen.findByLabelText<HTMLInputElement>("Accent color");
     expect(accent.value).toBe("#6d7cff");
+    expect(screen.getByText("Members can pick their own.")).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Glow" }).getAttribute("aria-checked")).toBe("true");
     expect(drawn("Rank card preview")).toEqual({
       card: "rank",

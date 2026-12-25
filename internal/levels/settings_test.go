@@ -115,7 +115,7 @@ func TestDeclarations(t *testing.T) {
 		t.Errorf("capabilities %v, want %v", got, want)
 	}
 	if got := fmt.Sprint(newHarness(t, enabled(), newClock().now, maxHeld).m.ComponentCaps()); got != "map[/all-time/{invoker}:public /lb-member:public "+
-		"/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public /post/{caller}/{embeds}:public /this-week/{invoker}:public "+
+		"/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public /post/{caller}/{embeds}:public /style:public /style/background:public /style/color:public /this-week/{invoker}:public "+
 		"/week/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
 		t.Errorf("ComponentCaps %s", got)
 	}

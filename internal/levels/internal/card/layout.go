@@ -54,6 +54,7 @@ const (
 
 	rankHeight     = 144
 	rankAvatar     = 88 // its picture's diameter
+	rankAvatarX    = pad + 4 + rankAvatar/2
 	boardAvatar    = 24
 	medalAvatar    = 32
 	boardHead      = 34
@@ -189,11 +190,9 @@ func (r *Renderer) Rank(ctx context.Context, t Theme, v *Rank) ([]byte, error) {
 
 func (b *brush) rank(t *Theme, v *Rank) {
 	accent := vivid(t.Accent)
-	if t.Background == BackgroundCustom {
-		b.round(6, 6, cardWidth-12, rankHeight-12, 10, flat(alpha(ink(), panelOf(t.Background))))
-	}
+	b.panel(t.Background)
 	name := b.name(&v.Person)
-	const cx, cy = pad + 4 + rankAvatar/2, rankHeight / 2
+	const cx, cy = rankAvatarX, rankHeight / 2
 	edge := accent
 	if v.Medal > 0 {
 		edge = medal(v.Medal)
@@ -204,6 +203,13 @@ func (b *brush) rank(t *Theme, v *Rank) {
 	const x, x1 = cx + rankAvatar/2 + 20, float64(cardWidth - pad - 2)
 	b.rankText(v, name, accent, x, x1)
 	b.bar(x, 96, x1-x, 11, v.Progress, accent, beside(t.Accent))
+}
+
+// panel darkens a rank card's middle over the operator's image.
+func (b *brush) panel(bg Background) {
+	if bg == BackgroundCustom {
+		b.round(6, 6, cardWidth-12, rankHeight-12, 10, flat(alpha(ink(), panelOf(bg))))
+	}
 }
 
 // rankText draws the lines right of the avatar.

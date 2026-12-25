@@ -176,8 +176,9 @@ SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;
 -- one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
 -- or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
 -- imported is whether an import set their XP, read through xp_changes_member_idx; week_xp their XP of
--- the week given.
+-- the week given; background and color the look they picked for their card, '' for the server's.
 SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color,
        (CASE WHEN x.week_start = sqlc.arg(week)::date THEN x.week_xp ELSE 0 END)::bigint AS week_xp,
        EXISTS (SELECT 1 FROM xp_changes c
                WHERE c.guild_id = $1 AND c.user_id = $2 AND c.via = 'import')::boolean AS imported,
@@ -187,6 +188,21 @@ SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
              ELSE 0 END)::bigint AS rank
 FROM xp x
 WHERE x.guild_id = $1 AND x.user_id = $2;
+
+-- name: PickBackground :one
+-- The background of the member's own card, '' for the server's, and their look after it. A member whose
+-- first XP isn't saved yet gets their row, without XP, which the next save adds to.
+INSERT INTO xp AS x (guild_id, user_id, background)
+VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), NULLIF(sqlc.arg(background)::text, ''))
+ON CONFLICT (guild_id, user_id) DO UPDATE SET background = EXCLUDED.background
+RETURNING COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color;
+
+-- name: PickColor :one
+-- The color, as PickBackground.
+INSERT INTO xp AS x (guild_id, user_id, color)
+VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), NULLIF(sqlc.arg(color)::text, ''))
+ON CONFLICT (guild_id, user_id) DO UPDATE SET color = EXCLUDED.color
+RETURNING COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color;
 
 -- name: LeaderboardTop :many
 -- The leaderboard's first n rows (ADR 0015 §9). The leaderboard is the members in the server with

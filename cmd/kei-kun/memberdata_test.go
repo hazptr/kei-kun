@@ -44,7 +44,7 @@ type memberRow struct {
 // as staff (staffRows).
 func memberRows() []memberRow {
 	return append([]memberRow{
-		{table: "xp", sql: `(guild_id, user_id, xp) VALUES ({g}, {id}, 50), (1, {id}, 5)`},
+		{table: "xp", sql: `(guild_id, user_id, xp, background, color) VALUES ({g}, {id}, 50, 'waves', 'teal'), (1, {id}, 5, NULL, NULL)`},
 		{table: "level_role_syncs", sql: `(guild_id, user_id, next_at, attempts) VALUES ({g}, {id}, now() + interval '1 day', 0)`},
 		{table: "xp_changes", sql: `(guild_id, user_id, via, old_xp, new_xp, reason) VALUES ({g}, {id}, 'dashboard', 0, 50, '{name}')`},
 		{table: "message_cache", sql: `(message_id, guild_id, channel_id, author_id, author_tag, author_bot, author_name, content, attachments, created_at)

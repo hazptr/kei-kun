@@ -1048,6 +1048,7 @@ func (q *Queries) MemberChanges(ctx context.Context, db DBTX, arg MemberChangesP
 
 const memberRank = `-- name: MemberRank :one
 SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color,
        (CASE WHEN x.week_start = $3::date THEN x.week_xp ELSE 0 END)::bigint AS week_xp,
        EXISTS (SELECT 1 FROM xp_changes c
                WHERE c.guild_id = $1 AND c.user_id = $2 AND c.via = 'import')::boolean AS imported,
@@ -1066,19 +1067,21 @@ type MemberRankParams struct {
 }
 
 type MemberRankRow struct {
-	Xp       int64
-	Messages int64
-	InServer bool
-	WeekXp   int64
-	Imported bool
-	Rank     int64
+	Xp         int64
+	Messages   int64
+	InServer   bool
+	Background string
+	Color      string
+	WeekXp     int64
+	Imported   bool
+	Rank       int64
 }
 
 // `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
 // one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
 // or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
 // imported is whether an import set their XP, read through xp_changes_member_idx; week_xp their XP of
-// the week given.
+// the week given; background and color the look they picked for their card, ” for the server's.
 func (q *Queries) MemberRank(ctx context.Context, db DBTX, arg MemberRankParams) (MemberRankRow, error) {
 	row := db.QueryRow(ctx, memberRank, arg.GuildID, arg.UserID, arg.Week)
 	var i MemberRankRow
@@ -1086,10 +1089,65 @@ func (q *Queries) MemberRank(ctx context.Context, db DBTX, arg MemberRankParams)
 		&i.Xp,
 		&i.Messages,
 		&i.InServer,
+		&i.Background,
+		&i.Color,
 		&i.WeekXp,
 		&i.Imported,
 		&i.Rank,
 	)
+	return i, err
+}
+
+const pickBackground = `-- name: PickBackground :one
+INSERT INTO xp AS x (guild_id, user_id, background)
+VALUES ($1, $2, NULLIF($3::text, ''))
+ON CONFLICT (guild_id, user_id) DO UPDATE SET background = EXCLUDED.background
+RETURNING COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color
+`
+
+type PickBackgroundParams struct {
+	GuildID    int64
+	UserID     int64
+	Background string
+}
+
+type PickBackgroundRow struct {
+	Background string
+	Color      string
+}
+
+// The background of the member's own card, ” for the server's, and their look after it. A member whose
+// first XP isn't saved yet gets their row, without XP, which the next save adds to.
+func (q *Queries) PickBackground(ctx context.Context, db DBTX, arg PickBackgroundParams) (PickBackgroundRow, error) {
+	row := db.QueryRow(ctx, pickBackground, arg.GuildID, arg.UserID, arg.Background)
+	var i PickBackgroundRow
+	err := row.Scan(&i.Background, &i.Color)
+	return i, err
+}
+
+const pickColor = `-- name: PickColor :one
+INSERT INTO xp AS x (guild_id, user_id, color)
+VALUES ($1, $2, NULLIF($3::text, ''))
+ON CONFLICT (guild_id, user_id) DO UPDATE SET color = EXCLUDED.color
+RETURNING COALESCE(x.background, '')::text AS background, COALESCE(x.color, '')::text AS color
+`
+
+type PickColorParams struct {
+	GuildID int64
+	UserID  int64
+	Color   string
+}
+
+type PickColorRow struct {
+	Background string
+	Color      string
+}
+
+// The color, as PickBackground.
+func (q *Queries) PickColor(ctx context.Context, db DBTX, arg PickColorParams) (PickColorRow, error) {
+	row := db.QueryRow(ctx, pickColor, arg.GuildID, arg.UserID, arg.Color)
+	var i PickColorRow
+	err := row.Scan(&i.Background, &i.Color)
 	return i, err
 }
 

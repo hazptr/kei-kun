@@ -70,6 +70,7 @@ type fakeDB struct {
 	xp      map[snowflake.ID]int64
 	msgs    map[snowflake.ID]int64
 	weeks   map[snowflake.ID]weekXP
+	styles  map[snowflake.ID]style
 	landed  []int64 // the batches committed, in order
 	txs     int     // transactions begun
 	faults  []fault
@@ -98,7 +99,7 @@ type fakeSync struct {
 func newFakeDB() *fakeDB {
 	return &fakeDB{
 		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{}, weeks: map[snowflake.ID]weekXP{},
-		syncs: map[snowflake.ID]*fakeSync{},
+		syncs: map[snowflake.ID]*fakeSync{}, styles: map[snowflake.ID]style{},
 	}
 }
 
@@ -606,10 +607,11 @@ func (f *fakeDB) rank(_ context.Context, user snowflake.ID, w week) (storedRank,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	xp, ok := f.xp[user]
-	if !ok {
+	look, picked := f.styles[user]
+	if !ok && !picked {
 		return storedRank{}, false, nil
 	}
-	r := storedRank{xp: xp, messages: f.msgs[user], inServer: true}
+	r := storedRank{xp: xp, messages: f.msgs[user], inServer: true, style: look}
 	if wk := f.weeks[user]; wk.week == w {
 		r.week = wk.xp
 	}
@@ -622,6 +624,28 @@ func (f *fakeDB) rank(_ context.Context, user snowflake.ID, w week) (storedRank,
 		}
 	}
 	return r, true, nil
+}
+
+// pickBackground and pickColor are styleDB; a queued fault fails one.
+func (f *fakeDB) pickBackground(_ context.Context, user snowflake.ID, name string) (style, error) {
+	return f.pick(user, func(s *style) { s.background = name })
+}
+
+func (f *fakeDB) pickColor(_ context.Context, user snowflake.ID, name string) (style, error) {
+	return f.pick(user, func(s *style) { s.color = name })
+}
+
+func (f *fakeDB) pick(user snowflake.ID, set func(*style)) (style, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.faults) > 0 {
+		f.faults = f.faults[1:]
+		return style{}, errDown
+	}
+	s := f.styles[user]
+	set(&s)
+	f.styles[user] = s
+	return s, nil
 }
 
 // readBoard is leaderboardDB over the fake's stored XP: every member in the server.
@@ -836,7 +860,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 			Global: h.global, Would: &h.would, People: h.people, HTTP: h.cdn, Version: "test",
 			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
 		},
-		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, cards: h.cards, draw: h.draw, imports: noImports{},
+		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, cards: h.cards, styles: h.db, draw: h.draw, imports: noImports{},
 		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h

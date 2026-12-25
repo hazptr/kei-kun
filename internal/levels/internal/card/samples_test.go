@@ -67,7 +67,7 @@ func TestSamples(t *testing.T) {
 		save(t, name, b, err)
 	}
 	typical := ranks["rank-typical"]
-	for _, bg := range []Background{BackgroundPlain, BackgroundGlow, BackgroundAurora, BackgroundWaves, BackgroundRings} {
+	for _, bg := range allBuiltins() {
 		b, err := r.Rank(ctx, Theme{Accent: th.Accent, Background: bg}, &typical)
 		save(t, "bg-"+string(bg), b, err)
 	}
@@ -133,6 +133,21 @@ func TestSamples(t *testing.T) {
 	save(t, "board-custom", b, err)
 	b, err = r.Rank(ctx, cu, &typical)
 	save(t, "rank-custom", b, err)
+	snow := cu
+	snow.CustomID, snow.Custom = 2, func(context.Context) (image.Image, error) {
+		return paint(300, 300, 1, func(float64, float64) color.RGBA { return rgb(0xffffff) }), nil
+	}
+	for _, c := range append([]namedColor{{"server", 0x6d7cff}}, memberColors()...) {
+		looks := map[string]Theme{"image": cu, "white-image": snow}
+		for _, bg := range allBuiltins() {
+			looks[string(bg)] = Theme{Background: bg}
+		}
+		for name, look := range looks {
+			look.Accent = rgb(c.rgb)
+			b, err = r.Rank(ctx, look, &typical)
+			save(t, "style-"+name+"-"+c.name, b, err)
+		}
+	}
 }
 
 func benchAvatar(b *testing.B) *image.RGBA { b.Helper(); return genAvatar(3, BoardAvatarPx) }
@@ -161,5 +176,17 @@ func BenchmarkBoard(b *testing.B) {
 		if _, err := r.Board(b.Context(), th, &v); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkBackground: what the first rank card on a background takes besides.
+func BenchmarkBackground(b *testing.B) {
+	for _, bg := range allBuiltins() {
+		b.Run(string(bg), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				builtin(bg, rgb(0x6d7cff), pixels(cardWidth), pixels(rankHeight), Scale)
+			}
+		})
 	}
 }

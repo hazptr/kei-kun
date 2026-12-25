@@ -713,6 +713,110 @@
       }
     }
   },
+  "style.button": "Style",
+  "@style.button": {
+    "description": "Button under a rank card: opens the presser's own card with the menus to pick its background and color."
+  },
+  "style.next": "Next: {styles} at level {level, number}",
+  "@style.next": {
+    "description": "Above a member's own rank card while they pick its look: the next backgrounds and colors to come, and the level they come at. styles is one name or a list ('Aurora, Lime').",
+    "placeholders": {
+      "styles": {
+        "type": "Msg"
+      },
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "style.list": "{head}, {tail}",
+  "@style.list": {
+    "description": "A list of names of backgrounds and colors of a rank card; applied pairwise for more than two.",
+    "placeholders": {
+      "head": {
+        "type": "Msg"
+      },
+      "tail": {
+        "type": "Msg"
+      }
+    }
+  },
+  "style.background": "Background",
+  "@style.background": {
+    "description": "Name of the menu to pick the background of one's own rank card."
+  },
+  "style.color": "Color",
+  "@style.color": {
+    "description": "Name of the menu to pick the color of one's own rank card."
+  },
+  "style.background_server": "Server background",
+  "@style.background_server": {
+    "description": "Entry of the menu Background under one's own rank card: the background the server's staff set."
+  },
+  "style.color_server": "Server color",
+  "@style.color_server": {
+    "description": "Entry of the menu Color under one's own rank card: the color the server's staff set."
+  },
+  "style.background_plain": "Plain",
+  "@style.background_plain": {
+    "description": "Name of a rank card background, in the menu Background: one flat color."
+  },
+  "style.background_glow": "Glow",
+  "@style.background_glow": {
+    "description": "Name of a rank card background, in the menu Background: soft light from two corners."
+  },
+  "style.background_waves": "Waves",
+  "@style.background_waves": {
+    "description": "Name of a rank card background, in the menu Background: layered waves."
+  },
+  "style.background_rings": "Rings",
+  "@style.background_rings": {
+    "description": "Name of a rank card background, in the menu Background: rings around a corner."
+  },
+  "style.background_aurora": "Aurora",
+  "@style.background_aurora": {
+    "description": "Name of a rank card background, in the menu Background: lights in several colors, as the northern lights."
+  },
+  "style.background_dots": "Dots",
+  "@style.background_dots": {
+    "description": "Name of a rank card background, in the menu Background: a halftone of dots, as printed comics have."
+  },
+  "style.background_lines": "Lines",
+  "@style.background_lines": {
+    "description": "Name of a rank card background, in the menu Background: speed lines, as comics have."
+  },
+  "style.color_blue": "Blue",
+  "@style.color_blue": {
+    "description": "Name of a rank card color, in the menu Color: blue."
+  },
+  "style.color_green": "Green",
+  "@style.color_green": {
+    "description": "Name of a rank card color, in the menu Color: green."
+  },
+  "style.color_red": "Red",
+  "@style.color_red": {
+    "description": "Name of a rank card color, in the menu Color: red."
+  },
+  "style.color_teal": "Teal",
+  "@style.color_teal": {
+    "description": "Name of a rank card color, in the menu Color: blue-green."
+  },
+  "style.color_pink": "Pink",
+  "@style.color_pink": {
+    "description": "Name of a rank card color, in the menu Color: pink."
+  },
+  "style.color_violet": "Violet",
+  "@style.color_violet": {
+    "description": "Name of a rank card color, in the menu Color: violet."
+  },
+  "style.color_lime": "Lime",
+  "@style.color_lime": {
+    "description": "Name of a rank card color, in the menu Color: yellow-green."
+  },
+  "style.color_blossom": "Blossom",
+  "@style.color_blossom": {
+    "description": "Name of a rank card color, in the menu Color: the pale pink of cherry blossom."
+  },
   "lb.title": "Leaderboard",
   "@lb.title": {
     "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard."
@@ -954,13 +1058,13 @@
   "@privacy.seen": {
     "description": "Public privacy page, under who sees it."
   },
-  "privacy.xp.what": "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left",
+  "privacy.xp.what": "Your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card",
   "@privacy.xp.what": {
     "description": "Public privacy page, table of what is kept, column What."
   },
-  "privacy.xp.why": "For levels and the leaderboard, and to give your level back when you return",
+  "privacy.xp.why": "For levels and the leaderboard, and to give your level and card back when you return",
   "@privacy.xp.why": {
-    "description": "Public privacy page, table of what is kept, column Why: your XP, in all and this week, how many messages you sent, when you last got XP, and when you left."
+    "description": "Public privacy page, table of what is kept, column Why: your XP, in all and this week, how many messages you sent, when you last got XP, when you left, and the look of your card."
   },
   "privacy.changes.what": "Changes of your XP by staff: the amount, who did it, and why",
   "@privacy.changes.what": {
