@@ -168,7 +168,7 @@ func TestEdit(t *testing.T) {
 		wantRow    string // the message_log row: "" none, "cached", "uncached"
 		wantErrs   int    // error-level log records
 	}{
-		{name: "cached, text changed", seed: true, wantBefore: "```\nold text\n```", wantRow: "cached"},
+		{name: "cached, text changed", seed: true, wantBefore: "old text", wantRow: "cached"},
 		{name: "cached, same text", seed: true, modify: func(m *discord.Message) { m.Content = "old text" }},
 		{name: "not cached, marked edited", wantBefore: "*(not kept)*", wantRow: "uncached"},
 		{name: "not cached, not marked edited", modify: func(m *discord.Message) { m.EditedTimestamp = nil }},
@@ -176,7 +176,7 @@ func TestEdit(t *testing.T) {
 		{name: "not cached, edited long ago", modify: func(m *discord.Message) { m.EditedTimestamp = &longAgo }},
 		{
 			name: "cached, edited long ago", seed: true, modify: func(m *discord.Message) { m.EditedTimestamp = &longAgo },
-			wantBefore: "```\nold text\n```", wantRow: "cached",
+			wantBefore: "old text", wantRow: "cached",
 		},
 		{name: "own message", seed: true, modify: func(m *discord.Message) { m.Author.ID = discordtest.SelfID }},
 		{name: "bot", seed: true, modify: func(m *discord.Message) { m.Author.Bot = true }},
@@ -185,7 +185,7 @@ func TestEdit(t *testing.T) {
 		{name: "log channel", seed: true, notCached: true, modify: func(m *discord.Message) { m.ChannelID = messagesLog }},
 		{name: "message log off", seed: true, cfg: func(c *Config) { c.Channels.Messages = 0 }, wantRow: "cached"},
 		{name: "cache unavailable", breakCache: true, wantBefore: "*(not kept)*", wantErrs: 1},
-		{name: "post fails", seed: true, failPost: true, wantBefore: "```\nold text\n```", wantRow: "cached", wantErrs: 1},
+		{name: "post fails", seed: true, failPost: true, wantBefore: "old text", wantRow: "cached", wantErrs: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestEdit(t *testing.T) {
 					WithDescription(fmt.Sprintf("<@%d> %s (`%d`) in <#%d> · [jump](%s)",
 						authorID, authorEscaped, authorID, chanA, jumpURL(chanA, cur.ID))).
 					AddField("Before", tt.wantBefore, false).
-					AddField("After", "```\nnew text\n```", false).
+					AddField("After", "new text", false).
 					WithFooterText(fmt.Sprintf("Message %d", cur.ID))}}}
 			}
 			checkPosts(t, h, want)
@@ -280,7 +280,7 @@ func TestEditRefreshesCachedRow(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	t.Parallel()
-	cachedDesc := fmt.Sprintf("<@%d> %s (`%d`) in <#%d>, sent <t:%d:R>\n```\nbye now\n```",
+	cachedDesc := fmt.Sprintf("<@%d> %s (`%d`) in <#%d>, sent <t:%d:R>\n\nbye now",
 		authorID, authorEscaped, authorID, chanA, sentAt(1).Unix())
 	uncachedDesc := fmt.Sprintf("<#%d> · sent <t:%d:R> · not kept", chanA, sentAt(1).Unix())
 	tests := []struct {

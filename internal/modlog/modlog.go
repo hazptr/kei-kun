@@ -39,11 +39,12 @@ type poster interface {
 }
 
 // caches reads the client's caches: members for names, channels for a thread's parent and the
-// Messages section's channel filter.
+// Messages section's channel filter, emoji for the posts.
 type caches interface {
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
+	Emoji(guildID, emojiID snowflake.ID) (discord.Emoji, bool)
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -352,16 +353,24 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 	} else if !fresh {
 		return err
 	}
-	now := s.now()
+	now, own := s.now(), s.ownEmoji(e.GuildID)
 	s.postFiles(ctx, sc, e.MessageID, off, copies, func(files []Attachment, copies string) discord.Embed {
 		if oldPtr == nil {
-			return EditEmbed(nil, cur, e.Message.JumpURL(), copies, now)
+			return EditEmbed(nil, cur, e.Message.JumpURL(), copies, own, now)
 		}
 		o := *oldPtr
 		o.Attachments = files
-		return EditEmbed(&o, cur, e.Message.JumpURL(), copies, now)
+		return EditEmbed(&o, cur, e.Message.JumpURL(), copies, own, now)
 	})
 	return err
+}
+
+// ownEmoji reports which emoji are the server's.
+func (s *Module) ownEmoji(guildID snowflake.ID) func(snowflake.ID) bool {
+	return func(id snowflake.ID) bool {
+		_, ok := s.caches.Emoji(guildID, id)
+		return ok
+	}
 }
 
 // freshEdit reports whether an uncached message's update is an edit made just now. Pins and
@@ -389,14 +398,22 @@ func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) err
 	if m.Copied && sc.record { // else no entry shows them
 		copies = s.copies.page(e.MessageID)
 	}
-	now := s.now()
+	image := ""
+	if s.uploads() {
+		image = linkedImage(m.Content)
+	}
+	now, own := s.now(), s.ownEmoji(e.GuildID)
 	s.postFiles(ctx, sc, e.MessageID, m.Attachments, copies, func(files []Attachment, copies string) discord.Embed {
 		if !ok {
-			return DeleteEmbed(nil, e.ChannelID, e.MessageID, copies, now)
+			return DeleteEmbed(nil, e.ChannelID, e.MessageID, copies, own, now)
 		}
 		d := m
 		d.Attachments = files
-		return DeleteEmbed(&d, e.ChannelID, e.MessageID, copies, now)
+		post := DeleteEmbed(&d, e.ChannelID, e.MessageID, copies, own, now)
+		if image != "" {
+			post = post.WithImage(image)
+		}
+		return post
 	})
 	return err
 }

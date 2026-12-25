@@ -50,18 +50,18 @@ func humanSize(n int) string {
 }
 
 // EditEmbed logs an edited message, cur being its new state. old is nil when the message
-// wasn't cached; copies is the page that shows the copies of its files, "" for none.
-func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL, copies string, now time.Time) discord.Embed {
+// wasn't cached; copies is the page that shows the copies of its files, "" for none; own reports the server's own emoji.
+func EditEmbed(old *CachedMessage, cur CachedMessage, jumpURL, copies string, own func(snowflake.ID) bool, now time.Time) discord.Embed {
 	before := "*(not kept)*"
 	if old != nil {
-		before = discordfmt.Quote(old.Content, maxFieldValue)
+		before = shown(old.Content, maxFieldValue, own)
 	}
 	e := discord.NewEmbed().
 		WithTitle("Message edited").
 		WithColor(discordfmt.ColorYellow).
 		WithDescription(fmt.Sprintf("%s in <#%d> · [jump](%s)", discordfmt.UserLine(cur.AuthorID, cur.AuthorTag), cur.ChannelID, jumpURL)).
 		AddField("Before", before, false).
-		AddField("After", discordfmt.Quote(cur.Content, maxFieldValue), false).
+		AddField("After", shown(cur.Content, maxFieldValue, own), false).
 		WithFooterText(fmt.Sprintf("Message %d", cur.MessageID)).
 		WithTimestamp(now)
 	if old != nil {
@@ -80,9 +80,9 @@ func addCopies(e discord.Embed, copies string) discord.Embed {
 	return e
 }
 
-// DeleteEmbed logs a deleted message, listing the files its post doesn't carry. m is nil when it wasn't cached; copies is the page that shows
-// the copies of its files, "" for none.
-func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies string, now time.Time) discord.Embed {
+// DeleteEmbed logs a deleted message, listing the files its post doesn't carry. m is nil when it wasn't cached; copies
+// and own are EditEmbed's.
+func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies string, own func(snowflake.ID) bool, now time.Time) discord.Embed {
 	e := discord.NewEmbed().
 		WithTitle("Message deleted").
 		WithColor(discordfmt.ColorRed).
@@ -91,8 +91,8 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies str
 	if m == nil {
 		return e.WithDescription(fmt.Sprintf("<#%d> · sent %s · not kept", channelID, discordfmt.Relative(messageID.Time())))
 	}
-	e = e.WithDescription(fmt.Sprintf("%s in <#%d>, sent %s\n%s",
-		discordfmt.UserLine(m.AuthorID, m.AuthorTag), channelID, discordfmt.Relative(m.CreatedAt), discordfmt.Quote(m.Content, maxDescription-200)))
+	e = e.WithDescription(fmt.Sprintf("%s in <#%d>, sent %s\n\n%s",
+		discordfmt.UserLine(m.AuthorID, m.AuthorTag), channelID, discordfmt.Relative(m.CreatedAt), shown(m.Content, maxDescription-200, own)))
 	if left := slices.DeleteFunc(slices.Clone(m.Attachments), func(a Attachment) bool { return a.Uploaded }); len(left) > 0 {
 		e = e.AddField("Attachments", attachmentLines(left), false)
 	}

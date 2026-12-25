@@ -18,7 +18,7 @@ On start, `cmd/kei-kun/main.go`:
    reads the binding through `adopt`, the only reader of `GUILD_ID` (nothing stored: adopts a set
    `GUILD_ID`, else unbound; bound: a different `GUILD_ID` exits 1);
 4. builds the disgo client: intents Guilds, Guild Members, Guild Messages, Message Content, Guild
-   Moderation; caches for guilds, channels, roles and members (members of the bound server are chunked on
+   Moderation, Guild Expressions; caches for guilds, channels, roles, emoji and members (members of the bound server are chunked on
    connect, through `binding.Guard.Chunk`); disgo's message cache is off, `modlog` keeps its own in
    Postgres; events run synchronously, with the `gwext` handlers (bulk delete, guild cache reconciled
    on READY and GUILD_DELETE); adds the [guard](#server-binding) as its first listener, then the bot's presence

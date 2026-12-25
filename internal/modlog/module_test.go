@@ -68,15 +68,15 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 		for _, e := range call.Message.Embeds {
 			switch e.Title {
 			case "Message edited":
-				got = append(got, "edit "+strings.Trim(e.Fields[0].Value, "`\n"))
+				got = append(got, "edit "+e.Fields[0].Value)
 			case "Message deleted":
-				got = append(got, "delete "+e.Description[strings.LastIndex(e.Description, "`\n")+2:])
+				got = append(got, "delete "+e.Description[strings.LastIndex(e.Description, "\n")+1:])
 			}
 		}
 	}
 	var want []string
 	for i := 1; i <= n; i++ {
-		want = append(want, fmt.Sprintf("edit old %d", i), fmt.Sprintf("delete new %d\n```", i))
+		want = append(want, fmt.Sprintf("edit old %d", i), fmt.Sprintf("delete new %d", i))
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("logs out of order:\n got %q\nwant %q", got, want)

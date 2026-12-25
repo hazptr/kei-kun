@@ -24,7 +24,7 @@ const (
 // self user (SelfID). Tests add guilds, roles and members through its Add methods.
 func Caches() cache.Caches {
 	c := cache.New(append(gwext.CacheOpts(),
-		cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers))...)
+		cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers, cache.FlagEmojis))...)
 	c.SetSelfUser(discord.OAuth2User{User: discord.User{ID: SelfID, Username: "kei-kun", Bot: true}})
 	return c
 }

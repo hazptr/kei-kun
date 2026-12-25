@@ -79,12 +79,13 @@ import (
 )
 
 // Intents: GuildMembers, MessageContent are privileged (portal toggles); GuildModeration
-// carries bans and audit log entries.
+// carries bans and audit log entries, GuildExpressions the server's emoji.
 const intents = gateway.IntentGuilds |
 	gateway.IntentGuildMembers |
 	gateway.IntentGuildMessages |
 	gateway.IntentMessageContent |
-	gateway.IntentGuildModeration
+	gateway.IntentGuildModeration |
+	gateway.IntentGuildExpressions
 
 // Shutdown budgets (ADR 0014 §6): 22 s, inside compose's stop_grace_period (25 s). The host's
 // drainTimeout covers its shards, interactions and jobs, then its modules' queues.
@@ -941,7 +942,7 @@ func newClient(cfg Config, chunk bot.MemberChunkingFilter, limiter *restlimit.Li
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
 		// our own Postgres cache instead of disgo's.
-		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers)),
+		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers, cache.FlagEmojis)),
 		bot.WithCacheConfigOpts(gwext.CacheOpts()...),
 		bot.WithMemberChunkingFilter(chunk),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),

@@ -48,11 +48,14 @@ type upload struct {
 // postEmbed builds a post's embed over the files it is about; copies as DeleteEmbed's.
 type postEmbed func(files []Attachment, copies string) discord.Embed
 
+// uploads reports whether the posts show pictures and files themselves.
+func (s *Module) uploads() bool { return s.copies.on() && s.settings.Current().AttachmentUploads }
+
 // postFiles posts embed, listing files, to the messages log, and has the files' copies added to the post when there
 // may be some and they are to be there: uploads and copies are on, and an entry shows them.
 func (s *Module) postFiles(ctx context.Context, sc scope, messageID snowflake.ID, files []Attachment, copies string, embed postEmbed) {
 	p := logpost.Post{Embeds: []discord.Embed{embed(files, copies)}}
-	if sc.record && s.copies.on() && s.settings.Current().AttachmentUploads && slices.ContainsFunc(files, func(a Attachment) bool { return !a.Forwarded }) {
+	if sc.record && s.uploads() && slices.ContainsFunc(files, func(a Attachment) bool { return !a.Forwarded }) {
 		p.MayShare = true
 		p.OnPosted = func(ctx context.Context, postID snowflake.ID) {
 			s.copies.enqueueUpload(ctx, upload{channelID: sc.logCh, postID: postID, messageID: messageID, files: files, embed: embed})

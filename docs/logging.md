@@ -65,12 +65,16 @@ One rule decides both the post and the [message log](#message-log) row:
 Bulk deletes follow the channel rule; their post lists every author, while their rows follow the author
 rule too.
 
-**Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (each a code block
-up to 1024 characters), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off, with
+**Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (up to 1024
+characters each), message ID in the footer, and *Files removed* (name, link, size) when the edit took files off, with
 *Copies* and the files themselves as for a delete. Skipped when
 the text is the same and no file went (link previews unfurling, pins). When the message isn't cached, *Before* reads `(not kept)`, and the
 update is logged only if Discord's edit time is within a minute of the event: pins and late link
 previews resend a message with its old edit time.
+
+The text of an edited or deleted message shows as the message looked: markdown, links, mentions (which ping nobody in an
+embed) and the server's own emoji. Discord shows no other server's emoji in an embed, so those are links to their picture,
+`:name:`. A message without text, just files or stickers, reads `(no text)`.
 
 **Delete** (red, `Message deleted`): author, channel, when it was sent, the text (up to about 3900
 characters) and an *Attachments* field (name, link, size). If the message isn't cached: only the channel
@@ -175,6 +179,8 @@ one whose upload fails stays as it was, with a line in the process log.
   way, and the posts queued behind that edit wait with it, up to 20 seconds. None is lost.
 - **Who sees them**: whoever can read the log channel. An uploaded file stays there until someone deletes the post: *Remove file*,
   **Delete data** and the retention don't reach it. A file removed before its upload isn't uploaded.
+- **A linked image**: the first link in a deleted message's text to an image on Discord's CDN shows as the post's image,
+  unless it is behind a spoiler. With the setting off it is just the link.
 - **Shadow** uploads only to the posts it makes, those in the mod log.
 
 ## Members
@@ -367,6 +373,7 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
 | Message Content intent (privileged) | message text in the cache |
 | Server Members intent (privileged) | joins, leaves, member updates, and the member cache they diff against |
 | Guild Moderation intent | audit log entries |
+| Guild Expressions intent | which emoji are the server's, for the text in the posts |
 
 ## Failure behaviour
 

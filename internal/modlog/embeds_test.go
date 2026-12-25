@@ -90,15 +90,15 @@ func TestEditEmbed(t *testing.T) {
 		wantBefore string
 	}{
 		{"uncached", nil, "*(not kept)*"},
-		{"cached", &CachedMessage{Content: "before"}, "```\nbefore\n```"},
+		{"cached", &CachedMessage{Content: "before"}, "before"},
 		{"cached, was empty", &CachedMessage{}, "*(no text)*"},
 	}
 	for _, c := range cases {
-		e := EditEmbed(c.old, cur, "https://discord.com/channels/1/10/77", "", at())
+		e := EditEmbed(c.old, cur, "https://discord.com/channels/1/10/77", "", ownNone, at())
 		checkTimestamp(t, c.name, e)
 		before, _ := field(e, "Before")
 		after, _ := field(e, "After")
-		if before.Value != c.wantBefore || after.Value != "```\nafter\n```" {
+		if before.Value != c.wantBefore || after.Value != "after" {
 			t.Errorf("%s: before %q after %q", c.name, before.Value, after.Value)
 		}
 		if e.Title != "Message edited" || e.Color != discordfmt.ColorYellow || e.Footer == nil || e.Footer.Text != "Message 77" {
@@ -111,12 +111,12 @@ func TestEditEmbed(t *testing.T) {
 	old := &CachedMessage{Content: "same", Attachments: []Attachment{
 		{ID: 1, Filename: "kept.png"}, {ID: 2, Filename: "off.png", URL: "u"}, {ID: 3, Filename: "forwarded.png", Forwarded: true},
 	}}
-	off, _ := field(EditEmbed(old, CachedMessage{Content: "same", Attachments: []Attachment{{ID: 1}}}, "u", "", at()), "Files removed")
+	off, _ := field(EditEmbed(old, CachedMessage{Content: "same", Attachments: []Attachment{{ID: 1}}}, "u", "", ownNone, at()), "Files removed")
 	if off.Value != "[off.png](u) (0 B)\n" {
 		t.Errorf("files removed %q", off.Value)
 	}
 	long := strings.Repeat("z", 5000)
-	e := EditEmbed(&CachedMessage{Content: long}, CachedMessage{Content: long}, "u", "", at())
+	e := EditEmbed(&CachedMessage{Content: long}, CachedMessage{Content: long}, "u", "", ownNone, at())
 	for _, f := range e.Fields {
 		if runes(f.Value) > maxFieldValue {
 			t.Errorf("field %s is %d runes", f.Name, runes(f.Value))
@@ -128,7 +128,7 @@ func TestDeleteEmbed(t *testing.T) {
 	t.Parallel()
 	sent := time.Unix(1_700_000_000, 0)
 	id := snowflake.New(sent)
-	e := DeleteEmbed(nil, 10, id, "", at())
+	e := DeleteEmbed(nil, 10, id, "", ownNone, at())
 	checkTimestamp(t, "uncached", e)
 	if e.Description != "<#10> · sent <t:1700000000:R> · not kept" || len(e.Fields) != 0 {
 		t.Errorf("uncached: %+v", e)
@@ -138,13 +138,13 @@ func TestDeleteEmbed(t *testing.T) {
 	}
 
 	m := &CachedMessage{AuthorID: 5, AuthorTag: "a_b", Content: "bye", CreatedAt: sent}
-	e = DeleteEmbed(m, 10, 1, "", at())
-	if e.Description != "<@5> a\\_b (`5`) in <#10>, sent <t:1700000000:R>\n```\nbye\n```" || len(e.Fields) != 0 {
+	e = DeleteEmbed(m, 10, 1, "", ownNone, at())
+	if e.Description != "<@5> a\\_b (`5`) in <#10>, sent <t:1700000000:R>\n\nbye" || len(e.Fields) != 0 {
 		t.Errorf("cached without attachments: %+v", e)
 	}
 	m.Attachments = []Attachment{{Filename: "x.txt", URL: "u", Size: 2048}}
 	m.Content = strings.Repeat("q", 6000)
-	e = DeleteEmbed(m, 10, 1, "", at())
+	e = DeleteEmbed(m, 10, 1, "", ownNone, at())
 	if names := fieldNames(e); !slices.Equal(names, []string{"Attachments"}) {
 		t.Errorf("fields = %v", names)
 	}
