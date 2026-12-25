@@ -321,7 +321,7 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   post larger than 16 MiB on its own is still taken by an empty queue.
 - Both limits drop the new post rather than the oldest, so what was accepted keeps its place and order
   (a case post ahead of its edits, an alert ahead of its follow-ups). An accepted post is lost only
-  when its send fails (logged and counted, not retried) or at shutdown. The count limit cuts a burst's
+  when its send fails twice (logged and counted) or at shutdown. The count limit cuts a burst's
   tail; the size limit can drop a large post and still take smaller ones queued after it, so a burst of
   mixed sizes loses posts from its middle, not only its end.
 - A notice of dropped protected work (the [missed events](#missed-events) notice, and anti-spam's
@@ -336,8 +336,12 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   into messages of 10 embeds).
 - A feature may give up its post's own message when more than 10 posts wait in the channel (`MayShare`), and may edit a
   message past the queue, when the edit takes long (`EditNow`): Logging does both for [files](#files-in-the-log-channel).
-- Each message has 30 seconds, including any wait for Discord's rate limit; a global wait longer
-  than that fails the message unsent ([operations.md](operations.md#discord-rate-limits)).
+- Each message has 30 seconds, including any wait for its channel's rate limit. One that fails for the
+  moment (a 5xx, the network, a rate limit, out of time) is sent once more 2 seconds later, ahead of the posts
+  behind it. The first may have landed all the same, so a post can show twice.
+- While Discord's global rate limit holds, nothing is sent and the posts wait
+  ([operations.md](operations.md#discord-rate-limits)).
+- Health names each channel whose latest message failed in the last day.
 - At shutdown the bot first lets the modules finish (up to 10 s), then sends what is still queued (up
   to 5 s); what is left after that is discarded and the number logged. While it drains, a channel's
   sender still takes the follow-ups its own posts queue (a case post's catch-up edit), within the same

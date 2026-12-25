@@ -486,16 +486,26 @@ func TestHealth(t *testing.T) {
 	p.Enqueue(t.Context(), 5, logpost.Post{Content: "fail"})
 	p.Flush(t.Context())
 	failed := p.Health(t.Context())
-	if h := failed; healthtest.Problems(&h) != "The last log post couldn't be sent" ||
+	if h := failed; healthtest.Problems(&h) != "channel 5: The last log post couldn't be sent" ||
 		h.Queues[0].Failed != 1 {
 		t.Errorf("after a failure: %+v", h)
 	}
+	p.Enqueue(t.Context(), 6, logpost.Post{Content: "ok"})
+	p.Flush(t.Context())
+	if h := p.Health(t.Context()); h.Worst() != core.StateDegraded {
+		t.Errorf("after a success in another channel: %+v", h)
+	}
+	now = now.Add(24 * time.Hour)
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK {
+		t.Errorf("a day after the channel's last post: %+v", h)
+	}
+	now = fixedClock()
 	p.Enqueue(t.Context(), 5, logpost.Post{Content: "ok"})
 	if h := p.Health(t.Context()); h.Queues[0].Waiting != 1 {
 		t.Errorf("queued: %+v", h)
 	}
 	p.Flush(t.Context())
-	if h := p.Health(t.Context()); h.Worst() != core.StateOK || healthtest.Figure(&h, "Sent") != "1" {
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK || healthtest.Figure(&h, "Sent") != "2" {
 		t.Errorf("after a success: %+v", h)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

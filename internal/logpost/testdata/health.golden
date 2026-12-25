@@ -3,16 +3,16 @@
 queue Posts: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == a post failed: degraded
-! degraded The last log post couldn't be sent
+! degraded channel 5: The last log post couldn't be sent
 * Sent: 0
 queue Posts: 0 of 0, 0 B, oldest never, dropped 0 (0 protected), failed 1, expired 0
 
 == a post dropped: degraded
 ! degraded Too many log posts: some were dropped
-* Sent: 1
+* Sent: 2
 queue Posts: 0 of 0, 0 B, oldest never, dropped 1 (0 protected), failed 1, expired 0
 
 == a post waiting: ok
-* Sent: 1
+* Sent: 2
 queue Posts: 1 of 0, 263 B, oldest 2026-12-01T12:01:00Z, dropped 1 (0 protected), failed 1, expired 0
 

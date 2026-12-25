@@ -92,7 +92,7 @@ dashboard's overview. Members without the capability get `Not allowed.`
 Up since: 3 days ago        Discord ping: 42 ms
 
 Log posts · Needs attention
-The last log post couldn't be sent
+#mod-log: The last log post couldn't be sent
 
 Features
 Tags · Tags: 47

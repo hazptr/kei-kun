@@ -455,6 +455,13 @@ type builtHost struct {
 	started func(ctx context.Context)
 }
 
+// newPosts is the log posts' sender, waiting out global's resets.
+func newPosts(client *bot.Client, global actionq.GlobalLimit, log *slog.Logger) *logpost.Poster {
+	posts := logpost.New(client.Rest, time.Now, log)
+	posts.HoldBy(global)
+	return posts
+}
+
 // buildHost builds the services and modules for guild, the bound server, and registers them
 // with the guard on a host, which run then adds as the client's listener after the guard. Each
 // feature module is built in its mode (set.modes, ADR 0020): Off, or On or Shadow with its
@@ -471,7 +478,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	log *slog.Logger, ops hostOps,
 ) (builtHost, error) {
 	started := time.Now()
-	posts := logpost.New(client.Rest, time.Now, log)
+	posts := newPosts(client, global, log)
 	acc, err := newAccess(catalog, guild, set, log)
 	if err != nil {
 		return builtHost{}, err

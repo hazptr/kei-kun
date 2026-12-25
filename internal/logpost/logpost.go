@@ -6,7 +6,8 @@
 // approximate size, files included); consecutive posts that are embeds only are coalesced into
 // messages of up to 10 embeds. An edit of a message sent earlier (EnqueueEdit) waits in the same
 // queue, so it follows the posts queued before it.
-// Failures are logged and counted here, not returned.
+// A message whose send failed for the moment is sent once more; no message is sent while Discord's rate
+// limit for the whole bot holds (HoldBy). Failures are logged and counted here, not returned.
 //
 // A post with First set (a notice of dropped protected work, ADR 0014 G5 and G17) jumps the
 // queue: it waits ahead of the channel's other posts, behind the message being sent and earlier
@@ -37,6 +38,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 )
 
 const (
@@ -71,7 +73,13 @@ const (
 	unknownFileSize = 1 << 20
 	// sendTimeout bounds each message, including the wait for the channel's rate limit.
 	sendTimeout = 30 * time.Second
-	warnEvery   = time.Minute
+	// retryAfter is how long a message whose send failed for the moment waits before its second and
+	// last try.
+	retryAfter = 2 * time.Second
+	warnEvery  = time.Minute
+	// failingFor is how long a channel whose latest message failed counts as failing: a channel
+	// nothing is posted to any more has no later message to end it.
+	failingFor = 24 * time.Hour
 )
 
 // Post is one log entry. Its embeds are split over as many messages as Discord's limit needs;
@@ -195,6 +203,7 @@ type queued struct {
 
 // channel is one log channel's queue. Its First posts wait at the front, posts[:first].
 type channel struct {
+	failedAt   time.Time // when its latest message failed; zero: it went out
 	posts      []queued
 	bytes      int  // the queued posts' sizes together, First ones included
 	first      int  // First posts waiting, at the front
@@ -202,11 +211,18 @@ type channel struct {
 	sending    bool // a sender (or Flush) owns the queue
 }
 
+// GlobalLimit is Discord's rate limit for the whole bot (restlimit.Limiter).
+type GlobalLimit interface {
+	// Until is the pending reset, or the zero time once it has passed.
+	Until() time.Time
+}
+
 // Poster posts log entries.
 type Poster struct {
-	rest sender
-	now  func() time.Time
-	log  *slog.Logger
+	rest   sender
+	now    func() time.Time
+	log    *slog.Logger
+	global GlobalLimit // nil: none is waited for
 
 	mu       sync.Mutex
 	chans    map[snowflake.ID]*channel
@@ -214,7 +230,6 @@ type Poster struct {
 	closed   bool
 	sent     int64 // messages
 	failed   int64 // messages
-	failing  bool  // the most recent message failed
 	dropped  int64 // posts
 	lastDrop time.Time
 	dropWhy  string // reason of the latest drop
@@ -246,6 +261,32 @@ func New(r sender, now func() time.Time, log *slog.Logger) *Poster {
 	return &Poster{
 		rest: r, now: now, log: log.With(slog.String("module", "logpost")),
 		chans: make(map[snowflake.ID]*channel), wake: make(chan struct{}, 1),
+	}
+}
+
+// HoldBy makes the senders wait while global's reset is pending, so a wait longer than a message's 30
+// seconds costs no post. Call it before the first post.
+func (p *Poster) HoldBy(global GlobalLimit) { p.global = global }
+
+// hold waits until no global reset is pending, or ctx ends.
+func (p *Poster) hold(ctx context.Context) {
+	for p.global != nil {
+		until := p.global.Until()
+		if until.IsZero() || !sleep(ctx, max(until.Sub(p.now()), time.Millisecond)) {
+			return
+		}
+	}
+}
+
+// sleep waits d and reports whether ctx was still going by then.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 
@@ -421,6 +462,7 @@ func (p *Poster) warnDropsLocked(ctx context.Context, now time.Time) {
 // up. Posts left when ctx ends stay queued for Close to count.
 func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 	for {
+		p.hold(ctx)
 		p.mu.Lock()
 		c := p.chans[id]
 		if ctx.Err() != nil || len(c.posts) == 0 {
@@ -524,53 +566,95 @@ func (p *Poster) send(ctx context.Context, channelID snowflake.ID, post Post) bo
 func (p *Poster) sendMessage(ctx context.Context, channelID snowflake.ID, mc discord.MessageCreate,
 	onPosted func(context.Context, snowflake.ID),
 ) (ok bool) {
-	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
-			p.record(false)
+			p.record(channelID, false)
 			p.log.ErrorContext(ctx, "post log panicked", slog.Uint64("channel", uint64(channelID)),
 				slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			ok = false
 		}
 	}()
-	msg, err := p.rest.CreateMessage(channelID, mc, rest.WithCtx(ctx))
+	err := p.try(ctx, channelID, mc.Files, func(ctx context.Context) error {
+		msg, err := p.rest.CreateMessage(channelID, mc, rest.WithCtx(ctx))
+		if err == nil && onPosted != nil {
+			onPosted(ctx, msg.ID)
+		}
+		return err
+	})
 	if err != nil {
-		p.record(false)
+		p.record(channelID, false)
 		p.log.ErrorContext(ctx, "post log", slog.Uint64("channel", uint64(channelID)), slog.Any("err", err))
 		return false
 	}
-	if onPosted != nil {
-		onPosted(ctx, msg.ID)
+	p.record(channelID, true)
+	return true
+}
+
+// try makes one message's call within sendTimeout, and once more, later, if it failed for the moment (a 5xx, the
+// network, a rate limit, out of time). The first may have landed all the same, so a post can show twice.
+func (p *Poster) try(ctx context.Context, channelID snowflake.ID, files []*discord.File, call func(ctx context.Context) error) error {
+	once := func() error {
+		cctx, cancel := context.WithTimeout(ctx, sendTimeout)
+		defer cancel()
+		return call(cctx)
 	}
-	p.record(true)
+	err := once()
+	if err == nil || !discorderr.Classify(err).Transient() || !rewind(files) || !sleep(ctx, retryAfter) {
+		return err
+	}
+	p.hold(ctx)
+	if ctx.Err() != nil {
+		return err
+	}
+	p.log.WarnContext(ctx, "log post tried again", slog.Uint64("channel", uint64(channelID)), slog.Any("err", err))
+	return once()
+}
+
+// rewind sets files' readers back to their start, for another try; no if one can't be.
+func rewind(files []*discord.File) bool {
+	for _, f := range files {
+		s, ok := f.Reader.(io.Seeker)
+		if !ok {
+			return false
+		}
+		if _, err := s.Seek(0, io.SeekStart); err != nil {
+			return false
+		}
+	}
 	return true
 }
 
 // sendEdit builds and sends one edit. A failure to build or send it is logged and counted like
 // a failed message, as is a panic.
 func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (ok bool) {
-	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
-			p.record(false)
+			p.record(channelID, false)
 			p.log.ErrorContext(ctx, "edit log panicked", slog.Uint64("channel", uint64(channelID)),
 				slog.Uint64("message", uint64(e.MessageID)), slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			ok = false
 		}
 	}()
-	mu, err := e.Update(ctx)
-	if err != nil {
-		p.record(false)
+	var mu discord.MessageUpdate
+	built := false
+	err := p.try(ctx, channelID, nil, func(ctx context.Context) (err error) {
+		built = false
+		if mu, err = e.Update(ctx); err != nil {
+			return err
+		}
+		built = true
+		if mu.AllowedMentions == nil {
+			mu.AllowedMentions = &discord.AllowedMentions{}
+		}
+		_, err = p.rest.UpdateMessage(channelID, e.MessageID, mu, rest.WithCtx(ctx))
+		return err
+	})
+	if err != nil && !built {
+		p.record(channelID, false)
 		p.log.ErrorContext(ctx, "build log edit", slog.Uint64("channel", uint64(channelID)),
 			slog.Uint64("message", uint64(e.MessageID)), slog.Any("err", err))
 		return false
 	}
-	if mu.AllowedMentions == nil {
-		mu.AllowedMentions = &discord.AllowedMentions{}
-	}
-	_, err = p.rest.UpdateMessage(channelID, e.MessageID, mu, rest.WithCtx(ctx))
 	var re *rest.Error
 	if errors.As(err, &re) && re.Code == rest.JSONErrorCodeUnknownMessage {
 		p.log.WarnContext(ctx, "edit log: message gone", slog.Uint64("channel", uint64(channelID)),
@@ -581,12 +665,12 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 		return true
 	}
 	if err != nil {
-		p.record(false)
+		p.record(channelID, false)
 		p.log.ErrorContext(ctx, "edit log", slog.Uint64("channel", uint64(channelID)),
 			slog.Uint64("message", uint64(e.MessageID)), slog.Any("err", err))
 		return false
 	}
-	p.record(true)
+	p.record(channelID, true)
 	return true
 }
 
@@ -603,15 +687,17 @@ func (p *Poster) EditNow(ctx context.Context, channelID, messageID snowflake.ID,
 	return nil
 }
 
-// record counts a message, sent or failed.
-func (p *Poster) record(sent bool) {
+// record counts a message to channelID, sent or failed.
+func (p *Poster) record(channelID snowflake.ID, sent bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.failing = !sent
+	c := p.chans[channelID]
 	if sent {
 		p.sent++
+		c.failedAt = time.Time{}
 	} else {
 		p.failed++
+		c.failedAt = p.now()
 	}
 }
 
@@ -690,7 +776,7 @@ func (p *Poster) discard() int {
 // Health implements core.Reporter: messages sent, and the queues of all channels as one, each of
 // which has bounds of its own (a post can take several messages, several coalesced posts one; an
 // edit counts as one, and waiting and dropped edits count as posts). Degraded while posts were
-// dropped in the last minute, or the latest message failed; the log says why.
+// dropped in the last minute, and for each channel whose latest message failed; the log says why.
 func (p *Poster) Health(ctx context.Context) core.Health {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -710,11 +796,13 @@ func (p *Poster) Health(ctx context.Context) core.Health {
 	}
 	h := core.Health{Queues: []core.QueueHealth{q}}
 	h.Headline(msgHealthSent(), core.Count(p.sent))
-	switch {
-	case !p.lastDrop.IsZero() && now.Sub(p.lastDrop) < warnEvery:
+	if !p.lastDrop.IsZero() && now.Sub(p.lastDrop) < warnEvery {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDropping()})
-	case p.failing:
-		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthLastFailed()})
+	}
+	for _, id := range p.order {
+		if at := p.chans[id].failedAt; !at.IsZero() && now.Sub(at) < failingFor {
+			h.Add(core.Problem{State: core.StateDegraded, Subject: core.ChannelID(id), Text: msgHealthLastFailed()})
+		}
 	}
 	return h
 }
