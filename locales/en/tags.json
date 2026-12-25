@@ -494,6 +494,105 @@
       }
     }
   },
+  "audit_created": "tag {name}: create",
+  "@audit_created": {
+    "description": "Dashboard audit trail: a tag was created.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_edited": "tag {name}: edit",
+  "@audit_edited": {
+    "description": "Dashboard audit trail: a tag was edited.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_deleted": "tag {name}: delete",
+  "@audit_deleted": {
+    "description": "Dashboard audit trail: a tag was deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_alias": "tag {name}: alias {alias}",
+  "@audit_alias": {
+    "description": "Dashboard audit trail: a tag got another name, the alias.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "alias": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_unalias": "tag {name}: unalias {alias}",
+  "@audit_unalias": {
+    "description": "Dashboard audit trail: an alias of a tag was removed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "alias": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_import": "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added",
+  "@audit_import": {
+    "description": "Dashboard audit trail: a tags file was imported, with how many tags each outcome had and how many aliases were added.",
+    "placeholders": {
+      "created": {
+        "type": "int"
+      },
+      "replaced": {
+        "type": "int"
+      },
+      "unchanged": {
+        "type": "int"
+      },
+      "conflicts": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      },
+      "aliases": {
+        "type": "int"
+      }
+    }
+  },
+  "audit_import_dry": "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added; preview",
+  "@audit_import_dry": {
+    "description": "Dashboard audit trail: a preview of a tags import, which wrote nothing.",
+    "placeholders": {
+      "created": {
+        "type": "int"
+      },
+      "replaced": {
+        "type": "int"
+      },
+      "unchanged": {
+        "type": "int"
+      },
+      "conflicts": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      },
+      "aliases": {
+        "type": "int"
+      }
+    }
+  },
   "health.not_loaded": "Tags not loaded: none answered yet",
   "@health.not_loaded": {
     "description": "Health problem: the tags could not be read from the database; the bot keeps trying."

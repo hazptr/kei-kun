@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -276,27 +277,11 @@ func TestShadowLogDeletesThroughHost(t *testing.T) {
 	}
 }
 
-// addTag creates a tag through the built module's cores, as the Tags page does (a DB-only
-// action, which works in Shadow too), set to delete its calls, and reloads its index.
+// addTag creates a tag set to delete its calls, as the Tags page does (a DB-only action, which works
+// in Shadow too).
 func addTag(t *testing.T, s *shadowHost, name, content string) {
 	t.Helper()
-	for _, m := range s.h.Modules() {
-		tm, ok := m.(*tags.Module)
-		if !ok {
-			continue
-		}
-		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, tags.Body{Content: content},
-			tags.Options{DeleteCall: true})
-		if err != nil || refusal.ID != "" {
-			t.Fatalf("prepare: %v %v", refusal, err)
-		}
-		if _, refusal, err := p.Run(t.Context()); err != nil || refusal.ID != "" {
-			t.Fatalf("create: %v %v", refusal, err)
-		}
-		tm.Reload(t.Context())
-		return
-	}
-	t.Fatal("tags not built")
+	s.post(t, "tags", tags.PathTags, tags.CreateTag{Name: name, Content: content, DeleteCall: true})
 }
 
 // TestAutorespShadowThroughHost: auto responses on the host main builds, a rule set to delete what
@@ -383,8 +368,9 @@ func addAutoResponse(t *testing.T, s *shadowHost, in autoresp.RuleInput) {
 	s.post(t, autoresp.Name, autoresp.PathRules, in)
 }
 
-// post sends in as JSON to the POST route path of module's dashboard section, as the owner.
-func (s *shadowHost) post(t *testing.T, module, path string, in any) {
+// post sends in as JSON to the POST route path of module's dashboard section, as the owner;
+// id is the path's {id}, for a route with one.
+func (s *shadowHost) post(t *testing.T, module, path string, in any, id ...int64) {
 	t.Helper()
 	i := slices.IndexFunc(s.h.Modules(), func(m core.Module) bool { return m.Name() == module })
 	m, ok := s.h.Modules()[i].(webapi.Provider)
@@ -404,6 +390,9 @@ func (s *shadowHost) post(t *testing.T, module, path string, in any) {
 	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{
 		UserID: shadowMember, Name: "someone", Member: core.Member{Permissions: discord.PermissionAdministrator},
 	}))
+	for _, n := range id {
+		r.SetPathValue("id", strconv.FormatInt(n, 10))
+	}
 	for _, ep := range section.Endpoints {
 		if ep.Method == http.MethodPost && ep.Path == path {
 			if err := ep.Serve(httptest.NewRecorder(), r); err != nil {

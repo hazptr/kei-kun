@@ -286,9 +286,9 @@ func TestPlaceholdersInAnEmbed(t *testing.T) {
 		Title: "{args:Search}", URL: "https://example.org/?q={args_url:all}", Description: "{date}",
 		Image: &reply.EmbedImage{URL: "{random:https://a.example/1.png|https://a.example/2.png}"},
 	}
-	b, refusal := cleanBody(Body{Embed: in})
-	if refused(refusal) {
-		t.Fatal(refusal.English())
+	b, bad := cleanBody(Body{Embed: in})
+	if len(bad) != 0 {
+		t.Fatal(bad)
 	}
 	e := renderBody(b, caller{}).embed
 	if e.Title != "Search" || e.URL != "https://example.org/?q=all" || e.Description != testDate || e.Image.URL != "https://a.example/2.png" {

@@ -263,10 +263,8 @@ func (m *Module) modalCreate(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareCreate(ctx, a, e.Data.Text(inputName), Body{Content: e.Data.Text(inputBody)}, modalOptions(e.Data))
-	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "create tag", func(o Outcome) core.Msg {
-		return msgCreated(core.Quoted(o.Name))
-	})
+	out, err := m.create(ctx, a, e.Data.Text(inputName), Body{Content: e.Data.Text(inputBody)}, modalOptions(e.Data))
+	return m.finish(ctx, e.CreateMessage, p, msgCreated(core.Quoted(out.Name)), err)
 }
 
 // slashEdit answers /tags edit <name>: the modal with the current body and options. Without the
@@ -369,16 +367,14 @@ func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
 	// The modal has no embed: the save keeps the stored one, which is the one the modal opened
-	// with unless the tag changed since, which PrepareEdit refuses.
-	cur, refusal, err := m.existing(ctx, id)
-	if err != nil || refused(refusal) {
-		return m.finish(ctx, e.CreateMessage, p, Prepared{}, refusal, err, "edit tag", nil)
+	// with unless the tag changed since, which edit refuses.
+	cur, err := m.tag(ctx, id)
+	if err != nil {
+		return m.finish(ctx, e.CreateMessage, p, core.Msg{}, err)
 	}
 	body := Body{Content: e.Data.Text(inputBody), Embed: cur.Embed}
-	prep, refusal, err := m.PrepareEdit(ctx, a, id, body, modalOptions(e.Data), time.UnixMicro(us))
-	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "edit tag", func(o Outcome) core.Msg {
-		return msgUpdated(core.Quoted(o.Name))
-	})
+	out, err := m.edit(ctx, a, id, body, modalOptions(e.Data), time.UnixMicro(us))
+	return m.finish(ctx, e.CreateMessage, p, msgUpdated(core.Quoted(out.Name)), err)
 }
 
 // slashDelete answers /tags delete <name>: an alias's name removes the alias, a primary name
@@ -397,15 +393,11 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
 	if foldKey(typed) != foldKey(t.name) {
-		prep, refusal, prepErr := m.PrepareUnalias(ctx, a, t.id, typed)
-		return m.finish(ctx, e.CreateMessage, p, prep, refusal, prepErr, "/tags delete", func(o Outcome) core.Msg {
-			return msgAliasRemoved(core.Quoted(o.Alias))
-		})
+		out, aliasErr := m.unalias(ctx, a, t.id, typed)
+		return m.finish(ctx, e.CreateMessage, p, msgAliasRemoved(core.Quoted(out.Alias)), aliasErr)
 	}
-	prep, refusal, err := m.PrepareDelete(ctx, a, t.id)
-	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "/tags delete", func(o Outcome) core.Msg {
-		return msgDeleted(core.Quoted(o.Name))
-	})
+	out, err := m.remove(ctx, a, t.id)
+	return m.finish(ctx, e.CreateMessage, p, msgDeleted(core.Quoted(out.Name)), err)
 }
 
 // slashAlias answers /tags alias <name> <alias>.
@@ -421,32 +413,22 @@ func (m *Module) slashAlias(data discord.SlashCommandInteractionData, e *handler
 	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareAlias(ctx, a, t.id, data.String(optAlias))
-	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "/tags alias", func(o Outcome) core.Msg {
-		return msgAliasAdded(core.Quoted(o.Alias), core.Quoted(o.Name))
-	})
+	out, err := m.alias(ctx, a, t.id, data.String(optAlias))
+	return m.finish(ctx, e.CreateMessage, p, msgAliasAdded(core.Quoted(out.Alias), core.Quoted(out.Name)), err)
 }
 
-// finish answers a change ephemerally: the refusal, or Run's outcome as done gives it, and
-// then reloads the index. Run writes on ctx, bounded with the Prepare's read; the reload has
-// its own bound.
+// finish answers a change ephemerally: done, then reloading the index, or for a core's err its first
+// refusal.
 func (m *Module) finish(ctx context.Context, send func(discord.MessageCreate, ...rest.RequestOpt) error,
-	p *i18n.Printer, prep Prepared, refusal core.Msg, err error, what string, done func(Outcome) core.Msg,
+	p *i18n.Printer, done core.Msg, err error,
 ) error {
+	if msg, ok := refusal(err); ok {
+		return answer(send, ephemeral(p.Text(msg)), "answer a refused tag change")
+	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
+		return err
 	}
-	if refused(refusal) {
-		return answer(send, ephemeral(p.Text(refusal)), what)
-	}
-	out, refusal, err := prep.Run(ctx)
-	switch {
-	case err != nil:
-		return fmt.Errorf("%s: %w", what, err)
-	case refused(refusal):
-		return answer(send, ephemeral(p.Text(refusal)), what)
-	}
-	err = answer(send, ephemeral(p.Text(done(out))), what)
+	err = answer(send, ephemeral(p.Text(done)), "answer a tag change")
 	m.Reload(ctx)
 	return err
 }

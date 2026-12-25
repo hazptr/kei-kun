@@ -52,13 +52,7 @@ func TestSource(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	p, refusal, err := e.m.PrepareDelete(ctx, e.actor(staffID), id)
-	if err != nil || refused(refusal) {
-		t.Fatalf("%v, %q", err, refusal.English())
-	}
-	if _, refusal, err = p.Run(ctx); err != nil || refused(refusal) {
-		t.Fatalf("%v, %q", err, refusal.English())
-	}
+	e.must(e.m.remove(ctx, e.actor(staffID), id))
 	e.m.Reload(ctx)
 	if _, ok = src.Tag(id); ok || strings.Contains(src.Tags()[0].Name, "guide") {
 		t.Error("a deleted tag is still there")

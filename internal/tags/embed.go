@@ -2,10 +2,14 @@ package tags
 
 import (
 	"reflect"
+	"slices"
 	"strings"
+
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // A tag's embed (ADR 0016 §7): one per tag, reply.Embed, validated against
@@ -21,22 +25,35 @@ type Body struct {
 	Embed   *Embed
 }
 
-// cleanBody is b as saved, or the refusal: the content cleaned (cleanContent), the embed cleaned
-// (cleanEmbed), and content that may be empty only with an embed.
-func cleanBody(b Body) (Body, core.Msg) {
-	b.Content = cleanContent(b.Content)
-	e, r := cleanEmbed(b.Embed)
-	if refused(r) {
-		return Body{}, r
+// cleanFields is b and o as saved, or what refuses them: the rules a new tag and an edit share.
+func cleanFields(b Body, o Options, guild snowflake.ID) (Body, Options, webapi.Refusals) {
+	b, bad := cleanBody(b)
+	o, r := cleanOptions(o, guild)
+	bad.Add(fieldRoles, r)
+	return b, o, bad
+}
+
+// withName is bad after the refusal of a new tag's name, if any: a tag is refused for its name first.
+func withName(bad webapi.Refusals, name string) webapi.Refusals {
+	if r := nameRefusal(name); refused(r) {
+		return slices.Insert(bad, 0, webapi.Refusal{Field: fieldName, Msg: r})
 	}
-	b.Embed = e
-	if e != nil && strings.TrimSpace(b.Content) == "" {
-		return Body{Embed: e}, core.Msg{}
+	return bad
+}
+
+// cleanBody is b as saved, or what refuses it: the embed cleaned (cleanEmbed) and the content
+// (cleanContent), which may be empty only with an embed.
+func cleanBody(b Body) (Body, webapi.Refusals) {
+	var bad webapi.Refusals
+	embed, r := cleanEmbed(b.Embed)
+	bad.Add(fieldEmbed, r)
+	b = Body{Content: cleanContent(b.Content), Embed: embed}
+	if strings.TrimSpace(b.Content) != "" || embed == nil && len(bad) == 0 {
+		bad.Add(fieldContent, contentRefusal(b.Content))
+	} else {
+		b.Content = ""
 	}
-	if r := contentRefusal(b.Content); refused(r) {
-		return Body{}, r
-	}
-	return b, core.Msg{}
+	return b, bad
 }
 
 // cleanEmbed is reply.CleanEmbed for a tag, whose links may start with a placeholder

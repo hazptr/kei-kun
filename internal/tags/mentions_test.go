@@ -328,13 +328,6 @@ func escapedMention(id snowflake.ID) string { return discordfmt.Inline(at(id)) }
 // createCard makes a tag of only an embed, whose description is text.
 func (e *env) createCard(name, text string, o Options) {
 	e.t.Helper()
-	ctx := e.t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, Body{Embed: &Embed{Description: text}}, o)
-	if err != nil || refused(refusal) {
-		e.t.Fatal(err, refusal.English())
-	}
-	if _, refusal, err := p.Run(ctx); err != nil || refused(refusal) {
-		e.t.Fatal(err, refusal.English())
-	}
+	e.must(e.m.create(e.t.Context(), e.actor(staffID), name, Body{Embed: &Embed{Description: text}}, o))
 	e.load()
 }

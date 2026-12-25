@@ -47,14 +47,14 @@ func (m *Module) importTags(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out := rep.Wire(form.dryRun, warnings)
-	summary := fmt.Sprintf("tags import: %d created, %d replaced, %d unchanged, %d conflicts, %d skipped, %d aliases added",
-		out.Created, out.Replaced, out.Unchanged, out.Conflicts, out.Skipped, out.Aliases)
+	summary := msgAuditImport
 	if form.dryRun {
-		summary += "; preview"
+		summary = msgAuditImportDry
 	} else {
 		m.Reload(r.Context())
 	}
-	webapi.SetAuditSummary(r, summary)
+	webapi.SetAuditSummary(r, m.locales.ForServer().Text(
+		summary(out.Created, out.Replaced, out.Unchanged, out.Conflicts, out.Skipped, out.Aliases)))
 	return webapi.WriteJSON(w, http.StatusOK, out) //nolint:wrapcheck // names the write
 }
 

@@ -47,8 +47,9 @@ func TestCleanOptions(t *testing.T) {
 		{"zero", []snowflake.ID{0}, msgRolesInvalid()},
 		{"everyone", []snowflake.ID{mgrRole, g}, msgRolesEveryone()},
 	} {
-		_, r := cleanOptions(Options{AllowedRoles: c.roles}, g)
-		wantRefusal(t, c.name, r, nil, c.want)
+		if _, r := cleanOptions(Options{AllowedRoles: c.roles}, g); r.ID != c.want.ID {
+			t.Errorf("%s: %q, want %q", c.name, r.ID, c.want.ID)
+		}
 	}
 	if _, r := cleanOptions(Options{AllowedRoles: many[:MaxAllowedRoles]}, g); refused(r) {
 		t.Errorf("%d roles refused: %q", MaxAllowedRoles, r.English())
@@ -69,15 +70,9 @@ func TestOptionsStored(t *testing.T) {
 	if hit, _ := e.m.index.get().lookup("cf"); !slices.Equal(hit.roles, tag.AllowedRoles) || !hit.deleteCall {
 		t.Errorf("indexed %+v", hit)
 	}
-	_, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{AllowedRoles: []snowflake.ID{discordtest.GuildID}}, tag.UpdatedAt)
-	wantRefusal(t, "edit with @everyone", refusal, err, msgRolesEveryone())
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{}, tag.UpdatedAt)
-	if err != nil || refused(refusal) {
-		t.Fatalf("PrepareEdit %v %q", err, refusal.English())
-	}
-	if _, refusal, err := p.Run(ctx); err != nil || refused(refusal) {
-		t.Fatalf("edit %v %q", err, refusal.English())
-	}
+	_, err := e.m.edit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{AllowedRoles: []snowflake.ID{discordtest.GuildID}}, tag.UpdatedAt)
+	wantRefusal(t, "edit with @everyone", err, msgRolesEveryone())
+	e.must(e.m.edit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{}, tag.UpdatedAt))
 	e.m.Reload(ctx)
 	if tag, _ := e.tag(id); tag.AllowedRoles != nil || tag.DeleteCall {
 		t.Errorf("after the edit %+v", tag.Options)
@@ -671,7 +666,7 @@ func TestSectionOptions(t *testing.T) {
 		t.Errorf("index %+v", hit)
 	}
 	body := errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "",
-		EditTag{BaseUpdatedAt: edited.UpdatedAt, Content: "y", AllowedRoles: []snowflake.ID{discordtest.GuildID}}, modID), http.StatusConflict, CodeRefused)
+		EditTag{BaseUpdatedAt: edited.UpdatedAt, Content: "y", AllowedRoles: []snowflake.ID{discordtest.GuildID}}, modID), http.StatusUnprocessableEntity, webapi.CodeValidation)
 	if body.Message != english(msgRolesEveryone()) {
 		t.Errorf("refusal %q", body.Message)
 	}

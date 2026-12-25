@@ -313,21 +313,15 @@ func importTx(ctx context.Context, q db.DBTX, guild snowflake.ID, f *File, o Imp
 func (im *importer) tag(ctx context.Context, ft *FileTag) error {
 	name := cleanName(ft.Name)
 	line := ReportLine{Name: name, Translated: ft.Translated}
-	refusal := nameRefusal(name)
-	var body Body
-	if !refused(refusal) {
-		body, refusal = cleanBody(Body{Content: ft.Content, Embed: ft.Embed})
-	}
-	if !refused(refusal) {
+	body, bad := cleanBody(Body{Content: ft.Content, Embed: ft.Embed})
+	if bad = withName(bad, name); len(bad) == 0 {
 		line.Notes = reviewNotes(ft, body, im.version)
 		line.Review = len(line.Notes) > 0
 	}
-	var opts Options
-	if !refused(refusal) {
-		opts, refusal = cleanOptions(Options{AllowedRoles: ft.AllowedRoles, DeleteCall: ft.DeleteCall}, im.guild)
-	}
-	if refused(refusal) {
-		line.Action, line.Detail = ActSkipped, refusal.English()
+	opts, r := cleanOptions(Options{AllowedRoles: ft.AllowedRoles, DeleteCall: ft.DeleteCall}, im.guild)
+	bad.Add(fieldRoles, r)
+	if len(bad) > 0 {
+		line.Action, line.Detail = ActSkipped, bad[0].Msg.English()
 		im.rep.Lines = append(im.rep.Lines, line)
 		return nil
 	}

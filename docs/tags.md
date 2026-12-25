@@ -262,11 +262,13 @@ Errors on a change:
   import).
 - `409` `conflict`: the tag changed since `baseUpdatedAt`, or an edit came without one. The page keeps
   the edit and offers [**Discard and reload**](dashboard.md#changed-elsewhere).
-- `409` `refused`: the change was refused, with the reason as the message (a name taken or
-  invalid, a limit reached, `@everyone` among the allowed roles, the tag gone).
+- `422` `validation`: the change was refused, with the first reason as the message and every one in
+  `fields` by its field: `name`, `embed`, `content` and `allowedRoles` of a tag, `alias` of an alias.
+  A limit reached, or an alias the tag doesn't have, is the message alone.
+- `404` `not_found`: the tag is gone.
 
-Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`; an
-import with its summary (`tags import: 3 created, …`, `; preview` for one).
+Every change is in the [audit trail](dashboard.md#audit-trail) in the server's language, for example
+`tag cf: edit`; an import with its summary (`tags import: 3 created, …`, `; preview` for one).
 
 ## Modes
 
@@ -411,8 +413,7 @@ within 30 s.
 - **Uses**: counted after the send, in a short bounded write. A failure is logged, and the tag was
   sent.
 - **A change racing another**: changes (the import included) take a per-server lock and run one at
-  a time. A name taken, a limit reached, or the tag deleted or edited between the check and the
-  write gets the same refusal as at the check, and nothing is written.
+  a time, and check names, limits and the tag's last change under it. A refused change writes nothing.
 
 **Health**: *Tags*; *Prefixes* `Off` when the prefix form is off; when above 0 *Command messages not deleted*,
 *Paused channels* and *Member roles unknown*; and the queue *Replies*. Degraded while a tag or alias has a saved command's name

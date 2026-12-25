@@ -56,20 +56,36 @@ func TestCleanEmbed(t *testing.T) {
 	}
 }
 
+// fields is the fields bad refuses, in order.
+func fields(bad webapi.Refusals) string {
+	out := make([]string, len(bad))
+	for i := range bad {
+		out[i] = bad[i].Field
+	}
+	return strings.Join(out, " ")
+}
+
 func TestCleanBody(t *testing.T) {
 	t.Parallel()
-	if _, r := cleanBody(Body{Content: " "}); r.English() != msgContentEmpty().English() {
-		t.Errorf("empty body %q", r.English())
+	if _, bad := cleanBody(Body{Content: " "}); fields(bad) != "content" || english(bad[0].Msg) != english(msgContentEmpty()) {
+		t.Errorf("empty body %v", bad)
 	}
-	if b, r := cleanBody(Body{Content: "  \n", Embed: &Embed{Title: "t"}}); refused(r) || b.Content != "" || b.Embed.Title != "t" {
-		t.Errorf("embed only %+v, %q", b, r.English())
+	if b, bad := cleanBody(Body{Content: "  \n", Embed: &Embed{Title: "t"}}); len(bad) != 0 || b.Content != "" || b.Embed.Title != "t" {
+		t.Errorf("embed only %+v, %v", b, bad)
 	}
 	// An embed that shows nothing is none: the body is needed again.
-	if _, r := cleanBody(Body{Embed: &Embed{Fields: []reply.EmbedField{{}}}}); r.English() != msgContentEmpty().English() {
-		t.Errorf("empty embed, no body %q", r.English())
+	if _, bad := cleanBody(Body{Embed: &Embed{Fields: []reply.EmbedField{{}}}}); fields(bad) != "content" {
+		t.Errorf("empty embed, no body %v", bad)
 	}
-	if _, r := cleanBody(Body{Content: "x", Embed: &Embed{Color: -1}}); r.English() != "Embed color invalid." {
-		t.Errorf("bad embed %q", r.English())
+	if _, bad := cleanBody(Body{Content: "x", Embed: &Embed{Color: -1}}); fields(bad) != "embed" || bad[0].Msg.English() != "Embed color invalid." {
+		t.Errorf("bad embed %v", bad)
+	}
+	// With a refused embed, no text is no second refusal; a text too long is.
+	if _, bad := cleanBody(Body{Embed: &Embed{Color: -1}}); fields(bad) != "embed" {
+		t.Errorf("bad embed, no body %v", bad)
+	}
+	if _, bad := cleanBody(Body{Content: strings.Repeat("x", MaxContent+1), Embed: &Embed{Color: -1}}); fields(bad) != "embed content" {
+		t.Errorf("bad embed, long body %v", bad)
 	}
 }
 
@@ -107,14 +123,7 @@ func TestRenderEmbed(t *testing.T) {
 func (e *env) createBody(name string, b Body) int64 {
 	e.t.Helper()
 	ctx := e.t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, b, Options{})
-	if err != nil || refused(refusal) {
-		e.t.Fatalf("PrepareCreate(%q) = %v, %q", name, err, refusal.English())
-	}
-	out, refusal, err := p.Run(ctx)
-	if err != nil || refused(refusal) {
-		e.t.Fatalf("create %q: %v, %q", name, err, refusal.English())
-	}
+	out := e.must(e.m.create(ctx, e.actor(staffID), name, b, Options{}))
 	e.m.Reload(ctx)
 	return out.ID
 }
@@ -182,10 +191,10 @@ func TestSectionEmbed(t *testing.T) {
 		t.Errorf("search %+v", got.Items)
 	}
 	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "bad", Embed: &Embed{Title: "t", Color: -1}}, staffID),
-		http.StatusConflict, CodeRefused)
+		http.StatusUnprocessableEntity, webapi.CodeValidation)
 	// Without content, a create needs an embed that shows something.
 	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "empty", Embed: &Embed{}}, staffID),
-		http.StatusConflict, CodeRefused)
+		http.StatusUnprocessableEntity, webapi.CodeValidation)
 	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{BaseUpdatedAt: created.UpdatedAt, Content: "now text"}, staffID), http.StatusOK)
 	if edited.Content != "now text" || edited.Embed != nil {
 		t.Errorf("edited %+v", edited)

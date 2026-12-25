@@ -31,6 +31,69 @@ func msgAliasesFull(max int) core.Msg {
 	}
 }
 
+// msgAuditAlias: "tag {name}: alias {alias}"
+func msgAuditAlias(name, alias string) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_alias",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "alias", Value: alias}},
+		Pattern: "tag {name}: alias {alias}",
+	}
+}
+
+// msgAuditCreated: "tag {name}: create"
+func msgAuditCreated(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_created",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "tag {name}: create",
+	}
+}
+
+// msgAuditDeleted: "tag {name}: delete"
+func msgAuditDeleted(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_deleted",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "tag {name}: delete",
+	}
+}
+
+// msgAuditEdited: "tag {name}: edit"
+func msgAuditEdited(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_edited",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "tag {name}: edit",
+	}
+}
+
+// msgAuditImport: "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added"
+func msgAuditImport(created, replaced, unchanged, conflicts, skipped, aliases int) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_import",
+		Args:    []core.Arg{{Name: "created", Value: created}, {Name: "replaced", Value: replaced}, {Name: "unchanged", Value: unchanged}, {Name: "conflicts", Value: conflicts}, {Name: "skipped", Value: skipped}, {Name: "aliases", Value: aliases}},
+		Pattern: "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added",
+	}
+}
+
+// msgAuditImportDry: "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added; preview"
+func msgAuditImportDry(created, replaced, unchanged, conflicts, skipped, aliases int) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_import_dry",
+		Args:    []core.Arg{{Name: "created", Value: created}, {Name: "replaced", Value: replaced}, {Name: "unchanged", Value: unchanged}, {Name: "conflicts", Value: conflicts}, {Name: "skipped", Value: skipped}, {Name: "aliases", Value: aliases}},
+		Pattern: "tags import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped, {aliases, number} aliases added; preview",
+	}
+}
+
+// msgAuditUnalias: "tag {name}: unalias {alias}"
+func msgAuditUnalias(name, alias string) core.Msg {
+	return core.Msg{
+		ID:      "tags.audit_unalias",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "alias", Value: alias}},
+		Pattern: "tag {name}: unalias {alias}",
+	}
+}
+
 // msgCapImport: "Import tags"
 func msgCapImport() core.Msg {
 	return core.Msg{

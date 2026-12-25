@@ -17,9 +17,12 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -32,6 +35,13 @@ func (englishText) Text(m core.Msg) string { return m.English() }
 // serve sends method path (the endpoint's pattern, with vars filled from path) with body as
 // viewer, and returns the recorder: a *webapi.Error written as the dashboard writes it.
 func (e *env) serve(method, pattern string, vars map[string]string, query string, body any, viewer snowflake.ID) *httptest.ResponseRecorder {
+	e.t.Helper()
+	rec, _ := e.serveAudited(method, pattern, vars, query, body, viewer)
+	return rec
+}
+
+// serveAudited is serve, with the request's audit summary.
+func (e *env) serveAudited(method, pattern string, vars map[string]string, query string, body any, viewer snowflake.ID) (*httptest.ResponseRecorder, string) {
 	e.t.Helper()
 	s, err := webapi.Collect(e.m)
 	if err != nil {
@@ -53,7 +63,8 @@ func (e *env) serve(method, pattern string, vars map[string]string, query string
 	}
 	r := httptest.NewRequestWithContext(e.t.Context(), method, "/x?"+query, rd)
 	r.Header.Set("Content-Type", "application/json")
-	r = r.WithContext(webapi.WithViewer(r.Context(), e.viewer(viewer)))
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(r.Context(), e.viewer(viewer)))
+	r = r.WithContext(ctx)
 	for k, v := range vars {
 		r.SetPathValue(k, v)
 	}
@@ -69,7 +80,7 @@ func (e *env) serve(method, pattern string, vars map[string]string, query string
 		}
 		webapi.WriteError(rec, p, ae, "")
 	}
-	return rec
+	return rec, summary()
 }
 
 // viewer is id as the dashboard's gate sets them: their cached member, tags.manage among their
@@ -175,11 +186,11 @@ func TestSectionChanges(t *testing.T) {
 	if hit, ok := e.m.index.get().lookup("cf"); !ok || hit.id != created.ID {
 		t.Error("dashboard create not indexed")
 	}
-	body := errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "CF", Content: "x"}, staffID), http.StatusConflict, CodeRefused)
+	body := errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "CF", Content: "x"}, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
 	if body.Message != english(msgNameTaken(core.Quoted("CF"))) {
 		t.Errorf("refusal message %q", body.Message)
 	}
-	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "new", Content: " "}, staffID), http.StatusConflict, CodeRefused)
+	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "new", Content: " "}, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
 
 	got := decode[Tag](t, e.serve(http.MethodGet, PathTag, idVar(created.ID), "", nil, memberID), http.StatusOK)
 	if got.ID != created.ID {
@@ -208,19 +219,19 @@ func TestSectionChanges(t *testing.T) {
 	if !slices.Equal(withAlias.Aliases, []string{"cloudflare"}) {
 		t.Errorf("aliases %q", withAlias.Aliases)
 	}
-	errorOf(t, e.serve(http.MethodPost, PathAliases, idVar(created.ID), "", AddAlias{Alias: "CF"}, staffID), http.StatusConflict, CodeRefused)
+	errorOf(t, e.serve(http.MethodPost, PathAliases, idVar(created.ID), "", AddAlias{Alias: "CF"}, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
 	vars := map[string]string{"id": fmt.Sprint(created.ID), "name": "CloudFlare"}
 	if got := decode[Tag](t, e.serve(http.MethodDelete, PathAlias, vars, "", nil, staffID), http.StatusOK); len(got.Aliases) != 0 {
 		t.Errorf("after unalias %q", got.Aliases)
 	}
-	errorOf(t, e.serve(http.MethodDelete, PathAlias, vars, "", nil, staffID), http.StatusConflict, CodeRefused)
+	errorOf(t, e.serve(http.MethodDelete, PathAlias, vars, "", nil, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
 
 	del := decode[Deleted](t, e.serve(http.MethodDelete, PathTag, idVar(created.ID), "", nil, staffID), http.StatusOK)
 	if del.ID != created.ID || del.Name != "cf" {
 		t.Errorf("deleted %+v", del)
 	}
-	errorOf(t, e.serve(http.MethodDelete, PathTag, idVar(created.ID), "", nil, staffID), http.StatusConflict, CodeRefused)
-	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "x"}, staffID), http.StatusConflict, CodeRefused)
+	errorOf(t, e.serve(http.MethodDelete, PathTag, idVar(created.ID), "", nil, staffID), http.StatusNotFound, webapi.CodeNotFound)
+	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "x"}, staffID), http.StatusNotFound, webapi.CodeNotFound)
 	if _, ok := e.m.index.get().lookup("cf"); ok {
 		t.Error("deleted tag still indexed")
 	}
@@ -367,5 +378,158 @@ func TestSectionPageClosed(t *testing.T) {
 	}
 	if got, ok := e.m.index.get().lookup("rules"); !ok || got.content != "New." {
 		t.Errorf("the commands have %+v, want the new text", got)
+	}
+}
+
+// TestRefusedFields: a refused change answers 422 with every refused field and its message; the first
+// one is the answer's own.
+func TestRefusedFields(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("cf", "x", "cloudflare")
+	was, _ := e.tag(id)
+	long, bad := strings.Repeat("x", MaxContent+1), &Embed{Title: "t", Color: -1}
+	everyone := []snowflake.ID{discordtest.GuildID}
+	for _, tt := range []struct {
+		name, method, pattern string
+		vars                  map[string]string
+		body                  any
+		want                  []webapi.FieldError
+	}{
+		{"new, all", http.MethodPost, PathTags, nil, CreateTag{Name: "a b", Content: long, Embed: bad, AllowedRoles: everyone}, []webapi.FieldError{
+			{Field: "name", Message: english(msgNameChars())},
+			{Field: "embed", Message: "Embed color invalid."},
+			{Field: "content", Message: english(msgContentLong(MaxContent))},
+			{Field: "allowedRoles", Message: english(msgRolesEveryone())},
+		}},
+		{
+			"new, taken", http.MethodPost, PathTags, nil,
+			CreateTag{Name: "Cloudflare", Content: "x"},
+			[]webapi.FieldError{{Field: "name", Message: english(msgNameTaken(core.Quoted("Cloudflare")))}},
+		},
+		{"edit", http.MethodPatch, PathTag, idVar(id), EditTag{BaseUpdatedAt: was.UpdatedAt, AllowedRoles: everyone}, []webapi.FieldError{
+			{Field: "content", Message: english(msgContentEmpty())}, {Field: "allowedRoles", Message: english(msgRolesEveryone())},
+		}},
+		{"alias", http.MethodPost, PathAliases, idVar(id), AddAlias{Alias: "a b"}, []webapi.FieldError{{Field: "alias", Message: english(msgNameChars())}}},
+		{
+			"alias, taken", http.MethodPost, PathAliases, idVar(id),
+			AddAlias{Alias: "CF"},
+			[]webapi.FieldError{{Field: "alias", Message: english(msgNameTaken(core.Quoted("CF")))}},
+		},
+		{
+			"unalias", http.MethodDelete, PathAlias,
+			map[string]string{"id": fmt.Sprint(id), "name": "cf"},
+			nil,
+			[]webapi.FieldError{{Message: english(msgNotAlias(core.Quoted("cf")))}},
+		},
+	} {
+		got := errorOf(t, e.serve(tt.method, tt.pattern, tt.vars, "", tt.body, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
+		for i := range got.Fields {
+			got.Fields[i].Code = ""
+		}
+		if got.Message != tt.want[0].Message || !slices.Equal(got.Fields, tt.want) {
+			t.Errorf("%s: %q, fields %+v, want %+v", tt.name, got.Message, got.Fields, tt.want)
+		}
+	}
+}
+
+// TestLimitRefusals: a limit reached is refused with its message alone, naming no field.
+func TestLimitRefusals(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("cf", "x")
+	for i := range MaxAliases {
+		e.must(e.m.alias(t.Context(), e.actor(staffID), id, "a"+string(rune('a'+i))))
+	}
+	e.bulk(MaxTags - 1)
+	for _, tt := range []struct {
+		pattern string
+		vars    map[string]string
+		body    any
+		want    string
+	}{
+		{PathTags, nil, CreateTag{Name: "over", Content: "x"}, english(msgTagsFull(MaxTags))},
+		{PathAliases, idVar(id), AddAlias{Alias: "over"}, english(msgAliasesFull(MaxAliases))},
+	} {
+		got := errorOf(t, e.serve(http.MethodPost, tt.pattern, tt.vars, "", tt.body, staffID), http.StatusUnprocessableEntity, webapi.CodeValidation)
+		if got.Message != tt.want || len(got.Fields) != 1 || got.Fields[0].Field != "" || got.Fields[0].Message != tt.want {
+			t.Errorf("%s: %q, fields %+v, want %q alone", tt.pattern, got.Message, got.Fields, tt.want)
+		}
+	}
+}
+
+// TestFailedSaveReloads: a save the database failed reloads the index all the same, since a lost answer
+// doesn't say whether the change was stored.
+func TestFailedSaveReloads(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("rules", "old")
+	was, _ := e.tag(id)
+	if _, err := e.pool.Exec(t.Context(), `ALTER TABLE tags ADD CONSTRAINT broken CHECK (content <> 'broken')`); err != nil {
+		t.Fatal(err)
+	}
+	// Stored, but not in the index yet.
+	saved := e.must(e.m.create(t.Context(), e.actor(staffID), "stored", Body{Content: "x"}, Options{}))
+	r := httptest.NewRequestWithContext(webapi.WithViewer(t.Context(), e.viewer(staffID)), http.MethodPatch, "/x", nil)
+	r.SetPathValue("id", fmt.Sprint(id))
+	_, err := e.m.editTag(r, EditTag{Content: "broken", BaseUpdatedAt: was.UpdatedAt})
+	if _, ok := refusal(err); err == nil || ok {
+		t.Fatalf("editTag = %v, want the database's error", err)
+	}
+	if hit, ok := e.m.index.get().lookup("stored"); !ok || hit.id != saved.ID {
+		t.Error("the index wasn't reloaded")
+	}
+}
+
+// serverIn is testLocales with another language for the server than for the viewer.
+type serverIn struct {
+	testLocales
+	server *i18n.Printer
+}
+
+func (l serverIn) ForServer() *i18n.Printer { return l.server }
+
+// TestAuditLanguage: the audit trail has a change in the server's language, whatever the viewer's, and
+// nothing for a refused one.
+func TestAuditLanguage(t *testing.T) {
+	t.Parallel()
+	german := i18ntest.Translated(t, "de", map[string]string{
+		"tags.audit_created": "Tag {name}: neu", "tags.audit_edited": "Tag {name}: bearbeitet", "tags.audit_deleted": "Tag {name}: gelöscht",
+		"tags.audit_alias": "Tag {name}: Alias {alias}", "tags.audit_unalias": "Tag {name}: ohne {alias}",
+	}).Printer(language.German)
+	english := i18ntest.Catalog(t).Printer()
+	for _, tt := range []struct {
+		name   string
+		server *i18n.Printer
+		want   []string
+	}{
+		{"English", english, []string{"tag CF: create", "tag CF: edit", "tag CF: alias Cloud", "tag CF: unalias Cloud", "", "tag CF: delete"}},
+		{"German", german, []string{"Tag CF: neu", "Tag CF: bearbeitet", "Tag CF: Alias Cloud", "Tag CF: ohne Cloud", "", "Tag CF: gelöscht"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.m.locales = serverIn{testLocales{i18ntest.Fixed{Printer: english}}, tt.server}
+			rec, summary := e.serveAudited(http.MethodPost, PathTags, nil, "", CreateTag{Name: "CF", Content: "x"}, staffID)
+			made, got := decode[Tag](t, rec, http.StatusOK), append(make([]string, 0, len(tt.want)), summary)
+			for _, c := range []struct {
+				method, pattern, alias string
+				body                   any
+			}{
+				{http.MethodPatch, PathTag, "", EditTag{BaseUpdatedAt: made.UpdatedAt, Content: "y"}},
+				{http.MethodPost, PathAliases, "", AddAlias{Alias: "Cloud"}},
+				{http.MethodDelete, PathAlias, "cloud", nil},
+				{http.MethodPost, PathAliases, "", AddAlias{Alias: "cf"}},
+				{http.MethodDelete, PathTag, "", nil},
+			} {
+				vars := idVar(made.ID)
+				vars["name"] = c.alias
+				_, summary := e.serveAudited(c.method, c.pattern, vars, "", c.body, staffID)
+				got = append(got, summary)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("summaries %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

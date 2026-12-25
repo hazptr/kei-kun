@@ -228,6 +228,15 @@ func managers() accesstest.Settings {
 	return doc
 }
 
+// must is out, the change's outcome, failing the test on err.
+func (e *env) must(out Outcome, err error) Outcome {
+	e.t.Helper()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
 // create makes a tag as staff, with aliases, and returns its ID.
 func (e *env) create(name, content string, aliases ...string) int64 {
 	e.t.Helper()
@@ -238,22 +247,9 @@ func (e *env) create(name, content string, aliases ...string) int64 {
 func (e *env) createWith(name, content string, o Options, aliases ...string) int64 {
 	e.t.Helper()
 	ctx := e.t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, Body{Content: content}, o)
-	if err != nil || refused(refusal) {
-		e.t.Fatalf("PrepareCreate(%q) = %v, %q", name, err, refusal.English())
-	}
-	out, refusal, err := p.Run(ctx)
-	if err != nil || refused(refusal) {
-		e.t.Fatalf("create %q: %v, %q", name, err, refusal.English())
-	}
+	out := e.must(e.m.create(ctx, e.actor(staffID), name, Body{Content: content}, o))
 	for _, a := range aliases {
-		p, refusal, err := e.m.PrepareAlias(ctx, e.actor(staffID), out.ID, a)
-		if err != nil || refused(refusal) {
-			e.t.Fatalf("PrepareAlias(%q) = %v, %q", a, err, refusal.English())
-		}
-		if _, refusal, err := p.Run(ctx); err != nil || refused(refusal) {
-			e.t.Fatalf("alias %q: %v, %q", a, err, refusal.English())
-		}
+		e.must(e.m.alias(ctx, e.actor(staffID), out.ID, a))
 	}
 	e.m.Reload(ctx)
 	return out.ID

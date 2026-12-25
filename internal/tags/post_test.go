@@ -120,13 +120,7 @@ func TestPostHereTagChanged(t *testing.T) {
 			}
 			e.clk.advance(time.Minute)
 			ctx := t.Context()
-			p, refusal, err := e.m.PrepareDelete(ctx, e.actor(staffID), id)
-			if err == nil && !refused(refusal) {
-				_, refusal, err = p.Run(ctx)
-			}
-			if err != nil || refused(refusal) {
-				t.Fatalf("delete: %v, %q", err, refusal.English())
-			}
+			e.must(e.m.remove(ctx, e.actor(staffID), id))
 			e.m.Reload(ctx)
 			if got := e.press(mc, memberID, chanA); got != "Expired." {
 				t.Errorf("deleted: %q, want Expired.", got)
@@ -143,13 +137,7 @@ func (e *cmdEnv) limit(id int64, roles ...snowflake.ID) {
 	e.t.Helper()
 	ctx := e.t.Context()
 	was, _ := e.tag(id)
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: was.Content}, Options{AllowedRoles: roles}, was.UpdatedAt)
-	if err == nil && !refused(refusal) {
-		_, refusal, err = p.Run(ctx)
-	}
-	if err != nil || refused(refusal) {
-		e.t.Fatalf("limit to %v: %v, %q", roles, err, refusal.English())
-	}
+	e.must(e.m.edit(ctx, e.actor(staffID), id, Body{Content: was.Content}, Options{AllowedRoles: roles}, was.UpdatedAt))
 	e.m.Reload(ctx)
 }
 

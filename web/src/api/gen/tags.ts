@@ -75,8 +75,8 @@ export const FormatAuto = "auto";
  */
 export const MaxImportFile = 32 << 20;
 /**
- * CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
- * taken or invalid, a cap reached, the tag gone), 409, its message the refusal.
+ * CodeRefused is the error code the import adds to webapi's: a file that can't be imported, 409, its
+ * message the reason.
  */
 export const CodeRefused = "refused";
 /**

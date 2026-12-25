@@ -12,10 +12,12 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The cores (ADR 0016, ADR 0013 §11): every change to a tag goes through one Prepare, holding
-// every check, and its Run, carrying it out; the commands and the dashboard call the same two.
+// The cores (ADR 0016 §3): every change to a tag, made by the commands and the dashboard alike.
+// Each cleans its input, then checks the limits and writes in one transaction. A change that can't
+// be made is webapi.Refusals, errGone or errStale (refusal), with nothing written.
 
 // Via is the surface an actor acts through.
 type Via string
@@ -33,242 +35,156 @@ type Actor struct {
 	Via Via
 }
 
-// op is what a Prepared does.
-type op int
-
-const (
-	opCreate op = iota + 1
-	opEdit
-	opDelete
-	opAlias
-	opUnalias
-)
-
-// Prepared is a change whose checks passed; Run carries it out.
-type Prepared struct {
-	m     *Module
-	actor Actor
-	op    op
-	id    int64     // the tag, but for opCreate
-	name  string    // the tag's primary name (the new one for opCreate)
-	alias string    // opAlias, opUnalias
-	body  Body      // opCreate, opEdit
-	opts  Options   // opCreate, opEdit
-	since time.Time // opEdit: the tag's last change the editor saw
-}
-
-// Outcome is what Run did: the tag's ID and primary name, and the alias for an alias change.
+// Outcome is what a core did: the tag's ID and primary name, and the alias for an alias change.
 type Outcome struct {
 	ID    int64
 	Name  string
 	Alias string
 }
 
-// PrepareCreate checks a new tag named name with body b (its text, its embed) and options o. Its
-// one read (the tag count and the name) runs on ctx.
-func (m *Module) PrepareCreate(ctx context.Context, a Actor, name string, b Body, o Options) (Prepared, core.Msg, error) {
-	name = cleanName(name)
-	if r := nameRefusal(name); refused(r) {
-		return Prepared{}, r, nil
-	}
-	b, r := cleanBody(b)
-	if refused(r) {
-		return Prepared{}, r, nil
-	}
-	o, r = cleanOptions(o, m.guild)
-	if refused(r) {
-		return Prepared{}, r, nil
-	}
-	var refusal core.Msg
-	err := m.read(ctx, func(q db.DBTX) error {
-		n, err := countTags(ctx, q, m.guild)
-		if err != nil {
-			return err
-		}
-		if n >= MaxTags {
-			refusal = msgTagsFull(MaxTags)
-			return nil
-		}
-		if _, taken, err := findName(ctx, q, m.guild, name); err != nil || taken {
-			refusal = msgNameTaken(core.Quoted(name))
-			return err
-		}
-		return nil
-	})
-	if err != nil || refused(refusal) {
-		return Prepared{}, refusal, err
-	}
-	return Prepared{m: m, actor: a, op: opCreate, name: name, body: b, opts: o}, core.Msg{}, nil
-}
-
-// PrepareEdit checks a new body (text and embed) and options for tag id. since is when the
-// tag the editor started from was last changed: a tag changed after it is refused as stale, here and
-// in Run.
-func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, b Body, o Options, since time.Time,
-) (Prepared, core.Msg, error) {
-	b, r := cleanBody(b)
-	if refused(r) {
-		return Prepared{}, r, nil
-	}
-	o, r = cleanOptions(o, m.guild)
-	if refused(r) {
-		return Prepared{}, r, nil
-	}
-	t, refusal, err := m.existing(ctx, id)
-	if err != nil || refused(refusal) {
-		return Prepared{}, refusal, err
-	}
-	if stale(t.UpdatedAt, since) {
-		return Prepared{}, msgEditStale(), nil
-	}
-	return Prepared{m: m, actor: a, op: opEdit, id: id, name: t.Name, body: b, opts: o, since: since}, core.Msg{}, nil
-}
-
-// PrepareDelete checks deleting tag id with its aliases.
-func (m *Module) PrepareDelete(ctx context.Context, a Actor, id int64) (Prepared, core.Msg, error) {
-	t, refusal, err := m.existing(ctx, id)
-	if err != nil || refused(refusal) {
-		return Prepared{}, refusal, err
-	}
-	return Prepared{m: m, actor: a, op: opDelete, id: id, name: t.Name}, core.Msg{}, nil
-}
-
-// PrepareAlias checks giving tag id the alias alias.
-func (m *Module) PrepareAlias(ctx context.Context, a Actor, id int64, alias string) (Prepared, core.Msg, error) {
-	alias = cleanName(alias)
-	if r := nameRefusal(alias); refused(r) {
-		return Prepared{}, r, nil
-	}
-	var (
-		t       stored
-		refusal core.Msg
-	)
-	err := m.read(ctx, func(q db.DBTX) error {
-		var found bool
-		var err error
-		if t, found, err = getTag(ctx, q, m.guild, id); err != nil || !found {
-			refusal = msgGone()
-			return err
-		}
-		if len(t.Aliases) >= MaxAliases {
-			refusal = msgAliasesFull(MaxAliases)
-			return nil
-		}
-		if _, taken, err := findName(ctx, q, m.guild, alias); err != nil || taken {
-			refusal = msgNameTaken(core.Quoted(alias))
-			return err
-		}
-		return nil
-	})
-	if err != nil || refused(refusal) {
-		return Prepared{}, refusal, err
-	}
-	return Prepared{m: m, actor: a, op: opAlias, id: id, name: t.Name, alias: alias}, core.Msg{}, nil
-}
-
-// PrepareUnalias checks removing the alias alias from tag id; the tag's primary name is no
-// alias.
-func (m *Module) PrepareUnalias(ctx context.Context, a Actor, id int64, alias string) (Prepared, core.Msg, error) {
-	alias = cleanName(alias)
-	var (
-		t       stored
-		refusal core.Msg
-	)
-	err := m.read(ctx, func(q db.DBTX) error {
-		var found bool
-		var err error
-		if t, found, err = getTag(ctx, q, m.guild, id); err != nil || !found {
-			refusal = msgGone()
-			return err
-		}
-		owner, found, err := findName(ctx, q, m.guild, alias)
-		if err != nil || !found || owner.TagID != id || owner.Primary {
-			refusal = msgNotAlias(core.Quoted(alias))
-			return err
-		}
-		alias = owner.Name
-		return nil
-	})
-	if err != nil || refused(refusal) {
-		return Prepared{}, refusal, err
-	}
-	return Prepared{m: m, actor: a, op: opUnalias, id: id, name: t.Name, alias: alias}, core.Msg{}, nil
-}
-
-// existing reads tag id for a Prepare: the tag, or the refusal that it is gone.
-func (m *Module) existing(ctx context.Context, id int64) (stored, core.Msg, error) {
-	var (
-		t     stored
-		found bool
-	)
-	err := m.read(ctx, func(q db.DBTX) error {
-		var err error
-		t, found, err = getTag(ctx, q, m.guild, id)
-		return err
-	})
-	if err != nil {
-		return stored{}, core.Msg{}, err
-	}
-	if !found {
-		return stored{}, msgGone(), nil
-	}
-	return t, core.Msg{}, nil
-}
-
-// stale reports whether a body last changed at updated is newer than the since an editor
-// started from. Postgres keeps microseconds, so they compare at that.
-func stale(updated, since time.Time) bool {
-	return updated.UnixMicro() != since.UnixMicro()
-}
-
-// The races Run refuses: a change since Prepare that its checks would have refused.
-var (
-	errGone        = errors.New("tag gone")
-	errStale       = errors.New("tag changed since the editor opened")
-	errTagsFull    = errors.New("tag limit reached")
-	errAliasesFull = errors.New("alias limit reached")
+// The fields a refusal can name, as the requests call them.
+const (
+	fieldName    = "name"
+	fieldContent = "content"
+	fieldEmbed   = "embed"
+	fieldRoles   = "allowedRoles"
+	fieldAlias   = "alias"
 )
 
-// Run carries out the change in one transaction, which first takes the server's tag lock (so
-// the caps and the stale check hold against concurrent changes) and moves the tag version. A
-// name taken, the tag gone or changed, or a cap reached since Prepare is the refusal Prepare
-// gives then, with nothing written.
-//
-// Run doesn't reload the index: at 1,000 tags a reload reads a few MiB, about 0.3 s, which an
-// interaction's 3 s answer shouldn't wait for. The caller answers, then calls Reload.
-func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) {
-	m := p.m
-	out := Outcome{ID: p.id, Name: p.name, Alias: p.alias}
-	err := m.inTx(ctx, func(q db.DBTX) error {
-		if err := lockState(ctx, q, m.guild); err != nil {
-			return err
-		}
-		if err := p.write(ctx, q, &out); err != nil {
-			return err
-		}
-		return bump(ctx, q, m.guild)
-	})
-	switch {
-	case errors.Is(err, errNameTaken):
-		taken := p.name
-		if p.op == opAlias {
-			taken = p.alias
-		}
-		return Outcome{}, msgNameTaken(core.Quoted(taken)), nil
-	case errors.Is(err, errGone):
-		return Outcome{}, msgGone(), nil
-	case errors.Is(err, errStale):
-		return Outcome{}, msgEditStale(), nil
-	case errors.Is(err, errTagsFull):
-		return Outcome{}, msgTagsFull(MaxTags), nil
-	case errors.Is(err, errAliasesFull):
-		return Outcome{}, msgAliasesFull(MaxAliases), nil
-	case err != nil:
-		return Outcome{}, core.Msg{}, err
+var (
+	errGone  = errors.New("tag gone")
+	errStale = errors.New("tag changed since the editor opened")
+)
+
+// refusal is the message of err when a core refused the change (its first refusal, the tag gone or
+// changed); false for any other error, and for nil.
+func refusal(err error) (core.Msg, bool) {
+	if bad, ok := errors.AsType[webapi.Refusals](err); ok {
+		return bad[0].Msg, true
 	}
-	m.log.InfoContext(ctx, "tag changed", slog.String("change", p.op.String()), slog.Int64("tag", out.ID),
-		slog.String("name", out.Name), slog.Uint64("by", uint64(p.actor.ID)), slog.String("via", string(p.actor.Via)))
-	return out, core.Msg{}, nil
+	switch {
+	case errors.Is(err, errGone):
+		return msgGone(), true
+	case errors.Is(err, errStale):
+		return msgEditStale(), true
+	}
+	return core.Msg{}, false
+}
+
+// create saves a new tag of a's, named name, with body b and options o.
+func (m *Module) create(ctx context.Context, a Actor, name string, b Body, o Options) (Outcome, error) {
+	name = cleanName(name)
+	b, o, bad := cleanFields(b, o, m.guild)
+	if bad = withName(bad, name); len(bad) > 0 {
+		return Outcome{}, bad
+	}
+	return m.write(ctx, a, "create", func(q db.DBTX) (Outcome, error) {
+		n, err := countTags(ctx, q, m.guild)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if n >= MaxTags {
+			return Outcome{}, webapi.Refusals{{Msg: msgTagsFull(MaxTags)}}
+		}
+		id, err := insertTag(ctx, q, m.guild, &newTag{Name: name, Body: b, OwnerID: a.ID, Options: o})
+		return Outcome{ID: id, Name: name}, taken(err, fieldName, name)
+	})
+}
+
+// edit replaces tag id's body and options, if the tag is still as of base, its last change when the
+// editor opened.
+func (m *Module) edit(ctx context.Context, a Actor, id int64, b Body, o Options, base time.Time) (Outcome, error) {
+	b, o, bad := cleanFields(b, o, m.guild)
+	if len(bad) > 0 {
+		return Outcome{}, bad
+	}
+	return m.write(ctx, a, "edit", func(q db.DBTX) (Outcome, error) {
+		t, err := existing(ctx, q, m.guild, id)
+		if err != nil {
+			return Outcome{}, err
+		}
+		// Postgres keeps microseconds.
+		if t.UpdatedAt.UnixMicro() != base.UnixMicro() {
+			return Outcome{}, errStale
+		}
+		return Outcome{ID: id, Name: t.Name}, gone(updateTag(ctx, q, m.guild, id, b, o, a.ID, false, nil))
+	})
+}
+
+// remove deletes tag id with its aliases.
+func (m *Module) remove(ctx context.Context, a Actor, id int64) (Outcome, error) {
+	return m.write(ctx, a, "delete", func(q db.DBTX) (Outcome, error) {
+		t, err := existing(ctx, q, m.guild, id)
+		if err != nil {
+			return Outcome{}, err
+		}
+		return Outcome{ID: id, Name: t.Name}, gone(deleteTag(ctx, q, m.guild, id))
+	})
+}
+
+// alias gives tag id the alias name.
+func (m *Module) alias(ctx context.Context, a Actor, id int64, name string) (Outcome, error) {
+	name = cleanName(name)
+	if r := nameRefusal(name); refused(r) {
+		return Outcome{}, webapi.Refusals{{Field: fieldAlias, Msg: r}}
+	}
+	return m.write(ctx, a, "alias", func(q db.DBTX) (Outcome, error) {
+		t, err := existing(ctx, q, m.guild, id)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if len(t.Aliases) >= MaxAliases {
+			return Outcome{}, webapi.Refusals{{Msg: msgAliasesFull(MaxAliases)}}
+		}
+		err = insertName(ctx, q, m.guild, id, name, false, a.ID)
+		return Outcome{ID: id, Name: t.Name, Alias: name}, taken(err, fieldAlias, name)
+	})
+}
+
+// unalias removes the alias name from tag id; the tag's primary name is no alias. The outcome has the
+// alias as it was stored.
+func (m *Module) unalias(ctx context.Context, a Actor, id int64, name string) (Outcome, error) {
+	name = cleanName(name)
+	return m.write(ctx, a, "unalias", func(q db.DBTX) (Outcome, error) {
+		t, err := existing(ctx, q, m.guild, id)
+		if err != nil {
+			return Outcome{}, err
+		}
+		owner, found, err := findName(ctx, q, m.guild, name)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !found || owner.TagID != id || owner.Primary {
+			return Outcome{}, webapi.Refusals{{Msg: msgNotAlias(core.Quoted(name))}}
+		}
+		return Outcome{ID: id, Name: t.Name, Alias: owner.Name}, gone(deleteAlias(ctx, q, m.guild, id, owner.Name))
+	})
+}
+
+// write runs fn in one transaction, which first takes the server's tag lock (so what fn checks holds
+// against concurrent changes, the import's too) and moves the tag version, and logs the change what
+// of a's.
+//
+// It doesn't reload the index: at 1,000 tags a reload reads a few MiB, about 0.3 s, which an
+// interaction's 3 s answer shouldn't wait for. The caller answers, then calls Reload.
+func (m *Module) write(ctx context.Context, a Actor, what string, fn func(q db.DBTX) (Outcome, error)) (Outcome, error) {
+	var out Outcome
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
+		if err := lockState(ctx, tx, m.guild); err != nil {
+			return err
+		}
+		var err error
+		if out, err = fn(tx); err != nil {
+			return err
+		}
+		return bump(ctx, tx, m.guild)
+	})
+	if err != nil {
+		return Outcome{}, fmt.Errorf("%s tag: %w", what, err)
+	}
+	m.log.InfoContext(ctx, "tag changed", slog.String("change", what), slog.Int64("tag", out.ID),
+		slog.String("name", out.Name), slog.Uint64("by", uint64(a.ID)), slog.String("via", string(a.Via)))
+	return out, nil
 }
 
 // Reload reloads the index after a change that was stored, so prefix calls and autocomplete see it.
@@ -285,49 +201,13 @@ func (m *Module) Reload(ctx context.Context) {
 	}
 }
 
-// write makes p's change on q, setting out's ID for a new tag.
-func (p *Prepared) write(ctx context.Context, q db.DBTX, out *Outcome) error {
-	m := p.m
-	switch p.op {
-	case opCreate:
-		if n, err := countTags(ctx, q, m.guild); err != nil || n >= MaxTags {
-			if err == nil {
-				err = fmt.Errorf("%w: %d tags", errTagsFull, n)
-			}
-			return err
-		}
-		id, err := insertTag(ctx, q, m.guild, &newTag{Name: p.name, Body: p.body, OwnerID: p.actor.ID, Options: p.opts})
-		out.ID = id
-		return err
-	case opEdit:
-		t, found, err := getTag(ctx, q, m.guild, p.id)
-		switch {
-		case err != nil:
-			return err
-		case !found:
-			return errGone
-		case stale(t.UpdatedAt, p.since):
-			return errStale
-		}
-		return gone(updateTag(ctx, q, m.guild, p.id, p.body, p.opts, p.actor.ID, false, nil))
-	case opDelete:
-		return gone(deleteTag(ctx, q, m.guild, p.id))
-	case opAlias:
-		n, err := countAliases(ctx, q, m.guild, p.id)
-		if err != nil {
-			return err
-		}
-		if n >= MaxAliases {
-			return fmt.Errorf("%w: %d aliases", errAliasesFull, n)
-		}
-		return insertName(ctx, q, m.guild, p.id, p.alias, false, p.actor.ID)
-	case opUnalias:
-		return gone(deleteAlias(ctx, q, m.guild, p.id, p.alias))
-	}
-	return fmt.Errorf("unknown tag change %d", p.op)
+// existing is getTag with errGone for no tag.
+func existing(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (stored, error) {
+	t, found, err := getTag(ctx, q, guild, id)
+	return t, gone(found, err)
 }
 
-// gone turns a write that found no row into errGone.
+// gone turns a statement that found no row into errGone.
 func gone(ok bool, err error) error {
 	if err == nil && !ok {
 		return errGone
@@ -335,13 +215,12 @@ func gone(ok bool, err error) error {
 	return err
 }
 
-// String names the change for logs.
-func (o op) String() string {
-	names := [...]string{"unknown", "create", "edit", "delete", "alias", "unalias"}
-	if o < 0 || int(o) >= len(names) {
-		return names[0]
+// taken is err, or the refusal of name at field when err says that a tag has it.
+func taken(err error, field, name string) error {
+	if errors.Is(err, errNameTaken) {
+		return webapi.Refusals{{Field: field, Msg: msgNameTaken(core.Quoted(name))}}
 	}
-	return names[o]
+	return err
 }
 
 // read runs fn in a bounded read-only transaction (db.Read on the pool).
@@ -349,10 +228,5 @@ func (m *Module) read(ctx context.Context, fn func(q db.DBTX) error) error {
 	return m.reader(ctx, fn)
 }
 
-// inTx runs fn in a transaction on the pool.
-func (m *Module) inTx(ctx context.Context, fn func(q db.DBTX) error) error {
-	return db.InTx(ctx, m.pool, func(tx pgx.Tx) error { return fn(tx) })
-}
-
-// refused reports whether a Prepare's refusal is set: the zero Msg is none.
+// refused reports whether a check's refusal is set: the zero Msg is none.
 func refused(m core.Msg) bool { return m.ID != "" || m.Pattern != "" }

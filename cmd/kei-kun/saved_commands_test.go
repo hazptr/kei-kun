@@ -196,27 +196,14 @@ func TestSavedCommandsThroughHost(t *testing.T) {
 	}
 }
 
-// addAlias gives the tag called name an alias, through the built module's cores.
+// addAlias gives the tag called name an alias, as the Tags page does.
 func addAlias(t *testing.T, s *shadowHost, name, alias string) {
 	t.Helper()
 	var id int64
 	if err := s.pool.QueryRow(t.Context(), `SELECT tag_id FROM tag_names WHERE name = $1`, name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range s.h.Modules() {
-		tm, ok := m.(*tags.Module)
-		if !ok {
-			continue
-		}
-		p, refusal, err := tm.PrepareAlias(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, id, alias)
-		if err != nil || refusal.ID != "" {
-			t.Fatalf("prepare: %v %v", refusal, err)
-		}
-		if _, refusal, err := p.Run(t.Context()); err != nil || refusal.ID != "" {
-			t.Fatalf("alias: %v %v", refusal, err)
-		}
-		tm.Reload(t.Context())
-	}
+	s.post(t, "tags", tags.PathAliases, tags.AddAlias{Alias: alias}, id)
 }
 
 // TestSettingCaps: every capability a setting takes besides its group's is one the access service

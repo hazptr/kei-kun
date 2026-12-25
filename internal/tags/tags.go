@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -49,6 +50,7 @@ type discordREST interface {
 type locales interface {
 	ForInteraction(i discord.Interaction) *i18n.Printer
 	ForServer() *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
 	Descriptions(m core.Msg) map[discord.Locale]string
 }
 

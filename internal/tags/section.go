@@ -2,6 +2,7 @@ package tags
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -152,21 +153,25 @@ func (v *viewer) may(roles []snowflake.ID) bool {
 	return slices.ContainsFunc(v.roles, func(r snowflake.ID) bool { return slices.Contains(roles, r) })
 }
 
+// tag reads tag id; errGone without one.
+func (m *Module) tag(ctx context.Context, id int64) (stored, error) {
+	var t stored
+	err := m.read(ctx, func(q db.DBTX) error {
+		var err error
+		t, err = existing(ctx, q, m.guild, id)
+		return err
+	})
+	return t, err
+}
+
 // tagView reads tag id for an answer: 404 without one, or when v (nil: anyone) may not use it.
 func (m *Module) tagView(ctx context.Context, id int64, v *viewer) (Tag, error) {
-	var (
-		t     stored
-		found bool
-	)
-	if err := m.read(ctx, func(q db.DBTX) error {
-		var err error
-		t, found, err = getTag(ctx, q, m.guild, id)
-		return err
-	}); err != nil {
-		return Tag{}, fmt.Errorf("tag %d: %w", id, err)
-	}
-	if !found || (v != nil && !v.may(t.AllowedRoles)) {
+	t, err := m.tag(ctx, id)
+	if errors.Is(err, errGone) || err == nil && v != nil && !v.may(t.AllowedRoles) {
 		return Tag{}, webapi.NotFound()
+	}
+	if err != nil {
+		return Tag{}, err
 	}
 	out := Tag{
 		ID: t.ID, Name: t.Name, Aliases: t.Aliases, Content: t.Content, Embed: t.Embed, OwnerID: t.OwnerID, Uses: t.Uses,
@@ -193,114 +198,104 @@ func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	prep, refusal, err := m.PrepareCreate(r.Context(), a, req.Name, Body{Content: req.Content, Embed: req.Embed},
+	out, err := m.create(r.Context(), a, req.Name, Body{Content: req.Content, Embed: req.Embed},
 		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall})
-	out, err := m.run(r, prep, refusal, err, "create tag")
-	if err != nil {
-		return Tag{}, err
-	}
-	webapi.SetAuditSummary(r, "tag "+out.Name+": create")
-	return m.tagView(r.Context(), out.ID, nil)
+	return m.changed(r, out.ID, msgAuditCreated(out.Name), err)
 }
 
 // editTag answers PATCH /tags/{id}: the tag with its new body, embed and options; 409 conflict when
 // it changed since the edit's base.
 func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
-	id, err := pathID(r)
+	id, a, err := target(r)
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := changer(r)
-	if err != nil {
-		return Tag{}, err
-	}
-	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, Body{Content: req.Content, Embed: req.Embed},
+	out, err := m.edit(r.Context(), a, id, Body{Content: req.Content, Embed: req.Embed},
 		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall}, req.BaseUpdatedAt)
-	out, err := m.run(r, prep, refusal, err, "edit tag")
-	if err != nil {
-		return Tag{}, err
-	}
-	webapi.SetAuditSummary(r, "tag "+out.Name+": edit")
-	return m.tagView(r.Context(), out.ID, nil)
+	return m.changed(r, id, msgAuditEdited(out.Name), err)
 }
 
 // deleteTag answers DELETE /tags/{id}.
 func (m *Module) deleteTag(r *http.Request) (Deleted, error) {
-	id, err := pathID(r)
+	id, a, err := target(r)
 	if err != nil {
 		return Deleted{}, err
 	}
-	a, err := changer(r)
+	out, err := m.remove(r.Context(), a, id)
+	err = m.settle(r, msgAuditDeleted(out.Name), err)
 	if err != nil {
 		return Deleted{}, err
 	}
-	prep, refusal, err := m.PrepareDelete(r.Context(), a, id)
-	out, err := m.run(r, prep, refusal, err, "delete tag")
-	if err != nil {
-		return Deleted{}, err
-	}
-	webapi.SetAuditSummary(r, "tag "+out.Name+": delete")
-	return Deleted{ID: out.ID, Name: out.Name}, nil
+	return Deleted{ID: id, Name: out.Name}, nil
 }
 
 // addAlias answers POST /tags/{id}/aliases: the tag with the new alias.
 func (m *Module) addAlias(r *http.Request, req AddAlias) (Tag, error) {
-	id, err := pathID(r)
+	id, a, err := target(r)
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := changer(r)
-	if err != nil {
-		return Tag{}, err
-	}
-	prep, refusal, err := m.PrepareAlias(r.Context(), a, id, req.Alias)
-	out, err := m.run(r, prep, refusal, err, "add tag alias")
-	if err != nil {
-		return Tag{}, err
-	}
-	webapi.SetAuditSummary(r, "tag "+out.Name+": alias "+out.Alias)
-	return m.tagView(r.Context(), out.ID, nil)
+	out, err := m.alias(r.Context(), a, id, req.Alias)
+	return m.changed(r, id, msgAuditAlias(out.Name, out.Alias), err)
 }
 
 // removeAlias answers DELETE /tags/{id}/aliases/{name}: the tag without the alias.
 func (m *Module) removeAlias(r *http.Request) (Tag, error) {
-	id, err := pathID(r)
+	id, a, err := target(r)
 	if err != nil {
 		return Tag{}, err
 	}
-	a, err := changer(r)
-	if err != nil {
-		return Tag{}, err
-	}
-	prep, refusal, err := m.PrepareUnalias(r.Context(), a, id, r.PathValue("name"))
-	out, err := m.run(r, prep, refusal, err, "remove tag alias")
-	if err != nil {
-		return Tag{}, err
-	}
-	webapi.SetAuditSummary(r, "tag "+out.Name+": unalias "+out.Alias)
-	return m.tagView(r.Context(), out.ID, nil)
+	out, err := m.unalias(r.Context(), a, id, r.PathValue("name"))
+	return m.changed(r, id, msgAuditUnalias(out.Name, out.Alias), err)
 }
 
-// run carries out a prepared change for the dashboard, then reloads the index (a page has no
-// 3 s deadline, so before answering): a refusal is 409 refused, a stale edit 409 conflict, its
-// message the refusal.
-func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error, what string) (Outcome, error) {
-	if err == nil && !refused(refusal) {
-		var out Outcome
-		out, refusal, err = prep.Run(r.Context())
-		if err == nil && !refused(refusal) {
-			m.Reload(r.Context())
-			return out, nil
-		}
-	}
+// changed is tag id after a core's change, settled.
+func (m *Module) changed(r *http.Request, id int64, audit core.Msg, err error) (Tag, error) {
+	err = m.settle(r, audit, err)
 	if err != nil {
-		return Outcome{}, fmt.Errorf("%s: %w", what, err)
+		return Tag{}, err
 	}
-	code := CodeRefused
-	if refusal.ID == msgEditStale().ID {
-		code = webapi.CodeConflict
+	return m.tagView(r.Context(), id, nil)
+}
+
+// settle ends a core's change for the dashboard: its audit summary and the index reloaded (a page has
+// no 3 s deadline, so before answering), or err as the viewer gets it. The index is reloaded after a
+// failure too: a page closed during the commit loses its answer, not always the change.
+func (m *Module) settle(r *http.Request, audit core.Msg, err error) error {
+	if _, ok := refusal(err); ok {
+		return m.answer(r, err)
 	}
-	return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: code, Msg: refusal}
+	m.Reload(r.Context())
+	if err != nil {
+		return err
+	}
+	webapi.SetAuditSummary(r, m.locales.ForServer().Text(audit))
+	return nil
+}
+
+// answer is a refused change as the viewer gets it: refusals 422 validation with their fields, a stale
+// edit 409 conflict, a tag gone 404; any other err as it is.
+func (m *Module) answer(r *http.Request, err error) error {
+	if bad, ok := errors.AsType[webapi.Refusals](err); ok {
+		return bad.Answer(m.locales.ForRequest(r))
+	}
+	switch {
+	case errors.Is(err, errGone):
+		return webapi.NotFound()
+	case errors.Is(err, errStale):
+		return &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgEditStale()}
+	}
+	return err
+}
+
+// target is the tag a change names and who makes it.
+func target(r *http.Request) (int64, Actor, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return 0, Actor{}, err
+	}
+	a, err := changer(r)
+	return id, a, err
 }
 
 // changer is the request's viewer as the cores' actor; the route's Need checked tags.manage.
