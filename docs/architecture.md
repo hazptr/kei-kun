@@ -106,7 +106,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 
 | Package | What it does |
 |---|---|
-| `antispam` | Acts on posts in the honeypot channel and on the same message posted in several channels ([antispam.md](antispam.md)). |
+| `antispam` | Acts on posts in the honeypot channel and on the same message posted in several channels or several times ([antispam.md](antispam.md)). |
 | `autoresp` | Answers messages that match a rule ([autoresp.md](autoresp.md)). |
 | `cmdsync` | Registers the slash and message commands with Discord. |
 | `emoji` | Adds and manages the server's emoji ([emoji.md](emoji.md)). |

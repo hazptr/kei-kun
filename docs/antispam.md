@@ -1,7 +1,7 @@
 # Anti-spam
 
 Package `internal/antispam`. Two independent checks run on every new message in
-the bound server: the **honeypot channel** and the **cross-channel duplicate detector**. Decision logic is in
+the bound server: the **honeypot channel** and the **duplicate detector**. Decision logic is in
 `decide.go` (pure, unit-tested); Discord and database side effects are in `antispam.go`.
 
 Anti-spam is the first step of the message chain ([architecture.md](architecture.md#the-module-host)).
@@ -10,7 +10,7 @@ in shadow mode it always passes the message on. The chain step only decides: wha
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
 the [honeypot notice](#honeypot-notice)'s status; the dashboard adds *Old notice* while one couldn't be
 deleted, the queue *Actions*, and under *Technical*, when nonzero, *Messages remembered*, *Messages forgotten
-early* and *Spammers forgotten early* ([below](#cross-channel-duplicates)).
+early* and *Spammers forgotten early* ([below](#duplicate-messages)).
 
 ## Who is checked
 
@@ -20,7 +20,8 @@ exceptions:
 - **User-installed apps**: a message an app posts under the authority of a member who installed it on
   their own account (not the server) counts as that member's, even when someone else clicked the button
   that made the app post it. The checks and actions apply to the installing member; the app's message is
-  what gets deleted, and alerts add a *Via app* field. The member's roles come from the member cache (as
+  what gets deleted, and alerts add a *Via app* field. The duplicate check leaves out an answer to someone
+  else's click: only what the installing member triggered counts as repeated by them. The member's roles come from the member cache (as
   they are when the message is handled). When the cache lacks them (they left, or the bot has just
   started and the server's members aren't all loaded yet), the message is checked as the server owner's
   if they own the server, else as a member without roles, and its action, if it triggers one, reads the
@@ -218,13 +219,15 @@ be written don't count; a softban whose unban failed does.
 - **After a restart** the bans are counted and the message read once, and edited only if the number
   or anything else differs.
 
-## Cross-channel duplicates
+## Duplicate messages
 
 Every checked message outside the honeypot is reduced to a set of **keys**:
 
 - **Text**: the content normalised (Unicode NFKC, lower case, invisible format characters such as
   zero-width spaces and direction marks removed, runs of whitespace collapsed to one space, trimmed).
-  Counted only if at least `duplicate_min_text_length` characters long.
+  Counted only if at least `duplicate_min_text_length` characters long. An emoji, a channel
+  mention and a command mention are one character there, though over 20 in Discord's code; a user or role
+  mention, which notifies, counts as its code (`<@…>`).
   Normalising stops at 1024 characters: a longer text is keyed by those and a hash of the rest of the
   original content, so past that point copies match only if byte-identical, and it always counts.
 - **Attachments**, one key each, always counted. Images are fingerprinted by size, dimensions and
@@ -233,7 +236,8 @@ Every checked message outside the honeypot is reduced to a set of **keys**:
 
 The detector keeps, per user and in memory, the keys of their posts from the last `duplicate_window`
 (by message timestamp, inclusive at the edge; events arriving out of order are handled). When any one
-key has been posted in `duplicate_channels` or more distinct channels within the window, the run
+key has been posted within the window in `duplicate_channels` or more distinct channels, or
+`duplicate_copies` times in any channels, the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
 
 While the run's action is queued or running, and for a minute after it (on the bot's clock), any
@@ -247,10 +251,19 @@ On a trigger:
 
 | Step | Live | Shadow |
 |---|---|---|
-| 1 | Time the author out for `duplicate_timeout`, unless a timeout of theirs ends later. Reason: `Duplicate spam: same message in N channels within W`. | nothing |
+| 1 | Time the author out for `duplicate_timeout`, unless a timeout of theirs ends later. Reason: `Duplicate spam: same message in N channels within W`, or, below that many channels, `Duplicate spam: same message N times within W`. | nothing |
 | 2 | If the timeout succeeded: open a `timeout` case (source `antispam`, `expires_at` set). | nothing |
 | 3 | Delete every tracked copy carrying the key (including repeats in the same channel), whether or not the timeout worked. | nothing |
 | 4 | Post an alert to the mod log channel, pinging `alert_role` if set. With a case open, the alert is the case's post, as for the honeypot. | same, titled `… skipped (Shadow)`, no ping |
+
+**One spammer, one action, one alert.** A run whose member the honeypot banned, or another run acted on,
+less than a minute ago only deletes its copies, later ones too until that minute is over: no timeout, case
+or alert (a copy the ban removed already is no failure). A run that starts while the member's honeypot
+action is queued goes behind it, once: at its next turn it acts even if another ban waits by then. Text and
+picture of one burst, or a burst through the honeypot too, are thus one ban or timeout. A ban that failed or
+that Discord refused holds back no run: the timeout follows, with its own alert. So does the ban, when the
+honeypot message comes after a finished timeout. In Shadow the same holds: one alert, the other runs'
+deletes in the shadow log.
 
 The alert shows the sender (name escaped), the triggering message's text (up to 3000 characters, 2400 with a case), the
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
@@ -291,7 +304,7 @@ step makes no Discord call: the member behind a user-installed app's message, wh
 lacks them, is fetched by the action ([who is checked](#who-is-checked)). The queue is the shared `actionq` ([ADR 0014](adr/0014-action-queue.md)
 §4, [architecture.md](architecture.md)), keyed by member and configured with the sizes below.
 
-- **Order**: each member's actions (for a user-installed app's message, the installing member's) run
+- **Order** (a duplicate run goes [behind a waiting honeypot action](#duplicate-messages)): each member's actions (for a user-installed app's message, the installing member's) run
   **in the order they were queued, one at a time**: a member's honeypot action and duplicate action
   never run at once, even when the app's message and the member's own reached the chain on different
   shards. Actions of different members run in no set order.
@@ -446,7 +459,7 @@ Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped 
 Staff by default, edited with `access.manage`) and the capability `antispam.hits` (reading
 honeypot hits, [above](#hits-on-the-dashboard); Staff, sensitive). The settings page
 has the list under Exceptions; it is stored in the `access` group. The honeypot's channel, action and
-deleted messages and the duplicate check's four settings are protected (`settings.protected`): with them
+deleted messages and the duplicate check's five settings are protected (`settings.protected`): with them
 and the list, whoever has only `settings.antispam` could have the bot ban or time out anyone.
 
 ## Configuration
@@ -508,7 +521,8 @@ role is at or above the bot's.
   queue](#action-queue)): the member's further messages are repeats until the action runs, however
   long the pause; dropped at shutdown, it is released.
 - **A claim is kept only when Discord definitely refused** the ban or timeout: a 4xx answer other
-  than 429 (missing permission, the member above the bot, the member gone). On anything else (429
+  than 429 (missing permission, the member above the bot, the member gone). A refused ban's claim stops only
+  further honeypot messages, not a duplicate run's timeout. On anything else (429
   after disgo's retries, the call out of time or cancelled at shutdown, a reset connection, a 5xx)
   the claim is released, and the next honeypot message, or the next duplicate run (the detector
   starts counting afresh after a trigger), acts again with its own hit, case and alert. A dropped

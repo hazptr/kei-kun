@@ -98,7 +98,7 @@ func baseConfig() Config {
 		HoneypotChannel:    honeypotCh,
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: 24 * time.Hour,
-		Dup:                DupConfig{Channels: 3, Window: time.Minute},
+		Dup:                DupConfig{Channels: 3, Copies: 5, Window: time.Minute},
 		DupMinTextLen:      10,
 		DupTimeout:         10 * time.Minute,
 		AlertChannel:       alertCh,

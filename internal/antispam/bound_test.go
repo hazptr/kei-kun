@@ -35,7 +35,7 @@ func checkDetector(tb testing.TB, d *Detector) {
 // a run reaching DupConfig.Channels channels triggers, and the verdict names the post's own key.
 func TestDetectorKeyCollision(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Minute})
 	d.hash = func(string) uint64 { return 7 }
 	if v := observe(d, 1, 10, 1, 0, "text:a"); v.Triggered {
 		t.Fatal("triggered on one channel")
@@ -53,7 +53,7 @@ func TestDetectorKeyCollision(t *testing.T) {
 // go first, each evicted inside the window counted.
 func TestDetectorBound(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 24 * time.Hour})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 24 * time.Hour})
 	const total = 1_000_000
 	for i := range total {
 		observe(d, snowflake.ID(i+1), 10, snowflake.ID(i+1), time.Duration(i)*time.Millisecond, "text:hello there")
@@ -84,7 +84,7 @@ func TestDetectorBound(t *testing.T) {
 // second, 3000 raiders posting the same text in 3 channels within 2 s all trigger.
 func TestDetectorRaidWhileFull(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	const rate = 10_000 // bystander posts a second
 	tick := time.Second / rate
 	at := time.Duration(0)
@@ -124,7 +124,7 @@ func TestDetectorRaidWhileFull(t *testing.T) {
 // missed, and its eviction counted.
 func TestDetectorEvictionMissesLongRun(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Hour})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Hour})
 	d.order = newRing[postSlot](100)
 	observe(d, 1, 10, 1, 0, "text:spam spam")
 	for i := range 100 {
@@ -143,7 +143,7 @@ func TestDetectorEvictionMissesLongRun(t *testing.T) {
 // user's list deletes their entry, and slots cleared by a trigger are skipped.
 func TestDetectorHeadExpiry(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 2, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: 30 * time.Second})
 	observe(d, 1, 10, 1, 0, "text:a")
 	observe(d, 2, 10, 2, time.Second, "text:b")
 	observe(d, 2, 11, 3, 2*time.Second, "text:c")
@@ -180,7 +180,7 @@ func TestDetectorHeadExpiry(t *testing.T) {
 func TestDetectorOutOfOrderExpired(t *testing.T) {
 	t.Parallel()
 	for _, channels := range []int{2, 3} {
-		d := NewDetector(DupConfig{Channels: channels, Window: 30 * time.Second})
+		d := NewDetector(DupConfig{Channels: channels, Copies: 5, Window: 30 * time.Second})
 		observe(d, 2, 10, 1, 100*time.Second, "text:bystander")
 		observe(d, 1, 10, 2, 60*time.Second, "text:k") // late, expired relative to what follows
 		observe(d, 1, 11, 3, 101*time.Second, "text:k")
@@ -249,7 +249,7 @@ func TestRecentForgottenRunStartsNew(t *testing.T) {
 	t.Parallel()
 	r := newRecent()
 	r.settled = newRing[settledClaim](1)
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	reason := func(Verdict) string { return "r" }
 	at := t0()
 	post := func(user, ch, msg snowflake.ID) Post {
@@ -314,13 +314,13 @@ func TestRecentLateCopyAfterRebuild(t *testing.T) {
 	post := func(ch, msg snowflake.ID) Post {
 		return Post{UserID: 1, ChannelID: ch, MessageID: msg, Keys: []string{"text:spam"}, At: at}
 	}
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	r.observe(d, post(1, 1), at, reason)
 	v, first, _ := r.observe(d, post(2, 2), at, reason)
 	if !v.Triggered {
 		t.Fatal("no run")
 	}
-	rebuilt := NewDetector(DupConfig{Channels: 2, Window: 2 * time.Minute})
+	rebuilt := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: 2 * time.Minute})
 	if _, run, late := r.observe(rebuilt, post(3, 3), at, reason); !late || run.token != first.token {
 		t.Errorf("late %v, run %+v; want a late copy of %+v", late, run, first)
 	}
@@ -351,7 +351,7 @@ func TestBoundHealth(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
 	tc := &testClock{t: clock()}
-	d := NewDetector(DupConfig{Channels: 3, Window: time.Hour})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour})
 	d.order = newRing[postSlot](2)
 	m := &Module{
 		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(logs)), now: tc.now,

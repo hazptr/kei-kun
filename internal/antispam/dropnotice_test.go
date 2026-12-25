@@ -134,7 +134,7 @@ func TestItemSubjects(t *testing.T) {
 	const hp, dup, del = snowflake.ID(1215000000000200001), snowflake.ID(1215000000000200002), snowflake.ID(1215000000000200003)
 	m.queueHoneypot(t.Context(), guildID, sender{User: discord.User{ID: hp}}, message(1, honeypotCh, spamText), 1)
 	m.queueDuplicates(t.Context(), guildID, sender{User: discord.User{ID: dup}}, message(2, chanA, spamText), Verdict{},
-		dupRun{token: 2, reason: spamReason})
+		dupRun{token: 2, reason: spamReason}, false)
 	m.queueDelete(t.Context(), del, testDelete(3, honeypotCh, honeypotReason))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

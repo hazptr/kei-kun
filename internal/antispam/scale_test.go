@@ -91,7 +91,7 @@ func TestScaleBoundsMemory(t *testing.T) { //nolint:paralleltest // measures the
 	fill := func(name string, n int, keys []string) {
 		t.Helper()
 		before := heapAfterGC()
-		d := NewDetector(DupConfig{Channels: 3, Window: 24 * time.Hour})
+		d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 24 * time.Hour})
 		for i := range n {
 			d.Observe(Post{
 				UserID: snowflake.ID(i + 1), ChannelID: 10, MessageID: snowflake.ID(i + 1), Keys: keys,
@@ -110,12 +110,12 @@ func TestScaleBoundsMemory(t *testing.T) { //nolint:paralleltest // measures the
 
 	before := heapAfterGC()
 	r := newRecent()
-	rd := NewDetector(DupConfig{Channels: 1, Window: time.Minute})
+	rd := NewDetector(DupConfig{Channels: 1, Copies: 5, Window: time.Minute})
 	at := t0()
 	for i := range recentMaxSettled + 1013 {
 		user := snowflake.ID(i + 1)
 		_, run, _ := r.observe(rd, Post{UserID: user, ChannelID: 1, MessageID: user, Keys: keys[:1], At: at}, at,
-			func(Verdict) string { return dupReason(3, 30*time.Second) + fmt.Sprint(i) })
+			func(v Verdict) string { return dupReason(v, rd.cfg) + fmt.Sprint(i) })
 		if i < recentMaxSettled {
 			r.settleRun(user, run.token, at)
 		}

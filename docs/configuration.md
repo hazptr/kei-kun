@@ -357,13 +357,14 @@ The settings are protected on the dashboard.
 | `antispam` `honeypot_notice_counter` | `true` | `true`, `false` | Show the number of bans on the notice ([antispam.md](antispam.md#the-ban-counter)). |
 | `antispam` `honeypot_notice_count_start` | `0` | `0` to `1000000000` | Added to the bot's own honeypot bans in that number. |
 
-## Anti-spam: cross-channel duplicates
+## Anti-spam: duplicate messages
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
 | `antispam` `duplicate_channels` | `3` | ≥ 2 | Distinct channels the same content must reach to trigger. |
-| `antispam` `duplicate_window` | `30s` | above `0` | Within how long the copies have to appear. |
-| `antispam` `duplicate_min_text_length` | `10` | ≥ 1 | Normalised texts shorter than this many characters are ignored. Attachments, and texts over 1024 normalised characters, always count. |
+| `antispam` `duplicate_copies` | `5` | ≥ 3 | Or how often it must be posted, in any channels; whichever comes first triggers. |
+| `antispam` `duplicate_window` | `2m` | above `0` | Within how long the copies have to appear. |
+| `antispam` `duplicate_min_text_length` | `20` | ≥ 1 | Normalised texts shorter than this many characters are ignored; an emoji, a channel mention and a command mention are one character each. Attachments, and texts over 1024 normalised characters, always count. |
 | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
 | `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
 

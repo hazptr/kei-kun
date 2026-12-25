@@ -1,4 +1,4 @@
-// Package antispam runs the honeypot channel and the cross-channel duplicate detector, as the
+// Package antispam runs the honeypot channel and the duplicate detector, as the
 // first step of the message chain.
 package antispam
 
@@ -306,6 +306,9 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 		return true
 	}
 
+	if im := m.InteractionMetadata; who.App != 0 && im.User.ID != user {
+		return false // an app's answer to someone else's click: not what who repeats
+	}
 	atts := attachmentsOf(e.Message)
 	infos := make([]AttachmentInfo, len(atts))
 	for i := range atts {
@@ -320,7 +323,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 	}
 	d := s.detector(cfg.Dup)
 	v, run, late := s.recent.observe(d, post, s.now(), func(v Verdict) string {
-		return dupReason(len(v.Channels), cfg.Dup.Window)
+		return dupReason(v, cfg.Dup)
 	})
 	s.noteEvictions(ctx, d)
 	if late {
@@ -330,7 +333,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 	if !v.Triggered {
 		return false
 	}
-	s.queueDuplicates(ctx, guildID, who, m, v, run)
+	s.queueDuplicates(ctx, guildID, who, m, v, run, false)
 	return true
 }
 
@@ -371,15 +374,16 @@ func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who se
 					s.noteForgotten(ctx, s.recent.settleHoneypot(user, token, s.now()))
 				}
 			}()
-			release, err = s.honeypot(ctx, guildID, who, m)
+			release, err = s.honeypot(ctx, guildID, who, m, token)
 			return err
 		},
 	})
 }
 
-// queueDuplicates queues the action on a duplicate run.
+// queueDuplicates queues the action on a duplicate run. One that starts while the member's honeypot
+// action waits is queued again behind it, once (waited): bans that keep failing would hold it back for good.
 func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, v Verdict,
-	run dupRun,
+	run dupRun, waited bool,
 ) {
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
@@ -390,6 +394,10 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 			return 1
 		},
 		Run: func(ctx context.Context) (err error) {
+			if !waited && s.recent.honeypotWaits(user) {
+				s.queueDuplicates(ctx, guildID, who, m, v, run, true)
+				return nil
+			}
 			release := true // a panic gives the claim back too
 			defer func() {
 				if release {
@@ -398,7 +406,7 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 					s.noteForgotten(ctx, s.recent.settleRun(user, run.token, s.now()))
 				}
 			}()
-			release, err = s.duplicates(ctx, guildID, who, m, v, run.reason)
+			release, err = s.duplicates(ctx, guildID, who, m, v, run)
 			return err
 		},
 	})
@@ -589,7 +597,8 @@ func (o honeypotOutcome) errText() string {
 // settings as they are now: a member exempt since, a changed action or channel, shadow mode
 // switched on while the action waited all apply. release reports that the burst claim is to be
 // given back: nothing was done, or the ban failed short of a definite refusal.
-func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message) (release bool, err error) {
+func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, token uint64,
+) (release bool, err error) {
 	cfg, shared := s.settings.Current(), s.shared.Current()
 	who, err = s.memberNow(ctx, guildID, who)
 	if err != nil {
@@ -624,13 +633,14 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		out, actErr = s.honeypotAct(ctx, cfg, guildID, who.User.ID, m.ID, act, reason)
 		release = out.banErr != nil && !refused(out.banErr)
 		hit.CaseID, hit.Error = out.caseID, out.errText()
-		if out.unbanErr != nil {
-			hit.Action = string(ActionBan) // as the case: the member stays banned
-		}
+		hit.Action = string(out.done(act))
 		errs = append(errs, actErr, s.deleteLeftover(ctx, who, m, act, reason, &out))
 		hit.DeleteError = out.deleteErrText(m.ID)
 	} else {
 		s.recordSkipped(ctx, shadowlog.Kind(act), who, &m, shadowlog.Detail{Deletes: cfg.HoneypotDeleteSpan > 0 || who.App != 0})
+	}
+	if out.banErr == nil {
+		s.recent.honeypotActed(who.User.ID, token) // in shadow mode too
 	}
 	log.InfoContext(ctx, "honeypot hit", slog.Uint64("message", uint64(m.ID)))
 	bctx, cancel := s.queue.Bookkeeping(ctx)
@@ -663,6 +673,14 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	}
 	s.alert(bctx, shared.Logs.Mod, e, 0, hit.CaseID)
 	return release, errors.Join(errs...)
+}
+
+// done is what act, a ban or softban, came to, as the case says: a ban when a softban's couldn't be lifted.
+func (o honeypotOutcome) done(act Action) Action {
+	if o.unbanErr != nil {
+		return ActionBan
+	}
+	return act
 }
 
 // newBan reports whether the member is banned now and wasn't before.
@@ -816,17 +834,22 @@ func (s *Module) confirm(ctx context.Context, action string, userID snowflake.ID
 // honeypotReason is the audit-log and case reason of a honeypot action.
 const honeypotReason = "Honeypot: message in honeypot channel"
 
-func dupReason(channels int, window time.Duration) string {
-	return fmt.Sprintf("Duplicate spam: same message in %d channels within %s", channels, duration.Format(window))
+// dupReason is a run's audit-log and case reason: the limit of cfg it reached.
+func dupReason(v Verdict, cfg DupConfig) string {
+	if len(v.Channels) >= cfg.Channels {
+		return fmt.Sprintf("Duplicate spam: same message in %d channels within %s", len(v.Channels), duration.Format(cfg.Window))
+	}
+	return fmt.Sprintf("Duplicate spam: same message %d times within %s", len(v.Messages), duration.Format(cfg.Window))
 }
 
 // duplicates times the user out, deletes the copies and alerts; on the action queue, with the
 // settings as they are now (exemptions, shadow mode, the timeout, the ping, the log channel).
+// For a member acted on already (recent.startRun) it only deletes the copies.
 // Every failure is returned; the alert lists the ones Discord gave. release reports that the
 // run's claim is to be given back: nothing was done, or the timeout failed short of a definite
 // refusal.
 func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, v Verdict,
-	reason string,
+	run dupRun,
 ) (release bool, err error) {
 	cfg, shared := s.settings.Current(), s.shared.Current()
 	who, err = s.memberNow(ctx, guildID, who)
@@ -839,11 +862,14 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 			slog.Any("err", err))
 		return true, nil
 	}
+	if !s.recent.startRun(who.User.ID, run.token, s.now()) {
+		return false, s.deleteRun(ctx, who, m, v, run.reason)
+	}
 	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.Int("channels", len(v.Channels)),
 		slog.Int("messages", len(v.Messages)), slog.Bool("shadow", s.shadow), slog.Bool("gone", who.Gone))
 	var out dupOutcome
 	if !s.shadow {
-		out = s.dupAct(ctx, cfg, guildID, who, v, reason)
+		out = s.dupAct(ctx, cfg, guildID, who, v, run.reason)
 		release = out.timeoutErr != nil && !refused(out.timeoutErr)
 	} else {
 		kind, skipped := shadowlog.KindTimeout, shadowlog.Detail{Duration: duration.Format(cfg.DupTimeout), Messages: len(v.Messages)}
@@ -881,6 +907,30 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	defer cancel()
 	s.alert(bctx, shared.Logs.Mod, e, ping, out.caseID)
 	return release, errors.Join(out.errs...)
+}
+
+// deleteRun deletes the copies of a run whose member the honeypot or another run acted on already: no timeout, case or alert. A copy the ban removed counts as deleted.
+func (s *Module) deleteRun(ctx context.Context, who sender, m discord.Message, v Verdict, reason string) error {
+	s.log.InfoContext(ctx, "duplicate spam, member already acted on", slog.Uint64("user", uint64(who.User.ID)),
+		slog.Uint64("message", uint64(m.ID)), slog.Int("messages", len(v.Messages)), slog.Bool("shadow", s.shadow))
+	if s.shadow {
+		s.recordSkipped(ctx, shadowlog.KindDelete, who, &m, shadowlog.Detail{Messages: len(v.Messages)})
+		return nil
+	}
+	var errs []error
+	for _, ref := range v.Messages {
+		if err := s.deleteCopy(ctx, ref, reason); err != nil && !unknownMessage(err) {
+			errs = append(errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", who.User.ID, ref.MessageID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// deleteCopy deletes one copy of a run.
+func (s *Module) deleteCopy(ctx context.Context, ref MessageRef, reason string) error {
+	err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeMessages, err)
+	return err //nolint:wrapcheck // the callers wrap it with the member and message
 }
 
 // dupShown is a duplicate alert's title and colour, and its Timeout field, "" for none: a user not in the
@@ -923,9 +973,7 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID,
 		out = s.dupTimeout(ctx, cfg, guildID, who, reason)
 	}
 	for _, ref := range v.Messages {
-		err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx))
-		actionq.Observe(ctx, routeMessages, err)
-		if err != nil {
+		if err := s.deleteCopy(ctx, ref, reason); err != nil {
 			out.errTexts = append(out.errTexts, fmt.Sprintf("delete %d: %v", ref.MessageID, err))
 			out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", userID, ref.MessageID, err))
 		}

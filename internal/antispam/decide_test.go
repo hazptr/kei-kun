@@ -2,6 +2,7 @@ package antispam
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -163,6 +164,48 @@ func TestMessageKeys(t *testing.T) {
 	}
 }
 
+// TestLongEnough: the shortest text counts characters as a reader sees them, an emoji as one.
+func TestLongEnough(t *testing.T) {
+	t.Parallel()
+	const server = "<:a_long_emoji_name:1215000000000000098>"
+	cases := []struct {
+		name string
+		text string
+		want int // characters
+	}{
+		{"letters", "thanks", 6},
+		{"letters and signs", "a < b + c", 9},
+		{"accents compose", "cafe\u0301", 4},
+		{"server emoji", server + "<a:x_:1215000000000000098>", 2},
+		{"text and server emoji", "thanks " + server, 8},
+		{"plain emoji", "👍👍👍", 3},
+		{"skin tone", "👍🏽", 1},
+		{"variation selector", "❤️", 1},
+		{"joined emoji", "👩🏽‍❤️‍💋‍👨🏽", 1},
+		{"flag", "🇩🇪🇫🇷", 2},
+		{"keycap", "1️⃣2️⃣", 2},
+		{"mention", "<@1215000000000000098>", 22},
+		{"role mention", "<@&1215000000000000098>", 23},
+		{"channel mention", "<#1215000000000000098>", 1},
+		{"command mentions", "</tag add:1215000000000000098> </help:1215000000000000098>", 3},
+		{"command mention with a subcommand group", "</tag-admin list it's:1215000000000000098>", 1},
+		{"command mention of four words", "</a b c d:1215000000000000098>", 30},
+		{"command mention with a made-up ID", "</help:1>", 9},
+		{"emoji that are no symbols", "ℹ️〰️", 2},
+		{"more server emoji than a key holds", strings.Repeat(server, 40), 40},
+	}
+	for _, c := range cases {
+		if !longEnough(c.text, c.want) || longEnough(c.text, c.want+1) {
+			t.Errorf("%s: not %d characters", c.name, c.want)
+		}
+	}
+	for _, s := range []string{"", " \n ", "\u200b"} {
+		if longEnough(s, 1) {
+			t.Errorf("%q is long enough", s)
+		}
+	}
+}
+
 // t0 is the base time of detector test posts.
 func t0() time.Time { return time.Unix(1_700_000_000, 0) }
 
@@ -172,7 +215,7 @@ func observe(d *Detector, user, ch, msg snowflake.ID, dt time.Duration, keys ...
 
 func TestDetectorTriggersOnThirdChannel(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	key := "text:free nitro"
 	if v := observe(d, 1, 10, 1, 0, key); v.Triggered {
 		t.Fatal("triggered on first copy")
@@ -199,7 +242,7 @@ func TestDetectorTriggersOnThirdChannel(t *testing.T) {
 
 func TestDetectorTriggerClearsOtherKeysToo(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	observe(d, 1, 10, 1, 0, "text:other")
 	observe(d, 1, 10, 2, time.Second, "text:spam")
 	if v := observe(d, 1, 11, 3, 2*time.Second, "text:spam"); !v.Triggered {
@@ -212,7 +255,7 @@ func TestDetectorTriggerClearsOtherKeysToo(t *testing.T) {
 
 func TestDetectorWindow(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	key := "text:spam spam spam"
 	observe(d, 1, 10, 1, 0, key)
 	observe(d, 1, 11, 2, 20*time.Second, key)
@@ -226,7 +269,7 @@ func TestDetectorWindow(t *testing.T) {
 
 func TestDetectorWindowBoundaryIsInclusive(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	key := "text:boundary case"
 	observe(d, 1, 10, 1, 0, key)
 	observe(d, 1, 11, 2, 10*time.Second, key)
@@ -237,7 +280,7 @@ func TestDetectorWindowBoundaryIsInclusive(t *testing.T) {
 
 func TestDetectorSeparatesUsersAndKeys(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	for i, ch := range []snowflake.ID{10, 11, 12} {
 		if v := observe(d, snowflake.ID(i+1), ch, snowflake.ID(i), 0, "text:same"); v.Triggered {
 			t.Fatal("different users must not add up")
@@ -252,7 +295,7 @@ func TestDetectorSeparatesUsersAndKeys(t *testing.T) {
 
 func TestDetectorAttachmentKey(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	img := AttachmentInfo{Size: 99, Width: 1, Height: 1, Placeholder: "p"}
 	var v Verdict
 	for i, text := range []string{"look at this one", "hey everyone check", "omg wow amazing"} {
@@ -266,7 +309,7 @@ func TestDetectorAttachmentKey(t *testing.T) {
 
 func TestDetectorOutOfOrder(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	key := "text:x y z w v u"
 	observe(d, 1, 10, 2, 2*time.Second, key)
 	observe(d, 1, 11, 1, 0, key)
@@ -279,14 +322,14 @@ func TestDetectorConfigEdges(t *testing.T) {
 	t.Parallel()
 	t.Run("one channel triggers on the first post", func(t *testing.T) {
 		t.Parallel()
-		d := NewDetector(DupConfig{Channels: 1, Window: time.Minute})
+		d := NewDetector(DupConfig{Channels: 1, Copies: 5, Window: time.Minute})
 		if v := observe(d, 1, 10, 1, 0, "text:k"); !v.Triggered {
 			t.Fatal("want trigger")
 		}
 	})
 	t.Run("zero channels never triggers", func(t *testing.T) {
 		t.Parallel()
-		d := NewDetector(DupConfig{Channels: 0, Window: time.Minute})
+		d := NewDetector(DupConfig{Channels: 0, Copies: 5, Window: time.Minute})
 		if v := observe(d, 1, 10, 1, 0, "text:k"); v.Triggered {
 			t.Fatal("want no trigger")
 		}
@@ -296,7 +339,7 @@ func TestDetectorConfigEdges(t *testing.T) {
 	})
 	t.Run("posts without keys are not recorded", func(t *testing.T) {
 		t.Parallel()
-		d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+		d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 		if v := observe(d, 1, 10, 1, 0); v.Triggered {
 			t.Fatal("want no trigger")
 		}
@@ -308,7 +351,7 @@ func TestDetectorConfigEdges(t *testing.T) {
 
 func TestDetectorSweepsIdleUsers(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: 30 * time.Second})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second})
 	observe(d, 1, 10, 1, 0, "text:a")
 	observe(d, 2, 10, 2, time.Minute, "text:b")
 	if _, ok := d.recent[1]; ok {
@@ -321,7 +364,7 @@ func TestDetectorSweepsIdleUsers(t *testing.T) {
 
 func TestDetectorConcurrentUse(t *testing.T) {
 	t.Parallel()
-	d := NewDetector(DupConfig{Channels: 3, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Minute})
 	var (
 		wg       sync.WaitGroup
 		mu       sync.Mutex

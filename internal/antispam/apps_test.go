@@ -382,7 +382,7 @@ func TestUserInstalledAppDuplicates(t *testing.T) {
 				h.rest.Fail(discordtest.MethodGetMember, tt.fetchErr)
 			}
 			h.send(message(1, chanA, dupText))
-			h.send(appMessage(2, chanB, dupText, clicker, userInstalled()))
+			h.send(appMessage(2, chanB, dupText, userID, userInstalled()))
 			h.send(appMessage(3, chanC, dupText, userID, userInstalled()))
 
 			var calls []string

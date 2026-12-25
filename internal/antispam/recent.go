@@ -43,12 +43,20 @@ type recentUser struct {
 // empty reports whether u holds no claim, so its entry can go.
 func (u *recentUser) empty() bool { return u.honeypot.token == 0 && len(u.runs) == 0 }
 
+// actedOn reports whether the claim of a ban, or of a run other than token that went ahead, holds.
+func (u *recentUser) actedOn(token uint64, now time.Time) bool {
+	return u.honeypot.acted && u.honeypot.held(now) || slices.ContainsFunc(u.runs, func(d heldRun) bool {
+		return d.token != token && d.acted && d.held(now)
+	})
+}
+
 // claim is one burst claim: pending until its action settles or releases it. token tells a
 // claim from a later one, so a late settle or release leaves that one alone.
 type claim struct {
 	token   uint64
 	pending bool
 	until   time.Time
+	acted   bool // it banned the member (honeypotActed) or is a run that went ahead (startRun)
 }
 
 // held reports whether c still holds at now.
@@ -223,7 +231,8 @@ func (r *recent) releaseHoneypot(user snowflake.ID, token uint64) {
 }
 
 // observe feeds p to d unless it is a late copy: a post carrying the key of a run its user
-// triggered whose claim still holds, which it returns instead. A run p triggers is claimed,
+// triggered whose claim still holds, which it returns instead; a run that only deleted its copies
+// holds no longer than the action it left the member to. A run p triggers is claimed,
 // with reason, and returned as the second value; its action settles or releases it by token.
 // A user may hold several runs (different keys); one never replaces another. Check and record
 // are one step, so two copies can't both start a new run. The keys are hashed with recent's
@@ -238,7 +247,7 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	r.expire(now)
 	if u := r.users[p.UserID]; u != nil {
 		for _, run := range u.runs {
-			if slices.Contains(hashes, run.key) && run.held(now) {
+			if slices.Contains(hashes, run.key) && run.held(now) && (run.pending || run.acted || u.actedOn(run.token, now)) {
 				return Verdict{}, dupRun{token: run.token, reason: run.reason}, true
 			}
 		}
@@ -251,6 +260,43 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	u := r.entry(p.UserID)
 	u.runs = append(u.runs, run)
 	return v, dupRun{token: run.token, reason: run.reason}, false
+}
+
+// honeypotWaits reports whether user's honeypot action is queued: a run of theirs then goes behind it,
+// as whether the run acts depends on what becomes of the ban.
+func (r *recent) honeypotWaits(user snowflake.ID) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.users[user]
+	return u != nil && u.honeypot.pending
+}
+
+// honeypotActed marks user's honeypot claim token as one that banned them: their runs only delete
+// their copies while it holds. A failed or refused ban isn't marked and holds back no run.
+func (r *recent) honeypotActed(user snowflake.ID, token uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, c := r.find(user, token); c != nil {
+		c.acted = true
+	}
+}
+
+// startRun reports whether the action of user's run token, starting at now, goes ahead, and marks it
+// if so: not while the claim of a ban, or of another run that went ahead, holds. The run then only
+// deletes its copies. A run still waiting doesn't count: each would leave the action to the other. A
+// user's actions run one at a time, so no two runs go ahead at once.
+func (r *recent) startRun(user snowflake.ID, token uint64, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, c := r.find(user, token)
+	if c == nil {
+		return true
+	}
+	if u.actedOn(token, now) {
+		return false
+	}
+	c.acted = true
+	return true
 }
 
 // settleRun holds user's run token for recentFor from now: its action is done. It returns how

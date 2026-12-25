@@ -13,7 +13,7 @@
   "@settings.antispam.label": {
     "description": "Settings form: label of the antispam module's mode (on the feature's page, in the menu and the settings history)."
   },
-  "settings.antispam.help": "Honeypot channel and cross-channel duplicates.",
+  "settings.antispam.help": "Honeypot channel and duplicate messages.",
   "@settings.antispam.help": {
     "description": "Settings form: help under the antispam module's mode: what the module does."
   },

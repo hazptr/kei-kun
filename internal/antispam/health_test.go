@@ -20,7 +20,7 @@ func TestHealth(t *testing.T) {
 	report := func(change func(m *Module)) core.Health {
 		m := &Module{
 			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
-			now: tc.now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Window: time.Hour}),
+			now: tc.now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour}),
 			notice: newNoticeState(),
 		}
 		change(m)

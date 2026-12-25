@@ -109,7 +109,7 @@
   },
   "settings.section.duplicates": "Duplicate messages",
   "@settings.section.duplicates": {
-    "description": "Settings form: heading of the section about one member posting the same message in several channels."
+    "description": "Settings form: heading of the section about one member posting the same message several times, in one or more channels."
   },
   "settings.section.alerts": "Alerts",
   "@settings.section.alerts": {
@@ -234,6 +234,14 @@
   "settings.duplicate_channels.search": "cross-posts, crossposts, spam, repeated messages",
   "@settings.duplicate_channels.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Channel count, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.duplicate_copies.label": "Copies",
+  "@settings.duplicate_copies.label": {
+    "description": "Settings form: label of how many times the same message must be posted, in any channels, to count as duplicate spam."
+  },
+  "settings.duplicate_copies.help": "How often the same message has to appear, in any channels.",
+  "@settings.duplicate_copies.help": {
+    "description": "Settings form: help under the number of copies."
   },
   "settings.duplicate_window.label": "Time window",
   "@settings.duplicate_window.label": {

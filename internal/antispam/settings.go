@@ -25,6 +25,7 @@ const (
 	keyHoneypotNoticeCounter  = "honeypot_notice_counter"
 	keyHoneypotNoticeStart    = "honeypot_notice_count_start"
 	keyDuplicateChannels      = "duplicate_channels"
+	keyDuplicateCopies        = "duplicate_copies"
 	keyDuplicateWindow        = "duplicate_window"
 	keyDuplicateMinTextLength = "duplicate_min_text_length"
 	keyDuplicateTimeout       = "duplicate_timeout"
@@ -74,11 +75,20 @@ func (s Settings) Validate() error {
 	if s.HoneypotNoticeStart < 0 || s.HoneypotNoticeStart > maxCountStart {
 		errs = append(errs, core.ErrBetween(keyHoneypotNoticeStart, 0, maxCountStart))
 	}
+	return errors.Join(append(errs, s.validateDup()...)...)
+}
+
+// validateDup reports the duplicate rule's part of Validate.
+func (s Settings) validateDup() []error {
+	var errs []error
 	if s.DupTimeout < time.Second || s.DupTimeout > duration.MaxTimeout {
 		errs = append(errs, core.ErrBetween(keyDuplicateTimeout, time.Second, duration.MaxTimeout))
 	}
 	if s.Dup.Channels < 2 {
 		errs = append(errs, core.ErrAtLeast(keyDuplicateChannels, 2))
+	}
+	if s.Dup.Copies < 3 {
+		errs = append(errs, core.ErrAtLeast(keyDuplicateCopies, 3))
 	}
 	if s.Dup.Window <= 0 {
 		errs = append(errs, core.ErrAboveZero(keyDuplicateWindow))
@@ -86,7 +96,7 @@ func (s Settings) Validate() error {
 	if s.DupMinTextLen < 1 {
 		errs = append(errs, core.ErrAtLeast(keyDuplicateMinTextLength, 1))
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // DefaultSettings are anti-spam's defaults: no honeypot channel, so the honeypot is off until
@@ -99,8 +109,8 @@ func DefaultSettings() Settings {
 
 		HoneypotNoticeCounter: true,
 
-		Dup:           DupConfig{Channels: 3, Window: 30 * time.Second},
-		DupMinTextLen: 10,
+		Dup:           DupConfig{Channels: 3, Copies: 5, Window: 2 * time.Minute},
+		DupMinTextLen: 20,
 		DupTimeout:    time.Hour,
 	}
 }
@@ -140,6 +150,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot, When: noticed}),
 			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot, When: settings.When{Key: keyHoneypotNoticeCounter}}),
 			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup, Search: true, Protected: true}),
+			settings.Int(keyDuplicateCopies, func(s *Settings) *int { return &s.Dup.Copies }, settings.Opts{Section: dup, Protected: true}),
 			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup, Protected: true}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup, Protected: true}),
 			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup, Search: true, Protected: true}),

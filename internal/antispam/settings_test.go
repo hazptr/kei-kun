@@ -18,7 +18,7 @@ func validSettings() Settings {
 	return Settings{
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: time.Hour,
-		Dup:                DupConfig{Channels: 3, Window: 30 * time.Second},
+		Dup:                DupConfig{Channels: 3, Copies: 5, Window: 30 * time.Second},
 		DupMinTextLen:      10,
 		DupTimeout:         time.Hour,
 	}
@@ -42,6 +42,8 @@ func TestSettingsValidate(t *testing.T) {
 		{"history over 7 days", func(s *Settings) { s.HoneypotDeleteSpan = duration.Week + time.Second }, "honeypot_delete_messages"},
 		{"history negative", func(s *Settings) { s.HoneypotDeleteSpan = -time.Second }, "honeypot_delete_messages"},
 		{"one channel", func(s *Settings) { s.Dup.Channels = 1 }, "duplicate_channels"},
+		{"two copies", func(s *Settings) { s.Dup.Copies = 2 }, "duplicate_copies"},
+		{"three copies", func(s *Settings) { s.Dup.Copies = 3 }, ""},
 		{"zero window", func(s *Settings) { s.Dup.Window = 0 }, "duplicate_window"},
 		{"negative window", func(s *Settings) { s.Dup.Window = -time.Second }, "duplicate_window"},
 		{"shortest window", func(s *Settings) { s.Dup.Window = time.Nanosecond }, ""},
@@ -117,6 +119,10 @@ func TestSettingsMessages(t *testing.T) {
 			"duplicate_channels: must be at least 2", "Channel count: must be at least 2.",
 		},
 		{
+			func(s *Settings) { s.Dup.Copies = 2 },
+			"duplicate_copies: must be at least 3", "Copies: must be at least 3.",
+		},
+		{
 			func(s *Settings) { s.Dup.Window = 0 },
 			"duplicate_window: must be above 0", "Time window: must be above 0.",
 		},
@@ -175,6 +181,7 @@ func TestSettingsSpec(t *testing.T) {
 		{"honeypot_notice_counter", settings.KindBool, false, "Honeypot", nil},
 		{"honeypot_notice_count_start", settings.KindInt, false, "Honeypot", nil},
 		{"duplicate_channels", settings.KindInt, false, "Duplicate messages", nil},
+		{"duplicate_copies", settings.KindInt, false, "Duplicate messages", nil},
 		{"duplicate_window", settings.KindDuration, false, "Duplicate messages", nil},
 		{"duplicate_min_text_length", settings.KindInt, false, "Duplicate messages", nil},
 		{"duplicate_timeout", settings.KindDuration, false, "Duplicate messages", nil},

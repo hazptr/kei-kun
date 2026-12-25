@@ -200,7 +200,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 
 	code, out, _ = cli(t, get, "reset", "antispam", "duplicate_window", "honeypot_action")
-	want = "antispam saved: revision 3\n  honeypot_action = ban (default)\n  duplicate_window = 30s (default)\n" +
+	want = "antispam saved: revision 3\n  honeypot_action = ban (default)\n  duplicate_window = 2m (default)\n" +
 		settingscli.RestartHint + "\n"
 	if code != 0 || out != want {
 		t.Errorf("reset = %d, %q; want %q", code, out, want)
@@ -222,7 +222,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	re := regexp.MustCompile(`^revision 3, cli` + stamp +
 		`  honeypot_action: softban -> \(default\)\n  duplicate_window: 1h -> \(default\)\n` +
 		`revision 2, cli by 42` + stamp +
-		`  honeypot_action: ban -> softban\n  duplicate_window: 30s -> 1h\n` +
+		`  honeypot_action: ban -> softban\n  duplicate_window: 2m -> 1h\n` +
 		`revision 1, seed` + stamp +
 		`(  \w+ = .*\n)+$`)
 	if code != 0 || !re.MatchString(out) || !strings.Contains(out, "  honeypot_channel = ''\n") {
@@ -275,7 +275,7 @@ func TestCLIRefused(t *testing.T) {
 			[]string{"set", "antispam", "shadw", "false"},
 			"kei-kun settings: refused, antispam unchanged:\n  unknown setting \"shadw\" (keys: honeypot_channel, " +
 				"honeypot_action, honeypot_delete_messages, honeypot_notice, honeypot_notice_heading, honeypot_notice_text, " +
-				"honeypot_notice_image, honeypot_notice_color, honeypot_notice_counter, honeypot_notice_count_start, duplicate_channels, " +
+				"honeypot_notice_image, honeypot_notice_color, honeypot_notice_counter, honeypot_notice_count_start, duplicate_channels, duplicate_copies, " +
 				"duplicate_window, duplicate_min_text_length, duplicate_timeout, alert_role)\n",
 		},
 		{

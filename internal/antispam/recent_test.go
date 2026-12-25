@@ -12,7 +12,7 @@ import (
 func TestRecentForgets(t *testing.T) {
 	t.Parallel()
 	r := newRecent()
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	reason := func(Verdict) string { return "r" }
 	at := t0()
 	for i := range 100 {
@@ -27,6 +27,7 @@ func TestRecentForgets(t *testing.T) {
 		if !v.Triggered {
 			t.Fatalf("run of %d didn't trigger", u+500)
 		}
+		r.startRun(u+500, run.token, at)
 		r.settleRun(u+500, run.token, at)
 	}
 	if _, ok := r.claimHoneypot(2000, at); !ok { // pending, never settled
@@ -84,7 +85,7 @@ func TestRecentClaims(t *testing.T) {
 		t.Error("claim recentFor after settling refused")
 	}
 
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	reason := func(Verdict) string { return "r" }
 	post := func(ch, msg snowflake.ID, dt time.Duration) Post {
 		return Post{UserID: 2, ChannelID: ch, MessageID: msg, Keys: []string{"k"}, At: at.Add(dt)}
@@ -109,6 +110,7 @@ func TestRecentClaims(t *testing.T) {
 	if _, _, late := r.observe(d, post(6, 6, 5*time.Second), at, reason); !late {
 		t.Error("stale release forgot the newer run")
 	}
+	r.startRun(2, next.token, at)
 	r.settleRun(2, next.token, at)
 	if _, _, late := r.observe(d, post(7, 7, 6*time.Second), at.Add(recentFor-time.Second), reason); !late {
 		t.Error("copy within recentFor of settling isn't late")
@@ -123,7 +125,7 @@ func TestRecentClaims(t *testing.T) {
 func TestRecentRunsKept(t *testing.T) {
 	t.Parallel()
 	r := newRecent()
-	d := NewDetector(DupConfig{Channels: 2, Window: time.Minute})
+	d := NewDetector(DupConfig{Channels: 2, Copies: 5, Window: time.Minute})
 	reason := func(Verdict) string { return "r" }
 	at := t0()
 	post := func(ch, msg snowflake.ID, key string) Post {
@@ -141,6 +143,7 @@ func TestRecentRunsKept(t *testing.T) {
 			t.Errorf("copy on %s: late %v, run %+v; want late on its own run", key, late, run)
 		}
 	}
+	r.startRun(3, first.token, at)
 	r.settleRun(3, first.token, at)
 	r.releaseRun(3, second.token)
 	if _, _, late := r.observe(d, post(4, 6, "a"), at.Add(recentFor/2), reason); !late {

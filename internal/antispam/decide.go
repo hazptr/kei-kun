@@ -3,6 +3,7 @@ package antispam
 import (
 	"fmt"
 	"hash/maphash"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,16 +99,35 @@ func normalize(s string) (text string, cut bool, rest string) {
 	return b.String(), false, ""
 }
 
-// textKey returns the text key of content: its normalised text when at least minTextLen runes
-// long, or, for a text cut at maxTextRunes, the normalised prefix and a hash of the raw rest,
-// which always counts. Past the cut, copies match only if byte-identical.
+// oneCharacter matches what counts as one character though it is longer in Discord's code: a channel
+// (<#id>) or command (</name:id>) mention, and an emoji: a server's (<:name:id>), a flag, a keycap, or
+// a symbol with its variation selectors, skin tones and what zero-width joiners add to it.
+var oneCharacter = regexp.MustCompile(`<a?:\w{2,32}:\d{17,20}>|<#\d{17,20}>|` +
+	`</` + commandName + `(?: ` + commandName + `){0,2}:\d{17,20}>|` +
+	`[\x{1F1E6}-\x{1F1FF}]{2}|[0-9#*]\x{FE0F}?\x{20E3}|` +
+	`[\p{S}\x{203C}\x{2049}\x{2139}\x{3030}][\x{FE0F}\x{1F3FB}-\x{1F3FF}]*(?:\x{200D}\p{S}[\x{FE0F}\x{1F3FB}-\x{1F3FF}]*)*`)
+
+// commandName matches a word a command can have as its name: Discord shows any text written as a
+// command mention, so another one is a text like any.
+const commandName = `[-_'\p{L}\p{N}\p{Devanagari}\p{Thai}]{1,32}`
+
+// longEnough reports whether content is at least minTextLen characters long once normalised, each
+// oneCharacter counting as one. A user or role mention keeps its length: it notifies someone.
+func longEnough(content string, minTextLen int) bool {
+	t, cut, _ := normalize(oneCharacter.ReplaceAllLiteralString(content, "x"))
+	return cut || t != "" && utf8.RuneCountInString(t) >= minTextLen
+}
+
+// textKey returns the text key of content, if it is longEnough: its normalised text, or, for a
+// text cut at maxTextRunes, the normalised prefix and a hash of the raw rest. Past the cut,
+// copies match only if byte-identical.
 func textKey(content string, minTextLen int) (string, bool) {
+	if !longEnough(content, minTextLen) {
+		return "", false
+	}
 	t, cut, rest := normalize(content)
 	if cut {
 		return "text:" + t + ":" + strconv.FormatUint(fnv64a(rest), 16), true
-	}
-	if t == "" || utf8.RuneCountInString(t) < minTextLen {
-		return "", false
 	}
 	return "text:" + t, true
 }
@@ -146,8 +166,8 @@ func (a AttachmentInfo) Key() string {
 	return fmt.Sprintf("file:%d:%s:%s", a.Size, a.ContentType, strings.ToLower(a.Filename))
 }
 
-// MessageKeys returns the duplicate-detection keys of a message: its normalised text (when at
-// least minTextLen runes long, or cut at maxTextRunes) and one key per attachment.
+// MessageKeys returns the duplicate-detection keys of a message: its normalised text (when
+// longEnough) and one key per attachment.
 func MessageKeys(content string, attachments []AttachmentInfo, minTextLen int) []string {
 	var keys []string
 	if k, ok := textKey(content, minTextLen); ok {
@@ -162,9 +182,11 @@ func MessageKeys(content string, attachments []AttachmentInfo, minTextLen int) [
 	return keys
 }
 
-// DupConfig tunes the cross-channel duplicate detector.
+// DupConfig tunes the duplicate detector: a run triggers at Channels or at Copies, whichever
+// comes first.
 type DupConfig struct {
 	Channels int           // distinct channels needed to trigger
+	Copies   int           // messages needed to trigger, in any channels
 	Window   time.Duration // how far back copies count
 }
 
@@ -195,7 +217,8 @@ type Verdict struct {
 // day) that is a day's worth; under a raid of 3000 posts a second it still spans ~33 s.
 const dupMaxPosts = 100_000
 
-// Detector finds the same content posted by one user in several channels within a window.
+// Detector finds the same content posted by one user in several channels, or several times in any,
+// within a window.
 // It holds at most dupMaxPosts posts, each key as a 64-bit hash; past that it forgets the
 // oldest post whoever sent it, counting those still inside the window (takeEvicted).
 // It is safe for concurrent use; time comes from the posts, so tests are deterministic.
@@ -242,7 +265,7 @@ func NewDetector(cfg DupConfig) *Detector {
 // Observe records p and reports whether it completes a duplicate run. On a trigger the user's
 // history is cleared so the same run doesn't trigger again.
 func (d *Detector) Observe(p Post) Verdict {
-	if len(p.Keys) == 0 || d.cfg.Channels < 1 {
+	if len(p.Keys) == 0 || d.cfg.Channels < 1 || d.cfg.Copies < 1 {
 		return Verdict{}
 	}
 	hashes := make([]uint64, len(p.Keys))
@@ -268,7 +291,7 @@ func (d *Detector) Observe(p Post) Verdict {
 	d.posts++
 
 	for i, h := range hashes {
-		if channels, msgs := copiesOf(posts, h, cutoff); len(channels) >= d.cfg.Channels {
+		if channels, msgs := copiesOf(posts, h, cutoff); len(channels) >= d.cfg.Channels || len(msgs) >= d.cfg.Copies {
 			delete(d.recent, p.UserID)
 			d.posts -= len(posts)
 			return Verdict{Triggered: true, Key: p.Keys[i], Channels: channels, Messages: msgs}

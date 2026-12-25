@@ -315,7 +315,7 @@ func (h *harness) alerts(tb testing.TB) []string {
 
 // TestMemberOrderAcrossRules: an app's honeypot message and the installing member's own
 // duplicate run reach the chain on different shards; their actions still run in enqueue order,
-// one at a time, so a strike count under escalation sees the earlier action's case.
+// one at a time, so the run finds the ban done and only deletes its copies.
 func TestMemberOrderAcrossRules(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
@@ -330,24 +330,20 @@ func TestMemberOrderAcrossRules(t *testing.T) {
 	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
 		h.svc.host.OnEvent(discordtest.GuildMessage(h.client, message(2+i, ch, dupText)))
 	}
-	if n := countCalls(h.rest, discordtest.MethodUpdateMember); n != 0 {
-		t.Fatalf("timeouts = %d while the member's ban waits", n)
+	if n := countCalls(h.rest, discordtest.MethodDeleteMessage); n != 0 {
+		t.Fatalf("deletes = %d while the member's ban waits", n)
 	}
 	open()
 	h.svc.flush()
 
-	var got []string
-	for _, c := range h.rest.Calls() {
-		if c.Method == discordtest.MethodAddBan || c.Method == discordtest.MethodUpdateMember {
-			got = append(got, c.Method)
-		}
-	}
-	if want := []string{discordtest.MethodAddBan, discordtest.MethodUpdateMember}; !slices.Equal(got, want) {
+	// The ban, its app message's delete, the alert, then the copies.
+	const del = discordtest.MethodDeleteMessage
+	got := slices.DeleteFunc(h.rest.Methods(), func(m string) bool { return m == discordtest.MethodCreateMessage })
+	if want := []string{discordtest.MethodAddBan, del, del, del, del}; !slices.Equal(got, want) {
 		t.Errorf("member actions = %v, want %v", got, want)
 	}
-	cs := h.cases(t)
-	if len(cs) != 2 || cs[0].Action != string(ActionBan) || cs[1].Action != string(ActionTimeout) {
-		t.Errorf("cases = %+v, want the ban's then the timeout's", cs)
+	if cs := h.cases(t); len(cs) != 1 || cs[0].Action != string(ActionBan) {
+		t.Errorf("cases = %+v, want the ban's", cs)
 	}
 }
 

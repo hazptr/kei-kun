@@ -249,7 +249,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 	logs := &logRecorder{}
 	settings := core.Fixed(Settings{
 		HoneypotChannel: honeypotCh, HoneypotAction: ActionBan, HoneypotDeleteSpan: time.Hour,
-		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
+		Dup: DupConfig{Channels: 3, Copies: 5, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
 	// No printer: these tests never start the notice's job.
 	m := New(guildID, settings, core.Fixed(core.Shared{}), noLogs, i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, banlock.New(),
@@ -676,7 +676,7 @@ func TestWorstItems(t *testing.T) {
 	}
 	keys := MessageKeys(contentOf(msg), nil, 10)
 	v := Verdict{Triggered: true, Key: keys[0], Channels: channels, Messages: refs}
-	run := dupRun{token: 1, reason: dupReason(25, time.Hour)}
+	run := dupRun{token: 1, reason: dupReason(v, DupConfig{Channels: 25, Window: time.Hour})}
 	d := pendingDelete{guildID: guildID, who: who, msg: msg, reason: honeypotReason, honeypot: true, what: "worst"}
 	if deleteRefsCharge != 1568 {
 		t.Errorf("deleteRefsCharge = %d, want 1568 (two 784 B pendingDelete structs, the sender flags of ADR 0014 G2 included)", deleteRefsCharge)

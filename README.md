@@ -6,7 +6,7 @@ in Go with Postgres, as one container.
 ## Features
 
 - **Anti-spam** ([docs](docs/antispam.md)): a honeypot channel that bans or softbans whoever posts
-  in it, and cross-channel duplicate detection that times the author out and deletes the copies.
+  in it, and duplicate message detection that times the author out and deletes the copies.
   Every action is recorded as a case and alerted in the mod log.
 - **Cases** ([docs](docs/cases.md)): every action is a case, numbered per server and posted to the
   mod log in one message with its alert; a reason edit edits that post. `/case` shows one case and

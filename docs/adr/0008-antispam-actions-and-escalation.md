@@ -7,7 +7,7 @@
 ## Context
 
 Anti-spam has two rules ([antispam.md](../antispam.md)): a message in the honeypot channel, and the same message in several
-channels.
+channels or several times in any.
 
 - A spammer sends many messages at once. They should get one action, one case and one alert.
 - All bans of a server share one Discord rate limit. In a raid they take minutes, and may hold up nothing else.
@@ -62,6 +62,9 @@ burst. Further messages are only deleted.
   in.
 - It then lasts **a minute** from the outcome: after success, and after a definite refusal by Discord (a 4xx but 429),
   which would only be refused again. Not longer: a member unbanned or let out of a timeout by hand is acted on again.
+- **One action per member**: while the claim of a ban, or of a duplicate run that acted, holds, the member's other runs only
+  delete their copies. A run whose turn comes while a honeypot action waits goes behind it, once. A failed or refused ban holds
+  back no run.
 - Any other outcome gives it back: a rate limit, a timeout, a 5xx, a drop, an action that found nothing to do. The next
   message then acts again.
 - Claims are in memory: a restart forgets them, and past 16,384 finished ones the oldest go first.

@@ -957,8 +957,9 @@ func TestHoneypotMessageSkipsDuplicateDetector(t *testing.T) {
 	h.send(message(2, honeypotCh, spamText))
 	h.send(message(3, chanB, spamText))
 
-	// The honeypot copy bans but isn't counted: the copy in chanB is only the second channel.
-	want := []string{"AddBan", "CreateMessage", "UpdateMember", "DeleteMessage", "DeleteMessage", "CreateMessage"}
+	// The honeypot copy bans but isn't counted: the copy in chanB is only the second channel. The
+	// run then only deletes its two copies.
+	want := []string{"AddBan", "CreateMessage", "DeleteMessage", "DeleteMessage"}
 	if got := h.rest.Methods(); !slices.Equal(got, want) {
 		t.Errorf("REST calls = %v, want %v", got, want)
 	}
