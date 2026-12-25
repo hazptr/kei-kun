@@ -179,7 +179,12 @@ describe("access page", () => {
     await screen.findByText("Ban", { selector: "span" });
     await user.click(within(row("Ban")).getByRole("button", { name: add }));
     await user.click(await screen.findByRole("option", { name: "Helpers Group" }));
-    await user.click(within(row("Ban")).getByRole("button", { name: "Save" }));
+    const save = within(row("Ban")).getByRole("button", { name: "Save" });
+    await user.click(save);
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(save));
+    await user.click(save);
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Allow Ban?")).toBeDefined();
     expect(send).not.toHaveBeenCalled();
@@ -190,6 +195,7 @@ describe("access page", () => {
       baseRevision: 3,
       grants: [{ capability: "mod.ban", groups: ["moderators", "helpers"], roles: [], hand: true }],
     });
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
   });
 
   it("offers @everyone only where the capability allows it", async () => {

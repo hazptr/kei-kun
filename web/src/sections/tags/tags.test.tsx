@@ -433,6 +433,7 @@ describe("tag page", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
     expect(sent).toEqual([{ method: "DELETE", path, body: undefined }]);
     await screen.findByText("No results.");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Tags"));
   });
 
   it("keeps the tag when the confirmation is cancelled", async () => {

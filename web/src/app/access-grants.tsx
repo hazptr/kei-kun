@@ -2,6 +2,7 @@ import { Lock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
 import type { Access, Capability, Grant, Role, Scope } from "@/api/gen/accessapi";
+import { useFocusBack } from "@/components/focus-back";
 import { ConflictNotice } from "@/components/form";
 import { ListPicker, type PickerKind, RoleDot, roleGroups } from "@/components/picker";
 import {
@@ -216,6 +217,7 @@ export function CapabilityRow({
     sameGrant,
   );
   const [confirm, setConfirm] = useState(false);
+  const focusBack = useFocusBack();
   const labelId = landingId(cap.id);
   const editable = access.manage && !cap.locked;
   const { value: grant, dirty, saving } = record;
@@ -276,14 +278,17 @@ export function CapabilityRow({
         {!dirty && !cap.locked && <NoDashboard access={access} cap={cap} />}
       </div>
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent>
+        <AlertDialogContent {...focusBack}>
           <AlertDialogTitle>{t("access.confirmTitle", { label: cap.label })}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("access.confirmBody", { help: cap.help })}
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("access.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={record.conflict !== null} onClick={send}>
+            <AlertDialogAction
+              disabled={record.conflict !== null}
+              onClick={() => confirm && send()} // not again while it closes
+            >
               {t("access.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>

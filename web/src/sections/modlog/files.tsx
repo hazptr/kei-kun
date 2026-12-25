@@ -6,6 +6,7 @@ import { useApi } from "@/app/api";
 import { Files } from "@/app/message";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
+import { useFocusBack } from "@/components/focus-back";
 import { Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -46,6 +47,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
   const api = useApi();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const focusBack = useFocusBack();
   const remove = useMutation({
     mutationFn: () => api.send<FileRemoved>("POST", removeFilePath(id), {}),
     onSuccess: async () => {
@@ -69,7 +71,7 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
         <Trash2 aria-hidden />
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent {...focusBack}>
           <AlertDialogTitle className="break-all">
             {t("messages.removeFileTitle", { name })}
           </AlertDialogTitle>
@@ -82,7 +84,10 @@ function RemoveFile({ id, name }: { readonly id: string; readonly name: string }
               disabled={remove.isPending}
               onClick={(e) => {
                 e.preventDefault(); // open until it is gone, or says why not
-                remove.mutate();
+                // It takes clicks while it closes.
+                if (open) {
+                  remove.mutate();
+                }
               }}
             >
               {t("messages.remove")}

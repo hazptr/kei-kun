@@ -510,6 +510,7 @@ describe("messages page", () => {
     await user.click(button);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(sent).toEqual([]);
+    await waitFor(() => expect(document.activeElement).toBe(button));
 
     await user.click(button);
     const dialog = screen.getByRole("alertdialog", { name: "Remove cat.png?" });
@@ -521,6 +522,7 @@ describe("messages page", () => {
     expect(sent).toEqual(Array(2).fill("POST /api/m/modlog/files/11/remove"));
     expect(screen.queryByRole("img", { name: "cat.png" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
   });
 
   it("puts filters in the URL and the request, as chips", async () => {

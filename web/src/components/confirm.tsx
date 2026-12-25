@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
+import { useFocusBack } from "./focus-back";
 
 /**
  * Asks before something is done, and closes with either button: what comes of it is shown on the
@@ -34,16 +35,21 @@ export function ConfirmDialog({
   readonly onConfirm: () => void;
   readonly onOpenChange: (open: boolean) => void;
 }) {
+  const focusBack = useFocusBack();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent {...(text === undefined && { "aria-describedby": undefined })}>
+      <AlertDialogContent
+        {...focusBack}
+        {...(text === undefined && { "aria-describedby": undefined })}
+      >
         <AlertDialogTitle className="break-all">{title}</AlertDialogTitle>
         {text !== undefined && <AlertDialogDescription>{text}</AlertDialogDescription>}
         <AlertDialogFooter>
           <AlertDialogCancel>{t("form.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             className={buttonVariants({ variant: destructive ? "destructive" : "default" })}
-            onClick={onConfirm}
+            // It takes clicks while it closes: a double click would do it twice.
+            onClick={() => open && onConfirm()}
           >
             {confirm}
           </AlertDialogAction>
