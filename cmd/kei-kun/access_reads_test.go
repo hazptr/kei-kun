@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "levels", "extindex", "emoji",
+		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji",
 	}
 }
 
@@ -35,10 +35,12 @@ func accessReadExceptions() []string {
 		"tags/tags.go:Permissions: discord.Permission",
 		"autoresp/autoresp.go:Permissions: discord.Permission",
 		"sticky/sticky.go:Permissions: discord.Permission",
+		"welcome/welcome.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
-		"sticky/item.go:missing: discord.Permission",        // what it lacks in a channel, found before a call
-		"github/references.go:mayReply: discord.Permission", // the bot's in a channel, before a reply
+		"sticky/item.go:missing: discord.Permission",          // what it lacks in a channel, found before a call
+		"welcome/welcome.go:placeProblem: discord.Permission", // the same
+		"github/references.go:mayReply: discord.Permission",   // the bot's in a channel, before a reply
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		"mod/native.go:nativeHealth: discord.Permission",           // the bot's, named when it's missing

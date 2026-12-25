@@ -207,6 +207,7 @@ that may change who is in it.
 | `settings.github` | settings | Edit settings: GitHub | staff | – | – |
 | `settings.filing` | settings | Edit settings: Issue filing | staff | – | – |
 | `settings.tags` | settings | Edit settings: Tags | staff | – | – |
+| `settings.welcome` | settings | Edit settings: Welcome | staff | – | – |
 | `settings.levels` | settings | Edit settings: Levels | staff | – | – |
 | `settings.mod` | settings | Edit settings: Moderation | staff | – | – |
 | `settings.emoji` | settings | Edit settings: Emoji | staff | – | – |

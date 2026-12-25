@@ -64,3 +64,26 @@ func TestSource(t *testing.T) {
 		t.Error("a deleted tag is still there")
 	}
 }
+
+// TestSourceNamed: a tag by its name or an alias, whatever the case; none before the first load.
+func TestSourceNamed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, envOpts{noLoad: true})
+	src := e.m.Source()
+	if _, ok := src.Named("guide"); ok {
+		t.Error("a tag before the first load")
+	}
+	e.load()
+	id := e.create("guide", "x", "help")
+	want := tagtext.Tag{ID: id, Name: "guide"}
+	for _, name := range []string{"guide", " Guide", "HELP"} {
+		if got, ok := src.Named(name); !ok || got != want {
+			t.Errorf("%q: %+v, %v", name, got, ok)
+		}
+	}
+	for _, name := range []string{"", "guid"} {
+		if got, ok := src.Named(name); ok {
+			t.Errorf("%q: %+v", name, got)
+		}
+	}
+}

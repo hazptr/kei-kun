@@ -24,7 +24,7 @@ import (
 const (
 	// textChanged is the date of the last change of the page's text, shown on it. cmd/kei-kun's
 	// TestPrivacyPage fails when the text changes: change this with it.
-	textChanged = "2026-12-24"
+	textChanged = "2026-12-25"
 	// copiesURL documents the database's copies, which whoever runs the bot makes and keeps.
 	copiesURL = "https://github.com/hazptr/kei-kun/blob/main/docs/operations.md#backups"
 	// heldFor is how long the page goes by one look at which tables hold rows, heldTimeout that look's

@@ -122,6 +122,7 @@ describe("search", () => {
     ["reset xp", "Access › Levels › Change XP"],
     ["shadow mode", "Shadow log"],
     ["extension search", "Extension lookup"],
+    ["welcome message", "Welcome"],
     ["template", "Moderation › Settings › Saved reasons"],
     ["can't be banned", "Moderation › Settings › No mod actions on"],
   ])("finds for %j first %s", (q, first) => {
@@ -162,7 +163,7 @@ describe("search", () => {
   });
 
   // What the bot doesn't do.
-  it.each(["welcome message", "reaction roles", "tickets", "giveaways", "polls", "voice xp"])(
+  it.each(["reaction roles", "tickets", "giveaways", "polls", "voice xp"])(
     "finds nothing for %j",
     (q) => {
       expect(find(all, q).map(path)).toEqual([]);

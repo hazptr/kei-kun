@@ -192,6 +192,14 @@ func msgKindTimeout() core.Msg {
 	}
 }
 
+// msgKindWelcome: "Welcome"
+func msgKindWelcome() core.Msg {
+	return core.Msg{
+		ID:      "shadowlog.kind.welcome",
+		Pattern: "Welcome",
+	}
+}
+
 // msgPrivacyWouldUntil: "{time}"
 func msgPrivacyWouldUntil(time_ time.Duration) core.Msg {
 	return core.Msg{

@@ -1,0 +1,50 @@
+== ten posted, two skipped: ok
+* Posted: 10
+* Skipped: 2
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== nothing set: degraded
+! degraded No channel
+  fix: welcome/channel
+! degraded No tag
+  fix: welcome/tag
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== channel deleted: degraded
+! degraded Channel deleted
+  fix: welcome/channel
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== no permission: degraded
+! degraded channel 1215000000000000051: Missing: Send Messages.
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== unknown tag: degraded
+! degraded No tag: welcom
+  fix: welcome/tag
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== empty tag: degraded
+! degraded Tag empty: blank
+  fix: welcome/tag
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== tags off: degraded
+! degraded Tags off
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== tags loading: ok
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== refused: degraded
+! degraded channel 1215000000000000050: Last post refused
+* Posted: 0
+queue Posts: 0 of 10, 0 B, oldest never, dropped 0 (0 protected), failed 1, expired 0
+

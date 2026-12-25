@@ -499,6 +499,42 @@
               "when": null
             },
             {
+              "key": "welcome",
+              "kind": "enum",
+              "label": "Welcome",
+              "help": "A message for each new member.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "welcome message, greeting, greetings, greet, new members, newcomers",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "shadow",
+                  "label": "Shadow"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": true,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
               "key": "levels",
               "kind": "enum",
               "label": "Levels",
@@ -2795,6 +2831,74 @@
               "multiline": false,
               "placeholder": "",
               "search": "mentions",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
+      "name": "welcome",
+      "module": "welcome",
+      "title": "Welcome",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Message",
+          "fields": [
+            {
+              "key": "channel",
+              "kind": "channel",
+              "label": "Channel",
+              "help": "Each new member is welcomed here: at the join, or once they accept the server's rules. At most 10 in 10 minutes.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "tag",
+              "kind": "string",
+              "label": "Tag",
+              "help": "The name of the tag that is the message. {mention} in its text pings the new member.",
+              "value": "",
+              "default": "",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 32,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
               "choices": [],
               "channelTypes": [],
               "unsetOff": false,

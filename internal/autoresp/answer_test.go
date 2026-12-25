@@ -54,6 +54,14 @@ func (f *fakeTags) Tag(id int64) (tagtext.Tag, bool) {
 	return tagtext.Tag{ID: t.id, Name: t.name}, ok
 }
 
+func (f *fakeTags) Named(name string) (tagtext.Tag, bool) {
+	i := slices.IndexFunc(f.tags, func(t fakeTag) bool { return t.name == name })
+	if i < 0 {
+		return tagtext.Tag{}, false
+	}
+	return f.Tag(f.tags[i].id)
+}
+
 func (f *fakeTags) Tags() []tagtext.Tag {
 	out := make([]tagtext.Tag, len(f.tags))
 	for i, t := range f.tags {

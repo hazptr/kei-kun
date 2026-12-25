@@ -76,6 +76,7 @@ const titles: Readonly<Record<string, string>> = {
   tags: "Tags",
   autoresp: "Auto responses",
   sticky: "Sticky messages",
+  welcome: "Welcome",
   levels: "Levels",
   github: "GitHub",
   extannounce: "Extension announcements",

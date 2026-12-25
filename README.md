@@ -47,6 +47,8 @@ in Go with Postgres, as one container.
 - **Sticky messages** ([docs](docs/sticky.md)): an embed or a text kept at the bottom of a channel,
   posted again once the channel is quiet or after a number of messages. Made on the dashboard. Off by
   default, with a shadow mode.
+- **Welcome** ([docs](docs/welcome.md)): one of the server's tags posted for each new member, once they accepted
+  the rules where the server asks for that, at most 10 in 10 minutes. Off by default, with a shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
   their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
   (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format
@@ -92,7 +94,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
-  [sticky messages](docs/sticky.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md),
+  [sticky messages](docs/sticky.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md),
   [text in images](docs/imagetext.md), [levels](docs/levels.md), [GitHub](docs/github.md),
   [issue filing](docs/filing.md), [extensions](docs/extensions.md),
   [extension announcements](docs/extannounce.md) and the [shadow log](docs/shadowlog.md)

@@ -994,6 +994,42 @@
       "scopes": []
     },
     {
+      "name": "welcome",
+      "title": "Welcome",
+      "caps": [
+        {
+          "id": "settings.welcome",
+          "label": "Edit settings: Welcome",
+          "help": "Change the settings under Welcome, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "levels",
       "title": "Levels",
       "caps": [

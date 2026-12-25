@@ -92,7 +92,7 @@
   },
   "missing_permission": "Missing: {permission}.",
   "@missing_permission": {
-    "description": "Ephemeral reply when the member holds the bot's grant for an action but lacks the Discord permission it also needs (Ban Members); permission is Discord's name for it, in English.",
+    "description": "Ephemeral reply when the member holds the bot's grant for an action but lacks the Discord permission it also needs (Ban Members); permission is Discord's name for it, in English. Also a health problem of a channel, named before it: the bot lacks the permissions there.",
     "placeholders": { "permission": { "type": "String" } }
   },
   "blank": "{field}: is blank",

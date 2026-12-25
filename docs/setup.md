@@ -80,9 +80,9 @@ The required set, for reference:
 
 | Permission | Modules | Used for |
 |---|---|---|
-| View Channels | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `sticky`, `tags` | seeing the channels it logs, watches and posts in; channel actions |
-| Send Messages | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `sticky`, `tags` | log posts; answers; tags, auto responses, sticky messages, announcements; the honeypot notice; `/lock` |
-| Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `sticky`, `tags` | the embeds of those messages |
+| View Channels | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `modlog`, `sticky`, `tags`, `welcome` | seeing the channels it logs, watches and posts in; channel actions |
+| Send Messages | `antispam`, `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `mod`, `sticky`, `tags`, `welcome` | log posts; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock` |
+| Embed Links | `autoresp`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `sticky`, `tags`, `welcome` | the embeds of those messages |
 | Attach Files | `antispam`, `extannounce`, `extlookup`, `github`, `levels`, `logpost`, `tags` | transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements |
 | Read Message History | `antispam`, `autoresp`, `github`, `logpost`, `mod`, `sticky`, `tags` | replying to a message; finding the messages of `/purge`; the honeypot notice |
 | Send Messages in Threads | `autoresp`, `extlookup`, `github`, `levels`, `mod`, `tags` | answers, tags, auto responses and announcements in threads; `/lock` |
@@ -239,10 +239,10 @@ names the changes that wait and offers **Restart** to whoever holds
 
 A safe order: logging (`modlog`) and moderation (`mod`) On; anti-spam in **Shadow** first: it
 detects, records and posts alerts titled `… skipped (Shadow)`, and takes no action on Discord
-([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Tags, auto responses, sticky messages, levels,
+([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Tags, auto responses, sticky messages, welcome, levels,
 GitHub and extension announcements have a Shadow too, for running beside an older bot: they log
 what they would send and send nothing, and register no commands ([tags.md](tags.md#modes),
-[autoresp.md](autoresp.md#modes), [sticky.md](sticky.md#modes), [levels.md](levels.md#modes), [github.md](github.md#modes), [extannounce.md](extannounce.md#modes)).
+[autoresp.md](autoresp.md#modes), [sticky.md](sticky.md#modes), [welcome.md](welcome.md#modes), [levels.md](levels.md#modes), [github.md](github.md#modes), [extannounce.md](extannounce.md#modes)).
 On, they answer and post right after the restart, so beside an older bot use Shadow.
 Without the dashboard:
 

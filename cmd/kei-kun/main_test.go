@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // readyGateway is a connected gateway for status and healthcheck.
@@ -229,11 +230,12 @@ func TestBuildHost(t *testing.T) {
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
 		names = append(names, row.Module)
-		if row.State != core.StateOK {
+		// Welcome says that it has no channel and no tag.
+		if want := map[string]core.State{welcome.Name: core.StateDegraded}[row.Module]; row.State != want {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "levels"}, []string{"autoresp", "github"})
@@ -366,7 +368,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)

@@ -84,7 +84,7 @@ feature adds itself to the rule `features-independent`.
 other feature handed in by `main`, and no reading of another feature's tables, settings or state. What two features
 need moves to a shared package named for what it provides. Grab-bag names (`util`, `common`, `helpers`) are refused.
 Where one feature has to know something of another, `main` hands it a small shared interface. There are few of these,
-listed in ADR 0003; for example `autoresp` reads the tags through `tagtext`.
+listed in ADR 0003; for example `autoresp` and `welcome` read the tags through `tagtext`.
 
 A feature reaches Discord only through small interfaces it declares itself, given to its `New`.
 
@@ -122,6 +122,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`), `ext
 | `modlog` | Caches messages and logs what happens in the server ([logging.md](logging.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
+| `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |
 | `tags` | Posts stored texts by name ([tags.md](tags.md)). |
 | `tags/carltags`, `tags/tagdate` | `tags`' readers of Carl-bot's tags and of date formats. |
 
@@ -395,7 +396,7 @@ default and applies at start; the dashboard offers the restart
 - **Shadow**: the module does everything except write to Discord. Its Discord clients come from `modes`: reads pass, writes
   are refused, and only posts to the mod log go out. The host registers none of its commands and components, and its step in the
   message chain never claims or drops a message. What it would have done goes to the
-  [shadow log](shadowlog.md). `core.Shadowable` modules have this mode: anti-spam, tags, auto responses, sticky messages, levels, GitHub and extension
+  [shadow log](shadowlog.md). `core.Shadowable` modules have this mode: anti-spam, tags, auto responses, sticky messages, welcome, levels, GitHub and extension
   announcements.
 - **On**: the module runs.
 
@@ -464,6 +465,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `autoresp`: the response queue | 100 items, 1 MiB | 1.2 MiB |
 | `autoresp`: the dashboard's image tests | 4 of 8 MiB | 32 MiB |
 | `sticky`: the stickies, their counts and the queue | 50 stickies, 100 items | 1.5 MiB |
+| `welcome`: the last welcomes and the queue | 10 members, 10 items | ~0 |
 | `levels`: XP not yet saved | 100,000 members, two batches | 11 MiB, measured |
 | `levels`: notices of lost XP | 10,000 subjects each | 1 MiB |
 | `levels`: the announcement queue | 200 items, 256 KiB; 1000 channels | 0.5 MiB |

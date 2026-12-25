@@ -1,0 +1,74 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/welcome",
+  "settings.title": "Welcome",
+  "@settings.title": {
+    "description": "Settings form: title of the welcome settings group."
+  },
+  "settings.section.message": "Message",
+  "@settings.section.message": {
+    "description": "Settings form: heading of the section with the channel and the message of welcomes."
+  },
+  "settings.channel.label": "Channel",
+  "@settings.channel.label": {
+    "description": "Settings form: label of the channel welcomes are posted in."
+  },
+  "settings.channel.help": "Each new member is welcomed here: at the join, or once they accept the server's rules. At most 10 in 10 minutes.",
+  "@settings.channel.help": {
+    "description": "Settings form: help under the channel of welcomes. Accepting the rules is Discord's rules screening."
+  },
+  "settings.tag.label": "Tag",
+  "@settings.tag.label": {
+    "description": "Settings form: label of the tag that is the welcome message."
+  },
+  "settings.tag.help": "The name of the tag that is the message. '{mention}' in its text pings the new member.",
+  "@settings.tag.help": {
+    "description": "Settings form: help under the tag that is the welcome message. A tag is one of the server's texts, on the page Tags; {mention} is written in one as it is here."
+  },
+  "health.no_channel": "No channel",
+  "@health.no_channel": {
+    "description": "Health problem: the setting for the channel of welcomes is empty."
+  },
+  "health.channel_deleted": "Channel deleted",
+  "@health.channel_deleted": {
+    "description": "Health problem: the channel of welcomes no longer exists."
+  },
+  "health.no_tag": "No tag",
+  "@health.no_tag": {
+    "description": "Health problem: the setting for the tag that is the welcome message is empty."
+  },
+  "health.tag_unknown": "No tag: {name}",
+  "@health.tag_unknown": {
+    "description": "Health problem: the server has no tag with the name in the settings.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "health.tag_empty": "Tag empty: {name}",
+  "@health.tag_empty": {
+    "description": "Health problem: the tag that is the welcome message has nothing to show a new member: its text is only the placeholder for what a member types after the tag's name.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "health.tags_off": "Tags off",
+  "@health.tags_off": {
+    "description": "Health problem: the feature Tags is Off or down, so there is no welcome message."
+  },
+  "health.refused": "Last post refused",
+  "@health.refused": {
+    "description": "Health problem of the channel named before it: Discord refused the last welcome there."
+  },
+  "health.posted": "Posted",
+  "@health.posted": {
+    "description": "Health: label of the number of welcomes posted since the start."
+  },
+  "health.skipped": "Skipped",
+  "@health.skipped": {
+    "description": "Health: label of the number of welcomes left out since the start because too many members joined at once."
+  },
+  "health.queue": "Posts",
+  "@health.queue": {
+    "description": "Health: label of the queue of welcomes waiting to be posted."
+  },
+  "privacy.reads": "Welcome reads the names and avatars of new members.",
+  "@privacy.reads": {
+    "description": "Privacy page, under what the bot reads: what the feature Welcome reads."
+  }
+}

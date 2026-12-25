@@ -605,7 +605,7 @@ func TestShadowFeatures(t *testing.T) {
 		}
 		got = append(got, f.Name+":"+f.Group)
 	}
-	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "levels:levels", "github:github", "extannounce:extannounce"}
+	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "welcome:welcome", "levels:levels", "github:github", "extannounce:extannounce"}
 	if !slices.Equal(got, want) {
 		t.Errorf("features %q, want %q", got, want)
 	}

@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // defaultSettings is every group at its defaults, as fixed sources.
@@ -50,6 +51,7 @@ func defaultSettings() botSettings {
 		extlookup:   group[extlookup.Settings]{src: core.Fixed(extlookup.DefaultSettings())},
 		github:      group[github.Settings]{src: core.Fixed(github.DefaultSettings())},
 		tags:        group[tags.Settings]{src: core.Fixed(tags.DefaultSettings())},
+		welcome:     group[welcome.Settings]{src: core.Fixed(welcome.DefaultSettings())},
 		levels:      group[levels.Settings]{src: core.Fixed(levels.DefaultSettings())},
 		mod:         group[mod.Settings]{src: core.Fixed(mod.DefaultSettings())},
 	}
@@ -201,7 +203,7 @@ func TestSettingsRestart(t *testing.T) {
 func settingsGroups() []string {
 	return []string{
 		"shared", "access", "modules", "antispam", "modlog", "extensions", "extannounce", "extlookup", "github", "filing",
-		"tags", "levels", "mod", "emoji",
+		"tags", "welcome", "levels", "mod", "emoji",
 	}
 }
 
@@ -333,7 +335,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), []string{"antispam.duplicate_channels"}) {
@@ -415,7 +417,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set.modes["autoresp"], set.modes["sticky"] = core.ModeOff, core.ModeOff // no group that could be invalid
 	set.modes["github"] = core.ModeOff                                      // reads its connected account
 	rows, names := health(t, set, testdb.Pool(t))
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {

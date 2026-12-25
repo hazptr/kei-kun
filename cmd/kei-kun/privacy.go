@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // newPrivacy is the privacy page (ADR 0036) over what fb built.
@@ -64,6 +65,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		part(fb.built[autoresp.Name], autoresp.Privacy),
 		part(fb.built["tags"], tags.Privacy),
 		part(fb.built[sticky.Name], sticky.Privacy),
+		part(fb.built[welcome.Name], welcome.Privacy),
 		// It reads images for these two only.
 		part(cfg.OCRSocket != "" && (fb.built[autoresp.Name] || fb.built["github"]), imagetext.Privacy),
 		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),

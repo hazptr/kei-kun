@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // botSettings are the settings groups as the modules take them.
@@ -41,6 +42,7 @@ type botSettings struct {
 	github      group[github.Settings]
 	filing      group[filing.Settings]
 	tags        group[tags.Settings]
+	welcome     group[welcome.Settings]
 	levels      group[levels.Settings]
 	mod         group[mod.Settings]
 	emoji       group[emoji.Settings]
@@ -99,6 +101,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 		&entry[filing.Settings]{spec: filing.SettingsSpec(), dst: &s.filing},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
+		&entry[welcome.Settings]{spec: welcome.SettingsSpec(), dst: &s.welcome},
 		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
 		&entry[mod.Settings]{spec: mod.SettingsSpec(), dst: &s.mod},
 		&entry[emoji.Settings]{spec: emoji.SettingsSpec(), dst: &s.emoji},

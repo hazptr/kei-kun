@@ -35,6 +35,15 @@ func (s source) Tag(id int64) (tagtext.Tag, bool) {
 	return tagtext.Tag{ID: t.id, Name: t.name}, true
 }
 
+// Named implements tagtext.Source.
+func (s source) Named(name string) (tagtext.Tag, bool) {
+	t, ok := s.index.get().lookup(cleanName(name))
+	if !ok {
+		return tagtext.Tag{}, false
+	}
+	return tagtext.Tag{ID: t.id, Name: t.name}, true
+}
+
 // Tags implements tagtext.Source.
 func (s source) Tags() []tagtext.Tag {
 	snap := s.index.get()

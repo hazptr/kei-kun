@@ -18,6 +18,7 @@ type Modules struct {
 	Tags        core.Mode
 	Autoresp    core.Mode
 	Sticky      core.Mode
+	Welcome     core.Mode
 	Levels      core.Mode
 	GitHub      core.Mode
 	Extannounce core.Mode
@@ -44,6 +45,7 @@ func modeFields() map[string]func(*Modules) *core.Mode {
 		"tags":        func(m *Modules) *core.Mode { return &m.Tags },
 		"autoresp":    func(m *Modules) *core.Mode { return &m.Autoresp },
 		"sticky":      func(m *Modules) *core.Mode { return &m.Sticky },
+		"welcome":     func(m *Modules) *core.Mode { return &m.Welcome },
 		"levels":      func(m *Modules) *core.Mode { return &m.Levels },
 		"github":      func(m *Modules) *core.Mode { return &m.GitHub },
 		"extannounce": func(m *Modules) *core.Mode { return &m.Extannounce },
@@ -87,7 +89,7 @@ func DefaultModules() Modules {
 	return Modules{
 		Antispam: core.ModeOff, Modlog: core.ModeOff, Tags: core.ModeOff, Autoresp: core.ModeOff, Sticky: core.ModeOff,
 		Levels: core.ModeOff, GitHub: core.ModeOff, Extannounce: core.ModeOff, Extlookup: core.ModeOff, Mod: core.ModeOff,
-		Emoji: core.ModeOff,
+		Emoji: core.ModeOff, Welcome: core.ModeOff,
 	}
 }
 

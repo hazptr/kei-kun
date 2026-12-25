@@ -75,6 +75,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/webapi"
+	"github.com/hazptr/kei-kun/internal/welcome"
 	"github.com/hazptr/kei-kun/locales"
 )
 
@@ -393,6 +394,17 @@ func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provid
 	return s, []webapi.Provider{s}
 }
 
+// welcomeModule builds the welcome module in its mode over the tags' texts, or its stand-in.
+func welcomeModule(fb *featureBuild, d featureDeps, texts tagtext.Source) core.Module {
+	m, _ := fb.feature(welcome.Name, d.set.welcome.problems, func(out discordOut) core.Module {
+		return welcome.New(welcome.Deps{
+			Settings: d.set.welcome.src, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client},
+			Tags: texts, Global: d.global, Would: d.shadow.For(welcome.Name), Now: time.Now, Log: d.log,
+		})
+	})
+	return m
+}
+
 // levelsModule builds the levels module in its mode and returns it as its chain step too, which
 // sees every message anti-spam lets through (ADR 0015 §1), and as its dashboard section; its
 // stand-in with the section alone when Off, its stand-in alone when its group or shared (the mod log
@@ -624,7 +636,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	mods, chain = append(mods, arMod), append(chain, arStep...)
 	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
 	stMod, stPages := stickyModule(fb, d)
-	mods = append(mods, stMod)
+	mods = append(mods, stMod, welcomeModule(fb, d, texts))
 	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
 	repoMods, refs, ghPages := repoModules(fb, d)
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
@@ -801,6 +813,7 @@ func staticModules() []staticModule {
 		{name: sticky.Name, feature: true, shadow: true, offNote: sticky.OffNote(), st: settings.Static{
 			Permissions: sticky.Permissions, Capabilities: sticky.Capabilities(),
 		}},
+		{name: welcome.Name, feature: true, shadow: true, st: settings.Static{Permissions: welcome.Permissions}},
 		{name: "levels", feature: true, shadow: true, st: settings.Static{
 			Permissions: levels.Permissions, Capabilities: levels.Capabilities(), Scopes: levels.Scopes(),
 		}},

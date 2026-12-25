@@ -37,6 +37,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // The channels and the member of the Shadow tests through the host.
@@ -413,6 +414,58 @@ func (s *shadowHost) post(t *testing.T, module, path string, in any) {
 	t.Fatalf("no route POST %s", path)
 }
 
+// TestWelcomeShadowThroughHost: a join on the host main builds, the welcome being a tag of the tags
+// module beside it, itself in Shadow. In Shadow the join is logged as would welcome with no Discord
+// write; On, the tag is posted, and it alone pings the new member.
+func TestWelcomeShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			set.welcome.src = core.Fixed(welcome.Settings{Channel: shadowChat, Tag: "Hello"})
+			m := discord.Member{User: discord.User{ID: shadowMember, Username: "a_b"}, GuildID: discordtest.GuildID}
+			s := startModesHost(t, map[string]core.Mode{welcome.Name: mode, "tags": core.ModeShadow}, set, func(c *bot.Client) {
+				c.Caches.AddChannel(textChannel(t, shadowChat))
+				c.Caches.AddMember(m)
+			})
+			addTag(t, s, "hello", "Welcome {mention} {user}")
+			s.h.OnEvent(discordtest.MemberJoin(s.client, discordtest.GuildID, m))
+			stopHost(t, s.h, s.posts)
+			s.checkShadowLog(t, welcome.Name, map[core.Mode]int{core.ModeShadow: 1}[mode])
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+				if !s.logs.has("would welcome") {
+					t.Error("no would welcome log")
+				}
+			default:
+				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat ||
+					w[0].Message.Content != "Welcome "+discord.UserMention(shadowMember)+` a\_b` ||
+					!slices.Equal(w[0].Message.AllowedMentions.Users, []snowflake.ID{shadowMember}) {
+					t.Errorf("writes On %+v, want the tag, pinging the new member", w)
+				}
+			}
+			if errs := s.errs.errors(); len(errs) != 0 {
+				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
+}
+
+// textChannel is a text channel id of the bound server.
+func textChannel(t *testing.T, id snowflake.ID) discord.GuildTextChannel {
+	t.Helper()
+	var ch discord.GuildTextChannel
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":0,"guild_id":"%d","name":"chat"}`, id, discordtest.GuildID), &ch); err != nil {
+		t.Fatal(err)
+	}
+	return ch
+}
+
 // TestStickyShadowThroughHost: a sticky on the host main builds. In Shadow it is logged as would
 // post with no Discord call in its channel; On, it is posted.
 func TestStickyShadowThroughHost(t *testing.T) {
@@ -421,12 +474,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
 			s := startShadowHost(t, sticky.Name, mode, defaultSettings(), func(c *bot.Client) {
-				var ch discord.GuildTextChannel
-				if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":0,"guild_id":"%d","name":"chat"}`,
-					shadowChat, discordtest.GuildID), &ch); err != nil {
-					t.Fatal(err)
-				}
-				c.Caches.AddChannel(ch)
+				c.Caches.AddChannel(textChannel(t, shadowChat))
 			})
 			s.post(t, sticky.Name, sticky.PathStickies, sticky.CreateSticky{ChannelID: shadowChat, Sticky: sticky.Input{
 				Kind: sticky.KindText, Content: "Read first", Quiet: "30s", Every: 10, Enabled: true,

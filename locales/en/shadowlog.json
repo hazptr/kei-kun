@@ -25,6 +25,10 @@
   "@kind.sticky": {
     "description": "Shadow log: what a feature would have done. It would have posted a channel's sticky message."
   },
+  "kind.welcome": "Welcome",
+  "@kind.welcome": {
+    "description": "Shadow log: what the feature would have done: post the welcome message for a new member."
+  },
   "kind.announcement": "Announcement",
   "@kind.announcement": {
     "description": "Shadow log: what a feature would have done. It would have announced extension changes."

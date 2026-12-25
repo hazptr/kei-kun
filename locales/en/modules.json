@@ -125,6 +125,30 @@
   "@settings.sticky.on": {
     "description": "Settings form: the sticky module's mode: running."
   },
+  "settings.welcome.label": "Welcome",
+  "@settings.welcome.label": {
+    "description": "Settings form: label of the welcome module's mode (on the feature's page, in the menu and the settings history)."
+  },
+  "settings.welcome.help": "A message for each new member.",
+  "@settings.welcome.help": {
+    "description": "Settings form: help under the welcome module's mode: what the module does."
+  },
+  "settings.welcome.search": "welcome message, greeting, greetings, greet, new members, newcomers",
+  "@settings.welcome.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Welcome, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.welcome.off": "Off",
+  "@settings.welcome.off": {
+    "description": "Settings form: the welcome module's mode: not running; its pages are hidden."
+  },
+  "settings.welcome.shadow": "Shadow",
+  "@settings.welcome.shadow": {
+    "description": "Settings form: the welcome module's mode: welcomes are logged, not posted."
+  },
+  "settings.welcome.on": "On",
+  "@settings.welcome.on": {
+    "description": "Settings form: the welcome module's mode: running."
+  },
   "settings.levels.label": "Levels",
   "@settings.levels.label": {
     "description": "Settings form: label of the levels module's mode (on the feature's page, in the menu and the settings history)."

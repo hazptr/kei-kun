@@ -30,7 +30,7 @@ type permissionUse struct {
 func permissionUses() []permissionUse {
 	return []permissionUse{
 		{discord.PermissionViewChannel, "seeing the channels it logs, watches and posts in; channel actions"},
-		{discord.PermissionSendMessages, "log posts; answers; tags, auto responses, sticky messages, announcements; the honeypot notice; `/lock`"},
+		{discord.PermissionSendMessages, "log posts; answers; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; `/lock`"},
 		{discord.PermissionEmbedLinks, "the embeds of those messages"},
 		{discord.PermissionAttachFiles, "transcripts of bulk deletes; the honeypot notice's card; answers with files; long announcements"},
 		{discord.PermissionReadMessageHistory, "replying to a message; finding the messages of `/purge`; the honeypot notice"},

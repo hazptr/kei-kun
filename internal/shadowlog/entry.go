@@ -18,6 +18,7 @@ const (
 	KindTag          Kind = "tag"
 	KindAutoResponse Kind = "auto_response"
 	KindSticky       Kind = "sticky"
+	KindWelcome      Kind = "welcome"
 	KindAnnouncement Kind = "announcement"
 	KindLevelUp      Kind = "level_up"
 	KindRoles        Kind = "roles"
@@ -39,6 +40,7 @@ func kindLabels() map[Kind]core.Msg {
 		KindTag:          msgKindTag(),
 		KindAutoResponse: msgKindAutoResponse(),
 		KindSticky:       msgKindSticky(),
+		KindWelcome:      msgKindWelcome(),
 		KindAnnouncement: msgKindAnnouncement(),
 		KindLevelUp:      msgKindLevelUp(),
 		KindRoles:        msgKindRoles(),

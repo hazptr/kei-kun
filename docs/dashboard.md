@@ -306,7 +306,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 | Sticky messages | Stickies |
 | Levels | Leaderboard, Rewards, Cards, Import |
 | Emoji | Emoji |
-| Extension lookup, Extension announcements | none |
+| Welcome, Extension lookup, Extension announcements | none |
 
 **Settings** needs `settings.view`. **Shadow log** needs `shadowlog.view` and is there while the feature, or a part of it, is
 in Shadow.

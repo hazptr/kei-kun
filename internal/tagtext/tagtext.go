@@ -51,6 +51,8 @@ type Source interface {
 	State() State
 	// Tag is tag id; false without one.
 	Tag(id int64) (Tag, bool)
+	// Named is the tag with name or alias name, whatever its case; false without one.
+	Named(name string) (Tag, bool)
 	// Tags is every tag by name.
 	Tags() []Tag
 	// Answer is what tag id shows c, whoever may call it; false without one. It counts no use.
@@ -70,6 +72,9 @@ func (Off) State() State { return StateOff }
 
 // Tag implements Source.
 func (Off) Tag(int64) (Tag, bool) { return Tag{}, false }
+
+// Named implements Source.
+func (Off) Named(string) (Tag, bool) { return Tag{}, false }
 
 // Tags implements Source.
 func (Off) Tags() []Tag { return nil }
