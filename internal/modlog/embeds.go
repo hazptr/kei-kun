@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -22,6 +23,14 @@ const (
 // maxTranscript bounds a bulk-delete transcript file, in bytes: Discord takes far larger files,
 // but the post waits in the log queue whole, so it is kept to what a log reader can use.
 const maxTranscript = 1 << 20
+
+// A bulk delete of up to inlineMessages kept messages whose transcript is at most inlineRunes long has it in the
+// embed: a post without a file shares messages with others, so a raid's many small deletes don't fill the
+// channel's queue.
+const (
+	inlineMessages = 5
+	inlineRunes    = 1000
+)
 
 // NewAccountAge flags joins from accounts younger than this.
 const NewAccountAge = 7 * 24 * time.Hour
@@ -99,13 +108,18 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, copies str
 	return addCopies(e, copies)
 }
 
-// BulkDeleteMessage logs a bulk delete with a transcript file of what was cached, cut to
-// maxTranscript bytes; the description says how many cached messages the cut left out.
+// BulkDeleteMessage logs a bulk delete with a transcript of what was cached: in the embed when it is short
+// (inlineMessages), else as a file, cut to maxTranscript bytes; the description says how many cached
+// messages the cut left out.
 func BulkDeleteMessage(channelID snowflake.ID, ids []snowflake.ID, cached []CachedMessage, now time.Time) discord.MessageCreate {
 	transcript, omitted := Transcript(cached, maxTranscript)
 	desc := fmt.Sprintf("%d messages in <#%d> · %d kept", len(ids), channelID, len(cached))
 	if omitted > 0 {
 		desc += fmt.Sprintf(" · transcript truncated: %d omitted", omitted)
+	}
+	inline := len(cached) > 0 && len(cached) <= inlineMessages && utf8.RuneCountInString(transcript) <= inlineRunes
+	if inline {
+		desc += "\n" + discordfmt.Quote(strings.TrimSuffix(transcript, "\n"), maxDescription-200)
 	}
 	e := discord.NewEmbed().
 		WithTitle("Messages bulk deleted").
@@ -129,7 +143,7 @@ func BulkDeleteMessage(channelID snowflake.ID, ids []snowflake.ID, cached []Cach
 		e = e.AddField("Authors", discordfmt.Truncate(b.String(), maxFieldValue), false)
 	}
 	mc := discord.NewMessageCreate().WithEmbeds(e)
-	if len(cached) > 0 {
+	if len(cached) > 0 && !inline {
 		mc.Files = []*discord.File{discord.NewFile(
 			fmt.Sprintf("bulk-delete-%d.txt", channelID), "", strings.NewReader(transcript),
 		)}

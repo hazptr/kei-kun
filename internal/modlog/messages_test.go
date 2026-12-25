@@ -405,9 +405,8 @@ func TestBulkDelete(t *testing.T) {
 		embeds: []discord.Embed{discord.NewEmbed().
 			WithTitle("Messages bulk deleted").
 			WithColor(colorRed).
-			WithDescription(fmt.Sprintf("4 messages in <#%d> · 3 kept", chanA)).
+			WithDescription(fmt.Sprintf("4 messages in <#%d> · 3 kept\n```\n%s```", chanA, transcript)).
 			AddField("Authors", fmt.Sprintf("<@%d>: 2\n<@%d>: 1\n", authorID, author2ID), false)},
-		file: &discordtest.File{Name: fmt.Sprintf("bulk-delete-%d.txt", chanA), Content: transcript},
 	}
 	uncached := post{
 		channel: messagesLog,

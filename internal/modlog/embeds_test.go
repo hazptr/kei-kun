@@ -164,16 +164,27 @@ func TestBulkDeleteMessage(t *testing.T) {
 		},
 	}
 	mc := BulkDeleteMessage(100, []snowflake.ID{1, 2, 3, 4}, cached, at())
-	if len(mc.Files) != 1 || len(mc.Embeds) != 1 || mc.Files[0].Name != "bulk-delete-100.txt" {
-		t.Fatalf("message = %+v", mc)
+	if len(mc.Files) != 0 || len(mc.Embeds) != 1 {
+		t.Fatalf("a few short messages, want no file: %+v", mc)
 	}
 	e := mc.Embeds[0]
 	checkTimestamp(t, "bulk delete", e)
-	if e.Description != "4 messages in <#100> · 3 kept" {
+	if want := "4 messages in <#100> · 3 kept\n```\n[1970-01-01 00:00:00] a (5): one\n[1970-01-01 00:00:01] b (6): two\n" +
+		"[1970-01-01 00:00:02] b (6): three\n    attachment: f.png https://cdn/f.png\n```"; e.Description != want {
 		t.Errorf("description = %q", e.Description)
 	}
 	if authors, _ := field(e, "Authors"); authors.Value != "<@6>: 2\n<@5>: 1\n" {
 		t.Errorf("authors, most messages first: %q", authors.Value)
+	}
+
+	six := append(slices.Clone(cached), cached...)
+	long := slices.Clone(cached)
+	long[0].Content = strings.Repeat("x", 1000)
+	for name, msgs := range map[string][]CachedMessage{"six messages": six, "a long one": long} {
+		mc := BulkDeleteMessage(100, make([]snowflake.ID, 6), msgs, at())
+		if len(mc.Files) != 1 || mc.Files[0].Name != "bulk-delete-100.txt" || mc.Embeds[0].Description != fmt.Sprintf("6 messages in <#100> · %d kept", len(msgs)) {
+			t.Errorf("%s, want a file: %+v", name, mc)
+		}
 	}
 
 	none := BulkDeleteMessage(100, []snowflake.ID{1}, nil, at())

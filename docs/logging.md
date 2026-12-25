@@ -82,9 +82,10 @@ and the send time (from the message ID), marked `not kept`. When the bot has a [
 **Bulk delete** (red, `Messages bulk deleted`): one post per bulk delete (Discord's purge, a ban with
 message deletion, anti-spam's batched deletes of honeypot repeats and late duplicate copies), not one
 per message. It gives the number deleted and how many were cached, an
-*Authors* field (mentions with counts, most first) and, when any were cached, a transcript file
-`bulk-delete-<channel id>.txt`: one line per message, `[YYYY-MM-DD HH:MM:SS] username (id): text` in UTC
-and oldest first, with indented `attachment: name url` lines. The file is capped at 1 MiB: past that it
+*Authors* field (mentions with counts, most first) and, when any were cached, a transcript: one line per
+message, `[YYYY-MM-DD HH:MM:SS] username (id): text` in UTC and oldest first, with indented `attachment: name url`
+lines. Up to 5 cached messages of 1000 characters together stand in the post itself, so it can share a message with
+others; more are a file `bulk-delete-<channel id>.txt`. The file is capped at 1 MiB: past that it
 keeps the oldest messages that fit and ends with `[truncated: N more messages]`, and the description adds
 `transcript truncated: N omitted`. `internal/gwext` replaces disgo's
 handler for this event, which would otherwise report each message as a separate delete.

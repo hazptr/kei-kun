@@ -195,13 +195,14 @@ func TestRecordBulkAuthorRule(t *testing.T) {
 	r.Bulk = true
 	checkRecorded(t, h, []logRow{r, uncachedDeleteRow(5, chanA, true)})
 	created := h.rest.Created()
-	if len(created) != 1 || len(created[0].Files) != 1 {
+	if len(created) != 1 || len(created[0].Files) != 0 {
 		t.Fatalf("posts = %s, want one with the transcript", describe(created))
 	}
 	want := fmt.Sprintf("[2026-12-01 12:00:01] user_one (%d): person\n[2026-12-01 12:00:02] abot (%d): bot\n"+
 		"[2026-12-01 12:00:03] user_one (%d): webhook\n[2026-12-01 12:00:04] kei-kun (%d): own\n",
 		authorID, author2ID, authorID, discordtest.SelfID)
-	if got := created[0].Files[0].Content; got != want {
+	want = fmt.Sprintf("5 messages in <#%d> · 4 kept\n```\n%s```", chanA, want)
+	if got := created[0].Message.Embeds[0].Description; got != want {
 		t.Errorf("transcript:\n got %q\nwant %q", got, want)
 	}
 }
