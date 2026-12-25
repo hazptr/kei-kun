@@ -295,20 +295,14 @@ func purgeChanges(ctx context.Context, q queries.DBTX, guild snowflake.ID, ttl t
 // a stored change is about its rendered line in JSON and filters drop some at send.
 const maxDiff = 2 << 20
 
-// storedDiff is extindex_changes.diff: a publish's changes with every field a post shows, so a
-// post renders from the row alone, filters applied when it is sent. Changes past maxDiff are
-// counted by kind in Omitted, unfiltered; Listed is Diff.Listed.
+// storedDiff is a change set as stored, in extindex_changes.diff and in the announcements' outbox: its
+// changes with every field a post shows, so a post renders from the row alone, filters applied when it is
+// sent. Changes past maxDiff are counted by kind in Omitted, unfiltered; Listed is Diff.Listed.
+// Rows live for weeks: the keys stay.
 type storedDiff struct {
 	Changes []storedChange     `json:"changes"`
 	Omitted map[ChangeKind]int `json:"omitted,omitempty"`
 	Listed  int                `json:"listed,omitempty"`
-}
-
-// postDiff is a change log row's diff as read back.
-type postDiff struct {
-	Changes []Change
-	Omitted map[ChangeKind]int
-	Listed  int
 }
 
 type storedChange struct {
@@ -345,13 +339,33 @@ func (s *storedPackage) pkg() Package {
 	return Package{Pkg: s.Pkg, Name: s.Name, Code: s.Code, Version: s.Version, Langs: s.Langs, Content: s.Content, APK: s.APK}
 }
 
+func toStoredChange(c *Change) storedChange {
+	return storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade, Seen: c.Seen}
+}
+
+// Encode encodes c's changes, Omitted and Listed for a consumer that stores them (DecodeChanges).
+func (c *ChangeSet) Encode() ([]byte, error) {
+	d := storedDiff{Changes: make([]storedChange, len(c.Changes)), Omitted: c.Omitted, Listed: c.Listed}
+	for i := range c.Changes {
+		d.Changes[i] = toStoredChange(&c.Changes[i])
+	}
+	return d.encode()
+}
+
+func (d *storedDiff) encode() ([]byte, error) {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil, fmt.Errorf("encode diff: %w", err)
+	}
+	return raw, nil
+}
+
 // encodeDiff encodes changes in order while they fit maxDiff; the rest are counted in Omitted.
 func encodeDiff(changes []Change, listed int) ([]byte, error) {
 	d := storedDiff{Changes: make([]storedChange, 0, len(changes)), Listed: listed}
 	size := 0
 	for i := range changes {
-		c := &changes[i]
-		sc := storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade, Seen: c.Seen}
+		sc := toStoredChange(&changes[i])
 		raw, err := json.Marshal(sc)
 		if err != nil {
 			return nil, fmt.Errorf("encode diff: %w", err)
@@ -364,22 +378,18 @@ func encodeDiff(changes []Change, listed int) ([]byte, error) {
 		if d.Omitted == nil {
 			d.Omitted = map[ChangeKind]int{}
 		}
-		d.Omitted[c.Kind]++
+		d.Omitted[sc.Kind]++
 	}
-	raw, err := json.Marshal(d)
-	if err != nil {
-		return nil, fmt.Errorf("encode diff: %w", err)
-	}
-	return raw, nil
+	return d.encode()
 }
 
-// decodeDiff reads a change log row's diff back.
-func decodeDiff(raw []byte) (postDiff, error) {
+// DecodeChanges reads a stored change set back: its Changes, Omitted and Listed.
+func DecodeChanges(raw []byte) (ChangeSet, error) {
 	var d storedDiff
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return postDiff{}, fmt.Errorf("decode diff: %w", err)
+		return ChangeSet{}, fmt.Errorf("decode diff: %w", err)
 	}
-	out := postDiff{Changes: make([]Change, len(d.Changes)), Omitted: d.Omitted, Listed: d.Listed}
+	out := ChangeSet{Changes: make([]Change, len(d.Changes)), Omitted: d.Omitted, Listed: d.Listed}
 	for i := range d.Changes {
 		c := &d.Changes[i]
 		out.Changes[i] = Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade, Seen: c.Seen}

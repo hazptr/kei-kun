@@ -32,7 +32,7 @@ func diffOf(tb testing.TB, n, limit int, of func(i int) extindex.Change) []byte 
 	size := 0
 	for i := range n {
 		c := of(i)
-		one, err := encodeDiff(&extindex.ChangeSet{Changes: []extindex.Change{c}})
+		one, err := (&extindex.ChangeSet{Changes: []extindex.Change{c}}).Encode()
 		if err != nil {
 			tb.Fatal(err)
 		}
@@ -41,7 +41,7 @@ func diffOf(tb testing.TB, n, limit int, of func(i int) extindex.Change) []byte 
 		}
 		cs.Changes = append(cs.Changes, c)
 	}
-	raw, err := encodeDiff(cs)
+	raw, err := cs.Encode()
 	if err != nil {
 		tb.Fatal(err)
 	}

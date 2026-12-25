@@ -121,9 +121,9 @@ func TestDiffRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := decodeDiff(raw)
+	got, err := DecodeChanges(raw)
 	if err != nil || got.Omitted != nil || got.Listed != 12 || !reflect.DeepEqual(got.Changes, changes) {
-		t.Errorf("decodeDiff = %+v, %v\nwant %+v", got, err, changes)
+		t.Errorf("DecodeChanges = %+v, %v\nwant %+v", got, err, changes)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestDiffCapped(t *testing.T) {
 	if len(raw) > maxDiff+1024 {
 		t.Errorf("encoded %d bytes, over %d", len(raw), maxDiff)
 	}
-	got, err := decodeDiff(raw)
+	got, err := DecodeChanges(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

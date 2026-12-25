@@ -341,14 +341,12 @@ func (s *Service) Changes(ctx context.Context, q db.DBTX, after int64, limit int
 	}
 	cs = make([]ChangeSet, len(rows))
 	for i := range rows {
-		d, err := decodeDiff(rows[i].Diff)
+		c, err := DecodeChanges(rows[i].Diff)
 		if err != nil {
 			return nil, 0, fmt.Errorf("change %d: %w", rows[i].ID, err)
 		}
-		cs[i] = ChangeSet{
-			ID: rows[i].ID, URL: rows[i].Url, At: rows[i].CreatedAt, Since: deref(rows[i].Since),
-			Changes: d.Changes, Omitted: d.Omitted, Listed: d.Listed,
-		}
+		c.ID, c.URL, c.At, c.Since = rows[i].ID, rows[i].Url, rows[i].CreatedAt, deref(rows[i].Since)
+		cs[i] = c
 	}
 	return cs, purged, nil
 }

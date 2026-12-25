@@ -158,7 +158,7 @@ func (h *harness) row(id int64) (postRow, bool) {
 // made now (by the database's clock).
 func (h *harness) queue(url string, changes ...extindex.Change) int64 {
 	h.t.Helper()
-	raw, err := encodeDiff(&extindex.ChangeSet{Changes: changes})
+	raw, err := (&extindex.ChangeSet{Changes: changes}).Encode()
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestSendMessage(t *testing.T) {
 func TestSendFileWithOmitted(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	raw, err := json.Marshal(storedDiff{Changes: []storedChange{}, Omitted: map[extindex.ChangeKind]int{extindex.Updated: 400}})
+	raw, err := (&extindex.ChangeSet{Omitted: map[extindex.ChangeKind]int{extindex.Updated: 400}}).Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 func TestSendNonceLength(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	raw, err := encodeDiff(&extindex.ChangeSet{Changes: []extindex.Change{update("Alpha")}})
+	raw, err := (&extindex.ChangeSet{Changes: []extindex.Change{update("Alpha")}}).Encode()
 	if err != nil {
 		t.Fatal(err)
 	}

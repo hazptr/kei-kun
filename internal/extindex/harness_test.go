@@ -205,7 +205,7 @@ func (h *harness) posts() [][]Change {
 		if err := rows.Scan(&raw); err != nil {
 			h.t.Fatal(err)
 		}
-		d, err := decodeDiff(raw)
+		d, err := DecodeChanges(raw)
 		if err != nil {
 			h.t.Fatal(err)
 		}

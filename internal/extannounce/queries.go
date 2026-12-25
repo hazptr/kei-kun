@@ -2,7 +2,6 @@ package extannounce
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -15,75 +14,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
-// storedDiff is extannounce_posts.diff: a change set's changes with every field a post shows, so
-// the post renders from the row alone, filters applied when it is sent; Omitted counts by kind
-// the changes the change log left out past its cap, Listed is the change set's. A sent row whose
-// message has no list is emptied to {}.
-type storedDiff struct {
-	Changes []storedChange              `json:"changes"`
-	Omitted map[extindex.ChangeKind]int `json:"omitted,omitempty"`
-	Listed  int                         `json:"listed,omitempty"`
-}
-
-type storedChange struct {
-	Kind      extindex.ChangeKind `json:"kind"`
-	Old       *storedPackage      `json:"old,omitempty"`
-	New       *storedPackage      `json:"new,omitempty"`
-	Downgrade bool                `json:"downgrade,omitempty"`
-}
-
-type storedPackage struct {
-	Pkg     string           `json:"pkg"`
-	Name    string           `json:"name"`
-	Code    int64            `json:"code"`
-	Version string           `json:"version"`
-	Langs   []string         `json:"langs,omitempty"`
-	Content extindex.Content `json:"content"`
-	APK     string           `json:"apk,omitempty"`
-}
-
-func toStoredPackage(p *extindex.Package) *storedPackage {
-	if p.Pkg == "" {
-		return nil
-	}
-	return &storedPackage{
-		Pkg: p.Pkg, Name: p.Name, Code: p.Code, Version: p.Version, Langs: p.Langs, Content: p.Content, APK: p.APK,
-	}
-}
-
-func (s *storedPackage) pkg() extindex.Package {
-	if s == nil {
-		return extindex.Package{}
-	}
-	return extindex.Package{Pkg: s.Pkg, Name: s.Name, Code: s.Code, Version: s.Version, Langs: s.Langs, Content: s.Content, APK: s.APK}
-}
-
-// encodeDiff encodes a change set, already capped by the change log.
-func encodeDiff(cs *extindex.ChangeSet) ([]byte, error) {
-	d := storedDiff{Changes: make([]storedChange, len(cs.Changes)), Omitted: cs.Omitted, Listed: cs.Listed}
-	for i := range cs.Changes {
-		c := &cs.Changes[i]
-		d.Changes[i] = storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade}
-	}
-	raw, err := json.Marshal(d)
-	if err != nil {
-		return nil, fmt.Errorf("encode diff: %w", err)
-	}
-	return raw, nil
-}
-
-// decodeDiff reads an outbox row's diff back.
+// decodeDiff reads an outbox row's diff: a change set as extindex encodes it. A sent row whose message has
+// no list is emptied to {}.
 func decodeDiff(raw []byte) (*publish, error) {
-	var d storedDiff
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return nil, fmt.Errorf("decode diff: %w", err)
+	cs, err := extindex.DecodeChanges(raw)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // names the diff; the callers name the post
 	}
-	changes := make([]extindex.Change, len(d.Changes))
-	for i := range d.Changes {
-		c := &d.Changes[i]
-		changes[i] = extindex.Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade}
-	}
-	return newPublish(changes, d.Omitted, d.Listed), nil
+	return newPublish(cs.Changes, cs.Omitted, cs.Listed), nil
 }
 
 // readCursor is the last change handed off; 0 before any.
@@ -104,9 +42,9 @@ func setCursor(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) err
 
 // insertPost writes an outbox row for c, created at the change's time, due at next.
 func insertPost(ctx context.Context, q db.DBTX, guild snowflake.ID, c *extindex.ChangeSet, next time.Time) error {
-	raw, err := encodeDiff(c)
+	raw, err := c.Encode() // already capped by the change log
 	if err != nil {
-		return err
+		return fmt.Errorf("insert post: %w", err)
 	}
 	err = queries.New().InsertPost(ctx, q, queries.InsertPostParams{
 		GuildID: db.ID64(guild), ChangeID: c.ID, Url: c.URL, CreatedAt: c.At, Diff: raw, NextAt: next,

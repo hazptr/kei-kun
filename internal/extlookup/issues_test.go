@@ -125,8 +125,7 @@ func TestIssueLinesLimits(t *testing.T) {
 			linked int
 		}{{"worst", worstIssues(), 0}, {"hostile titles", hostileIssues(), maxIssues}} {
 			w := worstPackage()
-			w.issues = &c.is
-			em := packageEmbed(text, &w)
+			em := packageEmbed(text, &w, &c.is)
 			last := em.Fields[len(em.Fields)-1]
 			if last.Name != text(msgField(fieldIssues)) {
 				t.Fatalf("%s: last field %q, want the open issues", c.name, last.Name)

@@ -133,14 +133,14 @@ func typed(opt string) string { return strings.TrimSpace(strings.ReplaceAll(opt,
 func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
 	choices := []discord.AutocompleteChoice{}
 	if e.Data.Focused().Name == optName {
-		var rows []choiceRow
+		var rows []extindex.Found
 		ctx, cancel := db.Bound(e.Ctx)
 		defer cancel()
 		err := db.Read(ctx, m.pool, func(q db.DBTX) error {
-			found, err := m.idx.Search(ctx, q, extindex.SearchQuery{
+			var err error
+			rows, err = m.idx.Search(ctx, q, extindex.SearchQuery{
 				Text: typed(e.Data.String(optName)), Filter: m.idx.Filter(), Limit: maxChoices,
 			})
-			rows = choiceRows(found)
 			return err //nolint:wrapcheck // the index names the read; wrapped below
 		})
 		if err != nil {
@@ -163,43 +163,25 @@ func interactionTag(l discord.Locale) language.Tag {
 	return tag
 }
 
-// choiceRow is a package autocomplete offers.
-type choiceRow struct {
-	id       int64
-	rank     int
-	pkg      extindex.Package // Pkg, Name, Version, Code, Langs
-	repoName string           // the index's name, else the URL's host and path
-}
-
-// choiceRows are Search's rows as choices.
-func choiceRows(found []extindex.Found) []choiceRow {
-	out := make([]choiceRow, len(found))
-	for i := range found {
-		f := &found[i]
-		out[i] = choiceRow{id: f.ID, rank: f.Rank, pkg: f.Package, repoName: extindex.ShownRepo(f.Repo)}
-	}
-	return out
-}
-
 // choiceList sorts rows by rank, then name in the locale's collation, then repository name and
 // pkg, as choices: `<name> · <lang> · <version> · <repository>` in at most 100 units, value the
 // row's id.
-func choiceList(text func(core.Msg) string, tag language.Tag, rows []choiceRow) []discord.AutocompleteChoice {
+func choiceList(text func(core.Msg) string, tag language.Tag, rows []extindex.Found) []discord.AutocompleteChoice {
 	coll := collate.New(tag)
 	var buf collate.Buffer
 	keys := make(map[int64][]byte, len(rows))
 	for i := range rows {
-		keys[rows[i].id] = bytes.Clone(coll.KeyFromString(&buf, extindex.ShownName(&rows[i].pkg)))
+		keys[rows[i].ID] = bytes.Clone(coll.KeyFromString(&buf, extindex.ShownName(&rows[i].Package)))
 		buf.Reset()
 	}
-	slices.SortStableFunc(rows, func(a, b choiceRow) int {
-		return cmp.Or(cmp.Compare(a.rank, b.rank), bytes.Compare(keys[a.id], keys[b.id]),
-			cmp.Compare(a.repoName, b.repoName), cmp.Compare(a.pkg.Pkg, b.pkg.Pkg))
+	slices.SortStableFunc(rows, func(a, b extindex.Found) int {
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), bytes.Compare(keys[a.ID], keys[b.ID]),
+			cmp.Compare(extindex.ShownRepo(a.Repo), extindex.ShownRepo(b.Repo)), cmp.Compare(a.Package.Pkg, b.Package.Pkg))
 	})
 	out := make([]discord.AutocompleteChoice, len(rows))
 	for i := range rows {
 		out[i] = discord.AutocompleteChoiceString{
-			Name: choiceName(text, &rows[i]), Value: choicePrefix + strconv.FormatInt(rows[i].id, 10),
+			Name: choiceName(text, &rows[i]), Value: choicePrefix + strconv.FormatInt(rows[i].ID, 10),
 		}
 	}
 	return out
@@ -224,32 +206,17 @@ func lookup(ctx context.Context, q db.DBTX, idx index, filter extindex.Filter, v
 	if err != nil {
 		return answer{}, err //nolint:wrapcheck // the index names the read
 	}
-	var listed []listedRow
-	var total int
-	for i := range rows {
-		r := &rows[i]
-		if r.RemovedAt != nil {
-			continue
-		}
-		total = r.Matches
-		listed = append(listed, listedRow{
-			pkg:      extindex.Package{Pkg: r.Package.Pkg, Name: r.Package.Name, Langs: r.Package.Langs},
-			repoName: extindex.ShownRepo(r.Repo),
-		})
-	}
-	switch {
-	case total == 1:
-		return getPackage(ctx, q, idx, filter, rows[0].ID)
-	case total > 1:
-		return answer{list: listed, total: total}, nil
-	case len(rows) > 0: // tombstones only, the newest removed first
-		r := &rows[0]
-		return answer{removed: &removedRow{
-			pkg:      extindex.Package{Pkg: r.Package.Pkg, Name: r.Package.Name, Version: r.Package.Version, Code: r.Package.Code},
-			repoName: extindex.ShownRepo(r.Repo), at: *r.RemovedAt,
-		}}, nil
-	default:
+	if len(rows) == 0 {
 		return answer{}, nil
+	}
+	listed := slices.DeleteFunc(slices.Clone(rows), func(r extindex.Found) bool { return r.RemovedAt != nil })
+	switch {
+	case len(listed) == 0: // tombstones only, the newest removed first
+		return answer{removed: &rows[0]}, nil
+	case listed[0].Matches == 1:
+		return getPackage(ctx, q, idx, filter, listed[0].ID)
+	default:
+		return answer{list: listed, total: listed[0].Matches}, nil
 	}
 }
 
@@ -261,9 +228,9 @@ func getPackage(ctx context.Context, q db.DBTX, idx index, filter extindex.Filte
 		return answer{}, err //nolint:wrapcheck // the index names the read
 	}
 	if f.RemovedAt != nil {
-		return answer{removed: &removedRow{pkg: f.Package, repoName: extindex.ShownRepo(f.Repo), at: *f.RemovedAt}}, nil
+		return answer{removed: &f}, nil
 	}
-	return answer{found: &foundRow{pkg: f.Package, repo: f.Repo, versionAt: f.VersionAt}}, nil
+	return answer{found: &f}, nil
 }
 
 // choicePrefix starts a choice's value, so a value never reads as free text: a name of digits
@@ -315,7 +282,7 @@ func (m *Module) addIssues(a *answer) {
 	if a.found == nil {
 		return
 	}
-	if is, ok := m.issues.OpenIssues(a.found.pkg.Pkg); ok {
-		a.found.issues = &is
+	if is, ok := m.issues.OpenIssues(a.found.Package.Pkg); ok {
+		a.issues = &is
 	}
 }

@@ -771,7 +771,7 @@ func TestSettings(t *testing.T) {
 // worstPackage has a 100-rune name and version of characters the escapes double, 500 sources
 // with 100-rune names, 20-character languages and 491-byte URLs, and the longest library the
 // lib rule allows.
-func worstPackage() foundRow {
+func worstPackage() extindex.Found {
 	md := strings.Repeat("*", 100)
 	p := extindex.Package{
 		Pkg: strings.Repeat("a", 200), Name: md, Version: md, Code: 1, Langs: []string{"all"}, Content: extindex.ContentNSFW,
@@ -782,7 +782,7 @@ func worstPackage() foundRow {
 		p.Sources = append(p.Sources, extindex.Source{ID: int64(i), Name: strings.Repeat("_", 100), Lang: strings.Repeat("l", 20), URL: u})
 	}
 	at := time.Unix(1_765_000_000, 0)
-	return foundRow{pkg: p, repo: extindex.Repo{Name: strings.Repeat("😀", 100), URL: repoA, Link: extindex.LinkAPK}, versionAt: &at}
+	return extindex.Found{Package: p, Repo: extindex.Repo{Name: strings.Repeat("😀", 100), URL: repoA, Link: extindex.LinkAPK}, VersionAt: &at}
 }
 
 // Discord's embed limits the answers are checked against.
@@ -797,7 +797,7 @@ func TestAnswerLimits(t *testing.T) {
 	t.Parallel()
 	for _, text := range []func(core.Msg) string{core.Msg.English, i18ntest.Pseudo(t).Text} {
 		w := worstPackage()
-		em := packageEmbed(text, &w)
+		em := packageEmbed(text, &w, nil)
 		total := discordfmt.Units(em.Title) + discordfmt.Units(em.Author.Name)
 		if discordfmt.Units(em.Title) > maxTitle || discordfmt.Units(em.Author.Name) > maxTitle {
 			t.Errorf("title %d, author %d units", discordfmt.Units(em.Title), discordfmt.Units(em.Author.Name))
@@ -816,10 +816,7 @@ func TestAnswerLimits(t *testing.T) {
 		if !strings.Contains(src, "498") && !strings.Contains(src, "499") && !strings.Contains(src, "500") {
 			t.Errorf("sources field without its count: %q", src)
 		}
-		rows := make([]listedRow, maxListed)
-		for i := range rows {
-			rows[i] = listedRow{pkg: w.pkg, repoName: w.repo.Name}
-		}
+		rows := slices.Repeat([]extindex.Found{w}, maxListed)
 		l := listEmbed(text, rows, 1_000_000)
 		if discordfmt.Units(l.Description) > maxDescription || discordfmt.Units(l.Title) > maxTitle {
 			t.Errorf("list: description %d, title %d units", discordfmt.Units(l.Description), discordfmt.Units(l.Title))
@@ -831,16 +828,16 @@ func TestAnswerLimits(t *testing.T) {
 func TestAnswerPseudo(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Pseudo(t)
-	f := foundRow{
-		pkg: extindex.Package{
+	f := extindex.Found{
+		Package: extindex.Package{
 			Pkg: "org.test.en.example", Name: "Example", Version: "1.4.2", Code: 2, Langs: []string{"en"}, Content: extindex.ContentMixed,
 			Lib: "1.4", Sources: []extindex.Source{{ID: 1, Name: "Example", Lang: "en", URL: "https://example.org"}},
 		},
-		repo: extindex.Repo{Name: "Repo", URL: repoA, Link: extindex.LinkAPK},
+		Repo: extindex.Repo{Name: "Repo", URL: repoA, Link: extindex.LinkAPK},
 	}
 	at := time.Unix(1_765_000_000, 0)
-	f.versionAt = &at
-	em := packageEmbed(p.Text, &f)
+	f.VersionAt, f.RemovedAt = &at, &at
+	em := packageEmbed(p.Text, &f, nil)
 	texts := make([]string, 0, 16)
 	texts = append(texts, em.Title)
 	for _, fl := range em.Fields {
@@ -849,11 +846,11 @@ func TestAnswerPseudo(t *testing.T) {
 	for _, c := range []extindex.Content{extindex.ContentSafe, extindex.ContentNSFW} {
 		texts = append(texts, p.Text(msgContent(string(c))))
 	}
-	rm := removedEmbed(p.Text, &removedRow{pkg: f.pkg, repoName: "Repo", at: at})
-	list := listEmbed(p.Text, []listedRow{{pkg: f.pkg, repoName: "Repo"}, {pkg: f.pkg, repoName: "Repo"}}, 12)
+	rm := removedEmbed(p.Text, &f)
+	list := listEmbed(p.Text, []extindex.Found{f, f}, 12)
 	texts = append(texts, rm.Description, list.Title, list.Description,
 		answerMessage(p.Text, &answer{}).Content,
-		choiceName(p.Text, &choiceRow{pkg: f.pkg, repoName: "Repo"}))
+		choiceName(p.Text, &f))
 	i18ntest.NoEnglish(t, texts...)
 	for _, s := range texts {
 		if s == "" {
