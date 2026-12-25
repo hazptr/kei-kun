@@ -28,8 +28,7 @@ the route check, the capability gates (ADR 0018) and `Chain` run before `Start` 
 `Drainer.Drain` runs once, at shutdown. `cmd/kei-kun` `buildHost` builds each feature module or, when
 its group (or `shared`) is invalid, `settings.Unavailable` (Down, the module's static permissions and
 access declarations, no commands, no chain step, no dashboard section); a fixed group applies at the
-next start (the settings page's "Restart required"). ADR 0019 §4 planned `POST /api/restart`
-(`ops-web`, not built).
+next start (the settings page's "Restart required").
 
 ## Options
 
@@ -180,7 +179,7 @@ Pre-deployment: no compat or migration of the removed keys; the test database is
   runs upserted, a Resume-failed module's excluded, so the next start retries it. Then one embed
   goes to `log_mod` (none when unset) listing the modes that changed since the last run, with who
   changed them and when (the group's latest audit rows).
-- **Restart**: `POST /api/restart` (ADR 0019 §4, built here) answers `202`, then runs the normal
+- **Restart**: `POST /api/restart` answers `202`, then runs the normal
   shutdown drain and exits with code 75, so both `on-failure` and `unless-stopped` start it again.
   It answers `409` while shutting down or with uptime under 60 s. The *Restart* button shows only
   when `RESTART_POLICY` is `unless-stopped`, `always` or `on-failure`; unset or `no` hides it and the
@@ -239,7 +238,7 @@ Pre-deployment: no compat or migration of the removed keys; the test database is
 No new capability. The `modules` keys are Protected, so a change needs `settings.modules` and
 `settings.protected` (dangerous: owner and Administrators by default): switching a module On is a
 deployment step that can ban members, the same weight as the log channels. *Restart* needs
-`dashboard.setup` (ADR 0019 §4). The PATCH keeps its refusal tests; `GET /api/modules` and `POST
+`dashboard.setup`. The PATCH keeps its refusal tests; `GET /api/modules` and `POST
 /api/restart` get theirs and join `TestEveryRouteGated`'s own-route list.
 
 ### 7. The first rollout, worked
